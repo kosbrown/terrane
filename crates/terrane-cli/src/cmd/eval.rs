@@ -821,6 +821,15 @@ mod tests {
             for o in spec.outputs {
                 let target = PortRef::new(*id, o.id);
                 let a = evaluate(&reg, &p, &Setup::cpu(1), &target, 192).unwrap();
+                // M0 threads verifier: every output (paths and points too) at 7 threads, more
+                // threads than cores (plan 2.9). 2 and 3 threads: crates/packs/terrane-pack-trial/
+                // tests/threads.rs.
+                let c = evaluate(&reg, &p, &Setup::cpu(7), &target, 192).unwrap();
+                let same = match (&a, &c) {
+                    (Data::Field(x), Data::Field(y)) => x.bits_eq(y),
+                    _ => format!("{a:?}") == format!("{c:?}"),
+                };
+                assert!(same, "{} {} at 7 threads", n.type_id, o.id);
                 let b = evaluate(&reg, &p, &Setup::cpu(4), &target, 192).unwrap();
                 if let (Data::Field(fa), Data::Field(fb)) = (&a, &b) {
                     assert!(fa.bits_eq(fb), "{} {}", n.type_id, o.id);
