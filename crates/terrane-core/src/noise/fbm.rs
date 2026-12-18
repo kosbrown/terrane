@@ -43,14 +43,23 @@
 //! | cellular F1 (period 16 m) | 58 / 16 | 183 / 51 |
 //! | warp (4-octave gradient) + fBm 4 | 66 / 18 | 316 / 83 |
 //!
-//! The many-positions path meets the guideline for 8 octaves of every basis. The cost grows
-//! about linearly with the octave count (about 5 ns per octave and pixel for value noise, 6 for
-//! gradient and 9 for simplex noise at 1 thread), so sums of about 12 or more simplex octaves,
-//! about 17 or more gradient octaves, or several warp iterations exceed 100 ns per pixel per
-//! core: their node docs must say so. The
+//! At this setting (base period 128 pixels) the many-positions path meets the guideline for 8
+//! octaves of every basis. The cost grows about linearly with the octave count (about 5 ns per
+//! octave and pixel for value noise, 6 for gradient and 9 for simplex noise at 1 thread), so
+//! sums of about 12 or more simplex octaves, about 17 or more gradient octaves, or several warp
+//! iterations exceed 100 ns per pixel per core: their node docs must say so. The
 //! one-position path costs 180-320 ns per pixel (above the guideline); it is meant for scattered
 //! single lookups, not for filling fields. Positions far apart (scattered points) gain less from
 //! the cache than pixel rows.
+//!
+//! The gain also depends on the pixel size: it comes from pixels that share a lattice cell, so
+//! every octave whose period is shorter than about two pixels gains little. Measured with the
+//! same 8-octave sums at 1 thread on the same machine under load (verifier, 2026-12-18; base
+//! period 128 pixels took 48 / 60 / 96 ns per pixel then, value / gradient / simplex): base
+//! period 16 pixels (8 m pixels at 128 m) 93 / 94 / 142, base period 8 pixels 105 / 105 / 154,
+//! base period 4 pixels 119 / 116 / 166, one-position path 225-310 in every case. So at coarse
+//! pixel sizes (zoomed-out views, small low-resolution previews) or short periods, 8-octave sums
+//! stay above 100 ns per pixel per core, simplex sums clearly: node docs must say so too.
 
 use super::gradient::{dir2, gradient2_dirs, gradient2_h};
 use super::simplex::{simplex2_cell, simplex2_corners, simplex2_h, simplex2_kernel_f};
