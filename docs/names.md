@@ -234,7 +234,6 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Rock presets | Sandstone-like, Limestone-like, Layered rock | proposed |
 | Thermal Erosion modes | Talus, Collapse | proposed |
 | Map Sheet styles | Topographic, Hypsometric, Ink, Nautical, Blueprint | proposed |
-| Mineral Staining presets | Iron, Manganese, Copper, Carbonate | proposed |
 | Palette Map mode | Natural mode | proposed |
 | Node actions | Assist route, Flatten strokes, Expand, Make paths from SVG, Use viewport sun, Render | proposed |
 
@@ -255,7 +254,6 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Layered Construction | proposed |
 | Layered Erosion | proposed |
 | Planet / Material Tile | proposed |
-| Island with Climate (end phase) | proposed |
 
 ## Tools, views and panels
 
