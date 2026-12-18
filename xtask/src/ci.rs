@@ -259,6 +259,8 @@ impl Ctx<'_> {
             Kind::App | Kind::Gpu => {
                 let k = if kind == Kind::App { "app" } else { "gpu" };
                 cmd.env("CARGO_TARGET_DIR", self.root.join(format!("target-{k}")));
+                // terrane-testkit-gpu's placement test enforces target-gpu/ only when asked.
+                cmd.env("TERRANE_CHECK_PLACEMENT", "1");
                 cmd.env(
                     "LP_NUM_THREADS",
                     std::env::var("LP_NUM_THREADS").unwrap_or_else(|_| "2".into()),
