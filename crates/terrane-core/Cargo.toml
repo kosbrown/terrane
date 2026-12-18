@@ -12,11 +12,11 @@ workspace = true
 
 [dependencies]
 terrane-color.workspace = true
-glam.workspace = true
+glam = { workspace = true, features = ["serde"] }
 bytemuck.workspace = true
 blake3.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 rayon.workspace = true
 crossbeam-channel.workspace = true

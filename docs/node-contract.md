@@ -1,0 +1,258 @@
+# Terrane node contract
+
+**Status: DRAFT** (written by E0b in M0). It is frozen only after the contract trial E1b
+(plan section 2.3, "Freeze procedure"); until then the owner of E0b applies the changes that
+E1, E1c, E1d, E7, MT1a, GP0 and E1b ask for. After the freeze, changes must be additive.
+E1b adds the freeze section and the change log at the end of this file.
+
+Source of truth for the types: `crates/terrane-core/src/` (`region`, `world`, `field`, `data`,
+`paths`, `points`, `maskset`, `params`, `spec`, `node`, `ctx`, `registry`, `error`, `graph`,
+`variation`, `ops/{hash,fmath,resample,pyramid}`). Plan references: 2.2 (data model), 2.3 (node
+contract), 2.4 (evaluator), 2.5 (Global nodes), 2.9 (threads), 2.10 (GPU).
+
+## 1. Coordinates and grids
+
+- World coordinates are f64 metres. +X east, +Y north, +Z up. Sun azimuth: degrees clockwise
+  from north.
+- `Region { origin: DVec2, px: f64, w: u32, h: u32 }` lies on the **world pixel grid** of size
+  `px`: grid pixel `(i, j)` covers `[i*px, (i+1)*px) x [j*px, (j+1)*px)`; `origin = world_px * px`
+  is the min-x, min-y corner of the region's pixel `(0, 0)`. Build regions with
+  `Region::on_grid(px, ix, iy, w, h)`; `region.world_px()` gives `[ix, iy]` back exactly.
+- Fields are row-major with interleaved channels; **row 0 is the southern-most row**. Image
+  export flips. The centre of pixel `(x, y)` is `origin + ((x + 0.5) px, (y + 0.5) px)`.
+- Helpers: `expand_px(n)`, `align_to(a)`, `is_aligned(a)`, `offset_of`, `contains_region`,
+  `intersect`, `coarsen(f)`, `refine(f)`, `rect()`, `pixel_center`. `DRect { min, max }`.
+- `WorldInfo { rect, height_range, sea_level, seed }`; default 16,384 m square at the origin,
+  heights 0 to 4,096 m, sea level 0. `height_span()`, `px_for_res(res)`, `grid_region(res)`.
+
+## 2. Data
+
+| Type | Content |
+|---|---|
+| `FieldKind` | `Height` (m, 1 ch), `Mask` (0..1, 1 ch), `Scalar` (any, `unit` tag, 1 ch), `Vector2` (2 ch), `Color` (linear Rec.709 RGBA, 4 ch) |
+| `Unit` | `None Metres Kilometres Millimetres Ratio Percent Degrees Radians MetresPerSecond Celsius Seconds Years Pixels Count` |
+| `Field` | `kind, region, channels, unit` + 64-byte aligned f32 storage (`AlignedVec`, no unsafe). `new, with_channels, filled, from_vec, from_fn, data, data_mut, index, get, get_clamped, set, row, row_mut, crop, paste, min_max, all_finite, bits_eq, bytes` |
+| `PathSet` / `PathCurve` / `Knot` / `CurveKind` | Bezier or polyline curves; knot `pos, handle_in, handle_out` (offsets), `elevation, width, strength, corner, attrs[4]`. `flatten(tol)` via kurbo: drawing `draw_tolerance(px) = max(0.25 px, 0.05 m)`, global work `GLOBAL_TOLERANCE_M = 0.5` |
+| `PointSet` / `Point` | columns `pos [f64;2], z, scale, yaw, class u16, color [u8;4]` of equal length |
+| `MaskSet` | `BTreeMap<Cow<'static, str>, Arc<Field>>`. Fixed keys `FIXED_KEYS` (snow, snow_depth, water, water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees, vegetation, wear, deposit, flow); open keys `user.<seg>(.<seg>)*` with `a-z 0-9 _ -`. `insert` rejects other keys |
+| `Data` | `Field(Arc<Field>) Paths(Arc<PathSet>) Points(Arc<PointSet>) Masks(Arc<MaskSet>)`; `From` for owned and `Arc` values |
+| `PortKind` | `Height Mask Scalar Vector2 Color Path Points Masks`; `connect_to` gives `Direct`, `Implicit` (Mask to Scalar, Height to Scalar) or `NeedsConvert` (the canvas inserts the node tagged `convert`) |
+| `ResourceId(u64)` / `Resource` | `Field`, `Bytes{name, bytes}`, `Text`, `Json` (draft; the store is E6's `project::resources`) |
+
+Standard output names: `height mask flow flow_dir wear deposit sediment soil_flow debris
+snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea) points masks`.
+
+## 3. Parameters (`params.rs`)
+
+- `ParamKind`: `Float{min,max,soft_min,soft_max,default,step,unit,log}`, `Int{min,max,default}`,
+  `Bool{default}`, `Enum{options:&[(id,label)], default:id}`, `Seed`, `Vec2{default}`,
+  `Vec3{default}`, `Angle{default}` (degrees), `Color{default}` (linear RGBA), `Gradient`,
+  `Curve1D`, `Text`, `FilePath{filters}`, `Transform2D`, `Transform3D`, `Region`,
+  `Paths{closed:Option<bool>, per_knot}`, `Paint{kind}`, `PaletteRef`,
+  `LayerList{item:&[ParamSpec], inputs:&[&str]}` (several parallel variadic inputs: connection
+  `i` of each named input belongs to item `i`), `Table{columns, max_rows}`.
+- `ParamSpec { id, label, group, kind, ui: UiHint, help, visible_when: Option<Cond>, mutation: Option<f32> }`
+  with const builders `new`, `float`, `.group() .help() .ui() .visible_when() .mutation()`.
+  `UiHint`: `Auto Slider Drag Dial Dropdown Segmented Multiline Hidden`. `Cond`: `Is IsNot
+  Greater Less All Any` over `CondValue::{Bool, Int, Enum}`.
+- `ParamValue` (JSON tagged `{"t":..,"v":..}`): `Float(f64) Int(i64) Bool Enum(String) Seed(u64)
+  Vec2 Vec3 Angle Color([f32;4]) Gradient(GradientValue) Curve1D(Vec<[f32;2]>) Text FilePath
+  Transform2D Transform3D Region(Option<DRect>) Paths(PathSet) Paint(Option<ResourceId>)
+  PaletteRef(Option<String>) List(Vec<Params>)` (LayerList items and Table rows).
+- `Params`: ordered map id to value. `Params::defaults(specs)`; `Params::normalize(specs, raw)`
+  checks every value (`ParamSpec::check`: wrong type and non-finite numbers are errors, numbers
+  are clamped to the hard range, gradients and curves sorted, path closure forced), fills
+  defaults and drops unknown ids. Evaluators hand nodes normalised params. Typed getters return
+  `Result<_, NodeError>` (`float, float32, int, bool, choice, seed, vec2, vec3, angle_deg, color,
+  gradient, curve, text, file_path, transform2d, transform3d, region, paths, paint, palette_ref,
+  list`), so nodes use `?` and never panic on a parameter.
+- Rule 9: params round-trip through JSON bit-exactly (`serde_json` with `float_roundtrip`);
+  `canonical_bytes()` (ordered JSON) is the form hashed into cache keys.
+
+## 4. NodeSpec (`spec.rs`)
+
+```rust
+pub struct NodeSpec {
+  pub type_id: &'static str,          // "pack.name", a-z 0-9 _, never changes
+  pub label, category, help: &'static str,
+  pub tags: &'static [&'static str],  // roles: "convert", "paint-mask", "output"
+  pub impl_version: u32,              // starts at 1; raised on any change of the result
+  pub inputs: &'static [InputSpec],   // {id, label, kind: PortKind, required, variadic}
+  pub outputs: &'static [OutputSpec], // {id, label, kind, upsample: Upsample}
+  pub params: &'static [ParamSpec],
+  pub actions: &'static [ActionSpec], // {id, label, help, needs: ActionNeeds{inputs_res, viewport, out_dir}}
+  pub locality: Locality,             // Pointwise | Halo | Pull | Global{base_res, default_res, max_res} | Vector
+  pub maskable: bool,                 // framework mask blend; needs `primary`
+  pub primary: Option<(&'static str, &'static str)>,   // (input, output) of the same kind
+  pub context_inputs: &'static [&'static str],         // read with ctx.coarse
+  pub cost: NodeCost,                 // {ns_per_px, mem_layers}; Q1b replaces with measurements
+  pub detail: bool,                   // exempt from resolution coherence
+}
+```
+
+`NodeSpec::new(type_id, label, category)` is a const base for struct-update syntax.
+`NodeSpec::validate()` lists every problem: type_id form, empty label, impl_version 0, no
+outputs, duplicate ids, `DeltaOf` naming a non-field input, a Vector node with a non-Path
+output, primary kinds, maskable without primary, unknown context inputs, Global resolutions
+out of order, LayerList inputs that are not variadic, float/int/enum defaults out of range.
+`Registry::add` refuses invalid specs.
+
+`Upsample`: `Smooth` (Catmull-Rom up, area average down), `DeltaOf(input)` (residual transfer
+`out_hi = in_hi + up(out_lo - down(in_hi))`, `down` a box/area filter), `Nearest` (id maps).
+Implemented in `ops::resample::{resample, resample_smooth, upsample}` and
+`ops::pyramid::residual_transfer`, all in world coordinates (tile-invariant).
+
+## 5. The Node trait (`node.rs`)
+
+```rust
+pub trait Node: Send + Sync + 'static {
+  fn spec(&self) -> &'static NodeSpec;
+  fn halo_m(&self, p: &Params, px: f64, input: &str) -> f64 { 0.0 }          // metres per input; ceil to px
+  fn align_px(&self, p: &Params) -> u32 { 1 }                                 // input regions aligned on the world grid
+  fn input_regions(&self, p: &Params, out: Region, w: &WorldInfo) -> InputPlan { InputPlan::FromHalo } // pure
+  fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError>  // Global only
+  fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError>;               // writes outputs exactly on ctx.region()
+  fn run_action(&self, id: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError>
+  fn conformance(&self) -> ConformanceCfg { ConformanceCfg::for_locality(self.spec().locality) }
+}
+```
+
+- `InputPlan::{FromHalo, Explicit(Vec<InputRequest{input, region, lod}>)}`. `FromHalo` means:
+  for every input, `out.expand_px(halo_px(halo_m, px)).align_to(align_px)`
+  (`node::default_input_requests`, `node::plan_inputs`; `halo_px` is a ceil that ignores float
+  noise below 1e-9 px).
+- `GlobalState(Arc<dyn SimState>)`; `SimState: Any + Send + Sync { fn bytes(&self) -> u64 }`;
+  read in the tile phase with `ctx.global::<T>()`.
+- `ActionResult::{ParamEdits(Vec<ParamEdit{param, value}>), GraphEdits(GraphPatch),
+  FileWritten(PathBuf), Paths(PathSet), Palette(terrane_color::Palette),
+  ResourceEdit(ResourceId, Resource), Image(Field)}`; the app applies one result as one undo step.
+- `ConformanceCfg { size, sim_res, param_sets_quick, param_sets_full, iteration_scale, tile_tol,
+  coherence_rms, max_ns_per_px, volume }`. Defaults (`for_locality`): Pointwise 1024, tile_tol 0
+  (bit-exact), 100 ns/px; Halo and Pull 512, 1e-5 of range; Global 256 with simulation
+  resolution 64-128 and `iteration_scale` 0.25, structural coherence test; Vector 512; 4
+  parameter sets in the quick tier and 16 in the full tier; coherence RMS 2 % of range.
+
+## 6. Contexts (`ctx.rs`)
+
+`EvalCtx<'a> { backend: &'a mut dyn CtxBackend }`. E1 supplies the real backend; E0b ships
+`MemBackend`. Methods:
+
+| Method | Meaning |
+|---|---|
+| `region() world() world_px() p() seed() quality()` | request region, world, its pixel (0,0) in world pixels, normalised params, node seed, `Quality::{Draft, Preview, Final}` |
+| `field(id) fields(id)` | input field(s) on that input's own padded, aligned region; `fields` in slot order (variadic) |
+| `paths(id) points(id) masks(id)` | other inputs |
+| `coarse(id)` | whole-world input at the simulation resolution |
+| `global::<T>()` | `prepare` result |
+| `parent(output)` | Global nodes: this node's output one refine level below, upsampled onto this region (at most 4x) |
+| `level()` | `LevelInfo { ratio_to_parent, is_final }` (`LevelInfo::FINAL` for direct requests) |
+| `fetch(id, r)` | lookup of a region declared in `input_regions`; anything else is `NodeError::Contract` |
+| `resource(id)` | `Option<Arc<Resource>>` |
+| `wants(output)` | skip outputs nobody wants |
+| `alloc(kind) try_alloc(kind) scratch(w,h,c)` | zero fields on the region (`try_alloc` reports the budget) |
+| `apply_coarse(&CoarseOutputs)` | outputs computed coarse; the backend brings each onto the region by its `Upsample` rule |
+| `set(id, impl Into<Data>)` | set an output; fields must cover exactly `region()` |
+| `stat(key, v) warn(msg)` | statistics and notices |
+| `cancelled() -> Result<(), NodeError>` | `Err(Cancelled)` once cancelled |
+| `progress(f)` | 0..1 |
+
+`PrepareCtx` (inputs at S on the world plus 5 % margin) and `ActionCtx` (plus `view: ViewInfo`
+with sun azimuth/elevation and camera, and `out_dir`) share the read methods, `alloc`, `stat`,
+`warn`, `cancelled`, `progress`.
+
+`CtxBackend: Send` is object safe. Besides the lookups above it has `discard_outputs()` (drop
+every output set so far: used after a failed GPU attempt or a failed eval), `eval_thread()`
+(the thread that entered `eval`, for the debug check) and `try_alloc` (budget hook).
+
+`MemBackend::new(spec, region)` with builders `with_world, with_params (normalises),
+with_seed, with_quality, with_level, input(id, data), coarse_input, parent_output, global,
+fetch_source, declare, declare_plan(node), resource, want`; runners `run(node)` (eval inside
+`catch_unwind`, then `validate_outputs`, outputs discarded on any error), `run_prepare`,
+`run_action`; readers `outputs, output, output_field, take_outputs, stats, warnings,
+last_progress, cancel_flag`.
+
+## 7. Rules for node authors
+
+1. **Output size**: every output field equals `ctx.region()` (checked by the backend).
+2. **Determinism**: the same bits for every thread count on the CPU path. Randomness only from
+   `ops::hash::hash(seed, salt, ix, iy, round)` keyed by world cell; a stream (`BlockRng`) is
+   seeded per world-aligned block, never per thread or band. Parallel updates are Jacobi or
+   merged in a fixed order. Maths that affects results uses `ops::fmath` (libm), never the std
+   `sin/exp/powf/mul_add ...` (clippy enforces it).
+3. **No hidden state**: no statics, no file writes outside `ctx`, no panic on a missing optional
+   input. Return `NodeError`; never panic across the node boundary (a panic becomes
+   `NodeError::Panic` but is a bug).
+4. **Pull nodes** declare every region they read in `input_regions`; `ctx.fetch` is a lookup.
+5. **Global nodes**: rotated or resampled working grids only in `prepare`; the tile phase works
+   on the world pixel grid.
+6. **Local pyramids**: a node that builds one in its tile phase returns `align_px` = the coarsest
+   factor, so coarse levels sit on the same lattice in every tile (`ops::pyramid` refuses
+   unaligned regions).
+7. **Packs do not depend on other packs.** Each pack has `pub fn register(r: &mut Registry)`
+   calling `r.add(node)`; problems are collected in `Registry::problems()`.
+8. **Bypass** passes `primary` through; **mask blend** of `maskable` nodes is done by the
+   framework (`out = lerp(primary_in, out, mask * strength)`).
+9. **impl_version** is raised on any change of the result.
+
+## 8. Thread rules (plan 2.9)
+
+- `eval` and `prepare` may be called for different regions **at the same time** on different
+  threads. Nodes hold no mutable state.
+- Parallel loops use **`ops::par` only** (`BAND_ROWS = 32`, `for_rows`, `for_rows_mut`,
+  `for_rows_mut_n`, `map_reduce`, `for_blocks`, `for_blocks_collect`, `for_each_chunk`,
+  `map_chunks`, `join`, `sort_by_key`; owner MT1a). Direct rayon calls, thread spawns,
+  thread-locals that affect results and reading the thread count are contract errors; a clippy
+  `disallowed-methods` rule checks this in terrane-core (except `ops/par.rs` and `eval/`),
+  terrane-light and every pack crate.
+- `ctx.fetch`, `ctx.coarse` and `ctx.parent` are called **only from the thread that entered
+  `eval`**, before any parallel section (debug assertion on the thread id when the backend
+  reports it; `MemBackend::run` does).
+- `CtxBackend` is `Send`: the engine can move a context to another thread (the GPU lane).
+- `ctx.cancelled()` is checked **at least once per band, chunk or iteration**; cancel latency
+  for a node is 100 ms.
+- Reductions (sums, means, volume) use the ordered reductions of `ops::par`
+  (`map_reduce`, `map_chunks`, `for_blocks_collect`); no atomics on float data.
+
+## 9. GPU hook
+
+A node never needs a GPU and holds no GPU code; `Node` and `NodeSpec` do not change for the
+GPU. Kernels are attached by `type_id` in the `GpuRegistry` and name the `impl_version` they
+match. `ops::hash` uses 32-bit word operations only and exports `TEST_VECTORS` (cells below and
+above 2^32 and negative cells), so the WGSL copy gives the same integers. The engine side (backend
+choice, backend tag in the cache key, attempt wrapper with CPU fallback, `CtxBackend: Send`,
+`discard_outputs`) and the kernel side are described in **`docs/gpu-contract.md`** (owner GP0).
+
+## 10. Graph, registry, variations
+
+- `Registry`: `add`, `try_add`, `get`, `spec`, `iter` (type_id order), `by_tag`, `by_category`,
+  `problems`.
+- `GraphDoc { nodes: BTreeMap<NodeId, NodeDoc>, edges: Vec<Edge>, next_id }`,
+  `NodeDoc { type_id, params, bypass, override_res, label, pos }`,
+  `Edge { from: PortRef, to: PortRef, slot }`. `add_node, insert_node, remove_node, connect`
+  (refuses loops: "This would create a loop", occupied slots), `disconnect, incoming, outgoing,
+  upstream, topo_order` (deterministic), `check(&Registry)` (unknown types and ports, kinds that
+  need Convert, missing required inputs, several wires into a single input, invalid params, loops).
+- `GraphPatch { ops: Vec<GraphOp> }` with `AddNode RemoveNode Connect Disconnect SetParam
+  SetBypass`; `apply` is atomic and returns the inverse; `with_fresh_ids(doc)` renumbers the
+  local ids of an action's patch.
+- `GraphSnapshot`: shared read-only copy with a revision; `inputs(node, port)` in slot order.
+- `variation::propose(graph, registry, selection, strength, rng) -> GraphPatch`: new seeds for
+  every `Seed` param of the selected nodes plus jitter of params that declare `mutation`
+  (Float/Int within the soft range, Angle, Vec2/Vec3, Color, Bool, Enum), deterministic.
+
+## 11. Errors
+
+`NodeError::{Contract(String), MissingInput(String), BadParam{id, msg}, Cancelled,
+OutOfBudget{bytes}, Io(String), Panic(String), Failed(String)}`; `GraphError::{NoNode,
+NodeExists, Cycle, Occupied, NoEdge}`.
+
+## 12. Conformance rules
+
+The harness (`terrane_testkit::conformance`, E7) checks rules 1-11 of plan 2.3 with the sizes of
+`ConformanceCfg`; rule 12 (GPU parity) is `terrane-testkit-gpu` (GP1c). Summary: output size;
+determinism at 1 and 4 threads (2 and 7 in the full tier); tile invariance (a) 3 x 3 tiles at an
+odd non-zero offset and (b) the coarse path with forced context resolution and a 32 px halo cap,
+bounds Pointwise bit-exact, Halo/Pull/Global 1e-5 of range, far-field 4/255; resolution
+coherence (RMS 2 % or a structural test; `detail` nodes exempt); cancel within 100 ms; no hidden
+state; finite output including the far corner of a 256K grid; volume; bypass and JSON
+round-trip; declared regions; speed guideline 100 ns/px for Pointwise.
