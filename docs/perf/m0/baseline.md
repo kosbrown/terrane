@@ -82,3 +82,18 @@ Times are the median wall time of several runs inside an evaluation pool of 1, 2
 | parallel efficiency at 4T, flow | 0.39 | speed-up / threads | median over 3 kernels; the formula divides by threads, so multiply its threads by this |
 | parallel efficiency at 4T, one tile per job | 0.96 | speed-up / threads | median over 8 kernels; the formula divides by threads, so multiply its threads by this |
 | threads (C on this machine) | 4.00 | threads | available_parallelism |
+
+## After M0 close: parallel resample and pyramid
+
+Measured 2026-12-18 on the same machine, release profile, base commit d9f0a42, `terrane-bench --only resample` and `--only low_pass` with `--attempts 8` (median of 40 runs per point; every resample and pyramid point at or below 0.24 foreign cores; the six `low_pass_sigma64` points ran while another agent's benchmark used 0.87-1.13 cores, before and after alike, so read that row as indicative). "Before" is the single-threaded code (the same bench binary built before the change, with the two new kernels `pyramid_build4` and `residual_transfer_4x` added to the bench first); "after" runs both resample passes, the box downsample and the residual-transfer passes in 32-row bands through `ops::par`. Outputs are bit-identical (test `resample_and_pyramid` in `crates/terrane-core/tests/kernel_threads.rs`). Raw data: `baseline.json`, key `after_m0_close`.
+
+| Kernel | ns/px 1T before | ns/px 4T before | 4T vs 1T before | ns/px 1T after M0 close | ns/px 2T after M0 close | ns/px 4T after M0 close | 4T vs 1T after M0 close | 4T after vs 4T before |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| resample_catmull_rom_up2 | 5.2 | 5.37 | 0.97x | 2.92 | 1.91 | 1.74 | 1.68x | 3.09x |
+| resample_area_down2 | 9.32 | 9.34 | 1.00x | 7.96 | 3.93 | 3.65 | 2.18x | 2.56x |
+| pyramid_downsample2 | 1.33 | 1.34 | 0.99x | 1.42 | 0.73 | 0.542 | 2.61x | 2.47x |
+| pyramid_build4 | 2.44 | 2.47 | 0.99x | 2.42 | 1.54 | 1.71 | 1.41x | 1.44x |
+| residual_transfer_4x | 8.34 | 8.19 | 1.02x | 5.31 | 2.69 | 2.26 | 2.34x | 3.62x |
+| low_pass_sigma64 | 29.9 | 19.2 | 1.56x | 20.6 | 11.4 | 8.51 | 2.42x | 2.26x |
+
+Notes: the 1T gain of the Catmull-Rom and residual-transfer rows comes from the vertical pass, which now accumulates a whole row tap by tap (the same additions in the same order per value, so the same bits). `pyramid_build4` scales least: `Pyramid::build` copies level 0 (4 MB) on the calling thread before the parallel levels, and its smallest levels (64 rows) are only two bands. `low_pass_sigma64` (blur, LOD path) gains from the parallel downsample and upsample; at 2.42x it is now "within estimate" (plan 2.9 halo row 2.5-3.5x, the bench allows 5 %), before it was 1.56x. Speed-ups at 4T are limited by memory bandwidth on this shared 4-core VM.

@@ -6,9 +6,14 @@
 //! same in every tile (the reason for `align_px`). Residual transfer is the `DeltaOf` upsample
 //! rule: `out_hi = in_hi + up(out_lo - down(in_hi))`, with `down` an area (box) filter and `up`
 //! Catmull-Rom.
+//!
+//! The loops run in bands of [`par::BAND_ROWS`] output rows through `ops::par` (M0 close); every
+//! value is computed by the same code whatever the band or thread, so the bits do not depend on
+//! the thread count. A call of at most 32 output rows is one band and runs as one job.
 
 use crate::error::NodeError;
 use crate::field::Field;
+use crate::ops::par;
 use crate::ops::resample::{Filter, resample};
 use crate::region::Region;
 
@@ -33,21 +38,23 @@ pub fn downsample(f: &Field, factor: u32) -> Result<Field, NodeError> {
     let sw = f.region.w as usize;
     let src = f.data();
     let dw = dst.w as usize;
-    let od = out.data_mut();
-    for y in 0..dst.h as usize {
-        for x in 0..dw {
-            for c in 0..ch {
-                let mut acc = 0.0f64;
-                for j in 0..k {
-                    let row = (y * k + j) * sw;
-                    for i in 0..k {
-                        acc += src[(row + x * k + i) * ch + c] as f64;
+    par::for_rows_mut(&mut out, |rows, od| {
+        for (r, y) in rows.enumerate() {
+            let y = y as usize;
+            for x in 0..dw {
+                for c in 0..ch {
+                    let mut acc = 0.0f64;
+                    for j in 0..k {
+                        let row = (y * k + j) * sw;
+                        for i in 0..k {
+                            acc += src[(row + x * k + i) * ch + c] as f64;
+                        }
                     }
+                    od[(r * dw + x) * ch + c] = (acc * inv) as f32;
                 }
-                od[(y * dw + x) * ch + c] = (acc * inv) as f32;
             }
         }
-    }
+    });
     Ok(out)
 }
 
@@ -103,15 +110,24 @@ pub fn residual_transfer(in_hi: &Field, out_lo: &Field) -> Result<Field, NodeErr
     }
     let down = resample(in_hi, out_lo.region, Filter::Area);
     let mut delta = out_lo.clone();
-    for (d, s) in delta.data_mut().iter_mut().zip(down.data()) {
-        *d -= *s;
-    }
+    let n = delta.region.w as usize * delta.channels as usize;
+    par::for_rows_mut(&mut delta, |rows, band| {
+        let s = &down.data()[rows.start as usize * n..rows.end as usize * n];
+        for (d, s) in band.iter_mut().zip(s) {
+            *d -= *s;
+        }
+    });
     let up = resample(&delta, in_hi.region, Filter::CatmullRom);
     let mut out = Field::with_channels(out_lo.kind, in_hi.region, in_hi.channels);
     out.unit = out_lo.unit;
-    for ((o, a), b) in out.data_mut().iter_mut().zip(in_hi.data()).zip(up.data()) {
-        *o = *a + *b;
-    }
+    let n = in_hi.region.w as usize * in_hi.channels as usize;
+    par::for_rows_mut(&mut out, |rows, band| {
+        let span = rows.start as usize * n..rows.end as usize * n;
+        let (a, b) = (&in_hi.data()[span.clone()], &up.data()[span]);
+        for ((o, a), b) in band.iter_mut().zip(a).zip(b) {
+            *o = *a + *b;
+        }
+    });
     Ok(out)
 }
 

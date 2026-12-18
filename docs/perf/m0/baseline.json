@@ -1,4 +1,307 @@
 {
+  "after_m0_close": {
+    "base_commit": "d9f0a42",
+    "date_utc": "2026-12-18",
+    "kernels": [
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 0.07688601786246722,
+            "median_ns": 3063616.0,
+            "ns_per_px": 2.92169189453125,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.12171113539194167,
+            "median_ns": 2001692.0,
+            "ns_per_px": 1.9089622497558594,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.13456475152228395,
+            "median_ns": 1822121.0,
+            "ns_per_px": 1.7377099990844727,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 1.781139999268838,
+        "after_vs_before_4t": 3.0906783907325583,
+        "before": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 5456729.0,
+            "ns_per_px": 5.20394229888916,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 5430709.5,
+            "ns_per_px": 5.179128170013428,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 5631590.0,
+            "ns_per_px": 5.370702743530273,
+            "runs": 40
+          }
+        },
+        "name": "resample_catmull_rom_up2",
+        "pixels": 1048576,
+        "speedup_4_vs_1_after": 1.681346079651132,
+        "speedup_4_vs_1_before": 0.9689499768271482,
+        "what": "ops::resample Catmull-Rom, 512^2 at 2 m to 1024^2 at 1 m"
+      },
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 2087566.5,
+            "ns_per_px": 7.963434219360352,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.2319988604215976,
+            "median_ns": 1030076.5,
+            "ns_per_px": 3.9294300079345703,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 955530.5,
+            "ns_per_px": 3.645059585571289,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 1.1705801946908039,
+        "after_vs_before_4t": 2.5620997969190937,
+        "before": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 2443664.0,
+            "ns_per_px": 9.32183837890625,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 2189829.0,
+            "ns_per_px": 8.353534698486328,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 2448164.5,
+            "ns_per_px": 9.339006423950195,
+            "runs": 40
+          }
+        },
+        "name": "resample_area_down2",
+        "pixels": 262144,
+        "speedup_4_vs_1_after": 2.184719901667189,
+        "speedup_4_vs_1_before": 0.9981616839881471,
+        "what": "ops::resample area average, 1024^2 at 1 m to 512^2 at 2 m (px = output)"
+      },
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 1484187.5,
+            "ns_per_px": 1.4154314994812012,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 765356.5,
+            "ns_per_px": 0.7299008369445801,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 568332.5,
+            "ns_per_px": 0.5420041084289551,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 0.9384403924706278,
+        "after_vs_before_4t": 2.4650077199526685,
+        "before": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 1392821.5,
+            "ns_per_px": 1.3282980918884277,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.18014218478531357,
+            "median_ns": 1326870.5,
+            "ns_per_px": 1.2654023170471191,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 1400944.0,
+            "ns_per_px": 1.3360443115234375,
+            "runs": 40
+          }
+        },
+        "name": "pyramid_downsample2",
+        "pixels": 1048576,
+        "speedup_4_vs_1_after": 2.611477436183924,
+        "speedup_4_vs_1_before": 0.9942021237108692,
+        "what": "ops::pyramid::downsample by 2 of 1024^2 (px = input)"
+      },
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 0.09431335014525388,
+            "median_ns": 2536395.0,
+            "ns_per_px": 2.4188947677612305,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 1615187.5,
+            "ns_per_px": 1.54036283493042,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 1797637.5,
+            "ns_per_px": 1.7143607139587402,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 1.0089670575758114,
+        "after_vs_before_4t": 1.439349145753802,
+        "before": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 2559139.0,
+            "ns_per_px": 2.440585136413574,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 2171597.0,
+            "ns_per_px": 2.0709962844848633,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 2587428.0,
+            "ns_per_px": 2.4675636291503906,
+            "runs": 40
+          }
+        },
+        "name": "pyramid_build4",
+        "pixels": 1048576,
+        "speedup_4_vs_1_after": 1.4109602186202725,
+        "speedup_4_vs_1_before": 0.9890667489105011,
+        "what": "ops::pyramid::Pyramid::build, 4 levels of 2x box down from 1024^2 (px = input)"
+      },
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 0.13122143284802879,
+            "median_ns": 5565288.5,
+            "ns_per_px": 5.3074727058410645,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.08432601283193997,
+            "median_ns": 2824116.5,
+            "ns_per_px": 2.6932873725891113,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0,
+            "median_ns": 2373850.5,
+            "ns_per_px": 2.2638802528381348,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 1.5710514378544795,
+        "after_vs_before_4t": 3.616402970616726,
+        "before": {
+          "1": {
+            "foreign_cores": 0.0,
+            "median_ns": 8743354.5,
+            "ns_per_px": 8.33831262588501,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 0.0,
+            "median_ns": 7686764.5,
+            "ns_per_px": 7.33066987991333,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.0281954208036997,
+            "median_ns": 8584800.0,
+            "ns_per_px": 8.187103271484375,
+            "runs": 40
+          }
+        },
+        "name": "residual_transfer_4x",
+        "pixels": 1048576,
+        "speedup_4_vs_1_after": 2.3444140648284297,
+        "speedup_4_vs_1_before": 1.018469213027677,
+        "what": "ops::pyramid::residual_transfer (DeltaOf rule), 256^2 at 4 m onto 1024^2 at 1 m"
+      },
+      {
+        "after": {
+          "1": {
+            "foreign_cores": 1.009532258208474,
+            "median_ns": 21577587.5,
+            "ns_per_px": 20.577991008758545,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 1.1329236773029077,
+            "median_ns": 11926929.0,
+            "ns_per_px": 11.374405860900879,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 0.8651463109892293,
+            "median_ns": 8928084.5,
+            "ns_per_px": 8.514484882354736,
+            "runs": 40
+          }
+        },
+        "after_vs_before_1t": 1.4546939272057176,
+        "after_vs_before_4t": 2.2582393233397378,
+        "before": {
+          "1": {
+            "foreign_cores": 0.9931096527981029,
+            "median_ns": 31388785.5,
+            "ns_per_px": 29.934678554534912,
+            "runs": 40
+          },
+          "2": {
+            "foreign_cores": 1.0514575003289863,
+            "median_ns": 21151561.0,
+            "ns_per_px": 20.171700477600098,
+            "runs": 40
+          },
+          "4": {
+            "foreign_cores": 1.0454199991834794,
+            "median_ns": 20161751.5,
+            "ns_per_px": 19.227744579315186,
+            "runs": 40
+          }
+        },
+        "name": "low_pass_sigma64",
+        "pixels": 1048576,
+        "speedup_4_vs_1_after": 2.4168216037829837,
+        "speedup_4_vs_1_before": 1.5568481488327044,
+        "what": "ops::blur::low_pass (LOD path), sigma 64 m, 1024^2 out"
+      }
+    ],
+    "mode": "terrane-bench --only resample / --only low_pass, --attempts 8 (median of 40 runs per point, a point with more than 0.25 foreign cores timed again); before = the same binary built from d9f0a42 plus the two new bench kernels",
+    "profile": "release (lto thin, codegen-units 4)",
+    "what": "M0 close, parallel resample and pyramid: ops::resample (both passes), ops::pyramid::downsample and residual_transfer run in 32-row bands through ops::par; outputs bit-identical to the single-threaded code (kernel_threads.rs resample_and_pyramid)"
+  },
   "cost_formula_inputs": [
     {
       "name": "disk_rate (write, fsync)",

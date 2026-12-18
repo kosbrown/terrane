@@ -510,7 +510,7 @@ fn kernels<'a>(
             pixels: px,
             bytes: 0,
             ns_px_estimate: POINTWISE_TARGET,
-            note: "the code has no ops::par loop yet, so it cannot scale",
+            note: "row bands through ops::par (M0 close)",
             run: Box::new(move || {
                 black_box(resample(&coarse, fine, Filter::CatmullRom));
                 Ok(())
@@ -530,9 +530,49 @@ fn kernels<'a>(
             pixels: px / 4,
             bytes: 0,
             ns_px_estimate: POINTWISE_TARGET,
-            note: "the code has no ops::par loop yet, so it cannot scale",
+            note: "row bands through ops::par (M0 close)",
             run: Box::new(move || {
                 black_box(resample(height, dst, Filter::Area));
+                Ok(())
+            }),
+        });
+    }
+    v.push(Kernel {
+        group: "resample",
+        name: "pyramid_build4",
+        what: format!(
+            "ops::pyramid::Pyramid::build, 4 levels of 2x box down from {SIZE}^2 (px = input)"
+        ),
+        class: Class::Pointwise,
+        pixels: px,
+        bytes: 0,
+        ns_px_estimate: POINTWISE_TARGET,
+        note: "row bands through ops::par (M0 close); level 0 is copied on the calling thread",
+        run: Box::new(move || {
+            black_box(pyramid::Pyramid::build(height, 4).map_err(e2s)?);
+            Ok(())
+        }),
+    });
+    {
+        let coarse = resample(
+            height,
+            Region::on_grid(4.0, 0, 0, SIZE / 4, SIZE / 4),
+            Filter::Area,
+        );
+        v.push(Kernel {
+            group: "resample",
+            name: "residual_transfer_4x",
+            what: format!(
+                "ops::pyramid::residual_transfer (DeltaOf rule), {}^2 at 4 m onto {SIZE}^2 at 1 m",
+                SIZE / 4
+            ),
+            class: Class::Pointwise,
+            pixels: px,
+            bytes: 0,
+            ns_px_estimate: POINTWISE_TARGET,
+            note: "area down + Catmull-Rom up + two pointwise passes, row bands through ops::par (M0 close)",
+            run: Box::new(move || {
+                black_box(pyramid::residual_transfer(height, &coarse).map_err(e2s)?);
                 Ok(())
             }),
         });
@@ -545,7 +585,7 @@ fn kernels<'a>(
         pixels: px,
         bytes: 0,
         ns_px_estimate: POINTWISE_TARGET,
-        note: "the code has no ops::par loop yet, so it cannot scale",
+        note: "row bands through ops::par (M0 close)",
         run: Box::new(move || {
             black_box(pyramid::downsample(height, 2).map_err(e2s)?);
             Ok(())
