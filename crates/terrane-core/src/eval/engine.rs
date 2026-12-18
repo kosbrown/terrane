@@ -1,4 +1,2882 @@
-//! evaluator engine (direct mode)
+//! The evaluator in direct mode: planning and the sequential reference executor (plan 2.4, 2.5,
+//! 2.9, 2.10).
 //!
-//! Stub module written by E0a. Owner: E1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Owner: E1. The parallel executor of the same [`Plan`] is E1d (`exec.rs`); tiled requests are
+//! E1c (`tiled.rs`).
+//!
+//! **Planning** ([`Engine::plan`]) is depth-first and pure: it reads the graph, the registry's
+//! specs and the planning functions of the nodes (`input_regions`, `halo_m`, `align_px`), never
+//! node data. It gives every step its cache key, its input regions and its backend. The steps
+//! are in dependency order (inputs first). A step is one of:
+//!
+//! - `Eval`: `Node::eval` on a region (also each refine level of a Global node),
+//! - `Prepare`: `Node::prepare` of a Global node at S on the world plus 5 %,
+//! - `Bypass`: the primary input passed through, other outputs zero,
+//! - `Resample`: the resample adapter (override world fields, Halo fallback, stable layout,
+//!   supersampled `prepare` inputs),
+//! - `Invalid`: a node that cannot run (unknown type, bad params, missing required input); it
+//!   fails at execution so the node gets an `Error` status and its dependants `Blocked`.
+//!
+//! **Cache key** (blake3): kind, type_id, impl_version, canonical params, override, region,
+//! quality, seed, world, level, backend tag, mask strength, resource revisions and the keys of
+//! every upstream step (with port names).
+//!
+//! **Execution** ([`Engine::execute`]) runs the steps in order on the calling thread: cache hit
+//! or `eval` inside `catch_unwind`, output validation, mask blend, store. Stored results of a
+//! request are pinned until their last consumer has run. A failed GPU attempt switches the
+//! kernel off and [`Engine::evaluate_full`] plans the request again (now CPU).
+
+use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
+use crate::data::{Data, Resource, ResourceId};
+use crate::error::NodeError;
+use crate::eval::backend::{
+    AttemptOutcome, BackendDecision, BackendSnapshot, BackendTag, JobSize, NodeQuery, Purpose,
+    attempt, reserve_bytes,
+};
+use crate::eval::budget::{Budget, BudgetGuard};
+use crate::eval::cache::{Cache, CacheKey, CacheValue, KeyHasher, Outputs};
+use crate::eval::fuse::fuse;
+use crate::eval::global::{prepare_region, sim_res, supersample};
+use crate::eval::levels::{cover, level_chain, level_regions};
+use crate::eval::mask_blend::{self, MASK_PORT};
+use crate::eval::request::{
+    CancelToken, EvalError, EvalOpts, EvalReport, NodeStatus, OVERRIDE_RES_RANGE, ResourceTable,
+    StepTiming,
+};
+use crate::eval::resample_adapter::{AdaptMode, adapt_field, adapt_outputs};
+use crate::eval::threads::{EVAL_PREFIX, EvalPool};
+use crate::field::{Field, FieldKind};
+use crate::graph::{GraphSnapshot, NodeId, PortRef};
+use crate::maskset::MaskSet;
+use crate::node::{GlobalState, Node, halo_px, plan_inputs};
+use crate::ops::resample::upsample;
+use crate::params::{ParamValue, Params};
+use crate::paths::PathSet;
+use crate::points::PointSet;
+use crate::region::Region;
+use crate::registry::Registry;
+use crate::spec::{Locality, NodeSpec, Upsample};
+use crate::world::WorldInfo;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::ThreadId;
+use std::time::Instant;
+
+/// Index of a step in a [`Plan`].
+pub type StepId = usize;
+
+/// Times a request is planned again after GPU failures before it gives up.
+pub const MAX_REPLANS: u32 = 4;
+
+/// One output of an upstream step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceRef {
+    pub step: StepId,
+    pub port: String,
+}
+
+/// The sources of one declared input region (one per variadic slot, in slot order).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputBinding {
+    pub input: String,
+    pub region: Region,
+    pub sources: Vec<SourceRef>,
+}
+
+/// What a step does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepKind {
+    Eval,
+    Prepare,
+    Bypass,
+    Resample {
+        source: StepId,
+        mode: AdaptMode,
+        /// For outputs with a `DeltaOf` rule: the named input at this step's region.
+        delta: Vec<(String, SourceRef)>,
+    },
+    Invalid(NodeError),
+}
+
+impl StepKind {
+    /// Short name for timings and keys.
+    pub fn name(&self) -> &'static str {
+        match self {
+            StepKind::Eval => "eval",
+            StepKind::Prepare => "prepare",
+            StepKind::Bypass => "bypass",
+            StepKind::Resample { .. } => "resample",
+            StepKind::Invalid(_) => "invalid",
+        }
+    }
+}
+
+/// One step of a plan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub key: CacheKey,
+    pub node: NodeId,
+    pub type_id: String,
+    pub impl_version: u32,
+    pub kind: StepKind,
+    /// The region the step writes (for `Prepare`: the simulation region).
+    pub region: Region,
+    /// Normalised params.
+    pub params: Params,
+    pub inputs: Vec<InputBinding>,
+    /// Whole-world inputs read with `ctx.coarse`.
+    pub coarse: Vec<(String, SourceRef)>,
+    /// The `Prepare` step of a Global node's tile phase.
+    pub global: Option<StepId>,
+    /// The level below (refine levels).
+    pub parent: Option<StepId>,
+    pub level: LevelInfo,
+    /// Framework blend mask of a maskable node.
+    pub mask: Option<SourceRef>,
+    pub strength: f32,
+    pub backend: BackendDecision,
+    /// False for fused intermediates (and invalid steps): never written to the cache.
+    pub store: bool,
+}
+
+impl Step {
+    /// Every step this one reads, sorted, without repeats.
+    pub fn deps(&self) -> Vec<StepId> {
+        let mut v: BTreeSet<StepId> = BTreeSet::new();
+        for b in &self.inputs {
+            v.extend(b.sources.iter().map(|s| s.step));
+        }
+        v.extend(self.coarse.iter().map(|(_, s)| s.step));
+        v.extend(self.global);
+        v.extend(self.parent);
+        v.extend(self.mask.iter().map(|s| s.step));
+        if let StepKind::Resample { source, delta, .. } = &self.kind {
+            v.insert(*source);
+            v.extend(delta.iter().map(|(_, s)| s.step));
+        }
+        v.into_iter().collect()
+    }
+}
+
+/// The plan of one request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub steps: Vec<Step>,
+    pub target: StepId,
+    pub port: String,
+    pub region: Region,
+    /// Messages for the user (Halo fallback ...).
+    pub notices: Vec<String>,
+    /// Fused chains, each from its first fused step to the stored step that ends it.
+    pub fused: Vec<Vec<StepId>>,
+}
+
+impl Plan {
+    /// The consumer steps of every step (sorted, without repeats).
+    pub fn consumers(&self) -> Vec<Vec<StepId>> {
+        let mut c = vec![Vec::new(); self.steps.len()];
+        for (i, s) in self.steps.iter().enumerate() {
+            for d in s.deps() {
+                c[d].push(i);
+            }
+        }
+        c
+    }
+
+    pub fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// Steps of one node.
+    pub fn steps_of(&self, node: NodeId) -> impl Iterator<Item = (StepId, &Step)> {
+        self.steps
+            .iter()
+            .enumerate()
+            .filter(move |(_, s)| s.node == node)
+    }
+}
+
+/// The result of a request with its report.
+#[derive(Debug)]
+pub struct EvalOutcome {
+    pub result: Result<Data, EvalError>,
+    pub report: EvalReport,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Planner
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Flags {
+    skip_override: bool,
+    skip_fallback: bool,
+    purpose: Purpose,
+}
+
+impl Flags {
+    const NORMAL: Flags = Flags {
+        skip_override: false,
+        skip_fallback: false,
+        purpose: Purpose::Eval,
+    };
+    /// Flags for the upstream of a node (internal skips do not propagate).
+    fn upstream(self) -> Flags {
+        Flags {
+            skip_override: false,
+            skip_fallback: false,
+            purpose: self.purpose,
+        }
+    }
+    fn context(self) -> Flags {
+        Flags {
+            purpose: Purpose::ContextPass,
+            ..self.upstream()
+        }
+    }
+}
+
+/// What a tile-phase step of a Global node gets besides its inputs.
+struct LevelCtx {
+    prepare: StepId,
+    level: LevelInfo,
+    parent: Option<StepId>,
+    coarse: Vec<(String, SourceRef)>,
+}
+
+struct Planner<'a> {
+    reg: &'a Registry,
+    g: &'a GraphSnapshot,
+    opts: &'a EvalOpts,
+    snap: &'a BackendSnapshot,
+    world_bytes: Vec<u8>,
+    steps: Vec<Step>,
+    by_key: HashMap<(CacheKey, NodeId), StepId>,
+    visiting: Vec<NodeId>,
+    notices: Vec<String>,
+}
+
+const CPU: BackendDecision = BackendDecision {
+    tag: BackendTag::Cpu,
+    cpu_reason: None,
+};
+
+fn quality_tag(q: Quality) -> u64 {
+    match q {
+        Quality::Draft => 0,
+        Quality::Preview => 1,
+        Quality::Final => 2,
+    }
+}
+
+fn hash_region(h: &mut KeyHasher, tag: &str, r: &Region) {
+    h.str("region", tag)
+        .f64("ox", r.origin.x)
+        .f64("oy", r.origin.y)
+        .f64("px", r.px)
+        .u64("w", r.w as u64)
+        .u64("h", r.h as u64);
+}
+
+impl<'a> Planner<'a> {
+    fn world(&self) -> &WorldInfo {
+        &self.opts.world
+    }
+
+    fn key_of(&self, st: &Step) -> CacheKey {
+        let mut h = KeyHasher::new(st.kind.name());
+        h.str("type", &st.type_id)
+            .u64("ver", st.impl_version as u64)
+            .bytes("params", &st.params.canonical_bytes());
+        let ov = self
+            .g
+            .node(st.node)
+            .and_then(|n| n.override_res)
+            .unwrap_or(0);
+        h.u64("override", ov as u64);
+        hash_region(&mut h, "out", &st.region);
+        h.u64("quality", quality_tag(self.opts.quality))
+            .u64("seed", self.opts.world.seed)
+            .bytes("world", &self.world_bytes)
+            .u64("ratio", st.level.ratio_to_parent as u64)
+            .u64("final", st.level.is_final as u64)
+            .bytes("backend", &st.backend.tag.key_bytes())
+            .f64("strength", st.strength as f64);
+        for (k, v) in st.params.iter() {
+            if let ParamValue::Paint(Some(id)) = v {
+                let rev = self.opts.resources.revision(*id).unwrap_or(u64::MAX);
+                h.str("res", k).u64("id", id.0).u64("rev", rev);
+            }
+        }
+        let src = |h: &mut KeyHasher, s: &SourceRef| {
+            h.key("src", &self.steps[s.step].key).str("port", &s.port);
+        };
+        for b in &st.inputs {
+            h.str("input", &b.input);
+            hash_region(&mut h, "in", &b.region);
+            h.u64("slots", b.sources.len() as u64);
+            for s in &b.sources {
+                src(&mut h, s);
+            }
+        }
+        for (id, s) in &st.coarse {
+            h.str("coarse", id);
+            src(&mut h, s);
+        }
+        if let Some(gs) = st.global {
+            h.key("global", &self.steps[gs].key);
+        }
+        if let Some(p) = st.parent {
+            h.key("parent", &self.steps[p].key);
+        }
+        if let Some(m) = &st.mask {
+            h.str("mask", "");
+            src(&mut h, m);
+        }
+        match &st.kind {
+            StepKind::Resample {
+                source,
+                mode,
+                delta,
+            } => {
+                h.key("rs-src", &self.steps[*source].key);
+                match mode {
+                    AdaptMode::ByRule => h.u64("mode", 0),
+                    AdaptMode::BoxDown(k) => h.u64("mode", 1).u64("factor", *k as u64),
+                };
+                for (o, s) in delta {
+                    h.str("delta", o);
+                    src(&mut h, s);
+                }
+            }
+            StepKind::Invalid(e) => {
+                h.str("error", &e.to_string()).u64("node", st.node.0);
+            }
+            _ => {}
+        }
+        h.finish()
+    }
+
+    fn push(&mut self, mut st: Step) -> StepId {
+        st.key = self.key_of(&st);
+        if let Some(i) = self.by_key.get(&(st.key, st.node)) {
+            return *i;
+        }
+        let i = self.steps.len();
+        self.by_key.insert((st.key, st.node), i);
+        self.steps.push(st);
+        i
+    }
+
+    fn base_step(&self, node: NodeId, type_id: &str, ver: u32, kind: StepKind, r: Region) -> Step {
+        Step {
+            key: CacheKey([0; 32]),
+            node,
+            type_id: type_id.to_string(),
+            impl_version: ver,
+            kind,
+            region: r,
+            params: Params::new(),
+            inputs: Vec::new(),
+            coarse: Vec::new(),
+            global: None,
+            parent: None,
+            level: LevelInfo::FINAL,
+            mask: None,
+            strength: 1.0,
+            backend: CPU,
+            store: true,
+        }
+    }
+
+    fn invalid(&mut self, node: NodeId, type_id: &str, r: Region, e: NodeError) -> StepId {
+        let mut st = self.base_step(node, type_id, 0, StepKind::Invalid(e), r);
+        st.store = false;
+        self.push(st)
+    }
+
+    /// Plan node `id` on region `r` (cycle-checked entry).
+    fn node_at(&mut self, id: NodeId, r: Region, f: Flags) -> Result<StepId, EvalError> {
+        if self.visiting.contains(&id) {
+            return Err(EvalError::Cycle);
+        }
+        self.visiting.push(id);
+        let out = self.node_inner(id, r, f);
+        self.visiting.pop();
+        out
+    }
+
+    /// The sources of input `port` of `id` (slot order) planned on `r`.
+    fn sources(
+        &mut self,
+        id: NodeId,
+        port: &str,
+        r: Region,
+        f: Flags,
+    ) -> Result<Vec<SourceRef>, EvalError> {
+        let refs: Vec<PortRef> = self.g.inputs(id, port).into_iter().cloned().collect();
+        let mut v = Vec::with_capacity(refs.len());
+        for p in refs {
+            let step = self.node_at(p.node, r, f)?;
+            v.push(SourceRef { step, port: p.port });
+        }
+        Ok(v)
+    }
+
+    /// The sources of `port` on `p`, box-filtered from a 2x supersample when `ss`.
+    fn context_sources(
+        &mut self,
+        id: NodeId,
+        port: &str,
+        p: Region,
+        ss: bool,
+        f: Flags,
+    ) -> Result<Vec<SourceRef>, EvalError> {
+        if !ss {
+            return self.sources(id, port, p, f);
+        }
+        let fine = self.sources(id, port, p.refine(2), f)?;
+        let mut out = Vec::with_capacity(fine.len());
+        for s in fine {
+            let src = &self.steps[s.step];
+            let (node, ty, ver) = (src.node, src.type_id.clone(), src.impl_version);
+            let st = self.base_step(
+                node,
+                &ty,
+                ver,
+                StepKind::Resample {
+                    source: s.step,
+                    mode: AdaptMode::BoxDown(2),
+                    delta: Vec::new(),
+                },
+                p,
+            );
+            let step = self.push(st);
+            out.push(SourceRef { step, port: s.port });
+        }
+        Ok(out)
+    }
+
+    /// A resample step of node `id` from `src` onto `r` by the output rules, with the `DeltaOf`
+    /// inputs planned on `r`.
+    fn resample_to(
+        &mut self,
+        id: NodeId,
+        spec: &'static NodeSpec,
+        src: StepId,
+        r: Region,
+        f: Flags,
+    ) -> Result<StepId, EvalError> {
+        if self.steps[src].region == r {
+            return Ok(src);
+        }
+        let mut delta = Vec::new();
+        for o in spec.outputs {
+            if let Upsample::DeltaOf(input) = o.upsample
+                && let Some(s) = self.sources(id, input, r, f.upstream())?.into_iter().next()
+            {
+                delta.push((o.id.to_string(), s));
+            }
+        }
+        let st = self.base_step(
+            id,
+            spec.type_id,
+            spec.impl_version,
+            StepKind::Resample {
+                source: src,
+                mode: AdaptMode::ByRule,
+                delta,
+            },
+            r,
+        );
+        Ok(self.push(st))
+    }
+
+    fn node_inner(&mut self, id: NodeId, r: Region, f: Flags) -> Result<StepId, EvalError> {
+        let doc = self.g.node(id).ok_or(EvalError::NoNode(id))?;
+        let raw = doc.params.clone();
+        let bypass = doc.bypass;
+        let override_res = doc.override_res;
+        let type_id = doc.type_id.clone();
+        let Some(node) = self.reg.get(&type_id).cloned() else {
+            return Ok(self.invalid(
+                id,
+                &type_id,
+                r,
+                NodeError::Contract(format!("unknown node type `{type_id}`")),
+            ));
+        };
+        let spec = node.spec();
+        let params = match Params::normalize(spec.params, &raw) {
+            Ok(p) => p,
+            Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
+        };
+        if bypass {
+            return self.plan_bypass(id, spec, r, f);
+        }
+        if let Some(res) = override_res
+            && !f.skip_override
+        {
+            let res = res.clamp(OVERRIDE_RES_RANGE.0, OVERRIDE_RES_RANGE.1);
+            let w = self.world().grid_region(res);
+            if w != r {
+                let src = self.node_inner(
+                    id,
+                    w,
+                    Flags {
+                        skip_override: true,
+                        ..f
+                    },
+                )?;
+                return self.resample_to(id, spec, src, r, f);
+            }
+        }
+        for i in spec.inputs {
+            if i.required && self.g.inputs(id, i.id).is_empty() {
+                return Ok(self.invalid(id, &type_id, r, NodeError::MissingInput(i.id.into())));
+            }
+        }
+        match spec.locality {
+            Locality::Global { .. } => self.plan_global(id, node.as_ref(), &params, &raw, r, f),
+            Locality::Halo if !f.skip_fallback => {
+                let cap = self.opts.halo_cap_px.max(1);
+                let halo = |px: f64| {
+                    spec.inputs
+                        .iter()
+                        .map(|i| halo_px(node.halo_m(&params, px, i.id), px))
+                        .max()
+                        .unwrap_or(0)
+                };
+                if halo(r.px) <= cap {
+                    return self.plan_eval(id, node.as_ref(), &params, &raw, r, f, None);
+                }
+                let mut k: u32 = 2;
+                while halo(r.px * k as f64) > cap && k < (1 << 20) {
+                    k *= 2;
+                }
+                let rc = cover(&r, r.px * k as f64);
+                self.notices.push(format!(
+                    "{} ran at 1/{k} resolution: its halo is above {cap} px",
+                    spec.label
+                ));
+                let src = self.node_inner(
+                    id,
+                    rc,
+                    Flags {
+                        skip_fallback: true,
+                        ..f
+                    },
+                )?;
+                self.resample_to(id, spec, src, r, f)
+            }
+            _ => self.plan_eval(id, node.as_ref(), &params, &raw, r, f, None),
+        }
+    }
+
+    fn plan_bypass(
+        &mut self,
+        id: NodeId,
+        spec: &'static NodeSpec,
+        r: Region,
+        f: Flags,
+    ) -> Result<StepId, EvalError> {
+        let mut st = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Bypass, r);
+        if let Some((input, _)) = spec.primary {
+            let sources = self.sources(id, input, r, f.upstream())?;
+            st.inputs.push(InputBinding {
+                input: input.to_string(),
+                region: r,
+                sources,
+            });
+        }
+        Ok(self.push(st))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn plan_eval(
+        &mut self,
+        id: NodeId,
+        node: &dyn Node,
+        params: &Params,
+        raw: &Params,
+        r: Region,
+        f: Flags,
+        global: Option<LevelCtx>,
+    ) -> Result<StepId, EvalError> {
+        let spec = node.spec();
+        let mut st = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Eval, r);
+        st.params = params.clone();
+        let up = f.upstream();
+        for q in plan_inputs(node, params, r, self.world()) {
+            let sources = self.sources(id, q.input, q.region, up)?;
+            st.inputs.push(InputBinding {
+                input: q.input.to_string(),
+                region: q.region,
+                sources,
+            });
+        }
+        match global {
+            Some(l) => {
+                st.global = Some(l.prepare);
+                st.level = l.level;
+                st.parent = l.parent;
+                st.coarse = l.coarse;
+            }
+            None => {
+                if !spec.context_inputs.is_empty() {
+                    let cres = crate::eval::global::context_res(self.world(), self.opts, &r);
+                    let p = prepare_region(self.world(), cres);
+                    let ss = supersample(self.world(), cres, &r);
+                    for c in spec.context_inputs {
+                        if let Some(s) = self
+                            .context_sources(id, c, p, ss, up.context())?
+                            .into_iter()
+                            .next()
+                        {
+                            st.coarse.push((c.to_string(), s));
+                        }
+                    }
+                }
+            }
+        }
+        if spec.maskable && spec.primary.is_some() {
+            st.mask = self.sources(id, MASK_PORT, r, up)?.into_iter().next();
+            st.strength = mask_blend::strength(raw);
+        }
+        let wanted: Vec<&str> = spec.outputs.iter().map(|o| o.id).collect();
+        st.backend = self.snap.plan(&NodeQuery {
+            spec,
+            params,
+            quality: self.opts.quality,
+            level: st.level,
+            wanted: &wanted,
+            purpose: f.purpose,
+        });
+        Ok(self.push(st))
+    }
+
+    fn plan_global(
+        &mut self,
+        id: NodeId,
+        node: &dyn Node,
+        params: &Params,
+        raw: &Params,
+        r: Region,
+        f: Flags,
+    ) -> Result<StepId, EvalError> {
+        let spec = node.spec();
+        let s = sim_res(spec, params, raw, self.opts).unwrap_or(self.opts.context_res.max(1));
+        let p = prepare_region(self.world(), s);
+        let ss = supersample(self.world(), s, &r);
+        let ctx = f.context();
+        let mut prep = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Prepare, p);
+        prep.params = params.clone();
+        prep.level = LevelInfo {
+            ratio_to_parent: 1,
+            is_final: false,
+        };
+        for i in spec.inputs {
+            let sources = self.context_sources(id, i.id, p, ss, ctx)?;
+            prep.inputs.push(InputBinding {
+                input: i.id.to_string(),
+                region: p,
+                sources,
+            });
+        }
+        let coarse: Vec<(String, SourceRef)> = spec
+            .context_inputs
+            .iter()
+            .filter_map(|c| {
+                prep.inputs
+                    .iter()
+                    .find(|b| b.input == *c)
+                    .and_then(|b| b.sources.first())
+                    .map(|s| (c.to_string(), s.clone()))
+            })
+            .collect();
+        prep.coarse = coarse.clone();
+        let wanted: Vec<&str> = spec.outputs.iter().map(|o| o.id).collect();
+        prep.backend = self.snap.plan(&NodeQuery {
+            spec,
+            params,
+            quality: self.opts.quality,
+            level: prep.level,
+            wanted: &wanted,
+            purpose: Purpose::Prepare,
+        });
+        // The key of the prepare step includes S (through its region) and the supersample flag
+        // (through the resample steps of its inputs).
+        let prep_id = self.push(prep);
+        let chain = level_chain(self.world().px_for_res(s), r.px);
+        let regions = level_regions(&chain, r);
+        let mut prev = None;
+        for (l, lr) in chain.iter().zip(regions.iter()) {
+            let level = LevelInfo {
+                ratio_to_parent: l.ratio_to_parent,
+                is_final: l.is_final,
+            };
+            let step = self.plan_eval(
+                id,
+                node,
+                params,
+                raw,
+                *lr,
+                f,
+                Some(LevelCtx {
+                    prepare: prep_id,
+                    level,
+                    parent: prev,
+                    coarse: coarse.clone(),
+                }),
+            )?;
+            prev = Some(step);
+        }
+        let last = prev.ok_or(EvalError::BadRegion(r))?;
+        self.resample_to(id, spec, last, r, f)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The step backend
+// ---------------------------------------------------------------------------------------------
+
+/// The real [`CtxBackend`] of one step.
+struct StepBackend<'a> {
+    spec: &'static NodeSpec,
+    region: Region,
+    world: &'a WorldInfo,
+    params: &'a Params,
+    seed: u64,
+    quality: Quality,
+    level: LevelInfo,
+    fields: BTreeMap<String, Vec<Arc<Field>>>,
+    paths: BTreeMap<String, Arc<PathSet>>,
+    points: BTreeMap<String, Arc<PointSet>>,
+    masks: BTreeMap<String, Arc<MaskSet>>,
+    declared: Vec<(String, Region, Option<Arc<Field>>)>,
+    coarse: BTreeMap<String, Arc<Field>>,
+    parents: BTreeMap<String, Arc<Field>>,
+    global: Option<GlobalState>,
+    resources: &'a ResourceTable,
+    outputs: Outputs,
+    stats: Vec<(&'static str, f64)>,
+    warnings: Vec<String>,
+    cancel: &'a CancelToken,
+    cache: &'a Cache,
+    charged: Cell<u64>,
+    failed_alloc: Cell<u64>,
+    thread: Option<ThreadId>,
+}
+
+static NO_FIELDS: [Arc<Field>; 0] = [];
+
+impl CtxBackend for StepBackend<'_> {
+    fn region(&self) -> Region {
+        self.region
+    }
+    fn world(&self) -> &WorldInfo {
+        self.world
+    }
+    fn params(&self) -> &Params {
+        self.params
+    }
+    fn seed(&self) -> u64 {
+        self.seed
+    }
+    fn quality(&self) -> Quality {
+        self.quality
+    }
+    fn level(&self) -> LevelInfo {
+        self.level
+    }
+    fn fields(&self, id: &str) -> &[Arc<Field>] {
+        self.fields.get(id).map_or(&NO_FIELDS, |v| v.as_slice())
+    }
+    fn paths(&self, id: &str) -> Option<&PathSet> {
+        self.paths.get(id).map(|p| p.as_ref())
+    }
+    fn points(&self, id: &str) -> Option<&PointSet> {
+        self.points.get(id).map(|p| p.as_ref())
+    }
+    fn masks(&self, id: &str) -> Option<&MaskSet> {
+        self.masks.get(id).map(|m| m.as_ref())
+    }
+    fn coarse(&self, id: &str) -> Option<&Field> {
+        self.coarse.get(id).map(|f| f.as_ref())
+    }
+    fn global_state(&self) -> Option<&GlobalState> {
+        self.global.as_ref()
+    }
+    fn parent(&self, output: &str) -> Option<&Field> {
+        self.parents.get(output).map(|f| f.as_ref())
+    }
+    fn fetch(&self, id: &str, r: Region) -> Result<Arc<Field>, NodeError> {
+        let hit = self
+            .declared
+            .iter()
+            .find(|(i, d, _)| i == id && d.contains_region(&r));
+        match hit {
+            None => Err(NodeError::Contract(format!(
+                "fetch of `{id}` at {r:?} was not declared in input_regions"
+            ))),
+            Some((_, _, None)) => Err(NodeError::MissingInput(id.to_string())),
+            Some((_, d, Some(f))) => {
+                if *d == r && f.region == r {
+                    Ok(f.clone())
+                } else {
+                    f.crop(&r).map(Arc::new)
+                }
+            }
+        }
+    }
+    fn resource(&self, id: ResourceId) -> Option<Arc<Resource>> {
+        self.resources.get(id)
+    }
+    fn wants(&self, output: &str) -> bool {
+        self.spec.output(output).is_some()
+    }
+    fn apply_coarse(&mut self, c: &CoarseOutputs) -> Result<(), NodeError> {
+        for (id, f) in &c.outputs {
+            let spec = self
+                .spec
+                .output(id)
+                .ok_or_else(|| NodeError::Contract(format!("undeclared output `{id}`")))?;
+            let delta_in = match spec.upsample {
+                Upsample::DeltaOf(i) => self.fields(i).first().map(|f| f.as_ref()),
+                _ => None,
+            };
+            let up = upsample(f, self.region, spec.upsample, delta_in)?;
+            self.outputs.insert(id.clone(), Data::from(up));
+        }
+        Ok(())
+    }
+    fn set_output(&mut self, id: &str, d: Data) {
+        self.outputs.insert(id.to_string(), d);
+    }
+    fn stat(&mut self, key: &'static str, v: f64) {
+        self.stats.push((key, v));
+    }
+    fn warn(&mut self, msg: String) {
+        self.warnings.push(msg);
+    }
+    fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+    fn progress(&self, _f: f32) {}
+    fn discard_outputs(&mut self) {
+        self.outputs.clear();
+    }
+    fn eval_thread(&self) -> Option<ThreadId> {
+        self.thread
+    }
+    fn try_alloc(&self, kind: FieldKind, region: Region, channels: u8) -> Result<Field, NodeError> {
+        let bytes = region.pixel_count() * channels as u64 * 4;
+        if self.cache.charge_evicting(bytes) {
+            self.charged.set(self.charged.get() + bytes);
+            Ok(Field::with_channels(kind, region, channels))
+        } else {
+            self.failed_alloc.set(self.failed_alloc.get().max(bytes));
+            Err(NodeError::OutOfBudget { bytes })
+        }
+    }
+}
+
+impl StepBackend<'_> {
+    /// Check the outputs (plan 2.4 step 5): declared, of the declared kind, fields exactly on
+    /// the region, every output set.
+    fn validate(&self) -> Result<(), NodeError> {
+        for (id, d) in &self.outputs {
+            let o = self
+                .spec
+                .output(id)
+                .ok_or_else(|| NodeError::Contract(format!("undeclared output `{id}`")))?;
+            if d.kind() != o.kind {
+                return Err(NodeError::Contract(format!(
+                    "output `{id}` is {:?}, declared {:?}",
+                    d.kind(),
+                    o.kind
+                )));
+            }
+            if let Data::Field(f) = d
+                && f.region != self.region
+            {
+                return Err(NodeError::Contract(format!(
+                    "output `{id}` covers {:?}, not the region {:?}",
+                    f.region, self.region
+                )));
+            }
+        }
+        for o in self.spec.outputs {
+            if !self.outputs.contains_key(o.id) {
+                return Err(NodeError::Contract(format!(
+                    "wanted output `{}` was not set",
+                    o.id
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".into())
+}
+
+/// A zero value of an output kind on a region (bypass).
+fn zero_of(kind: crate::data::PortKind, r: Region) -> Data {
+    match kind.field_kind() {
+        Some(k) => Data::from(Field::new(k, r)),
+        None => match kind {
+            crate::data::PortKind::Path => Data::from(PathSet::default()),
+            crate::data::PortKind::Points => Data::from(PointSet::default()),
+            _ => Data::from(MaskSet::default()),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Executor
+// ---------------------------------------------------------------------------------------------
+
+/// A finished step held during a request. Pinned cache entries are unpinned on drop.
+struct Slot<'c> {
+    value: CacheValue,
+    pinned: Option<(&'c Cache, CacheKey)>,
+    _guard: Option<BudgetGuard>,
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        if let Some((c, k)) = self.pinned.take() {
+            c.unpin(&k);
+        }
+    }
+}
+
+/// Cache entries pinned by the pull pass; unpinned on drop unless a slot took them over.
+struct PrePins<'c> {
+    cache: &'c Cache,
+    keys: Vec<Option<CacheKey>>,
+}
+
+impl Drop for PrePins<'_> {
+    fn drop(&mut self) {
+        for k in self.keys.iter().flatten() {
+            self.cache.unpin(k);
+        }
+    }
+}
+
+enum StepFail {
+    Node(NodeError),
+    Replan,
+    Strict(crate::gpu::types::GpuError),
+}
+
+fn outputs_of<'s>(slots: &'s [Option<Slot>], s: &SourceRef) -> Option<&'s Data> {
+    slots
+        .get(s.step)?
+        .as_ref()?
+        .value
+        .as_outputs()?
+        .get(&s.port)
+}
+
+/// The evaluator: registry, cache and budget, plus evaluation pools for `EvalOpts::threads`.
+pub struct Engine {
+    reg: Arc<Registry>,
+    cache: Arc<Cache>,
+    pools: Mutex<BTreeMap<u32, Arc<EvalPool>>>,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine")
+            .field("nodes", &self.reg.len())
+            .field("cache", &self.cache)
+            .finish()
+    }
+}
+
+impl Engine {
+    /// An engine over `reg` whose cache charges `budget`.
+    pub fn new(reg: Arc<Registry>, budget: Budget) -> Self {
+        Self {
+            reg,
+            cache: Arc::new(Cache::new(budget)),
+            pools: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.reg
+    }
+
+    pub fn cache(&self) -> &Arc<Cache> {
+        &self.cache
+    }
+
+    pub fn budget(&self) -> &Budget {
+        self.cache.budget()
+    }
+
+    /// The shrink call: evict unpinned cache entries until the cache holds at most `bytes`
+    /// (the app calls it with 1 GB before it starts a build child). Returns the bytes freed.
+    pub fn shrink(&self, bytes: u64) -> u64 {
+        self.cache.shrink_to(bytes)
+    }
+
+    /// The backend snapshot of a request: the GPU setup of `opts` and `opts.largest_job`
+    /// (the region when unset) as the largest job.
+    pub fn snapshot(opts: &EvalOpts, region: Region) -> BackendSnapshot {
+        let largest = opts.largest_job.unwrap_or(JobSize::new(region.w, region.h));
+        BackendSnapshot::take(opts.compute.as_ref(), largest)
+    }
+
+    fn pool(&self, threads: u32) -> Result<Arc<EvalPool>, EvalError> {
+        let mut g = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(p) = g.get(&threads) {
+            return Ok(p.clone());
+        }
+        let p = Arc::new(
+            EvalPool::new(EVAL_PREFIX, threads.max(1), 0)
+                .map_err(|e| EvalError::Threads(e.to_string()))?,
+        );
+        g.insert(threads, p.clone());
+        Ok(p)
+    }
+
+    /// Run `f` in the pool of `opts.threads` (or on the caller's pool).
+    fn in_pool<R: Send>(
+        &self,
+        opts: &EvalOpts,
+        f: impl FnOnce() -> R + Send,
+    ) -> Result<R, EvalError> {
+        match opts.threads {
+            None => Ok(f()),
+            Some(n) => Ok(self.pool(n)?.install(f)),
+        }
+    }
+
+    /// Plan a request with a fresh backend snapshot (pure; see the module documentation).
+    pub fn plan(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+    ) -> Result<Plan, EvalError> {
+        let snap = Self::snapshot(opts, region);
+        self.in_pool(opts, || self.plan_with(g, target, region, opts, &snap))?
+    }
+
+    /// Plan a request against a given backend snapshot.
+    pub fn plan_with(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        snap: &BackendSnapshot,
+    ) -> Result<Plan, EvalError> {
+        if region.is_empty() {
+            return Err(EvalError::BadRegion(region));
+        }
+        let doc = g.node(target.node).ok_or(EvalError::NoNode(target.node))?;
+        if let Some(spec) = self.reg.spec(&doc.type_id)
+            && spec.output(&target.port).is_none()
+        {
+            return Err(EvalError::NoOutput {
+                node: target.node,
+                port: target.port.clone(),
+            });
+        }
+        let mut p = Planner {
+            reg: &self.reg,
+            g,
+            opts,
+            snap,
+            world_bytes: serde_json::to_vec(&opts.world).unwrap_or_default(),
+            steps: Vec::new(),
+            by_key: HashMap::new(),
+            visiting: Vec::new(),
+            notices: Vec::new(),
+        };
+        let t = p.node_at(target.node, region, Flags::NORMAL)?;
+        let mut plan = Plan {
+            steps: p.steps,
+            target: t,
+            port: target.port.clone(),
+            region,
+            notices: p.notices,
+            fused: Vec::new(),
+        };
+        if opts.fuse {
+            let reg = &self.reg;
+            fuse(&mut plan, &|ty: &str| reg.spec(ty).map(|s| s.locality));
+        }
+        Ok(plan)
+    }
+
+    /// Plan and execute, with a re-plan after a failed GPU attempt.
+    pub fn evaluate(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> Result<Data, EvalError> {
+        self.evaluate_full(g, target, region, opts, cancel).result
+    }
+
+    /// [`Engine::evaluate`] with the report (status per node, timings, notices).
+    pub fn evaluate_full(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> EvalOutcome {
+        let t0 = Instant::now();
+        let snap = Self::snapshot(opts, region);
+        let r = self.in_pool(opts, || {
+            let mut report = EvalReport::default();
+            for _ in 0..=MAX_REPLANS {
+                let plan = match self.plan_with(g, target, region, opts, &snap) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        return EvalOutcome {
+                            result: Err(e),
+                            report,
+                        };
+                    }
+                };
+                match self.run(&plan, opts, cancel, &snap, &mut report) {
+                    Some(result) => return EvalOutcome { result, report },
+                    None => report.replans += 1,
+                }
+            }
+            EvalOutcome {
+                result: Err(EvalError::Node {
+                    node: target.node,
+                    error: NodeError::Failed("too many GPU re-plans".into()),
+                }),
+                report,
+            }
+        });
+        let mut out = r.unwrap_or_else(|e| EvalOutcome {
+            result: Err(e),
+            report: EvalReport::default(),
+        });
+        out.report.total = t0.elapsed();
+        out
+    }
+
+    /// Execute a plan once with the sequential reference executor. A failed GPU attempt ends
+    /// the run with an error asking for a re-plan (use [`Engine::evaluate_full`] to re-plan).
+    pub fn execute(&self, plan: &Plan, opts: &EvalOpts, cancel: &CancelToken) -> EvalOutcome {
+        let t0 = Instant::now();
+        let snap = Self::snapshot(opts, plan.region);
+        let r = self.in_pool(opts, || {
+            let mut report = EvalReport::default();
+            let result = self
+                .run(plan, opts, cancel, &snap, &mut report)
+                .unwrap_or_else(|| {
+                    Err(EvalError::Node {
+                        node: plan.steps[plan.target].node,
+                        error: NodeError::Failed("a GPU attempt failed; plan again".into()),
+                    })
+                });
+            EvalOutcome { result, report }
+        });
+        let mut out = r.unwrap_or_else(|e| EvalOutcome {
+            result: Err(e),
+            report: EvalReport::default(),
+        });
+        out.report.total = t0.elapsed();
+        out
+    }
+
+    /// The reference executor. `None` = a GPU attempt failed and the request must be planned
+    /// again.
+    fn run(
+        &self,
+        plan: &Plan,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+        snap: &BackendSnapshot,
+        report: &mut EvalReport,
+    ) -> Option<Result<Data, EvalError>> {
+        report.notices.extend(plan.notices.iter().cloned());
+        let n = plan.steps.len();
+        let consumers = plan.consumers();
+        let use_cache = !opts.bypass_cache;
+        // Pull: a stored step found in the cache needs none of its inputs. Its entry is pinned
+        // now, so it stays until it is used.
+        let mut needed = vec![false; n];
+        let mut pre = PrePins {
+            cache: &self.cache,
+            keys: vec![None; n],
+        };
+        needed[plan.target] = true;
+        for i in (0..n).rev() {
+            let st = &plan.steps[i];
+            if !needed[i] {
+                continue;
+            }
+            if st.store && use_cache && self.cache.pin(&st.key) {
+                pre.keys[i] = Some(st.key);
+                continue;
+            }
+            for d in st.deps() {
+                needed[d] = true;
+            }
+        }
+        let runs = |j: usize, pre: &PrePins| needed[j] && pre.keys[j].is_none();
+        let mut remaining: Vec<usize> = consumers
+            .iter()
+            .map(|c| c.iter().filter(|j| runs(**j, &pre)).count())
+            .collect();
+        let mut slots: Vec<Option<Slot>> = (0..n).map(|_| None).collect();
+        let mut failed: Vec<Option<NodeId>> = vec![None; n];
+        let mut errors: BTreeMap<NodeId, NodeError> = BTreeMap::new();
+        for i in 0..n {
+            let st = &plan.steps[i];
+            if !needed[i] {
+                report.set_status(st.node, NodeStatus::Cached);
+                continue;
+            }
+            let mut prepinned = pre.keys[i].take();
+            let was_pre = prepinned.is_some();
+            if cancel.is_cancelled() {
+                if let Some(k) = prepinned {
+                    self.cache.unpin(&k);
+                }
+                for s in &plan.steps[i..] {
+                    report.set_status(s.node, NodeStatus::Cancelled);
+                }
+                return Some(Err(EvalError::Cancelled));
+            }
+            let deps = st.deps();
+            if let Some(origin) = deps.iter().find_map(|d| failed[*d]) {
+                failed[i] = Some(origin);
+                report.set_status(st.node, NodeStatus::Blocked(origin));
+            } else {
+                let t = Instant::now();
+                let hit = if prepinned.is_some() {
+                    self.cache.get(&st.key)
+                } else {
+                    None
+                };
+                let cached = hit.is_some();
+                if !cached && let Some(k) = prepinned.take() {
+                    self.cache.unpin(&k);
+                }
+                let value = match hit {
+                    Some(v) => Ok(v),
+                    None => self.run_step(plan, i, &slots, opts, cancel, snap, report),
+                };
+                match value {
+                    Ok(v) => {
+                        let mut pinned = None;
+                        let mut guard = None;
+                        if cached {
+                            report.cache_hits += 1;
+                            pinned = prepinned.take().map(|k| (self.cache.as_ref(), k));
+                        } else {
+                            report.computed += 1;
+                            if st.store
+                                && use_cache
+                                && self.cache.insert(st.key, v.clone())
+                                && self.cache.pin(&st.key)
+                            {
+                                pinned = Some((self.cache.as_ref(), st.key));
+                            } else {
+                                guard = Some(self.budget().force_guard(v.bytes()));
+                            }
+                        }
+                        report.set_status(
+                            st.node,
+                            if cached {
+                                NodeStatus::Cached
+                            } else {
+                                NodeStatus::Done
+                            },
+                        );
+                        report.timings.push(StepTiming {
+                            step: i,
+                            node: st.node,
+                            what: st.kind.name(),
+                            region: st.region,
+                            cached,
+                            time: t.elapsed(),
+                        });
+                        slots[i] = Some(Slot {
+                            value: v,
+                            pinned,
+                            _guard: guard,
+                        });
+                    }
+                    Err(StepFail::Replan) => return None,
+                    Err(StepFail::Strict(error)) => {
+                        return Some(Err(EvalError::Gpu {
+                            node: st.node,
+                            error,
+                        }));
+                    }
+                    Err(StepFail::Node(e)) if e.is_cancelled() || cancel.is_cancelled() => {
+                        for s in &plan.steps[i..] {
+                            report.set_status(s.node, NodeStatus::Cancelled);
+                        }
+                        return Some(Err(EvalError::Cancelled));
+                    }
+                    Err(StepFail::Node(e)) => {
+                        failed[i] = Some(st.node);
+                        report.set_status(st.node, NodeStatus::Error(e.to_string()));
+                        errors.entry(st.node).or_insert(e);
+                    }
+                }
+            }
+            if let Some(k) = prepinned {
+                // The entry vanished or the step failed: give the pin back.
+                self.cache.unpin(&k);
+            }
+            if was_pre {
+                continue; // a cache hit of the pull pass read none of its inputs
+            }
+            // Release inputs whose last consumer has run (consumer reference count).
+            for d in deps {
+                remaining[d] = remaining[d].saturating_sub(1);
+                if remaining[d] == 0 && d != plan.target {
+                    slots[d] = None;
+                }
+            }
+        }
+        let ts = &plan.steps[plan.target];
+        if let Some(origin) = failed[plan.target] {
+            return Some(Err(match errors.get(&origin) {
+                Some(e) if origin == ts.node => EvalError::Node {
+                    node: origin,
+                    error: e.clone(),
+                },
+                _ => EvalError::Blocked {
+                    node: ts.node,
+                    by: origin,
+                },
+            }));
+        }
+        let out = slots[plan.target]
+            .as_ref()
+            .and_then(|s| s.value.as_outputs())
+            .and_then(|o| o.get(&plan.port))
+            .cloned()
+            .ok_or_else(|| EvalError::NoOutput {
+                node: ts.node,
+                port: plan.port.clone(),
+            });
+        Some(out)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_step(
+        &self,
+        plan: &Plan,
+        i: StepId,
+        slots: &[Option<Slot>],
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+        snap: &BackendSnapshot,
+        report: &mut EvalReport,
+    ) -> Result<CacheValue, StepFail> {
+        let st = &plan.steps[i];
+        let spec = match &st.kind {
+            StepKind::Invalid(e) => return Err(StepFail::Node(e.clone())),
+            _ => self
+                .reg
+                .spec(&st.type_id)
+                .ok_or_else(|| StepFail::Node(NodeError::Contract("unknown type".into())))?,
+        };
+        let missing = |s: &SourceRef| {
+            StepFail::Node(NodeError::MissingInput(format!(
+                "output `{}` of the upstream node",
+                s.port
+            )))
+        };
+        match &st.kind {
+            StepKind::Resample {
+                source,
+                mode,
+                delta,
+            } => {
+                let src = slots
+                    .get(*source)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.value.as_outputs())
+                    .ok_or_else(|| StepFail::Node(NodeError::Failed("resample source".into())))?;
+                let mut d = BTreeMap::new();
+                for (o, s) in delta {
+                    if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
+                        d.insert(o.clone(), f.clone());
+                    }
+                }
+                return adapt_outputs(spec, src, st.region, *mode, &d)
+                    .map(|o| CacheValue::Outputs(Arc::new(o)))
+                    .map_err(StepFail::Node);
+            }
+            StepKind::Bypass => {
+                let mut out = Outputs::new();
+                for o in spec.outputs {
+                    out.insert(o.id.to_string(), zero_of(o.kind, st.region));
+                }
+                if let (Some((_, pout)), Some(b)) = (spec.primary, st.inputs.first())
+                    && let Some(s) = b.sources.first()
+                {
+                    let d = outputs_of(slots, s).ok_or_else(|| missing(s))?;
+                    let d = match d {
+                        Data::Field(f) if f.region != st.region => {
+                            Data::from(f.crop(&st.region).map_err(StepFail::Node)?)
+                        }
+                        other => other.clone(),
+                    };
+                    out.insert(pout.to_string(), d);
+                }
+                return Ok(CacheValue::Outputs(Arc::new(out)));
+            }
+            _ => {}
+        }
+        let node = self
+            .reg
+            .get(&st.type_id)
+            .cloned()
+            .ok_or_else(|| StepFail::Node(NodeError::Contract("unknown type".into())))?;
+        // Inputs.
+        let mut b = StepBackend {
+            spec,
+            region: st.region,
+            world: &opts.world,
+            params: &st.params,
+            seed: opts.world.seed,
+            quality: opts.quality,
+            level: st.level,
+            fields: BTreeMap::new(),
+            paths: BTreeMap::new(),
+            points: BTreeMap::new(),
+            masks: BTreeMap::new(),
+            declared: Vec::new(),
+            coarse: BTreeMap::new(),
+            parents: BTreeMap::new(),
+            global: None,
+            resources: &opts.resources,
+            outputs: Outputs::new(),
+            stats: Vec::new(),
+            warnings: Vec::new(),
+            cancel,
+            cache: &self.cache,
+            charged: Cell::new(0),
+            failed_alloc: Cell::new(0),
+            thread: None,
+        };
+        for bind in &st.inputs {
+            let first_req = !b.declared.iter().any(|(id, _, _)| *id == bind.input);
+            let mut first_field = None;
+            for s in &bind.sources {
+                let d = outputs_of(slots, s).ok_or_else(|| missing(s))?;
+                match d {
+                    Data::Field(f) => {
+                        if first_field.is_none() {
+                            first_field = Some(f.clone());
+                        }
+                        if first_req {
+                            b.fields
+                                .entry(bind.input.clone())
+                                .or_default()
+                                .push(f.clone());
+                        }
+                    }
+                    Data::Paths(p) if first_req => {
+                        b.paths
+                            .entry(bind.input.clone())
+                            .or_insert_with(|| p.clone());
+                    }
+                    Data::Points(p) if first_req => {
+                        b.points
+                            .entry(bind.input.clone())
+                            .or_insert_with(|| p.clone());
+                    }
+                    Data::Masks(m) if first_req => {
+                        b.masks
+                            .entry(bind.input.clone())
+                            .or_insert_with(|| m.clone());
+                    }
+                    _ => {}
+                }
+            }
+            b.declared
+                .push((bind.input.clone(), bind.region, first_field));
+        }
+        for (id, s) in &st.coarse {
+            if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
+                b.coarse.insert(id.clone(), f.clone());
+            }
+        }
+        if let Some(gs) = st.global
+            && matches!(st.kind, StepKind::Eval)
+        {
+            b.global = slots
+                .get(gs)
+                .and_then(|s| s.as_ref())
+                .and_then(|s| s.value.as_state())
+                .cloned();
+        }
+        if let Some(p) = st.parent {
+            let po = slots
+                .get(p)
+                .and_then(|s| s.as_ref())
+                .and_then(|s| s.value.as_outputs())
+                .cloned();
+            if let Some(po) = po {
+                for o in spec.outputs {
+                    if let Some(Data::Field(f)) = po.get(o.id) {
+                        let delta = match o.upsample {
+                            Upsample::DeltaOf(inp) => b.fields(inp).first().cloned(),
+                            _ => None,
+                        };
+                        let up = adapt_field(f, st.region, o.upsample, delta.as_deref())
+                            .map_err(StepFail::Node)?;
+                        b.parents.insert(o.id.to_string(), Arc::new(up));
+                    }
+                }
+            }
+        }
+        let release = |b: &StepBackend| self.budget().release(b.charged.get());
+        // Prepare.
+        if st.kind == StepKind::Prepare {
+            b.thread = Some(std::thread::current().id());
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                let mut ctx = PrepareCtx::new(&mut b);
+                node.prepare(&mut ctx)
+            }))
+            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))));
+            release(&b);
+            self.collect(st.node, &mut b, report);
+            let s = r.map_err(StepFail::Node)?;
+            if b.failed_alloc.get() > 0 {
+                return Err(StepFail::Node(NodeError::OutOfBudget {
+                    bytes: b.failed_alloc.get(),
+                }));
+            }
+            return Ok(CacheValue::State(s));
+        }
+        // Eval: GPU attempt first when planned.
+        b.thread = Some(std::thread::current().id());
+        let mut done = false;
+        if st.backend.is_gpu()
+            && let (Some(setup), Some(kernel)) = (snap.setup(), snap.kernel(&st.type_id))
+        {
+            let reserve = reserve_bytes(spec, kernel.spec(), st.region, spec.outputs.len());
+            match attempt(setup, kernel, spec, &mut b, reserve) {
+                AttemptOutcome::Done => done = true,
+                AttemptOutcome::Failed(n) => {
+                    release(&b);
+                    report.gpu_notices.push(n);
+                    return Err(StepFail::Replan);
+                }
+                AttemptOutcome::Strict(e) => {
+                    release(&b);
+                    return Err(StepFail::Strict(e));
+                }
+                AttemptOutcome::Cancelled => {
+                    release(&b);
+                    return Err(StepFail::Node(NodeError::Cancelled));
+                }
+            }
+        }
+        let r = if done {
+            Ok(())
+        } else {
+            catch_unwind(AssertUnwindSafe(|| {
+                let mut ctx = EvalCtx::new(&mut b);
+                node.eval(&mut ctx)
+            }))
+            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))))
+        };
+        b.thread = None;
+        release(&b);
+        let r = r.and_then(|()| {
+            if b.failed_alloc.get() > 0 {
+                Err(NodeError::OutOfBudget {
+                    bytes: b.failed_alloc.get(),
+                })
+            } else {
+                b.validate()
+            }
+        });
+        if let Err(e) = r {
+            b.discard_outputs();
+            self.collect(st.node, &mut b, report);
+            return Err(StepFail::Node(e));
+        }
+        // Mask blend (plan 2.4 step 6).
+        if let Some((pin, pout)) = spec.primary
+            && spec.maskable
+        {
+            let mask = st
+                .mask
+                .as_ref()
+                .and_then(|s| outputs_of(slots, s))
+                .and_then(Data::as_field)
+                .cloned();
+            let has_mask = st.mask.is_some();
+            let prim = b.fields(pin).first().cloned();
+            if !mask_blend::is_identity(has_mask, st.strength)
+                && let (Some(a), Some(Data::Field(o))) = (prim, b.outputs.get(pout))
+            {
+                if has_mask && mask.is_none() {
+                    return Err(StepFail::Node(NodeError::MissingInput(MASK_PORT.into())));
+                }
+                let bl = mask_blend::blend(&a, o, mask.as_deref(), st.strength)
+                    .map_err(StepFail::Node)?;
+                b.outputs.insert(pout.to_string(), Data::from(bl));
+            }
+        }
+        self.collect(st.node, &mut b, report);
+        Ok(CacheValue::Outputs(Arc::new(std::mem::take(
+            &mut b.outputs,
+        ))))
+    }
+
+    fn collect(&self, node: NodeId, b: &mut StepBackend, report: &mut EvalReport) {
+        for w in b.warnings.drain(..) {
+            report.warnings.push((node, w));
+        }
+        for (k, v) in b.stats.drain(..) {
+            report.stats.push((node, k, v));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::PortKind;
+    use crate::eval::backend::MockExecutor;
+    use crate::eval::mask_blend::STRENGTH_PARAM;
+    use crate::gpu::cost::StaticCost;
+    use crate::gpu::registry::GpuRegistry;
+    use crate::gpu::types::{
+        ComputePolicy, GpuCtx, GpuError, GpuKernel, GpuKernelSpec, GpuOutput, GpuSetup, GpuTol,
+        TolScale,
+    };
+    use crate::graph::{Edge, GraphDoc, NodeDoc};
+    use crate::node::{InputPlan, InputRequest, SimState};
+    use crate::params::{ParamKind, ParamSpec};
+    use crate::spec::{InputSpec, OutputSpec};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    // ---- test nodes -------------------------------------------------------------------------
+
+    static P_V: &[ParamSpec] = &[
+        ParamSpec::float("v", "Value", -1e6, 1e6, 0.0),
+        ParamSpec::float("slope", "Slope", -1e3, 1e3, 0.25),
+    ];
+    static CONST: NodeSpec = NodeSpec {
+        params: P_V,
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.konst", "Const", "t")
+    };
+    /// Pointwise source: v + slope * (world x index) + 0.5 * slope * (world y index).
+    struct Konst(Arc<AtomicUsize>);
+    impl Node for Konst {
+        fn spec(&self) -> &'static NodeSpec {
+            &CONST
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let v = ctx.p().float32("v")?;
+            let s = ctx.p().float32("slope")?;
+            let [ox, oy] = ctx.world_px();
+            let f = Field::from_fn(FieldKind::Height, ctx.region(), |x, y, _| {
+                v + s * (ox + x as i64) as f32 + 0.5 * s * (oy + y as i64) as f32
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static P_K: &[ParamSpec] = &[ParamSpec::float("k", "Add", -1e6, 1e6, 1.0)];
+    static ADD: NodeSpec = NodeSpec {
+        params: P_K,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("aux", "Aux", PortKind::Mask),
+        ],
+        maskable: true,
+        primary: Some(("a", "height")),
+        ..NodeSpec::new("t.add", "Add", "t")
+    };
+    /// Pointwise: a + k; aux = 1.
+    struct Add(Arc<AtomicUsize>);
+    impl Node for Add {
+        fn spec(&self) -> &'static NodeSpec {
+            &ADD
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let k = ctx.p().float32("k")?;
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&ctx.region())?;
+            for v in o.data_mut() {
+                *v += k;
+            }
+            ctx.set("height", o);
+            let aux = Field::filled(FieldKind::Mask, ctx.region(), 1.0);
+            ctx.set("aux", aux);
+            Ok(())
+        }
+    }
+
+    static P_BLUR: &[ParamSpec] = &[
+        ParamSpec::float("r", "Radius m", 0.0, 1e6, 2.0),
+        ParamSpec::new(
+            "align",
+            "Align",
+            ParamKind::Int {
+                min: 1,
+                max: 64,
+                default: 8,
+            },
+        ),
+    ];
+    static BLUR: NodeSpec = NodeSpec {
+        params: P_BLUR,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.blur", "Blur", "t")
+    };
+    /// Halo: box mean over a square of radius ceil(r/px); requires an aligned input region.
+    struct Blur(Arc<AtomicUsize>);
+    impl Node for Blur {
+        fn spec(&self) -> &'static NodeSpec {
+            &BLUR
+        }
+        fn halo_m(&self, p: &Params, _px: f64, _input: &str) -> f64 {
+            p.float("r").unwrap_or(0.0)
+        }
+        fn align_px(&self, p: &Params) -> u32 {
+            p.int("align").unwrap_or(1) as u32
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let al = self.align_px(ctx.p());
+            if !a.region.is_aligned(al) {
+                return Err(NodeError::Contract("input not aligned".into()));
+            }
+            let r = ctx.region();
+            let rad = halo_px(ctx.p().float("r")?, r.px) as i64;
+            let [ax, ay] = a
+                .region
+                .offset_of(&r)
+                .ok_or(NodeError::Contract("no cover".into()))?;
+            let f = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+                let mut s = 0.0f64;
+                let mut n = 0.0f64;
+                for dy in -rad..=rad {
+                    for dx in -rad..=rad {
+                        s += a.get_clamped(ax as i64 + x as i64 + dx, ay as i64 + y as i64 + dy, 0)
+                            as f64;
+                        n += 1.0;
+                    }
+                }
+                (s / n) as f32
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static P_PULL: &[ParamSpec] = &[ParamSpec::new(
+        "bad",
+        "Bad",
+        ParamKind::Bool { default: false },
+    )];
+    static PULL: NodeSpec = NodeSpec {
+        params: P_PULL,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Pull,
+        ..NodeSpec::new("t.pull", "Pull", "t")
+    };
+    /// Pull: the output pixel reads the input 3 px to the east.
+    struct Pull;
+    impl Node for Pull {
+        fn spec(&self) -> &'static NodeSpec {
+            &PULL
+        }
+        fn input_regions(&self, _p: &Params, out: Region, _w: &WorldInfo) -> InputPlan {
+            let [x, y] = out.world_px();
+            InputPlan::Explicit(vec![InputRequest {
+                input: "a",
+                region: Region::on_grid(out.px, x + 3, y, out.w, out.h),
+                lod: 0,
+            }])
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            let [x, y] = r.world_px();
+            let shift = if ctx.p().bool("bad")? { 4 } else { 3 };
+            let src = ctx.fetch("a", Region::on_grid(r.px, x + shift, y, r.w, r.h))?;
+            let mut f = Field::new(FieldKind::Height, r);
+            f.data_mut().copy_from_slice(src.data());
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    struct Mean(f64);
+    impl SimState for Mean {
+        fn bytes(&self) -> u64 {
+            8
+        }
+    }
+    type LevelLog = Arc<Mutex<Vec<(LevelInfo, bool, f64)>>>;
+    static P_SIM: &[ParamSpec] = &[ParamSpec::float("gain", "Gain", 0.0, 10.0, 1.0)];
+    static SIM: NodeSpec = NodeSpec {
+        params: P_SIM,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        context_inputs: &["a"],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.sim", "Sim", "t")
+    };
+    /// Global: prepare = mean of the input; tile phase = input + mean (+ parent detail check).
+    struct Sim {
+        prepares: Arc<AtomicUsize>,
+        evals: Arc<AtomicUsize>,
+        levels: LevelLog,
+    }
+    impl Node for Sim {
+        fn spec(&self) -> &'static NodeSpec {
+            &SIM
+        }
+        fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            self.prepares.fetch_add(1, Ordering::SeqCst);
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let m = a.data().iter().map(|v| *v as f64).sum::<f64>() / a.data().len() as f64;
+            Ok(GlobalState::new(Mean(m)))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            self.evals.fetch_add(1, Ordering::SeqCst);
+            let m = ctx
+                .global::<Mean>()
+                .ok_or(NodeError::Contract("no state".into()))?
+                .0;
+            let has_parent = ctx.parent("height").is_some();
+            let has_coarse = ctx.coarse("a").is_some();
+            if !has_coarse {
+                return Err(NodeError::Contract("no coarse input".into()));
+            }
+            self.levels
+                .lock()
+                .unwrap()
+                .push((ctx.level(), has_parent, ctx.region().px));
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&ctx.region())?;
+            let g = ctx.p().float("gain")?;
+            for v in o.data_mut() {
+                *v += (m * g) as f32;
+            }
+            ctx.set("height", o);
+            Ok(())
+        }
+    }
+
+    static FAIL: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("a", "A", PortKind::Height).optional()],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.fail", "Fail", "t")
+    };
+    struct Fail;
+    impl Node for Fail {
+        fn spec(&self) -> &'static NodeSpec {
+            &FAIL
+        }
+        fn eval(&self, _ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            Err(NodeError::Failed("broken on purpose".into()))
+        }
+    }
+    static PANIC: NodeSpec = NodeSpec {
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.panic", "Panic", "t")
+    };
+    struct Panic;
+    impl Node for Panic {
+        fn spec(&self) -> &'static NodeSpec {
+            &PANIC
+        }
+        fn eval(&self, _ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            panic!("node bug")
+        }
+    }
+    static SLOW: NodeSpec = NodeSpec {
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.slow", "Slow", "t")
+    };
+    /// Runs for up to 20 s, checking cancel every millisecond.
+    struct Slow;
+    impl Node for Slow {
+        fn spec(&self) -> &'static NodeSpec {
+            &SLOW
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            for _ in 0..20_000 {
+                ctx.cancelled()?;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let f = ctx.alloc(FieldKind::Height);
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+    static P_BIG: &[ParamSpec] = &[ParamSpec::new(
+        "mb",
+        "MB",
+        ParamKind::Int {
+            min: 0,
+            max: 1 << 20,
+            default: 1,
+        },
+    )];
+    static BIG: NodeSpec = NodeSpec {
+        params: P_BIG,
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.big", "Big", "t")
+    };
+    /// Allocates `mb` MiB of scratch through the budget.
+    struct Big;
+    impl Node for Big {
+        fn spec(&self) -> &'static NodeSpec {
+            &BIG
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let mb = ctx.p().int("mb")? as u32;
+            // A Scalar scratch field of `mb` MiB; a budget failure fails the step afterwards.
+            let _scratch = ctx.scratch(512, 512 * mb, 1);
+            let f = ctx.alloc(FieldKind::Height);
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+    // ---- rig --------------------------------------------------------------------------------
+
+    struct Rig {
+        engine: Engine,
+        konst: Arc<AtomicUsize>,
+        add: Arc<AtomicUsize>,
+        blur: Arc<AtomicUsize>,
+        prepares: Arc<AtomicUsize>,
+        sim_evals: Arc<AtomicUsize>,
+        levels: LevelLog,
+    }
+
+    fn rig(budget: u64) -> Rig {
+        let konst = Arc::new(AtomicUsize::new(0));
+        let add = Arc::new(AtomicUsize::new(0));
+        let blur = Arc::new(AtomicUsize::new(0));
+        let prepares = Arc::new(AtomicUsize::new(0));
+        let sim_evals = Arc::new(AtomicUsize::new(0));
+        let levels: LevelLog = Arc::new(Mutex::new(Vec::new()));
+        let mut reg = Registry::new();
+        reg.add(Konst(konst.clone()));
+        reg.add(Add(add.clone()));
+        reg.add(Blur(blur.clone()));
+        reg.add(Pull);
+        reg.add(Sim {
+            prepares: prepares.clone(),
+            evals: sim_evals.clone(),
+            levels: levels.clone(),
+        });
+        reg.add(Fail);
+        reg.add(Panic);
+        reg.add(Slow);
+        reg.add(Big);
+        assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+        Rig {
+            engine: Engine::new(Arc::new(reg), Budget::new(budget)),
+            konst,
+            add,
+            blur,
+            prepares,
+            sim_evals,
+            levels,
+        }
+    }
+
+    const GB: u64 = 1 << 30;
+
+    fn wire(g: &mut GraphDoc, a: NodeId, ap: &str, b: NodeId, bp: &str) {
+        g.connect(Edge {
+            from: PortRef::new(a, ap),
+            to: PortRef::new(b, bp),
+            slot: 0,
+        })
+        .unwrap();
+    }
+
+    fn node(ty: &str, params: &[(&str, ParamValue)]) -> NodeDoc {
+        let mut n = NodeDoc::new(ty);
+        for (k, v) in params {
+            n.params.set(*k, v.clone());
+        }
+        n
+    }
+
+    fn snap(g: &GraphDoc) -> GraphSnapshot {
+        GraphSnapshot::new(g.clone(), 0)
+    }
+
+    fn field(d: Data) -> Arc<Field> {
+        d.as_field().cloned().unwrap()
+    }
+
+    fn eval(r: &Rig, g: &GraphDoc, t: NodeId, region: Region, o: &EvalOpts) -> EvalOutcome {
+        r.engine.evaluate_full(
+            &snap(g),
+            &PortRef::new(t, "height"),
+            region,
+            o,
+            &CancelToken::new(),
+        )
+    }
+
+    fn reg(px: f64, x: i64, y: i64, w: u32, h: u32) -> Region {
+        Region::on_grid(px, x, y, w, h)
+    }
+
+    /// const -> add
+    fn chain2(k: f64) -> (GraphDoc, NodeId, NodeId) {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(5.0))]));
+        let a = g.add_node(node("t.add", &[("k", ParamValue::Float(k))]));
+        wire(&mut g, c, "height", a, "a");
+        (g, c, a)
+    }
+
+    // ---- definition of done -----------------------------------------------------------------
+
+    #[test]
+    fn cache_hit_and_invalidation() {
+        let r = rig(GB);
+        let (mut g, c, a) = chain2(1.0);
+        let region = reg(1.0, 3, 5, 16, 8);
+        // Without fusion, so Konst's result is a cache entry of its own.
+        let o = EvalOpts {
+            fuse: false,
+            ..EvalOpts::default()
+        };
+        let first = eval(&r, &g, a, region, &o);
+        let f1 = field(first.result.unwrap());
+        assert_eq!(f1.get(0, 0, 0), Some(5.0 + 0.25 * 3.0 + 0.125 * 5.0 + 1.0));
+        assert_eq!(first.report.status_of(a), Some(&NodeStatus::Done));
+        assert_eq!(
+            (r.konst.load(Ordering::SeqCst), r.add.load(Ordering::SeqCst)),
+            (1, 1)
+        );
+        // Same request: every step from the cache.
+        let second = eval(&r, &g, a, region, &o);
+        assert!(field(second.result.unwrap()).bits_eq(&f1));
+        assert_eq!(second.report.status_of(a), Some(&NodeStatus::Cached));
+        assert_eq!(second.report.computed, 0);
+        assert_eq!(
+            (r.konst.load(Ordering::SeqCst), r.add.load(Ordering::SeqCst)),
+            (1, 1)
+        );
+        // Change the downstream param: only Add recomputes.
+        g.nodes
+            .get_mut(&a)
+            .unwrap()
+            .params
+            .set("k", ParamValue::Float(2.0));
+        let third = eval(&r, &g, a, region, &o);
+        assert_eq!(
+            field(third.result.unwrap()).get(0, 0, 0),
+            Some(f1.get(0, 0, 0).unwrap() + 1.0)
+        );
+        assert_eq!(
+            (r.konst.load(Ordering::SeqCst), r.add.load(Ordering::SeqCst)),
+            (1, 2)
+        );
+        assert_eq!(third.report.status_of(c), Some(&NodeStatus::Cached));
+        // Change the upstream param: both recompute.
+        g.nodes
+            .get_mut(&c)
+            .unwrap()
+            .params
+            .set("v", ParamValue::Float(6.0));
+        eval(&r, &g, a, region, &o).result.unwrap();
+        assert_eq!(
+            (r.konst.load(Ordering::SeqCst), r.add.load(Ordering::SeqCst)),
+            (2, 3)
+        );
+        // Another region is another key.
+        eval(&r, &g, a, reg(1.0, 4, 5, 16, 8), &o).result.unwrap();
+        assert_eq!(r.konst.load(Ordering::SeqCst), 3);
+        // bypass_cache computes again.
+        let nc = EvalOpts {
+            bypass_cache: true,
+            ..o.clone()
+        };
+        eval(&r, &g, a, region, &nc).result.unwrap();
+        assert_eq!(r.konst.load(Ordering::SeqCst), 4);
+        // Nothing stays pinned after a request.
+        assert_eq!(r.engine.cache().stats().pinned, 0);
+    }
+
+    #[test]
+    fn bypass_passes_primary_and_zeroes_others() {
+        let r = rig(GB);
+        let (mut g, c, a) = chain2(100.0);
+        g.nodes.get_mut(&a).unwrap().bypass = true;
+        let region = reg(1.0, 0, 0, 8, 8);
+        let o = EvalOpts::default();
+        let out = field(eval(&r, &g, a, region, &o).result.unwrap());
+        let src = field(eval(&r, &g, c, region, &o).result.unwrap());
+        assert!(out.bits_eq(&src));
+        assert_eq!(r.add.load(Ordering::SeqCst), 0);
+        let aux = r
+            .engine
+            .evaluate(
+                &snap(&g),
+                &PortRef::new(a, "aux"),
+                region,
+                &o,
+                &CancelToken::new(),
+            )
+            .unwrap();
+        let aux = field(aux);
+        assert_eq!(aux.kind, FieldKind::Mask);
+        assert!(aux.data().iter().all(|v| *v == 0.0));
+        // Unbypassed and bypassed have different keys.
+        g.nodes.get_mut(&a).unwrap().bypass = false;
+        let p1 = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a, "height"), region, &o)
+            .unwrap();
+        g.nodes.get_mut(&a).unwrap().bypass = true;
+        let p2 = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a, "height"), region, &o)
+            .unwrap();
+        assert_ne!(p1.steps[p1.target].key, p2.steps[p2.target].key);
+        assert_eq!(p2.steps[p2.target].kind, StepKind::Bypass);
+    }
+
+    #[test]
+    fn mask_blend_lerps_towards_the_primary_input() {
+        let r = rig(GB);
+        let (mut g, c, a) = chain2(10.0);
+        let m = g.add_node(node(
+            "t.konst",
+            &[
+                ("v", ParamValue::Float(0.5)),
+                ("slope", ParamValue::Float(0.0)),
+            ],
+        ));
+        wire(&mut g, m, "height", a, MASK_PORT);
+        let region = reg(1.0, -4, 2, 8, 8);
+        let o = EvalOpts::default();
+        let src = field(eval(&r, &g, c, region, &o).result.unwrap());
+        let out = field(eval(&r, &g, a, region, &o).result.unwrap());
+        for (x, y) in out.data().iter().zip(src.data()) {
+            assert!((x - (y + 5.0)).abs() < 1e-4);
+        }
+        // Strength 0: the primary input exactly.
+        g.nodes
+            .get_mut(&a)
+            .unwrap()
+            .params
+            .set(STRENGTH_PARAM, ParamValue::Float(0.0));
+        let out0 = field(eval(&r, &g, a, region, &o).result.unwrap());
+        assert!(out0.bits_eq(&src));
+        // No mask, strength 0.25: lerp by the strength alone.
+        g.disconnect(&Edge {
+            from: PortRef::new(m, "height"),
+            to: PortRef::new(a, MASK_PORT),
+            slot: 0,
+        });
+        g.nodes
+            .get_mut(&a)
+            .unwrap()
+            .params
+            .set(STRENGTH_PARAM, ParamValue::Float(0.25));
+        let q = field(eval(&r, &g, a, region, &o).result.unwrap());
+        assert!((q.data()[0] - (src.data()[0] + 2.5)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn override_is_one_world_field_reused_by_every_request() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let mut n = node(
+            "t.konst",
+            &[
+                ("v", ParamValue::Float(3.0)),
+                ("slope", ParamValue::Float(0.0)),
+            ],
+        );
+        n.override_res = Some(256);
+        let c = g.add_node(n);
+        let a = g.add_node(node("t.add", &[("k", ParamValue::Float(1.0))]));
+        wire(&mut g, c, "height", a, "a");
+        let o = EvalOpts::default();
+        // Two tiles of a 1024 grid (px 16).
+        let t1 = field(eval(&r, &g, a, reg(16.0, 0, 0, 64, 64), &o).result.unwrap());
+        let t2 = field(
+            eval(&r, &g, a, reg(16.0, 64, 0, 64, 64), &o)
+                .result
+                .unwrap(),
+        );
+        assert_eq!(r.konst.load(Ordering::SeqCst), 1);
+        assert_eq!(r.add.load(Ordering::SeqCst), 2);
+        assert!(
+            t1.data()
+                .iter()
+                .chain(t2.data())
+                .all(|v| (*v - 4.0).abs() < 1e-5)
+        );
+        let p = r
+            .engine
+            .plan(
+                &snap(&g),
+                &PortRef::new(a, "height"),
+                reg(16.0, 0, 0, 64, 64),
+                &o,
+            )
+            .unwrap();
+        let world = o.world.grid_region(256);
+        assert!(
+            p.steps
+                .iter()
+                .any(|s| s.node == c && s.kind == StepKind::Eval && s.region == world)
+        );
+        assert!(
+            p.steps
+                .iter()
+                .any(|s| s.node == c && matches!(s.kind, StepKind::Resample { .. }))
+        );
+    }
+
+    #[test]
+    fn prepare_once_per_key_shared_by_rungs_at_or_below_s() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let s = g.add_node(node("t.sim", &[]));
+        wire(&mut g, c, "height", s, "a");
+        let o = EvalOpts {
+            context_res: 256,
+            preview_sim_res: None,
+            ..EvalOpts::default()
+        };
+        let w = o.world.clone();
+        let mut results = Vec::new();
+        for res in [64, 128, 256] {
+            let out = eval(&r, &g, s, w.grid_region(res), &o);
+            results.push(field(out.result.unwrap()));
+        }
+        assert_eq!(r.prepares.load(Ordering::SeqCst), 1);
+        // Stable layout: the tile phase ran once at S, the lower rungs are its area average.
+        assert_eq!(r.sim_evals.load(Ordering::SeqCst), 1);
+        let at_s = &results[2];
+        let down = crate::ops::pyramid::downsample(at_s, 4).unwrap();
+        assert!(
+            results[0].bits_eq(&down) || {
+                results[0]
+                    .data()
+                    .iter()
+                    .zip(down.data())
+                    .all(|(a, b)| (a - b).abs() < 1e-3)
+            }
+        );
+        // A request finer than S has supersampled prepare inputs: another key.
+        eval(&r, &g, s, w.grid_region(512), &o).result.unwrap();
+        assert_eq!(r.prepares.load(Ordering::SeqCst), 2);
+        eval(&r, &g, s, w.grid_region(1024), &o).result.unwrap();
+        assert_eq!(r.prepares.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn refine_level_chain_with_ratio_four() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let s = g.add_node(node("t.sim", &[]));
+        wire(&mut g, c, "height", s, "a");
+        let o = EvalOpts {
+            context_res: 64,
+            preview_sim_res: None,
+            ..EvalOpts::default()
+        };
+        // Request 1024 across: S = 64, levels 64 (base), 256, 1024.
+        let region = reg(16.0, 100, 200, 48, 40);
+        eval(&r, &g, s, region, &o).result.unwrap();
+        let log = r.levels.lock().unwrap().clone();
+        let got: Vec<(u32, bool, bool, f64)> = log
+            .iter()
+            .map(|(l, p, px)| (l.ratio_to_parent, l.is_final, *p, *px))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (1, false, false, 256.0),
+                (4, false, true, 64.0),
+                (4, true, true, 16.0)
+            ]
+        );
+        assert_eq!(r.prepares.load(Ordering::SeqCst), 1);
+        let p = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(s, "height"), region, &o)
+            .unwrap();
+        let evals: Vec<&Step> = p
+            .steps
+            .iter()
+            .filter(|st| st.node == s && st.kind == StepKind::Eval)
+            .collect();
+        assert_eq!(evals.len(), 3);
+        assert_eq!(evals[2].region, region);
+        assert!(evals[1].parent.is_some() && evals[0].parent.is_none());
+    }
+
+    #[test]
+    fn aligned_input_regions_at_odd_offsets_and_tiles_equal_whole() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("slope", ParamValue::Float(1.0))]));
+        let b = g.add_node(node(
+            "t.blur",
+            &[("r", ParamValue::Float(3.0)), ("align", ParamValue::Int(8))],
+        ));
+        wire(&mut g, c, "height", b, "a");
+        let o = EvalOpts {
+            fuse: false,
+            ..EvalOpts::default()
+        };
+        let region = reg(1.0, 13, 7, 21, 17);
+        let p = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(b, "height"), region, &o)
+            .unwrap();
+        let st = &p.steps[p.target];
+        let inr = st.inputs[0].region;
+        assert!(inr.is_aligned(8));
+        assert!(inr.contains_region(&region.expand_px(3)));
+        assert_eq!(inr, region.expand_px(3).align_to(8));
+        // Tiles at odd offsets equal the whole result (Halo node with aligned inputs).
+        let whole = field(eval(&r, &g, b, region, &o).result.unwrap());
+        for (x, y, w, h) in [
+            (13, 7, 7, 17),
+            (20, 7, 9, 5),
+            (20, 12, 9, 12),
+            (29, 7, 5, 17),
+        ] {
+            let t = field(eval(&r, &g, b, reg(1.0, x, y, w, h), &o).result.unwrap());
+            assert!(t.bits_eq(&whole.crop(&t.region).unwrap()));
+        }
+    }
+
+    #[test]
+    fn halo_above_cap_runs_coarse_with_a_notice() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("slope", ParamValue::Float(0.0))]));
+        let b = g.add_node(node(
+            "t.blur",
+            &[
+                ("r", ParamValue::Float(100.0)),
+                ("align", ParamValue::Int(1)),
+            ],
+        ));
+        wire(&mut g, c, "height", b, "a");
+        let o = EvalOpts {
+            halo_cap_px: 32,
+            ..EvalOpts::default()
+        };
+        let out = eval(&r, &g, b, reg(1.0, 0, 0, 16, 16), &o);
+        assert!(
+            out.report.notices.iter().any(|n| n.contains("1/4")),
+            "{:?}",
+            out.report.notices
+        );
+        let f = field(out.result.unwrap());
+        assert_eq!(f.region, reg(1.0, 0, 0, 16, 16));
+        assert!(f.data().iter().all(|v| v.abs() < 1e-4));
+    }
+
+    #[test]
+    fn pull_reads_declared_regions_and_undeclared_fetch_is_a_contract_error() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("slope", ParamValue::Float(1.0))]));
+        let p = g.add_node(node("t.pull", &[]));
+        wire(&mut g, c, "height", p, "a");
+        let region = reg(1.0, 5, 9, 6, 4);
+        let o = EvalOpts::default();
+        let f = field(eval(&r, &g, p, region, &o).result.unwrap());
+        let src = field(eval(&r, &g, c, reg(1.0, 8, 9, 6, 4), &o).result.unwrap());
+        assert_eq!(f.data(), src.data());
+        g.nodes
+            .get_mut(&p)
+            .unwrap()
+            .params
+            .set("bad", ParamValue::Bool(true));
+        let out = eval(&r, &g, p, region, &o);
+        match out.result {
+            Err(EvalError::Node {
+                node,
+                error: NodeError::Contract(m),
+            }) => {
+                assert_eq!(node, p);
+                assert!(m.contains("not declared"), "{m}");
+            }
+            other => panic!("expected a contract error, got {other:?}"),
+        }
+        assert!(matches!(
+            out.report.status_of(p),
+            Some(NodeStatus::Error(_))
+        ));
+    }
+
+    #[test]
+    fn error_and_blocked_states() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let f = g.add_node(node("t.fail", &[]));
+        let a = g.add_node(node("t.add", &[]));
+        let a2 = g.add_node(node("t.add", &[]));
+        wire(&mut g, c, "height", f, "a");
+        wire(&mut g, f, "height", a, "a");
+        wire(&mut g, a, "height", a2, "a");
+        let o = EvalOpts::default();
+        let out = eval(&r, &g, a2, reg(1.0, 0, 0, 4, 4), &o);
+        assert_eq!(out.result, Err(EvalError::Blocked { node: a2, by: f }));
+        assert_eq!(out.report.status_of(c), Some(&NodeStatus::Done));
+        assert_eq!(
+            out.report.status_of(f),
+            Some(&NodeStatus::Error("broken on purpose".into()))
+        );
+        assert_eq!(out.report.status_of(a), Some(&NodeStatus::Blocked(f)));
+        assert_eq!(out.report.status_of(a2), Some(&NodeStatus::Blocked(f)));
+        // The failing node as target: a Node error.
+        let out = eval(&r, &g, f, reg(1.0, 0, 0, 4, 4), &o);
+        assert!(matches!(out.result, Err(EvalError::Node { node, .. }) if node == f));
+        // A panic is an error, not a crash.
+        let mut g2 = GraphDoc::new();
+        let p = g2.add_node(node("t.panic", &[]));
+        let out = eval(&r, &g2, p, reg(1.0, 0, 0, 4, 4), &o);
+        match out.report.status_of(p) {
+            Some(NodeStatus::Error(m)) => assert!(m.contains("node bug")),
+            s => panic!("{s:?}"),
+        }
+        // Unknown type and missing required input are errors of their node.
+        let mut g3 = GraphDoc::new();
+        let u = g3.add_node(node("t.nothing", &[]));
+        let a3 = g3.add_node(node("t.add", &[]));
+        wire(&mut g3, u, "height", a3, "a");
+        let out = eval(&r, &g3, a3, reg(1.0, 0, 0, 4, 4), &o);
+        assert_eq!(out.result, Err(EvalError::Blocked { node: a3, by: u }));
+        let mut g4 = GraphDoc::new();
+        let lone = g4.add_node(node("t.add", &[]));
+        let out = eval(&r, &g4, lone, reg(1.0, 0, 0, 4, 4), &o);
+        assert!(matches!(
+            out.result,
+            Err(EvalError::Node {
+                error: NodeError::MissingInput(_),
+                ..
+            })
+        ));
+        // Bad requests.
+        let s4 = snap(&g4);
+        assert_eq!(
+            r.engine.plan(
+                &s4,
+                &PortRef::new(NodeId(99), "height"),
+                reg(1.0, 0, 0, 4, 4),
+                &o
+            ),
+            Err(EvalError::NoNode(NodeId(99)))
+        );
+        assert!(matches!(
+            r.engine
+                .plan(&s4, &PortRef::new(lone, "nope"), reg(1.0, 0, 0, 4, 4), &o),
+            Err(EvalError::NoOutput { .. })
+        ));
+        assert!(matches!(
+            r.engine
+                .plan(&s4, &PortRef::new(lone, "height"), reg(1.0, 0, 0, 0, 4), &o),
+            Err(EvalError::BadRegion(_))
+        ));
+        // A hand-made loop is refused.
+        let mut g5 = GraphDoc::new();
+        let x = g5.add_node(node("t.add", &[]));
+        let y = g5.add_node(node("t.add", &[]));
+        g5.edges.push(Edge {
+            from: PortRef::new(x, "height"),
+            to: PortRef::new(y, "a"),
+            slot: 0,
+        });
+        g5.edges.push(Edge {
+            from: PortRef::new(y, "height"),
+            to: PortRef::new(x, "a"),
+            slot: 0,
+        });
+        assert_eq!(
+            r.engine.plan(
+                &snap(&g5),
+                &PortRef::new(y, "height"),
+                reg(1.0, 0, 0, 4, 4),
+                &o
+            ),
+            Err(EvalError::Cycle)
+        );
+    }
+
+    #[test]
+    fn cancel_within_100_ms() {
+        let r = Arc::new(rig(GB));
+        let mut g = GraphDoc::new();
+        let s = g.add_node(node("t.slow", &[]));
+        let a = g.add_node(node("t.add", &[]));
+        wire(&mut g, s, "height", a, "a");
+        let token = CancelToken::new();
+        let t2 = token.clone();
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            t2.cancel();
+            Instant::now()
+        });
+        let out = r.engine.evaluate_full(
+            &snap(&g),
+            &PortRef::new(a, "height"),
+            reg(1.0, 0, 0, 8, 8),
+            &EvalOpts::default(),
+            &token,
+        );
+        let done = Instant::now();
+        let at = canceller.join().unwrap();
+        assert_eq!(out.result, Err(EvalError::Cancelled));
+        assert!(
+            done.duration_since(at) < Duration::from_millis(100),
+            "{:?}",
+            done.duration_since(at)
+        );
+        assert_eq!(out.report.status_of(a), Some(&NodeStatus::Cancelled));
+        // A cancelled token stops before the first step.
+        let out = r.engine.evaluate_full(
+            &snap(&g),
+            &PortRef::new(a, "height"),
+            reg(1.0, 0, 0, 8, 8),
+            &EvalOpts::default(),
+            &token,
+        );
+        assert_eq!(out.result, Err(EvalError::Cancelled));
+    }
+
+    #[test]
+    fn out_of_budget_after_eviction() {
+        // 3 MiB budget; three 1 MiB cache entries (512 x 512 f32).
+        let r = rig(3 << 20);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let o = EvalOpts::default();
+        for i in 0..3 {
+            eval(&r, &g, c, reg(1.0, i * 512, 0, 512, 512), &o)
+                .result
+                .unwrap();
+        }
+        assert_eq!(r.engine.cache().len(), 3);
+        assert_eq!(r.engine.budget().used(), 3 << 20);
+        // 2 MiB of scratch fits once two entries are evicted.
+        let b = g.add_node(node("t.big", &[("mb", ParamValue::Int(2))]));
+        eval(&r, &g, b, reg(1.0, 0, 0, 4, 4), &o).result.unwrap();
+        assert!(r.engine.cache().stats().evictions >= 2);
+        // 4 MiB never fits: everything is evicted, then OutOfBudget.
+        g.nodes
+            .get_mut(&b)
+            .unwrap()
+            .params
+            .set("mb", ParamValue::Int(4));
+        let out = eval(&r, &g, b, reg(1.0, 0, 0, 4, 4), &o);
+        assert!(matches!(
+            out.result,
+            Err(EvalError::Node {
+                error: NodeError::OutOfBudget { .. },
+                ..
+            })
+        ));
+        assert!(r.engine.cache().is_empty());
+        // The scratch charges were given back.
+        assert_eq!(r.engine.budget().used(), 0);
+        // The shrink call.
+        eval(&r, &g, c, reg(1.0, 0, 0, 512, 512), &o)
+            .result
+            .unwrap();
+        assert_eq!(r.engine.shrink(0), 1 << 20);
+    }
+
+    #[test]
+    fn fused_chain_equals_unfused() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let a1 = g.add_node(node("t.add", &[("k", ParamValue::Float(0.1))]));
+        let a2 = g.add_node(node("t.add", &[("k", ParamValue::Float(0.2))]));
+        let a3 = g.add_node(node("t.add", &[("k", ParamValue::Float(0.3))]));
+        wire(&mut g, c, "height", a1, "a");
+        wire(&mut g, a1, "height", a2, "a");
+        wire(&mut g, a2, "height", a3, "a");
+        let region = reg(1.0, 7, 3, 33, 9);
+        let fused_o = EvalOpts::default();
+        let p = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a3, "height"), region, &fused_o)
+            .unwrap();
+        assert_eq!(p.fused, vec![vec![0, 1, 2, 3]]);
+        let stored: Vec<bool> = p.steps.iter().map(|s| s.store).collect();
+        assert_eq!(stored, vec![false, false, false, true]);
+        let fused = field(eval(&r, &g, a3, region, &fused_o).result.unwrap());
+        for s in &p.steps[..3] {
+            assert!(!r.engine.cache().contains(&s.key));
+        }
+        assert_eq!(r.engine.cache().len(), 1);
+        let plain_o = EvalOpts {
+            fuse: false,
+            ..EvalOpts::default()
+        };
+        let r2 = rig(GB);
+        let plain = field(eval(&r2, &g, a3, region, &plain_o).result.unwrap());
+        assert!(fused.bits_eq(&plain));
+        assert_eq!(r2.engine.cache().len(), 4);
+        // A Halo consumer ends the chain; a second consumer stops fusion.
+        let b = g.add_node(node("t.blur", &[]));
+        wire(&mut g, a1, "height", b, "a");
+        let p = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(b, "height"), region, &fused_o)
+            .unwrap();
+        assert!(p.steps[p.target].store);
+        let plan_a1: Vec<&Step> = p.steps.iter().filter(|s| s.node == a1).collect();
+        assert!(plan_a1.iter().all(|s| s.store));
+    }
+
+    #[test]
+    fn plan_is_equal_for_1_and_4_threads_and_touches_no_node_data() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let b = g.add_node(node("t.blur", &[]));
+        let s = g.add_node(node("t.sim", &[]));
+        let a = g.add_node(node("t.add", &[]));
+        wire(&mut g, c, "height", b, "a");
+        wire(&mut g, b, "height", s, "a");
+        wire(&mut g, s, "height", a, "a");
+        let region = reg(4.0, 101, 37, 300, 200);
+        let mk = |t| EvalOpts {
+            threads: Some(t),
+            context_res: 256,
+            ..EvalOpts::default()
+        };
+        let p1 = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a, "height"), region, &mk(1))
+            .unwrap();
+        let p4 = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a, "height"), region, &mk(4))
+            .unwrap();
+        assert_eq!(p1, p4);
+        assert!(p1.len() > 6);
+        // Planning read no node data and evaluated nothing.
+        assert_eq!(r.konst.load(Ordering::SeqCst), 0);
+        assert_eq!(r.blur.load(Ordering::SeqCst), 0);
+        assert_eq!(r.prepares.load(Ordering::SeqCst), 0);
+        assert_eq!(r.sim_evals.load(Ordering::SeqCst), 0);
+        assert!(r.engine.cache().is_empty());
+        assert_eq!(r.engine.budget().used(), 0);
+        // Executing the plan at 1 and 4 threads gives the same bits.
+        let e1 = field(
+            r.engine
+                .execute(&p1, &mk(1), &CancelToken::new())
+                .result
+                .unwrap(),
+        );
+        let r4 = rig(GB);
+        let e4 = field(
+            r4.engine
+                .execute(&p4, &mk(4), &CancelToken::new())
+                .result
+                .unwrap(),
+        );
+        assert!(e1.bits_eq(&e4));
+        // Every step is in dependency order and every key is distinct per node.
+        for (i, st) in p1.steps.iter().enumerate() {
+            assert!(st.deps().iter().all(|d| *d < i));
+        }
+        assert_eq!(
+            p1.steps_of(s)
+                .filter(|(_, st)| st.kind == StepKind::Prepare)
+                .count(),
+            1
+        );
+    }
+
+    // ---- GPU path with the mock executor ----------------------------------------------------
+
+    static KOUT: &[GpuOutput] = &[GpuOutput {
+        id: "height",
+        scale: TolScale::HeightRange,
+        tol: GpuTol::SMOOTH,
+    }];
+    static KSPEC: GpuKernelSpec = GpuKernelSpec {
+        outputs: KOUT,
+        min_px: 1,
+        ..GpuKernelSpec::new("t.konst", 1, 1)
+    };
+    /// A "kernel" for Konst that writes v + 1000 (so the test sees where it ran).
+    struct KonstKernel;
+    impl GpuKernel for KonstKernel {
+        fn spec(&self) -> &'static GpuKernelSpec {
+            &KSPEC
+        }
+        fn eval(&self, ctx: &mut EvalCtx, _gx: &mut dyn GpuCtx) -> Result<(), GpuError> {
+            let v = ctx
+                .p()
+                .float32("v")
+                .map_err(|e| GpuError::Validation(e.to_string()))?;
+            let f = Field::filled(FieldKind::Height, ctx.region(), v + 1000.0);
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+    static KERNEL: KonstKernel = KonstKernel;
+
+    fn gpu_opts(exec: Arc<MockExecutor>) -> EvalOpts {
+        let mut kreg = GpuRegistry::with_specs([&CONST]);
+        kreg.attach(&KERNEL);
+        let setup = GpuSetup::new(
+            exec,
+            Arc::new(kreg),
+            ComputePolicy::GpuPreferred,
+            Arc::new(StaticCost),
+        )
+        .with_strict(false);
+        EvalOpts {
+            compute: Some(setup),
+            ..EvalOpts::default()
+        }
+    }
+
+    #[test]
+    fn gpu_planned_node_runs_its_kernel_and_falls_back_on_failure() {
+        let r = rig(GB);
+        let (g, c, a) = chain2(1.0);
+        let region = reg(1.0, 0, 0, 8, 8);
+        let exec = Arc::new(MockExecutor::discrete());
+        let o = gpu_opts(exec.clone());
+        let p = r
+            .engine
+            .plan(&snap(&g), &PortRef::new(a, "height"), region, &o)
+            .unwrap();
+        let ks: Vec<&Step> = p.steps.iter().filter(|s| s.node == c).collect();
+        assert!(ks[0].backend.is_gpu());
+        assert!(ks[0].store, "a GPU step ends a fused chain");
+        let out = field(eval(&r, &g, a, region, &o).result.unwrap());
+        assert_eq!(out.data()[0], 5.0 + 1000.0 + 1.0);
+        assert_eq!(r.konst.load(Ordering::SeqCst), 0);
+        // A failed attempt: one notice, the kernel is off, the request is planned again on
+        // the CPU and gives the CPU bits.
+        let exec2 = Arc::new(MockExecutor::discrete());
+        exec2.fail_next_run(GpuError::OutOfMemory);
+        let o2 = gpu_opts(exec2);
+        let r2 = rig(GB);
+        let out = eval(&r2, &g, a, region, &o2);
+        assert_eq!(out.report.replans, 1);
+        assert_eq!(out.report.gpu_notices.len(), 1);
+        let f = field(out.result.unwrap());
+        let cpu = field(
+            eval(&r2, &g, a, region, &EvalOpts::default())
+                .result
+                .unwrap(),
+        );
+        assert!(f.bits_eq(&cpu));
+        // The second request found Add's CPU result in the cache: Konst ran once.
+        assert_eq!(r2.konst.load(Ordering::SeqCst), 1);
+        // compute = None: every step is CPU.
+        let p = r
+            .engine
+            .plan(
+                &snap(&g),
+                &PortRef::new(a, "height"),
+                region,
+                &EvalOpts::default(),
+            )
+            .unwrap();
+        assert!(p.steps.iter().all(|s| !s.backend.is_gpu()));
+    }
+
+    #[test]
+    fn engine_accessors_and_debug() {
+        let r = rig(1 << 20);
+        assert_eq!(r.engine.budget().limit(), 1 << 20);
+        assert!(r.engine.registry().get("t.add").is_some());
+        assert!(format!("{:?}", r.engine).contains("Engine"));
+        assert_eq!(StepKind::Prepare.name(), "prepare");
+        let mut o = EvalOpts::default();
+        assert_eq!(
+            Engine::snapshot(&o, reg(1.0, 0, 0, 30, 20)).largest(),
+            JobSize::new(30, 20)
+        );
+        o.largest_job = Some(JobSize::new(4096, 4096));
+        assert_eq!(
+            Engine::snapshot(&o, reg(1.0, 0, 0, 30, 20)).largest(),
+            JobSize::new(4096, 4096)
+        );
+        let (g, _, a) = chain2(1.0);
+        let p = r
+            .engine
+            .plan(
+                &snap(&g),
+                &PortRef::new(a, "height"),
+                reg(1.0, 0, 0, 4, 4),
+                &EvalOpts::default(),
+            )
+            .unwrap();
+        assert!(!p.is_empty());
+        assert_eq!(p.consumers()[0], vec![1]);
+        // execute() runs a given plan.
+        let out = r
+            .engine
+            .execute(&p, &EvalOpts::default(), &CancelToken::new());
+        assert!(out.result.is_ok());
+        assert!(out.report.total > Duration::ZERO);
+    }
+}

@@ -1,4 +1,276 @@
-//! resample adapter
+//! The resample adapter (plan 2.4): an input on another grid is resampled automatically.
 //!
-//! Stub module written by E0a. Owner: E1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Owner: E1.
+//!
+//! Used for per-node resolution overrides (a world field sampled onto the consumer's region),
+//! the Halo fallback (a coarse result brought up to the request), the stable layout of Global
+//! nodes (the result at S brought down to a lower rung), refine levels (`ctx.parent`) and the
+//! 2x supersample of `prepare` inputs. Fields follow their output's [`Upsample`] rule; paths and
+//! points are world-space and pass through; mask sets are resampled map by map.
+
+use crate::data::Data;
+use crate::error::NodeError;
+use crate::eval::cache::Outputs;
+use crate::field::Field;
+use crate::maskset::MaskSet;
+use crate::ops::pyramid::downsample;
+use crate::ops::resample::{Filter, resample, resample_smooth, upsample};
+use crate::region::Region;
+use crate::spec::{NodeSpec, Upsample};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// How a resample step turns its source's outputs into its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AdaptMode {
+    /// Each output by its `Upsample` rule (area average when going down).
+    ByRule,
+    /// Box filter by an integer factor (the 2x supersample of `prepare` inputs).
+    BoxDown(u32),
+}
+
+/// Bring `src` onto `dst` by `rule`. Same region: a copy of the `Arc`-free data; inside the
+/// source on the same grid: a crop (exact). Going up, `DeltaOf` uses `delta` (the named input at
+/// full resolution) and falls back to `Smooth` without it. Going down (or sideways), `Smooth`
+/// and `DeltaOf` use the area average and `Nearest` stays nearest.
+pub fn adapt_field(
+    src: &Field,
+    dst: Region,
+    rule: Upsample,
+    delta: Option<&Field>,
+) -> Result<Field, NodeError> {
+    if dst.is_empty() {
+        return Err(NodeError::Contract(format!(
+            "resample onto empty region {dst:?}"
+        )));
+    }
+    if src.region == dst {
+        return Ok(src.clone());
+    }
+    if src.region.contains_region(&dst) {
+        return src.crop(&dst);
+    }
+    let finer = dst.px < src.region.px;
+    Ok(match rule {
+        Upsample::Nearest => resample(src, dst, Filter::Nearest),
+        Upsample::DeltaOf(_) if finer => match delta {
+            Some(d) if d.region.contains_region(&dst) && d.channels == src.channels => {
+                upsample(src, dst, rule, Some(d))?
+            }
+            _ => resample_smooth(src, dst),
+        },
+        Upsample::Smooth | Upsample::DeltaOf(_) => resample_smooth(src, dst),
+    })
+}
+
+/// [`adapt_field`] for any data: mask sets map by map (`Smooth`), paths and points unchanged.
+pub fn adapt_data(
+    d: &Data,
+    dst: Region,
+    rule: Upsample,
+    delta: Option<&Field>,
+) -> Result<Data, NodeError> {
+    Ok(match d {
+        Data::Field(f) if f.region == dst => Data::Field(f.clone()),
+        Data::Field(f) => Data::from(adapt_field(f, dst, rule, delta)?),
+        Data::Masks(m) => {
+            let mut out = MaskSet::default();
+            for (k, f) in &m.maps {
+                let g = if f.region == dst {
+                    f.clone()
+                } else {
+                    Arc::new(adapt_field(f, dst, Upsample::Smooth, None)?)
+                };
+                out.maps.insert(k.clone(), g);
+            }
+            Data::from(out)
+        }
+        Data::Paths(_) | Data::Points(_) => d.clone(),
+    })
+}
+
+/// Box filter `f` down by `factor`; the region is first cut to the aligned part when needed.
+pub fn box_down(f: &Field, factor: u32) -> Result<Field, NodeError> {
+    if factor <= 1 {
+        return Ok(f.clone());
+    }
+    if f.region.is_aligned(factor) {
+        return downsample(f, factor);
+    }
+    // Shrink to the largest aligned region inside (callers plan aligned regions; this is a guard).
+    let a = factor as i64;
+    let [x, y] = f.region.world_px();
+    let x0 = x.div_euclid(a) * a + if x.rem_euclid(a) == 0 { 0 } else { a };
+    let y0 = y.div_euclid(a) * a + if y.rem_euclid(a) == 0 { 0 } else { a };
+    let x1 = (x + f.region.w as i64).div_euclid(a) * a;
+    let y1 = (y + f.region.h as i64).div_euclid(a) * a;
+    if x1 <= x0 || y1 <= y0 {
+        return Err(NodeError::Contract(format!(
+            "box filter by {factor}: region {:?} holds no aligned block",
+            f.region
+        )));
+    }
+    let inner = Region::on_grid(f.region.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32);
+    downsample(&f.crop(&inner)?, factor)
+}
+
+/// The outputs of a resample step: every output of `src` brought onto `dst`.
+/// `delta` holds, per output with a `DeltaOf` rule, the named input at full resolution.
+pub fn adapt_outputs(
+    spec: &NodeSpec,
+    src: &Outputs,
+    dst: Region,
+    mode: AdaptMode,
+    delta: &BTreeMap<String, Arc<Field>>,
+) -> Result<Outputs, NodeError> {
+    let mut out = Outputs::new();
+    for (id, d) in src {
+        let v = match mode {
+            AdaptMode::BoxDown(k) => match d {
+                Data::Field(f) => {
+                    let b = box_down(f, k)?;
+                    if b.region == dst {
+                        Data::from(b)
+                    } else {
+                        adapt_data(&Data::from(b), dst, Upsample::Smooth, None)?
+                    }
+                }
+                other => adapt_data(other, dst, Upsample::Smooth, None)?,
+            },
+            AdaptMode::ByRule => {
+                let rule = spec.output(id).map_or(Upsample::Smooth, |o| o.upsample);
+                adapt_data(d, dst, rule, delta.get(id).map(|f| f.as_ref()))?
+            }
+        };
+        out.insert(id.clone(), v);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::PortKind;
+    use crate::field::FieldKind;
+    use crate::paths::PathSet;
+    use crate::spec::OutputSpec;
+
+    fn ramp(px: f64, x: i64, w: u32) -> Field {
+        Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(px, x, 0, w, w),
+            |x, y, _| (x + 2 * y) as f32,
+        )
+    }
+
+    #[test]
+    fn same_region_and_crop_are_exact() {
+        let f = ramp(1.0, 0, 8);
+        let g = adapt_field(&f, f.region, Upsample::Smooth, None).unwrap();
+        assert!(g.bits_eq(&f));
+        let sub = Region::on_grid(1.0, 2, 3, 3, 2);
+        let c = adapt_field(&f, sub, Upsample::Smooth, None).unwrap();
+        assert_eq!(c.get(0, 0, 0), Some(2.0 + 6.0));
+        assert!(adapt_field(&f, Region::on_grid(1.0, 0, 0, 0, 1), Upsample::Smooth, None).is_err());
+    }
+
+    #[test]
+    fn down_is_area_average_and_up_keeps_constants() {
+        let f = ramp(1.0, 0, 8);
+        let d = adapt_field(&f, Region::on_grid(2.0, 0, 0, 4, 4), Upsample::Smooth, None).unwrap();
+        // mean of x in {0,1} + 2*mean of y in {0,1} = 0.5 + 1.0
+        assert!((d.get(0, 0, 0).unwrap() - 1.5).abs() < 1e-6);
+        let c = Field::filled(FieldKind::Height, Region::on_grid(4.0, 0, 0, 4, 4), 7.0);
+        let u = adapt_field(&c, Region::on_grid(1.0, 3, 3, 5, 5), Upsample::Smooth, None).unwrap();
+        assert!(u.data().iter().all(|v| (*v - 7.0).abs() < 1e-5));
+        let n = adapt_field(
+            &c,
+            Region::on_grid(1.0, 0, 0, 4, 4),
+            Upsample::Nearest,
+            None,
+        )
+        .unwrap();
+        assert!(n.data().iter().all(|v| *v == 7.0));
+    }
+
+    #[test]
+    fn delta_of_uses_the_input_and_falls_back() {
+        // out_lo == down(in_hi) -> out_hi == in_hi
+        let hi = ramp(1.0, 0, 8);
+        let lo = downsample(&hi, 2).unwrap();
+        let r = adapt_field(&lo, hi.region, Upsample::DeltaOf("h"), Some(&hi)).unwrap();
+        for (a, b) in r.data().iter().zip(hi.data()) {
+            assert!((a - b).abs() < 1e-4);
+        }
+        let s = adapt_field(&lo, hi.region, Upsample::DeltaOf("h"), None).unwrap();
+        assert_eq!(s.region, hi.region);
+    }
+
+    #[test]
+    fn box_down_aligned_and_cut() {
+        let f = ramp(1.0, 0, 8);
+        let b = box_down(&f, 2).unwrap();
+        assert_eq!(b.region, Region::on_grid(2.0, 0, 0, 4, 4));
+        assert!(box_down(&f, 1).unwrap().bits_eq(&f));
+        let g = ramp(1.0, 1, 8); // x from 1..9 -> aligned 2..8
+        let b = box_down(&g, 2).unwrap();
+        assert_eq!(b.region.world_px(), [1, 0]);
+        assert_eq!(b.region.w, 3);
+        let tiny = ramp(1.0, 1, 1);
+        assert!(box_down(&tiny, 2).is_err());
+    }
+
+    #[test]
+    fn data_and_outputs() {
+        static SPEC: NodeSpec = NodeSpec {
+            outputs: &[
+                OutputSpec::new("h", "H", PortKind::Height),
+                OutputSpec::new("id", "Id", PortKind::Scalar).upsample(Upsample::Nearest),
+            ],
+            ..NodeSpec::new("t.a", "A", "t")
+        };
+        let c = Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(2.0, 0, 0, 4, 4),
+            |x, _, _| x as f32,
+        );
+        let mut src = Outputs::new();
+        src.insert("h".into(), Data::from(c.clone()));
+        src.insert("id".into(), Data::from(c.clone()));
+        src.insert("p".into(), Data::from(PathSet::default()));
+        let mut ms = MaskSet::default();
+        ms.maps.insert("snow".into(), Arc::new(c.clone()));
+        src.insert("m".into(), Data::from(ms));
+        let dst = Region::on_grid(1.0, 0, 0, 8, 8);
+        let o = adapt_outputs(&SPEC, &src, dst, AdaptMode::ByRule, &BTreeMap::new()).unwrap();
+        let id = o["id"].as_field().unwrap();
+        assert_eq!(id.get(1, 0, 0), Some(0.0));
+        assert_eq!(id.get(2, 0, 0), Some(1.0));
+        assert_eq!(o["h"].as_field().unwrap().region, dst);
+        assert!(o["p"].as_paths().is_some());
+        assert_eq!(o["m"].as_masks().unwrap().maps["snow"].region, dst);
+        let hi = ramp(1.0, 0, 8);
+        let mut s2 = Outputs::new();
+        s2.insert("h".into(), Data::from(hi));
+        s2.insert("p".into(), Data::from(PathSet::default()));
+        let d = adapt_outputs(
+            &SPEC,
+            &s2,
+            Region::on_grid(2.0, 0, 0, 4, 4),
+            AdaptMode::BoxDown(2),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(d["h"].as_field().unwrap().region.px, 2.0);
+        // a box result that is larger than dst is cropped
+        let d = adapt_outputs(
+            &SPEC,
+            &s2,
+            Region::on_grid(2.0, 1, 1, 2, 2),
+            AdaptMode::BoxDown(2),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(d["h"].as_field().unwrap().region.w, 2);
+    }
+}

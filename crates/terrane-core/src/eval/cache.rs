@@ -1,4 +1,497 @@
-//! result cache
+//! The result cache: blake3 keys, LRU by bytes, pins (plan 2.4).
 //!
-//! Stub module written by E0a. Owner: E1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Owner: E1.
+//!
+//! Every stored entry is charged to the shared [`Budget`]. Entries in use by a running request
+//! are pinned and never evicted; the executor unpins an entry when its last consumer has run
+//! (consumer reference count). [`Cache::make_room`] evicts the least recently used unpinned
+//! entries until a charge fits; [`Cache::shrink_to`] is the "shrink call" the app makes before it
+//! starts a build child.
+
+use crate::data::Data;
+use crate::eval::budget::Budget;
+use crate::node::GlobalState;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// A blake3 cache key.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CacheKey(pub [u8; 32]);
+
+impl CacheKey {
+    /// Hex text of the first 8 bytes (logs, tests).
+    pub fn short(&self) -> String {
+        self.0[..8].iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+impl fmt::Debug for CacheKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "CacheKey({})", self.short())
+    }
+}
+
+/// Builds a [`CacheKey`]. Every part is written with a tag and a length, so different
+/// sequences of parts never give the same bytes.
+pub struct KeyHasher {
+    h: blake3::Hasher,
+}
+
+impl KeyHasher {
+    /// A hasher for keys of one domain (`"step"`, `"prepare"` ...).
+    pub fn new(domain: &str) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(b"terrane-key-v1\0");
+        let mut k = Self { h };
+        k.str("domain", domain);
+        k
+    }
+
+    fn tag(&mut self, tag: &str, len: usize) {
+        self.h.update(&(tag.len() as u64).to_le_bytes());
+        self.h.update(tag.as_bytes());
+        self.h.update(&(len as u64).to_le_bytes());
+    }
+
+    /// Raw bytes.
+    pub fn bytes(&mut self, tag: &str, b: &[u8]) -> &mut Self {
+        self.tag(tag, b.len());
+        self.h.update(b);
+        self
+    }
+
+    pub fn str(&mut self, tag: &str, s: &str) -> &mut Self {
+        self.bytes(tag, s.as_bytes())
+    }
+
+    pub fn u64(&mut self, tag: &str, v: u64) -> &mut Self {
+        self.bytes(tag, &v.to_le_bytes())
+    }
+
+    /// An f64 by its bits (so -0.0 and 0.0 differ, as the results may).
+    pub fn f64(&mut self, tag: &str, v: f64) -> &mut Self {
+        self.bytes(tag, &v.to_bits().to_le_bytes())
+    }
+
+    pub fn key(&mut self, tag: &str, k: &CacheKey) -> &mut Self {
+        self.bytes(tag, &k.0)
+    }
+
+    pub fn finish(&self) -> CacheKey {
+        CacheKey(*self.h.finalize().as_bytes())
+    }
+}
+
+/// The outputs of one evaluated step, by output id.
+pub type Outputs = BTreeMap<String, Data>;
+
+/// A cached value: the outputs of a step or the state of a `prepare`.
+#[derive(Clone, Debug)]
+pub enum CacheValue {
+    Outputs(Arc<Outputs>),
+    State(GlobalState),
+}
+
+impl CacheValue {
+    /// Bytes charged for the value.
+    pub fn bytes(&self) -> u64 {
+        match self {
+            CacheValue::Outputs(o) => o.values().map(Data::bytes).sum(),
+            CacheValue::State(s) => s.bytes(),
+        }
+    }
+
+    pub fn as_outputs(&self) -> Option<&Arc<Outputs>> {
+        match self {
+            CacheValue::Outputs(o) => Some(o),
+            CacheValue::State(_) => None,
+        }
+    }
+
+    pub fn as_state(&self) -> Option<&GlobalState> {
+        match self {
+            CacheValue::State(s) => Some(s),
+            CacheValue::Outputs(_) => None,
+        }
+    }
+}
+
+/// Counters of a cache.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheStats {
+    pub entries: usize,
+    pub bytes: u64,
+    pub hits: u64,
+    pub misses: u64,
+    pub inserts: u64,
+    pub evictions: u64,
+    pub pinned: usize,
+}
+
+struct Entry {
+    value: CacheValue,
+    bytes: u64,
+    tick: u64,
+    pins: u32,
+}
+
+#[derive(Default)]
+struct Inner {
+    map: HashMap<CacheKey, Entry>,
+    /// LRU order: tick of last use -> key.
+    order: BTreeMap<u64, CacheKey>,
+    tick: u64,
+    bytes: u64,
+    hits: u64,
+    misses: u64,
+    inserts: u64,
+    evictions: u64,
+}
+
+impl Inner {
+    fn touch(&mut self, key: &CacheKey) {
+        self.tick += 1;
+        let t = self.tick;
+        if let Some(e) = self.map.get_mut(key) {
+            self.order.remove(&e.tick);
+            e.tick = t;
+            self.order.insert(t, *key);
+        }
+    }
+
+    fn remove(&mut self, key: &CacheKey, budget: &Budget) -> Option<CacheValue> {
+        let e = self.map.remove(key)?;
+        self.order.remove(&e.tick);
+        self.bytes -= e.bytes;
+        budget.release(e.bytes);
+        Some(e.value)
+    }
+
+    /// Evict the least recently used unpinned entry; its bytes, or `None`.
+    fn evict_one(&mut self, budget: &Budget) -> Option<u64> {
+        let key = self
+            .order
+            .values()
+            .find(|k| self.map.get(*k).is_some_and(|e| e.pins == 0))
+            .copied()?;
+        let e = self.remove(&key, budget)?;
+        self.evictions += 1;
+        Some(e.bytes())
+    }
+}
+
+/// The result cache. Thread-safe; one lock, never held across node code.
+pub struct Cache {
+    inner: Mutex<Inner>,
+    budget: Budget,
+}
+
+impl fmt::Debug for Cache {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Cache({:?})", self.stats())
+    }
+}
+
+impl Cache {
+    /// An empty cache that charges `budget`.
+    pub fn new(budget: Budget) -> Self {
+        Self {
+            inner: Mutex::new(Inner::default()),
+            budget,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
+    /// The value of `key`, marking it used. Counts a hit or a miss.
+    pub fn get(&self, key: &CacheKey) -> Option<CacheValue> {
+        let mut g = self.lock();
+        match g.map.get(key).map(|e| e.value.clone()) {
+            Some(v) => {
+                g.hits += 1;
+                g.touch(key);
+                Some(v)
+            }
+            None => {
+                g.misses += 1;
+                None
+            }
+        }
+    }
+
+    /// True if `key` is stored (no use mark, no counters).
+    pub fn contains(&self, key: &CacheKey) -> bool {
+        self.lock().map.contains_key(key)
+    }
+
+    /// Store a value. Evicts unpinned entries until its bytes fit the budget; returns false
+    /// (nothing stored) if they never fit. Replacing a key keeps its pins.
+    pub fn insert(&self, key: CacheKey, value: CacheValue) -> bool {
+        let bytes = value.bytes();
+        let mut g = self.lock();
+        let pins = g.map.get(&key).map_or(0, |e| e.pins);
+        if pins > 0 {
+            // Keep the pinned entry alive while it is replaced.
+            if let Some(e) = g.map.get_mut(&key) {
+                e.pins = 0;
+            }
+        }
+        g.remove(&key, &self.budget);
+        loop {
+            if self.budget.try_charge(bytes) {
+                break;
+            }
+            if g.evict_one(&self.budget).is_none() {
+                return false;
+            }
+        }
+        g.tick += 1;
+        let tick = g.tick;
+        g.map.insert(
+            key,
+            Entry {
+                value,
+                bytes,
+                tick,
+                pins,
+            },
+        );
+        g.order.insert(tick, key);
+        g.bytes += bytes;
+        g.inserts += 1;
+        true
+    }
+
+    /// Evict unpinned entries (least recently used first) until `bytes` can be charged to the
+    /// budget. Returns true if they fit now. Charges nothing.
+    pub fn make_room(&self, bytes: u64) -> bool {
+        let mut g = self.lock();
+        while self.budget.available() < bytes {
+            if g.evict_one(&self.budget).is_none() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Charge `bytes` to the budget, evicting least recently used unpinned entries first.
+    /// False if they do not fit with every unpinned entry gone.
+    pub fn charge_evicting(&self, bytes: u64) -> bool {
+        let mut g = self.lock();
+        loop {
+            if self.budget.try_charge(bytes) {
+                return true;
+            }
+            if g.evict_one(&self.budget).is_none() {
+                return false;
+            }
+        }
+    }
+
+    /// Evict unpinned entries until the cache holds at most `bytes`. Returns the bytes freed.
+    pub fn shrink_to(&self, bytes: u64) -> u64 {
+        let mut g = self.lock();
+        let mut freed = 0;
+        while g.bytes > bytes {
+            match g.evict_one(&self.budget) {
+                Some(b) => freed += b,
+                None => break,
+            }
+        }
+        freed
+    }
+
+    /// Pin an entry (not evictable until unpinned as often). False if absent.
+    pub fn pin(&self, key: &CacheKey) -> bool {
+        let mut g = self.lock();
+        match g.map.get_mut(key) {
+            Some(e) => {
+                e.pins += 1;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Undo one [`Cache::pin`].
+    pub fn unpin(&self, key: &CacheKey) {
+        if let Some(e) = self.lock().map.get_mut(key) {
+            e.pins = e.pins.saturating_sub(1);
+        }
+    }
+
+    /// Remove an entry (pinned or not).
+    pub fn remove(&self, key: &CacheKey) -> Option<CacheValue> {
+        self.lock().remove(key, &self.budget)
+    }
+
+    /// Remove every unpinned entry.
+    pub fn clear(&self) {
+        self.shrink_to(0);
+    }
+
+    pub fn len(&self) -> usize {
+        self.lock().map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Bytes held.
+    pub fn bytes(&self) -> u64 {
+        self.lock().bytes
+    }
+
+    pub fn stats(&self) -> CacheStats {
+        let g = self.lock();
+        CacheStats {
+            entries: g.map.len(),
+            bytes: g.bytes,
+            hits: g.hits,
+            misses: g.misses,
+            inserts: g.inserts,
+            evictions: g.evictions,
+            pinned: g.map.values().filter(|e| e.pins > 0).count(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::{Field, FieldKind};
+    use crate::region::Region;
+
+    fn outputs(n: u32) -> CacheValue {
+        // n x n mask: 4 n^2 bytes
+        let f = Field::new(FieldKind::Mask, Region::on_grid(1.0, 0, 0, n, n));
+        let mut o = Outputs::new();
+        o.insert("out".into(), Data::from(f));
+        CacheValue::Outputs(Arc::new(o))
+    }
+
+    fn key(i: u64) -> CacheKey {
+        KeyHasher::new("t").u64("i", i).finish()
+    }
+
+    #[test]
+    fn keys_are_distinct_and_stable() {
+        let a = KeyHasher::new("d").str("a", "bc").finish();
+        let b = KeyHasher::new("d").str("ab", "c").finish();
+        assert_ne!(a, b);
+        assert_eq!(a, KeyHasher::new("d").str("a", "bc").finish());
+        assert_ne!(
+            KeyHasher::new("d").f64("x", 0.0).finish(),
+            KeyHasher::new("d").f64("x", -0.0).finish()
+        );
+        assert_ne!(
+            KeyHasher::new("d").key("k", &a).finish(),
+            KeyHasher::new("e").key("k", &a).finish()
+        );
+        assert_eq!(a.short().len(), 16);
+        assert!(format!("{a:?}").starts_with("CacheKey("));
+    }
+
+    #[test]
+    fn hit_miss_and_lru_eviction() {
+        let b = Budget::new(3 * 64);
+        let c = Cache::new(b.clone());
+        assert!(c.insert(key(1), outputs(4)));
+        assert!(c.insert(key(2), outputs(4)));
+        assert!(c.insert(key(3), outputs(4)));
+        assert_eq!(b.used(), 192);
+        assert!(c.get(&key(1)).is_some()); // 1 is now the most recent
+        assert!(c.get(&key(9)).is_none());
+        assert!(c.insert(key(4), outputs(4))); // evicts 2
+        assert!(!c.contains(&key(2)));
+        assert!(c.contains(&key(1)) && c.contains(&key(3)) && c.contains(&key(4)));
+        let s = c.stats();
+        assert_eq!((s.hits, s.misses, s.evictions, s.entries), (1, 1, 1, 3));
+        assert_eq!(s.bytes, 192);
+        assert!(!c.is_empty());
+        assert!(format!("{c:?}").contains("entries"));
+    }
+
+    #[test]
+    fn pins_block_eviction() {
+        let b = Budget::new(128);
+        let c = Cache::new(b.clone());
+        c.insert(key(1), outputs(4));
+        c.insert(key(2), outputs(4));
+        assert!(c.pin(&key(1)));
+        assert!(c.pin(&key(2)));
+        assert!(!c.pin(&key(7)));
+        assert!(!c.insert(key(3), outputs(4)));
+        assert_eq!(c.stats().pinned, 2);
+        c.unpin(&key(1));
+        assert!(c.insert(key(3), outputs(4)));
+        assert!(!c.contains(&key(1)));
+        assert!(c.contains(&key(2)));
+        c.unpin(&key(2));
+        c.unpin(&key(2)); // saturates
+        assert_eq!(c.stats().pinned, 0);
+    }
+
+    #[test]
+    fn make_room_charge_and_shrink() {
+        let b = Budget::new(128);
+        let c = Cache::new(b.clone());
+        c.insert(key(1), outputs(4));
+        c.insert(key(2), outputs(4));
+        assert!(c.make_room(64));
+        assert_eq!(c.len(), 1);
+        assert!(!c.make_room(1000));
+        assert!(c.is_empty());
+        assert!(c.charge_evicting(100));
+        assert_eq!(b.used(), 100);
+        assert!(!c.charge_evicting(100));
+        b.release(100);
+        c.insert(key(1), outputs(4));
+        c.insert(key(2), outputs(2));
+        assert_eq!(c.bytes(), 80);
+        assert_eq!(c.shrink_to(20), 64);
+        assert_eq!(c.bytes(), 16);
+        c.clear();
+        assert!(c.is_empty());
+        assert_eq!(b.used(), 0);
+    }
+
+    #[test]
+    fn replace_and_remove_release_bytes() {
+        let b = Budget::new(1000);
+        let c = Cache::new(b.clone());
+        c.insert(key(1), outputs(4));
+        c.pin(&key(1));
+        c.insert(key(1), outputs(2));
+        assert_eq!(b.used(), 16);
+        assert_eq!(c.stats().pinned, 1);
+        assert!(c.remove(&key(1)).is_some());
+        assert!(c.remove(&key(1)).is_none());
+        assert_eq!(b.used(), 0);
+        assert!(c.budget().same(&b));
+    }
+
+    #[test]
+    fn values_and_states() {
+        struct S;
+        impl crate::node::SimState for S {
+            fn bytes(&self) -> u64 {
+                10
+            }
+        }
+        let v = CacheValue::State(GlobalState::new(S));
+        assert_eq!(v.bytes(), 10);
+        assert!(v.as_state().is_some() && v.as_outputs().is_none());
+        let o = outputs(2);
+        assert_eq!(o.bytes(), 16);
+        assert!(o.as_outputs().is_some() && o.as_state().is_none());
+    }
+}
