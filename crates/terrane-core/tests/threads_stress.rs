@@ -2,7 +2,8 @@
 //!
 //! - 200 random job graphs with random cancel points at 1 to 8 threads, under a 60 s watchdog:
 //!   no deadlock, never more than T running pool jobs, every job stopped within 100 ms of the
-//!   cancel, nesting depth of stolen jobs at most 4, correct outputs when not cancelled.
+//!   cancel (and the run returns within 100 ms), nesting depth of stolen jobs at most 4, correct
+//!   outputs when not cancelled.
 //! - A reservation larger than the free budget waits, and one job always runs.
 //! - A wide graph (16 branches of 4096 x 4096 fields) stays under a 2 GB budget (mock `Reserve`).
 #![allow(clippy::unwrap_used)] // test code
@@ -139,6 +140,7 @@ fn random_graphs_with_cancels() {
         let mut cancels = 0;
         let mut completed = 0;
         let mut worst_latency = Duration::ZERO;
+        let mut worst_return = Duration::ZERO;
         let mut worst_nesting = 0;
         for g in 0..200u64 {
             let t = 1 + (g % 8) as u32;
@@ -227,6 +229,7 @@ fn random_graphs_with_cancels() {
             };
             let flag: Arc<dyn CancelFlag> = cancel.clone();
             let result = sched.run(graph, flag);
+            let returned = Instant::now();
             if let Some(h) = canceller {
                 h.join().unwrap();
             }
@@ -266,6 +269,13 @@ fn random_graphs_with_cancels() {
                     SchedError::Cancelled => {
                         cancels += 1;
                         let at = cancelled_at.expect("cancelled without a cancel");
+                        // The run itself returns within the cancel latency, too.
+                        let late = returned.saturating_duration_since(at);
+                        worst_return = worst_return.max(late);
+                        assert!(
+                            late <= CANCEL_LATENCY,
+                            "graph {g}: the run returned {late:?} after the cancel"
+                        );
                         let times = probe.stop_times.lock().unwrap();
                         for &s in times.iter().filter(|&&s| s > at) {
                             let late = s - at;
@@ -285,7 +295,7 @@ fn random_graphs_with_cancels() {
             assert_eq!(budget.used(), 0, "graph {g}: bytes left reserved");
         }
         eprintln!(
-            "stress: 200 graphs, {completed} complete, {cancels} cancelled, worst cancel latency {worst_latency:?}, max nesting {worst_nesting}"
+            "stress: 200 graphs, {completed} complete, {cancels} cancelled, worst cancel latency {worst_latency:?}, worst return after a cancel {worst_return:?}, max nesting {worst_nesting}"
         );
         assert!(cancels > 20 && completed > 20);
     });

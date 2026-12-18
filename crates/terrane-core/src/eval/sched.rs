@@ -853,16 +853,12 @@ pub trait PoolHandle: Sync {
 
 impl PoolHandle for EvalPool {
     fn spawn_batch(&self, tasks: Vec<Task>) {
-        if tasks.is_empty() {
-            return;
+        // `spawn` queues without waiting. (An `install` here made the coordinator wait until a
+        // pool thread was free to take the closure; meanwhile it saw no event, such as a
+        // cancel or the end of a GPU-lane job, when the pool was busy with another request.)
+        for t in tasks {
+            self.spawn(t);
         }
-        // `install` from outside waits until a pool thread has taken this closure; the closure
-        // only queues the tasks, so the wait is short.
-        self.install(move || {
-            for t in tasks {
-                rayon::spawn(t);
-            }
-        });
     }
 }
 

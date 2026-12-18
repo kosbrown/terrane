@@ -302,6 +302,12 @@ impl EvalPool {
     pub fn install<R: Send>(&self, f: impl FnOnce() -> R + Send) -> R {
         self.pool.install(f)
     }
+
+    /// Queues `f` on this pool and returns at once (the job scheduler starts its jobs with it,
+    /// so the coordinator never waits for a free pool thread).
+    pub fn spawn(&self, f: impl FnOnce() + Send + 'static) {
+        self.pool.spawn(f)
+    }
 }
 
 /// Result of [`enter_low_priority`]. Nothing in it is an error for the caller: low priority is a
@@ -826,6 +832,22 @@ mod tests {
         ab.sort();
         assert_eq!(ab, [1, 2]);
         assert_eq!(c.try_take(), Some(Ok(3)));
+    }
+
+    #[test]
+    fn eval_pool_spawn_runs_on_a_pool_thread_without_waiting() {
+        let pool = EvalPool::new("terrane-spawn", 2, 0).unwrap();
+        let (gate_tx, gate_rx) = crossbeam_channel::bounded::<()>(0);
+        let (tx, rx) = crossbeam_channel::bounded::<String>(1);
+        // Returns at once although the job waits for the gate.
+        pool.spawn(move || {
+            let _ = gate_rx.recv();
+            let name = std::thread::current().name().unwrap_or("").to_string();
+            let _ = tx.send(name);
+        });
+        gate_tx.send(()).unwrap();
+        let name = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(name.starts_with("terrane-spawn-"), "{name}");
     }
 
     #[test]
