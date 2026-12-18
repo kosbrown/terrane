@@ -124,6 +124,7 @@ ab_glyph = "0.2.33"
 # Engine
 rayon = "1.12"
 crossbeam-channel = "0.5.17"
+libc = "0.2.191"
 glam = "0.34"
 bytemuck = { version = "1.25", features = ["derive"] }
 blake3 = "1.8"

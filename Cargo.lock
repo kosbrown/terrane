@@ -3731,6 +3731,7 @@ dependencies = [
  "half",
  "image",
  "kurbo",
+ "libc",
  "libm",
  "loom",
  "lz4_flex",

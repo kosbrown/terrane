@@ -20,6 +20,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 rayon.workspace = true
 crossbeam-channel.workspace = true
+libc.workspace = true
 libm.workspace = true
 half.workspace = true
 kurbo.workspace = true
