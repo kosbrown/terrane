@@ -21,6 +21,8 @@ def commits():
         h, d, s, b = (rec.split("\x1f") + ["", "", "", ""])[:4]
         body = [l for l in b.strip().splitlines() if l.strip() and not l.startswith(("Co-Authored-By", "Claude-Session"))]
         files = git("show", "--name-only", "--format=", h).split()
+        if files and all(f == "devlog.md" for f in files):
+            continue  # a commit of the devlog itself is not an event
         out.append({"hash": h.strip(), "date": d, "subject": s, "body": body, "files": len(files)})
     return out
 
@@ -49,14 +51,19 @@ def main():
         m = re.match(r"M(\d) ([A-Za-z0-9]+): ", c["subject"])
         if m and m.group(2) in wps:
             built.setdefault(m.group(2), c)
-    m0 = [i for i, w in wps.items() if w["milestone"] == "M0" and i not in ("I0",)]
     L = ["# Terrane devlog", "",
-         "What was built and when. This file is generated from the git history by `tools/devlog/devlog.py`; times are UTC.", ""]
-    if m0:
-        L += ["## Milestone M0: foundation", "",
-              f"{sum(1 for i in m0 if i in built)} of {len(m0)} work packages committed.", "",
+         "What was built and when. This file is generated from the git history by `tools/devlog/devlog.py`. "
+         "A git post-commit hook runs it after every commit (event-driven; install with `tools/devlog/install-hook.sh`). Times are UTC.", ""]
+    names = {"M0": "foundation", "M1": "app shell", "M2": "node packs", "M3": "builds", "M4": "delivery", "M5": "end phase"}
+    started = {f"M{m.group(1)}" for c in cs for m in [re.match(r"M(\d)\b", c["subject"])] if m}
+    for ms in sorted({w["milestone"] for w in wps.values() if re.fullmatch(r"M\d", w.get("milestone", ""))}):
+        if ms != "M0" and ms not in started:
+            continue
+        ids = [i for i, w in wps.items() if w["milestone"] == ms and i != "I0"]
+        L += [f"## Milestone {ms}: {names.get(ms, '')}".rstrip(": "), "",
+              f"{sum(1 for i in ids if i in built)} of {len(ids)} work packages committed.", "",
               "| Package | Title | Status | Committed |", "|---|---|---|---|"]
-        for i in m0:
+        for i in ids:
             c = built.get(i)
             L.append(f"| {i} | {wps[i]['title']} | {'Built' if c else 'Not yet'} | {c['date'] if c else ''} |")
         L.append("")
@@ -73,7 +80,10 @@ def main():
     text = "\n".join(L).rstrip() + "\n"
     old = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
     if text != old:
-        open(OUT, "w", encoding="utf-8").write(text)
+        tmp = f"{OUT}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, OUT)  # atomic: two commits at the same time cannot mix the file
         print("devlog.md updated")
     return 0
 
