@@ -147,7 +147,7 @@ lz4_flex = "0.14"
 tobj = "4.0"
 gltf = "1.4"
 stl_io = "0.11"
-resvg = "0.51"
+resvg = { version = "0.51", default-features = false }
 
 # Tests and benches
 criterion = "0.8"
