@@ -1,6 +1,6 @@
 # Terrane devlog
 
-What was built and when. This file is generated from the git history by `tools/devlog/devlog.py`; times are UTC.
+What was built and when. This file is generated from the git history by `tools/devlog/devlog.py`. A git post-commit hook runs it after every commit (event-driven; install with `tools/devlog/install-hook.sh`). Times are UTC.
 
 ## Milestone M0: foundation
 
@@ -36,6 +36,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-18
 
+- **21:13** `0d8d3e9` Devlog: event-driven updates through a post-commit hook (2 files)
+  - The 2-minute refresh loop is replaced by a git post-commit hook (tools/devlog/install-hook.sh). Commits that change only devlog.md are not events. Each started milestone gets its own status table. The file is written atomically.
 - **20:59** `3dcb06b` M0: G1 approval traced to the user; devlog up to date (3 files)
 - **20:58** `4ac055b` M0 final: report lists export as a stub (1 files)
 - **20:58** `abb5469` M0 final: report disk figure (1 files)
