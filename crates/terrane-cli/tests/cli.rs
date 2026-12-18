@@ -33,12 +33,19 @@ fn golden(name: &str) -> PathBuf {
 }
 
 fn eval_png(dir: &Path, name: &str, extra: &[&str]) -> (Output, Vec<u8>) {
+    eval_any_png(dir, "Stack", name, extra)
+}
+
+#[cfg(feature = "gpu")]
+fn eval_node_png(dir: &Path, node: &str, extra: &[&str]) -> (Output, Vec<u8>) {
+    eval_any_png(dir, node, &format!("{node}-cpu.png"), extra)
+}
+
+fn eval_any_png(dir: &Path, node: &str, name: &str, extra: &[&str]) -> (Output, Vec<u8>) {
     let out = dir.join(name);
     let o = out.display().to_string();
     let land = fixture("trial-landscape.terrane");
-    let mut args = vec![
-        "eval", &land, "--node", "Stack", "--res", "256", "--out", &o,
-    ];
+    let mut args = vec!["eval", &land, "--node", node, "--res", "256", "--out", &o];
     args.extend_from_slice(extra);
     let r = run(&args);
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
@@ -82,50 +89,84 @@ fn eval_writes_the_golden_png_for_one_and_four_threads() {
     assert_eq!(v["gpu_jobs"], 0);
 }
 
-/// `--compute gpu --gpu-allow-software` in strict mode: the PNG stays within the kernel
-/// tolerance (here: equal, because no kernel of the trial nodes is attached in M0).
-/// Needs the feature `gpu` (without it the CLI has no GPU backend and reports `cpu`).
+/// Decodes a 16-bit grey PNG to values in 0..1.
+fn png_values(bytes: &[u8]) -> (u32, u32, Vec<f32>) {
+    let img = terrane_core::io::image_in::decode_png(bytes).unwrap();
+    assert_eq!(img.channels, 1);
+    (img.w, img.h, img.data)
+}
+
+/// `--compute gpu --gpu-allow-software` in strict mode: the trial kernels (`trial.noise`,
+/// `trial.blur`) run on the GPU (lavapipe here) and every PNG stays within the kernel tolerance
+/// (plus one 16-bit step) of the CPU golden. Without a Vulkan adapter this fails, unless
+/// `TERRANE_GPU_TESTS=skip`. Needs the feature `gpu` (without it the CLI has no GPU backend).
 #[cfg(feature = "gpu")]
 #[test]
 fn eval_gpu_software_strict() {
+    use terrane_core::gpu::types::GpuTol;
+    let png_tol = GpuTol {
+        max_abs: GpuTol::SMOOTH.max_abs + 1.0 / 65535.0,
+        rms: GpuTol::SMOOTH.rms + 1.0 / 65535.0,
+        outlier_fraction: 0.0,
+    };
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("g.png").display().to_string();
     let land = fixture("trial-landscape.terrane");
-    let r = bin()
-        .env("TERRANE_GPU_STRICT", "1")
-        .args([
-            "eval",
-            &land,
-            "--node",
-            "Stack",
-            "--res",
-            "256",
-            "--out",
-            &out,
-            "--compute",
-            "gpu",
-            "--gpu-allow-software",
-            "--threads",
-            "2",
-        ])
-        .output()
-        .unwrap();
-    let err = String::from_utf8_lossy(&r.stderr);
-    assert!(r.status.success(), "{err}");
-    assert!(err.contains("compute:"), "{err}");
-    let png = std::fs::read(&out).unwrap();
-    assert_eq!(
-        png,
-        std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
-    );
-    // M0: no kernel is attached (GP3 attaches them), so nothing really ran on the GPU. Once a
-    // kernel is attached, this must become `> 0` and the PNG check a tolerance check.
-    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
-    assert!(
-        v["backend"].as_str().unwrap_or("").starts_with("gpu/"),
-        "{v}"
-    );
-    assert_eq!(v["gpu_jobs"], 0, "{v}");
+    for (node, has_kernel) in [("Noise", true), ("Blur", true), ("Stack", false)] {
+        let out = dir
+            .path()
+            .join(format!("{node}-gpu.png"))
+            .display()
+            .to_string();
+        let r = bin()
+            .env("TERRANE_GPU_STRICT", "1")
+            .args([
+                "eval",
+                &land,
+                "--node",
+                node,
+                "--res",
+                "256",
+                "--out",
+                &out,
+                "--compute",
+                "gpu",
+                "--gpu-allow-software",
+                "--threads",
+                "2",
+            ])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert!(r.status.success(), "{node}: {err}");
+        assert!(err.contains("compute:"), "{err}");
+        let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+        if !v["backend"].as_str().unwrap_or("").starts_with("gpu/") {
+            let skip = std::env::var("TERRANE_GPU_TESTS").is_ok_and(|s| s.trim() == "skip");
+            assert!(
+                skip,
+                "no Vulkan adapter ({err}); set TERRANE_GPU_TESTS=skip to skip GPU tests"
+            );
+            eprintln!("skipped (TERRANE_GPU_TESTS=skip): no Vulkan adapter");
+            return;
+        }
+        assert!(!err.contains("kernel not attached"), "{err}");
+        let jobs = v["gpu_jobs"].as_u64().unwrap_or(0);
+        if has_kernel {
+            assert!(jobs > 0, "{node}: no GPU job ran: {v}");
+        }
+        // the CPU golden: the checked-in file for Stack, a CPU run of the same binary otherwise
+        let cpu = if node == "Stack" {
+            std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
+        } else {
+            let (_, bytes) = eval_node_png(dir.path(), node, &["--compute", "cpu"]);
+            bytes
+        };
+        let (gw, gh, g) = png_values(&std::fs::read(&out).unwrap());
+        let (cw, ch, c) = png_values(&cpu);
+        assert_eq!((gw, gh), (cw, ch), "{node}");
+        let rep = png_tol.compare(&c, &g, 1.0);
+        assert!(rep.pass, "{node}: {rep:?}");
+    }
 }
 
 #[test]

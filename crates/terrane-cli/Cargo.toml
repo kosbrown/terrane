@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [features]
 default = ["gpu"]
-gpu = ["dep:terrane-gpu", "dep:terrane-gpu-kernels"]
+gpu = ["dep:terrane-gpu", "dep:terrane-gpu-kernels", "dep:terrane-testkit-gpu"]
 trial-nodes = ["terrane-nodes/trial-nodes", "dep:terrane-pack-trial"]
 
 [dependencies]
@@ -30,6 +30,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 terrane-gpu = { workspace = true, optional = true }
 terrane-gpu-kernels = { workspace = true, optional = true }
+# Interim kernel self-test until GP2 (feature `gpu`): rule 12's CPU parity check on the opened
+# adapter decides which attached kernels may run (plan 2.10 "passed the self-test").
+terrane-testkit-gpu = { workspace = true, optional = true }
 # The trial and fixture nodes (feature `trial-nodes`): `terrane-nodes::register_all` does not
 # fill a registry yet, so the CLI registers the trial pack itself (E9).
 terrane-pack-trial = { workspace = true, optional = true }

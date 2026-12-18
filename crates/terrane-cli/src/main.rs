@@ -251,17 +251,24 @@ fn gpu_setup(
     };
     match WgpuExecutor::open(opts) {
         Ok(exec) => {
-            let kernels = GpuRegistry::for_nodes(reg);
-            // Stub until I0 gives `attach` its `&mut GpuRegistry` argument (GP0 handoff); no
-            // kernel is attached in M0.
-            terrane_gpu_kernels::attach();
+            let mut kernels = GpuRegistry::for_nodes(reg);
+            terrane_gpu_kernels::attach(&mut kernels);
+            // The trial pack's kernels (`trial.noise`, `trial.blur`) with its nodes; in unit
+            // tests the pack is a dev-dependency.
+            #[cfg(any(feature = "trial-nodes", test))]
+            terrane_pack_trial::attach_gpu(&mut kernels);
+            for p in kernels.problems() {
+                notes.push(format!("compute: kernel not attached: {p}"));
+            }
+            let exec = Arc::new(exec);
+            selftest_kernels(&exec, &kernels, reg, notes);
             notes.push(format!(
                 "compute: {policy:?} on {} ({} kernels)",
                 terrane_gpu::caps::summary_line(exec.device().caps()),
                 kernels.len()
             ));
             Ok(Some(GpuSetup::new(
-                Arc::new(exec),
+                exec,
                 Arc::new(kernels),
                 policy,
                 Arc::new(StaticCost),
@@ -273,6 +280,61 @@ fn gpu_setup(
         }
     }
 }
+
+/// Interim self-test until GP2 writes the real one (`terrane-gpu::selftest` is a stub): every
+/// attached kernel runs rule 12's "ran on the GPU" and "GPU against the CPU reference" checks on
+/// the opened adapter (128 px, quick tier) and the result is stored with
+/// [`terrane_gpu::executor::WgpuExecutor::set_selftest`]. Only a kernel that passed is planned on
+/// the GPU (plan 2.10); a failed one stays on the CPU and one note says why.
+#[cfg(feature = "gpu")]
+fn selftest_kernels(
+    exec: &Arc<terrane_gpu::executor::WgpuExecutor>,
+    kernels: &terrane_core::gpu::registry::GpuRegistry,
+    reg: &Registry,
+    notes: &mut Vec<String>,
+) {
+    use terrane_core::gpu::types::{GpuExecutor, SelfTest};
+    use terrane_testkit_gpu::parity::{Check, GpuChecker};
+
+    if kernels.is_empty() || !exec.caps().usable() {
+        // no kernel, or a software adapter without `--gpu-allow-software`: the planner keeps
+        // every node on the CPU anyway
+        return;
+    }
+    let cancel = {
+        let e = exec.clone();
+        Arc::new(move || e.cancel_current()) as Arc<dyn Fn() + Send + Sync>
+    };
+    for k in kernels.iter() {
+        let ks = k.spec();
+        let Some(node) = reg.get(ks.type_id) else {
+            continue;
+        };
+        let report = GpuChecker::new(node.clone(), k)
+            .only(&[Check::RanOnGpu, Check::CpuParity])
+            .size(SELFTEST_PX)
+            .executor(exec.clone() as Arc<dyn GpuExecutor>, Some(cancel.clone()))
+            .run();
+        let passed = [Check::Stale, Check::RanOnGpu, Check::CpuParity]
+            .iter()
+            .all(|c| report.passed(*c));
+        let result = if passed {
+            SelfTest::Passed
+        } else {
+            notes.push(format!(
+                "compute: self-test of `{}` failed; it runs on the CPU: {:?}",
+                ks.type_id,
+                report.failures()
+            ));
+            SelfTest::Failed
+        };
+        exec.set_selftest(ks.type_id, ks.kernel_version, result);
+    }
+}
+
+/// Edge length of the interim kernel self-test.
+#[cfg(feature = "gpu")]
+const SELFTEST_PX: u32 = 128;
 
 /// Without the feature `gpu`: CPU, one log line.
 #[cfg(not(feature = "gpu"))]

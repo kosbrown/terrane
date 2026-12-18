@@ -84,6 +84,13 @@ pub fn runs_trial_gpu_kernels(selected: &BTreeSet<String>) -> bool {
     .any(|n| selected.contains(*n))
 }
 
+/// Whether the CLI's binary-level tests (`tests/cli.rs`, feature `trial-nodes`: golden PNG at 1
+/// and 4 threads, nodes JSON, strict GPU run, actions, exit codes) run for these crates. They
+/// need the feature, so the plain `cargo test -p terrane-cli` of the GPU group skips them.
+pub fn runs_cli_binary_tests(selected: &BTreeSet<String>) -> bool {
+    selected.contains("terrane-cli")
+}
+
 #[derive(Debug, Clone)]
 pub struct Package {
     pub name: String,
@@ -545,6 +552,33 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         cx.step("test trial GPU kernels", |c| c.cargo(Kind::Gpu, &test));
     }
 
+    // The CLI end to end with the trial nodes (feature `trial-nodes`; default features keep
+    // `gpu`, so the strict software-GPU run is part of it).
+    if runs_cli_binary_tests(&selected) {
+        let release: &[&str] = if opts.full { &["--release"] } else { &[] };
+        let base = [
+            "--offline",
+            "-p",
+            "terrane-cli",
+            "--features",
+            "trial-nodes",
+        ];
+        let mut clippy = s(&["clippy"]);
+        clippy.extend(s(release));
+        clippy.extend(s(&base));
+        clippy.extend(s(&["--all-targets", "--", "-D", "warnings"]));
+        cx.step("clippy CLI with trial nodes", |c| {
+            c.cargo(Kind::Gpu, &clippy)
+        });
+        let mut test = s(&["test"]);
+        test.extend(s(release));
+        test.extend(s(&base));
+        test.extend(s(&["--test", "cli", "--", "--test-threads=1"]));
+        cx.step("test CLI binary (tests/cli.rs)", |c| {
+            c.cargo(Kind::Gpu, &test)
+        });
+    }
+
     if opts.tsan {
         // Reports only; never gates.
         println!("\n=== ci: tsan (reports, does not gate)");
@@ -645,6 +679,21 @@ mod tests {
             "terrane-view"
         ])));
         assert!(!runs_trial_gpu_kernels(&set(&[])));
+    }
+
+    #[test]
+    fn cli_binary_tests_run_when_the_cli_is_selected() {
+        let set = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        assert!(runs_cli_binary_tests(&set(&["terrane-cli"])));
+        assert!(runs_cli_binary_tests(&set(&[
+            "terrane-core",
+            "terrane-cli"
+        ])));
+        assert!(!runs_cli_binary_tests(&set(&[
+            "terrane-gpu",
+            "terrane-pack-trial"
+        ])));
+        assert!(!runs_cli_binary_tests(&set(&[])));
     }
 
     #[test]

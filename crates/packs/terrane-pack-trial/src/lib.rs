@@ -8,8 +8,8 @@
 //!
 //! | type_id | Case |
 //! |---|---|
-//! | `trial.noise` | Pointwise source (value noise on world-metre lattices); GPU kernel in `tests/gpu_kernels` |
-//! | `trial.blur` | Halo, maskable (separable box mean, radius in metres); GPU kernel in `tests/gpu_kernels` |
+//! | `trial.noise` | Pointwise source (value noise on world-metre lattices); GPU kernel in `gpu` |
+//! | `trial.blur` | Halo, maskable (separable box mean, radius in metres); GPU kernel in `gpu` |
 //! | `trial.place` | Pull: rotated and shifted placement, declares its input region |
 //! | `trial.thermal` | Global: `prepare` (Jacobi thermal relaxation with `for_rows_mut_n`) + tile phase with refine levels |
 //! | `trial.path` | Vector: path output |
@@ -25,6 +25,7 @@ pub mod actions;
 pub mod blur;
 pub mod common;
 pub mod fixtures;
+pub mod gpu;
 pub mod masks;
 pub mod noise;
 pub mod path;
@@ -34,6 +35,7 @@ pub mod stack;
 pub mod table;
 pub mod thermal;
 
+pub use gpu::attach_gpu;
 use terrane_core::registry::Registry;
 
 /// The core nodes of the trial (every case except the per-`ParamKind` fixtures).

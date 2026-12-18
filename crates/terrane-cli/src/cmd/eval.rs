@@ -973,11 +973,14 @@ mod tests {
     }
 
     /// Definition of done: `--compute gpu --gpu-allow-software` in strict mode gives a PNG
-    /// within the kernel tolerance of the CPU one. Skips when no Vulkan adapter exists.
+    /// within the kernel tolerance of the CPU one. The trial kernels (`trial.noise`,
+    /// `trial.blur`) really run on the GPU (lavapipe here). Without a Vulkan adapter this fails,
+    /// unless `TERRANE_GPU_TESTS=skip` (GP1c rule).
     #[cfg(feature = "gpu")]
     #[test]
     fn gpu_software_strict_png_within_tolerance() {
         use terrane_core::gpu::types::{ComputePolicy, GpuTol};
+        use terrane_core::io::image_in::decode_png;
         let reg = trial_registry();
         let flags = crate::EvalFlags {
             threads: Some(terrane_core::eval::threads::ThreadSetting::Count(2)),
@@ -987,19 +990,37 @@ mod tests {
         };
         let mut setup = Setup::from_flags(&flags, &reg).unwrap();
         let Some(gs) = setup.compute.take() else {
-            eprintln!("skipped: no Vulkan adapter ({:?})", setup.notes);
+            let skip = std::env::var("TERRANE_GPU_TESTS").is_ok_and(|v| v.trim() == "skip");
+            assert!(
+                skip,
+                "no Vulkan adapter ({:?}); set TERRANE_GPU_TESTS=skip to skip GPU tests",
+                setup.notes
+            );
+            eprintln!("skipped (TERRANE_GPU_TESTS=skip): no Vulkan adapter");
             return;
         };
+        let kernels = gs.kernels.clone();
+        assert!(kernels.lookup("trial.noise").is_some(), "{:?}", setup.notes);
+        assert!(kernels.lookup("trial.blur").is_some(), "{:?}", setup.notes);
         setup.compute = Some(gs.with_strict(true));
         assert!(setup.backend_name().starts_with("gpu/"));
-        // No kernel is attached in M0 (GP3 attaches them), so no GPU job runs yet; once one
-        // is, this count must grow for the nodes that have a kernel.
-        let jobs_before = setup.gpu_jobs_run();
+        // the PNG tolerance: the kernel's, plus one 16-bit quantisation step
+        let png_tol = GpuTol {
+            max_abs: GpuTol::SMOOTH.max_abs + 1.0 / 65535.0,
+            rms: GpuTol::SMOOTH.rms + 1.0 / 65535.0,
+            outlier_fraction: 0.0,
+        };
         let p = landscape();
-        for sel in ["Noise", "Blur", "Stack"] {
+        // Noise and Blur have kernels; Stack has none (its inputs may run on the GPU)
+        for (sel, has_kernel) in [("Noise", true), ("Blur", true), ("Stack", false)] {
             let (id, _) = find_node(&p.graph, sel).unwrap();
             let t = PortRef::new(id, "height");
+            let jobs_before = setup.gpu_jobs_run();
             let g = evaluate(&reg, &p, &setup, &t, 256).unwrap();
+            let jobs = setup.gpu_jobs_run() - jobs_before;
+            if has_kernel {
+                assert!(jobs > 0, "{sel}: no GPU job ran ({:?})", setup.notes);
+            }
             let c = evaluate(&reg, &p, &Setup::cpu(2), &t, 256).unwrap();
             let (Data::Field(g), Data::Field(c)) = (&g, &c) else {
                 panic!("not fields")
@@ -1008,8 +1029,11 @@ mod tests {
             assert!(rep.pass, "{sel}: {rep:?}");
             let pg = encode_raster(g, OutFormat::Png, &p.world, NormMode::World).unwrap();
             let pc = encode_raster(c, OutFormat::Png, &p.world, NormMode::World).unwrap();
-            assert_eq!(pg.len(), pc.len());
+            let (dg, dc) = (decode_png(&pg).unwrap(), decode_png(&pc).unwrap());
+            assert_eq!((dg.w, dg.h, dg.channels), (dc.w, dc.h, dc.channels));
+            let rep = png_tol.compare(&dc.data, &dg.data, 1.0);
+            assert!(rep.pass, "{sel} PNG: {rep:?}");
+            eprintln!("{sel}: {jobs} GPU jobs, PNG max diff {}", rep.max_abs);
         }
-        eprintln!("GPU jobs run: {}", setup.gpu_jobs_run() - jobs_before);
     }
 }
