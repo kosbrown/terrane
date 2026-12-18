@@ -543,3 +543,24 @@ fn png16_round_trip_is_exact_for_every_level() {
         }
     }
 }
+
+#[test]
+fn small_files_cannot_claim_huge_sizes() {
+    // A tfield whose header claims 2^30 values but whose data is a few bytes: refused before
+    // the decoder allocates the output.
+    let f = field(FieldKind::Mask, 2, 2);
+    let good = resources::encode_field(&f).expect("encode");
+    let hlen = u32::from_le_bytes([good[12], good[13], good[14], good[15]]) as usize;
+    let header = std::str::from_utf8(&good[16..16 + hlen]).expect("utf8");
+    assert!(header.contains("\"w\":2"), "{header}");
+    let big = header
+        .replacen("\"w\":2", "\"w\":32768", 1)
+        .replacen("\"h\":2", "\"h\":32768", 1);
+    let mut bad = good[..12].to_vec();
+    bad.extend_from_slice(&(big.len() as u32).to_le_bytes());
+    bad.extend_from_slice(big.as_bytes());
+    bad.extend_from_slice(&good[16 + hlen..]);
+    let t = std::time::Instant::now();
+    assert!(resources::decode_field(&bad).is_err());
+    assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
+}

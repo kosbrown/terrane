@@ -252,6 +252,18 @@ pub fn decode_field(bytes: &[u8]) -> Result<Field, String> {
     if values > MAX_TFIELD_VALUES {
         return Err("field too large".into());
     }
+    // The frame states its decoded size: check it before `decompress` allocates the full
+    // output, so a few corrupt bytes cannot make the reader allocate gigabytes.
+    match zstd::zstd_safe::get_frame_content_size(packed) {
+        Ok(Some(n)) if n == values * 4 => {}
+        Ok(Some(n)) => {
+            return Err(format!(
+                "values: {n} bytes, the header needs {}",
+                values * 4
+            ));
+        }
+        _ => return Err("values: not a zstd frame with a known size".into()),
+    }
     let raw =
         zstd::bulk::decompress(packed, values as usize * 4).map_err(|e| format!("values: {e}"))?;
     if raw.len() as u64 != values * 4 {

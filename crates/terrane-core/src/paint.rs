@@ -987,6 +987,11 @@ impl PaintLayer {
             let raw = if want == 0 {
                 Vec::new()
             } else {
+                // Check the frame's stated size before `decompress` allocates `want` bytes.
+                if !matches!(zstd::zstd_safe::get_frame_content_size(packed), Ok(Some(n)) if n == want)
+                {
+                    return Err(fmt("block data does not match the bake header"));
+                }
                 zstd::bulk::decompress(packed, want as usize)
                     .map_err(|e| fmt(&format!("block data: {e}")))?
             };
