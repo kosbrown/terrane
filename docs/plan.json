@@ -255,7 +255,7 @@
         "E1b",
         "E5"
       ],
-      "scope": "clap command tree with every subcommand declared (stubs for later owners); eval renders one node to PNG/EXR plus hillshade and can run a node action; info; nodes dumps the registry as JSON.",
+      "scope": "clap command tree with every subcommand declared (stubs for later owners); eval renders one node to PNG/EXR plus hillshade and can run a node action; info; nodes dumps the registry as JSON. The command tree also declares the stub `export tempestarium` (owner X1).",
       "definitionOfDone": "terrane eval on a fixture writes the expected PNG (golden); nodes output parses as JSON."
     },
     {
@@ -1112,9 +1112,9 @@
       "title": "Tempestarium export",
       "milestone": "M4",
       "ownsFiles": [
-        "crates/terrane-io/src/tempestarium.rs",
+        "crates/terrane-core/src/io/tempestarium.rs",
         "crates/terrane-cli/src/cmd/export_tempestarium.rs",
-        "tests/tempestarium_export.rs"
+        "crates/terrane-core/tests/tempestarium_export.rs"
       ],
       "dependsOn": [
         "E5",
