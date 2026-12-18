@@ -36,6 +36,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-18
 
+- **20:59** `3dcb06b` M0: G1 approval traced to the user; devlog up to date (3 files)
 - **20:58** `4ac055b` M0 final: report lists export as a stub (1 files)
 - **20:58** `abb5469` M0 final: report disk figure (1 files)
 - **20:58** `1f68405` M0 final: foundation report (1 files)
