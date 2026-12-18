@@ -1106,6 +1106,24 @@ impl Engine {
         }
     }
 
+    /// Uses `pool` for requests of `pool.threads()` threads instead of creating a pool of its
+    /// own, so a process (the CLI, the app) keeps one evaluation pool made from its thread plan
+    /// (`EvalPool::for_plan`) and can hand the same pool to the GPU executor for kernels' CPU
+    /// parts. Replaces an earlier pool of that size.
+    pub fn with_pool(self, pool: Arc<EvalPool>) -> Self {
+        self.pools
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(pool.threads(), pool);
+        self
+    }
+
+    /// The evaluation pool of `threads` threads (at least 1) this engine uses: the one given to
+    /// [`Engine::with_pool`], or one it creates on first use (named `terrane-eval-N`) and keeps.
+    pub fn pool_for(&self, threads: u32) -> Result<Arc<EvalPool>, EvalError> {
+        self.pool(threads)
+    }
+
     pub fn registry(&self) -> &Arc<Registry> {
         &self.reg
     }
@@ -1132,6 +1150,7 @@ impl Engine {
     }
 
     pub(crate) fn pool(&self, threads: u32) -> Result<Arc<EvalPool>, EvalError> {
+        let threads = threads.max(1);
         let mut g = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(p) = g.get(&threads) {
             return Ok(p.clone());
@@ -3204,5 +3223,29 @@ mod tests {
             .execute(&p, &EvalOpts::default(), &CancelToken::new());
         assert!(out.result.is_ok());
         assert!(out.report.total > Duration::ZERO);
+    }
+
+    #[test]
+    fn with_pool_is_the_pool_of_its_size() {
+        let pool = Arc::new(EvalPool::new("terrane-eval", 2, 0).unwrap());
+        let e =
+            Engine::new(Arc::new(Registry::new()), Budget::new(1 << 20)).with_pool(pool.clone());
+        assert!(Arc::ptr_eq(&e.pool_for(2).unwrap(), &pool));
+        // another size gets its own pool, kept for the next call; 0 counts as 1
+        let one = e.pool_for(1).unwrap();
+        assert_eq!(one.threads(), 1);
+        assert!(!Arc::ptr_eq(&one, &pool));
+        assert!(Arc::ptr_eq(&e.pool_for(0).unwrap(), &one));
+        // requests of 2 threads run on the given pool's threads
+        let name = e
+            .in_pool(
+                &EvalOpts {
+                    threads: Some(2),
+                    ..EvalOpts::default()
+                },
+                || std::thread::current().name().map(str::to_string),
+            )
+            .unwrap();
+        assert!(name.is_some_and(|n| n.starts_with("terrane-eval-")));
     }
 }

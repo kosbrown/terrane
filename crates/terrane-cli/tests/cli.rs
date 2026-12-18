@@ -181,6 +181,137 @@ fn eval_runs_an_action() {
     assert_eq!(v["result"]["edits"][0]["param"], "level");
 }
 
+/// The thread names `TERRANE_THREAD_REPORT=1` prints after an evaluation.
+fn reported_threads(stderr: &str) -> Vec<String> {
+    let line = stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("terrane: thread names: "))
+        .unwrap_or_else(|| panic!("no thread report: {stderr}"));
+    line.split(',').map(str::to_string).collect()
+}
+
+/// Counts the threads of the named sets of plan 2.9 and checks every `terrane-*` name is one of
+/// them: the global pool (1), `terrane-eval-N` (N < T), `terrane-io-0/1` and one GPU lane.
+/// Returns (eval, io, gpu, other): `other` holds the rest, the main thread (`terrane`, the
+/// process name) included; threads a library starts without a name also show the process name,
+/// and Mesa names its threads `terrane:<what>`.
+fn check_thread_names(names: &[String], t: usize) -> (usize, usize, usize, Vec<String>) {
+    let (mut eval, mut io, mut gpu, mut other) = (0, 0, 0, Vec::new());
+    for n in names {
+        if let Some(i) = n.strip_prefix("terrane-eval-") {
+            let i: usize = i.parse().unwrap_or_else(|_| panic!("bad thread name {n}"));
+            assert!(i < t, "{n}: more than {t} evaluation threads: {names:?}");
+            eval += 1;
+        } else if n == "terrane-io-0" || n == "terrane-io-1" {
+            io += 1;
+        } else if n == "terrane-gpu" {
+            gpu += 1;
+        } else if n == "terrane-global" {
+        } else {
+            assert!(
+                !n.starts_with("terrane-"),
+                "unknown Terrane thread {n}: {names:?}"
+            );
+            other.push(n.clone());
+        }
+    }
+    assert!(eval <= t, "{names:?}");
+    assert!(io <= 2, "{names:?}");
+    assert!(gpu <= 1, "{names:?}");
+    (eval, io, gpu, other)
+}
+
+/// Plan 2.9: `terrane eval` runs in one evaluation pool of T threads and writes through the IO
+/// threads; no other thread exists on the CPU path (the files stay the golden ones).
+#[test]
+fn eval_uses_only_the_named_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("stack.png").display().to_string();
+    let land = fixture("trial-landscape.terrane");
+    let r = bin()
+        .env("TERRANE_THREAD_REPORT", "1")
+        .args([
+            "eval",
+            &land,
+            "--node",
+            "Stack",
+            "--res",
+            "256",
+            "--out",
+            &out,
+            "--threads",
+            "2",
+            "--compute",
+            "cpu",
+        ])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success(), "{err}");
+    let names = reported_threads(&err);
+    let (eval, io, gpu, other) = check_thread_names(&names, 2);
+    assert_eq!((eval, io, gpu), (2, 2, 0), "{names:?}");
+    assert_eq!(
+        other,
+        ["terrane"],
+        "threads outside the named sets (main is `terrane`)"
+    );
+    assert_eq!(
+        std::fs::read(&out).unwrap(),
+        std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("stack.hillshade.png")).unwrap(),
+        std::fs::read(golden("eval-landscape-stack-256.hillshade.png")).unwrap()
+    );
+}
+
+/// The GPU path: the self-test and the request (several evaluations) share one pool of T
+/// threads and one GPU lane. Threads of the Vulkan driver (lavapipe) are allowed and listed.
+#[cfg(feature = "gpu")]
+#[test]
+fn gpu_eval_keeps_one_pool_and_one_lane() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("blur.png").display().to_string();
+    let land = fixture("trial-landscape.terrane");
+    let r = bin()
+        .env("TERRANE_THREAD_REPORT", "1")
+        .env("TERRANE_GPU_STRICT", "1")
+        .args([
+            "eval",
+            &land,
+            "--node",
+            "Blur",
+            "--res",
+            "256",
+            "--out",
+            &out,
+            "--compute",
+            "gpu",
+            "--gpu-allow-software",
+            "--threads",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success(), "{err}");
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    if !v["backend"].as_str().unwrap_or("").starts_with("gpu/") {
+        let skip = std::env::var("TERRANE_GPU_TESTS").is_ok_and(|s| s.trim() == "skip");
+        assert!(
+            skip,
+            "no Vulkan adapter ({err}); set TERRANE_GPU_TESTS=skip"
+        );
+        return;
+    }
+    assert!(v["gpu_jobs"].as_u64().unwrap_or(0) > 0, "{v}");
+    let names = reported_threads(&err);
+    let (eval, io, gpu, other) = check_thread_names(&names, 2);
+    assert_eq!((eval, io, gpu), (2, 2, 1), "{names:?}");
+    eprintln!("driver threads: {other:?}");
+}
+
 #[test]
 fn info_and_exit_codes() {
     let r = run(&["info", &fixture("trial-landscape.terrane"), "--json"]);

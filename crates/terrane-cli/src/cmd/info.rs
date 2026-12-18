@@ -6,7 +6,7 @@ use crate::CliError;
 use clap::Args;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use terrane_core::eval::threads::{Role, auto_threads, available_cores};
+use terrane_core::eval::threads::{IoThreads, Role, auto_threads, available_cores};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
@@ -20,12 +20,15 @@ pub struct InfoArgs {
     pub json: bool,
 }
 
-/// Runs `terrane info`; returns the text to print (ends with a newline).
-pub fn run(a: &InfoArgs, reg: &Registry) -> Result<String, CliError> {
+/// Runs `terrane info`; returns the text to print (ends with a newline). The project is read on
+/// an IO thread of `io` (plan 2.9).
+pub fn run(a: &InfoArgs, reg: &Registry, io: &IoThreads) -> Result<String, CliError> {
     let v = match &a.project {
         Some(p) => {
-            let loaded =
-                Project::load(p).map_err(|e| CliError::Usage(format!("{}: {e}", p.display())))?;
+            let loaded = Project::load_on(io, p.clone())
+                .wait()
+                .map_err(|e| CliError::Failed(format!("{}: {e}", p.display())))?
+                .map_err(|e| CliError::Usage(format!("{}: {e}", p.display())))?;
             let mut v = project_json(&loaded.project, reg);
             v["file"] = json!(p.display().to_string());
             v["load_warnings"] = json!(loaded.report.warnings);
@@ -178,6 +181,10 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    fn io() -> IoThreads {
+        IoThreads::start().unwrap()
+    }
+
     fn trial() -> Registry {
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
@@ -197,7 +204,7 @@ mod tests {
         assert_eq!(v["nodes"], 32);
         assert!(v["auto_threads"].as_u64().unwrap() >= 1);
         assert_eq!(v["auto_threads"], v["cores"]);
-        let t = run(&InfoArgs::default(), &reg).unwrap();
+        let t = run(&InfoArgs::default(), &reg, &io()).unwrap();
         assert!(t.contains("version") && t.contains("auto_threads"));
         let j = run(
             &InfoArgs {
@@ -205,6 +212,7 @@ mod tests {
                 json: true,
             },
             &reg,
+            &io(),
         )
         .unwrap();
         assert_eq!(serde_json::from_str::<Value>(&j).unwrap(), v);
@@ -217,7 +225,7 @@ mod tests {
             project: Some(fixture("trial-landscape.terrane")),
             json: true,
         };
-        let v: Value = serde_json::from_str(&run(&a, &reg).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(&run(&a, &reg, &io()).unwrap()).unwrap();
         assert_eq!(v["name"], "Trial landscape");
         assert_eq!(v["nodes"].as_array().unwrap().len(), 10);
         assert_eq!(v["edges"], 12);
@@ -230,6 +238,7 @@ mod tests {
                 ..a.clone()
             },
             &reg,
+            &io(),
         )
         .unwrap();
         assert!(text.contains("Trial landscape"));
@@ -244,7 +253,7 @@ mod tests {
             project: Some(fixture("trial-params.terrane")),
             json: false,
         };
-        let text = run(&a, &Registry::new()).unwrap();
+        let text = run(&a, &Registry::new(), &io()).unwrap();
         assert!(text.contains("(unknown type)"));
         // with it, the unconnected `convert` node is the one issue
         let v = project_json(
@@ -264,6 +273,6 @@ mod tests {
             project: Some(PathBuf::from("/nonexistent/x.terrane")),
             json: false,
         };
-        assert!(matches!(run(&a, &trial()), Err(CliError::Usage(_))));
+        assert!(matches!(run(&a, &trial(), &io()), Err(CliError::Usage(_))));
     }
 }

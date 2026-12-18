@@ -5,10 +5,17 @@
 //! not clap's default 2, because 2 means "cancelled".
 //!
 //! `main` resolves the thread plan through `eval/threads.rs` (Auto = all cores for a CLI started
-//! by hand), builds the rayon global pool with one thread, and, with the cargo feature `gpu` and a
-//! compute policy other than `cpu`, opens the GPU executor of `terrane-gpu` with the kernels of
-//! `terrane-gpu-kernels`. Without the feature (or without a usable adapter) everything runs on
-//! the CPU and one log line says so.
+//! by hand), builds the rayon global pool with one thread, and [`Setup::from_flags`] creates the
+//! process's one evaluation pool (`EvalPool::for_plan`), its IO threads (`terrane-io-N`) and one
+//! engine and executor (one GPU lane) kept for the whole run. With the cargo feature `gpu` and a
+//! compute policy other than `cpu` it opens the GPU executor of `terrane-gpu` with the kernels of
+//! `terrane-gpu-kernels`, and hands it the same evaluation pool for kernels' CPU parts
+//! (`gx.cpu`). Without the feature (or without a usable adapter) everything runs on the CPU and
+//! one log line says so.
+//!
+//! With `TERRANE_THREAD_REPORT=1` `terrane eval` prints the names of its threads on stderr after
+//! the evaluation (`terrane: thread names: a,b,...`); the end-to-end tests use it to check that
+//! only the named threads of plan 2.9 exist.
 
 mod cmd;
 
@@ -16,8 +23,12 @@ use clap::{Args, Parser, Subcommand};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use terrane_core::eval::budget::{Budget, default_limit};
+use terrane_core::eval::engine::Engine;
+use terrane_core::eval::exec::ParallelExecutor;
 use terrane_core::eval::threads::{
-    Role, ThreadPlan, ThreadRequest, ThreadSetting, available_cores, init_global_pool,
+    EVAL_PREFIX, EvalPool, IoThreads, Role, ThreadPlan, ThreadRequest, ThreadSetting,
+    available_cores, init_global_pool, process_thread_names,
 };
 use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
 use terrane_core::registry::Registry;
@@ -33,6 +44,9 @@ pub const EXIT_PREFLIGHT: i32 = 3;
 
 /// Environment variable for the compute policy when `--compute` is not given.
 pub const COMPUTE_ENV: &str = "TERRANE_COMPUTE";
+
+/// Environment variable: `1` prints the process's thread names on stderr after the command.
+pub const THREAD_REPORT_ENV: &str = "TERRANE_THREAD_REPORT";
 
 /// An error of a command, with its exit code.
 #[derive(Debug, thiserror::Error)]
@@ -131,12 +145,20 @@ pub fn parse_size(s: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("size `{s}` is too large"))
 }
 
-/// Everything an evaluating command needs from the flags: the thread count, the GPU setup and
-/// log lines for the user.
+/// Everything an evaluating command needs from the flags: the thread count, the process's one
+/// evaluation pool, IO threads and executor, the GPU setup and log lines for the user.
 #[derive(Clone)]
 pub struct Setup {
     /// Evaluation threads T (`EvalOpts::threads`).
     pub threads: u32,
+    /// The evaluation pool (T threads `terrane-eval-N`): the engine's pool for T threads, the
+    /// GPU executor's pool for kernels' CPU parts, and the pool encoders run in.
+    pub pool: Arc<EvalPool>,
+    /// The IO threads (`terrane-io-0`, `terrane-io-1`): project loads and file writes.
+    pub io: Arc<IoThreads>,
+    /// The one executor of this process (its engine holds the cache and uses [`Setup::pool`]; it
+    /// starts at most one GPU lane `terrane-gpu`).
+    pub exec: Arc<ParallelExecutor>,
     /// Cores C of this process.
     pub cores: u32,
     /// The compute policy asked for.
@@ -166,24 +188,47 @@ impl std::fmt::Debug for Setup {
     }
 }
 
+/// The IO threads and executor of a setup: `pool` becomes the engine's pool of its size.
+fn runtime(
+    reg: &Arc<Registry>,
+    pool: &Arc<EvalPool>,
+) -> Result<(Arc<IoThreads>, Arc<ParallelExecutor>), CliError> {
+    let io = IoThreads::start()
+        .map_err(|e| CliError::Failed(format!("cannot start the IO threads: {e}")))?;
+    let engine = Engine::new(reg.clone(), Budget::new(default_limit())).with_pool(pool.clone());
+    let exec = ParallelExecutor::new(Arc::new(engine));
+    Ok((Arc::new(io), Arc::new(exec)))
+}
+
+fn threads_error(e: impl std::fmt::Display) -> CliError {
+    CliError::Failed(format!("cannot start the evaluation threads: {e}"))
+}
+
 impl Setup {
-    /// A CPU-only setup with `threads` threads (tests and `export tempestarium`).
-    pub fn cpu(threads: u32) -> Self {
-        Self {
-            threads: threads.max(1),
+    /// A CPU-only setup over `reg` with `threads` threads (tests and `export tempestarium`).
+    pub fn cpu(reg: &Arc<Registry>, threads: u32) -> Result<Self, CliError> {
+        let threads = threads.max(1);
+        let pool = Arc::new(EvalPool::new(EVAL_PREFIX, threads, 0).map_err(threads_error)?);
+        let (io, exec) = runtime(reg, &pool)?;
+        Ok(Self {
+            threads,
+            pool,
+            io,
+            exec,
             cores: available_cores(),
             policy: ComputePolicy::CpuOnly,
             compute: None,
             notes: Vec::new(),
             selftest: None,
             selftested: Arc::default(),
-        }
+        })
     }
 
     /// Resolve the flags: thread plan (`--threads`, then `TERRANE_THREADS`, then Auto = all
     /// cores), compute policy (`--compute`, then `TERRANE_COMPUTE`, then Auto) and, when the
-    /// policy allows, the GPU executor.
-    pub fn from_flags(flags: &EvalFlags, reg: &Registry) -> Result<Self, CliError> {
+    /// policy allows, the GPU executor. Starts the evaluation pool of the plan, the IO threads
+    /// and the executor this process keeps until it exits.
+    pub fn from_flags(flags: &EvalFlags, reg: &Arc<Registry>) -> Result<Self, CliError> {
         let mut req = ThreadRequest::from_process(Role::Cli);
         req.cli = flags.threads;
         let plan =
@@ -201,15 +246,20 @@ impl Setup {
             "threads: {} of {} cores ({:?})",
             plan.threads, plan.cores, plan.source
         )];
+        let pool = Arc::new(EvalPool::for_plan(&plan).map_err(threads_error)?);
         let mut selftest = None;
         let compute = if policy == ComputePolicy::CpuOnly {
             notes.push("compute: CPU only".into());
             None
         } else {
-            gpu_setup(flags, policy, reg, &mut notes, &mut selftest)?
+            gpu_setup(flags, policy, reg, &pool, &mut notes, &mut selftest)?
         };
+        let (io, exec) = runtime(reg, &pool)?;
         Ok(Self {
-            threads: plan.threads,
+            threads: pool.threads(),
+            pool,
+            io,
+            exec,
             cores: plan.cores,
             policy,
             compute,
@@ -242,6 +292,7 @@ fn gpu_setup(
     flags: &EvalFlags,
     policy: ComputePolicy,
     reg: &Registry,
+    pool: &Arc<EvalPool>,
     notes: &mut Vec<String>,
     selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
@@ -262,6 +313,8 @@ fn gpu_setup(
     let opts = ExecutorOptions {
         choice,
         budget: flags.gpu_mem.map(clamp_budget),
+        // kernels' CPU parts (`gx.cpu`) run in the evaluation pool, not on the GPU lane
+        eval_pool: Some(pool.clone()),
         ..ExecutorOptions::default()
     };
     match WgpuExecutor::open(opts) {
@@ -305,6 +358,7 @@ fn gpu_setup(
     _flags: &EvalFlags,
     policy: ComputePolicy,
     _reg: &Registry,
+    _pool: &Arc<EvalPool>,
     notes: &mut Vec<String>,
     _selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
@@ -485,6 +539,16 @@ pub fn emit(text: &str) -> Result<(), CliError> {
         .map_err(|e| CliError::Failed(format!("cannot write the result to stdout: {e}")))
 }
 
+/// With [`THREAD_REPORT_ENV`] = `1`: the names of this process's threads on stderr.
+pub fn thread_report() {
+    if std::env::var(THREAD_REPORT_ENV).is_ok_and(|v| v.trim() == "1") {
+        eprintln!(
+            "terrane: thread names: {}",
+            process_thread_names().join(",")
+        );
+    }
+}
+
 /// Runs a parsed command line.
 pub fn run(cli: Cli) -> Result<(), CliError> {
     let not_yet = |command, owner| Err(CliError::NotYet { command, owner });
@@ -495,13 +559,17 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
             for n in &setup.notes {
                 eprintln!("terrane: {n}");
             }
-            let summary = cmd::eval::run(&a, &setup, &reg)?;
-            emit(&format!("{summary}\n"))?;
+            let summary = cmd::eval::run(&a, &setup, &reg);
+            // while the setup's threads are alive
+            thread_report();
+            emit(&format!("{}\n", summary?))?;
             Ok(())
         }
         Command::Info(a) => {
             let reg = registry();
-            emit(&cmd::info::run(&a, &reg)?)?;
+            let io = IoThreads::start()
+                .map_err(|e| CliError::Failed(format!("cannot start the IO threads: {e}")))?;
+            emit(&cmd::info::run(&a, &reg, &io)?)?;
             Ok(())
         }
         Command::Nodes(a) => {
@@ -745,12 +813,13 @@ mod tests {
 
     #[test]
     fn cpu_setup_and_flags_setup() {
-        let s = Setup::cpu(0);
+        let reg = Arc::new(Registry::new());
+        let s = Setup::cpu(&reg, 0).unwrap();
         assert_eq!(s.threads, 1);
+        assert_eq!(s.pool.threads(), 1);
         assert!(s.compute.is_none());
         assert_eq!(s.backend_name(), "cpu");
         assert_eq!(s.gpu_jobs_run(), 0);
-        let reg = Registry::new();
         let flags = EvalFlags {
             threads: Some(ThreadSetting::Count(1)),
             compute: Some(ComputePolicy::CpuOnly),
@@ -758,6 +827,8 @@ mod tests {
         };
         let s = Setup::from_flags(&flags, &reg).unwrap();
         assert_eq!(s.threads, 1);
+        assert_eq!(s.pool.threads(), 1);
+        assert_eq!(s.pool.prefix(), EVAL_PREFIX);
         assert!(s.compute.is_none());
         assert!(s.notes.iter().any(|n| n.contains("CPU only")));
         // a count above the cores is clamped
