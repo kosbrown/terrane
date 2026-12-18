@@ -27,8 +27,9 @@ pub const COARSE_HALO_CAP_PX: u32 = 32;
 pub const COARSE_DIVISORS: [u32; 2] = [4, 16];
 /// Thread counts of rule 2 for every parameter set.
 pub const THREADS_ALL: [u32; 2] = [1, 4];
-/// Extra thread counts of rule 2 in the full tier, for one parameter set per node.
-pub const THREADS_FULL_EXTRA: [u32; 2] = [2, 7];
+/// Extra thread counts of rule 2 in the full tier, for one parameter set per node (plan 2.9 asks
+/// for 2 and 7; 3 is the app's Auto on a 4-core machine, added by the M0 threads verifier).
+pub const THREADS_FULL_EXTRA: [u32; 3] = [2, 3, 7];
 /// Seed of the parameter-set generator.
 pub const PARAM_SEED: u64 = 0x7e57_ca5e_0000_0001;
 
@@ -291,7 +292,7 @@ mod tests {
             Tier::Full,
             WorldInfo::default(),
         );
-        assert_eq!(full.extra_threads, vec![2, 7]);
+        assert_eq!(full.extra_threads, vec![2, 3, 7]);
         assert_eq!(full.param_sets, 16);
         assert_eq!(full.coherence_res, (512, 1024));
     }

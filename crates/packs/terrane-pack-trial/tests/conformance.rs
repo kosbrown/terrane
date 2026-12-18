@@ -1,5 +1,5 @@
 //! E1b: every trial node through the conformance harness (rules 1-11, tier from `TERRANE_TIER`),
-//! at 1, 2, 4 and 7 threads, and through the direct and the tiled request mode (E1c).
+//! at 1, 2, 3, 4 and 7 threads, and through the direct and the tiled request mode (E1c).
 //!
 //! `cargo test -p terrane-pack-trial --test conformance -- --nocapture` prints the reports;
 //! `TERRANE_TIER=full` runs the full tier.
@@ -37,11 +37,11 @@ fn every_trial_node_passes_every_rule() {
 }
 
 #[test]
-fn every_trial_node_gives_the_same_bits_at_1_2_4_and_7_threads() {
+fn every_trial_node_gives_the_same_bits_at_1_2_3_4_and_7_threads() {
     let mut reg = Registry::new();
     terrane_pack_trial::register(&mut reg);
     for n in reg.iter() {
-        // Full tier: parameter set 0 at 1, 4, 2 and 7 threads; set 1 at 1 and 4.
+        // Full tier: parameter set 0 at 1, 4, 2, 3 and 7 threads; set 1 at 1 and 4.
         let cfg = ConformanceCfg {
             param_sets_full: 2,
             ..n.conformance()
@@ -54,7 +54,7 @@ fn every_trial_node_gives_the_same_bits_at_1_2_4_and_7_threads() {
         assert!(r.is_ok(), "{}", r.summary());
         assert!(r.passed(Rule::Determinism), "{}", r.summary());
         let notes = &r.results[0].notes;
-        assert!(notes.iter().any(|n| n.contains("[2, 7]")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.contains("[2, 3, 7]")), "{notes:?}");
     }
 }
 

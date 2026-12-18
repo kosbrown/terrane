@@ -747,7 +747,7 @@ fn full_tier_adds_thread_counts_and_parameter_sets() {
         .run();
     assert!(good.is_ok(), "{}", good.summary());
     let notes = &good.results[0].notes[0];
-    assert!(notes.contains("[2, 7]"), "{notes}");
+    assert!(notes.contains("[2, 3, 7]"), "{notes}");
 }
 
 #[test]
