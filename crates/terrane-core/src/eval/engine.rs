@@ -560,7 +560,9 @@ impl<'a> Planner<'a> {
                 while halo(r.px * k as f64) > cap && k < (1 << 20) {
                     k *= 2;
                 }
-                let rc = cover(&r, r.px * k as f64);
+                // Margin for the Catmull-Rom taps of the upsample (found by conformance rule 3b, E7).
+                let rc =
+                    cover(&r, r.px * k as f64).expand_px(crate::eval::levels::PARENT_MARGIN_PX);
                 self.notices.push(format!(
                     "{} ran at 1/{k} resolution: its halo is above {cap} px",
                     spec.label

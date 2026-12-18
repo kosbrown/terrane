@@ -4202,9 +4202,11 @@ name = "terrane-testkit"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "glam",
  "image",
  "libm",
  "png",
+ "rayon",
  "serde",
  "serde_json",
  "tempfile",
