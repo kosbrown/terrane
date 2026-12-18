@@ -948,10 +948,10 @@ fn zero_of(kind: crate::data::PortKind, r: Region) -> Data {
 // ---------------------------------------------------------------------------------------------
 
 /// A finished step held during a request. Pinned cache entries are unpinned on drop.
-struct Slot<'c> {
-    value: CacheValue,
-    pinned: Option<(&'c Cache, CacheKey)>,
-    _guard: Option<BudgetGuard>,
+pub(crate) struct Slot<'c> {
+    pub(crate) value: CacheValue,
+    pub(crate) pinned: Option<(&'c Cache, CacheKey)>,
+    pub(crate) _guard: Option<BudgetGuard>,
 }
 
 impl Drop for Slot<'_> {
@@ -976,7 +976,7 @@ impl Drop for PrePins<'_> {
     }
 }
 
-enum StepFail {
+pub(crate) enum StepFail {
     Node(NodeError),
     Replan,
     Strict(crate::gpu::types::GpuError),
@@ -1042,7 +1042,7 @@ impl Engine {
         BackendSnapshot::take(opts.compute.as_ref(), largest)
     }
 
-    fn pool(&self, threads: u32) -> Result<Arc<EvalPool>, EvalError> {
+    pub(crate) fn pool(&self, threads: u32) -> Result<Arc<EvalPool>, EvalError> {
         let mut g = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(p) = g.get(&threads) {
             return Ok(p.clone());
@@ -1389,7 +1389,7 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run_step(
+    pub(crate) fn run_step(
         &self,
         plan: &Plan,
         i: StepId,
