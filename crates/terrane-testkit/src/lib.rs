@@ -7,4 +7,5 @@ pub mod fixtures;
 pub mod golden;
 pub mod images;
 pub mod metrics;
+pub mod sandbox;
 pub mod seams;

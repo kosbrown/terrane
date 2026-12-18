@@ -16,7 +16,7 @@
 //! | 3b Coarse path | Global, Halo and context-input nodes: whole against tiles with `context_res` = request/4 and request/16 and halo cap 32; reference = whole with the same context; the difference to the direct whole result is reported ([`NodeReport::accuracy`]) |
 //! | 4 Coherence | `size/2` against `size` box-filtered, whole world, RMS within `coherence_rms` of the range; skipped for `detail` nodes and for nodes without `coherence_rms` (simulations: the pack's structural test with [`crate::metrics::stream_overlap`]) |
 //! | 5 Cancel | cancel 20 ms after the start; the request must return within 100 ms of the cancel |
-//! | 6 Hidden state | set 0, another set, set 0 again: bits equal; optional inputs left unconnected must not fail |
+//! | 6 Hidden state | set 0, another set, set 0 again: bits equal; optional inputs left unconnected must not fail; the same evaluations once more in a child process with a fresh temporary cwd, `TMPDIR`, `HOME` and `XDG_*`: no file may appear, change or vanish there ([`crate::sandbox`]) |
 //! | 7 Finite | every parameter set, and the far corner of a 256K grid |
 //! | 8 Volume | nodes with `cfg.volume`: mean height kept on a compact hill, plain and with a painted disc mask |
 //! | 9 Bypass | a node with a field input and an output of the same kind declares `primary`; bypass gives the primary input's bits; params round-trip through JSON |
@@ -26,6 +26,7 @@
 use crate::cfg::{PARAM_SEED, TestSetup, Tier, random_params};
 use crate::fixtures::{self, MaskShape, Terrain, source_type};
 use crate::metrics::{Accuracy, FieldDiff, box_down, field_diff};
+use crate::sandbox;
 use crate::seams;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -61,7 +62,9 @@ pub const SPEED_RUNS: u32 = 3;
 pub const HARNESS_BUDGET: u64 = 4 << 30;
 
 /// One conformance rule. Rule 3 has two set-ups, reported separately.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Rule {
     OutputSize,
     Determinism,
@@ -130,14 +133,14 @@ impl Rule {
 }
 
 /// The outcome of one rule.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     Pass,
     Fail(String),
     Skip(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RuleResult {
     pub rule: Rule,
     pub outcome: Outcome,
@@ -146,7 +149,7 @@ pub struct RuleResult {
 }
 
 /// The result of checking one node.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct NodeReport {
     pub type_id: String,
     /// Spec problems (invalid spec); the rules do not run when this is not empty.
@@ -312,11 +315,39 @@ impl Checker {
     }
 
     pub fn run(&self) -> NodeReport {
+        let index = RUNS.with(|r| r.borrow().len());
+        let report = self.run_at(index);
+        RUNS.with(|r| r.borrow_mut().push(report.clone()));
+        report
+    }
+
+    /// `run` as the `index`-th run of this thread.
+    fn run_at(&self, index: usize) -> NodeReport {
         let spec = self.node.spec();
         let mut report = NodeReport {
             type_id: spec.type_id.to_string(),
             ..NodeReport::default()
         };
+        // In a rule-6 child process: the runs before the target give the parent's reports
+        // back; the target runs its rule-6 evaluations and ends the process.
+        let child = sandbox::child_target();
+        if let Some(t) = &child {
+            if index < t.index {
+                if let Some(r) = t.prior::<NodeReport>(index) {
+                    return r;
+                }
+                t.finish_unreached(&format!("no report of run {index} from the parent"));
+            }
+            if index > t.index
+                || t.type_id != spec.type_id
+                || !self.rules.contains(&Rule::HiddenState)
+            {
+                t.finish_unreached(&format!(
+                    "run {index} is `{}`, not the target `{}` (run {})",
+                    spec.type_id, t.type_id, t.index
+                ));
+            }
+        }
         let mut reg = Registry::new();
         fixtures::register(&mut reg);
         if let Err(e) = reg.try_add(self.node.clone()) {
@@ -330,6 +361,16 @@ impl Checker {
             s: TestSetup::new(cfg, self.tier, self.world.clone()),
             global: matches!(spec.locality, Locality::Global { .. }),
         };
+        if let Some(t) = child {
+            let before = sandbox::Snapshot::take(&t.root);
+            let r = rig.hidden_state_evals(&mut Vec::new());
+            let changes = sandbox::Snapshot::take(&t.root).changes_since(&before);
+            let err = match r {
+                Ok(Outcome::Fail(m)) | Err(m) => Some(m),
+                Ok(_) => None,
+            };
+            t.finish(err.as_deref(), &changes);
+        }
         for rule in Rule::ALL {
             if !self.rules.contains(&rule) {
                 continue;
@@ -350,6 +391,12 @@ impl Checker {
 }
 
 // ---- internals ------------------------------------------------------------------------------
+
+thread_local! {
+    /// The reports of the `Checker::run` calls of this thread so far (libtest runs every test
+    /// on its own thread). A rule-6 child process replays them up to its target run.
+    static RUNS: std::cell::RefCell<Vec<NodeReport>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 type Outputs = BTreeMap<String, Data>;
 
@@ -990,6 +1037,46 @@ impl Rig {
 
     // ---- rule 6
     fn hidden_state(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
+        let o = self.hidden_state_evals(notes)?;
+        if o != Outcome::Pass {
+            return Ok(o);
+        }
+        // The same evaluations in a sandboxed child process: no file writes outside ctx.
+        let prior = RUNS.with(|r| serde_json::to_string(&*r.borrow()));
+        let prior = match prior {
+            Ok(p) => p,
+            Err(e) => {
+                notes.push(format!(
+                    "file writes outside ctx not checked: earlier reports: {e}"
+                ));
+                return Ok(Outcome::Pass);
+            }
+        };
+        match sandbox::run_child(self.spec.type_id, &prior) {
+            sandbox::ChildOutcome::Checked(c) if c.is_empty() => {
+                notes.push(
+                    "no file written in the sandbox (cwd, TMPDIR, HOME, XDG_* of a child process)"
+                        .into(),
+                );
+                Ok(Outcome::Pass)
+            }
+            sandbox::ChildOutcome::Checked(c) => Ok(Outcome::Fail(format!(
+                "files written outside ctx (sandbox of a child process): {}",
+                c.join(", ")
+            ))),
+            sandbox::ChildOutcome::TimedOut => Ok(Outcome::Fail(format!(
+                "the sandboxed child process did not finish within {} s",
+                sandbox::CHILD_TIMEOUT.as_secs()
+            ))),
+            sandbox::ChildOutcome::NotChecked(why) => {
+                notes.push(format!("file writes outside ctx not checked: {why}"));
+                Ok(Outcome::Pass)
+            }
+        }
+    }
+
+    /// The evaluations of rule 6 (also run in the sandboxed child process).
+    fn hidden_state_evals(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
         let r = self.s.region;
         let o = self.opts_base();
         let other = if self.s.param_sets > 1 { 1 } else { 0 };
@@ -1023,7 +1110,6 @@ impl Rig {
             }
             notes.push(format!("ran without optional inputs {optional:?}"));
         }
-        notes.push("file writes outside ctx are not checked".into());
         Ok(Outcome::Pass)
     }
 

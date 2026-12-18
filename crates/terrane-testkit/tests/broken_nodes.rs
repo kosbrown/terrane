@@ -489,6 +489,23 @@ impl Node for Counter {
     }
 }
 
+// Rule 6: writes a file beside ctx (in the temporary directory) on every evaluation.
+pointwise!(FILE_LEAK, "sample.file_leak", &[]);
+const LEAK_FILE: &str = "terrane-sample-leak";
+fn leak_path() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("{LEAK_FILE}-{}.txt", std::process::id()))
+}
+struct FileLeak;
+impl Node for FileLeak {
+    fn spec(&self) -> &'static NodeSpec {
+        &FILE_LEAK
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        let _ = std::fs::write(leak_path(), b"state");
+        map_pointwise(ctx, |_, _, h| h)
+    }
+}
+
 // Rule 7: NaN for negative values of a parameter (default positive).
 static P_SQRT: &[ParamSpec] = &[ParamSpec::float("k", "K", -1.0, 0.1, 0.05)];
 pointwise!(NAN_PARAM, "sample.nan_param", P_SQRT);
@@ -698,6 +715,30 @@ fn rule_5_catches_a_node_that_ignores_cancel() {
 #[test]
 fn rule_6_catches_hidden_state() {
     assert!(check(Counter, None).failed(Rule::HiddenState));
+}
+
+#[test]
+fn rule_6_catches_a_file_write_outside_ctx() {
+    let rep = check(FileLeak, None);
+    // the parent's own runs of the other rules wrote into the real temporary directory
+    let _ = std::fs::remove_file(leak_path());
+    assert_eq!(rep.failures(), vec![Rule::HiddenState], "{}", rep.summary());
+    let Some(terrane_testkit::conformance::Outcome::Fail(m)) = rep.outcome(Rule::HiddenState)
+    else {
+        panic!("{}", rep.summary());
+    };
+    assert!(m.contains("files written outside ctx"), "{m}");
+    assert!(m.contains(&format!("new tmp/{LEAK_FILE}-")), "{m}");
+    // a clean node passes rule 6 with the sandbox check done (not merely skipped)
+    let good = check(GoodAdd, Some(&[Rule::HiddenState]));
+    assert!(good.passed(Rule::HiddenState), "{}", good.summary());
+    let notes = &good.results[0].notes;
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.starts_with("no file written in the sandbox")),
+        "{notes:?}"
+    );
 }
 
 #[test]

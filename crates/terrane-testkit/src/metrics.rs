@@ -112,7 +112,7 @@ pub fn box_down(f: &Field, factor: u32) -> Result<Field, String> {
 
 /// The accuracy number of rule 3 that is reported, not gated: the tiled coarse-path result
 /// against the full-resolution whole-image result.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Accuracy {
     /// Output port.
     pub port: String,

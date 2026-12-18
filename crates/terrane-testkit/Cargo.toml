@@ -21,6 +21,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 libm.workspace = true
 glam.workspace = true
+# rule 6: the sandbox of the file-write check
+tempfile.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
