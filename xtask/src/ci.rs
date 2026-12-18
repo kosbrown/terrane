@@ -8,6 +8,13 @@
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
 //! `--tsan`: ThreadSanitizer on the terrane-core tests with a nightly toolchain; reports only.
 //!
+//! Every cargo step gets `TERRANE_TIER` (`quick`, or `full` with `--full`), so the conformance
+//! tests (rules 1-11) and rule 12 on the GPU run the tier of the CI run; in the full tier a stale
+//! GPU kernel fails (plan 2.10). In the quick tier against a base ref, the GPU steps get
+//! `TERRANE_GPU_KERNELS`: the type ids of the kernels whose source files changed
+//! ([`gpu_kernel_selection`]); it is unset (all kernels) with `--all`, `--full`, or when anything
+//! else on the GPU path changed.
+//!
 //! Crates are built in three target directories (tools/agent-env.sh): headless crates in the
 //! caller's CARGO_TARGET_DIR (default `target/`), wgpu crates in `target-app/` and
 //! `target-gpu/` under their lock files.
@@ -89,6 +96,111 @@ pub fn runs_trial_gpu_kernels(selected: &BTreeSet<String>) -> bool {
 /// need the feature, so the plain `cargo test -p terrane-cli` of the GPU group skips them.
 pub fn runs_cli_binary_tests(selected: &BTreeSet<String>) -> bool {
     selected.contains("terrane-cli")
+}
+
+/// Environment variable of the conformance tier (terrane-testkit `cfg::TIER_ENV`).
+pub const TIER_ENV: &str = "TERRANE_TIER";
+/// Environment variable of the quick-tier kernel selection of rule 12 (terrane-testkit-gpu
+/// `parity::KERNELS_ENV`).
+pub const GPU_KERNELS_ENV: &str = "TERRANE_GPU_KERNELS";
+
+/// The value of `TERRANE_TIER` for the CI run.
+pub fn tier_name(opts: &Opts) -> &'static str {
+    if opts.full { "full" } else { "quick" }
+}
+
+/// The tier and kernel-selection variables of a cargo step (`None` = remove the variable).
+pub fn step_env(
+    opts: &Opts,
+    kind: Kind,
+    gpu_kernels: Option<&str>,
+) -> Vec<(&'static str, Option<String>)> {
+    let mut v = vec![(TIER_ENV, Some(tier_name(opts).to_string()))];
+    if kind == Kind::Gpu {
+        let k = if opts.full || opts.all {
+            None
+        } else {
+            gpu_kernels.map(str::to_string)
+        };
+        v.push((GPU_KERNELS_ENV, k));
+    }
+    v
+}
+
+/// Files that hold GPU kernels: `crates/terrane-gpu-kernels/src/<kernel>.rs` (not `lib.rs`) and a
+/// pack's GPU module `crates/packs/<pack>/src/gpu.rs` (the trial pack's kernels).
+pub fn is_kernel_file(path: &str) -> bool {
+    if let Some(rest) = path.strip_prefix("crates/terrane-gpu-kernels/src/") {
+        return rest.ends_with(".rs") && !rest.contains('/') && rest != "lib.rs";
+    }
+    if let Some(rest) = path.strip_prefix("crates/packs/") {
+        return rest
+            .split_once('/')
+            .is_some_and(|(pack, tail)| !pack.is_empty() && tail == "src/gpu.rs");
+    }
+    false
+}
+
+/// The kernel type ids a kernel source declares: the string literal of every
+/// `GpuKernelSpec::new("<type_id>", ...)`.
+pub fn kernel_ids_in_source(text: &str) -> BTreeSet<String> {
+    let pat = "GpuKernelSpec::new(";
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(pat) {
+        rest = &rest[i + pat.len()..];
+        let t = rest.trim_start();
+        if let Some(lit) = t.strip_prefix('"')
+            && let Some(end) = lit.find('"')
+            && end > 0
+        {
+            out.insert(lit[..end].to_string());
+        }
+    }
+    out
+}
+
+/// Crates whose changes can change what rule 12 sees for every kernel.
+pub fn is_gpu_path_crate(name: &str) -> bool {
+    matches!(
+        name,
+        "terrane-core"
+            | "terrane-light"
+            | "terrane-color"
+            | "terrane-testkit"
+            | "terrane-testkit-gpu"
+            | "terrane-gpu"
+            | "terrane-gpu-kernels"
+    ) || name.starts_with("terrane-pack-")
+}
+
+/// Quick tier: the kernels rule 12 checks, from the changed files. Kernel files
+/// ([`is_kernel_file`]) add the type ids they declare (`read` gives a file's current text; a
+/// deleted file adds none). Any other change on the GPU path ([`is_global_file`] or a file of a
+/// [`is_gpu_path_crate`] crate) means all kernels (`None`), as does an empty selection. Files of
+/// other crates and outside crates do not count.
+pub fn gpu_kernel_selection(
+    files: &[String],
+    pkgs: &[Package],
+    read: impl Fn(&str) -> Option<String>,
+) -> Option<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
+    for f in files {
+        if is_global_file(f) {
+            return None;
+        }
+        if is_kernel_file(f) {
+            if let Some(text) = read(f) {
+                ids.extend(kernel_ids_in_source(&text));
+            }
+            continue;
+        }
+        let owners = changed_packages(std::slice::from_ref(f), pkgs);
+        if owners.iter().any(|n| is_gpu_path_crate(n)) {
+            return None;
+        }
+    }
+    if ids.is_empty() { None } else { Some(ids) }
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +366,8 @@ struct Ctx<'a> {
     root: &'a Path,
     opts: &'a Opts,
     log: Vec<(String, Result<(), String>, f64)>,
+    /// Quick tier: `TERRANE_GPU_KERNELS` of the GPU steps (comma-separated type ids).
+    gpu_kernels: Option<String>,
 }
 
 impl Ctx<'_> {
@@ -294,6 +408,12 @@ impl Ctx<'_> {
         if std::env::var_os("CARGO_BUILD_JOBS").is_none() {
             cmd.env("CARGO_BUILD_JOBS", "3");
         }
+        for (k, v) in step_env(self.opts, kind, self.gpu_kernels.as_deref()) {
+            match v {
+                Some(v) => cmd.env(k, v),
+                None => cmd.env_remove(k),
+            };
+        }
     }
 
     /// Runs cargo with `args` for the given target kind (under its lock for app and gpu).
@@ -312,7 +432,11 @@ impl Ctx<'_> {
         };
         cmd.args(args).current_dir(self.root);
         self.target_env(kind, &mut cmd);
-        println!("$ [{kind:?}] cargo {}", args.join(" "));
+        let env: Vec<String> = step_env(self.opts, kind, self.gpu_kernels.as_deref())
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| format!("{k}={v}")))
+            .collect();
+        println!("$ [{kind:?}] {} cargo {}", env.join(" "), args.join(" "));
         if self.opts.dry_run {
             return Ok(());
         }
@@ -356,6 +480,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         root,
         opts,
         log: Vec::new(),
+        gpu_kernels: None,
     };
     let tier = if opts.full { "full" } else { "quick" };
     println!("ci: {tier} tier, {} workspace crates", pkgs.len());
@@ -496,6 +621,13 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
                 ch.iter().cloned().collect::<Vec<_>>().join(" ")
             }
         );
+        if let Some(k) = gpu_kernel_selection(&files, &pkgs, |f| {
+            std::fs::read_to_string(root.join(f)).ok()
+        }) {
+            let k = k.into_iter().collect::<Vec<_>>().join(",");
+            println!("ci: rule 12 only for the changed kernels: {GPU_KERNELS_ENV}={k}");
+            cx.gpu_kernels = Some(k);
+        }
         ch
     };
     for kind in [Kind::Headless, Kind::App, Kind::Gpu] {
@@ -694,6 +826,149 @@ mod tests {
             "terrane-pack-trial"
         ])));
         assert!(!runs_cli_binary_tests(&set(&[])));
+    }
+
+    #[test]
+    fn tier_and_kernel_env_of_the_steps() {
+        let quick = Opts::default();
+        let full = Opts {
+            full: true,
+            ..Opts::default()
+        };
+        let all = Opts {
+            all: true,
+            ..Opts::default()
+        };
+        let parsed = Opts::parse(&s(&["--full"])).expect("parse");
+        assert_eq!(tier_name(&parsed), "full");
+        assert_eq!(tier_name(&quick), "quick");
+        let get = |v: &[(&'static str, Option<String>)], k: &str| {
+            v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.clone())
+        };
+        // --full: every step, the GPU ones included, runs the full tier, all kernels
+        for kind in [Kind::Headless, Kind::App, Kind::Gpu] {
+            let e = step_env(&full, kind, Some("trial.noise"));
+            assert_eq!(get(&e, TIER_ENV), Some(Some("full".into())), "{kind:?}");
+        }
+        assert_eq!(
+            get(
+                &step_env(&full, Kind::Gpu, Some("trial.noise")),
+                GPU_KERNELS_ENV
+            ),
+            Some(None)
+        );
+        // quick: the selection goes to the GPU steps only
+        let e = step_env(&quick, Kind::Gpu, Some("trial.noise"));
+        assert_eq!(get(&e, TIER_ENV), Some(Some("quick".into())));
+        assert_eq!(get(&e, GPU_KERNELS_ENV), Some(Some("trial.noise".into())));
+        assert_eq!(
+            get(&step_env(&quick, Kind::Gpu, None), GPU_KERNELS_ENV),
+            Some(None)
+        );
+        assert_eq!(
+            get(
+                &step_env(&quick, Kind::Headless, Some("x.y")),
+                GPU_KERNELS_ENV
+            ),
+            None
+        );
+        // --all: all kernels
+        assert_eq!(
+            get(
+                &step_env(&all, Kind::Gpu, Some("trial.noise")),
+                GPU_KERNELS_ENV
+            ),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn kernel_files_and_their_type_ids() {
+        assert!(is_kernel_file("crates/terrane-gpu-kernels/src/noise.rs"));
+        assert!(is_kernel_file(
+            "crates/terrane-gpu-kernels/src/sun_shadow.rs"
+        ));
+        assert!(!is_kernel_file("crates/terrane-gpu-kernels/src/lib.rs"));
+        assert!(!is_kernel_file(
+            "crates/terrane-gpu-kernels/src/wgsl/noise.wgsl"
+        ));
+        assert!(!is_kernel_file("crates/terrane-gpu-kernels/Cargo.toml"));
+        assert!(is_kernel_file("crates/packs/terrane-pack-trial/src/gpu.rs"));
+        assert!(!is_kernel_file(
+            "crates/packs/terrane-pack-trial/src/noise.rs"
+        ));
+        assert!(!is_kernel_file(
+            "crates/packs/terrane-pack-trial/tests/gpu_kernels.rs"
+        ));
+        let src = "const A: GpuKernelSpec = GpuKernelSpec {\n    ..GpuKernelSpec::new(\"trial.noise\", 1, 1)\n};\n\
+                   const B: GpuKernelSpec = GpuKernelSpec::new(\n    \"trial.blur\",\n 1, 1);\n\
+                   GpuKernelSpec::new(TYPE_ID, 1, 1); GpuKernelSpec::new(\"\", 1, 1)";
+        assert_eq!(
+            kernel_ids_in_source(src).into_iter().collect::<Vec<_>>(),
+            s(&["trial.blur", "trial.noise"])
+        );
+        assert!(kernel_ids_in_source("pub(crate) fn attach(_reg: &mut GpuRegistry) {}").is_empty());
+    }
+
+    #[test]
+    fn changed_kernel_files_map_to_their_type_ids() {
+        let p = vec![
+            pk("terrane-core", "crates/terrane-core"),
+            pk("terrane-gpu-kernels", "crates/terrane-gpu-kernels"),
+            pk("terrane-pack-trial", "crates/packs/terrane-pack-trial"),
+            pk("terrane-view", "crates/terrane-view"),
+            pk("xtask", "xtask"),
+        ];
+        let read = |f: &str| -> Option<String> {
+            match f {
+                "crates/packs/terrane-pack-trial/src/gpu.rs" => Some(
+                    "..GpuKernelSpec::new(\"trial.noise\", 1, 1)\n..GpuKernelSpec::new(\"trial.blur\", 1, 1)".into(),
+                ),
+                "crates/terrane-gpu-kernels/src/noise.rs" => {
+                    Some("GpuKernelSpec::new(\"basic.noise\", 2, 1)".into())
+                }
+                "crates/terrane-gpu-kernels/src/snow.rs" => Some("fn attach() {}".into()),
+                _ => None,
+            }
+        };
+        let sel = |f: &[&str]| {
+            gpu_kernel_selection(&s(f), &p, read).map(|v| v.into_iter().collect::<Vec<_>>())
+        };
+        // kernel files only (docs, xtask and app crates do not count)
+        assert_eq!(
+            sel(&[
+                "crates/packs/terrane-pack-trial/src/gpu.rs",
+                "docs/PLAN.md",
+                "xtask/src/ci.rs",
+                "crates/terrane-view/src/lib.rs",
+            ]),
+            Some(s(&["trial.blur", "trial.noise"]))
+        );
+        assert_eq!(
+            sel(&[
+                "crates/terrane-gpu-kernels/src/noise.rs",
+                "crates/terrane-gpu-kernels/src/snow.rs",
+            ]),
+            Some(s(&["basic.noise"]))
+        );
+        // a stub, a deleted kernel file, or no change: no selection (all kernels)
+        assert_eq!(sel(&["crates/terrane-gpu-kernels/src/snow.rs"]), None);
+        assert_eq!(sel(&["crates/terrane-gpu-kernels/src/gone.rs"]), None);
+        assert_eq!(sel(&[]), None);
+        // anything else on the GPU path: all kernels
+        for other in [
+            "crates/terrane-core/src/gpu/types.rs",
+            "crates/terrane-gpu-kernels/src/lib.rs",
+            "crates/packs/terrane-pack-trial/src/noise.rs",
+            "crates/packs/terrane-pack-trial/tests/gpu_kernels.rs",
+            "Cargo.lock",
+        ] {
+            assert_eq!(
+                sel(&["crates/packs/terrane-pack-trial/src/gpu.rs", other]),
+                None,
+                "{other}"
+            );
+        }
     }
 
     #[test]

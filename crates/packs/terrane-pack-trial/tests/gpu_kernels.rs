@@ -24,7 +24,9 @@ use terrane_pack_trial::blur::TrialBlur;
 use terrane_pack_trial::gpu::{BLUR_KERNEL, NOISE_KERNEL, attach_gpu};
 use terrane_pack_trial::noise::TrialNoise;
 use terrane_testkit::cfg::Tier;
-use terrane_testkit_gpu::parity::{Check, GpuChecker, check_gpu_kernels};
+use terrane_testkit_gpu::parity::{
+    Check, GpuChecker, KERNELS_ENV, check_gpu_kernels, selected_kernels,
+};
 use terrane_testkit_gpu::runner;
 
 // ---------------------------------------------------------------------------------------------
@@ -44,8 +46,15 @@ fn both_trial_kernels_pass_rule_12() {
     }
     assert!(report.is_ok(), "{}", report.summary());
     let checked: Vec<&str> = report.kernels.iter().map(|k| k.type_id.as_str()).collect();
-    assert!(checked.contains(&"trial.noise"), "{checked:?}");
-    assert!(checked.contains(&"trial.blur"), "{checked:?}");
+    // Quick tier: CI names the changed kernels in TERRANE_GPU_KERNELS (unset = all).
+    let wanted = match tier {
+        Tier::Quick => selected_kernels(std::env::var(KERNELS_ENV).ok().as_deref()),
+        Tier::Full => None,
+    };
+    for t in ["trial.noise", "trial.blur"] {
+        let expected = wanted.as_ref().is_none_or(|w| w.contains(t));
+        assert_eq!(checked.contains(&t), expected, "{t}: {checked:?}");
+    }
     for k in &report.kernels {
         for c in Check::ALL {
             assert!(k.passed(c), "{} {c:?}:\n{}", k.type_id, k.summary());

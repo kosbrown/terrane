@@ -102,6 +102,21 @@ cargo xtask names         # the deny-list scan alone
 `target-app/` and `target-gpu/` under their locks. GPU tests: one process, one device,
 `--test-threads=1`, `LP_NUM_THREADS=2`; `TERRANE_GPU_ALLOW_SOFTWARE=1` lets runtime code use lavapipe.
 
+Tiers: every cargo step of `xtask ci` gets `TERRANE_TIER` (`quick`; `full` with `--full`), so
+`--full` runs the full conformance tier (rules 1-11) and rule 12 on lavapipe in the full tier, where
+a stale GPU kernel is a failure (plan 2.10). In the quick tier against a base ref, the GPU steps get
+`TERRANE_GPU_KERNELS` = the type ids declared (`GpuKernelSpec::new("<id>", ..)`) in the changed
+kernel files (`crates/terrane-gpu-kernels/src/<kernel>.rs`, `crates/packs/<pack>/src/gpu.rs`); any
+other change on the GPU path (core, light, color, testkit, testkit-gpu, gpu, gpu-kernels, packs, or
+a global file) leaves it unset (all kernels), as do `--all` and `--full`.
+
+Full-tier run time of the trial conformance test (`TERRANE_TIER=full cargo test -p
+terrane-pack-trial --test conformance every_trial_node_passes_every_rule`, 4 cores, shared with
+another build): debug 264.6 s before the rule-6 sandbox; release 234.9 s with it (all 32 nodes pass). The
+rule-12 full tier of the two trial kernels on lavapipe takes about 5 s (debug). Rule 6 adds a sandboxed child process per node (the
+file-write check, `terrane_testkit::sandbox`): about +11 % on the quick tier (114.7 s to 127.8 s);
+`TERRANE_RULE6_FILES=off` skips it locally.
+
 ## 5. Workspace map (plan 2.1)
 
 ```
