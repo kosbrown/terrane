@@ -290,9 +290,11 @@ fn no_dispatch_covers_more_than_one_strip() {
     })
     .unwrap();
     let after = e.stats();
-    assert_eq!(
-        after.dispatches - before.dispatches,
-        5,
+    // The executor is shared by the tests of this file, which run in parallel under a plain
+    // `cargo test`: other tests' dispatches may land between the two snapshots, so the count is
+    // a lower bound here; the strip ids below show the exact split (300 rows = 4 x 64 + 44).
+    assert!(
+        after.dispatches - before.dispatches >= 5,
         "300 rows = 4 x 64 + 44"
     );
     assert!(after.max_rows_per_dispatch <= 64);
@@ -303,6 +305,11 @@ fn no_dispatch_covers_more_than_one_strip() {
     for y in 0..h {
         assert_eq!(strip_of[(y * w) as usize], y / 64 * 64);
     }
+    let strips: std::collections::BTreeSet<u32> = strip_of.iter().copied().collect();
+    assert_eq!(
+        strips.into_iter().collect::<Vec<_>>(),
+        vec![0, 64, 128, 192, 256]
+    );
     println!("longest strip so far: {} us", after.max_strip_us);
 }
 

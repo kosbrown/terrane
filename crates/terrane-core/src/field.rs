@@ -385,8 +385,14 @@ mod tests {
         assert_eq!(f.get(3, 2, 1), Some(123.0));
         assert_eq!(f.get(4, 0, 0), None);
         assert_eq!(f.get_clamped(-5, 9, 0), 20.0);
-        assert_eq!(Field::new(FieldKind::Height, reg(0, 3)).get_clamped(0, 0, 0), 0.0);
-        assert_eq!(Field::with_channels(FieldKind::Scalar, reg(2, 2), 0).get_clamped(1, 1, 0), 0.0);
+        assert_eq!(
+            Field::new(FieldKind::Height, reg(0, 3)).get_clamped(0, 0, 0),
+            0.0
+        );
+        assert_eq!(
+            Field::with_channels(FieldKind::Scalar, reg(2, 2), 0).get_clamped(1, 1, 0),
+            0.0
+        );
         assert!(f.set(0, 0, 1, -1.0));
         assert!(!f.set(0, 0, 2, -1.0));
         assert_eq!(f.row(0)[1], -1.0);
