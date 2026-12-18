@@ -605,6 +605,35 @@ pub fn evaluate_tiled(
     }
 }
 
+/// Removes the cache entries of `plans` that a failed GPU kernel made (steps of a kernel named
+/// in `report.gpu_notices`) and of every step after them. Returns the number removed.
+fn discard_failed_gpu<'a>(
+    engine: &Engine,
+    plans: impl Iterator<Item = &'a Plan>,
+    report: &EvalReport,
+) -> usize {
+    let failed: BTreeSet<&str> = report
+        .gpu_notices
+        .iter()
+        .map(|n| n.type_id.as_str())
+        .collect();
+    let mut removed = 0;
+    for plan in plans {
+        let mut tainted = vec![false; plan.steps.len()];
+        for (i, st) in plan.steps.iter().enumerate() {
+            tainted[i] = (st.backend.is_gpu() && failed.contains(st.type_id.as_str()))
+                || st
+                    .deps()
+                    .iter()
+                    .any(|d| tainted.get(*d).copied().unwrap_or(false));
+            if tainted[i] && engine.cache().remove(&st.key).is_some() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
 // ---------------------------------------------------------------------------------------------
 // The request
 // ---------------------------------------------------------------------------------------------
@@ -1102,7 +1131,18 @@ impl Request<'_> {
             stats.windows += 1;
             stats.max_window = stats.max_window.max(win.len());
             match self.run_window(&units, &win, &cache, &fields, report, stats)? {
-                None => return Ok(Attempt::Replan),
+                None => {
+                    // A GPU failure in this window: drop what earlier windows of this attempt
+                    // stored for the failed kernels (GP1c fix; E1d drops only the failing
+                    // batch's entries, so GPU tiles of earlier windows stayed in the cache).
+                    let done_units = &seq[..pos - win.len()];
+                    discard_failed_gpu(
+                        self.engine(),
+                        done_units.iter().flat_map(|u| units[*u].plans.iter()),
+                        report,
+                    );
+                    return Ok(Attempt::Replan);
+                }
                 Some(outs) => {
                     for (u, data) in win.iter().zip(outs) {
                         let unit = &units[*u];
