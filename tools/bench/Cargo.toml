@@ -1,0 +1,45 @@
+# Q1a kernel benchmarks (plan section 9, package Q1a). A workspace of its own, so the root workspace
+# (owned by I0) needs no change; it still builds into the shared target/ through tools/agent-env.sh.
+#
+#   tools/agent-env.sh Q1a -- cargo run --release -j 3 --manifest-path tools/bench/Cargo.toml -- --out docs/perf/m0
+#   tools/agent-env.sh Q1a -- cargo test -j 3 --manifest-path tools/bench/Cargo.toml
+[package]
+name = "terrane-bench"
+description = "Terrane kernel benchmarks at 1, 2 and 4 threads; writes docs/perf/<milestone>/baseline.json"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "LicenseRef-Proprietary"
+publish = false
+authors = ["Terrane authors"]
+
+[[bin]]
+name = "terrane-bench"
+path = "src/main.rs"
+
+[dependencies]
+terrane-core = { path = "../../crates/terrane-core" }
+serde_json = "1"
+tempfile = "3.27"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "warn"
+
+[workspace]
+
+# The same profiles as the root workspace, so the numbers match what the CLI build gets.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
