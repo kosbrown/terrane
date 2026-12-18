@@ -38,6 +38,7 @@ use terrane_core::eval::mask_blend::MASK_PORT;
 use terrane_core::eval::request::{
     CancelToken, DEFAULT_CONTEXT_RES, DIRECT_MAX_PX, EvalError, EvalOpts,
 };
+use terrane_core::eval::sched::GPU_LANE_NAME;
 use terrane_core::eval::tiled::{self, TiledOpts, tile_grid};
 use terrane_core::field::Field;
 use terrane_core::gpu::cost::StaticCost;
@@ -815,6 +816,14 @@ impl Rig {
                     "GPU job {} made {} dispatches and {} readbacks: the kernel did not compute \
                      its result on the GPU",
                     j.job, j.dispatches, j.readbacks
+                ));
+            }
+            // Plan 2.10: `GpuKernel::eval` runs on the GPU lane thread; pool threads never
+            // block on the device.
+            if j.thread != GPU_LANE_NAME {
+                return Err(format!(
+                    "GPU job {} ran on thread `{}`, not on the GPU lane `{GPU_LANE_NAME}`",
+                    j.job, j.thread
                 ));
             }
         }
