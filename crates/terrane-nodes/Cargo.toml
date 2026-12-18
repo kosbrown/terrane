@@ -1,0 +1,39 @@
+[package]
+name = "terrane-nodes"
+description = "Terrane: thin crate that registers every node pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+trial-nodes = ["dep:terrane-pack-trial"]
+
+[dependencies]
+terrane-pack-basic.workspace = true
+terrane-pack-landform.workspace = true
+terrane-pack-path.workspace = true
+terrane-pack-route.workspace = true
+terrane-pack-paint.workspace = true
+terrane-pack-surface.workspace = true
+terrane-pack-rock.workspace = true
+terrane-pack-compose.workspace = true
+terrane-pack-import.workspace = true
+terrane-pack-form3d.workspace = true
+terrane-pack-erosion.workspace = true
+terrane-pack-water.workspace = true
+terrane-pack-aeolian.workspace = true
+terrane-pack-ice.workspace = true
+terrane-pack-life.workspace = true
+terrane-pack-datamaps.workspace = true
+terrane-pack-color.workspace = true
+terrane-pack-weather.workspace = true
+terrane-pack-carto.workspace = true
+terrane-pack-render.workspace = true
+terrane-pack-trial = { workspace = true, optional = true }
+terrane-core.workspace = true

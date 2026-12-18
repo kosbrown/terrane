@@ -1,0 +1,239 @@
+# Terrane workspace (plan section 2.1). Written by E0a; after hand-over only I0 edits this file.
+[workspace]
+resolver = "3"
+members = [
+    "crates/terrane-color",
+    "crates/terrane-core",
+    "crates/terrane-testkit",
+    "crates/terrane-light",
+    "crates/packs/terrane-pack-basic",
+    "crates/packs/terrane-pack-landform",
+    "crates/packs/terrane-pack-path",
+    "crates/packs/terrane-pack-route",
+    "crates/packs/terrane-pack-paint",
+    "crates/packs/terrane-pack-surface",
+    "crates/packs/terrane-pack-rock",
+    "crates/packs/terrane-pack-compose",
+    "crates/packs/terrane-pack-import",
+    "crates/packs/terrane-pack-form3d",
+    "crates/packs/terrane-pack-erosion",
+    "crates/packs/terrane-pack-water",
+    "crates/packs/terrane-pack-aeolian",
+    "crates/packs/terrane-pack-ice",
+    "crates/packs/terrane-pack-life",
+    "crates/packs/terrane-pack-datamaps",
+    "crates/packs/terrane-pack-color",
+    "crates/packs/terrane-pack-weather",
+    "crates/packs/terrane-pack-carto",
+    "crates/packs/terrane-pack-render",
+    "crates/packs/terrane-pack-trial",
+    "crates/terrane-nodes",
+    "crates/terrane-view",
+    "crates/terrane-gpu",
+    "crates/terrane-gpu-kernels",
+    "crates/terrane-testkit-gpu",
+    "crates/terrane-ui-kit",
+    "crates/terrane-app-core",
+    "crates/panels/terrane-panel-graph",
+    "crates/panels/terrane-panel-stack",
+    "crates/panels/terrane-panel-inspector",
+    "crates/panels/terrane-panel-sidebar",
+    "crates/panels/terrane-panel-viewport",
+    "crates/panels/terrane-panel-colors",
+    "crates/panels/terrane-panel-build",
+    "crates/panels/terrane-panel-shell",
+    "crates/terrane-cli",
+    "crates/terrane-app",
+    "xtask",
+    "tools/spikes",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "LicenseRef-Proprietary"
+publish = false
+authors = ["Terrane authors"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "warn"
+
+[workspace.dependencies]
+# Internal crates
+terrane-color = { path = "crates/terrane-color" }
+terrane-core = { path = "crates/terrane-core" }
+terrane-testkit = { path = "crates/terrane-testkit" }
+terrane-light = { path = "crates/terrane-light" }
+terrane-pack-basic = { path = "crates/packs/terrane-pack-basic" }
+terrane-pack-landform = { path = "crates/packs/terrane-pack-landform" }
+terrane-pack-path = { path = "crates/packs/terrane-pack-path" }
+terrane-pack-route = { path = "crates/packs/terrane-pack-route" }
+terrane-pack-paint = { path = "crates/packs/terrane-pack-paint" }
+terrane-pack-surface = { path = "crates/packs/terrane-pack-surface" }
+terrane-pack-rock = { path = "crates/packs/terrane-pack-rock" }
+terrane-pack-compose = { path = "crates/packs/terrane-pack-compose" }
+terrane-pack-import = { path = "crates/packs/terrane-pack-import" }
+terrane-pack-form3d = { path = "crates/packs/terrane-pack-form3d" }
+terrane-pack-erosion = { path = "crates/packs/terrane-pack-erosion" }
+terrane-pack-water = { path = "crates/packs/terrane-pack-water" }
+terrane-pack-aeolian = { path = "crates/packs/terrane-pack-aeolian" }
+terrane-pack-ice = { path = "crates/packs/terrane-pack-ice" }
+terrane-pack-life = { path = "crates/packs/terrane-pack-life" }
+terrane-pack-datamaps = { path = "crates/packs/terrane-pack-datamaps" }
+terrane-pack-color = { path = "crates/packs/terrane-pack-color" }
+terrane-pack-weather = { path = "crates/packs/terrane-pack-weather" }
+terrane-pack-carto = { path = "crates/packs/terrane-pack-carto" }
+terrane-pack-render = { path = "crates/packs/terrane-pack-render" }
+terrane-pack-trial = { path = "crates/packs/terrane-pack-trial" }
+terrane-nodes = { path = "crates/terrane-nodes" }
+terrane-view = { path = "crates/terrane-view" }
+terrane-gpu = { path = "crates/terrane-gpu" }
+terrane-gpu-kernels = { path = "crates/terrane-gpu-kernels" }
+terrane-testkit-gpu = { path = "crates/terrane-testkit-gpu" }
+terrane-ui-kit = { path = "crates/terrane-ui-kit" }
+terrane-app-core = { path = "crates/terrane-app-core" }
+terrane-panel-graph = { path = "crates/panels/terrane-panel-graph" }
+terrane-panel-stack = { path = "crates/panels/terrane-panel-stack" }
+terrane-panel-inspector = { path = "crates/panels/terrane-panel-inspector" }
+terrane-panel-sidebar = { path = "crates/panels/terrane-panel-sidebar" }
+terrane-panel-viewport = { path = "crates/panels/terrane-panel-viewport" }
+terrane-panel-colors = { path = "crates/panels/terrane-panel-colors" }
+terrane-panel-build = { path = "crates/panels/terrane-panel-build" }
+terrane-panel-shell = { path = "crates/panels/terrane-panel-shell" }
+terrane-cli = { path = "crates/terrane-cli" }
+terrane-app = { path = "crates/terrane-app" }
+
+# GUI and GPU. One wgpu, at the version egui-wgpu 0.38 uses (checked by cargo xtask ci).
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
+ash = "0.38"
+egui = "0.38.1"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu_no_default_features", "x11", "wayland"] }
+egui-wgpu = { version = "0.38.1", default-features = false, features = ["x11", "wayland"] }
+egui_extras = { version = "0.38.1", default-features = false }
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
+pollster = "1.0"
+rfd = "0.18"
+ab_glyph = "0.2.33"
+
+# Engine
+rayon = "1.12"
+crossbeam-channel = "0.5.17"
+glam = "0.34"
+bytemuck = { version = "1.25", features = ["derive"] }
+blake3 = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+libm = "0.2.16"
+half = "2.7"
+kurbo = "0.13"
+clap = { version = "4.6", features = ["derive"] }
+
+# IO
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "tiff", "exr"] }
+image-webp = "0.2.5"
+png = "0.18"
+tiff = "0.11"
+exr = "1.74"
+zstd = "0.14"
+lz4_flex = "0.14"
+tobj = "4.0"
+gltf = "1.4"
+stl_io = "0.11"
+resvg = "0.51"
+
+# Tests and benches
+criterion = "0.8"
+proptest = "1.12"
+loom = "0.7"
+tempfile = "3.27"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.terrane-core]
+opt-level = 3
+
+[profile.dev.package.terrane-light]
+opt-level = 3
+
+[profile.dev.package.terrane-color]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-basic]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-landform]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-path]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-route]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-paint]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-surface]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-rock]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-compose]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-import]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-form3d]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-erosion]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-water]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-aeolian]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-ice]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-life]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-datamaps]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-color]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-weather]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-carto]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-render]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-trial]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+panic = "unwind"

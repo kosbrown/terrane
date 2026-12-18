@@ -1,0 +1,3 @@
+# Written by E0a. Build jobs and target directories are set per agent by tools/agent-env.sh.
+[alias]
+xtask = "run --quiet --package xtask --"

@@ -1,0 +1,52 @@
+[package]
+name = "terrane-app"
+description = "Terrane desktop app: eframe host, kittest host, render bridge, panel registration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "terrane-app"
+path = "src/main.rs"
+
+[features]
+default = []
+native-dialogs = ["dep:rfd"]
+trial-nodes = ["terrane-nodes/trial-nodes"]
+
+[dependencies]
+terrane-core.workspace = true
+terrane-color.workspace = true
+terrane-nodes.workspace = true
+terrane-light.workspace = true
+terrane-view.workspace = true
+terrane-gpu.workspace = true
+terrane-gpu-kernels.workspace = true
+terrane-ui-kit.workspace = true
+terrane-app-core.workspace = true
+terrane-panel-graph.workspace = true
+terrane-panel-stack.workspace = true
+terrane-panel-inspector.workspace = true
+terrane-panel-sidebar.workspace = true
+terrane-panel-viewport.workspace = true
+terrane-panel-colors.workspace = true
+terrane-panel-build.workspace = true
+terrane-panel-shell.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui_extras.workspace = true
+wgpu.workspace = true
+clap.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+rfd = { workspace = true, optional = true }
+
+[dev-dependencies]
+egui_kittest.workspace = true
+tempfile.workspace = true

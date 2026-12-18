@@ -1,0 +1,25 @@
+[package]
+name = "terrane-gpu-kernels"
+description = "Terrane GPU kernels and WGSL files, attached to nodes by type_id (no wgpu)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-light.workspace = true
+
+[dev-dependencies]
+terrane-gpu.workspace = true
+terrane-testkit-gpu.workspace = true
+terrane-testkit.workspace = true
+terrane-pack-aeolian.workspace = true
+terrane-pack-basic.workspace = true
+terrane-pack-datamaps.workspace = true
+terrane-pack-erosion.workspace = true
+terrane-pack-render.workspace = true

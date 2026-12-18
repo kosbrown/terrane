@@ -1,0 +1,16 @@
+//! terrane-app-core: app state and logic without eframe or wgpu (plan 2.8). Module list by E0a.
+
+pub mod action;
+pub mod automation;
+pub mod command_palette;
+pub mod core;
+pub mod ctx;
+pub mod dispatch;
+pub mod edits;
+pub mod engine_bridge;
+pub mod file_browser;
+pub mod keymap;
+pub mod menus;
+pub mod node_actions;
+pub mod panel;
+pub mod state;

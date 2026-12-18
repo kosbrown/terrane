@@ -1,0 +1,5 @@
+# Pinned so that nothing downloads on the development machine (E0a).
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
