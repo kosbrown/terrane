@@ -36,6 +36,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-18
 
+- **21:17** `18a4cde` README: project description, status, architecture and build steps (1 files)
+  - Describes Terrane, its planned features, the milestone status (M0 built), a crate dependency diagram (Mermaid), build and run commands, the repository layout and the licence. Every claim was checked against the code, the plan and the M0 report.
 - **21:13** `0d8d3e9` Devlog: event-driven updates through a post-commit hook (2 files)
   - The 2-minute refresh loop is replaced by a git post-commit hook (tools/devlog/install-hook.sh). Commits that change only devlog.md are not events. Each started milestone gets its own status table. The file is written atomically.
 - **20:59** `3dcb06b` M0: G1 approval traced to the user; devlog up to date (3 files)
