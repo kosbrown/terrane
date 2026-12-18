@@ -1,0 +1,346 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "items"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 1,
+        "to": {
+          "node": 20,
+          "port": "items"
+        }
+      }
+    ],
+    "next_id": 23,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Noise",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          -240.0,
+          0.0
+        ],
+        "type": "trial.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Fixture Float",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "trial.param_float"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Fixture Int",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          220.0,
+          0.0
+        ],
+        "type": "trial.param_int"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Fixture Bool",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          440.0,
+          0.0
+        ],
+        "type": "trial.param_bool"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Fixture Enum",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          660.0,
+          0.0
+        ],
+        "type": "trial.param_enum"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Fixture Seed",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          880.0,
+          0.0
+        ],
+        "type": "trial.param_seed"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Fixture Vec2",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1100.0,
+          0.0
+        ],
+        "type": "trial.param_vec2"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Fixture Vec3",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          140.0
+        ],
+        "type": "trial.param_vec3"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Fixture Angle",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          220.0,
+          140.0
+        ],
+        "type": "trial.param_angle"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Fixture Colour",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          440.0,
+          140.0
+        ],
+        "type": "trial.param_color"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Fixture Gradient",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          660.0,
+          140.0
+        ],
+        "type": "trial.param_gradient"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Fixture Curve",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          880.0,
+          140.0
+        ],
+        "type": "trial.param_curve"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "Fixture Text",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1100.0,
+          140.0
+        ],
+        "type": "trial.param_text"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": "Fixture File",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          280.0
+        ],
+        "type": "trial.param_file_path"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": "Fixture Transform 2D",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          220.0,
+          280.0
+        ],
+        "type": "trial.param_transform2d"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": "Fixture Transform 3D",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          440.0,
+          280.0
+        ],
+        "type": "trial.param_transform3d"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": "Fixture Region",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          660.0,
+          280.0
+        ],
+        "type": "trial.param_region"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": "Fixture Paths",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          880.0,
+          280.0
+        ],
+        "type": "trial.param_paths"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": "Fixture Paint",
+        "override_res": null,
+        "params": {
+          "value": {
+            "t": "Paint",
+            "v": 1
+          }
+        },
+        "pos": [
+          1100.0,
+          280.0
+        ],
+        "type": "trial.param_paint"
+      },
+      {
+        "bypass": false,
+        "id": 19,
+        "label": "Fixture Palette",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          420.0
+        ],
+        "type": "trial.param_palette_ref"
+      },
+      {
+        "bypass": false,
+        "id": 20,
+        "label": "Fixture Layer List",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          220.0,
+          420.0
+        ],
+        "type": "trial.param_layer_list"
+      },
+      {
+        "bypass": false,
+        "id": 21,
+        "label": "Fixture Table",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          440.0,
+          420.0
+        ],
+        "type": "trial.param_table"
+      },
+      {
+        "bypass": false,
+        "id": 22,
+        "label": "Colour to Height",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          600.0
+        ],
+        "type": "trial.convert_color"
+      }
+    ]
+  },
+  "name": "Trial params",
+  "resources": [
+    {
+      "bytes": 395,
+      "file": "r1-b6d625f6686f0a2f.tpaint",
+      "hash": "b6d625f6686f0a2fdbfc0e0c2d2acedc6c0a023925c8b88e8a4cc79be4545954",
+      "id": 1,
+      "kind": "paint",
+      "name": "Fixture strokes",
+      "revision": 1
+    }
+  ],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -22,8 +22,9 @@ pub fn register_all() {
     terrane_pack_weather::register();
     terrane_pack_carto::register();
     terrane_pack_render::register();
+    // The trial pack already takes the E0b registry (E1b); the stub list keeps its shape.
     #[cfg(feature = "trial-nodes")]
-    terrane_pack_trial::register();
+    terrane_pack_trial::register(&mut terrane_core::registry::Registry::new());
 }
 
 #[cfg(test)]

@@ -37,7 +37,7 @@ use crate::world::WorldInfo;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::ThreadId;
 use thiserror::Error;
@@ -513,6 +513,15 @@ pub enum AttemptOutcome {
     Cancelled,
 }
 
+/// The request's cancel flag as an executor sees it (never set when the backend has none).
+struct HandleCancel(Option<Arc<AtomicBool>>);
+
+impl crate::eval::sched::CancelFlag for HandleCancel {
+    fn is_cancelled(&self) -> bool {
+        self.0.as_ref().is_some_and(|f| f.load(Ordering::Acquire))
+    }
+}
+
 /// A backend that holds the outputs of an attempt back until it has succeeded.
 struct Holding<'a> {
     inner: &'a mut dyn CtxBackend,
@@ -584,6 +593,9 @@ impl CtxBackend for Holding<'_> {
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }
+    fn cancel_handle(&self) -> Option<Arc<AtomicBool>> {
+        self.inner.cancel_handle()
+    }
     fn progress(&self, f: f32) {
         self.inner.progress(f)
     }
@@ -624,6 +636,8 @@ pub fn attempt(
     reserve: u64,
 ) -> AttemptOutcome {
     let ks = kernel.spec();
+    // The request's cancel flag, shared with the executor while the context is lent to the job.
+    let cancel = HandleCancel(backend.cancel_handle());
     let mut hold = Holding {
         inner: &mut *backend,
         outputs: Vec::new(),
@@ -643,7 +657,10 @@ pub fn attempt(
             })
         };
         let job: &mut GpuJob<'_> = &mut job;
-        catch_unwind(AssertUnwindSafe(|| setup.executor.run(reserve, job))).unwrap_or_else(|p| {
+        catch_unwind(AssertUnwindSafe(|| {
+            setup.executor.run_cancellable(reserve, &cancel, job)
+        }))
+        .unwrap_or_else(|p| {
             Err(GpuError::Validation(format!(
                 "executor panicked: {}",
                 panic_text(p.as_ref())
@@ -1267,5 +1284,74 @@ mod tests {
         assert_eq!(exec.status().jobs_run, 3);
         exec.shrink(256);
         assert_eq!(exec.status().budget_bytes, 256);
+    }
+
+    /// Reports the cancel flag `run_cancellable` receives (contract freeze, E1b).
+    struct CancelSpy {
+        inner: MockExecutor,
+        seen: Mutex<Vec<bool>>,
+    }
+    impl GpuExecutor for CancelSpy {
+        fn caps(&self) -> &GpuCaps {
+            self.inner.caps()
+        }
+        fn selftest(&self, t: &str, v: u32) -> SelfTest {
+            self.inner.selftest(t, v)
+        }
+        fn run(&self, r: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError> {
+            self.inner.run(r, job)
+        }
+        fn run_cancellable(
+            &self,
+            r: u64,
+            cancel: &dyn crate::eval::sched::CancelFlag,
+            job: &mut GpuJob<'_>,
+        ) -> Result<(), GpuError> {
+            let c = cancel.is_cancelled();
+            self.seen.lock().unwrap().push(c);
+            if c {
+                return Err(GpuError::Cancelled);
+            }
+            self.inner.run(r, job)
+        }
+        fn shrink(&self, b: u64) {
+            self.inner.shrink(b)
+        }
+        fn status(&self) -> GpuStatus {
+            self.inner.status()
+        }
+    }
+
+    #[test]
+    fn attempt_passes_the_request_cancel_flag_to_the_executor() {
+        let spy = Arc::new(CancelSpy {
+            inner: MockExecutor::discrete(),
+            seen: Mutex::new(Vec::new()),
+        });
+        let mut reg = GpuRegistry::with_specs([&SPEC]);
+        reg.attach(&KERNEL);
+        let setup = GpuSetup::new(
+            spy.clone(),
+            Arc::new(reg),
+            ComputePolicy::GpuPreferred,
+            Arc::new(StaticCost),
+        )
+        .with_strict(false);
+        let region = Region::on_grid(1.0, 0, 0, 8, 8);
+        // not cancelled: the job runs (and fails, K sets no output); the flag was clear
+        let mut b = crate::ctx::MemBackend::new(&SPEC, region);
+        let out = attempt(&setup, &KERNEL, &SPEC, &mut b, 0);
+        assert!(matches!(out, AttemptOutcome::Failed(_)), "{out:?}");
+        // cancelled request: the executor sees the flag and the attempt is a cancel
+        let mut b = crate::ctx::MemBackend::new(&SPEC, region);
+        b.cancel_flag().store(true, Ordering::Release);
+        let out = attempt(&setup, &KERNEL, &SPEC, &mut b, 0);
+        assert!(matches!(out, AttemptOutcome::Cancelled), "{out:?}");
+        assert_eq!(*spy.seen.lock().unwrap(), vec![false, true]);
+        // the default method ignores the flag and runs the job
+        let m = MockExecutor::discrete();
+        let flag = HandleCancel(Some(Arc::new(AtomicBool::new(true))));
+        assert_eq!(m.run_cancellable(0, &flag, &mut |_| Ok(())), Ok(()));
+        assert_eq!(m.runs(), 1);
     }
 }

@@ -5,6 +5,20 @@
 use crate::data::PortKind;
 use crate::params::{ParamKind, ParamSpec};
 
+/// Names the framework adds to nodes (plan 2.4, 2.5). A node never declares them itself; the
+/// evaluator (`eval::mask_blend`, `eval::global`) and the graph check know them. Frozen with the
+/// contract (E1b, request of E1).
+pub mod framework {
+    /// Mask input port of every `maskable` node (kind Mask; a Scalar connects implicitly).
+    pub const FX_MASK: &str = "fx.mask";
+    /// Mask-blend strength parameter of every `maskable` node (0..1, default 1).
+    pub const FX_STRENGTH: &str = "fx.strength";
+    /// Preview simulation resolution of a Global node (per node, set by the app).
+    pub const FX_PREVIEW_SIM_RES: &str = "fx.preview_sim_res";
+    /// Simulation resolution S of a Global node (an ordinary `Int` param the node may declare).
+    pub const SIM_RES: &str = "sim_res";
+}
+
 /// An input port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputSpec {
@@ -197,6 +211,12 @@ impl NodeSpec {
 
     pub fn param(&self, id: &str) -> Option<&ParamSpec> {
         self.params.iter().find(|p| p.id == id)
+    }
+
+    /// The kind of a framework input of this node (`fx.mask` on a `maskable` node), if `port`
+    /// is one. The graph check accepts a wire into such a port (plan 2.4 step 6).
+    pub fn framework_input(&self, port: &str) -> Option<PortKind> {
+        (self.maskable && port == framework::FX_MASK).then_some(PortKind::Mask)
     }
 
     pub fn action(&self, id: &str) -> Option<&ActionSpec> {
@@ -485,5 +505,26 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn framework_names_match_the_evaluator() {
+        assert_eq!(framework::FX_MASK, crate::eval::mask_blend::MASK_PORT);
+        assert_eq!(
+            framework::FX_STRENGTH,
+            crate::eval::mask_blend::STRENGTH_PARAM
+        );
+        assert_eq!(framework::SIM_RES, crate::eval::global::SIM_RES_PARAM);
+        assert_eq!(
+            framework::FX_PREVIEW_SIM_RES,
+            crate::eval::global::PREVIEW_SIM_RES_PARAM
+        );
+        assert_eq!(GOOD.framework_input("fx.mask"), Some(PortKind::Mask));
+        assert_eq!(GOOD.framework_input("mask"), None);
+        let plain = NodeSpec {
+            maskable: false,
+            ..GOOD
+        };
+        assert_eq!(plain.framework_input("fx.mask"), None);
     }
 }

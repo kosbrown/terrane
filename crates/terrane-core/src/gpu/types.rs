@@ -554,6 +554,18 @@ pub trait GpuExecutor: Send + Sync {
     /// Run a job on the calling thread, which must be the GPU lane. Reserves `reserve_bytes`
     /// of the GPU budget first (waits while it does not fit; waiting never changes the backend).
     fn run(&self, reserve_bytes: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError>;
+    /// [`GpuExecutor::run`] with the request's cancel flag, checked while waiting for the
+    /// budget and between strips. The engine calls this one (`eval::backend::attempt`). The
+    /// default ignores the flag; a runtime overrides it. Added at the freeze (E1b, request of
+    /// GP1a and GP1c).
+    fn run_cancellable(
+        &self,
+        reserve_bytes: u64,
+        _cancel: &dyn crate::eval::sched::CancelFlag,
+        job: &mut GpuJob<'_>,
+    ) -> Result<(), GpuError> {
+        self.run(reserve_bytes, job)
+    }
     /// Shrink the buffer pool to at most `bytes` (the app does this while a build child runs).
     fn shrink(&self, bytes: u64);
     fn status(&self) -> GpuStatus;

@@ -184,6 +184,48 @@ pub struct ConformanceCfg {
     pub max_ns_per_px: Option<f32>,
     /// The node conserves volume (rule 8).
     pub volume: bool,
+    /// Far-field node (occlusion, sun shadow, light bake): rule 3 set-up 3b applies and its
+    /// bound is [`FAR_FIELD_TILE_TOL`] (4/255). Added at the freeze (E1b, request of E7).
+    pub far_field: bool,
+    /// Rule 4 for simulations: a structural test instead of `coherence_rms`. Added at the freeze
+    /// (E1b, request of E7).
+    pub structural: Option<StructuralTest>,
+}
+
+/// Tile bound of far-field nodes (plan 2.3, rule 3): 4/255 of the range.
+pub const FAR_FIELD_TILE_TOL: f32 = 4.0 / 255.0;
+
+/// Stream-overlap target of rule 4 (plan 2.3): the coarse stream mask, dilated by
+/// [`STREAM_OVERLAP_DILATE`] cells, covers at least this fraction of the fine result's main
+/// streams. Confirmed at the contract freeze (E1b); see `docs/node-contract.md`.
+pub const STREAM_OVERLAP_MIN_COVER: f32 = 0.8;
+/// Dilation of the coarse stream mask in coarse cells (plan 2.3, rule 4).
+pub const STREAM_OVERLAP_DILATE: u32 = 2;
+
+/// A structural resolution-coherence test (rule 4 for simulations).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StructuralTest {
+    /// `output > threshold` at the coarse resolution, dilated by `dilate_cells` coarse cells,
+    /// covers at least `min_cover` of the pixels with `output > threshold` of the fine result
+    /// (`terrane_testkit::metrics::stream_overlap`).
+    StreamOverlap {
+        output: &'static str,
+        threshold: f32,
+        dilate_cells: u32,
+        min_cover: f32,
+    },
+}
+
+impl StructuralTest {
+    /// Stream overlap of `output` above `threshold` with the plan's dilation and target.
+    pub const fn stream_overlap(output: &'static str, threshold: f32) -> Self {
+        StructuralTest::StreamOverlap {
+            output,
+            threshold,
+            dilate_cells: STREAM_OVERLAP_DILATE,
+            min_cover: STREAM_OVERLAP_MIN_COVER,
+        }
+    }
 }
 
 impl ConformanceCfg {
@@ -199,6 +241,8 @@ impl ConformanceCfg {
             coherence_rms: Some(0.02),
             max_ns_per_px: None,
             volume: false,
+            far_field: false,
+            structural: None,
         };
         match l {
             Locality::Pointwise => ConformanceCfg {
@@ -340,6 +384,30 @@ mod tests {
         assert_eq!(
             ConformanceCfg::for_locality(Locality::Vector).param_sets_full,
             16
+        );
+    }
+
+    #[test]
+    fn freeze_additions_default_off_and_stream_overlap_target() {
+        for l in [
+            Locality::Pointwise,
+            Locality::Halo,
+            Locality::Pull,
+            Locality::Vector,
+        ] {
+            let c = ConformanceCfg::for_locality(l);
+            assert!(!c.far_field);
+            assert_eq!(c.structural, None);
+        }
+        assert!((FAR_FIELD_TILE_TOL - 4.0 / 255.0).abs() < f32::EPSILON);
+        assert_eq!(
+            StructuralTest::stream_overlap("flow", 2.5),
+            StructuralTest::StreamOverlap {
+                output: "flow",
+                threshold: 2.5,
+                dilate_cells: 2,
+                min_cover: 0.8,
+            }
         );
     }
 }

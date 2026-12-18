@@ -870,6 +870,9 @@ impl CtxBackend for StepBackend<'_> {
     fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
+    fn cancel_handle(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        Some(self.cancel.flag())
+    }
     fn progress(&self, _f: f32) {}
     fn discard_outputs(&mut self) {
         self.outputs.clear();

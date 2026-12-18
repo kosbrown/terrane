@@ -434,6 +434,15 @@ impl GpuExecutor for WgpuExecutor {
         self.run_with_cancel(reserve_bytes, &NeverCancelled, job)
     }
 
+    fn run_cancellable(
+        &self,
+        reserve_bytes: u64,
+        cancel: &dyn CancelFlag,
+        job: &mut GpuJob<'_>,
+    ) -> Result<(), GpuError> {
+        self.run_with_cancel(reserve_bytes, cancel, job)
+    }
+
     fn shrink(&self, bytes: u64) {
         // No pool in GP1a (buffers live for one job); GP1b shrinks its pool here.
         self.shrunk_to.store(bytes, Ordering::Relaxed);

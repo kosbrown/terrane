@@ -4197,12 +4197,14 @@ name = "terrane-pack-trial"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
  "terrane-testkit",
+ "terrane-testkit-gpu",
 ]
 
 [[package]]

@@ -174,8 +174,11 @@ impl From<Arc<MaskSet>> for Data {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ResourceId(pub u64);
 
-/// A resource value as nodes see it (draft; E6 may add variants, additively).
+/// A resource value as nodes see it. `#[non_exhaustive]` since the contract freeze (E1b): new
+/// variants (for example a decoded paint layer, request of E6) can be added later without
+/// breaking matches outside terrane-core.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Resource {
     /// A raster, for example an imported image or a baked paint layer.
     Field(Arc<Field>),

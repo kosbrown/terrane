@@ -258,10 +258,21 @@ impl GraphDoc {
                     push(*id, format!("input `{}` has {count} wires", i.id));
                 }
             }
+            let fx = crate::spec::framework::FX_MASK;
+            let fx_count = inc.iter().filter(|e| e.to.port == fx).count();
+            if spec.framework_input(fx).is_some() && fx_count > 1 {
+                push(*id, format!("input `{fx}` has {fx_count} wires"));
+            }
             for e in inc {
-                let Some(ins) = spec.input(&e.to.port) else {
-                    push(*id, format!("no input `{}`", e.to.port));
-                    continue;
+                let ins_kind = match spec.input(&e.to.port) {
+                    Some(i) => i.kind,
+                    None => match spec.framework_input(&e.to.port) {
+                        Some(k) => k,
+                        None => {
+                            push(*id, format!("no input `{}`", e.to.port));
+                            continue;
+                        }
+                    },
                 };
                 let from = self
                     .nodes
@@ -272,11 +283,11 @@ impl GraphDoc {
                         *id,
                         format!("source of `{}` has no output `{}`", e.to.port, e.from.port),
                     ),
-                    Some(o) if o.kind.connect_to(ins.kind) == Connect::NeedsConvert => push(
+                    Some(o) if o.kind.connect_to(ins_kind) == Connect::NeedsConvert => push(
                         *id,
                         format!(
                             "`{}` needs a Convert node ({:?} to {:?})",
-                            e.to.port, o.kind, ins.kind
+                            e.to.port, o.kind, ins_kind
                         ),
                     ),
                     Some(_) => {}
@@ -821,5 +832,75 @@ mod tests {
         })
         .unwrap();
         assert!(g4.check(&r).iter().any(|i| i.msg.contains("has no output")));
+    }
+
+    #[test]
+    fn check_accepts_fx_mask_on_maskable_nodes_only() {
+        const H_IN: &[InputSpec] = &[InputSpec::new("in", "In", PortKind::Height)];
+        const H_OUT: &[OutputSpec] = &[OutputSpec::new("out", "Out", PortKind::Height)];
+        const M_OUT: &[OutputSpec] = &[OutputSpec::new("out", "Out", PortKind::Mask)];
+        const C_OUT: &[OutputSpec] = &[OutputSpec::new("out", "Out", PortKind::Color)];
+        static SRC: NodeSpec = NodeSpec {
+            outputs: H_OUT,
+            ..NodeSpec::new("t.src", "Src", "t")
+        };
+        static MASK: NodeSpec = NodeSpec {
+            outputs: M_OUT,
+            ..NodeSpec::new("t.mask", "Mask", "t")
+        };
+        static COL: NodeSpec = NodeSpec {
+            outputs: C_OUT,
+            ..NodeSpec::new("t.col", "Col", "t")
+        };
+        static FX: NodeSpec = NodeSpec {
+            inputs: H_IN,
+            outputs: H_OUT,
+            maskable: true,
+            primary: Some(("in", "out")),
+            ..NodeSpec::new("t.fx", "Fx", "t")
+        };
+        static PLAIN: NodeSpec = NodeSpec {
+            maskable: false,
+            ..FX
+        };
+        let mut r = Registry::new();
+        for s in [&SRC, &MASK, &COL] {
+            r.add(N(s));
+        }
+        r.add(N(&FX));
+        let mut r2 = Registry::new();
+        for s in [&SRC, &MASK, &COL] {
+            r2.add(N(s));
+        }
+        r2.add(N(&PLAIN));
+        let wire = |g: &mut GraphDoc, a: NodeId, b: NodeId, port: &str, slot: u32| {
+            g.connect(Edge {
+                from: PortRef::new(a, "out"),
+                to: PortRef::new(b, port),
+                slot,
+            })
+            .unwrap();
+        };
+        let mut g = GraphDoc::new();
+        let s = g.add_node(NodeDoc::new("t.src"));
+        let m = g.add_node(NodeDoc::new("t.mask"));
+        let f = g.add_node(NodeDoc::new("t.fx"));
+        wire(&mut g, s, f, "in", 0);
+        wire(&mut g, m, f, "fx.mask", 0);
+        assert!(g.check(&r).is_empty(), "{:?}", g.check(&r));
+        // the same graph with a node that is not maskable
+        g.nodes.get_mut(&f).unwrap().type_id = "t.fx".into();
+        let issues = g.check(&r2);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].msg.contains("no input `fx.mask`"));
+        // a colour into fx.mask needs a convert node; two wires are refused
+        let c = g.add_node(NodeDoc::new("t.col"));
+        wire(&mut g, c, f, "fx.mask", 1);
+        let msgs: Vec<String> = g.check(&r).into_iter().map(|i| i.msg).collect();
+        assert!(msgs.iter().any(|m| m.contains("has 2 wires")), "{msgs:?}");
+        assert!(
+            msgs.iter().any(|m| m.contains("needs a Convert node")),
+            "{msgs:?}"
+        );
     }
 }

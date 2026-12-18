@@ -7,7 +7,7 @@ The contract has two parts that freeze at different times:
 
 | Part | Status | Freezes |
 |---|---|---|
-| **A. Engine side** | DRAFT | With the node contract in **E1b** (contract trial and freeze). After that only additive changes, through I0. |
+| **A. Engine side** | **FROZEN** (E1b, with the node contract) | Frozen. Only additive changes from now on, through I0. |
 | **B. Kernel side** | DRAFT | When the first kernel of a Global node (**GP4b**) and the first far-field kernel (**GP5**) have merged; if both are cut, with **GP4a**. Until then GP0 applies the changes that kernel packages ask for in `requests/<ID>.toml`. |
 
 Nothing here needs wgpu: `terrane-core`, `terrane-light`, `terrane-gpu-kernels` and every pack build
@@ -149,12 +149,18 @@ pub trait GpuExecutor: Send + Sync {
     fn caps(&self) -> &GpuCaps;
     fn selftest(&self, type_id: &str, kernel_version: u32) -> SelfTest;   // Pending | Passed | Failed
     fn run(&self, reserve_bytes: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError>;
+    // added at the freeze (E1b); the default ignores the flag and calls `run`
+    fn run_cancellable(&self, reserve_bytes: u64, cancel: &dyn CancelFlag, job: &mut GpuJob<'_>)
+        -> Result<(), GpuError> { self.run(reserve_bytes, job) }
     fn shrink(&self, bytes: u64);
     fn status(&self) -> GpuStatus;   // adapter, jobs_run, device_losses, pool_bytes, budget_bytes, bench_report
 }
 pub type GpuJob<'a> = dyn FnMut(&mut dyn GpuCtx) -> Result<(), GpuError> + Send + 'a;
 ```
 
+- The attempt wrapper calls `run_cancellable` with the request's cancel flag (from
+  `CtxBackend::cancel_handle()`), so a cancel also stops a job that waits for its reservation or
+  sits between strips; `WgpuExecutor` implements it with `run_with_cancel`.
 - `run` executes the job **on the calling thread**, which the engine makes the GPU lane (it moves
   the request's context there: `CtxBackend: Send`). It reserves `reserve_bytes` of the GPU budget
   first and waits while it does not fit; waiting never changes the backend.
@@ -300,3 +306,8 @@ of each for tests.
 ## Change log
 
 - 2026-12-18 GP0: first version (both parts DRAFT).
+- 2026-12-18 E1b: part A **frozen** with the node contract (`docs/node-contract.md`, section 13).
+  Added (additive): `GpuExecutor::run_cancellable` with a default, `CtxBackend::cancel_handle`,
+  the attempt passes the request's cancel flag (asked by GP1a and GP1c). Part B stays DRAFT;
+  the trial kernels (`trial.noise`, `trial.blur` in `crates/packs/terrane-pack-trial/tests/`)
+  passed every rule-12 check on lavapipe with it as it is.

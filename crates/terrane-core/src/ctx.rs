@@ -109,6 +109,12 @@ pub trait CtxBackend: Send {
     fn progress(&self, f: f32);
     /// Drop every output set so far (used after a failed GPU attempt or a failed eval).
     fn discard_outputs(&mut self);
+    /// A shared handle of the request's cancel flag, if the backend has one. The GPU attempt
+    /// passes it to `GpuExecutor::run_cancellable` while the context itself is lent to the
+    /// kernel. Added at the freeze (E1b).
+    fn cancel_handle(&self) -> Option<Arc<AtomicBool>> {
+        None
+    }
     /// The thread that entered `eval`, if the backend tracks it.
     fn eval_thread(&self) -> Option<ThreadId> {
         None
@@ -685,6 +691,9 @@ impl CtxBackend for MemBackend {
     }
     fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+    fn cancel_handle(&self) -> Option<Arc<AtomicBool>> {
+        Some(self.cancel.clone())
     }
     fn progress(&self, f: f32) {
         self.progress

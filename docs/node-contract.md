@@ -1,9 +1,10 @@
 # Terrane node contract
 
-**Status: DRAFT** (written by E0b in M0). It is frozen only after the contract trial E1b
-(plan section 2.3, "Freeze procedure"); until then the owner of E0b applies the changes that
-E1, E1c, E1d, E7, MT1a, GP0 and E1b ask for. After the freeze, changes must be additive.
-E1b adds the freeze section and the change log at the end of this file.
+**Status: FROZEN** (written by E0b in M0, frozen by the contract trial E1b; see section 13,
+"Freeze", and the change log at the end). From now on changes are **additive only** (new
+methods with defaults, new optional fields reached through `..Default`/`for_locality`, new
+`#[non_exhaustive]` enum variants, new modules) and go through I0. The thread rules (section 8)
+are frozen with the contract.
 
 Source of truth for the types: `crates/terrane-core/src/` (`region`, `world`, `field`, `data`,
 `paths`, `points`, `maskset`, `params`, `spec`, `node`, `ctx`, `registry`, `error`, `graph`,
@@ -100,7 +101,19 @@ out of order, LayerList inputs that are not variadic, float/int/enum defaults ou
 `Upsample`: `Smooth` (Catmull-Rom up, area average down), `DeltaOf(input)` (residual transfer
 `out_hi = in_hi + up(out_lo - down(in_hi))`, `down` a box/area filter), `Nearest` (id maps).
 Implemented in `ops::resample::{resample, resample_smooth, upsample}` and
-`ops::pyramid::residual_transfer`, all in world coordinates (tile-invariant).
+`ops::pyramid::residual_transfer`, all in world coordinates. `Smooth` and `Nearest` are
+tile-invariant. **Known issue (E1b):** the engine's `DeltaOf` path is not tile-invariant within
+about 8 px of a tile edge, because `upsample` crops `in_hi` to the destination before the
+transfer, so `down(in_hi)` is edge-clamped where the parent's margin lies outside it (trial:
+23 m worst at a refine ratio of 2). Until the engine plans the `DeltaOf` input with the parent's
+margin, a Global node that needs the transfer does it itself in the tile phase
+(`trial.thermal`: `height = input + bilinear(state delta)` sampled on the world lattice).
+
+**Framework names** (`spec::framework`, kept equal to the evaluator's constants by a test):
+`fx.mask` (the mask input every `maskable` node gets; `NodeSpec::framework_input(port)` gives
+its kind, and `GraphDoc::check` accepts one wire into it), `fx.strength` (the mask blend
+strength parameter), `fx.preview_sim_res` and `sim_res` (Global simulation resolution params).
+Packs never declare ports or params with these names.
 
 ## 5. The Node trait (`node.rs`)
 
@@ -127,7 +140,10 @@ pub trait Node: Send + Sync + 'static {
   FileWritten(PathBuf), Paths(PathSet), Palette(terrane_color::Palette),
   ResourceEdit(ResourceId, Resource), Image(Field)}`; the app applies one result as one undo step.
 - `ConformanceCfg { size, sim_res, param_sets_quick, param_sets_full, iteration_scale, tile_tol,
-  coherence_rms, max_ns_per_px, volume }`. Defaults (`for_locality`): Pointwise 1024, tile_tol 0
+  coherence_rms, max_ns_per_px, volume, far_field, structural }` (`far_field`: the node is a
+  far-field approximation, tile tolerance `FAR_FIELD_TILE_TOL` = 4/255; `structural:
+  Option<StructuralTest>`, e.g. `StructuralTest::stream_overlap(output, threshold)` with
+  `STREAM_OVERLAP_DILATE` = 2 cells and `STREAM_OVERLAP_MIN_COVER` = 0.8; both off by default). Defaults (`for_locality`): Pointwise 1024, tile_tol 0
   (bit-exact), 100 ns/px; Halo and Pull 512, 1e-5 of range; Global 256 with simulation
   resolution 64-128 and `iteration_scale` 0.25, structural coherence test; Vector 512; 4
   parameter sets in the quick tier and 16 in the full tier; coherence RMS 2 % of range.
@@ -142,7 +158,7 @@ pub trait Node: Send + Sync + 'static {
 | `region() world() world_px() p() seed() quality()` | request region, world, its pixel (0,0) in world pixels, normalised params, node seed, `Quality::{Draft, Preview, Final}` |
 | `field(id) fields(id)` | input field(s) on that input's own padded, aligned region; `fields` in slot order (variadic) |
 | `paths(id) points(id) masks(id)` | other inputs |
-| `coarse(id)` | whole-world input at the simulation resolution |
+| `coarse(id)` | whole-world input at the simulation resolution (Global inputs, and the `context_inputs` of any node) |
 | `global::<T>()` | `prepare` result |
 | `parent(output)` | Global nodes: this node's output one refine level below, upsampled onto this region (at most 4x) |
 | `level()` | `LevelInfo { ratio_to_parent, is_final }` (`LevelInfo::FINAL` for direct requests) |
@@ -162,7 +178,9 @@ with sun azimuth/elevation and camera, and `out_dir`) share the read methods, `a
 
 `CtxBackend: Send` is object safe. Besides the lookups above it has `discard_outputs()` (drop
 every output set so far: used after a failed GPU attempt or a failed eval), `eval_thread()`
-(the thread that entered `eval`, for the debug check) and `try_alloc` (budget hook).
+(the thread that entered `eval`, for the debug check), `try_alloc` (budget hook) and
+`cancel_handle() -> Option<Arc<AtomicBool>>` (default `None`; the request's cancel flag, which
+the GPU attempt passes to `GpuExecutor::run_cancellable`).
 
 `MemBackend::new(spec, region)` with builders `with_world, with_params (normalises),
 with_seed, with_quality, with_level, input(id, data), coarse_input, parent_output, global,
@@ -193,6 +211,12 @@ last_progress, cancel_flag`.
 8. **Bypass** passes `primary` through; **mask blend** of `maskable` nodes is done by the
    framework (`out = lerp(primary_in, out, mask * strength)`).
 9. **impl_version** is raised on any change of the result.
+10. **Paths and points are not region-bound** (the harness and the tiled request pass them
+    through, never crop or merge them): a node that makes points or paths makes the same set for
+    every request region of a world, reading whole-world inputs through `context_inputs` /
+    `ctx.coarse` (trial: `trial.points`).
+11. **Scatter halo**: a node that scatters with `ops::scatter` declares `halo_m =
+    ScatterCfg::halo_m()` (5 r) for the inputs its density reads, so tiles keep the same points.
 
 ## 8. Thread rules (plan 2.9)
 
@@ -256,3 +280,44 @@ bounds Pointwise bit-exact, Halo/Pull/Global 1e-5 of range, far-field 4/255; res
 coherence (RMS 2 % or a structural test; `detail` nodes exempt); cancel within 100 ms; no hidden
 state; finite output including the far corner of a 256K grid; volume; bypass and JSON
 round-trip; declared regions; speed guideline 100 ns/px for Pointwise.
+
+## 13. Freeze (E1b)
+
+The contract trial (pack `terrane-pack-trial`, feature `trial-nodes` of `terrane-nodes`) ran one
+node per contract feature through the conformance harness in both tiers, at 1, 2, 4 and 7
+threads, direct and tiled: Pointwise noise, Halo blur (maskable), Pull rotated placement, Global
+thermal (prepare, tile phase, one refine level, `for_rows_mut_n`, two regions at the same time),
+a Vector path node, a Points producer, a Masks pass-through, a layer stack with two variadic
+inputs, a table node with open mask keys and fixed layer outputs, a node with one action per
+`ActionResult` kind, and one fixture node per `ParamKind` (a `convert` node and a `paint-mask`
+node among them). Two trial GPU kernels (noise, blur) passed rule 12 on lavapipe, direct, tiled
+and with forced fallback. Fixture documents for UI scripts are in `tests/fixtures/`.
+
+**Stream-overlap target: confirmed** at 80 % of the fine result's stream pixels inside the
+coarse stream mask dilated by 2 coarse cells (`STREAM_OVERLAP_MIN_COVER`,
+`STREAM_OVERLAP_DILATE`). Trial evidence (thermal deposit, S = 128 against 256, three iteration
+counts): 0.96-0.99 without dilation, 1.0 with 1 or 2 cells. The thermal deposit is broad, not
+channelled, so the erosion pack measures it again on real streams and may ask for an additive
+per-node override (the field is per node already).
+
+The contract is **frozen** with the change log below. Later changes are additive only.
+
+## Change log
+
+All applied by E1b at the freeze; the requests came from the M0 handoff notes.
+
+| # | Change | Files | Asked by |
+|---|---|---|---|
+| 1 | `spec::framework` names (`fx.mask`, `fx.strength`, `fx.preview_sim_res`, `sim_res`) and `NodeSpec::framework_input`; a test keeps them equal to the evaluator's constants | `spec.rs` | E1 |
+| 2 | `GraphDoc::check` accepts one wire into `fx.mask` of a maskable node (and reports several) | `graph.rs` | E1 |
+| 3 | `GpuExecutor::run_cancellable(reserve, cancel, job)` (default calls `run`); `CtxBackend::cancel_handle()` (default `None`, `MemBackend` and the engine's step backend give the request flag); the GPU attempt passes it; `WgpuExecutor` overrides it with `run_with_cancel` | `gpu/types.rs`, `ctx.rs`, `eval/backend.rs`, `eval/engine.rs`, `terrane-gpu/src/executor.rs` | GP1a, GP1c |
+| 4 | `ConformanceCfg::far_field`, `ConformanceCfg::structural`, `StructuralTest::StreamOverlap`, `FAR_FIELD_TILE_TOL`, `STREAM_OVERLAP_MIN_COVER`, `STREAM_OVERLAP_DILATE` (off by default; the harness may use them additively) | `node.rs` | E7 |
+| 5 | `Resource` is `#[non_exhaustive]`, so a `Resource::Paint` variant can be added later without a breaking change (the variant itself is deferred: paint layers stay `Bytes` "paint.tpaint") | `data.rs` | E6 |
+| 6 | Rules 10 (paths and points are not region-bound) and 11 (scatter halo = `ScatterCfg::halo_m()`) written down | this file | E1b, E3 |
+| 7 | `DeltaOf` tile variance recorded as a known issue (section 4) with the node-side workaround | this file | E1b |
+
+Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
+sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and
+`EvalPool::spawn` (MT1b), a process-owned GPU lane, a crop helper and per-GPU-step report
+entries (GP1a, GP1c: kernel side, still draft), `Rgba` as the core colour type (E8: declined,
+colour params stay `[f32; 4]`).
