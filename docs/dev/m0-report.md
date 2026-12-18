@@ -25,7 +25,7 @@ final check, so there is no "M0 final: fix" commit. The release-profile full tie
 | `terrane-testkit` | 4,435 | Done. Conformance rules 1-11, tiers, sandbox for rule 6, goldens, seam metrics. |
 | `terrane-gpu` | 2,376 | Done (core part). wgpu 30.0.2 runtime on Vulkan: adapter choice, device, executor, budget, readback, error scopes. |
 | `terrane-testkit-gpu` | 2,563 | Done. Rule 12 (GPU parity) and a fault-injecting executor. |
-| `terrane-cli` (bin `terrane`) | 2,851 | Skeleton. `eval`, `info`, `nodes`, `export` work; the rest are stubs. |
+| `terrane-cli` (bin `terrane`) | 2,851 | Skeleton. `eval`, `info`, `nodes` work; the other commands are stubs. |
 | `terrane-pack-trial` | 3,570 | Done. 32 trial and fixture nodes plus 2 trial GPU kernels; they prove the contract. Not a real pack. |
 | `terrane-nodes` | 65 | Registers every pack (`register_all(&mut Registry)`). |
 | `xtask` | 1,407 | `cargo xtask ci [--full] [--tsan] [--all] [--base REF] [--dry-run]`, `cargo xtask names`. |
