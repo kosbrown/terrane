@@ -99,7 +99,7 @@ impl RawSidecar {
 
     /// The file size this sidecar describes.
     pub fn file_bytes(&self) -> u64 {
-        self.width as u64 * self.height as u64 * self.format.bytes()
+        (self.width as u64 * self.height as u64).saturating_mul(self.format.bytes())
     }
 
     fn check(&self) -> IoResult<()> {
@@ -282,7 +282,8 @@ pub fn decode_raw(
     width: u32,
     height: u32,
 ) -> IoResult<RasterImage> {
-    let want = width as u64 * height as u64 * format.bytes();
+    // u32 x u32 fits in u64; the sample size can overflow it (saturates: never a valid length).
+    let want = (width as u64 * height as u64).saturating_mul(format.bytes());
     if bytes.len() as u64 != want {
         return Err(IoError::format(
             "raw",

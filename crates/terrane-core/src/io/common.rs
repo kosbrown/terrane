@@ -411,7 +411,12 @@ fn tmp_path(path: &Path) -> PathBuf {
         .file_name()
         .map(|n| n.to_os_string())
         .unwrap_or_default();
-    name.push(".part");
+    // Unique per process and call: two writers of the same path (two export jobs, two
+    // processes) must not share a temporary file, or one could rename the other's half-written
+    // bytes into place.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    name.push(format!(".part-{}-{seq}", std::process::id()));
     path.with_file_name(name)
 }
 
@@ -566,12 +571,35 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_methods)] // the test needs plain threads that race on one file
     fn atomic_and_buffered_writes() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.bin");
         write_file_atomic(&p, b"hello").unwrap();
         assert_eq!(read_file(&p).unwrap(), b"hello");
-        assert!(!dir.path().join("a.bin.part").exists());
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            names,
+            vec![std::ffi::OsString::from("a.bin")],
+            "no temporary file left"
+        );
+        // Many writers of one path at once: the file is always one writer's whole content.
+        let big: Vec<Vec<u8>> = (0..8u8).map(|i| vec![i; 1 << 18]).collect();
+        std::thread::scope(|s| {
+            for b in &big {
+                let p = p.clone();
+                s.spawn(move || {
+                    for _ in 0..4 {
+                        write_file_atomic(&p, b).unwrap();
+                    }
+                });
+            }
+        });
+        let got = read_file(&p).unwrap();
+        assert!(big.contains(&got), "a torn file from concurrent writers");
         let q = dir.path().join("b.bin");
         write_file_with(&q, |w| Ok(w.write_all(b"xy")?)).unwrap();
         assert_eq!(read_file(&q).unwrap(), b"xy");

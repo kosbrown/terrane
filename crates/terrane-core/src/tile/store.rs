@@ -61,6 +61,11 @@ pub const MAX_TILE_PX: u32 = 16_384;
 pub const MAX_CHANNELS: u8 = 16;
 /// Most values `read_region` assembles in one field (a guard against absurd requests).
 pub const MAX_REGION_VALUES: u64 = 1 << 32;
+/// Largest |world pixel index| a store's extent may reach (level 0). Keeps every index sum in
+/// `i64` and every world coordinate exact in `f64`.
+pub const MAX_WORLD_PX: i64 = 1 << 40;
+/// Most tiles one level may have (a 262144 px world in 64 px tiles is 2^24).
+pub const MAX_TILES_PER_LEVEL: u64 = 1 << 24;
 
 /// Errors of the tile store.
 #[derive(Clone, Debug, PartialEq, Error)]
@@ -247,6 +252,31 @@ impl StoreManifest {
         if self.lods == 0 || self.lods > MAX_LODS {
             return bad(format!("levels {} outside 1..={MAX_LODS}", self.lods));
         }
+        let top_px = self.px * (1u64 << (self.lods - 1)) as f64;
+        if !top_px.is_finite() {
+            return bad(format!(
+                "pixel size {} is too large for {} levels",
+                self.px, self.lods
+            ));
+        }
+        for (o, n) in [
+            (self.origin_px[0], self.width),
+            (self.origin_px[1], self.height),
+        ] {
+            if !(-MAX_WORLD_PX..=MAX_WORLD_PX).contains(&o) || o + n as i64 > MAX_WORLD_PX {
+                return bad(format!(
+                    "extent {o}..{} px is outside +-{MAX_WORLD_PX}",
+                    o as i128 + n as i128
+                ));
+            }
+        }
+        let tiles = (self.width as u64).div_ceil(self.tile_px as u64)
+            * (self.height as u64).div_ceil(self.tile_px as u64);
+        if tiles > MAX_TILES_PER_LEVEL {
+            return bad(format!(
+                "{tiles} tiles per level exceed {MAX_TILES_PER_LEVEL}; use larger tiles"
+            ));
+        }
         let a = 1i64 << (self.lods - 1);
         if self.origin_px[0].rem_euclid(a) != 0
             || self.origin_px[1].rem_euclid(a) != 0
@@ -355,7 +385,7 @@ impl StoreManifest {
         let ty0 = ((oy - gy) / t) as u32;
         let tx1 = ((ox - gx + ov.w as i64 - 1) / t) as u32;
         let ty1 = ((oy - gy + ov.h as i64 - 1) / t) as u32;
-        let mut out = Vec::with_capacity(((tx1 - tx0 + 1) * (ty1 - ty0 + 1)) as usize);
+        let mut out = Vec::with_capacity((tx1 - tx0 + 1) as usize * (ty1 - ty0 + 1) as usize);
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
                 out.push([tx, ty]);
@@ -1014,6 +1044,9 @@ impl TileStore {
     pub fn add_refs(&self, k: TileKey, n: u32) -> Result<u32, TileError> {
         self.tile_region(k)?;
         let mut st = lock(&self.inner.state);
+        if n == 0 {
+            return Ok(st.refs.get(&k).copied().unwrap_or(0));
+        }
         let r = st.refs.entry(k).or_insert(0);
         *r = r.saturating_add(n);
         Ok(*r)
@@ -1027,7 +1060,8 @@ impl TileStore {
     /// Drops one reference. At 0 the tile is deleted from RAM and disk. Returns the count left.
     pub fn release(&self, k: TileKey) -> Result<u32, TileError> {
         let mut st = lock(&self.inner.state);
-        let Some(r) = st.refs.get_mut(&k) else {
+        // A zero count (from `add_refs(k, 0)`) means no references, like a missing one.
+        let Some(r) = st.refs.get_mut(&k).filter(|r| **r > 0) else {
             return Err(TileError::NoRefs(format!("{k:?}")));
         };
         *r -= 1;

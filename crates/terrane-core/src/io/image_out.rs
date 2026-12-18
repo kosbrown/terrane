@@ -492,10 +492,14 @@ impl Default for SvgStyle {
 
 /// A number in millimetre precision without trailing zeros (deterministic text).
 fn num(v: f64) -> String {
-    let v = if v.is_finite() {
+    // Non-finite values become 0; huge finite ones keep their value (`v * 1000` would overflow
+    // to infinity and print `inf`, which is not an SVG number).
+    let v = if !v.is_finite() {
+        0.0
+    } else if v.abs() < 1e15 {
         (v * 1000.0).round() / 1000.0
     } else {
-        0.0
+        v
     };
     let v = if v == 0.0 { 0.0 } else { v };
     let s = format!("{v:.3}");
@@ -752,6 +756,7 @@ mod tests {
 
     #[test]
     fn svg_numbers_are_short_and_stable() {
+        assert!(!num(1e308).contains("inf") && !num(-1e306).contains("inf"));
         assert_eq!(num(1.0), "1");
         assert_eq!(num(-0.0001), "0");
         assert_eq!(num(2.5), "2.5");
