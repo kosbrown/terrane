@@ -208,7 +208,8 @@ pub fn eval_opts(project: &Project, setup: &Setup) -> EvalOpts {
     }
 }
 
-/// Evaluates `target` on the whole world at `res` pixels across (tiled above 4096).
+/// Evaluates `target` on the whole world at `res` pixels across (tiled above 4096). With a GPU,
+/// the kernels of the nodes the request reaches are self-tested first ([`selftest_kernels`]).
 pub fn evaluate(
     reg: &Arc<Registry>,
     project: &Project,
@@ -216,9 +217,21 @@ pub fn evaluate(
     target: &PortRef,
     res: u32,
 ) -> Result<Data, CliError> {
+    selftest_kernels(reg, project, setup, target.node);
+    evaluate_with(reg, project, &eval_opts(project, setup), target, res, true)
+}
+
+/// [`evaluate`] with given options and no self-test; `report` prints notices and warnings.
+fn evaluate_with(
+    reg: &Arc<Registry>,
+    project: &Project,
+    opts: &EvalOpts,
+    target: &PortRef,
+    res: u32,
+    report: bool,
+) -> Result<Data, CliError> {
     let engine = terrane_core::eval::engine::Engine::new(reg.clone(), Budget::new(default_limit()));
     let exec = ParallelExecutor::new(Arc::new(engine));
-    let opts = eval_opts(project, setup);
     let snap = GraphSnapshot::new(project.graph.clone(), 0);
     let region = project.world.grid_region(res);
     let out = tiled::evaluate(
@@ -226,28 +239,142 @@ pub fn evaluate(
         &snap,
         target,
         region,
-        &opts,
+        opts,
         &TiledOpts::default(),
         &CancelToken::new(),
     );
-    for n in &out.report.notices {
-        eprintln!("terrane: {n}");
-    }
-    for n in &out.report.gpu_notices {
-        eprintln!("terrane: GPU: {n:?}");
-    }
-    for (node, w) in &out.report.warnings {
-        eprintln!("terrane: node {}: {w}", node.0);
-    }
-    // "Blocked by node N" alone does not say what went wrong: name the failed nodes' errors.
-    if out.result.is_err() {
-        for (node, s) in &out.report.status {
-            if let NodeStatus::Error(msg) = s {
-                eprintln!("terrane: node {} failed: {msg}", node.0);
+    if report {
+        for n in &out.report.notices {
+            eprintln!("terrane: {n}");
+        }
+        for n in &out.report.gpu_notices {
+            eprintln!("terrane: GPU: {n:?}");
+        }
+        for (node, w) in &out.report.warnings {
+            eprintln!("terrane: node {}: {w}", node.0);
+        }
+        // "Blocked by node N" alone does not say what went wrong: name the failed nodes' errors.
+        if out.result.is_err() {
+            for (node, s) in &out.report.status {
+                if let NodeStatus::Error(msg) = s {
+                    eprintln!("terrane: node {} failed: {msg}", node.0);
+                }
             }
         }
     }
     out.result.map_err(eval_error)
+}
+
+/// Pixels across the world of the interim kernel self-test.
+pub const SELFTEST_RES: u32 = 128;
+
+/// The outcome of one kernel self-test.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SelftestOutcome {
+    /// Every kernel output is within its tolerance of the CPU reference.
+    Passed,
+    /// The GPU run failed or an output is out of tolerance.
+    Failed(String),
+    /// The node could not be evaluated on the CPU either (nothing stored).
+    Untested(String),
+}
+
+/// Interim kernel self-test (plan 2.10: a node runs on the GPU only when its kernel "passed the
+/// self-test on this adapter and driver"), until GP2 writes the real one: `terrane-gpu`'s
+/// `selftest` is still a stub, so without this no kernel would ever be planned on the GPU.
+///
+/// For every node of `target`'s upstream (and `target` itself) whose type has an attached kernel
+/// not yet tested by this setup, the kernel's outputs are evaluated at [`SELFTEST_RES`] on the
+/// CPU and on the GPU (strict, a fresh GPU session) and compared with each output's `GpuTol`.
+/// The result is stored through `setup.selftest`; one line per kernel goes to stderr. Does
+/// nothing without a GPU setup, a store or a usable adapter. Returns the outcomes by type id.
+pub fn selftest_kernels(
+    reg: &Arc<Registry>,
+    project: &Project,
+    setup: &Setup,
+    target: NodeId,
+) -> Vec<(String, SelftestOutcome)> {
+    use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
+    let mut done = Vec::new();
+    let (Some(gs), Some(store)) = (&setup.compute, &setup.selftest) else {
+        return done;
+    };
+    if gs.kernels.is_empty() || !gs.executor.caps().usable() {
+        return done;
+    }
+    let mut nodes = project.graph.upstream(target);
+    nodes.insert(target);
+    let cpu_opts = eval_opts(project, &Setup::cpu(setup.threads));
+    let gpu_opts = EvalOpts {
+        compute: Some(
+            GpuSetup::new(
+                gs.executor.clone(),
+                gs.kernels.clone(),
+                ComputePolicy::GpuPreferred,
+                gs.cost.clone(),
+            )
+            .with_strict(true),
+        ),
+        ..eval_opts(project, setup)
+    };
+    let span = project.world.height_span();
+    for id in nodes {
+        let Some(doc) = project.graph.nodes.get(&id) else {
+            continue;
+        };
+        let Some(k) = gs.kernels.lookup(&doc.type_id) else {
+            continue;
+        };
+        let ks = k.spec();
+        {
+            let mut tested = setup.selftested.lock().unwrap_or_else(|p| p.into_inner());
+            if !tested.insert(ks.type_id.to_string()) {
+                continue;
+            }
+        }
+        // Passed for the run, so the planner puts the node on the GPU; replaced below.
+        store(ks.type_id, ks.kernel_version, SelfTest::Passed);
+        let mut outcome = SelftestOutcome::Passed;
+        for o in ks.outputs {
+            let t = PortRef::new(id, o.id);
+            let cpu = match evaluate_with(reg, project, &cpu_opts, &t, SELFTEST_RES, false) {
+                Ok(Data::Field(f)) => f,
+                Ok(_) => continue,
+                Err(e) => {
+                    outcome = SelftestOutcome::Untested(format!("`{}` on the CPU: {e}", o.id));
+                    break;
+                }
+            };
+            let gpu = match evaluate_with(reg, project, &gpu_opts, &t, SELFTEST_RES, false) {
+                Ok(Data::Field(f)) => f,
+                Ok(_) => {
+                    outcome = SelftestOutcome::Failed(format!("`{}` is not a field", o.id));
+                    break;
+                }
+                Err(e) => {
+                    outcome = SelftestOutcome::Failed(format!("`{}`: {e}", o.id));
+                    break;
+                }
+            };
+            let rep = o.tol.compare(cpu.data(), gpu.data(), o.scale.value(span));
+            if !rep.pass || cpu.data().len() != gpu.data().len() {
+                outcome = SelftestOutcome::Failed(format!("`{}` out of tolerance: {rep:?}", o.id));
+                break;
+            }
+        }
+        let (result, line) = match &outcome {
+            SelftestOutcome::Passed => (SelfTest::Passed, "passed".to_string()),
+            SelftestOutcome::Failed(why) => (SelfTest::Failed, format!("failed ({why}); CPU")),
+            SelftestOutcome::Untested(why) => (SelfTest::Pending, format!("not run ({why})")),
+        };
+        store(ks.type_id, ks.kernel_version, result);
+        eprintln!(
+            "terrane: GPU self-test of `{}` v{}: {line}",
+            ks.type_id, ks.kernel_version
+        );
+        done.push((ks.type_id.to_string(), outcome));
+    }
+    done
 }
 
 /// Maps an evaluation error to a CLI error (cancel = exit 2).
@@ -446,6 +573,8 @@ fn run_eval(
     let port = pick_port(reg, &project.graph, id, asked)?;
     OutFormat::of(&a.out)?;
     let target = PortRef::new(id, &port);
+    // the self-test's own GPU jobs are not this request's
+    selftest_kernels(reg, project, setup, target.node);
     let jobs_before = setup.gpu_jobs_run();
     let data = evaluate(reg, project, setup, &target, a.res)?;
     write_data(&data, &a.out, &project.world, a.norm)?;
@@ -963,6 +1092,14 @@ mod tests {
     }
 
     #[test]
+    fn selftest_needs_a_gpu_setup() {
+        let reg = trial_registry();
+        let p = landscape();
+        let (stack, _) = find_node(&p.graph, "Stack").unwrap();
+        assert!(selftest_kernels(&reg, &p, &Setup::cpu(1), stack).is_empty());
+    }
+
+    #[test]
     fn eval_opts_take_setup_and_world() {
         let p = landscape();
         let o = eval_opts(&p, &Setup::cpu(3));
@@ -1011,6 +1148,17 @@ mod tests {
             outlier_fraction: 0.0,
         };
         let p = landscape();
+        // the interim self-test passes both trial kernels on this adapter, once per setup
+        let (stack, _) = find_node(&p.graph, "Stack").unwrap();
+        let st = selftest_kernels(&reg, &p, &setup, stack);
+        for t in ["trial.noise", "trial.blur"] {
+            assert!(
+                st.iter()
+                    .any(|(k, o)| k == t && *o == SelftestOutcome::Passed),
+                "{t}: {st:?}"
+            );
+        }
+        assert!(selftest_kernels(&reg, &p, &setup, stack).is_empty());
         // Noise and Blur have kernels; Stack has none (its inputs may run on the GPU)
         for (sel, has_kernel) in [("Noise", true), ("Blur", true), ("Stack", false)] {
             let (id, _) = find_node(&p.graph, sel).unwrap();

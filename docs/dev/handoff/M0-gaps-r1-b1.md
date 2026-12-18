@@ -22,13 +22,20 @@ GPU registry -> trial kernels -> CI).
 - **Interim self-test (deviation, needed)**: the planner only puts a node on the GPU when its
   kernel passed the self-test (plan 2.10; `CpuReason::SelfTestPending` otherwise), and GP2's
   `terrane-gpu::selftest` is still a stub. Attaching the kernels alone therefore still ran
-  nothing on the GPU. `selftest_kernels` in `main.rs` runs rule 12's `RanOnGpu` + `CpuParity`
-  checks (`terrane_testkit_gpu::parity::GpuChecker`, quick tier, 128 px) for each attached kernel
-  on the opened executor and stores the result with `WgpuExecutor::set_selftest`. Skipped when
-  no kernel is attached or the adapter is not usable. Costs well under a second for the two
-  trial kernels on lavapipe. **GP2 replaces it** with the real self-test and its store; the
-  feature `gpu` of terrane-cli now also enables the optional dependency `terrane-testkit-gpu`
-  (wgpu already comes with `gpu`; `--no-default-features` stays wgpu-free).
+  nothing on the GPU. New in `crates/terrane-cli/src/cmd/eval.rs`:
+  `pub fn selftest_kernels(reg: &Arc<Registry>, project: &Project, setup: &Setup, target: NodeId)
+  -> Vec<(String, SelftestOutcome)>` and `pub enum SelftestOutcome { Passed, Failed(String),
+  Untested(String) }`, `pub const SELFTEST_RES: u32 = 128`. For each node upstream of the target
+  (and the target) whose kernel this setup has not tested yet, every kernel output is evaluated
+  at 128 px on the CPU and on the GPU (strict, fresh GPU session) and compared with the output's
+  `GpuTol`; the result is stored on the executor (`WgpuExecutor::set_selftest`) through the new
+  `Setup::selftest: Option<SelftestStore>` hook (`SelftestStore = Arc<dyn Fn(&str, u32,
+  SelfTest) + Send + Sync>`, set by `gpu_setup`); `Setup::selftested` remembers the tested type
+  ids. One `terrane: GPU self-test of ...` line per kernel on stderr. `evaluate` calls it;
+  `run_eval` calls it before counting `gpu_jobs`, so the summary counts only the request's jobs.
+  Only `terrane-core` is used (an earlier attempt with `terrane-testkit-gpu`'s checker broke
+  GP1c's placement rule: no normal dependency on that crate). **GP2 replaces it** with the real
+  self-test and its store.
 - **Tests**:
   - `cmd::eval::tests::gpu_software_strict_png_within_tolerance` (unit, feature `gpu`): strict
     GPU setup; asserts both trial kernels are attached, `gpu_jobs > 0` for Noise and Blur, the
@@ -65,8 +72,8 @@ selected). Two Gpu-kind steps after "test trial GPU kernels":
 
 ## Edits outside owned files
 
-`crates/terrane-cli/Cargo.toml` (optional dep `terrane-testkit-gpu` under `gpu`), `Cargo.lock`
-(that dependency), `docs/dev/handoff/E9.md` (DoD row, deviation and known issue updated).
+`docs/dev/handoff/E9.md` (DoD row, deviation and known issue updated). `Setup` (E9's
+`main.rs`) gained the fields `selftest` and `selftested`.
 
 ## Test commands
 

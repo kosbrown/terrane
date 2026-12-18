@@ -13,12 +13,13 @@
 mod cmd;
 
 use clap::{Args, Parser, Subcommand};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use terrane_core::eval::threads::{
     Role, ThreadPlan, ThreadRequest, ThreadSetting, available_cores, init_global_pool,
 };
-use terrane_core::gpu::types::{ComputePolicy, GpuSetup};
+use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
 use terrane_core::registry::Registry;
 
 /// Exit code: done.
@@ -144,7 +145,15 @@ pub struct Setup {
     pub compute: Option<GpuSetup>,
     /// One line per decision (threads, backend), printed on stderr.
     pub notes: Vec<String>,
+    /// Stores a kernel self-test result on the opened executor; `None` without a GPU. Used by
+    /// the interim self-test in `cmd::eval` until GP2 writes the real one.
+    pub selftest: Option<SelftestStore>,
+    /// The `type_id`s this setup has self-tested already.
+    pub selftested: Arc<Mutex<BTreeSet<String>>>,
 }
+
+/// Stores a self-test result: `(type_id, kernel_version, result)`.
+pub type SelftestStore = Arc<dyn Fn(&str, u32, SelfTest) + Send + Sync>;
 
 impl std::fmt::Debug for Setup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -166,6 +175,8 @@ impl Setup {
             policy: ComputePolicy::CpuOnly,
             compute: None,
             notes: Vec::new(),
+            selftest: None,
+            selftested: Arc::default(),
         }
     }
 
@@ -190,11 +201,12 @@ impl Setup {
             "threads: {} of {} cores ({:?})",
             plan.threads, plan.cores, plan.source
         )];
+        let mut selftest = None;
         let compute = if policy == ComputePolicy::CpuOnly {
             notes.push("compute: CPU only".into());
             None
         } else {
-            gpu_setup(flags, policy, reg, &mut notes)?
+            gpu_setup(flags, policy, reg, &mut notes, &mut selftest)?
         };
         Ok(Self {
             threads: plan.threads,
@@ -202,6 +214,8 @@ impl Setup {
             policy,
             compute,
             notes,
+            selftest,
+            selftested: Arc::default(),
         })
     }
 
@@ -229,6 +243,7 @@ fn gpu_setup(
     policy: ComputePolicy,
     reg: &Registry,
     notes: &mut Vec<String>,
+    selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
     use terrane_core::gpu::cost::StaticCost;
     use terrane_core::gpu::registry::GpuRegistry;
@@ -261,7 +276,10 @@ fn gpu_setup(
                 notes.push(format!("compute: kernel not attached: {p}"));
             }
             let exec = Arc::new(exec);
-            selftest_kernels(&exec, &kernels, reg, notes);
+            let store = exec.clone();
+            *selftest = Some(Arc::new(move |t: &str, v: u32, r: SelfTest| {
+                store.set_selftest(t, v, r)
+            }));
             notes.push(format!(
                 "compute: {policy:?} on {} ({} kernels)",
                 terrane_gpu::caps::summary_line(exec.device().caps()),
@@ -281,61 +299,6 @@ fn gpu_setup(
     }
 }
 
-/// Interim self-test until GP2 writes the real one (`terrane-gpu::selftest` is a stub): every
-/// attached kernel runs rule 12's "ran on the GPU" and "GPU against the CPU reference" checks on
-/// the opened adapter (128 px, quick tier) and the result is stored with
-/// [`terrane_gpu::executor::WgpuExecutor::set_selftest`]. Only a kernel that passed is planned on
-/// the GPU (plan 2.10); a failed one stays on the CPU and one note says why.
-#[cfg(feature = "gpu")]
-fn selftest_kernels(
-    exec: &Arc<terrane_gpu::executor::WgpuExecutor>,
-    kernels: &terrane_core::gpu::registry::GpuRegistry,
-    reg: &Registry,
-    notes: &mut Vec<String>,
-) {
-    use terrane_core::gpu::types::{GpuExecutor, SelfTest};
-    use terrane_testkit_gpu::parity::{Check, GpuChecker};
-
-    if kernels.is_empty() || !exec.caps().usable() {
-        // no kernel, or a software adapter without `--gpu-allow-software`: the planner keeps
-        // every node on the CPU anyway
-        return;
-    }
-    let cancel = {
-        let e = exec.clone();
-        Arc::new(move || e.cancel_current()) as Arc<dyn Fn() + Send + Sync>
-    };
-    for k in kernels.iter() {
-        let ks = k.spec();
-        let Some(node) = reg.get(ks.type_id) else {
-            continue;
-        };
-        let report = GpuChecker::new(node.clone(), k)
-            .only(&[Check::RanOnGpu, Check::CpuParity])
-            .size(SELFTEST_PX)
-            .executor(exec.clone() as Arc<dyn GpuExecutor>, Some(cancel.clone()))
-            .run();
-        let passed = [Check::Stale, Check::RanOnGpu, Check::CpuParity]
-            .iter()
-            .all(|c| report.passed(*c));
-        let result = if passed {
-            SelfTest::Passed
-        } else {
-            notes.push(format!(
-                "compute: self-test of `{}` failed; it runs on the CPU: {:?}",
-                ks.type_id,
-                report.failures()
-            ));
-            SelfTest::Failed
-        };
-        exec.set_selftest(ks.type_id, ks.kernel_version, result);
-    }
-}
-
-/// Edge length of the interim kernel self-test.
-#[cfg(feature = "gpu")]
-const SELFTEST_PX: u32 = 128;
-
 /// Without the feature `gpu`: CPU, one log line.
 #[cfg(not(feature = "gpu"))]
 fn gpu_setup(
@@ -343,6 +306,7 @@ fn gpu_setup(
     policy: ComputePolicy,
     _reg: &Registry,
     notes: &mut Vec<String>,
+    _selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
     notes.push(format!(
         "compute: {policy:?} asked, but this build has no GPU support (feature `gpu`); CPU"
