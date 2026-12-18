@@ -200,7 +200,7 @@ M1).
    heavy load from other builds a node near the bound can fail. It did not happen in this check.
 6. **CLI limits** (E9): mask sets cannot be written as one file yet; PNG heights clip to the world
    height range unless `--norm measured`.
-7. **ThreadSanitizer** (`cargo xtask ci --tsan`) is skipped: no nightly toolchain is installed.
+7. **ThreadSanitizer: closed** (M0 close, `docs/dev/handoff/M0-close-tsan.md`). `cargo xtask ci --tsan` runs on the nightly toolchain: 0 reports, 0 suppressed over 577 terrane-core and terrane-gpu unit tests (loom models left out, one thread-list test skipped; reasons in the note); about 5.5 min.
 8. 20 duplicate third-party crate versions (none of them wgpu); harmless, but they cost build time.
 
 Per-package details are in `docs/dev/handoff/<ID>.md`.

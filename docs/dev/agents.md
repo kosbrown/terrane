@@ -93,7 +93,7 @@ cargo xtask ci            # quick tier: fmt, names, clippy copies, one wgpu, no-
                           # clippy -D warnings + tests of crates changed against the merge base with main
 cargo xtask ci --all      # quick tier on every crate
 cargo xtask ci --full     # release profile, all crates, GPU tests on lavapipe (--test-threads=1)
-cargo xtask ci --tsan     # adds ThreadSanitizer on terrane-core tests (nightly; reports, never gates)
+cargo xtask ci --tsan     # adds ThreadSanitizer on terrane-core tests + terrane-gpu unit tests (nightly; reports, never gates)
 cargo xtask ci --base <ref> | --dry-run
 cargo xtask names         # the deny-list scan alone
 ```
@@ -101,6 +101,19 @@ cargo xtask names         # the deny-list scan alone
 `xtask` puts headless crates in `$CARGO_TARGET_DIR` (default `target/`) and wgpu crates in
 `target-app/` and `target-gpu/` under their locks. GPU tests: one process, one device,
 `--test-threads=1`, `LP_NUM_THREADS=2`; `TERRANE_GPU_ALLOW_SOFTWARE=1` lets runtime code use lavapipe.
+
+ThreadSanitizer (`--tsan`, `xtask/src/tsan.rs`): `rustup run nightly cargo test -Zbuild-std --target
+x86_64-unknown-linux-gnu` with `RUSTFLAGS=-Zsanitizer=thread` (needs `rustup toolchain install nightly
+--component rust-src`; the pinned stable toolchain is untouched). Its own target directory is
+**`target/tsan/`** (under the shared target root; nightly artifacts never mix with the stable ones;
+about 3 GB). TSan writes every report, child processes included, to `target/tsan/reports/tsan.<pid>`;
+the step ends with `tsan: N report(s), M suppressed, K unsuppressed; test runs: ok; T s` and never
+fails CI. It runs every terrane-core test target but `sched_loom` (loom threads are coroutines on one
+OS thread, nothing for TSan to see), skips `only_named_threads_exist` (TSan's runtime adds its own
+thread), and the terrane-gpu unit tests (`--lib`; its `tests/` need lavapipe, whose threads are not
+instrumented). Suppressions: `tools/tsan/suppressions.txt`, one comment line with the reason above
+every entry (checked); only false positives from third-party crates or std lazy init go there, a race
+in Terrane code is fixed. Run time on this machine: see `docs/dev/handoff/M0-close-tsan.md`.
 
 Tiers: every cargo step of `xtask ci` gets `TERRANE_TIER` (`quick`; `full` with `--full`), so
 `--full` runs the full conformance tier (rules 1-11) and rule 12 on lavapipe in the full tier, where
