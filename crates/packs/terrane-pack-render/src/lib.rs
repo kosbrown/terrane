@@ -3,6 +3,20 @@
 //! Owner: N20 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
 
-/// Registers the nodes of this pack. Stub: the signature takes the node `Registry`
-/// once E0b has written it (the pack owner changes it, I0 updates terrane-nodes).
-pub fn register() {}
+use terrane_core::registry::Registry;
+
+/// Registers the nodes of this pack. Stub: no nodes yet (the pack owner adds them).
+pub fn register(_r: &mut Registry) {}
+
+#[cfg(test)]
+mod tests {
+    use super::register;
+    use terrane_testkit::cfg::Tier;
+    use terrane_testkit::conformance::check_pack;
+
+    /// Plan 2.3: every node of this pack through the conformance harness (only its own nodes).
+    #[test]
+    fn check_pack_conformance() {
+        check_pack(register, Tier::from_env()).assert_ok();
+    }
+}

@@ -30,8 +30,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 terrane-gpu = { workspace = true, optional = true }
 terrane-gpu-kernels = { workspace = true, optional = true }
-# The trial and fixture nodes (feature `trial-nodes`): `terrane-nodes::register_all` does not
-# fill a registry yet, so the CLI registers the trial pack itself (E9).
+# The trial pack's GPU kernels (feature `trial-nodes`): `terrane-nodes::register_all` registers
+# the trial nodes; the CLI attaches their kernels (`terrane_pack_trial::attach_gpu`).
 terrane-pack-trial = { workspace = true, optional = true }
 
 [dev-dependencies]

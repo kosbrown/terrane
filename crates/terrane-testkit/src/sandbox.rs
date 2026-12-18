@@ -17,7 +17,8 @@
 //! reported as a note, not as a failure.
 //!
 //! Not seen: writes to absolute paths outside the sandbox (for example a hard-coded `/tmp/x`).
-//! Set [`FILES_ENV`]`=off` to skip the check.
+//! Set [`FILES_ENV`]`=off` to skip the check, or [`FILES_ENV`]`=require` to fail rule 6 whenever
+//! the check could not run (`cargo xtask ci` sets `require`; see [`FilesMode`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ pub const OUT_ENV: &str = "TERRANE_RULE6_OUT";
 pub const ROOT_ENV: &str = "TERRANE_RULE6_ROOT";
 /// Set in the child: a JSON file with the reports of the parent's earlier runs on the thread.
 pub const PRIOR_ENV: &str = "TERRANE_RULE6_PRIOR";
-/// `off` switches the file-write check of rule 6 off.
+/// `off` switches the file-write check of rule 6 off; `require` makes a skipped check a failure.
 pub const FILES_ENV: &str = "TERRANE_RULE6_FILES";
 /// The child must finish within this time.
 pub const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
@@ -280,10 +281,37 @@ pub fn sandbox_env(root: &Path) -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
+/// What rule 6 does with the file-write check ([`FILES_ENV`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilesMode {
+    /// Not set (or any other value): run the check; when it cannot run, pass with a note.
+    Auto,
+    /// `off`: do not run the check (pass with a note).
+    Off,
+    /// `require`: run the check; when it cannot run, rule 6 fails.
+    Require,
+}
+
+impl FilesMode {
+    /// The mode for a value of [`FILES_ENV`] (case and surrounding blanks ignored).
+    pub fn parse(value: Option<&str>) -> FilesMode {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("off") => FilesMode::Off,
+            Some("require") => FilesMode::Require,
+            _ => FilesMode::Auto,
+        }
+    }
+
+    /// The mode of this process ([`FILES_ENV`]).
+    pub fn from_env() -> FilesMode {
+        FilesMode::parse(std::env::var(FILES_ENV).ok().as_deref())
+    }
+}
+
 /// Runs the rule-6 evaluations of `type_id` in a sandboxed child process (parent side);
 /// `prior` is the JSON array of the reports of the earlier runs on this thread.
 pub fn run_child(type_id: &str, prior: &str) -> ChildOutcome {
-    if std::env::var(FILES_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("off")) {
+    if FilesMode::from_env() == FilesMode::Off {
         return ChildOutcome::NotChecked(format!("{FILES_ENV}=off"));
     }
     let Some(name) = test_name(std::thread::current().name()) else {
@@ -489,6 +517,17 @@ mod tests {
         ] {
             assert!(env.iter().any(|(n, _)| *n == k), "{k}");
         }
+    }
+
+    #[test]
+    fn files_mode_parses_off_require_and_everything_else_as_auto() {
+        assert_eq!(FilesMode::parse(None), FilesMode::Auto);
+        assert_eq!(FilesMode::parse(Some("")), FilesMode::Auto);
+        assert_eq!(FilesMode::parse(Some("on")), FilesMode::Auto);
+        assert_eq!(FilesMode::parse(Some("off")), FilesMode::Off);
+        assert_eq!(FilesMode::parse(Some(" OFF ")), FilesMode::Off);
+        assert_eq!(FilesMode::parse(Some("require")), FilesMode::Require);
+        assert_eq!(FilesMode::parse(Some("Require\n")), FilesMode::Require);
     }
 
     #[test]

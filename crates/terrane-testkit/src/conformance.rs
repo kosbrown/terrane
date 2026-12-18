@@ -254,6 +254,19 @@ impl PackReport {
     }
 }
 
+/// Rule 6 when the file-write check could not run: a pass with a note, or a failure in
+/// [`sandbox::FilesMode::Require`].
+fn not_checked(notes: &mut Vec<String>, why: String, mode: sandbox::FilesMode) -> Outcome {
+    if mode == sandbox::FilesMode::Require {
+        return Outcome::Fail(format!(
+            "file writes outside ctx not checked ({}=require): {why}",
+            sandbox::FILES_ENV
+        ));
+    }
+    notes.push(format!("file writes outside ctx not checked: {why}"));
+    Outcome::Pass
+}
+
 /// Run every rule on every node a pack registers. Only the pack's own nodes are checked.
 pub fn check_pack(register: impl FnOnce(&mut Registry), tier: Tier) -> PackReport {
     let mut reg = Registry::new();
@@ -1046,10 +1059,11 @@ impl Rig {
         let prior = match prior {
             Ok(p) => p,
             Err(e) => {
-                notes.push(format!(
-                    "file writes outside ctx not checked: earlier reports: {e}"
+                return Ok(not_checked(
+                    notes,
+                    format!("earlier reports: {e}"),
+                    sandbox::FilesMode::from_env(),
                 ));
-                return Ok(Outcome::Pass);
             }
         };
         match sandbox::run_child(self.spec.type_id, &prior) {
@@ -1069,8 +1083,7 @@ impl Rig {
                 sandbox::CHILD_TIMEOUT.as_secs()
             ))),
             sandbox::ChildOutcome::NotChecked(why) => {
-                notes.push(format!("file writes outside ctx not checked: {why}"));
-                Ok(Outcome::Pass)
+                Ok(not_checked(notes, why, sandbox::FilesMode::from_env()))
             }
         }
     }
@@ -1329,6 +1342,30 @@ mod tests {
     use terrane_core::error::NodeError;
     use terrane_core::params::ParamSpec;
     use terrane_core::spec::{InputSpec, OutputSpec};
+
+    #[test]
+    fn a_skipped_file_check_passes_with_a_note_unless_required() {
+        for mode in [sandbox::FilesMode::Auto, sandbox::FilesMode::Off] {
+            let mut notes = Vec::new();
+            let o = not_checked(&mut notes, "no test thread".into(), mode);
+            assert_eq!(o, Outcome::Pass);
+            assert_eq!(
+                notes,
+                ["file writes outside ctx not checked: no test thread"]
+            );
+        }
+        let mut notes = Vec::new();
+        let o = not_checked(
+            &mut notes,
+            "no test thread".into(),
+            sandbox::FilesMode::Require,
+        );
+        assert!(
+            matches!(&o, Outcome::Fail(m) if m.contains("TERRANE_RULE6_FILES=require") && m.contains("no test thread")),
+            "{o:?}"
+        );
+        assert!(notes.is_empty());
+    }
 
     static P_GAIN: &[ParamSpec] = &[ParamSpec::float("gain", "Gain", 0.0, 4.0, 1.0)];
     static GAIN: NodeSpec = NodeSpec {

@@ -104,18 +104,26 @@ pub const TIER_ENV: &str = "TERRANE_TIER";
 /// `parity::KERNELS_ENV`).
 pub const GPU_KERNELS_ENV: &str = "TERRANE_GPU_KERNELS";
 
+/// Environment variable of the rule-6 file-write check (terrane-testkit `sandbox::FILES_ENV`);
+/// CI sets it to `require`, so a check that could not run fails rule 6 instead of passing.
+pub const RULE6_FILES_ENV: &str = "TERRANE_RULE6_FILES";
+
 /// The value of `TERRANE_TIER` for the CI run.
 pub fn tier_name(opts: &Opts) -> &'static str {
     if opts.full { "full" } else { "quick" }
 }
 
-/// The tier and kernel-selection variables of a cargo step (`None` = remove the variable).
+/// The tier, rule-6 and kernel-selection variables of a cargo step (`None` = remove the
+/// variable).
 pub fn step_env(
     opts: &Opts,
     kind: Kind,
     gpu_kernels: Option<&str>,
 ) -> Vec<(&'static str, Option<String>)> {
-    let mut v = vec![(TIER_ENV, Some(tier_name(opts).to_string()))];
+    let mut v = vec![
+        (TIER_ENV, Some(tier_name(opts).to_string())),
+        (RULE6_FILES_ENV, Some("require".to_string())),
+    ];
     if kind == Kind::Gpu {
         let k = if opts.full || opts.all {
             None
@@ -849,6 +857,13 @@ mod tests {
         for kind in [Kind::Headless, Kind::App, Kind::Gpu] {
             let e = step_env(&full, kind, Some("trial.noise"));
             assert_eq!(get(&e, TIER_ENV), Some(Some("full".into())), "{kind:?}");
+        }
+        // every step, in every tier: a skipped rule-6 file-write check fails
+        for o in [&quick, &full, &all] {
+            for kind in [Kind::Headless, Kind::App, Kind::Gpu] {
+                let e = step_env(o, kind, None);
+                assert_eq!(get(&e, RULE6_FILES_ENV), Some(Some("require".into())));
+            }
         }
         assert_eq!(
             get(

@@ -24,6 +24,7 @@ use terrane_core::registry::Registry;
 use terrane_testkit::cfg::Tier;
 use terrane_testkit::conformance::{Checker, Rule, check_pack};
 use terrane_testkit::metrics::{field_diff, stream_overlap};
+use terrane_testkit::sandbox::FilesMode;
 
 #[test]
 fn every_trial_node_passes_every_rule() {
@@ -34,6 +35,23 @@ fn every_trial_node_passes_every_rule() {
     println!("tier {tier:?}: {:.1} s", t.elapsed().as_secs_f64());
     rep.assert_ok();
     assert_eq!(rep.nodes.len(), 32);
+    // Rule 6 really ran its file-write check on every node (a skipped check passes with a note
+    // only; this keeps it from being switched off silently). `TERRANE_RULE6_FILES=off` skips it.
+    if FilesMode::from_env() != FilesMode::Off {
+        for n in &rep.nodes {
+            let r6 = n.results.iter().find(|r| r.rule == Rule::HiddenState);
+            let checked = r6.is_some_and(|r| {
+                r.notes
+                    .iter()
+                    .any(|t| t.starts_with("no file written in the sandbox"))
+            });
+            assert!(
+                checked,
+                "rule 6 file-write check did not run:\n{}",
+                n.summary()
+            );
+        }
+    }
 }
 
 #[test]

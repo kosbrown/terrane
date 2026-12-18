@@ -115,7 +115,9 @@ terrane-pack-trial --test conformance every_trial_node_passes_every_rule`, 4 cor
 another build): debug 264.6 s before the rule-6 sandbox; release 234.9 s with it (all 32 nodes pass). The
 rule-12 full tier of the two trial kernels on lavapipe takes about 5 s (debug). Rule 6 adds a sandboxed child process per node (the
 file-write check, `terrane_testkit::sandbox`): about +11 % on the quick tier (114.7 s to 127.8 s);
-`TERRANE_RULE6_FILES=off` skips it locally.
+`TERRANE_RULE6_FILES=off` skips it locally. Every cargo step of `xtask ci` sets
+`TERRANE_RULE6_FILES=require`: a check that could not run (no libtest thread, child did not reach
+the node) then fails rule 6 instead of passing with a note.
 
 ## 5. Workspace map (plan 2.1)
 

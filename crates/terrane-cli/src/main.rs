@@ -317,12 +317,8 @@ fn gpu_setup(
 /// The node registry of this build: every pack (`terrane-nodes`), plus the trial and fixture
 /// nodes with the feature `trial-nodes`.
 pub fn registry() -> Arc<Registry> {
-    #[allow(unused_mut)]
     let mut reg = Registry::new();
-    // The packs are stubs until their packages land; `register_all` takes no registry yet.
-    terrane_nodes::register_all();
-    #[cfg(feature = "trial-nodes")]
-    terrane_pack_trial::register(&mut reg);
+    terrane_nodes::register_all(&mut reg);
     Arc::new(reg)
 }
 
