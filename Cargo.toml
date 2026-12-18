@@ -154,6 +154,8 @@ criterion = "0.8"
 proptest = "1.12"
 loom = "0.7"
 tempfile = "3.27"
+# WGSL front end and validator for the shared WGSL tests of terrane-core (dev only; no wgpu).
+naga = { version = "30.0.2", default-features = false, features = ["wgsl-in"] }
 
 [profile.dev]
 opt-level = 1
