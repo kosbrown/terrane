@@ -67,6 +67,10 @@ use std::time::Instant;
 /// Index of a step in a [`Plan`].
 pub type StepId = usize;
 
+/// The largest side in pixels of a planned input region (a guard against infinite or absurd
+/// halos; the 256K grid is 262,144 px across).
+pub const MAX_INPUT_SIDE_PX: u32 = 1 << 22;
+
 /// Times a request is planned again after GPU failures before it gives up.
 pub const MAX_REPLANS: u32 = 4;
 
@@ -551,19 +555,36 @@ impl<'a> Planner<'a> {
             Locality::Global { .. } => self.plan_global(id, node.as_ref(), &params, &raw, r, f),
             Locality::Halo if !f.skip_fallback => {
                 let cap = self.opts.halo_cap_px.max(1);
+                // `halo_m` is node code: a panic becomes the step's error, not the planner's.
                 let halo = |px: f64| {
-                    spec.inputs
-                        .iter()
-                        .map(|i| halo_px(node.halo_m(&params, px, i.id), px))
-                        .max()
-                        .unwrap_or(0)
+                    guarded(|| {
+                        spec.inputs
+                            .iter()
+                            .map(|i| halo_px(node.halo_m(&params, px, i.id), px))
+                            .max()
+                            .unwrap_or(0)
+                    })
                 };
-                if halo(r.px) <= cap {
-                    return self.plan_eval(id, node.as_ref(), &params, &raw, r, f, None);
+                match halo(r.px) {
+                    Ok(h) if h <= cap => {
+                        return self.plan_eval(id, node.as_ref(), &params, &raw, r, f, None);
+                    }
+                    Ok(_) => {}
+                    Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
                 }
                 let mut k: u32 = 2;
-                while halo(r.px * k as f64) > cap && k < (1 << 20) {
-                    k *= 2;
+                loop {
+                    match halo(r.px * k as f64) {
+                        Ok(h) if h <= cap => break,
+                        Ok(_) if k < (1 << 20) => k *= 2,
+                        Ok(h) => {
+                            let e = NodeError::Contract(format!(
+                                "halo of {h} px at 1/{k} resolution: halo_m is not finite or too large"
+                            ));
+                            return Ok(self.invalid(id, &type_id, r, e));
+                        }
+                        Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
+                    }
                 }
                 // Margin for the Catmull-Rom taps of the upsample (found by conformance rule 3b, E7).
                 let rc =
@@ -626,7 +647,29 @@ impl<'a> Planner<'a> {
             .as_ref()
             .and_then(|l| l.parent)
             .map(|p| self.steps[p].region.px);
-        for q in plan_inputs(node, params, r, self.world()) {
+        // `input_regions`, `halo_m` and `align_px` are node code: a panic or an absurd region
+        // becomes the step's error instead of unwinding through the planner or allocating
+        // without bound.
+        let planned = guarded(|| {
+            (
+                plan_inputs(node, params, r, self.world()),
+                node.align_px(params),
+            )
+        });
+        let (requests, align) = match planned {
+            Ok(v) => v,
+            Err(e) => return Ok(self.invalid(id, spec.type_id, r, e)),
+        };
+        if let Some(q) = requests.iter().find(|q| {
+            q.region.is_empty() || q.region.w > MAX_INPUT_SIDE_PX || q.region.h > MAX_INPUT_SIDE_PX
+        }) {
+            let e = NodeError::Contract(format!(
+                "input `{}` planned on {} x {} px at {} m (above {MAX_INPUT_SIDE_PX} px a side)",
+                q.input, q.region.w, q.region.h, q.region.px
+            ));
+            return Ok(self.invalid(id, spec.type_id, r, e));
+        }
+        for q in requests {
             let mut region = q.region;
             if let Some(ppx) = parent_px
                 && spec
@@ -634,8 +677,7 @@ impl<'a> Planner<'a> {
                     .iter()
                     .any(|o| o.upsample == Upsample::DeltaOf(q.input))
             {
-                region =
-                    union(&region, &delta_margin_region(&r, ppx)).align_to(node.align_px(params));
+                region = union(&region, &delta_margin_region(&r, ppx)).align_to(align);
             }
             let q = InputRequest { region, ..q };
             let sources = self.sources(id, q.input, q.region, up)?;
@@ -963,6 +1005,12 @@ impl StepBackend<'_> {
         }
         Ok(())
     }
+}
+
+/// Run planner-time node code (`halo_m`, `align_px`, `input_regions`); a panic becomes
+/// [`NodeError::Panic`].
+fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, NodeError> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|p| NodeError::Panic(panic_text(p.as_ref())))
 }
 
 fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
@@ -2018,6 +2066,73 @@ mod tests {
         }
     }
 
+    static P_BAD: &[ParamSpec] = &[ParamSpec::new(
+        "mode",
+        "Mode",
+        ParamKind::Int {
+            min: 0,
+            max: 2,
+            default: 0,
+        },
+    )];
+    static BADHALO: NodeSpec = NodeSpec {
+        params: P_BAD,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.badhalo", "Bad halo", "t")
+    };
+    /// Planner-time node code that misbehaves: mode 1 panics in `halo_m`, mode 2 returns an
+    /// infinite halo.
+    struct BadHalo;
+    impl Node for BadHalo {
+        fn spec(&self) -> &'static NodeSpec {
+            &BADHALO
+        }
+        fn halo_m(&self, p: &Params, _px: f64, _input: &str) -> f64 {
+            match p.int("mode").unwrap_or(0) {
+                1 => panic!("halo bug"),
+                2 => f64::INFINITY,
+                _ => 0.0,
+            }
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let f = ctx.alloc(FieldKind::Height);
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+    static BADPULL: NodeSpec = NodeSpec {
+        params: P_BAD,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Pull,
+        ..NodeSpec::new("t.badpull", "Bad pull", "t")
+    };
+    /// Mode 1 panics in `input_regions`, mode 2 asks for an absurd region.
+    struct BadPull;
+    impl Node for BadPull {
+        fn spec(&self) -> &'static NodeSpec {
+            &BADPULL
+        }
+        fn input_regions(&self, p: &Params, out: Region, _w: &WorldInfo) -> InputPlan {
+            match p.int("mode").unwrap_or(0) {
+                1 => panic!("input_regions bug"),
+                2 => InputPlan::Explicit(vec![InputRequest {
+                    input: "a",
+                    region: out.expand_px(u32::MAX / 2),
+                    lod: 0,
+                }]),
+                _ => InputPlan::FromHalo,
+            }
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let f = ctx.alloc(FieldKind::Height);
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
     static FAIL: NodeSpec = NodeSpec {
         inputs: &[InputSpec::new("a", "A", PortKind::Height).optional()],
         outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
@@ -2118,6 +2233,8 @@ mod tests {
         reg.add(Add(add.clone()));
         reg.add(Blur(blur.clone()));
         reg.add(Pull);
+        reg.add(BadHalo);
+        reg.add(BadPull);
         reg.add(DSim);
         reg.add(DBlur(Blur(Arc::new(AtomicUsize::new(0)))));
         reg.add(Sim {
@@ -2596,6 +2713,48 @@ mod tests {
             worst = worst.max((a - w).abs());
         }
         assert!(worst < 1e-3, "tile differs from the whole by {worst}");
+    }
+
+    /// A panic in `halo_m` or `input_regions` and an infinite or absurd halo fail the node's
+    /// step with an error; nothing unwinds through the planner and nothing huge is allocated.
+    #[test]
+    fn planner_time_node_code_cannot_break_the_planner() {
+        let r = rig(GB);
+        for (ty, mode, want_panic) in [
+            ("t.badhalo", 1, true),
+            ("t.badhalo", 2, false),
+            ("t.badpull", 1, true),
+            ("t.badpull", 2, false),
+        ] {
+            let mut g = GraphDoc::new();
+            let c = g.add_node(node("t.konst", &[]));
+            let b = g.add_node(node(ty, &[("mode", ParamValue::Int(mode))]));
+            wire(&mut g, c, "height", b, "a");
+            let out = eval(&r, &g, b, reg(1.0, 0, 0, 16, 16), &EvalOpts::default());
+            match out.result {
+                Err(EvalError::Node { node, error }) => {
+                    assert_eq!(node, b);
+                    match error {
+                        NodeError::Panic(_) => assert!(want_panic, "{ty} {mode}"),
+                        NodeError::Contract(_) => assert!(!want_panic, "{ty} {mode}"),
+                        e => panic!("{ty} {mode}: {e:?}"),
+                    }
+                }
+                other => panic!("{ty} {mode}: {:?}", other.map(|_| ())),
+            }
+            // Mode 0 works.
+            let mut g0 = g.clone();
+            g0.nodes
+                .get_mut(&b)
+                .unwrap()
+                .params
+                .set("mode", ParamValue::Int(0));
+            assert!(
+                eval(&r, &g0, b, reg(1.0, 0, 0, 16, 16), &EvalOpts::default())
+                    .result
+                    .is_ok()
+            );
+        }
     }
 
     #[test]

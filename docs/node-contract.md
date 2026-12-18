@@ -134,6 +134,9 @@ pub trait Node: Send + Sync + 'static {
 }
 ```
 
+- `halo_m`, `align_px` and `input_regions` run in the planner, before any eval: they must be
+  cheap and pure; a panic in them fails the node's step (`NodeError::Panic`), and a halo that
+  is not finite fails it with `Contract`.
 - `InputPlan::{FromHalo, Explicit(Vec<InputRequest{input, region, lod}>)}`. `FromHalo` means:
   for every input, `out.expand_px(halo_px(halo_m, px)).align_to(align_px)`
   (`node::default_input_requests`, `node::plan_inputs`; `halo_px` is a ceil that ignores float
@@ -320,6 +323,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 6 | Rules 10 (paths and points are not region-bound) and 11 (scatter halo = `ScatterCfg::halo_m()`) written down | this file | E1b, E3 |
 | 7 | `DeltaOf` tile variance recorded as a known issue (section 4) with the node-side workaround | this file | E1b |
 | 8 | `DeltaOf` tile variance fixed: `upsample` keeps the input's margin, the engine plans the `DeltaOf` input on `ops::resample::delta_margin_region` (new, additive); `WorldInfo::grid_region` ignores float noise (49 px across gave 50 rows); the mask blend is exact at t = 0 and 1 for non-finite values and treats a NaN mask as 0 | `ops/resample.rs`, `eval/engine.rs`, `world.rs`, `eval/mask_blend.rs`, this file | M0 verification (engine) |
+| 9 | The planner calls `halo_m`, `align_px` and `input_regions` inside `catch_unwind`: a panic there fails the node's step with `NodeError::Panic` (it used to unwind through `evaluate`). An infinite halo, or an input region above `eval::engine::MAX_INPUT_SIDE_PX` (2^22) px a side, fails the step with `Contract`. `GraphDoc::topo_order` no longer reports an edge from a missing node as a loop; `Field::get_clamped` of an empty field gives 0 | `eval/engine.rs`, `graph.rs`, `field.rs` | M0 verification (engine) |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

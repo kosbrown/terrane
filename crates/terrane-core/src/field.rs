@@ -235,8 +235,12 @@ impl Field {
             .then(|| self.data()[self.index(x, y) + c as usize])
     }
 
-    /// Value at `(x, y, c)` with coordinates clamped to the field (edge extension).
+    /// Value at `(x, y, c)` with coordinates clamped to the field (edge extension). An empty
+    /// field (no pixels or no channels) gives 0.
     pub fn get_clamped(&self, x: i64, y: i64, c: u8) -> f32 {
+        if self.region.w == 0 || self.region.h == 0 || self.channels == 0 {
+            return 0.0;
+        }
         let xc = x.clamp(0, self.region.w as i64 - 1) as u32;
         let yc = y.clamp(0, self.region.h as i64 - 1) as u32;
         self.data()[self.index(xc, yc) + c.min(self.channels - 1) as usize]
@@ -381,6 +385,8 @@ mod tests {
         assert_eq!(f.get(3, 2, 1), Some(123.0));
         assert_eq!(f.get(4, 0, 0), None);
         assert_eq!(f.get_clamped(-5, 9, 0), 20.0);
+        assert_eq!(Field::new(FieldKind::Height, reg(0, 3)).get_clamped(0, 0, 0), 0.0);
+        assert_eq!(Field::with_channels(FieldKind::Scalar, reg(2, 2), 0).get_clamped(1, 1, 0), 0.0);
         assert!(f.set(0, 0, 1, -1.0));
         assert!(!f.set(0, 0, 2, -1.0));
         assert_eq!(f.row(0)[1], -1.0);

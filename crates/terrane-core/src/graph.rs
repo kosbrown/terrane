@@ -202,7 +202,9 @@ impl GraphDoc {
     /// Nodes in dependency order; ties by id (deterministic). Errors on a loop.
     pub fn topo_order(&self) -> Result<Vec<NodeId>, GraphError> {
         let mut indeg: BTreeMap<NodeId, usize> = self.nodes.keys().map(|k| (*k, 0)).collect();
-        for e in &self.edges {
+        // An edge from a node that does not exist (a damaged document) is ignored here: it is
+        // not a loop (`check` reports the missing source).
+        for e in self.edges.iter().filter(|e| self.nodes.contains_key(&e.from.node)) {
             if let Some(d) = indeg.get_mut(&e.to.node) {
                 *d += 1;
             }
@@ -570,6 +572,13 @@ mod tests {
         g.edges.push(e(0, "o", 2, "i", 0));
         g.edges.push(e(2, "o", 0, "i", 0));
         assert_eq!(g.topo_order(), Err(GraphError::Cycle));
+        // An edge from a node that does not exist is not a loop.
+        let mut d = chain();
+        d.edges.push(e(42, "out", 2, "in", 1));
+        assert_eq!(
+            d.topo_order().unwrap(),
+            vec![NodeId(0), NodeId(1), NodeId(2)]
+        );
     }
 
     #[test]
