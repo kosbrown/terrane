@@ -361,6 +361,16 @@ struct Pending {
 }
 
 impl Pending {
+    /// Runs `publish` (which must not block) and counts one job as done, under the lock.
+    fn finish(&self, publish: impl FnOnce()) {
+        let mut c = self.count.lock().unwrap_or_else(|e| e.into_inner());
+        publish();
+        *c = c.saturating_sub(1);
+        if *c == 0 {
+            self.idle.notify_all();
+        }
+    }
+
     fn add(&self, d: isize) {
         let mut c = self.count.lock().unwrap_or_else(|e| e.into_inner());
         *c = c.saturating_add_signed(d);
@@ -423,14 +433,13 @@ impl IoThreads {
         let mut handles = Vec::with_capacity(IO_THREADS);
         for i in 0..IO_THREADS {
             let rx = rx.clone();
-            let pending = Arc::clone(&pending);
             let h = std::thread::Builder::new()
                 .name(format!("{IO_PREFIX}-{i}"))
                 .spawn(move || {
                     for job in rx.iter() {
-                        // A panicking job loses its ticket; the thread and the count go on.
+                        // The job lowers the pending count itself (see `submit`); this only
+                        // keeps the thread alive should a job unwind anyway.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                        pending.add(-1);
                     }
                 })
                 .map_err(|e| ThreadsError::Spawn(e.to_string()))?;
@@ -450,9 +459,20 @@ impl IoThreads {
     ) -> IoTicket<R> {
         let (rtx, rrx) = crossbeam_channel::bounded(1);
         self.pending.add(1);
+        let pending = Arc::clone(&self.pending);
         let boxed: IoJob = Box::new(move || {
-            // The ticket may have been dropped: nobody wants the result then.
-            let _ = rtx.send(job());
+            // A panicking job loses its result (its ticket then reports `JobPanicked`).
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+            // Publish the result and lower the count under the count's lock, so both orders
+            // hold: after `wait_idle` every result is in its ticket, and a caller that has its
+            // result (or the panic report) sees the job as no longer pending.
+            pending.finish(move || {
+                if let Ok(v) = r {
+                    // The ticket may have been dropped: nobody wants the result then.
+                    let _ = rtx.send(v);
+                }
+                drop(rtx);
+            });
         });
         let sent = self.tx.as_ref().map(|tx| tx.send(boxed).is_ok());
         if sent != Some(true) {
