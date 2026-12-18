@@ -1,4 +1,2511 @@
-//! tiled request mode
+//! Tiled request mode (plan 2.4 "Two request modes", 2.5 "Build driver" points 2 and 3, 2.9
+//! "Between tiles", 2.10 "Fallback").
 //!
-//! Stub module written by E0a. Owner: E1c. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Owner: E1c.
+//!
+//! Every request above 4096 pixels (the preview included) is answered in aligned tiles of
+//! [`TILE_PX`] pixels. Both request modes call the same `Node::eval` through E1's planner and
+//! E1d's parallel executor; rule 3 of the node contract keeps them equal.
+//!
+//! - **Tiles.** Tiles are aligned on the world pixel grid of the request (tile `(tx, ty)` covers
+//!   world pixels `tx*T .. (tx+1)*T`), cut to the region asked ([`tile_grid`]). Each tile of the
+//!   target is planned with [`Engine::plan_with`] against **one** backend snapshot for the whole
+//!   request, so a node uses one backend for all tiles.
+//! - **Materialisation rule** (2.5 point 2). A node (not the target) is stored as aligned tiles
+//!   in the request's tile cache when, on the request grid, it has a Halo, Pull or Global
+//!   consumer or more than one consumer node. Its tiles are computed as units of their own
+//!   (planned with the node's port as target on the aligned tile, cut to the area its consumers
+//!   need). A consumer step that reads it on a padded region gets that region assembled from
+//!   the tiles: the assembled outputs are put into the engine cache under the step's own key
+//!   and pinned for the run (E1's pull pass then needs none of the step's inputs), and removed
+//!   after the run. Every other node is fused or evaluated directly on the padded region by the
+//!   planner: Pointwise upstream is never assembled from neighbour tiles.
+//! - **Reference counts.** Each materialised tile counts the units that read it; it is dropped
+//!   when the last one has run.
+//! - **World-field fallback** (2.5 point 3). When one tile's declared input region of a Pull
+//!   node spans more than [`MAX_FOOTPRINT_ROWS`] tile rows, the node feeding that input is
+//!   evaluated once as a world field at `min(8192, request resolution)` and sampled from there
+//!   (exact crop on the same grid, by the output's `Upsample` rule otherwise), with a notice.
+//! - **Scheduling** (2.9). Units are ordered depth-first from the target tiles in row-major
+//!   order (a materialised tile is made just before its first reader). They run in windows of
+//!   at most `window` units (default: the request's thread count) through
+//!   [`ParallelExecutor::execute_batch`], so tile jobs are jobs of the shared scheduler on the
+//!   one evaluation pool; no thread is started here.
+//! - **Tile-ready callback.** Each finished target tile is handed to [`TiledOpts::on_tile`] at
+//!   once, in row-major order, so the viewport can show the rung tile by tile.
+//! - **Colour storage.** Above 4096 colour tiles (the tile cache and the result) are stored as
+//!   16-bit float RGBA; nodes and callbacks still see f32 ([`StoredField`]).
+//! - **GPU faults** (2.10). A failed GPU attempt in any window ends the attempt: the request is
+//!   planned again from the start with a fresh snapshot (the kernel is off now) and every tile
+//!   made so far is discarded; E1d's executor removes the cache entries of the failed kernel.
+
+use crate::data::{Data, PortKind};
+use crate::error::NodeError;
+use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
+use crate::eval::budget::Budget;
+use crate::eval::cache::{CacheKey, CacheValue, Outputs};
+use crate::eval::engine::{Engine, MAX_REPLANS, Plan, StepId, StepKind};
+use crate::eval::exec::{ExecOutcome, ParallelExecutor, context_closure};
+use crate::eval::global::res_of;
+use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
+use crate::eval::resample_adapter::adapt_data;
+use crate::field::{Field, FieldKind, Unit};
+use crate::graph::{GraphSnapshot, NodeId, PortRef};
+use crate::maskset::MaskSet;
+use crate::region::Region;
+use crate::spec::{Locality, Upsample};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Tile size of tiled requests in pixels (plan 2.4).
+pub const TILE_PX: u32 = 2048;
+/// A Pull footprint that spans more tile rows than this reads its input from a world field.
+pub const MAX_FOOTPRINT_ROWS: u32 = 4;
+/// The largest resolution of a world field of the Pull fallback.
+pub const WORLD_FIELD_MAX_RES: u32 = 8192;
+
+/// True when a request on `r` is answered in tiles (wider or taller than 4096 pixels).
+pub fn needs_tiled(r: &Region) -> bool {
+    r.w > DIRECT_MAX_PX || r.h > DIRECT_MAX_PX
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tile geometry
+// ---------------------------------------------------------------------------------------------
+
+/// One tile of a tiled request.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TileSpec {
+    /// Index in row-major order (row 0 is the southern-most row).
+    pub index: usize,
+    /// Column and row inside the grid of the request.
+    pub col: u32,
+    pub row: u32,
+    /// World tile indices: the tile lies in world pixels `tx*T .. (tx+1)*T` (and the same in y).
+    pub tx: i64,
+    pub ty: i64,
+    /// The pixels of the tile: the aligned block cut to the region of the grid.
+    pub region: Region,
+}
+
+/// The aligned tiles of `tile_px` pixels on `clip`'s world grid that overlap `clip`, each cut to
+/// `clip`, in row-major order from the south. Empty for an empty region.
+pub fn tile_grid(clip: &Region, tile_px: u32) -> Vec<TileSpec> {
+    if clip.is_empty() {
+        return Vec::new();
+    }
+    let t = i64::from(tile_px.max(1));
+    let [x0, y0] = clip.world_px();
+    let x1 = x0 + i64::from(clip.w) - 1;
+    let y1 = y0 + i64::from(clip.h) - 1;
+    let (tx0, tx1) = (x0.div_euclid(t), x1.div_euclid(t));
+    let (ty0, ty1) = (y0.div_euclid(t), y1.div_euclid(t));
+    let mut out = Vec::new();
+    for ty in ty0..=ty1 {
+        for tx in tx0..=tx1 {
+            let block = Region::on_grid(clip.px, tx * t, ty * t, tile_px.max(1), tile_px.max(1));
+            if let Some(region) = block.intersect(clip) {
+                out.push(TileSpec {
+                    index: out.len(),
+                    col: (tx - tx0) as u32,
+                    row: (ty - ty0) as u32,
+                    tx,
+                    ty,
+                    region,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The number of aligned tile rows of `tile_px` pixels that `r` spans on its own grid.
+pub fn footprint_rows(r: &Region, tile_px: u32) -> u32 {
+    if r.is_empty() {
+        return 0;
+    }
+    let t = i64::from(tile_px.max(1));
+    let [_, y0] = r.world_px();
+    let y1 = y0 + i64::from(r.h) - 1;
+    (y1.div_euclid(t) - y0.div_euclid(t) + 1) as u32
+}
+
+/// The smallest region on the grid of the first region that contains every region (all on
+/// that grid). `None` for an empty list or mixed grids.
+pub fn bounding_region(regions: &[Region]) -> Option<Region> {
+    let first = regions.first()?;
+    let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for r in regions {
+        if !r.same_grid(first) || r.is_empty() {
+            return None;
+        }
+        let [x, y] = r.world_px();
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x + i64::from(r.w));
+        y1 = y1.max(y + i64::from(r.h));
+    }
+    let w = u32::try_from(x1 - x0).ok()?;
+    let h = u32::try_from(y1 - y0).ok()?;
+    Some(Region::on_grid(first.px, x0, y0, w, h))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stored tiles (16-bit float colour)
+// ---------------------------------------------------------------------------------------------
+
+/// The value a 16-bit float store gives back for `v`.
+pub fn half_roundtrip(v: f32) -> f32 {
+    half::f16::from_f32(v).to_f32()
+}
+
+#[derive(Clone, Debug)]
+enum Store {
+    F32(Arc<Field>),
+    F16 {
+        kind: FieldKind,
+        unit: Unit,
+        region: Region,
+        channels: u8,
+        data: Arc<[half::f16]>,
+    },
+}
+
+/// A field as the tile cache keeps it: colour fields as 16-bit floats when asked, every other
+/// field as it is.
+#[derive(Clone, Debug)]
+pub struct StoredField(Store);
+
+impl StoredField {
+    /// Store `f`; a colour field becomes 16-bit float when `half` is true.
+    pub fn new(f: Arc<Field>, half: bool) -> Self {
+        if half && f.kind == FieldKind::Color {
+            let data: Arc<[half::f16]> = f.data().iter().map(|v| half::f16::from_f32(*v)).collect();
+            Self(Store::F16 {
+                kind: f.kind,
+                unit: f.unit,
+                region: f.region,
+                channels: f.channels,
+                data,
+            })
+        } else {
+            Self(Store::F32(f))
+        }
+    }
+
+    /// True when the values are kept as 16-bit floats.
+    pub fn is_half(&self) -> bool {
+        matches!(self.0, Store::F16 { .. })
+    }
+
+    pub fn region(&self) -> Region {
+        match &self.0 {
+            Store::F32(f) => f.region,
+            Store::F16 { region, .. } => *region,
+        }
+    }
+
+    /// Bytes held.
+    pub fn bytes(&self) -> u64 {
+        match &self.0 {
+            Store::F32(f) => f.bytes(),
+            Store::F16 { data, .. } => data.len() as u64 * 2,
+        }
+    }
+
+    /// The field as f32 (decoded from 16-bit floats when stored so).
+    pub fn field(&self) -> Arc<Field> {
+        match &self.0 {
+            Store::F32(f) => f.clone(),
+            Store::F16 {
+                kind,
+                unit,
+                region,
+                channels,
+                data,
+            } => {
+                let mut f = Field::with_channels(*kind, *region, *channels).with_unit(*unit);
+                for (o, v) in f.data_mut().iter_mut().zip(data.iter()) {
+                    *o = v.to_f32();
+                }
+                Arc::new(f)
+            }
+        }
+    }
+}
+
+/// Data of one tile as stored: a field or a mask set (per map).
+#[derive(Clone, Debug)]
+pub enum StoredData {
+    Field(StoredField),
+    Masks(Vec<(Cow<'static, str>, StoredField)>),
+}
+
+impl StoredData {
+    /// Store `d` (colour as 16-bit float when `half`). `None` for paths and points: they are
+    /// not tiled.
+    pub fn new(d: &Data, half: bool) -> Option<Self> {
+        match d {
+            Data::Field(f) => Some(Self::Field(StoredField::new(f.clone(), half))),
+            Data::Masks(m) => Some(Self::Masks(
+                m.maps
+                    .iter()
+                    .map(|(k, f)| (k.clone(), StoredField::new(f.clone(), half)))
+                    .collect(),
+            )),
+            Data::Paths(_) | Data::Points(_) => None,
+        }
+    }
+
+    /// The data as nodes see it (f32).
+    pub fn data(&self) -> Data {
+        match self {
+            Self::Field(f) => Data::Field(f.field()),
+            Self::Masks(maps) => {
+                let mut m = MaskSet::default();
+                for (k, f) in maps {
+                    m.maps.insert(k.clone(), f.field());
+                }
+                Data::from(m)
+            }
+        }
+    }
+
+    /// Bytes held.
+    pub fn bytes(&self) -> u64 {
+        match self {
+            Self::Field(f) => f.bytes(),
+            Self::Masks(maps) => maps.iter().map(|(_, f)| f.bytes()).sum(),
+        }
+    }
+}
+
+/// Paste the stored fields onto one field on `region`. Errors when they do not cover it or
+/// disagree in kind or channels.
+fn assemble_fields<'a>(
+    parts: impl Iterator<Item = &'a StoredField>,
+    region: Region,
+) -> Result<Field, NodeError> {
+    let mut out: Option<Field> = None;
+    let mut covered = 0u64;
+    for p in parts {
+        if p.region().intersect(&region).is_none() {
+            continue;
+        }
+        let f = p.field();
+        let o = out.get_or_insert_with(|| {
+            Field::with_channels(f.kind, region, f.channels).with_unit(f.unit)
+        });
+        if o.kind != f.kind {
+            return Err(NodeError::Contract(
+                "tiles of one output differ in kind".into(),
+            ));
+        }
+        covered += o.paste(&f)?;
+    }
+    match out {
+        Some(o) if covered == region.pixel_count() => Ok(o),
+        _ => Err(NodeError::Contract(format!(
+            "tiles cover {covered} of {} pixels of {region:?}",
+            region.pixel_count()
+        ))),
+    }
+}
+
+/// Assemble tiles (disjoint) of one output onto `region`.
+pub fn assemble<'a>(
+    tiles: impl IntoIterator<Item = &'a StoredData>,
+    region: Region,
+) -> Result<Data, NodeError> {
+    let tiles: Vec<&StoredData> = tiles.into_iter().collect();
+    match tiles.first() {
+        None => Err(NodeError::Contract(format!("no tiles for {region:?}"))),
+        Some(StoredData::Field(_)) => {
+            let parts = tiles.iter().filter_map(|t| match t {
+                StoredData::Field(f) => Some(f),
+                StoredData::Masks(_) => None,
+            });
+            Ok(Data::from(assemble_fields(parts, region)?))
+        }
+        Some(StoredData::Masks(first)) => {
+            let mut m = MaskSet::default();
+            for (k, _) in first {
+                let parts = tiles.iter().filter_map(|t| match t {
+                    StoredData::Masks(maps) => maps.iter().find(|(n, _)| n == k).map(|(_, f)| f),
+                    StoredData::Field(_) => None,
+                });
+                m.maps
+                    .insert(k.clone(), Arc::new(assemble_fields(parts, region)?));
+            }
+            Ok(Data::from(m))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Options and results
+// ---------------------------------------------------------------------------------------------
+
+/// What the tile-ready callback receives.
+#[derive(Clone, Debug)]
+pub struct TileReady {
+    pub tile: TileSpec,
+    /// The tile's data as f32 (colour decoded from 16-bit floats when stored so).
+    pub data: Data,
+    /// Target tiles finished so far (this one included) and in all.
+    pub done: usize,
+    pub total: usize,
+    /// Attempt of the request (0; higher after a GPU fault started the request again: the
+    /// viewport replaces tiles of earlier attempts).
+    pub attempt: u32,
+}
+
+/// Called on the coordinator thread for every finished target tile, in row-major order.
+pub type TileCallback = Arc<dyn Fn(&TileReady) + Send + Sync>;
+
+/// Options of a tiled request.
+#[derive(Clone)]
+pub struct TiledOpts {
+    /// Tile size in pixels ([`TILE_PX`]; tests use smaller tiles).
+    pub tile_px: u32,
+    /// Tile units in flight at one time; `None` = the request's thread count.
+    pub window: Option<u32>,
+    /// Answer requests of 4096 pixels or less in tiles too (tests and builds).
+    pub force: bool,
+    pub on_tile: Option<TileCallback>,
+}
+
+impl Default for TiledOpts {
+    fn default() -> Self {
+        Self {
+            tile_px: TILE_PX,
+            window: None,
+            force: false,
+            on_tile: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for TiledOpts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TiledOpts")
+            .field("tile_px", &self.tile_px)
+            .field("window", &self.window)
+            .field("force", &self.force)
+            .field("on_tile", &self.on_tile.is_some())
+            .finish()
+    }
+}
+
+/// The answer of a tiled request: one stored tile per target tile, in row-major order.
+#[derive(Clone, Debug)]
+pub struct TiledResult {
+    pub region: Region,
+    pub port: String,
+    pub tiles: Vec<(TileSpec, StoredData)>,
+}
+
+impl TiledResult {
+    /// The whole region as one value (f32).
+    pub fn assemble(&self) -> Result<Data, NodeError> {
+        assemble(self.tiles.iter().map(|(_, d)| d), self.region)
+    }
+
+    /// The data of tile `i` (f32).
+    pub fn tile_data(&self, i: usize) -> Option<Data> {
+        self.tiles.get(i).map(|(_, d)| d.data())
+    }
+
+    /// Bytes held by the stored tiles.
+    pub fn bytes(&self) -> u64 {
+        self.tiles.iter().map(|(_, d)| d.bytes()).sum()
+    }
+}
+
+/// What a tiled request did.
+#[derive(Clone, Debug, Default)]
+pub struct TiledStats {
+    /// Target tiles and tile size.
+    pub tiles: usize,
+    pub tile_px: u32,
+    /// Units (target and materialised tiles) of the last attempt and the windows they ran in.
+    pub units: usize,
+    pub windows: usize,
+    /// The most units in one window.
+    pub max_window: usize,
+    /// Materialised nodes and their tiles (last attempt).
+    pub materialised: Vec<NodeId>,
+    pub materialised_tiles: usize,
+    /// Nodes read from a world field (Pull fallback).
+    pub world_fields: Vec<NodeId>,
+    /// Names of the threads that ran steps.
+    pub threads: BTreeSet<String>,
+    /// The most bytes the tile cache held at one time, and the most the memory gate reserved.
+    pub peak_tile_cache: u64,
+    pub peak_reserved: u64,
+    /// Times the request started again after a failed GPU attempt.
+    pub restarts: u32,
+    /// Backend tags of every node's tile-phase steps over all tiles (last attempt).
+    pub backends: BTreeMap<NodeId, BTreeSet<BackendTag>>,
+    /// True when colour tiles were stored as 16-bit floats.
+    pub half_colour: bool,
+    /// True when the request was answered in direct mode.
+    pub direct: bool,
+}
+
+/// The outcome of a tiled request.
+#[derive(Debug)]
+pub struct TiledOutcome {
+    pub result: Result<TiledResult, EvalError>,
+    pub report: EvalReport,
+    pub stats: TiledStats,
+}
+
+/// The outcome of [`evaluate`]: one value, direct or assembled from tiles.
+#[derive(Debug)]
+pub struct RequestOutcome {
+    pub result: Result<Data, EvalError>,
+    pub report: EvalReport,
+    pub stats: TiledStats,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entry points
+// ---------------------------------------------------------------------------------------------
+
+/// Answer a request in the mode its size asks for: direct up to 4096 pixels (unless
+/// `topts.force`), tiled above, assembled into one value. Outputs that are not fields or mask
+/// sets (paths, points) are always answered directly.
+pub fn evaluate(
+    exec: &ParallelExecutor,
+    g: &GraphSnapshot,
+    target: &PortRef,
+    region: Region,
+    opts: &EvalOpts,
+    topts: &TiledOpts,
+    cancel: &CancelToken,
+) -> RequestOutcome {
+    let tileable = target_tileable(exec.engine(), g, target);
+    if !tileable || (!topts.force && !needs_tiled(&region)) {
+        let ExecOutcome {
+            result,
+            report,
+            exec: _,
+        } = exec.evaluate(g, target, region, opts, cancel);
+        return RequestOutcome {
+            result,
+            report,
+            stats: TiledStats {
+                direct: true,
+                ..TiledStats::default()
+            },
+        };
+    }
+    let out = evaluate_tiled(exec, g, target, region, opts, topts, cancel);
+    let result = out.result.and_then(|t| {
+        t.assemble().map_err(|error| EvalError::Node {
+            node: target.node,
+            error,
+        })
+    });
+    RequestOutcome {
+        result,
+        report: out.report,
+        stats: out.stats,
+    }
+}
+
+/// True when the target port is a field or a mask set (or unknown: the planner reports it).
+fn target_tileable(engine: &Engine, g: &GraphSnapshot, target: &PortRef) -> bool {
+    let Some(doc) = g.node(target.node) else {
+        return true;
+    };
+    let Some(spec) = engine.registry().spec(&doc.type_id) else {
+        return true;
+    };
+    spec.output(&target.port)
+        .is_none_or(|o| o.kind.field_kind().is_some() || o.kind == PortKind::Masks)
+}
+
+/// Answer a request in tiles of `topts.tile_px` (whatever its size).
+pub fn evaluate_tiled(
+    exec: &ParallelExecutor,
+    g: &GraphSnapshot,
+    target: &PortRef,
+    region: Region,
+    opts: &EvalOpts,
+    topts: &TiledOpts,
+    cancel: &CancelToken,
+) -> TiledOutcome {
+    let t0 = Instant::now();
+    let mut report = EvalReport::default();
+    let mut stats = TiledStats {
+        tile_px: topts.tile_px.max(1),
+        half_colour: needs_tiled(&region),
+        ..TiledStats::default()
+    };
+    if region.is_empty() {
+        return TiledOutcome {
+            result: Err(EvalError::BadRegion(region)),
+            report,
+            stats,
+        };
+    }
+    if !target_tileable(exec.engine(), g, target) {
+        return TiledOutcome {
+            result: Err(EvalError::Node {
+                node: target.node,
+                error: NodeError::Contract(format!(
+                    "output `{}` is not a field or mask set; tiled mode cannot answer it",
+                    target.port
+                )),
+            }),
+            report,
+            stats,
+        };
+    }
+    let req = Request {
+        exec,
+        g,
+        target,
+        region,
+        opts,
+        topts,
+        cancel,
+        tile_px: topts.tile_px.max(1),
+        half: needs_tiled(&region),
+        window: topts
+            .window
+            .unwrap_or_else(|| ParallelExecutor::threads_for(opts))
+            .max(1) as usize,
+    };
+    let mut result = Err(EvalError::Node {
+        node: target.node,
+        error: NodeError::Failed("too many GPU re-plans".into()),
+    });
+    for attempt in 0..=MAX_REPLANS {
+        match req.attempt(attempt, &mut report, &mut stats) {
+            Attempt::Done(r) => {
+                result = r;
+                break;
+            }
+            Attempt::Replan => {
+                stats.restarts += 1;
+                report.replans += 1;
+            }
+        }
+    }
+    report.total = t0.elapsed();
+    TiledOutcome {
+        result,
+        report,
+        stats,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The request
+// ---------------------------------------------------------------------------------------------
+
+struct Request<'a> {
+    exec: &'a ParallelExecutor,
+    g: &'a GraphSnapshot,
+    target: &'a PortRef,
+    region: Region,
+    opts: &'a EvalOpts,
+    topts: &'a TiledOpts,
+    cancel: &'a CancelToken,
+    tile_px: u32,
+    half: bool,
+    window: usize,
+}
+
+enum Attempt {
+    Done(Result<TiledResult, EvalError>),
+    Replan,
+}
+
+/// A step of a plan whose outputs come from the tile cache or a world field.
+#[derive(Clone, Debug)]
+struct Sub {
+    key: CacheKey,
+    node: NodeId,
+    region: Region,
+    world: bool,
+}
+
+/// Materialised tile or target tile: one or more plans (one per port) on one tile.
+struct UnitPlan {
+    node: NodeId,
+    tile: TileSpec,
+    ports: Vec<String>,
+    plans: Vec<Plan>,
+    target: bool,
+    subs: Vec<Sub>,
+    deps: Vec<usize>,
+}
+
+/// Bytes charged to the budget while a tile is held.
+struct Charge {
+    budget: Budget,
+    bytes: u64,
+}
+
+impl Charge {
+    fn new(engine: &Engine, bytes: u64) -> Self {
+        if !engine.cache().charge_evicting(bytes) {
+            engine.budget().force_charge(bytes);
+        }
+        Self {
+            budget: engine.budget().clone(),
+            bytes,
+        }
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.budget.release(self.bytes);
+    }
+}
+
+/// The request's tile cache: materialised tiles by unit with the readers still to run.
+#[derive(Default)]
+struct TileCache {
+    tiles: HashMap<usize, (BTreeMap<String, StoredData>, u32, Charge)>,
+    bytes: u64,
+    peak: u64,
+}
+
+impl TileCache {
+    fn insert(&mut self, unit: usize, data: BTreeMap<String, StoredData>, refs: u32, c: Charge) {
+        if refs == 0 {
+            return;
+        }
+        self.bytes += c.bytes;
+        self.peak = self.peak.max(self.bytes);
+        self.tiles.insert(unit, (data, refs, c));
+    }
+
+    fn get(&self, unit: usize) -> Option<&BTreeMap<String, StoredData>> {
+        self.tiles.get(&unit).map(|(d, _, _)| d)
+    }
+
+    fn release(&mut self, unit: usize) {
+        let gone = match self.tiles.get_mut(&unit) {
+            Some((_, refs, _)) => {
+                *refs = refs.saturating_sub(1);
+                *refs == 0
+            }
+            None => false,
+        };
+        if gone && let Some((_, _, c)) = self.tiles.remove(&unit) {
+            self.bytes = self.bytes.saturating_sub(c.bytes);
+        }
+    }
+}
+
+/// True when step `i` of `plan` reads its outputs from the tile cache or a world field: a stored
+/// tile-phase step on the request grid, of another node than the unit's, read by another node.
+fn substitutable(
+    plan: &Plan,
+    i: StepId,
+    ctx: &BTreeSet<StepId>,
+    consumers: &[Vec<StepId>],
+    px: f64,
+    unit_node: NodeId,
+) -> bool {
+    let s = &plan.steps[i];
+    s.store
+        && s.region.px == px
+        && s.node != unit_node
+        && !ctx.contains(&i)
+        && matches!(
+            s.kind,
+            StepKind::Eval | StepKind::Bypass | StepKind::Resample { .. }
+        )
+        && consumers[i].iter().any(|c| plan.steps[*c].node != s.node)
+}
+
+/// The ports of step `i` that step `c` reads.
+fn ports_read(plan: &Plan, c: StepId, i: StepId, out: &mut BTreeSet<String>) {
+    let st = &plan.steps[c];
+    let mut add = |s: &crate::eval::engine::SourceRef| {
+        if s.step == i {
+            out.insert(s.port.clone());
+        }
+    };
+    for b in &st.inputs {
+        b.sources.iter().for_each(&mut add);
+    }
+    for (_, s) in &st.coarse {
+        add(s);
+    }
+    if let Some(m) = &st.mask {
+        add(m);
+    }
+    if let StepKind::Resample { delta, .. } = &st.kind {
+        for (_, s) in delta {
+            add(s);
+        }
+    }
+}
+
+/// A plan with its context closure and consumers.
+struct Scan<'p> {
+    plan: &'p Plan,
+    unit_node: NodeId,
+    ctx: BTreeSet<StepId>,
+    consumers: Vec<Vec<StepId>>,
+}
+
+impl<'p> Scan<'p> {
+    fn new(plan: &'p Plan, unit_node: NodeId) -> Self {
+        Self {
+            plan,
+            unit_node,
+            ctx: context_closure(plan),
+            consumers: plan.consumers(),
+        }
+    }
+
+    fn subst(&self, i: StepId, px: f64) -> bool {
+        substitutable(self.plan, i, &self.ctx, &self.consumers, px, self.unit_node)
+    }
+}
+
+fn merge_report(into: &mut EvalReport, from: EvalReport) {
+    for (n, s) in from.status {
+        into.set_status(n, s);
+    }
+    into.timings.extend(from.timings);
+    for n in from.notices {
+        if !into.notices.contains(&n) {
+            into.notices.push(n);
+        }
+    }
+    into.gpu_notices.extend(from.gpu_notices);
+    into.warnings.extend(from.warnings);
+    into.stats.extend(from.stats);
+    into.computed += from.computed;
+    into.cache_hits += from.cache_hits;
+}
+
+fn notice(report: &mut EvalReport, text: String) {
+    if !report.notices.contains(&text) {
+        report.notices.push(text);
+    }
+}
+
+impl Request<'_> {
+    fn engine(&self) -> &Engine {
+        self.exec.engine()
+    }
+
+    fn label(&self, node: NodeId) -> String {
+        self.g
+            .node(node)
+            .and_then(|d| self.engine().registry().spec(&d.type_id))
+            .map_or_else(|| format!("node {}", node.0), |s| s.label.to_string())
+    }
+
+    fn locality(&self, plan: &Plan, i: StepId) -> Option<Locality> {
+        self.engine()
+            .registry()
+            .spec(&plan.steps[i].type_id)
+            .map(|s| s.locality)
+    }
+
+    /// True when every port in `ports` of `node` is a field or a mask set.
+    fn ports_tileable(&self, node: NodeId, ports: &BTreeSet<String>) -> bool {
+        let Some(spec) = self
+            .g
+            .node(node)
+            .and_then(|d| self.engine().registry().spec(&d.type_id))
+        else {
+            return false;
+        };
+        ports.iter().all(|p| {
+            spec.output(p)
+                .is_some_and(|o| o.kind.field_kind().is_some() || o.kind == PortKind::Masks)
+        })
+    }
+
+    fn upsample_rule(&self, node: NodeId, port: &str) -> Upsample {
+        self.g
+            .node(node)
+            .and_then(|d| self.engine().registry().spec(&d.type_id))
+            .and_then(|s| s.output(port))
+            .map_or(Upsample::Smooth, |o| o.upsample)
+    }
+
+    fn snapshot(&self) -> BackendSnapshot {
+        let mut o = self.opts.clone();
+        if o.largest_job.is_none() {
+            o.largest_job = Some(JobSize::new(
+                self.tile_px.min(self.region.w),
+                self.tile_px.min(self.region.h),
+            ));
+        }
+        Engine::snapshot(&o, self.region)
+    }
+
+    fn plan(&self, port: &PortRef, r: Region, snap: &BackendSnapshot) -> Result<Plan, EvalError> {
+        self.engine().plan_with(self.g, port, r, self.opts, snap)
+    }
+
+    /// One attempt of the whole request.
+    fn attempt(&self, attempt: u32, report: &mut EvalReport, stats: &mut TiledStats) -> Attempt {
+        match self.attempt_inner(attempt, report, stats) {
+            Ok(a) => a,
+            Err(e) => Attempt::Done(Err(e)),
+        }
+    }
+
+    fn attempt_inner(
+        &self,
+        attempt: u32,
+        report: &mut EvalReport,
+        stats: &mut TiledStats,
+    ) -> Result<Attempt, EvalError> {
+        let px = self.region.px;
+        let snap = self.snapshot();
+        let grid = tile_grid(&self.region, self.tile_px);
+        stats.tiles = grid.len();
+        // 1. The target tiles.
+        let mut units: Vec<UnitPlan> = Vec::with_capacity(grid.len());
+        for t in &grid {
+            if self.cancel.is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            units.push(UnitPlan {
+                node: self.target.node,
+                tile: *t,
+                ports: vec![self.target.port.clone()],
+                plans: vec![self.plan(self.target, t.region, &snap)?],
+                target: true,
+                subs: Vec::new(),
+                deps: Vec::new(),
+            });
+        }
+        // 2. Classification on the target plans.
+        let use_cache = !self.opts.bypass_cache;
+        let (mat, world, order) = self.classify(&units, px);
+        let mat: BTreeSet<NodeId> = if use_cache { mat } else { BTreeSet::new() };
+        let world: BTreeMap<NodeId, BTreeSet<String>> =
+            if use_cache { world } else { BTreeMap::new() };
+        if !use_cache {
+            notice(
+                report,
+                "tiled request without the cache: nothing is materialised".to_string(),
+            );
+        }
+        // 3. Materialised tiles, from the most downstream node up.
+        let mut mat_units: BTreeMap<(NodeId, i64, i64), usize> = BTreeMap::new();
+        let mut materialised = Vec::new();
+        for &x in order.iter().rev().filter(|n| mat.contains(n)) {
+            let mut needs: Vec<Region> = Vec::new();
+            let mut ports: BTreeSet<String> = BTreeSet::new();
+            for u in &units {
+                for p in &u.plans {
+                    let sc = Scan::new(p, u.node);
+                    for (i, st) in p.steps.iter().enumerate() {
+                        if st.node != x || !sc.subst(i, px) {
+                            continue;
+                        }
+                        needs.push(st.region);
+                        for c in &sc.consumers[i] {
+                            if p.steps[*c].node != x {
+                                ports_read(p, *c, i, &mut ports);
+                            }
+                        }
+                    }
+                }
+            }
+            let Some(bbox) = bounding_region(&needs) else {
+                continue;
+            };
+            if ports.is_empty() || !self.ports_tileable(x, &ports) {
+                continue;
+            }
+            materialised.push(x);
+            let ports: Vec<String> = ports.into_iter().collect();
+            for t in tile_grid(&bbox, self.tile_px) {
+                if !needs.iter().any(|n| n.intersect(&t.region).is_some()) {
+                    continue;
+                }
+                if self.cancel.is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
+                let mut plans = Vec::with_capacity(ports.len());
+                for port in &ports {
+                    plans.push(self.plan(&PortRef::new(x, port), t.region, &snap)?);
+                }
+                mat_units.insert((x, t.tx, t.ty), units.len());
+                units.push(UnitPlan {
+                    node: x,
+                    tile: t,
+                    ports: ports.clone(),
+                    plans,
+                    target: false,
+                    subs: Vec::new(),
+                    deps: Vec::new(),
+                });
+            }
+        }
+        materialised.sort();
+        for &x in &materialised {
+            notice(
+                report,
+                format!(
+                    "{} is stored as {} px tiles in this tiled request",
+                    self.label(x),
+                    self.tile_px
+                ),
+            );
+        }
+        stats.materialised = materialised.clone();
+        stats.materialised_tiles = units.len() - grid.len();
+        let mat: BTreeSet<NodeId> = materialised.into_iter().collect();
+        // 4. Substitutions and dependencies of every unit.
+        for u in units.iter_mut() {
+            let mut seen: HashSet<CacheKey> = HashSet::new();
+            let mut deps: BTreeSet<usize> = BTreeSet::new();
+            let mut subs = Vec::new();
+            for p in &u.plans {
+                let sc = Scan::new(p, u.node);
+                for (i, st) in p.steps.iter().enumerate() {
+                    let is_world = world.contains_key(&st.node);
+                    if !(is_world || mat.contains(&st.node)) || !sc.subst(i, px) {
+                        continue;
+                    }
+                    if !seen.insert(st.key) {
+                        continue;
+                    }
+                    if !is_world {
+                        for t in tile_grid(&st.region, self.tile_px) {
+                            match mat_units.get(&(st.node, t.tx, t.ty)) {
+                                Some(d) => {
+                                    deps.insert(*d);
+                                }
+                                None => {
+                                    return Err(EvalError::Node {
+                                        node: st.node,
+                                        error: NodeError::Contract(format!(
+                                            "tile ({}, {}) of a materialised node is missing",
+                                            t.tx, t.ty
+                                        )),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    subs.push(Sub {
+                        key: st.key,
+                        node: st.node,
+                        region: st.region,
+                        world: is_world,
+                    });
+                }
+            }
+            u.subs = subs;
+            u.deps = deps.into_iter().collect();
+        }
+        let mut refs: Vec<u32> = vec![0; units.len()];
+        for u in &units {
+            for d in &u.deps {
+                refs[*d] += 1;
+            }
+        }
+        // Backends of tile-phase steps.
+        stats.backends.clear();
+        for u in &units {
+            for p in &u.plans {
+                let ctx = context_closure(p);
+                for (i, s) in p.steps.iter().enumerate() {
+                    if s.kind == StepKind::Eval && !ctx.contains(&i) {
+                        stats
+                            .backends
+                            .entry(s.node)
+                            .or_default()
+                            .insert(s.backend.tag);
+                    }
+                }
+            }
+        }
+        // 5. World fields.
+        let mut fields: BTreeMap<(NodeId, String), Data> = BTreeMap::new();
+        if !world.is_empty() {
+            let res = (res_of(&self.opts.world, &self.region).round().max(1.0) as u32)
+                .min(WORLD_FIELD_MAX_RES);
+            let wr = self.opts.world.grid_region(res);
+            let sub_opts = TiledOpts {
+                on_tile: None,
+                force: false,
+                ..self.topts.clone()
+            };
+            for (n, ports) in &world {
+                notice(
+                    report,
+                    format!(
+                        "{} is read from a world field at {res} px: a footprint on it spans more \
+                         than {MAX_FOOTPRINT_ROWS} tile rows",
+                        self.label(*n)
+                    ),
+                );
+                for port in ports {
+                    let o = evaluate(
+                        self.exec,
+                        self.g,
+                        &PortRef::new(*n, port),
+                        wr,
+                        self.opts,
+                        &sub_opts,
+                        self.cancel,
+                    );
+                    report.replans += o.report.replans;
+                    merge_report(report, o.report);
+                    fields.insert((*n, port.clone()), o.result?);
+                }
+            }
+            stats.world_fields = world.keys().copied().collect();
+        }
+        // 6. Order: depth first from the target tiles in row-major order.
+        let mut seq = Vec::with_capacity(units.len());
+        let mut visited = vec![false; units.len()];
+        for t in 0..grid.len() {
+            post_order(&units, t, &mut visited, &mut seq);
+        }
+        stats.units = seq.len();
+        // 7. Windows.
+        let mut cache = TileCache::default();
+        let mut results: Vec<Option<StoredData>> = vec![None; grid.len()];
+        let mut result_charges: Vec<Charge> = Vec::new();
+        let mut done = 0usize;
+        let mut pos = 0usize;
+        stats.windows = 0;
+        while pos < seq.len() {
+            if self.cancel.is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            let mut win: Vec<usize> = Vec::new();
+            while pos < seq.len() && win.len() < self.window {
+                let u = seq[pos];
+                if units[u].deps.iter().any(|d| win.contains(d)) {
+                    break;
+                }
+                win.push(u);
+                pos += 1;
+            }
+            stats.windows += 1;
+            stats.max_window = stats.max_window.max(win.len());
+            match self.run_window(&units, &win, &cache, &fields, report, stats)? {
+                None => return Ok(Attempt::Replan),
+                Some(outs) => {
+                    for (u, data) in win.iter().zip(outs) {
+                        let unit = &units[*u];
+                        if unit.target {
+                            let Some(d) = data.into_iter().next() else {
+                                continue;
+                            };
+                            let Some(stored) = StoredData::new(&d, self.half) else {
+                                return Err(EvalError::Node {
+                                    node: unit.node,
+                                    error: NodeError::Contract(
+                                        "tiled output is not a field".into(),
+                                    ),
+                                });
+                            };
+                            result_charges.push(Charge::new(self.engine(), stored.bytes()));
+                            done += 1;
+                            if let Some(cb) = &self.topts.on_tile {
+                                cb(&TileReady {
+                                    tile: unit.tile,
+                                    data: stored.data(),
+                                    done,
+                                    total: grid.len(),
+                                    attempt,
+                                });
+                            }
+                            results[unit.tile.index] = Some(stored);
+                        } else {
+                            let mut m = BTreeMap::new();
+                            for (port, d) in unit.ports.iter().zip(data) {
+                                if let Some(s) = StoredData::new(&d, self.half) {
+                                    m.insert(port.clone(), s);
+                                }
+                            }
+                            let bytes = m.values().map(StoredData::bytes).sum();
+                            cache.insert(*u, m, refs[*u], Charge::new(self.engine(), bytes));
+                        }
+                    }
+                    for u in &win {
+                        for d in &units[*u].deps {
+                            cache.release(*d);
+                        }
+                    }
+                    stats.peak_tile_cache = stats.peak_tile_cache.max(cache.peak);
+                }
+            }
+        }
+        drop(result_charges);
+        let mut tiles = Vec::with_capacity(grid.len());
+        for (t, r) in grid.iter().zip(results) {
+            match r {
+                Some(d) => tiles.push((*t, d)),
+                None => return Err(EvalError::Cancelled),
+            }
+        }
+        Ok(Attempt::Done(Ok(TiledResult {
+            region: self.region,
+            port: self.target.port.clone(),
+            tiles,
+        })))
+    }
+
+    /// Materialised nodes, world-field nodes with their ports, and all nodes of the target
+    /// plans in dependency order.
+    #[allow(clippy::type_complexity)]
+    fn classify(
+        &self,
+        units: &[UnitPlan],
+        px: f64,
+    ) -> (
+        BTreeSet<NodeId>,
+        BTreeMap<NodeId, BTreeSet<String>>,
+        Vec<NodeId>,
+    ) {
+        let mut halo_like: BTreeSet<NodeId> = BTreeSet::new();
+        let mut consumers_of: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        let mut world: BTreeMap<NodeId, BTreeSet<String>> = BTreeMap::new();
+        let mut edges: BTreeSet<(NodeId, NodeId)> = BTreeSet::new();
+        let mut nodes: BTreeSet<NodeId> = BTreeSet::new();
+        for u in units {
+            for p in &u.plans {
+                let sc = Scan::new(p, u.node);
+                for (i, st) in p.steps.iter().enumerate() {
+                    nodes.insert(st.node);
+                    for d in st.deps() {
+                        let dn = p.steps[d].node;
+                        if dn != st.node {
+                            edges.insert((dn, st.node));
+                        }
+                    }
+                    if sc.subst(i, px) {
+                        for c in &sc.consumers[i] {
+                            let cs = &p.steps[*c];
+                            if cs.node == st.node {
+                                continue;
+                            }
+                            consumers_of.entry(st.node).or_default().insert(cs.node);
+                            if matches!(
+                                self.locality(p, *c),
+                                Some(Locality::Halo | Locality::Pull | Locality::Global { .. })
+                            ) {
+                                halo_like.insert(st.node);
+                            }
+                        }
+                    }
+                    // Wide Pull footprints.
+                    if st.kind == StepKind::Eval
+                        && st.region.px == px
+                        && !sc.ctx.contains(&i)
+                        && self.locality(p, i) == Some(Locality::Pull)
+                    {
+                        for b in &st.inputs {
+                            if footprint_rows(&b.region, self.tile_px) <= MAX_FOOTPRINT_ROWS {
+                                continue;
+                            }
+                            for s in &b.sources {
+                                if sc.subst(s.step, px) {
+                                    world
+                                        .entry(p.steps[s.step].node)
+                                        .or_default()
+                                        .insert(s.port.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let world: BTreeMap<NodeId, BTreeSet<String>> = world
+            .into_iter()
+            .filter(|(n, ports)| self.ports_tileable(*n, ports))
+            .collect();
+        let mat = consumers_of
+            .iter()
+            .filter(|(n, c)| halo_like.contains(n) || c.len() > 1)
+            .map(|(n, _)| *n)
+            .filter(|n| *n != self.target.node && !world.contains_key(n))
+            .collect();
+        (mat, world, topo_order(&nodes, &edges))
+    }
+
+    /// Run one window. `None` = a GPU attempt failed (plan again).
+    #[allow(clippy::type_complexity)]
+    fn run_window(
+        &self,
+        units: &[UnitPlan],
+        win: &[usize],
+        cache: &TileCache,
+        fields: &BTreeMap<(NodeId, String), Data>,
+        report: &mut EvalReport,
+        stats: &mut TiledStats,
+    ) -> Result<Option<Vec<Vec<Data>>>, EvalError> {
+        let ecache = self.engine().cache().clone();
+        // Inject the substituted steps.
+        let mut injected: Vec<CacheKey> = Vec::new();
+        let mut seen: HashSet<CacheKey> = HashSet::new();
+        let unpin_all = |keys: &[CacheKey]| {
+            for k in keys {
+                ecache.unpin(k);
+                ecache.remove(k);
+            }
+        };
+        for u in win {
+            for s in &units[*u].subs {
+                if !seen.insert(s.key) {
+                    continue;
+                }
+                let outputs = match self.sub_outputs(units, &units[*u], s, cache, fields) {
+                    Ok(o) => o,
+                    Err(error) => {
+                        unpin_all(&injected);
+                        return Err(EvalError::Node {
+                            node: s.node,
+                            error,
+                        });
+                    }
+                };
+                let bytes = outputs.values().map(Data::bytes).sum();
+                if !ecache.insert(s.key, CacheValue::Outputs(Arc::new(outputs))) {
+                    unpin_all(&injected);
+                    return Err(EvalError::Node {
+                        node: s.node,
+                        error: NodeError::OutOfBudget { bytes },
+                    });
+                }
+                ecache.pin(&s.key);
+                injected.push(s.key);
+            }
+        }
+        let plans: Vec<Plan> = win
+            .iter()
+            .flat_map(|u| units[*u].plans.iter().cloned())
+            .collect();
+        let out = self.exec.execute_batch(&plans, self.opts, self.cancel);
+        unpin_all(&injected);
+        let replan = out.report.replans > 0;
+        merge_report(report, out.report);
+        report.gpu_notices.dedup();
+        for s in &out.exec.spans {
+            stats.threads.insert(s.thread.clone());
+        }
+        stats.peak_reserved = stats.peak_reserved.max(out.exec.peak_reserved);
+        if replan {
+            return Ok(None);
+        }
+        let mut results = out.results.into_iter();
+        let mut v = Vec::with_capacity(win.len());
+        for u in win {
+            let mut d = Vec::with_capacity(units[*u].plans.len());
+            for _ in &units[*u].plans {
+                match results.next() {
+                    Some(Ok(x)) => d.push(x),
+                    Some(Err(e)) => return Err(e),
+                    None => return Err(EvalError::Cancelled),
+                }
+            }
+            v.push(d);
+        }
+        Ok(Some(v))
+    }
+
+    /// The outputs of a substituted step: assembled from the tile cache or sampled from a
+    /// world field.
+    fn sub_outputs(
+        &self,
+        units: &[UnitPlan],
+        unit: &UnitPlan,
+        s: &Sub,
+        cache: &TileCache,
+        fields: &BTreeMap<(NodeId, String), Data>,
+    ) -> Result<Outputs, NodeError> {
+        let mut out = Outputs::new();
+        if s.world {
+            for ((n, port), d) in fields.range((s.node, String::new())..) {
+                if *n != s.node {
+                    break;
+                }
+                let rule = self.upsample_rule(*n, port);
+                out.insert(port.clone(), adapt_data(d, s.region, rule, None)?);
+            }
+            return Ok(out);
+        }
+        let parts: Vec<&BTreeMap<String, StoredData>> = unit
+            .deps
+            .iter()
+            .filter(|d| units[**d].node == s.node)
+            .filter(|d| units[**d].tile.region.intersect(&s.region).is_some())
+            .filter_map(|d| cache.get(*d))
+            .collect();
+        let Some(first) = parts.first() else {
+            return Err(NodeError::Contract(format!(
+                "no stored tiles of {} for {:?}",
+                self.label(s.node),
+                s.region
+            )));
+        };
+        for port in first.keys() {
+            let tiles = parts.iter().filter_map(|m| m.get(port));
+            out.insert(port.clone(), assemble(tiles, s.region)?);
+        }
+        Ok(out)
+    }
+}
+
+/// Post-order (dependencies first) from unit `u`.
+fn post_order(units: &[UnitPlan], u: usize, visited: &mut [bool], seq: &mut Vec<usize>) {
+    if visited[u] {
+        return;
+    }
+    visited[u] = true;
+    for d in &units[u].deps {
+        post_order(units, *d, visited, seq);
+    }
+    seq.push(u);
+}
+
+/// Nodes in dependency order (Kahn; ties by node id).
+fn topo_order(nodes: &BTreeSet<NodeId>, edges: &BTreeSet<(NodeId, NodeId)>) -> Vec<NodeId> {
+    let mut indeg: BTreeMap<NodeId, usize> = nodes.iter().map(|n| (*n, 0)).collect();
+    for (_, b) in edges {
+        *indeg.entry(*b).or_default() += 1;
+    }
+    let mut ready: BTreeSet<NodeId> = indeg
+        .iter()
+        .filter(|(_, d)| **d == 0)
+        .map(|(n, _)| *n)
+        .collect();
+    let mut out = Vec::with_capacity(indeg.len());
+    while let Some(n) = ready.pop_first() {
+        out.push(n);
+        for (_, b) in edges.range((n, NodeId(0))..=(n, NodeId(u64::MAX))) {
+            if let Some(d) = indeg.get_mut(b) {
+                *d -= 1;
+                if *d == 0 {
+                    ready.insert(*b);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::ctx::{EvalCtx, PrepareCtx};
+    use crate::eval::backend::MockExecutor;
+    use crate::eval::global::SIM_RES_PARAM;
+    use crate::gpu::cost::StaticCost;
+    use crate::gpu::registry::GpuRegistry;
+    use crate::gpu::types::{
+        ComputePolicy, GpuBind, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob, GpuKernel,
+        GpuKernelSpec, GpuOutput, GpuSetup, GpuStatus, GpuTol, SelfTest, TolScale,
+    };
+    use crate::graph::{Edge, GraphDoc, NodeDoc};
+    use crate::node::{GlobalState, InputPlan, InputRequest, Node, SimState, halo_px};
+    use crate::params::{ParamKind, ParamSpec, ParamValue, Params};
+    use crate::registry::Registry;
+    use crate::spec::{InputSpec, NodeSpec, OutputSpec};
+    use crate::world::WorldInfo;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    // -----------------------------------------------------------------------------------------
+    // Stub nodes (tile-invariant by construction)
+    // -----------------------------------------------------------------------------------------
+
+    static THREADS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+    fn note_thread() {
+        let name = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        THREADS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(name);
+    }
+
+    static P_V: &[ParamSpec] = &[ParamSpec::float("v", "Value", -1e6, 1e6, 0.0)];
+    static KONST: NodeSpec = NodeSpec {
+        params: P_V,
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.konst", "Const", "t")
+    };
+    /// Pointwise source: v + 0.25 x + 0.125 y + a small wave (world pixel indices).
+    struct Konst;
+    impl Node for Konst {
+        fn spec(&self) -> &'static NodeSpec {
+            &KONST
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let v = ctx.p().float32("v")?;
+            let [ox, oy] = ctx.world_px();
+            let f = Field::from_fn(FieldKind::Height, ctx.region(), |x, y, _| {
+                let (gx, gy) = (ox + x as i64, oy + y as i64);
+                v + 0.25 * gx as f32 + 0.125 * gy as f32 + ((gx * 7 + gy * 3) % 11) as f32
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static P_K: &[ParamSpec] = &[ParamSpec::float("k", "Add", -1e6, 1e6, 1.0)];
+    static ADD: NodeSpec = NodeSpec {
+        params: P_K,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.add", "Add", "t")
+    };
+    /// Pointwise: a * 1.0001 + k. Records the thread it runs on.
+    struct Add;
+    impl Node for Add {
+        fn spec(&self) -> &'static NodeSpec {
+            &ADD
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            note_thread();
+            let k = ctx.p().float32("k")?;
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&ctx.region())?;
+            for v in o.data_mut() {
+                *v = *v * 1.0001 + k;
+            }
+            ctx.set("height", o);
+            Ok(())
+        }
+    }
+
+    static P_BLUR: &[ParamSpec] = &[ParamSpec::float("r", "Radius m", 0.0, 1e6, 8.0)];
+    static BLUR: NodeSpec = NodeSpec {
+        params: P_BLUR,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.blur", "Blur", "t")
+    };
+    /// Halo: separable box mean of radius ceil(r/px); input aligned to 8.
+    struct Blur;
+    impl Node for Blur {
+        fn spec(&self) -> &'static NodeSpec {
+            &BLUR
+        }
+        fn halo_m(&self, p: &Params, _px: f64, _input: &str) -> f64 {
+            p.float("r").unwrap_or(0.0)
+        }
+        fn align_px(&self, _p: &Params) -> u32 {
+            8
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            note_thread();
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            if !a.region.is_aligned(8) {
+                return Err(NodeError::Contract("input not aligned".into()));
+            }
+            let r = ctx.region();
+            let rad = halo_px(ctx.p().float("r")?, r.px) as i64;
+            let [ax, ay] = a
+                .region
+                .offset_of(&r)
+                .ok_or(NodeError::Contract("no cover".into()))?;
+            let n = (2 * rad + 1) as f32;
+            // Horizontal pass on the rows the output needs (exact integer-free order).
+            let rows = r.h as i64 + 2 * rad;
+            let mut hpass = vec![0f32; (rows * r.w as i64) as usize];
+            for yy in 0..rows {
+                let sy = ay as i64 - rad + yy;
+                for x in 0..r.w as i64 {
+                    let mut s = 0f32;
+                    for dx in -rad..=rad {
+                        s += a.get_clamped(ax as i64 + x + dx, sy, 0);
+                    }
+                    hpass[(yy * r.w as i64 + x) as usize] = s / n;
+                }
+            }
+            let f = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+                let mut s = 0f32;
+                for dy in 0..=2 * rad {
+                    s += hpass[((y as i64 + dy) * r.w as i64 + x as i64) as usize];
+                }
+                s / n
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    struct Mean(f64);
+    impl SimState for Mean {
+        fn bytes(&self) -> u64 {
+            8
+        }
+    }
+    static P_SIM: &[ParamSpec] = &[
+        ParamSpec::float("gain", "Gain", 0.0, 10.0, 1.0),
+        ParamSpec::new(
+            SIM_RES_PARAM,
+            "Simulation resolution",
+            ParamKind::Int {
+                min: 0,
+                max: 65536,
+                default: 0,
+            },
+        ),
+    ];
+    static SIM: NodeSpec = NodeSpec {
+        params: P_SIM,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        context_inputs: &["a"],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.sim", "Sim", "t")
+    };
+    /// Global: prepare = mean of the input; tile phase = a + mean * gain + 1e-3 * parent.
+    struct Sim;
+    impl Node for Sim {
+        fn spec(&self) -> &'static NodeSpec {
+            &SIM
+        }
+        fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let m = a.data().iter().map(|v| *v as f64).sum::<f64>() / a.data().len() as f64;
+            Ok(GlobalState::new(Mean(m)))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let m = ctx
+                .global::<Mean>()
+                .ok_or(NodeError::Contract("no state".into()))?
+                .0;
+            let r = ctx.region();
+            let parent = ctx.parent("height").map(|p| {
+                let mut q = Field::new(FieldKind::Height, r);
+                let _ = q.paste(p);
+                q
+            });
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&r)?;
+            let g = ctx.p().float("gain")?;
+            for (i, v) in o.data_mut().iter_mut().enumerate() {
+                let d = parent.as_ref().map_or(0.0, |p| p.data()[i] * 1e-3);
+                *v += (m * g) as f32 + d;
+            }
+            ctx.set("height", o);
+            Ok(())
+        }
+    }
+
+    static P_DROP: &[ParamSpec] = &[ParamSpec::new(
+        "dy",
+        "Rows north",
+        ParamKind::Int {
+            min: 0,
+            max: 100_000,
+            default: 1500,
+        },
+    )];
+    static DROP: NodeSpec = NodeSpec {
+        params: P_DROP,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Pull,
+        ..NodeSpec::new("t.drop", "Drop", "t")
+    };
+    /// Pull: out(x, y) = a(x, y) - a(x, y + dy); declares the band from y to y + h + dy.
+    struct Drop_;
+    impl Node for Drop_ {
+        fn spec(&self) -> &'static NodeSpec {
+            &DROP
+        }
+        fn input_regions(&self, p: &Params, out: Region, _w: &WorldInfo) -> InputPlan {
+            let dy = p.int("dy").unwrap_or(0).max(0) as u32;
+            let [x, y] = out.world_px();
+            InputPlan::Explicit(vec![InputRequest {
+                input: "a",
+                region: Region::on_grid(out.px, x, y, out.w, out.h + dy),
+                lod: 0,
+            }])
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let dy = ctx.p().int("dy")?.max(0) as u32;
+            let r = ctx.region();
+            let [x, y] = r.world_px();
+            let src = ctx.fetch("a", Region::on_grid(r.px, x, y, r.w, r.h + dy))?;
+            let f = Field::from_fn(FieldKind::Height, r, |i, j, _| {
+                src.get(i, j, 0).unwrap_or(0.0) - src.get(i, j + dy, 0).unwrap_or(0.0)
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static CSRC: NodeSpec = NodeSpec {
+        params: P_V,
+        outputs: &[OutputSpec::new("color", "Colour", PortKind::Color)],
+        ..NodeSpec::new("t.csrc", "Colour source", "t")
+    };
+    fn csrc_value(gx: i64, gy: i64, c: u8) -> f32 {
+        (((gx * 3 + gy * 5 + c as i64 * 7) % 101) as f32) / 101.0
+    }
+    /// Pointwise colour source.
+    struct CSrc;
+    impl Node for CSrc {
+        fn spec(&self) -> &'static NodeSpec {
+            &CSRC
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let [ox, oy] = ctx.world_px();
+            let f = Field::from_fn(FieldKind::Color, ctx.region(), |x, y, c| {
+                csrc_value(ox + x as i64, oy + y as i64, c)
+            });
+            ctx.set("color", f);
+            Ok(())
+        }
+    }
+
+    static CSCALE: NodeSpec = NodeSpec {
+        params: P_K,
+        inputs: &[InputSpec::new("a", "A", PortKind::Color)],
+        outputs: &[OutputSpec::new("color", "Colour", PortKind::Color)],
+        ..NodeSpec::new("t.cscale", "Colour scale", "t")
+    };
+    /// Pointwise colour: a * 0.5 + 0.25.
+    struct CScale;
+    impl Node for CScale {
+        fn spec(&self) -> &'static NodeSpec {
+            &CSCALE
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&ctx.region())?;
+            for v in o.data_mut() {
+                *v = *v * 0.5 + 0.25;
+            }
+            ctx.set("color", o);
+            Ok(())
+        }
+    }
+
+    static CMIX: NodeSpec = NodeSpec {
+        inputs: &[
+            InputSpec::new("a", "A", PortKind::Color),
+            InputSpec::new("b", "B", PortKind::Color),
+        ],
+        outputs: &[OutputSpec::new("color", "Colour", PortKind::Color)],
+        ..NodeSpec::new("t.cmix", "Colour mix", "t")
+    };
+    /// Pointwise colour: (a + b) / 2.
+    struct CMix;
+    impl Node for CMix {
+        fn spec(&self) -> &'static NodeSpec {
+            &CMIX
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let b = ctx.field("b").ok_or(NodeError::MissingInput("b".into()))?;
+            let mut o = a.crop(&r)?;
+            let b = b.crop(&r)?;
+            for (o, b) in o.data_mut().iter_mut().zip(b.data()) {
+                *o = (*o + b) * 0.5;
+            }
+            ctx.set("color", o);
+            Ok(())
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // GPU kernel for Konst and an executor that fails its n-th run
+    // -----------------------------------------------------------------------------------------
+
+    static KOUT: &[GpuOutput] = &[GpuOutput {
+        id: "height",
+        scale: TolScale::HeightRange,
+        tol: GpuTol::SMOOTH,
+    }];
+    static KSPEC: GpuKernelSpec = GpuKernelSpec {
+        outputs: KOUT,
+        min_px: 16,
+        ..GpuKernelSpec::new("t.konst", 1, 1)
+    };
+    /// Writes v + 1000 everywhere, so tests see where a value came from.
+    struct KonstKernel;
+    impl GpuKernel for KonstKernel {
+        fn spec(&self) -> &'static GpuKernelSpec {
+            &KSPEC
+        }
+        fn eval(&self, ctx: &mut EvalCtx, gx: &mut dyn GpuCtx) -> Result<(), GpuError> {
+            let v = ctx
+                .p()
+                .float32("v")
+                .map_err(|e| GpuError::Validation(e.to_string()))?;
+            let r = ctx.region();
+            let p = gx.program("t.konst", &["// mock"], "main")?;
+            let out = gx.alloc(r.w, r.h, 1)?;
+            gx.dispatch_rows(p, &[GpuBind::read_write(out)], &[], [r.w, r.h])?;
+            ctx.set("height", Field::filled(FieldKind::Height, r, v + 1000.0));
+            Ok(())
+        }
+    }
+    static KERNEL: KonstKernel = KonstKernel;
+
+    struct FailAt {
+        inner: MockExecutor,
+        at: u64,
+        runs: AtomicU64,
+    }
+    impl GpuExecutor for FailAt {
+        fn caps(&self) -> &GpuCaps {
+            self.inner.caps()
+        }
+        fn selftest(&self, type_id: &str, kernel_version: u32) -> SelfTest {
+            self.inner.selftest(type_id, kernel_version)
+        }
+        fn run(&self, reserve_bytes: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError> {
+            let n = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
+            if n == self.at {
+                return Err(GpuError::OutOfMemory);
+            }
+            self.inner.run(reserve_bytes, job)
+        }
+        fn shrink(&self, bytes: u64) {
+            self.inner.shrink(bytes)
+        }
+        fn status(&self) -> GpuStatus {
+            self.inner.status()
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Rig
+    // -----------------------------------------------------------------------------------------
+
+    const GB: u64 = 1 << 30;
+
+    fn exec(budget: u64) -> ParallelExecutor {
+        let mut reg = Registry::new();
+        reg.add(Konst);
+        reg.add(Add);
+        reg.add(Blur);
+        reg.add(Sim);
+        reg.add(Drop_);
+        reg.add(CSrc);
+        reg.add(CScale);
+        reg.add(CMix);
+        assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+        ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(budget))))
+    }
+
+    fn node(ty: &str, params: &[(&str, ParamValue)]) -> NodeDoc {
+        let mut n = NodeDoc::new(ty);
+        for (k, v) in params {
+            n.params.set(*k, v.clone());
+        }
+        n
+    }
+
+    fn wire(g: &mut GraphDoc, a: NodeId, ap: &str, b: NodeId, bp: &str) {
+        g.connect(Edge {
+            from: PortRef::new(a, ap),
+            to: PortRef::new(b, bp),
+            slot: 0,
+        })
+        .unwrap();
+    }
+
+    fn unary(
+        g: &mut GraphDoc,
+        ty: &str,
+        from: NodeId,
+        port: &str,
+        p: &[(&str, ParamValue)],
+    ) -> NodeId {
+        let n = g.add_node(node(ty, p));
+        wire(g, from, port, n, "a");
+        n
+    }
+
+    fn snap(g: &GraphDoc) -> GraphSnapshot {
+        GraphSnapshot::new(g.clone(), 1)
+    }
+
+    fn field(d: &Data) -> Arc<Field> {
+        d.as_field().unwrap().clone()
+    }
+
+    fn opts(threads: u32) -> EvalOpts {
+        EvalOpts {
+            threads: Some(threads),
+            ..EvalOpts::default()
+        }
+    }
+
+    fn forced(tile_px: u32) -> TiledOpts {
+        TiledOpts {
+            tile_px,
+            force: true,
+            ..TiledOpts::default()
+        }
+    }
+
+    /// Largest difference relative to the value range of `want`.
+    fn rel_diff(got: &Field, want: &Field) -> f64 {
+        assert_eq!(got.region, want.region);
+        let (lo, hi) = want.min_max(0).unwrap();
+        let range = ((hi - lo) as f64).max(1e-12);
+        got.data()
+            .iter()
+            .zip(want.data())
+            .map(|(a, b)| (*a as f64 - *b as f64).abs())
+            .fold(0.0, f64::max)
+            / range
+    }
+
+    /// Graphs: Pointwise chain, Halo, Global with one refine level. Target port "height".
+    fn pointwise_chain() -> (GraphDoc, PortRef) {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(3.0))]));
+        let a = unary(
+            &mut g,
+            "t.add",
+            c,
+            "height",
+            &[("k", ParamValue::Float(1.0))],
+        );
+        let b = unary(
+            &mut g,
+            "t.add",
+            a,
+            "height",
+            &[("k", ParamValue::Float(-2.0))],
+        );
+        let t = unary(
+            &mut g,
+            "t.add",
+            b,
+            "height",
+            &[("k", ParamValue::Float(0.5))],
+        );
+        (g, PortRef::new(t, "height"))
+    }
+
+    fn halo_graph() -> (GraphDoc, PortRef, NodeId) {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(1.0))]));
+        let a = unary(
+            &mut g,
+            "t.add",
+            c,
+            "height",
+            &[("k", ParamValue::Float(1.0))],
+        );
+        let b = unary(
+            &mut g,
+            "t.blur",
+            a,
+            "height",
+            &[("r", ParamValue::Float(8.0))],
+        );
+        let t = unary(
+            &mut g,
+            "t.add",
+            b,
+            "height",
+            &[("k", ParamValue::Float(2.0))],
+        );
+        (g, PortRef::new(t, "height"), a)
+    }
+
+    fn global_graph() -> (GraphDoc, PortRef) {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(1.0))]));
+        let a = unary(
+            &mut g,
+            "t.add",
+            c,
+            "height",
+            &[("k", ParamValue::Float(1.0))],
+        );
+        let s = unary(
+            &mut g,
+            "t.sim",
+            a,
+            "height",
+            &[
+                ("gain", ParamValue::Float(0.5)),
+                (SIM_RES_PARAM, ParamValue::Int(256)),
+            ],
+        );
+        (g, PortRef::new(s, "height"))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Geometry and storage
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn needs_tiled_above_4096_only() {
+        assert!(!needs_tiled(&Region::on_grid(1.0, 0, 0, 4096, 4096)));
+        assert!(needs_tiled(&Region::on_grid(1.0, 0, 0, 4097, 16)));
+        assert!(needs_tiled(&Region::on_grid(1.0, 0, 0, 16, 8192)));
+    }
+
+    #[test]
+    fn tile_grid_is_aligned_row_major_and_covers_the_region() {
+        let r = Region::on_grid(2.0, -5, 7, 300, 130);
+        let tiles = tile_grid(&r, 128);
+        // x: -5..295 spans world tiles -1..=2; y: 7..137 spans 0..=1.
+        assert_eq!(tiles.len(), 4 * 2);
+        let mut covered = 0;
+        for (i, t) in tiles.iter().enumerate() {
+            assert_eq!(t.index, i);
+            assert_eq!(t.col as usize, i % 4);
+            assert_eq!(t.row as usize, i / 4);
+            assert!(r.contains_region(&t.region));
+            let [x, y] = t.region.world_px();
+            assert_eq!(x.div_euclid(128), t.tx);
+            assert_eq!(y.div_euclid(128), t.ty);
+            covered += t.region.pixel_count();
+            for o in &tiles[i + 1..] {
+                assert!(t.region.intersect(&o.region).is_none());
+            }
+        }
+        assert_eq!(covered, r.pixel_count());
+        assert_eq!(tiles[0].region, Region::on_grid(2.0, -5, 7, 5, 121));
+        assert!(tile_grid(&Region::on_grid(1.0, 0, 0, 0, 5), 8).is_empty());
+        // Exactly aligned: whole tiles.
+        let a = tile_grid(&Region::on_grid(1.0, 256, 0, 512, 256), 256);
+        assert_eq!(a.len(), 2);
+        assert!(a.iter().all(|t| t.region.w == 256 && t.region.h == 256));
+    }
+
+    #[test]
+    fn footprint_rows_and_bounding_region() {
+        assert_eq!(footprint_rows(&Region::on_grid(1.0, 0, 0, 10, 256), 256), 1);
+        assert_eq!(footprint_rows(&Region::on_grid(1.0, 0, 255, 10, 2), 256), 2);
+        assert_eq!(
+            footprint_rows(&Region::on_grid(1.0, 0, -1, 10, 1200), 256),
+            6
+        );
+        assert_eq!(footprint_rows(&Region::on_grid(1.0, 0, 0, 0, 0), 256), 0);
+        let b = bounding_region(&[
+            Region::on_grid(1.0, 0, 0, 4, 4),
+            Region::on_grid(1.0, -2, 10, 1, 1),
+        ])
+        .unwrap();
+        assert_eq!(b, Region::on_grid(1.0, -2, 0, 6, 11));
+        assert!(bounding_region(&[]).is_none());
+        assert!(
+            bounding_region(&[
+                Region::on_grid(1.0, 0, 0, 4, 4),
+                Region::on_grid(2.0, 0, 0, 4, 4)
+            ])
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn colour_is_stored_as_half_floats_and_read_as_f32() {
+        assert_eq!(half_roundtrip(0.5), 0.5);
+        assert_eq!(
+            half_roundtrip(1.0 / 3.0),
+            half::f16::from_f32(1.0 / 3.0).to_f32()
+        );
+        let r = Region::on_grid(1.0, 3, 4, 5, 6);
+        let c = Arc::new(Field::from_fn(FieldKind::Color, r, |x, y, ch| {
+            (x + y * 5) as f32 / 31.0 + ch as f32
+        }));
+        let s = StoredField::new(c.clone(), true);
+        assert!(s.is_half());
+        assert_eq!(s.region(), r);
+        assert_eq!(s.bytes(), c.bytes() / 2);
+        let back = s.field();
+        assert_eq!(back.channels, 4);
+        for (a, b) in back.data().iter().zip(c.data()) {
+            assert_eq!(*a, half_roundtrip(*b));
+        }
+        // Heights stay f32; colour without `half` too.
+        let h = Arc::new(Field::filled(FieldKind::Height, r, 1.0 / 3.0));
+        assert!(!StoredField::new(h.clone(), true).is_half());
+        assert!(StoredField::new(h.clone(), true).field().bits_eq(&h));
+        assert!(!StoredField::new(c.clone(), false).is_half());
+        // StoredData: fields, masks, no paths.
+        let d = StoredData::new(&Data::Field(c.clone()), true).unwrap();
+        assert_eq!(d.bytes(), c.bytes() / 2);
+        assert_eq!(field(&d.data()).data()[1], half_roundtrip(c.data()[1]));
+        let mut m = MaskSet::default();
+        m.maps.insert("rock".into(), h.clone());
+        let md = StoredData::new(&Data::from(m), true).unwrap();
+        assert_eq!(md.bytes(), h.bytes());
+        assert!(md.data().as_masks().unwrap().maps["rock"].bits_eq(&h));
+        let paths = Data::from(crate::paths::PathSet::default());
+        assert!(StoredData::new(&paths, true).is_none());
+    }
+
+    #[test]
+    fn assemble_pastes_tiles_and_refuses_gaps() {
+        let r = Region::on_grid(1.0, 0, 0, 10, 7);
+        let whole = Field::from_fn(FieldKind::Height, r, |x, y, _| (x * 100 + y) as f32);
+        let tiles: Vec<StoredData> = tile_grid(&r, 4)
+            .iter()
+            .map(|t| {
+                StoredData::Field(StoredField::new(
+                    Arc::new(whole.crop(&t.region).unwrap()),
+                    true,
+                ))
+            })
+            .collect();
+        let a = assemble(tiles.iter(), r).unwrap();
+        assert!(field(&a).bits_eq(&whole));
+        // A sub-region crosses tiles.
+        let sub = Region::on_grid(1.0, 2, 3, 5, 4);
+        assert!(field(&assemble(tiles.iter(), sub).unwrap()).bits_eq(&whole.crop(&sub).unwrap()));
+        // Missing a tile: error, not a hole.
+        assert!(assemble(tiles.iter().skip(1), r).is_err());
+        assert!(assemble(std::iter::empty(), r).is_err());
+        // Mask sets per map.
+        let masks: Vec<StoredData> = tile_grid(&r, 4)
+            .iter()
+            .map(|t| {
+                let mut m = MaskSet::default();
+                m.maps
+                    .insert("a".into(), Arc::new(whole.crop(&t.region).unwrap()));
+                StoredData::new(&Data::from(m), false).unwrap()
+            })
+            .collect();
+        let am = assemble(masks.iter(), r).unwrap();
+        assert!(am.as_masks().unwrap().maps["a"].bits_eq(&whole));
+        // TiledResult helpers.
+        let tr = TiledResult {
+            region: r,
+            port: "height".into(),
+            tiles: tile_grid(&r, 4).into_iter().zip(tiles.clone()).collect(),
+        };
+        assert!(field(&tr.assemble().unwrap()).bits_eq(&whole));
+        assert_eq!(tr.bytes(), whole.bytes());
+        let t0 = tr.tile_data(0).unwrap();
+        assert_eq!(field(&t0).region, tr.tiles[0].0.region);
+        assert!(tr.tile_data(99).is_none());
+    }
+
+    #[test]
+    fn options_and_ordering_helpers() {
+        let o = TiledOpts::default();
+        assert_eq!(o.tile_px, TILE_PX);
+        assert!(!o.force && o.window.is_none() && o.on_tile.is_none());
+        assert!(format!("{o:?}").contains("tile_px"));
+        let nodes: BTreeSet<NodeId> = [NodeId(1), NodeId(2), NodeId(3), NodeId(4)].into();
+        let edges: BTreeSet<(NodeId, NodeId)> = [
+            (NodeId(3), NodeId(1)),
+            (NodeId(1), NodeId(2)),
+            (NodeId(4), NodeId(2)),
+        ]
+        .into();
+        assert_eq!(
+            topo_order(&nodes, &edges),
+            vec![NodeId(3), NodeId(1), NodeId(4), NodeId(2)]
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Definition of done
+    // -----------------------------------------------------------------------------------------
+
+    fn direct(
+        ex: &ParallelExecutor,
+        g: &GraphDoc,
+        t: &PortRef,
+        r: Region,
+        o: &EvalOpts,
+    ) -> Arc<Field> {
+        field(
+            &ex.evaluate(&snap(g), t, r, o, &CancelToken::new())
+                .result
+                .unwrap(),
+        )
+    }
+
+    fn tiled(
+        ex: &ParallelExecutor,
+        g: &GraphDoc,
+        t: &PortRef,
+        r: Region,
+        o: &EvalOpts,
+        to: &TiledOpts,
+    ) -> (Arc<Field>, TiledOutcome) {
+        let out = evaluate_tiled(ex, &snap(g), t, r, o, to, &CancelToken::new());
+        let f = field(&out.result.as_ref().unwrap().assemble().unwrap());
+        (f, out)
+    }
+
+    #[test]
+    fn tiled_equals_direct_at_4096_on_three_stub_graphs() {
+        let o = opts(4);
+        let r = o.world.grid_region(4096);
+        // Pointwise chain: bit-exact, nothing materialised (fused chain on each tile).
+        let ex = exec(4 * GB);
+        let (g, t) = pointwise_chain();
+        let want = direct(&ex, &g, &t, r, &o);
+        let (got, out) = tiled(&exec(4 * GB), &g, &t, r, &o, &forced(TILE_PX));
+        assert_eq!(out.stats.tiles, 4);
+        assert!(out.stats.materialised.is_empty());
+        assert!(!out.stats.half_colour);
+        assert!(got.bits_eq(&want), "pointwise chain");
+        // Halo: within 1e-5 of the range; the blur's input is materialised.
+        let (g, t, a) = halo_graph();
+        let want = direct(&ex, &g, &t, r, &o);
+        let (got, out) = tiled(&exec(4 * GB), &g, &t, r, &o, &forced(TILE_PX));
+        assert_eq!(out.stats.materialised, vec![a]);
+        assert!(out.stats.materialised_tiles >= 4);
+        // The materialised node ran once per stored tile; the blur read assembled tiles.
+        let runs = out
+            .report
+            .timings
+            .iter()
+            .filter(|s| s.node == a && !s.cached)
+            .count();
+        assert_eq!(runs, out.stats.materialised_tiles);
+        let d = rel_diff(&got, &want);
+        assert!(d <= 1e-5, "halo: {d}");
+        // Global with one refine level (S = 256: levels 256, 1024, 4096).
+        let (g, t) = global_graph();
+        let plan = ex.engine().plan(&snap(&g), &t, r, &o).unwrap();
+        let levels = plan
+            .steps_of(t.node)
+            .filter(|(_, s)| s.kind == StepKind::Eval)
+            .count();
+        assert_eq!(levels, 3, "base, one refine level, final");
+        let want = direct(&ex, &g, &t, r, &o);
+        let (got, out) = tiled(&exec(4 * GB), &g, &t, r, &o, &forced(TILE_PX));
+        assert!(!out.stats.materialised.is_empty());
+        let d = rel_diff(&got, &want);
+        assert!(d <= 1e-5, "global: {d}");
+    }
+
+    #[test]
+    fn tiled_equals_direct_at_an_odd_offset_with_small_tiles() {
+        let o = opts(3);
+        let r = Region::on_grid(4.0, 333, 517, 1000, 900);
+        let ex = exec(2 * GB);
+        let (g, t) = pointwise_chain();
+        let (got, _) = tiled(&ex, &g, &t, r, &o, &forced(256));
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
+        let (g, t, _) = halo_graph();
+        let (got, out) = tiled(&ex, &g, &t, r, &o, &forced(256));
+        assert_eq!(out.stats.tiles, 5 * 4);
+        assert!(rel_diff(&got, &direct(&exec(2 * GB), &g, &t, r, &o)) <= 1e-5);
+        let (g, t) = global_graph();
+        let (got, _) = tiled(&ex, &g, &t, r, &o, &forced(256));
+        assert!(rel_diff(&got, &direct(&exec(2 * GB), &g, &t, r, &o)) <= 1e-5);
+    }
+
+    #[test]
+    fn peak_memory_of_an_8k_tiled_colour_request_stays_under_4_gb() {
+        // Six colour layers: source, scale, scale, mix (reads layer 1 twice: materialised),
+        // scale, scale.
+        let mut g = GraphDoc::new();
+        let c0 = g.add_node(node("t.csrc", &[]));
+        let c1 = unary(&mut g, "t.cscale", c0, "color", &[]);
+        let c2 = unary(&mut g, "t.cscale", c1, "color", &[]);
+        let c3 = g.add_node(node("t.cmix", &[]));
+        wire(&mut g, c2, "color", c3, "a");
+        wire(&mut g, c1, "color", c3, "b");
+        let c4 = unary(&mut g, "t.cscale", c3, "color", &[]);
+        let c5 = unary(&mut g, "t.cscale", c4, "color", &[]);
+        let t = PortRef::new(c5, "color");
+        let limit = 4 * GB;
+        let ex = exec(limit);
+        let o = opts(4);
+        let r = o.world.grid_region(8192);
+        let seen = Arc::new(Mutex::new(0usize));
+        let s2 = seen.clone();
+        let to = TiledOpts {
+            on_tile: Some(Arc::new(move |_t: &TileReady| {
+                *s2.lock().unwrap() += 1;
+            })),
+            ..TiledOpts::default()
+        };
+        let out = evaluate_tiled(&ex, &snap(&g), &t, r, &o, &to, &CancelToken::new());
+        let res = out.result.unwrap();
+        assert_eq!(*seen.lock().unwrap(), 16);
+        assert_eq!(out.stats.tiles, 16);
+        assert!(out.stats.half_colour);
+        assert_eq!(out.stats.materialised, vec![c1]);
+        let budget = ex.engine().budget();
+        assert!(budget.peak() <= limit, "budget peak {}", budget.peak());
+        assert!(out.stats.peak_reserved <= limit);
+        // The result holds 8K colour as 16-bit floats: 512 MiB, not 1 GiB.
+        assert_eq!(res.bytes(), 8192 * 8192 * 4 * 2);
+        // Spot checks against the analytic value (within half-float rounding).
+        let [ox, oy] = r.world_px();
+        for (tile, d) in res.tiles.iter().step_by(5) {
+            let f = field(&d.data());
+            for (x, y) in [(0u32, 0u32), (17, 1999), (2047, 2047)] {
+                let (gx, gy) = (
+                    ox + (tile.region.world_px()[0] - ox) + x as i64,
+                    oy + (tile.region.world_px()[1] - oy) + y as i64,
+                );
+                for c in 0..4u8 {
+                    let s = |v: f32| v * 0.5 + 0.25;
+                    let v1 = s(csrc_value(gx, gy, c));
+                    let v1h = half_roundtrip(v1); // c1 is materialised as half floats
+                    let v3 = (s(v1h) + v1h) * 0.5;
+                    let want = s(s(v3));
+                    let got = f.get(x, y, c).unwrap();
+                    assert!((got - want).abs() <= 2e-3, "{got} vs {want}");
+                }
+            }
+        }
+        println!(
+            "8K colour: budget peak {} MiB, gate peak {} MiB, tile cache peak {} MiB, windows {}",
+            budget.peak() >> 20,
+            out.stats.peak_reserved >> 20,
+            out.stats.peak_tile_cache >> 20,
+            out.stats.windows
+        );
+    }
+
+    #[test]
+    fn tile_callbacks_come_in_row_major_order_once_per_tile() {
+        let (g, t, _) = halo_graph();
+        let o = opts(4);
+        let r = Region::on_grid(4.0, 100, 50, 1024, 768);
+        let got: Arc<Mutex<Vec<(usize, usize, Region)>>> = Arc::new(Mutex::new(Vec::new()));
+        let g2 = got.clone();
+        let to = TiledOpts {
+            tile_px: 256,
+            force: true,
+            window: Some(3),
+            on_tile: Some(Arc::new(move |tr: &TileReady| {
+                assert_eq!(field(&tr.data).region, tr.tile.region);
+                assert_eq!(tr.total, 20);
+                assert_eq!(tr.attempt, 0);
+                g2.lock()
+                    .unwrap()
+                    .push((tr.tile.index, tr.done, tr.tile.region));
+            })),
+        };
+        let ex = exec(2 * GB);
+        let out = evaluate_tiled(&ex, &snap(&g), &t, r, &o, &to, &CancelToken::new());
+        let res = out.result.unwrap();
+        let calls = got.lock().unwrap().clone();
+        let grid = tile_grid(&r, 256);
+        assert_eq!(grid.len(), 20);
+        assert_eq!(calls.len(), grid.len());
+        for (i, (idx, done, region)) in calls.iter().enumerate() {
+            assert_eq!(*idx, i, "row-major order");
+            assert_eq!(*done, i + 1);
+            assert_eq!(*region, grid[i].region);
+        }
+        // Each callback came before the request returned and saw the final tile.
+        assert_eq!(res.tiles.len(), 20);
+        assert!(out.stats.max_window <= 3);
+    }
+
+    #[test]
+    fn never_more_threads_than_the_setting_and_equal_bits_for_1_and_4() {
+        let (g, t, _) = halo_graph();
+        let r = Region::on_grid(4.0, 7, 9, 1100, 700);
+        let mut results = Vec::new();
+        for threads in [1u32, 4] {
+            let ex = exec(2 * GB);
+            THREADS.lock().unwrap().clear();
+            let (f, out) = tiled(&ex, &g, &t, r, &opts(threads), &forced(256));
+            let names = THREADS.lock().unwrap().clone();
+            // Other tests may run nodes at the same time: count only this request's pool.
+            assert!(
+                out.stats.threads.len() <= threads as usize,
+                "{:?}",
+                out.stats.threads
+            );
+            assert!(!out.stats.threads.is_empty());
+            for n in &out.stats.threads {
+                assert!(names.contains(n), "{n} ran a step but no node saw it");
+            }
+            assert!(out.stats.max_window <= threads as usize);
+            results.push(f);
+        }
+        assert!(results[0].bits_eq(&results[1]));
+    }
+
+    #[test]
+    fn wide_pull_footprint_reads_a_world_field() {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(2.0))]));
+        let d = unary(
+            &mut g,
+            "t.drop",
+            c,
+            "height",
+            &[("dy", ParamValue::Int(1500))],
+        );
+        let t = PortRef::new(d, "height");
+        let o = opts(4);
+        // World 16384 m at 4 m: 4096 px; the band read north of the region stays inside it.
+        let r = Region::on_grid(4.0, 0, 0, 2048, 2048);
+        let ex = exec(2 * GB);
+        let (got, out) = tiled(&ex, &g, &t, r, &o, &forced(256));
+        assert_eq!(out.stats.world_fields, vec![c]);
+        assert!(out.stats.materialised.is_empty());
+        assert!(
+            out.report
+                .notices
+                .iter()
+                .any(|n| n.contains("world field at 4096"))
+        );
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
+        // A narrow footprint (dy = 10) reads directly.
+        let mut g2 = GraphDoc::new();
+        let c2 = g2.add_node(node("t.konst", &[("v", ParamValue::Float(2.0))]));
+        let d2 = unary(
+            &mut g2,
+            "t.drop",
+            c2,
+            "height",
+            &[("dy", ParamValue::Int(10))],
+        );
+        let t2 = PortRef::new(d2, "height");
+        let (got, out) = tiled(&ex, &g2, &t2, r, &o, &forced(256));
+        assert!(out.stats.world_fields.is_empty());
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g2, &t2, r, &o)));
+    }
+
+    #[test]
+    fn evaluate_picks_direct_up_to_4096_and_tiles_when_forced() {
+        let (g, t) = pointwise_chain();
+        let o = opts(2);
+        let r = Region::on_grid(4.0, 0, 0, 600, 500);
+        let ex = exec(GB);
+        let d = evaluate(
+            &ex,
+            &snap(&g),
+            &t,
+            r,
+            &o,
+            &TiledOpts::default(),
+            &CancelToken::new(),
+        );
+        assert!(d.stats.direct);
+        let f = evaluate(&ex, &snap(&g), &t, r, &o, &forced(256), &CancelToken::new());
+        assert!(!f.stats.direct);
+        assert_eq!(f.stats.tiles, 6);
+        assert!(field(&f.result.unwrap()).bits_eq(&field(&d.result.unwrap())));
+    }
+
+    #[test]
+    fn cancel_and_bad_requests() {
+        let (g, t, _) = halo_graph();
+        let o = opts(2);
+        let ex = exec(GB);
+        let c = CancelToken::new();
+        c.cancel();
+        let out = evaluate_tiled(
+            &ex,
+            &snap(&g),
+            &t,
+            Region::on_grid(4.0, 0, 0, 512, 512),
+            &o,
+            &forced(128),
+            &c,
+        );
+        assert!(matches!(out.result, Err(EvalError::Cancelled)));
+        let out = evaluate_tiled(
+            &ex,
+            &snap(&g),
+            &t,
+            Region::on_grid(4.0, 0, 0, 0, 512),
+            &o,
+            &forced(128),
+            &CancelToken::new(),
+        );
+        assert!(matches!(out.result, Err(EvalError::BadRegion(_))));
+        let out = evaluate_tiled(
+            &ex,
+            &snap(&g),
+            &PortRef::new(NodeId(999), "height"),
+            Region::on_grid(4.0, 0, 0, 64, 64),
+            &o,
+            &forced(32),
+            &CancelToken::new(),
+        );
+        assert!(out.result.is_err());
+    }
+
+    #[test]
+    fn gpu_fault_in_the_middle_restarts_the_request_on_the_cpu() {
+        let (g, t) = pointwise_chain();
+        let sg = snap(&g);
+        let konst = (0..16)
+            .map(NodeId)
+            .find(|n| sg.node(*n).is_some_and(|d| d.type_id == "t.konst"))
+            .unwrap();
+        let r = Region::on_grid(4.0, 0, 0, 1024, 1024);
+        let cpu = direct(&exec(GB), &g, &t, r, &opts(2));
+        let fail = Arc::new(FailAt {
+            inner: MockExecutor::discrete(),
+            at: 5,
+            runs: AtomicU64::new(0),
+        });
+        let mut kreg = GpuRegistry::with_specs([&KONST]);
+        kreg.attach(&KERNEL);
+        let setup = GpuSetup::new(
+            fail.clone(),
+            Arc::new(kreg),
+            ComputePolicy::GpuPreferred,
+            Arc::new(StaticCost),
+        )
+        .with_strict(false);
+        let o = EvalOpts {
+            compute: Some(setup),
+            ..opts(2)
+        };
+        let ex = exec(GB);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let c2 = calls.clone();
+        let to = TiledOpts {
+            on_tile: Some(Arc::new(move |tr: &TileReady| {
+                c2.lock().unwrap().push(tr.attempt);
+            })),
+            window: Some(2),
+            ..forced(256)
+        };
+        let (got, out) = tiled(&ex, &g, &t, r, &o, &to);
+        assert!(got.bits_eq(&cpu), "the CPU bits after the fault");
+        assert_eq!(out.stats.restarts, 1);
+        assert_eq!(out.report.gpu_notices.len(), 1);
+        assert_eq!(fail.runs.load(Ordering::SeqCst), 5);
+        // One backend per node over all tiles of the final attempt.
+        for (n, tags) in &out.stats.backends {
+            assert_eq!(tags.len(), 1, "node {n:?}: {tags:?}");
+        }
+        assert_eq!(
+            out.stats.backends[&konst].iter().next(),
+            Some(&BackendTag::Cpu)
+        );
+        // Tiles of the first attempt were sent, then all 16 again.
+        let c = calls.lock().unwrap().clone();
+        assert_eq!(c.iter().filter(|a| **a == 1).count(), 16);
+        assert!(c.iter().filter(|a| **a == 0).count() < 16);
+    }
+}
