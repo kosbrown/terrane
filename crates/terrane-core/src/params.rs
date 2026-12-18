@@ -351,9 +351,24 @@ impl ParamSpec {
                 ParamValue::Transform3D(*t)
             }
             (ParamKind::Region, ParamValue::Region(r)) => {
+                if r.is_some_and(|r| !(r.min.is_finite() && r.max.is_finite())) {
+                    return Err(bad("region is not finite"));
+                }
                 ParamValue::Region(r.map(|r| DRect::new(r.min, r.max)))
             }
             (ParamKind::Paths { closed, .. }, ParamValue::Paths(p)) => {
+                let finite = p.paths.iter().flat_map(|c| &c.knots).all(|k| {
+                    k.pos.is_finite()
+                        && k.handle_in.is_finite()
+                        && k.handle_out.is_finite()
+                        && k.elevation.is_none_or(f32::is_finite)
+                        && k.width.is_finite()
+                        && k.strength.is_finite()
+                        && k.attrs.iter().all(|a| a.is_finite())
+                });
+                if !finite {
+                    return Err(bad("a path knot is not finite"));
+                }
                 let mut p = p.clone();
                 if let Some(c) = closed {
                     p.paths.iter_mut().for_each(|k| k.closed = *c);
@@ -868,6 +883,25 @@ mod tests {
             ParamValue::Gradient(GradientValue { stops: vec![] })
         ));
         assert!(bad("color", ParamValue::Color([f32::NAN, 0.0, 0.0, 1.0])));
+        assert!(bad(
+            "rect",
+            ParamValue::Region(Some(DRect {
+                min: glam::DVec2::ZERO,
+                max: glam::DVec2::new(f64::INFINITY, 1.0),
+            }))
+        ));
+        let mut k = crate::paths::Knot::at(glam::DVec2::ZERO);
+        k.width = f32::NAN;
+        assert!(bad(
+            "paths",
+            ParamValue::Paths(PathSet {
+                paths: vec![crate::paths::PathCurve {
+                    knots: vec![k],
+                    ..Default::default()
+                }],
+            })
+        ));
+        assert!(!bad("rect", ParamValue::Region(None)));
         assert!(!bad("scale", ParamValue::Int(3)));
     }
 
