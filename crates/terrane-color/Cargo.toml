@@ -19,3 +19,4 @@ libm.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 png.workspace = true
+tempfile.workspace = true

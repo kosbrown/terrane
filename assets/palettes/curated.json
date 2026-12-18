@@ -1,0 +1,8489 @@
+{
+ "format": "terrane.palette",
+ "version": 1,
+ "palettes": [
+  {
+   "id": "cur.alpine-dawn",
+   "name": "Alpine dawn",
+   "tags": [
+    "terrain",
+    "alpine",
+    "mountain",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a7f6a",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#b8a988",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#6b5a45",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#7f9a4e",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3f5e32",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#9a958c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#7d7a74",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2f4f7",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a7f6a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#b8a988"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#6b5a45"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#7f9a4e"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#3f5e32"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#9a958c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#7d7a74"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f4f7"
+     }
+    ]
+   },
+   "description": "Valley floor to summit snow in soft morning light."
+  },
+  {
+   "id": "cur.highland-summer",
+   "name": "Highland summer",
+   "tags": [
+    "terrain",
+    "mountain",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#7a6e58",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#b5a483",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#5a4632",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#6d8c45",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#2f4a2a",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#8f8a80",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6f6b64",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eef0f2",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#7a6e58"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#b5a483"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5a4632"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#6d8c45"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#2f4a2a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#8f8a80"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6f6b64"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eef0f2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.northern-pines",
+   "name": "Northern pines",
+   "tags": [
+    "terrain",
+    "boreal",
+    "forest",
+    "cold",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6e6858",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#a99f84",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#4e4033",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#5f7a4c",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#25392b",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#8a8b86",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6a6c6a",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#e9eef2",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6e6858"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#a99f84"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#4e4033"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#5f7a4c"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#25392b"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#8a8b86"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6a6c6a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e9eef2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.lichen-plateau",
+   "name": "Lichen plateau",
+   "tags": [
+    "terrain",
+    "tundra",
+    "cold",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#7c7766",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#5f5446",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8c8f62",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#98948a",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#76746c",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f0f3f6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#7c7766"
+     },
+     {
+      "pos": 0.2,
+      "color": "#5f5446"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8c8f62"
+     },
+     {
+      "pos": 0.6,
+      "color": "#98948a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#76746c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0f3f6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.blue-ice-valley",
+   "name": "Blue ice valley",
+   "tags": [
+    "terrain",
+    "glacier",
+    "ice",
+    "cold",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a8e90",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#5c5550",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#7a8566",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#85888c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#5e6166",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#e4eef6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a8e90"
+     },
+     {
+      "pos": 0.2,
+      "color": "#5c5550"
+     },
+     {
+      "pos": 0.4,
+      "color": "#7a8566"
+     },
+     {
+      "pos": 0.6,
+      "color": "#85888c"
+     },
+     {
+      "pos": 0.8,
+      "color": "#5e6166"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e4eef6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.dune-noon",
+   "name": "Dune noon",
+   "tags": [
+    "terrain",
+    "desert",
+    "sand",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c8ab84",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#e0c494",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#b08a64",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a59a62",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#c09a78",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#a0765a",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f3efe8",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c8ab84"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#e0c494"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#b08a64"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a59a62"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#c09a78"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#a0765a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f3efe8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.gravel-plain",
+   "name": "Gravel plain",
+   "tags": [
+    "terrain",
+    "desert",
+    "rocky",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b39d80",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#cfb58e",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#9c7f63",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#9a925e",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#a68d75",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#8a6e58",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f1ede6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b39d80"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#cfb58e"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#9c7f63"
+     },
+     {
+      "pos": 0.5,
+      "color": "#9a925e"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#a68d75"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#8a6e58"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f1ede6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.dry-season-grass",
+   "name": "Dry season grass",
+   "tags": [
+    "terrain",
+    "grassland",
+    "tropical",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a58e6c",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d2b98a",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#8f5e3e",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#b9a65a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#5e6e35",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#a89480",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#8c7560",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f0ece4",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a58e6c"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#d2b98a"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#8f5e3e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#b9a65a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#5e6e35"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a89480"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#8c7560"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0ece4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.wind-steppe",
+   "name": "Wind steppe",
+   "tags": [
+    "terrain",
+    "grassland",
+    "dry",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#978a6e",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#c6b48c",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#6e5c45",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a7a467",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#6f7a45",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#a29d92",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#85807a",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eef0ee",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#978a6e"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#c6b48c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#6e5c45"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#a7a467"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#6f7a45"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a29d92"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#85807a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eef0ee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.olive-hills",
+   "name": "Olive hills",
+   "tags": [
+    "terrain",
+    "scrub",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a89878",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d6c39c",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#8a5e40",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8c9358",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#4e5d35",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#b8b0a0",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#9b9385",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2f1ec",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a89878"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#d6c39c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#8a5e40"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#8c9358"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#4e5d35"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#b8b0a0"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#9b9385"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f1ec"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.canopy-deep",
+   "name": "Canopy deep",
+   "tags": [
+    "terrain",
+    "forest",
+    "tropical",
+    "wet",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6d5d45",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#c2ad80",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#7a4a2e",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#4f8a3a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#1f4a26",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#7e786c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#5e5a52",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eceeea",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6d5d45"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#c2ad80"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#7a4a2e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#4f8a3a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#1f4a26"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#7e786c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#5e5a52"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eceeea"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.cinder-cone",
+   "name": "Cinder cone",
+   "tags": [
+    "terrain",
+    "volcanic",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a514a",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#6e6660",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#5c5552",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#3d3a3a",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#6f7a4a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3a4c30",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#4a3a32",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#ecebea",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a514a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#6e6660"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5c5552"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#3d3a3a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#6f7a4a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#3a4c30"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#4a3a32"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ecebea"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.striped-hills",
+   "name": "Striped hills",
+   "tags": [
+    "terrain",
+    "eroded",
+    "dry",
+    "banded",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c2a080",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d9bf98",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#b08868",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#9a9466",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#a87a62",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#8c5a46",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f1ece6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c2a080"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#d9bf98"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#b08868"
+     },
+     {
+      "pos": 0.5,
+      "color": "#9a9466"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#a87a62"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#8c5a46"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f1ece6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.white-pan",
+   "name": "White pan",
+   "tags": [
+    "terrain",
+    "desert",
+    "pale",
+    "flat",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#d8d4ca",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#e6e0d0",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#a09a8a",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a6a070",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#b4aea4",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#9a958e",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f6f6f4",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#d8d4ca"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#e6e0d0"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#a09a8a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a6a070"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#b4aea4"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#9a958e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f6f6f4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.shore-grass",
+   "name": "Shore grass",
+   "tags": [
+    "terrain",
+    "coast",
+    "sand",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a69a80",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#e2d4b0",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#8fa064",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#4f6a3e",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#7a6850",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#aaa59a",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#8c877e",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2f3f2",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a69a80"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#e2d4b0"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#8fa064"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#4f6a3e"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#7a6850"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#aaa59a"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#8c877e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f3f2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.reed-bed",
+   "name": "Reed bed",
+   "tags": [
+    "terrain",
+    "wetland",
+    "wet",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5e5a48",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#a89e80",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#7d9550",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3d5a34",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#4a4232",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8a877c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6c6a62",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eceeee",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5e5a48"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#a89e80"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#7d9550"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#3d5a34"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#4a4232"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#8a877c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6c6a62"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eceeee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.heather-moor",
+   "name": "Heather moor",
+   "tags": [
+    "terrain",
+    "moor",
+    "upland",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a604e",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#a8997a",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#4c3e34",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8a7d55",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#6b4f5a",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#8e8a84",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6e6a66",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eef0f2",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a604e"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#a8997a"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#4c3e34"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#8a7d55"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#6b4f5a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#8e8a84"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6e6a66"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eef0f2"
+     }
+    ]
+   },
+   "description": "Heather purple in place of forest."
+  },
+  {
+   "id": "cur.canyon-walls",
+   "name": "Canyon walls",
+   "tags": [
+    "terrain",
+    "canyon",
+    "red",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b88c6a",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d6a87e",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#a46e4e",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#9a9360",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#bc7c5e",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#a05a3e",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2ece6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b88c6a"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#d6a87e"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#a46e4e"
+     },
+     {
+      "pos": 0.5,
+      "color": "#9a9360"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#bc7c5e"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#a05a3e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2ece6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.limestone-towers",
+   "name": "Limestone towers",
+   "tags": [
+    "terrain",
+    "karst",
+    "pale",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#948a76",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#c8bc9c",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#7a5a42",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#7f9a52",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3e5e34",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#c2bfb6",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#a8a69e",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2f3f4",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#948a76"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#c8bc9c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#7a5a42"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#7f9a52"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#3e5e34"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#c2bfb6"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#a8a69e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f3f4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.mesa-sunset",
+   "name": "Mesa sunset",
+   "tags": [
+    "terrain",
+    "plateau",
+    "red",
+    "dry",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c49a74",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#dcb48a",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#b27a58",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a49a62",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#c9866a",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#b0644a",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f3ede6",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c49a74"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#dcb48a"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#b27a58"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a49a62"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#c9866a"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#b0644a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f3ede6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.yellow-earth",
+   "name": "Yellow earth",
+   "tags": [
+    "terrain",
+    "plain",
+    "ochre",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b8a684",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d2c29c",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#a08660",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a2a466",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#667a40",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#b8ae9c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#9e9484",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f0efea",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b8a684"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#d2c29c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#a08660"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#a2a466"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#667a40"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#b8ae9c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#9e9484"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0efea"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.frost-desert",
+   "name": "Frost desert",
+   "tags": [
+    "terrain",
+    "polar",
+    "cold",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a4a6a8",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#7a7268",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8a8c78",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#8e9094",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6a6c70",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f4f8fb",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a4a6a8"
+     },
+     {
+      "pos": 0.2,
+      "color": "#7a7268"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8a8c78"
+     },
+     {
+      "pos": 0.6,
+      "color": "#8e9094"
+     },
+     {
+      "pos": 0.8,
+      "color": "#6a6c70"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f4f8fb"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.cloud-canopy",
+   "name": "Cloud canopy",
+   "tags": [
+    "terrain",
+    "forest",
+    "wet",
+    "tropical",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a5a4c",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#a49c84",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#4c3c2e",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#5e8a5a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#1e4234",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#7c807c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#5a5e5c",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#e8eef0",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a5a4c"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#a49c84"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#4c3c2e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#5e8a5a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#1e4234"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#7c807c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#5a5e5c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e8eef0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.maple-slopes",
+   "name": "Maple slopes",
+   "tags": [
+    "terrain",
+    "forest",
+    "autumn",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#7c6a54",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#b8a684",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#5c4230",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a88a3e",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#8a4a28",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#8e887e",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6e6862",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#eeeeec",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#7c6a54"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#b8a684"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5c4230"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#a88a3e"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#8a4a28"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#8e887e"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6e6862"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eeeeec"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.granite-coast",
+   "name": "Granite coast",
+   "tags": [
+    "terrain",
+    "coast",
+    "rocky",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6f6a60",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d8ccb0",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#7d8f5a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#8a857f",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#a9a49c",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#5f5b57",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#f0f1f1",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6f6a60"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#d8ccb0"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#7d8f5a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8a857f"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#a9a49c"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#5f5b57"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0f1f1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.black-sand-isle",
+   "name": "Black sand isle",
+   "tags": [
+    "terrain",
+    "volcanic",
+    "coast",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2f2d2c",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#3b3836",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#4d7a3a",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#26492a",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#55504c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6a6460",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#efeeec",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2f2d2c"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#3b3836"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#4d7a3a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#26492a"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#55504c"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#6a6460"
+     },
+     {
+      "pos": 1.0,
+      "color": "#efeeec"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ochre-outback",
+   "name": "Ochre outback",
+   "tags": [
+    "terrain",
+    "desert",
+    "red",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b46a40",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#d9a066",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#9c5a36",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#a39456",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#c08060",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#8e4f34",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f2ebe4",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b46a40"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#d9a066"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#9c5a36"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a39456"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#c08060"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#8e4f34"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2ebe4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.pine-and-granite",
+   "name": "Pine and granite",
+   "tags": [
+    "terrain",
+    "mountain",
+    "forest",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#7f7564",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#b9ad92",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#5d4b39",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#6e8a50",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#2c4430",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#a29e98",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#7e7b78",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f3f5f7",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#7f7564"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#b9ad92"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5d4b39"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#6e8a50"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#2c4430"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a29e98"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#7e7b78"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f3f5f7"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.spring-valley",
+   "name": "Spring valley",
+   "tags": [
+    "terrain",
+    "green",
+    "temperate",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#837659",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#c4b48e",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#6b5238",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#8fae55",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3f6a35",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#9a968e",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#77736d",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f1f3f4",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#837659"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#c4b48e"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#6b5238"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#8fae55"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#3f6a35"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#9a968e"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#77736d"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f1f3f4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.late-snow",
+   "name": "Late snow",
+   "tags": [
+    "terrain",
+    "alpine",
+    "cold",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#756e62",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#a89c86",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#5d5246",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#7c8a5c",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#3c5236",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#a7a8a8",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#6f7278",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f6f8fa",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#756e62"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#a89c86"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5d5246"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#7c8a5c"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#3c5236"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a7a8a8"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#6f7278"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f6f8fa"
+     }
+    ]
+   },
+   "description": "Snow lying low on the slopes."
+  },
+  {
+   "id": "cur.atlas-classic",
+   "name": "Atlas classic",
+   "tags": [
+    "map",
+    "hypsometric",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a6e3a"
+    },
+    {
+     "color": "#6f9a4c"
+    },
+    {
+     "color": "#a8b866"
+    },
+    {
+     "color": "#d9cf8a"
+    },
+    {
+     "color": "#d0a86a"
+    },
+    {
+     "color": "#b07a4e"
+    },
+    {
+     "color": "#8c5a3e"
+    },
+    {
+     "color": "#ffffff"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a6e3a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#6f9a4c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#a8b866"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#d9cf8a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#d0a86a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#b07a4e"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#8c5a3e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ffffff"
+     }
+    ]
+   },
+   "description": "Lowland green through tan to white peaks."
+  },
+  {
+   "id": "cur.atlas-muted",
+   "name": "Atlas muted",
+   "tags": [
+    "map",
+    "hypsometric",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#56745a"
+    },
+    {
+     "color": "#7e9468"
+    },
+    {
+     "color": "#a9b086"
+    },
+    {
+     "color": "#cdc6a0"
+    },
+    {
+     "color": "#c3a984"
+    },
+    {
+     "color": "#a3876c"
+    },
+    {
+     "color": "#8a7464"
+    },
+    {
+     "color": "#f4f2ee"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#56745a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#7e9468"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#a9b086"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#cdc6a0"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#c3a984"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a3876c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#8a7464"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f4f2ee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.relief-green",
+   "name": "Relief green",
+   "tags": [
+    "map",
+    "hypsometric",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1f4f2a"
+    },
+    {
+     "color": "#3f7a3a"
+    },
+    {
+     "color": "#6fa04c"
+    },
+    {
+     "color": "#a9c46a"
+    },
+    {
+     "color": "#dcdc96"
+    },
+    {
+     "color": "#f2efd6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1f4f2a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#3f7a3a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#6fa04c"
+     },
+     {
+      "pos": 0.6,
+      "color": "#a9c46a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#dcdc96"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2efd6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.bathymetric-deep",
+   "name": "Bathymetric deep",
+   "tags": [
+    "map",
+    "water",
+    "bathymetry",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0b1d3a"
+    },
+    {
+     "color": "#12305a"
+    },
+    {
+     "color": "#1c4a7c"
+    },
+    {
+     "color": "#2e6aa0"
+    },
+    {
+     "color": "#5390c0"
+    },
+    {
+     "color": "#8ab8da"
+    },
+    {
+     "color": "#c6e0ef"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0b1d3a"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#12305a"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#1c4a7c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#2e6aa0"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#5390c0"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#8ab8da"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c6e0ef"
+     }
+    ]
+   },
+   "description": "Ocean depth tints, deep to shallow."
+  },
+  {
+   "id": "cur.shelf-and-land",
+   "name": "Shelf and land",
+   "tags": [
+    "map",
+    "water",
+    "hypsometric",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#10325a"
+    },
+    {
+     "color": "#2a6a9c"
+    },
+    {
+     "color": "#7ab4d4"
+    },
+    {
+     "color": "#e8e2c4"
+    },
+    {
+     "color": "#9cb46a"
+    },
+    {
+     "color": "#5a8a46"
+    },
+    {
+     "color": "#a07a52"
+    },
+    {
+     "color": "#f2f2f2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#10325a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#2a6a9c"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#7ab4d4"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#e8e2c4"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#9cb46a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#5a8a46"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#a07a52"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f2f2"
+     }
+    ]
+   },
+   "description": "Bathymetry and land in one ramp."
+  },
+  {
+   "id": "cur.sepia-survey",
+   "name": "Sepia survey",
+   "tags": [
+    "map",
+    "vintage",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3b2a1c"
+    },
+    {
+     "color": "#6a4a2c"
+    },
+    {
+     "color": "#9c7448"
+    },
+    {
+     "color": "#c8a474"
+    },
+    {
+     "color": "#e6d2a8"
+    },
+    {
+     "color": "#f6ecd6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3b2a1c"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a4a2c"
+     },
+     {
+      "pos": 0.4,
+      "color": "#9c7448"
+     },
+     {
+      "pos": 0.6,
+      "color": "#c8a474"
+     },
+     {
+      "pos": 0.8,
+      "color": "#e6d2a8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f6ecd6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.blueprint",
+   "name": "Blueprint",
+   "tags": [
+    "map",
+    "cool",
+    "mono",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e1f3a"
+    },
+    {
+     "color": "#1d3a66"
+    },
+    {
+     "color": "#3a64a0"
+    },
+    {
+     "color": "#7aa0d0"
+    },
+    {
+     "color": "#c4daf2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e1f3a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1d3a66"
+     },
+     {
+      "pos": 0.5,
+      "color": "#3a64a0"
+     },
+     {
+      "pos": 0.75,
+      "color": "#7aa0d0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c4daf2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.contour-paper",
+   "name": "Contour paper",
+   "tags": [
+    "map",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#e9e3d2"
+    },
+    {
+     "color": "#d8cfb4"
+    },
+    {
+     "color": "#c2b48e"
+    },
+    {
+     "color": "#a8956a"
+    },
+    {
+     "color": "#86704c"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#e9e3d2"
+     },
+     {
+      "pos": 0.25,
+      "color": "#d8cfb4"
+     },
+     {
+      "pos": 0.5,
+      "color": "#c2b48e"
+     },
+     {
+      "pos": 0.75,
+      "color": "#a8956a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#86704c"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.pastel-relief",
+   "name": "Pastel relief",
+   "tags": [
+    "map",
+    "pastel",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a8c8a0"
+    },
+    {
+     "color": "#c8dca8"
+    },
+    {
+     "color": "#eee8b8"
+    },
+    {
+     "color": "#ecd0a8"
+    },
+    {
+     "color": "#dcb4a4"
+    },
+    {
+     "color": "#f6f2f0"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a8c8a0"
+     },
+     {
+      "pos": 0.2,
+      "color": "#c8dca8"
+     },
+     {
+      "pos": 0.4,
+      "color": "#eee8b8"
+     },
+     {
+      "pos": 0.6,
+      "color": "#ecd0a8"
+     },
+     {
+      "pos": 0.8,
+      "color": "#dcb4a4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f6f2f0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.dusk-relief",
+   "name": "Dusk relief",
+   "tags": [
+    "map",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a2f4a"
+    },
+    {
+     "color": "#3f4d6e"
+    },
+    {
+     "color": "#5c7088"
+    },
+    {
+     "color": "#849a9c"
+    },
+    {
+     "color": "#b4bca8"
+    },
+    {
+     "color": "#e2dcc4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a2f4a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#3f4d6e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#5c7088"
+     },
+     {
+      "pos": 0.6,
+      "color": "#849a9c"
+     },
+     {
+      "pos": 0.8,
+      "color": "#b4bca8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e2dcc4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.moor-survey",
+   "name": "Moor survey",
+   "tags": [
+    "map",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3e4a3a"
+    },
+    {
+     "color": "#5e6a4a"
+    },
+    {
+     "color": "#8a8a62"
+    },
+    {
+     "color": "#b0a47a"
+    },
+    {
+     "color": "#c8b898"
+    },
+    {
+     "color": "#e8e2d4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3e4a3a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#5e6a4a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8a8a62"
+     },
+     {
+      "pos": 0.6,
+      "color": "#b0a47a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#c8b898"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e8e2d4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.night-chart",
+   "name": "Night chart",
+   "tags": [
+    "map",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0c0e14"
+    },
+    {
+     "color": "#1a2230"
+    },
+    {
+     "color": "#2a3a4e"
+    },
+    {
+     "color": "#3e5a6e"
+    },
+    {
+     "color": "#5e8088"
+    },
+    {
+     "color": "#90aca8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0c0e14"
+     },
+     {
+      "pos": 0.2,
+      "color": "#1a2230"
+     },
+     {
+      "pos": 0.4,
+      "color": "#2a3a4e"
+     },
+     {
+      "pos": 0.6,
+      "color": "#3e5a6e"
+     },
+     {
+      "pos": 0.8,
+      "color": "#5e8088"
+     },
+     {
+      "pos": 1.0,
+      "color": "#90aca8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.lowland-emphasis",
+   "name": "Lowland emphasis",
+   "tags": [
+    "map",
+    "hypsometric",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2f5a2e"
+    },
+    {
+     "color": "#4c7d3b"
+    },
+    {
+     "color": "#7aa04a"
+    },
+    {
+     "color": "#b4c06c"
+    },
+    {
+     "color": "#e0d698"
+    },
+    {
+     "color": "#d6b07a"
+    },
+    {
+     "color": "#b48c66"
+    },
+    {
+     "color": "#9a7c6c"
+    },
+    {
+     "color": "#e8e4e0"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2f5a2e"
+     },
+     {
+      "pos": 0.125,
+      "color": "#4c7d3b"
+     },
+     {
+      "pos": 0.25,
+      "color": "#7aa04a"
+     },
+     {
+      "pos": 0.375,
+      "color": "#b4c06c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#e0d698"
+     },
+     {
+      "pos": 0.625,
+      "color": "#d6b07a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b48c66"
+     },
+     {
+      "pos": 0.875,
+      "color": "#9a7c6c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e8e4e0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.highland-emphasis",
+   "name": "Highland emphasis",
+   "tags": [
+    "map",
+    "hypsometric",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a8a4a"
+    },
+    {
+     "color": "#9aa45e"
+    },
+    {
+     "color": "#c4b47a"
+    },
+    {
+     "color": "#c49a6a"
+    },
+    {
+     "color": "#a8785a"
+    },
+    {
+     "color": "#8a6a5a"
+    },
+    {
+     "color": "#9a908c"
+    },
+    {
+     "color": "#c8c4c4"
+    },
+    {
+     "color": "#f8f8f8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a8a4a"
+     },
+     {
+      "pos": 0.125,
+      "color": "#9aa45e"
+     },
+     {
+      "pos": 0.25,
+      "color": "#c4b47a"
+     },
+     {
+      "pos": 0.375,
+      "color": "#c49a6a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a8785a"
+     },
+     {
+      "pos": 0.625,
+      "color": "#8a6a5a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#9a908c"
+     },
+     {
+      "pos": 0.875,
+      "color": "#c8c4c4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f8f8f8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.arid-atlas",
+   "name": "Arid atlas",
+   "tags": [
+    "map",
+    "desert",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c8a878"
+    },
+    {
+     "color": "#d8b888"
+    },
+    {
+     "color": "#e2c89a"
+    },
+    {
+     "color": "#c8a070"
+    },
+    {
+     "color": "#a87a52"
+    },
+    {
+     "color": "#8a5e40"
+    },
+    {
+     "color": "#f0e8dc"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c8a878"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#d8b888"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#e2c89a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#c8a070"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#a87a52"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#8a5e40"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0e8dc"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.granite-grey",
+   "name": "Granite grey",
+   "tags": [
+    "rock",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a4744"
+    },
+    {
+     "color": "#6a6662"
+    },
+    {
+     "color": "#8a8580"
+    },
+    {
+     "color": "#a8a39c"
+    },
+    {
+     "color": "#c8c4be"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a4744"
+     },
+     {
+      "pos": 0.25,
+      "color": "#6a6662"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8a8580"
+     },
+     {
+      "pos": 0.75,
+      "color": "#a8a39c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c8c4be"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.basalt-flow",
+   "name": "Basalt flow",
+   "tags": [
+    "rock",
+    "dark",
+    "volcanic",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1e1d1c"
+    },
+    {
+     "color": "#2e2c2b"
+    },
+    {
+     "color": "#45423f"
+    },
+    {
+     "color": "#5e5b58"
+    },
+    {
+     "color": "#7a7774"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1e1d1c"
+     },
+     {
+      "pos": 0.25,
+      "color": "#2e2c2b"
+     },
+     {
+      "pos": 0.5,
+      "color": "#45423f"
+     },
+     {
+      "pos": 0.75,
+      "color": "#5e5b58"
+     },
+     {
+      "pos": 1.0,
+      "color": "#7a7774"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.limestone-cliff",
+   "name": "Limestone cliff",
+   "tags": [
+    "rock",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a8474"
+    },
+    {
+     "color": "#a8a292"
+    },
+    {
+     "color": "#b9b3a3"
+    },
+    {
+     "color": "#cfc9ba"
+    },
+    {
+     "color": "#e4e0d4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a8474"
+     },
+     {
+      "pos": 0.25,
+      "color": "#a8a292"
+     },
+     {
+      "pos": 0.5,
+      "color": "#b9b3a3"
+     },
+     {
+      "pos": 0.75,
+      "color": "#cfc9ba"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e4e0d4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.red-sandstone",
+   "name": "Red sandstone",
+   "tags": [
+    "rock",
+    "red",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a3424"
+    },
+    {
+     "color": "#8a4a34"
+    },
+    {
+     "color": "#a8634a"
+    },
+    {
+     "color": "#c08468"
+    },
+    {
+     "color": "#d8a88a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a3424"
+     },
+     {
+      "pos": 0.25,
+      "color": "#8a4a34"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a8634a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c08468"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d8a88a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.shale-beds",
+   "name": "Shale beds",
+   "tags": [
+    "rock",
+    "dark",
+    "banded",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a3734"
+    },
+    {
+     "color": "#4c4844"
+    },
+    {
+     "color": "#5e5a54"
+    },
+    {
+     "color": "#77726a"
+    },
+    {
+     "color": "#8e8a82"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a3734"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4c4844"
+     },
+     {
+      "pos": 0.5,
+      "color": "#5e5a54"
+     },
+     {
+      "pos": 0.75,
+      "color": "#77726a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8e8a82"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.slate-roof",
+   "name": "Slate roof",
+   "tags": [
+    "rock",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2c3034"
+    },
+    {
+     "color": "#3c4248"
+    },
+    {
+     "color": "#4c5258"
+    },
+    {
+     "color": "#6a7076"
+    },
+    {
+     "color": "#8a9096"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2c3034"
+     },
+     {
+      "pos": 0.25,
+      "color": "#3c4248"
+     },
+     {
+      "pos": 0.5,
+      "color": "#4c5258"
+     },
+     {
+      "pos": 0.75,
+      "color": "#6a7076"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a9096"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.banded-gneiss",
+   "name": "Banded gneiss",
+   "tags": [
+    "rock",
+    "banded",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4e4640"
+    },
+    {
+     "color": "#7c7068"
+    },
+    {
+     "color": "#a8a098"
+    },
+    {
+     "color": "#6a5e56"
+    },
+    {
+     "color": "#b8b0a8"
+    },
+    {
+     "color": "#8c8078"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4e4640"
+     },
+     {
+      "pos": 0.2,
+      "color": "#7c7068"
+     },
+     {
+      "pos": 0.4,
+      "color": "#a8a098"
+     },
+     {
+      "pos": 0.6,
+      "color": "#6a5e56"
+     },
+     {
+      "pos": 0.8,
+      "color": "#b8b0a8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8c8078"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.quartzite-glow",
+   "name": "Quartzite glow",
+   "tags": [
+    "rock",
+    "pale",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#a89c90"
+    },
+    {
+     "color": "#c8bfb4"
+    },
+    {
+     "color": "#dcd4ca"
+    },
+    {
+     "color": "#ece6de"
+    },
+    {
+     "color": "#f8f4ee"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#a89c90"
+     },
+     {
+      "pos": 0.25,
+      "color": "#c8bfb4"
+     },
+     {
+      "pos": 0.5,
+      "color": "#dcd4ca"
+     },
+     {
+      "pos": 0.75,
+      "color": "#ece6de"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f8f4ee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.rust-ironstone",
+   "name": "Rust ironstone",
+   "tags": [
+    "rock",
+    "rust",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a2a1c"
+    },
+    {
+     "color": "#6a3c28"
+    },
+    {
+     "color": "#7a4a34"
+    },
+    {
+     "color": "#96644a"
+    },
+    {
+     "color": "#b4866a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a2a1c"
+     },
+     {
+      "pos": 0.25,
+      "color": "#6a3c28"
+     },
+     {
+      "pos": 0.5,
+      "color": "#7a4a34"
+     },
+     {
+      "pos": 0.75,
+      "color": "#96644a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b4866a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ochre-tuff",
+   "name": "Ochre tuff",
+   "tags": [
+    "rock",
+    "volcanic",
+    "ochre",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#7a6e58"
+    },
+    {
+     "color": "#92866c"
+    },
+    {
+     "color": "#a69a80"
+    },
+    {
+     "color": "#bfb49a"
+    },
+    {
+     "color": "#d6ceb8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#7a6e58"
+     },
+     {
+      "pos": 0.25,
+      "color": "#92866c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a69a80"
+     },
+     {
+      "pos": 0.75,
+      "color": "#bfb49a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d6ceb8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.marble-veins",
+   "name": "Marble veins",
+   "tags": [
+    "rock",
+    "pale",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b8b8b6"
+    },
+    {
+     "color": "#d0d0ce"
+    },
+    {
+     "color": "#e6e6e4"
+    },
+    {
+     "color": "#f4f4f2"
+    },
+    {
+     "color": "#9a9c9e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b8b8b6"
+     },
+     {
+      "pos": 0.25,
+      "color": "#d0d0ce"
+     },
+     {
+      "pos": 0.5,
+      "color": "#e6e6e4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#f4f4f2"
+     },
+     {
+      "pos": 1.0,
+      "color": "#9a9c9e"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.serpentine",
+   "name": "Serpentine",
+   "tags": [
+    "rock",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a3a30"
+    },
+    {
+     "color": "#3e5444"
+    },
+    {
+     "color": "#567058"
+    },
+    {
+     "color": "#74907a"
+    },
+    {
+     "color": "#a2b4a4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a3a30"
+     },
+     {
+      "pos": 0.25,
+      "color": "#3e5444"
+     },
+     {
+      "pos": 0.5,
+      "color": "#567058"
+     },
+     {
+      "pos": 0.75,
+      "color": "#74907a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#a2b4a4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.obsidian-edge",
+   "name": "Obsidian edge",
+   "tags": [
+    "rock",
+    "dark",
+    "volcanic",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e0e10"
+    },
+    {
+     "color": "#1a1a1e"
+    },
+    {
+     "color": "#2a2a30"
+    },
+    {
+     "color": "#3e3c44"
+    },
+    {
+     "color": "#5a5660"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e0e10"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1a1a1e"
+     },
+     {
+      "pos": 0.5,
+      "color": "#2a2a30"
+     },
+     {
+      "pos": 0.75,
+      "color": "#3e3c44"
+     },
+     {
+      "pos": 1.0,
+      "color": "#5a5660"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.chalk-downs",
+   "name": "Chalk downs",
+   "tags": [
+    "rock",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c8c4b8"
+    },
+    {
+     "color": "#dcd8cc"
+    },
+    {
+     "color": "#ece8de"
+    },
+    {
+     "color": "#f6f4ec"
+    },
+    {
+     "color": "#fcfbf6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c8c4b8"
+     },
+     {
+      "pos": 0.25,
+      "color": "#dcd8cc"
+     },
+     {
+      "pos": 0.5,
+      "color": "#ece8de"
+     },
+     {
+      "pos": 0.75,
+      "color": "#f6f4ec"
+     },
+     {
+      "pos": 1.0,
+      "color": "#fcfbf6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.weathered-cliff",
+   "name": "Weathered cliff",
+   "tags": [
+    "rock",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5c544a"
+    },
+    {
+     "color": "#7a7064"
+    },
+    {
+     "color": "#968c7e"
+    },
+    {
+     "color": "#b2a898"
+    },
+    {
+     "color": "#cbc3b4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5c544a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#7a7064"
+     },
+     {
+      "pos": 0.5,
+      "color": "#968c7e"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b2a898"
+     },
+     {
+      "pos": 1.0,
+      "color": "#cbc3b4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.loam",
+   "name": "Loam",
+   "tags": [
+    "soil",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2e2218"
+    },
+    {
+     "color": "#4a3626"
+    },
+    {
+     "color": "#66503a"
+    },
+    {
+     "color": "#806a50"
+    },
+    {
+     "color": "#9a8670"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2e2218"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4a3626"
+     },
+     {
+      "pos": 0.5,
+      "color": "#66503a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#806a50"
+     },
+     {
+      "pos": 1.0,
+      "color": "#9a8670"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.peat",
+   "name": "Peat",
+   "tags": [
+    "soil",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1c1610"
+    },
+    {
+     "color": "#2c2218"
+    },
+    {
+     "color": "#3e3022"
+    },
+    {
+     "color": "#52422e"
+    },
+    {
+     "color": "#685840"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1c1610"
+     },
+     {
+      "pos": 0.25,
+      "color": "#2c2218"
+     },
+     {
+      "pos": 0.5,
+      "color": "#3e3022"
+     },
+     {
+      "pos": 0.75,
+      "color": "#52422e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#685840"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.terra-rossa",
+   "name": "Terra rossa",
+   "tags": [
+    "soil",
+    "red",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a2418"
+    },
+    {
+     "color": "#7a3624"
+    },
+    {
+     "color": "#98503a"
+    },
+    {
+     "color": "#b06c4e"
+    },
+    {
+     "color": "#c88c6e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a2418"
+     },
+     {
+      "pos": 0.25,
+      "color": "#7a3624"
+     },
+     {
+      "pos": 0.5,
+      "color": "#98503a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b06c4e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c88c6e"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.clay-pit",
+   "name": "Clay pit",
+   "tags": [
+    "soil",
+    "ochre",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a5a34"
+    },
+    {
+     "color": "#a8744a"
+    },
+    {
+     "color": "#c08e60"
+    },
+    {
+     "color": "#d4a87c"
+    },
+    {
+     "color": "#e4c29c"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a5a34"
+     },
+     {
+      "pos": 0.25,
+      "color": "#a8744a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#c08e60"
+     },
+     {
+      "pos": 0.75,
+      "color": "#d4a87c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e4c29c"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.pale-sand",
+   "name": "Pale sand",
+   "tags": [
+    "sand",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#c8b896"
+    },
+    {
+     "color": "#d8caa8"
+    },
+    {
+     "color": "#e6dabc"
+    },
+    {
+     "color": "#f0e8d2"
+    },
+    {
+     "color": "#f8f4e8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#c8b896"
+     },
+     {
+      "pos": 0.25,
+      "color": "#d8caa8"
+     },
+     {
+      "pos": 0.5,
+      "color": "#e6dabc"
+     },
+     {
+      "pos": 0.75,
+      "color": "#f0e8d2"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f8f4e8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.golden-sand",
+   "name": "Golden sand",
+   "tags": [
+    "sand",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b88e54"
+    },
+    {
+     "color": "#cca46a"
+    },
+    {
+     "color": "#dcb880"
+    },
+    {
+     "color": "#e8cc98"
+    },
+    {
+     "color": "#f2deb4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b88e54"
+     },
+     {
+      "pos": 0.25,
+      "color": "#cca46a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#dcb880"
+     },
+     {
+      "pos": 0.75,
+      "color": "#e8cc98"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2deb4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.coral-beach",
+   "name": "Coral beach",
+   "tags": [
+    "sand",
+    "coast",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#d8cbb4"
+    },
+    {
+     "color": "#e6dac6"
+    },
+    {
+     "color": "#f0e8d8"
+    },
+    {
+     "color": "#f8f2e8"
+    },
+    {
+     "color": "#a8d4d0"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#d8cbb4"
+     },
+     {
+      "pos": 0.25,
+      "color": "#e6dac6"
+     },
+     {
+      "pos": 0.5,
+      "color": "#f0e8d8"
+     },
+     {
+      "pos": 0.75,
+      "color": "#f8f2e8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#a8d4d0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.grey-shingle",
+   "name": "Grey shingle",
+   "tags": [
+    "sand",
+    "coast",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a5a58"
+    },
+    {
+     "color": "#7a7a76"
+    },
+    {
+     "color": "#9a9894"
+    },
+    {
+     "color": "#b8b6b0"
+    },
+    {
+     "color": "#d4d2cc"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a5a58"
+     },
+     {
+      "pos": 0.25,
+      "color": "#7a7a76"
+     },
+     {
+      "pos": 0.5,
+      "color": "#9a9894"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b8b6b0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d4d2cc"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.silt-delta",
+   "name": "Silt delta",
+   "tags": [
+    "soil",
+    "sediment",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a4434"
+    },
+    {
+     "color": "#6a6248"
+    },
+    {
+     "color": "#8a8062"
+    },
+    {
+     "color": "#a69c80"
+    },
+    {
+     "color": "#c2baa0"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a4434"
+     },
+     {
+      "pos": 0.25,
+      "color": "#6a6248"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8a8062"
+     },
+     {
+      "pos": 0.75,
+      "color": "#a69c80"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c2baa0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ash-fall",
+   "name": "Ash fall",
+   "tags": [
+    "soil",
+    "volcanic",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a3836"
+    },
+    {
+     "color": "#5a5754"
+    },
+    {
+     "color": "#7c7874"
+    },
+    {
+     "color": "#a09c96"
+    },
+    {
+     "color": "#c4c0ba"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a3836"
+     },
+     {
+      "pos": 0.25,
+      "color": "#5a5754"
+     },
+     {
+      "pos": 0.5,
+      "color": "#7c7874"
+     },
+     {
+      "pos": 0.75,
+      "color": "#a09c96"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c4c0ba"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.meadow-greens",
+   "name": "Meadow greens",
+   "tags": [
+    "vegetation",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2e4a22"
+    },
+    {
+     "color": "#46682e"
+    },
+    {
+     "color": "#64883c"
+    },
+    {
+     "color": "#86a650"
+    },
+    {
+     "color": "#aec46e"
+    },
+    {
+     "color": "#d4de9a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2e4a22"
+     },
+     {
+      "pos": 0.2,
+      "color": "#46682e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#64883c"
+     },
+     {
+      "pos": 0.6,
+      "color": "#86a650"
+     },
+     {
+      "pos": 0.8,
+      "color": "#aec46e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d4de9a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.conifer-stand",
+   "name": "Conifer stand",
+   "tags": [
+    "vegetation",
+    "forest",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#142218"
+    },
+    {
+     "color": "#1e3224"
+    },
+    {
+     "color": "#2a4430"
+    },
+    {
+     "color": "#3a5840"
+    },
+    {
+     "color": "#4e6e52"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#142218"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1e3224"
+     },
+     {
+      "pos": 0.5,
+      "color": "#2a4430"
+     },
+     {
+      "pos": 0.75,
+      "color": "#3a5840"
+     },
+     {
+      "pos": 1.0,
+      "color": "#4e6e52"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.dry-grass",
+   "name": "Dry grass",
+   "tags": [
+    "vegetation",
+    "dry",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a6234"
+    },
+    {
+     "color": "#8a7e44"
+    },
+    {
+     "color": "#aa9a5a"
+    },
+    {
+     "color": "#c4b474"
+    },
+    {
+     "color": "#dccc96"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a6234"
+     },
+     {
+      "pos": 0.25,
+      "color": "#8a7e44"
+     },
+     {
+      "pos": 0.5,
+      "color": "#aa9a5a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c4b474"
+     },
+     {
+      "pos": 1.0,
+      "color": "#dccc96"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.autumn-canopy",
+   "name": "Autumn canopy",
+   "tags": [
+    "vegetation",
+    "autumn",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a2a18"
+    },
+    {
+     "color": "#8a3e1e"
+    },
+    {
+     "color": "#b0602a"
+    },
+    {
+     "color": "#c88a3a"
+    },
+    {
+     "color": "#d8b058"
+    },
+    {
+     "color": "#9a9a48"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a2a18"
+     },
+     {
+      "pos": 0.2,
+      "color": "#8a3e1e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#b0602a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#c88a3a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#d8b058"
+     },
+     {
+      "pos": 1.0,
+      "color": "#9a9a48"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.moss-and-fern",
+   "name": "Moss and fern",
+   "tags": [
+    "vegetation",
+    "green",
+    "wet",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1e3a1e"
+    },
+    {
+     "color": "#2e5228"
+    },
+    {
+     "color": "#466e34"
+    },
+    {
+     "color": "#62883e"
+    },
+    {
+     "color": "#86a452"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1e3a1e"
+     },
+     {
+      "pos": 0.25,
+      "color": "#2e5228"
+     },
+     {
+      "pos": 0.5,
+      "color": "#466e34"
+     },
+     {
+      "pos": 0.75,
+      "color": "#62883e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#86a452"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.sage-brush",
+   "name": "Sage brush",
+   "tags": [
+    "vegetation",
+    "dry",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a6454"
+    },
+    {
+     "color": "#76806c"
+    },
+    {
+     "color": "#949c88"
+    },
+    {
+     "color": "#b0b6a4"
+    },
+    {
+     "color": "#ccd0c2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a6454"
+     },
+     {
+      "pos": 0.25,
+      "color": "#76806c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#949c88"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b0b6a4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ccd0c2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.jungle-shade",
+   "name": "Jungle shade",
+   "tags": [
+    "vegetation",
+    "tropical",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e2614"
+    },
+    {
+     "color": "#18381c"
+    },
+    {
+     "color": "#245024"
+    },
+    {
+     "color": "#346a2e"
+    },
+    {
+     "color": "#4a8638"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e2614"
+     },
+     {
+      "pos": 0.25,
+      "color": "#18381c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#245024"
+     },
+     {
+      "pos": 0.75,
+      "color": "#346a2e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#4a8638"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.spring-buds",
+   "name": "Spring buds",
+   "tags": [
+    "vegetation",
+    "green",
+    "bright",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a7a2a"
+    },
+    {
+     "color": "#6a9a34"
+    },
+    {
+     "color": "#8cb840"
+    },
+    {
+     "color": "#b2d058"
+    },
+    {
+     "color": "#d8e88a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a7a2a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#6a9a34"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8cb840"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b2d058"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d8e88a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.heath-bloom",
+   "name": "Heath bloom",
+   "tags": [
+    "vegetation",
+    "moor",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a3a48"
+    },
+    {
+     "color": "#6a4e66"
+    },
+    {
+     "color": "#8a6a80"
+    },
+    {
+     "color": "#6e7448"
+    },
+    {
+     "color": "#9a9466"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a3a48"
+     },
+     {
+      "pos": 0.25,
+      "color": "#6a4e66"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8a6a80"
+     },
+     {
+      "pos": 0.75,
+      "color": "#6e7448"
+     },
+     {
+      "pos": 1.0,
+      "color": "#9a9466"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.lichen-rock",
+   "name": "Lichen rock",
+   "tags": [
+    "vegetation",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a6e5a"
+    },
+    {
+     "color": "#8a8e72"
+    },
+    {
+     "color": "#a8aa8a"
+    },
+    {
+     "color": "#c4c4a4"
+    },
+    {
+     "color": "#9a9488"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a6e5a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#8a8e72"
+     },
+     {
+      "pos": 0.5,
+      "color": "#a8aa8a"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c4c4a4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#9a9488"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.fresh-snow",
+   "name": "Fresh snow",
+   "tags": [
+    "snow",
+    "pale",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#b8c4d0"
+    },
+    {
+     "color": "#cfd8e2"
+    },
+    {
+     "color": "#e2e8ef"
+    },
+    {
+     "color": "#f0f4f8"
+    },
+    {
+     "color": "#fbfcfd"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#b8c4d0"
+     },
+     {
+      "pos": 0.25,
+      "color": "#cfd8e2"
+     },
+     {
+      "pos": 0.5,
+      "color": "#e2e8ef"
+     },
+     {
+      "pos": 0.75,
+      "color": "#f0f4f8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#fbfcfd"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.glacier-blue",
+   "name": "Glacier blue",
+   "tags": [
+    "snow",
+    "ice",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a5a7a"
+    },
+    {
+     "color": "#4a80a0"
+    },
+    {
+     "color": "#7aa8c4"
+    },
+    {
+     "color": "#aacce0"
+    },
+    {
+     "color": "#d8eaf4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a5a7a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4a80a0"
+     },
+     {
+      "pos": 0.5,
+      "color": "#7aa8c4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#aacce0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d8eaf4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.firn",
+   "name": "Firn",
+   "tags": [
+    "snow",
+    "ice",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#9aa4aa"
+    },
+    {
+     "color": "#b4bcc0"
+    },
+    {
+     "color": "#ccd2d4"
+    },
+    {
+     "color": "#e0e4e4"
+    },
+    {
+     "color": "#f2f4f2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#9aa4aa"
+     },
+     {
+      "pos": 0.25,
+      "color": "#b4bcc0"
+     },
+     {
+      "pos": 0.5,
+      "color": "#ccd2d4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#e0e4e4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f2f4f2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.dirty-snow",
+   "name": "Dirty snow",
+   "tags": [
+    "snow",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a6660"
+    },
+    {
+     "color": "#8a8680"
+    },
+    {
+     "color": "#aeaaa4"
+    },
+    {
+     "color": "#cecbc6"
+    },
+    {
+     "color": "#eae8e4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a6660"
+     },
+     {
+      "pos": 0.25,
+      "color": "#8a8680"
+     },
+     {
+      "pos": 0.5,
+      "color": "#aeaaa4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#cecbc6"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eae8e4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.sea-ice",
+   "name": "Sea ice",
+   "tags": [
+    "snow",
+    "ice",
+    "water",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1a3a52"
+    },
+    {
+     "color": "#3a6a84"
+    },
+    {
+     "color": "#7aa0b4"
+    },
+    {
+     "color": "#c0d4dc"
+    },
+    {
+     "color": "#eef4f6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1a3a52"
+     },
+     {
+      "pos": 0.25,
+      "color": "#3a6a84"
+     },
+     {
+      "pos": 0.5,
+      "color": "#7aa0b4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c0d4dc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#eef4f6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.blue-hour-snow",
+   "name": "Blue hour snow",
+   "tags": [
+    "snow",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a4a6a"
+    },
+    {
+     "color": "#5a6c8e"
+    },
+    {
+     "color": "#8496b4"
+    },
+    {
+     "color": "#b4c2d6"
+    },
+    {
+     "color": "#e2e8f2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a4a6a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#5a6c8e"
+     },
+     {
+      "pos": 0.5,
+      "color": "#8496b4"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b4c2d6"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e2e8f2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.penitentes",
+   "name": "Penitentes",
+   "tags": [
+    "snow",
+    "ice",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a9aa6"
+    },
+    {
+     "color": "#a8b8c4"
+    },
+    {
+     "color": "#c8d6e0"
+    },
+    {
+     "color": "#e6eef4"
+    },
+    {
+     "color": "#ffffff"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a9aa6"
+     },
+     {
+      "pos": 0.25,
+      "color": "#a8b8c4"
+     },
+     {
+      "pos": 0.5,
+      "color": "#c8d6e0"
+     },
+     {
+      "pos": 0.75,
+      "color": "#e6eef4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ffffff"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.crevasse",
+   "name": "Crevasse",
+   "tags": [
+    "snow",
+    "ice",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e2a3e"
+    },
+    {
+     "color": "#1e4a64"
+    },
+    {
+     "color": "#3a7290"
+    },
+    {
+     "color": "#76a6c0"
+    },
+    {
+     "color": "#c8e2ee"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e2a3e"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1e4a64"
+     },
+     {
+      "pos": 0.5,
+      "color": "#3a7290"
+     },
+     {
+      "pos": 0.75,
+      "color": "#76a6c0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c8e2ee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.clear-lagoon",
+   "name": "Clear lagoon",
+   "tags": [
+    "water",
+    "tropical",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0a4a5a"
+    },
+    {
+     "color": "#107080"
+    },
+    {
+     "color": "#20a0a8"
+    },
+    {
+     "color": "#60c8c0"
+    },
+    {
+     "color": "#a8e4d8"
+    },
+    {
+     "color": "#e8f4e8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0a4a5a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#107080"
+     },
+     {
+      "pos": 0.4,
+      "color": "#20a0a8"
+     },
+     {
+      "pos": 0.6,
+      "color": "#60c8c0"
+     },
+     {
+      "pos": 0.8,
+      "color": "#a8e4d8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e8f4e8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.deep-lake",
+   "name": "Deep lake",
+   "tags": [
+    "water",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#06121e"
+    },
+    {
+     "color": "#0c2236"
+    },
+    {
+     "color": "#163652"
+    },
+    {
+     "color": "#224e6e"
+    },
+    {
+     "color": "#34688a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#06121e"
+     },
+     {
+      "pos": 0.25,
+      "color": "#0c2236"
+     },
+     {
+      "pos": 0.5,
+      "color": "#163652"
+     },
+     {
+      "pos": 0.75,
+      "color": "#224e6e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#34688a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.glacial-milk",
+   "name": "Glacial milk",
+   "tags": [
+    "water",
+    "ice",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a7a84"
+    },
+    {
+     "color": "#5a9aa0"
+    },
+    {
+     "color": "#82b8b8"
+    },
+    {
+     "color": "#aed2cc"
+    },
+    {
+     "color": "#d8ece4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a7a84"
+     },
+     {
+      "pos": 0.25,
+      "color": "#5a9aa0"
+     },
+     {
+      "pos": 0.5,
+      "color": "#82b8b8"
+     },
+     {
+      "pos": 0.75,
+      "color": "#aed2cc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d8ece4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.muddy-river",
+   "name": "Muddy river",
+   "tags": [
+    "water",
+    "sediment",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a3624"
+    },
+    {
+     "color": "#5a523a"
+    },
+    {
+     "color": "#7a7052"
+    },
+    {
+     "color": "#9a8e6e"
+    },
+    {
+     "color": "#b8ac8e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a3624"
+     },
+     {
+      "pos": 0.25,
+      "color": "#5a523a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#7a7052"
+     },
+     {
+      "pos": 0.75,
+      "color": "#9a8e6e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b8ac8e"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.peat-stream",
+   "name": "Peat stream",
+   "tags": [
+    "water",
+    "dark",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1a1008"
+    },
+    {
+     "color": "#2e1e10"
+    },
+    {
+     "color": "#4a3018"
+    },
+    {
+     "color": "#6a4824"
+    },
+    {
+     "color": "#8a6634"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1a1008"
+     },
+     {
+      "pos": 0.25,
+      "color": "#2e1e10"
+     },
+     {
+      "pos": 0.5,
+      "color": "#4a3018"
+     },
+     {
+      "pos": 0.75,
+      "color": "#6a4824"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a6634"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.tidal-flats",
+   "name": "Tidal flats",
+   "tags": [
+    "water",
+    "coast",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a6a6a"
+    },
+    {
+     "color": "#7a8a86"
+    },
+    {
+     "color": "#9eaaa2"
+    },
+    {
+     "color": "#c4c8bc"
+    },
+    {
+     "color": "#e2e0d2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a6a6a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#7a8a86"
+     },
+     {
+      "pos": 0.5,
+      "color": "#9eaaa2"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c4c8bc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e2e0d2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.kelp-coast",
+   "name": "Kelp coast",
+   "tags": [
+    "water",
+    "coast",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0c2a2a"
+    },
+    {
+     "color": "#1a4038"
+    },
+    {
+     "color": "#2e5a44"
+    },
+    {
+     "color": "#4a7450"
+    },
+    {
+     "color": "#6a8e5e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0c2a2a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1a4038"
+     },
+     {
+      "pos": 0.5,
+      "color": "#2e5a44"
+     },
+     {
+      "pos": 0.75,
+      "color": "#4a7450"
+     },
+     {
+      "pos": 1.0,
+      "color": "#6a8e5e"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.fjord",
+   "name": "Fjord",
+   "tags": [
+    "water",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e1e2a"
+    },
+    {
+     "color": "#1a3444"
+    },
+    {
+     "color": "#2c4e62"
+    },
+    {
+     "color": "#46707e"
+    },
+    {
+     "color": "#6e96a0"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e1e2a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#1a3444"
+     },
+     {
+      "pos": 0.5,
+      "color": "#2c4e62"
+     },
+     {
+      "pos": 0.75,
+      "color": "#46707e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#6e96a0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.salt-marsh-pools",
+   "name": "Salt marsh pools",
+   "tags": [
+    "water",
+    "wetland",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a4a4a"
+    },
+    {
+     "color": "#4a6a5e"
+    },
+    {
+     "color": "#6e8a6e"
+    },
+    {
+     "color": "#98aa88"
+    },
+    {
+     "color": "#c4c8a8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a4a4a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4a6a5e"
+     },
+     {
+      "pos": 0.5,
+      "color": "#6e8a6e"
+     },
+     {
+      "pos": 0.75,
+      "color": "#98aa88"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c4c8a8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.shoal-to-abyss",
+   "name": "Shoal to abyss",
+   "tags": [
+    "water",
+    "bathymetry",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#e6eedc"
+    },
+    {
+     "color": "#a8d8d0"
+    },
+    {
+     "color": "#5ab4bc"
+    },
+    {
+     "color": "#2a8098"
+    },
+    {
+     "color": "#1a5070"
+    },
+    {
+     "color": "#0c2844"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#e6eedc"
+     },
+     {
+      "pos": 0.2,
+      "color": "#a8d8d0"
+     },
+     {
+      "pos": 0.4,
+      "color": "#5ab4bc"
+     },
+     {
+      "pos": 0.6,
+      "color": "#2a8098"
+     },
+     {
+      "pos": 0.8,
+      "color": "#1a5070"
+     },
+     {
+      "pos": 1.0,
+      "color": "#0c2844"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.lava-glow",
+   "name": "Lava glow",
+   "tags": [
+    "volcanic",
+    "hot",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1a0a06"
+    },
+    {
+     "color": "#4a120a"
+    },
+    {
+     "color": "#8a2210"
+    },
+    {
+     "color": "#c84a14"
+    },
+    {
+     "color": "#f08a24"
+    },
+    {
+     "color": "#ffd060"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1a0a06"
+     },
+     {
+      "pos": 0.2,
+      "color": "#4a120a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8a2210"
+     },
+     {
+      "pos": 0.6,
+      "color": "#c84a14"
+     },
+     {
+      "pos": 0.8,
+      "color": "#f08a24"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ffd060"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.sulphur-vent",
+   "name": "Sulphur vent",
+   "tags": [
+    "volcanic",
+    "yellow",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a3424"
+    },
+    {
+     "color": "#6a5e2a"
+    },
+    {
+     "color": "#9a8a2e"
+    },
+    {
+     "color": "#c8b43a"
+    },
+    {
+     "color": "#e4d468"
+    },
+    {
+     "color": "#f4ecaa"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a3424"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a5e2a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#9a8a2e"
+     },
+     {
+      "pos": 0.6,
+      "color": "#c8b43a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#e4d468"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f4ecaa"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.cooling-crust",
+   "name": "Cooling crust",
+   "tags": [
+    "volcanic",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0e0c0c"
+    },
+    {
+     "color": "#241c1a"
+    },
+    {
+     "color": "#3e2a24"
+    },
+    {
+     "color": "#5e3a2c"
+    },
+    {
+     "color": "#8a4a2e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0e0c0c"
+     },
+     {
+      "pos": 0.25,
+      "color": "#241c1a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#3e2a24"
+     },
+     {
+      "pos": 0.75,
+      "color": "#5e3a2c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a4a2e"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.pumice-field",
+   "name": "Pumice field",
+   "tags": [
+    "volcanic",
+    "pale",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#6a665e"
+    },
+    {
+     "color": "#8a867e"
+    },
+    {
+     "color": "#aaa69e"
+    },
+    {
+     "color": "#c8c4bc"
+    },
+    {
+     "color": "#e2ded8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#6a665e"
+     },
+     {
+      "pos": 0.25,
+      "color": "#8a867e"
+     },
+     {
+      "pos": 0.5,
+      "color": "#aaa69e"
+     },
+     {
+      "pos": 0.75,
+      "color": "#c8c4bc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e2ded8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ash-plume",
+   "name": "Ash plume",
+   "tags": [
+    "volcanic",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a2a2c"
+    },
+    {
+     "color": "#4a4a4c"
+    },
+    {
+     "color": "#6c6c6e"
+    },
+    {
+     "color": "#909092"
+    },
+    {
+     "color": "#b6b6b6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a2a2c"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4a4a4c"
+     },
+     {
+      "pos": 0.5,
+      "color": "#6c6c6e"
+     },
+     {
+      "pos": 0.75,
+      "color": "#909092"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b6b6b6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.hot-spring",
+   "name": "Hot spring",
+   "tags": [
+    "volcanic",
+    "water",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a5a6a"
+    },
+    {
+     "color": "#4a8a9a"
+    },
+    {
+     "color": "#7ab8b0"
+    },
+    {
+     "color": "#d8c87a"
+    },
+    {
+     "color": "#c8843a"
+    },
+    {
+     "color": "#8a4a2a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a5a6a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#4a8a9a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#7ab8b0"
+     },
+     {
+      "pos": 0.6,
+      "color": "#d8c87a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#c8843a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a4a2a"
+     }
+    ]
+   },
+   "description": "Blue pool to orange mineral rim."
+  },
+  {
+   "id": "cur.clear-noon-sky",
+   "name": "Clear noon sky",
+   "tags": [
+    "sky",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a5a9a"
+    },
+    {
+     "color": "#4a7ab8"
+    },
+    {
+     "color": "#76a0d0"
+    },
+    {
+     "color": "#a8c6e6"
+    },
+    {
+     "color": "#dae6f2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a5a9a"
+     },
+     {
+      "pos": 0.25,
+      "color": "#4a7ab8"
+     },
+     {
+      "pos": 0.5,
+      "color": "#76a0d0"
+     },
+     {
+      "pos": 0.75,
+      "color": "#a8c6e6"
+     },
+     {
+      "pos": 1.0,
+      "color": "#dae6f2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.golden-hour",
+   "name": "Golden hour",
+   "tags": [
+    "sky",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a3a5a"
+    },
+    {
+     "color": "#6a5a6e"
+    },
+    {
+     "color": "#a6706a"
+    },
+    {
+     "color": "#e0985a"
+    },
+    {
+     "color": "#f4c47a"
+    },
+    {
+     "color": "#fbe8b8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a3a5a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a5a6e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#a6706a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#e0985a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#f4c47a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#fbe8b8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.overcast",
+   "name": "Overcast",
+   "tags": [
+    "sky",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#5a5e64"
+    },
+    {
+     "color": "#767a80"
+    },
+    {
+     "color": "#92969c"
+    },
+    {
+     "color": "#b0b4b8"
+    },
+    {
+     "color": "#ced2d4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#5a5e64"
+     },
+     {
+      "pos": 0.25,
+      "color": "#767a80"
+     },
+     {
+      "pos": 0.5,
+      "color": "#92969c"
+     },
+     {
+      "pos": 0.75,
+      "color": "#b0b4b8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ced2d4"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.alpenglow",
+   "name": "Alpenglow",
+   "tags": [
+    "sky",
+    "warm",
+    "mountain",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a2e4a"
+    },
+    {
+     "color": "#6a4a6a"
+    },
+    {
+     "color": "#a6647a"
+    },
+    {
+     "color": "#e08a84"
+    },
+    {
+     "color": "#f4b8a0"
+    },
+    {
+     "color": "#fbe2d2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a2e4a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a4a6a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#a6647a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#e08a84"
+     },
+     {
+      "pos": 0.8,
+      "color": "#f4b8a0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#fbe2d2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.haze-distance",
+   "name": "Haze distance",
+   "tags": [
+    "sky",
+    "fog",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a96a2"
+    },
+    {
+     "color": "#a2acb6"
+    },
+    {
+     "color": "#bac2ca"
+    },
+    {
+     "color": "#d2d8dc"
+    },
+    {
+     "color": "#e8ecee"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a96a2"
+     },
+     {
+      "pos": 0.25,
+      "color": "#a2acb6"
+     },
+     {
+      "pos": 0.5,
+      "color": "#bac2ca"
+     },
+     {
+      "pos": 0.75,
+      "color": "#d2d8dc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e8ecee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.storm-front",
+   "name": "Storm front",
+   "tags": [
+    "sky",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1a1e24"
+    },
+    {
+     "color": "#2c323a"
+    },
+    {
+     "color": "#404852"
+    },
+    {
+     "color": "#5a646e"
+    },
+    {
+     "color": "#7a8690"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1a1e24"
+     },
+     {
+      "pos": 0.25,
+      "color": "#2c323a"
+     },
+     {
+      "pos": 0.5,
+      "color": "#404852"
+     },
+     {
+      "pos": 0.75,
+      "color": "#5a646e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#7a8690"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ember",
+   "name": "Ember",
+   "tags": [
+    "data",
+    "sequential",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0c0608"
+    },
+    {
+     "color": "#2e0e12"
+    },
+    {
+     "color": "#5e1a1a"
+    },
+    {
+     "color": "#922a1a"
+    },
+    {
+     "color": "#c24a16"
+    },
+    {
+     "color": "#e48222"
+    },
+    {
+     "color": "#f6c050"
+    },
+    {
+     "color": "#fcf0b4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0c0608"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#2e0e12"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5e1a1a"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#922a1a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#c24a16"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#e48222"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#f6c050"
+     },
+     {
+      "pos": 1.0,
+      "color": "#fcf0b4"
+     }
+    ]
+   },
+   "description": "Sequential, dark to bright."
+  },
+  {
+   "id": "cur.deep-sea-data",
+   "name": "Deep sea data",
+   "tags": [
+    "data",
+    "sequential",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#081020"
+    },
+    {
+     "color": "#0e2240"
+    },
+    {
+     "color": "#14385e"
+    },
+    {
+     "color": "#1a527a"
+    },
+    {
+     "color": "#2a6e94"
+    },
+    {
+     "color": "#4a8eaa"
+    },
+    {
+     "color": "#7ab0c0"
+    },
+    {
+     "color": "#b6d6dc"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#081020"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#0e2240"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#14385e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#1a527a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#2a6e94"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#4a8eaa"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#7ab0c0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b6d6dc"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.moss-scale",
+   "name": "Moss scale",
+   "tags": [
+    "data",
+    "sequential",
+    "green",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0a140c"
+    },
+    {
+     "color": "#142a18"
+    },
+    {
+     "color": "#1e4224"
+    },
+    {
+     "color": "#2c5c2e"
+    },
+    {
+     "color": "#427838"
+    },
+    {
+     "color": "#62943e"
+    },
+    {
+     "color": "#8cae4c"
+    },
+    {
+     "color": "#c4cc72"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0a140c"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#142a18"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#1e4224"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#2c5c2e"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#427838"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#62943e"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#8cae4c"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c4cc72"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.iris-scale",
+   "name": "Iris scale",
+   "tags": [
+    "data",
+    "sequential",
+    "purple",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#120a20"
+    },
+    {
+     "color": "#2a1640"
+    },
+    {
+     "color": "#44225e"
+    },
+    {
+     "color": "#60327a"
+    },
+    {
+     "color": "#7e4a92"
+    },
+    {
+     "color": "#9e68a8"
+    },
+    {
+     "color": "#c08cbe"
+    },
+    {
+     "color": "#e2b8d6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#120a20"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#2a1640"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#44225e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#60327a"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#7e4a92"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#9e68a8"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#c08cbe"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e2b8d6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ash-to-bone",
+   "name": "Ash to bone",
+   "tags": [
+    "data",
+    "sequential",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#101012"
+    },
+    {
+     "color": "#2a2a2e"
+    },
+    {
+     "color": "#46464a"
+    },
+    {
+     "color": "#646468"
+    },
+    {
+     "color": "#84848a"
+    },
+    {
+     "color": "#a6a6aa"
+    },
+    {
+     "color": "#c8c8cc"
+    },
+    {
+     "color": "#ececee"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#101012"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#2a2a2e"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#46464a"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#646468"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#84848a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a6a6aa"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#c8c8cc"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ececee"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.sediment-load",
+   "name": "Sediment load",
+   "tags": [
+    "data",
+    "sequential",
+    "brown",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#14100a"
+    },
+    {
+     "color": "#2e2416"
+    },
+    {
+     "color": "#4a3a22"
+    },
+    {
+     "color": "#68522e"
+    },
+    {
+     "color": "#886c3a"
+    },
+    {
+     "color": "#a88a4e"
+    },
+    {
+     "color": "#c8ac70"
+    },
+    {
+     "color": "#e6d4a4"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#14100a"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#2e2416"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#4a3a22"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#68522e"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#886c3a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#a88a4e"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#c8ac70"
+     },
+     {
+      "pos": 1.0,
+      "color": "#e6d4a4"
+     }
+    ]
+   },
+   "description": "For sediment and deposition maps."
+  },
+  {
+   "id": "cur.wet-and-dry",
+   "name": "Wet and dry",
+   "tags": [
+    "data",
+    "diverging",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8a4a1a"
+    },
+    {
+     "color": "#b8783a"
+    },
+    {
+     "color": "#dcae72"
+    },
+    {
+     "color": "#f0e6cc"
+    },
+    {
+     "color": "#9acac4"
+    },
+    {
+     "color": "#4a9aa8"
+    },
+    {
+     "color": "#1a5a7a"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8a4a1a"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#b8783a"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#dcae72"
+     },
+     {
+      "pos": 0.5,
+      "color": "#f0e6cc"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#9acac4"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#4a9aa8"
+     },
+     {
+      "pos": 1.0,
+      "color": "#1a5a7a"
+     }
+    ]
+   },
+   "description": "Diverging: dry brown to wet blue."
+  },
+  {
+   "id": "cur.cut-and-fill",
+   "name": "Cut and fill",
+   "tags": [
+    "data",
+    "diverging",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a4a8a"
+    },
+    {
+     "color": "#5a7ab8"
+    },
+    {
+     "color": "#a0b4d8"
+    },
+    {
+     "color": "#ecece8"
+    },
+    {
+     "color": "#e0a890"
+    },
+    {
+     "color": "#c4664a"
+    },
+    {
+     "color": "#8a2a1e"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a4a8a"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#5a7ab8"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#a0b4d8"
+     },
+     {
+      "pos": 0.5,
+      "color": "#ecece8"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#e0a890"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#c4664a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a2a1e"
+     }
+    ]
+   },
+   "description": "Diverging: removal blue, deposit red."
+  },
+  {
+   "id": "cur.cool-to-warm",
+   "name": "Cool to warm",
+   "tags": [
+    "data",
+    "diverging",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a4cc0"
+    },
+    {
+     "color": "#6a8ae0"
+    },
+    {
+     "color": "#a6bef0"
+    },
+    {
+     "color": "#dcdcdc"
+    },
+    {
+     "color": "#f0b49a"
+    },
+    {
+     "color": "#d8705a"
+    },
+    {
+     "color": "#b40426"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a4cc0"
+     },
+     {
+      "pos": 0.166667,
+      "color": "#6a8ae0"
+     },
+     {
+      "pos": 0.333333,
+      "color": "#a6bef0"
+     },
+     {
+      "pos": 0.5,
+      "color": "#dcdcdc"
+     },
+     {
+      "pos": 0.666667,
+      "color": "#f0b49a"
+     },
+     {
+      "pos": 0.833333,
+      "color": "#d8705a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b40426"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.flow-lines",
+   "name": "Flow lines",
+   "tags": [
+    "data",
+    "sequential",
+    "water",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#0a0e14"
+    },
+    {
+     "color": "#0e2030"
+    },
+    {
+     "color": "#10384e"
+    },
+    {
+     "color": "#125474"
+    },
+    {
+     "color": "#1a72a0"
+    },
+    {
+     "color": "#3a96c8"
+    },
+    {
+     "color": "#76bce4"
+    },
+    {
+     "color": "#c6e6f6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#0a0e14"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#0e2030"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#10384e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#125474"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#1a72a0"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#3a96c8"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#76bce4"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c6e6f6"
+     }
+    ]
+   },
+   "description": "For flow and wetness maps."
+  },
+  {
+   "id": "cur.wear-and-tear",
+   "name": "Wear and tear",
+   "tags": [
+    "data",
+    "sequential",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#161210"
+    },
+    {
+     "color": "#3a2a22"
+    },
+    {
+     "color": "#5e4232"
+    },
+    {
+     "color": "#845e44"
+    },
+    {
+     "color": "#a87e5a"
+    },
+    {
+     "color": "#c8a27a"
+    },
+    {
+     "color": "#e2c6a2"
+    },
+    {
+     "color": "#f6eade"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#161210"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#3a2a22"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#5e4232"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#845e44"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#a87e5a"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#c8a27a"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#e2c6a2"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f6eade"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.signal",
+   "name": "Signal",
+   "tags": [
+    "data",
+    "categorical",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3d8bfd"
+    },
+    {
+     "color": "#58c27d"
+    },
+    {
+     "color": "#e5a73b"
+    },
+    {
+     "color": "#f0685f"
+    },
+    {
+     "color": "#c78bf0"
+    },
+    {
+     "color": "#4aa8e8"
+    },
+    {
+     "color": "#e58a5a"
+    },
+    {
+     "color": "#c9ccd3"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3d8bfd"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#58c27d"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#e5a73b"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#f0685f"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#c78bf0"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#4aa8e8"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#e58a5a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c9ccd3"
+     }
+    ]
+   },
+   "description": "Eight distinct hues for class maps."
+  },
+  {
+   "id": "cur.twilight-ridge",
+   "name": "Twilight ridge",
+   "tags": [
+    "mood",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1a1a2e"
+    },
+    {
+     "color": "#2e2e4a"
+    },
+    {
+     "color": "#4a466a"
+    },
+    {
+     "color": "#6e6488"
+    },
+    {
+     "color": "#9c8aa6"
+    },
+    {
+     "color": "#d2bec6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1a1a2e"
+     },
+     {
+      "pos": 0.2,
+      "color": "#2e2e4a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#4a466a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#6e6488"
+     },
+     {
+      "pos": 0.8,
+      "color": "#9c8aa6"
+     },
+     {
+      "pos": 1.0,
+      "color": "#d2bec6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.desert-night",
+   "name": "Desert night",
+   "tags": [
+    "mood",
+    "dark",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#100c10"
+    },
+    {
+     "color": "#241a1e"
+    },
+    {
+     "color": "#3e2a2a"
+    },
+    {
+     "color": "#5e3e34"
+    },
+    {
+     "color": "#8a5a42"
+    },
+    {
+     "color": "#b48660"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#100c10"
+     },
+     {
+      "pos": 0.2,
+      "color": "#241a1e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#3e2a2a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#5e3e34"
+     },
+     {
+      "pos": 0.8,
+      "color": "#8a5a42"
+     },
+     {
+      "pos": 1.0,
+      "color": "#b48660"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.morning-mist",
+   "name": "Morning mist",
+   "tags": [
+    "mood",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#8e9a96"
+    },
+    {
+     "color": "#a6b0aa"
+    },
+    {
+     "color": "#bec6be"
+    },
+    {
+     "color": "#d6dcd2"
+    },
+    {
+     "color": "#ecefe8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#8e9a96"
+     },
+     {
+      "pos": 0.25,
+      "color": "#a6b0aa"
+     },
+     {
+      "pos": 0.5,
+      "color": "#bec6be"
+     },
+     {
+      "pos": 0.75,
+      "color": "#d6dcd2"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ecefe8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.burnt-earth",
+   "name": "Burnt earth",
+   "tags": [
+    "mood",
+    "warm",
+    "dark",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1e1008"
+    },
+    {
+     "color": "#3a1c0e"
+    },
+    {
+     "color": "#5a2c14"
+    },
+    {
+     "color": "#7e4220"
+    },
+    {
+     "color": "#a2602e"
+    },
+    {
+     "color": "#c08648"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1e1008"
+     },
+     {
+      "pos": 0.2,
+      "color": "#3a1c0e"
+     },
+     {
+      "pos": 0.4,
+      "color": "#5a2c14"
+     },
+     {
+      "pos": 0.6,
+      "color": "#7e4220"
+     },
+     {
+      "pos": 0.8,
+      "color": "#a2602e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c08648"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.mineral-study",
+   "name": "Mineral study",
+   "tags": [
+    "mood",
+    "muted",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#4a5058"
+    },
+    {
+     "color": "#6a6458"
+    },
+    {
+     "color": "#8a7a62"
+    },
+    {
+     "color": "#a4987e"
+    },
+    {
+     "color": "#8a9a96"
+    },
+    {
+     "color": "#c8c4b8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#4a5058"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a6458"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8a7a62"
+     },
+     {
+      "pos": 0.6,
+      "color": "#a4987e"
+     },
+     {
+      "pos": 0.8,
+      "color": "#8a9a96"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c8c4b8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.copper-hills",
+   "name": "Copper hills",
+   "tags": [
+    "mood",
+    "warm",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#3a2418"
+    },
+    {
+     "color": "#6a3e26"
+    },
+    {
+     "color": "#9a5e34"
+    },
+    {
+     "color": "#c4844a"
+    },
+    {
+     "color": "#dca870"
+    },
+    {
+     "color": "#ecd4a6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#3a2418"
+     },
+     {
+      "pos": 0.2,
+      "color": "#6a3e26"
+     },
+     {
+      "pos": 0.4,
+      "color": "#9a5e34"
+     },
+     {
+      "pos": 0.6,
+      "color": "#c4844a"
+     },
+     {
+      "pos": 0.8,
+      "color": "#dca870"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ecd4a6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.verdigris",
+   "name": "Verdigris",
+   "tags": [
+    "mood",
+    "green",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1e3a36"
+    },
+    {
+     "color": "#2e5a52"
+    },
+    {
+     "color": "#4a7e70"
+    },
+    {
+     "color": "#72a28e"
+    },
+    {
+     "color": "#a4c6ae"
+    },
+    {
+     "color": "#dce8d6"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1e3a36"
+     },
+     {
+      "pos": 0.2,
+      "color": "#2e5a52"
+     },
+     {
+      "pos": 0.4,
+      "color": "#4a7e70"
+     },
+     {
+      "pos": 0.6,
+      "color": "#72a28e"
+     },
+     {
+      "pos": 0.8,
+      "color": "#a4c6ae"
+     },
+     {
+      "pos": 1.0,
+      "color": "#dce8d6"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.bone-and-slate",
+   "name": "Bone and slate",
+   "tags": [
+    "mood",
+    "muted",
+    "cool",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a2e34"
+    },
+    {
+     "color": "#4a5058"
+    },
+    {
+     "color": "#727880"
+    },
+    {
+     "color": "#9ea2a4"
+    },
+    {
+     "color": "#cac8c2"
+    },
+    {
+     "color": "#ece8de"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a2e34"
+     },
+     {
+      "pos": 0.2,
+      "color": "#4a5058"
+     },
+     {
+      "pos": 0.4,
+      "color": "#727880"
+     },
+     {
+      "pos": 0.6,
+      "color": "#9ea2a4"
+     },
+     {
+      "pos": 0.8,
+      "color": "#cac8c2"
+     },
+     {
+      "pos": 1.0,
+      "color": "#ece8de"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.lunar",
+   "name": "Lunar",
+   "tags": [
+    "mood",
+    "grey",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#18181a"
+    },
+    {
+     "color": "#34343a"
+    },
+    {
+     "color": "#545458"
+    },
+    {
+     "color": "#78787c"
+    },
+    {
+     "color": "#9e9e9e"
+    },
+    {
+     "color": "#c8c6c2"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#18181a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#34343a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#545458"
+     },
+     {
+      "pos": 0.6,
+      "color": "#78787c"
+     },
+     {
+      "pos": 0.8,
+      "color": "#9e9e9e"
+     },
+     {
+      "pos": 1.0,
+      "color": "#c8c6c2"
+     }
+    ]
+   },
+   "description": "An airless grey regolith."
+  },
+  {
+   "id": "cur.rust-planet",
+   "name": "Rust planet",
+   "tags": [
+    "mood",
+    "red",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a1410"
+    },
+    {
+     "color": "#4e2016"
+    },
+    {
+     "color": "#763222"
+    },
+    {
+     "color": "#9c4a30"
+    },
+    {
+     "color": "#c06a46"
+    },
+    {
+     "color": "#dc9a72"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a1410"
+     },
+     {
+      "pos": 0.2,
+      "color": "#4e2016"
+     },
+     {
+      "pos": 0.4,
+      "color": "#763222"
+     },
+     {
+      "pos": 0.6,
+      "color": "#9c4a30"
+     },
+     {
+      "pos": 0.8,
+      "color": "#c06a46"
+     },
+     {
+      "pos": 1.0,
+      "color": "#dc9a72"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ice-moon",
+   "name": "Ice moon",
+   "tags": [
+    "mood",
+    "cool",
+    "pale",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#2a3a4a"
+    },
+    {
+     "color": "#4a6474"
+    },
+    {
+     "color": "#78929c"
+    },
+    {
+     "color": "#a8bcc0"
+    },
+    {
+     "color": "#d4e0e0"
+    },
+    {
+     "color": "#f4f8f8"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#2a3a4a"
+     },
+     {
+      "pos": 0.2,
+      "color": "#4a6474"
+     },
+     {
+      "pos": 0.4,
+      "color": "#78929c"
+     },
+     {
+      "pos": 0.6,
+      "color": "#a8bcc0"
+     },
+     {
+      "pos": 0.8,
+      "color": "#d4e0e0"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f4f8f8"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cur.ochre-and-teal",
+   "name": "Ochre and teal",
+   "tags": [
+    "mood",
+    "contrast",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#1e3a3e"
+    },
+    {
+     "color": "#2e6a6a"
+    },
+    {
+     "color": "#8aa88a"
+    },
+    {
+     "color": "#d8c890"
+    },
+    {
+     "color": "#c88a4a"
+    },
+    {
+     "color": "#8a4a26"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#1e3a3e"
+     },
+     {
+      "pos": 0.2,
+      "color": "#2e6a6a"
+     },
+     {
+      "pos": 0.4,
+      "color": "#8aa88a"
+     },
+     {
+      "pos": 0.6,
+      "color": "#d8c890"
+     },
+     {
+      "pos": 0.8,
+      "color": "#c88a4a"
+     },
+     {
+      "pos": 1.0,
+      "color": "#8a4a26"
+     }
+    ]
+   }
+  }
+ ]
+}
