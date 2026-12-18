@@ -6,7 +6,8 @@
 //! feature; then clippy `-D warnings` and tests of the crates changed against the base ref.
 //! Full tier (`--full`): the same checks, clippy and tests of all crates in the release
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
-//! `--tsan`: ThreadSanitizer on the terrane-core tests with a nightly toolchain; reports only.
+//! `--tsan`: ThreadSanitizer on the terrane-core tests and the terrane-gpu unit tests with the
+//! nightly toolchain ([`crate::tsan`]); reports only, ends with `tsan: N report(s), M suppressed`.
 //!
 //! Every cargo step gets `TERRANE_TIER` (`quick`, or `full` with `--full`), so the conformance
 //! tests (rules 1-11) and rule 12 on the GPU run the tier of the CI run; in the full tier a stale
@@ -719,39 +720,15 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         });
     }
 
-    if opts.tsan {
-        // Reports only; never gates.
+    // ThreadSanitizer (xtask/src/tsan.rs): reports only; never gates.
+    let tsan_line = if opts.tsan {
         println!("\n=== ci: tsan (reports, does not gate)");
-        let nightly = Command::new("rustup")
-            .args(["toolchain", "list"])
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).contains("nightly"))
-            .unwrap_or(false);
-        if !nightly {
-            println!(
-                "tsan: skipped: no nightly toolchain installed (rustup toolchain install nightly --component rust-src)"
-            );
-        } else if !opts.dry_run {
-            let mut cmd = Command::new("cargo");
-            cmd.args([
-                "+nightly",
-                "test",
-                "-Zbuild-std",
-                "--target",
-                "x86_64-unknown-linux-gnu",
-                "-p",
-                "terrane-core",
-            ])
-            .env("RUSTFLAGS", "-Zsanitizer=thread")
-            .env("CARGO_TARGET_DIR", root.join("target-agents/tsan"))
-            .current_dir(root);
-            match cmd.status() {
-                Ok(st) => println!("tsan: finished with {st} (not gating)"),
-                Err(e) => println!("tsan: could not run: {e} (not gating)"),
-            }
-        }
-    }
+        let l = crate::tsan::run(root, opts.dry_run);
+        println!("{l}");
+        Some(l)
+    } else {
+        None
+    };
 
     println!(
         "\n=== ci summary ({tier} tier, {:.0} s)",
@@ -766,6 +743,9 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         if r.is_err() {
             failed += 1;
         }
+    }
+    if let Some(l) = &tsan_line {
+        println!("info   {l}");
     }
     if failed == 0 {
         Ok(())

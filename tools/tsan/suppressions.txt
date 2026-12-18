@@ -1,0 +1,11 @@
+# ThreadSanitizer suppressions for `cargo xtask ci --tsan` (xtask/src/tsan.rs; M0 close).
+#
+# Format: one TSan entry per line, `<type>:<pattern>` (types: race, race_top, thread, mutex,
+# signal, deadlock, called_from_lib), and right above every entry one comment line that says why
+# the report is a false positive and safe (third-party crate or std lazy init). `cargo xtask ci
+# --tsan` refuses to run when an entry has no such comment line. A real data race in Terrane code
+# is fixed, never suppressed.
+#
+# Entries: none. The run of 2026-12-18 (nightly 1.102.0 2026-12-17, std rebuilt with the
+# sanitizer through -Zbuild-std) gave 0 reports for the terrane-core tests and the terrane-gpu
+# unit tests, so nothing needs suppressing.

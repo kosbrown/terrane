@@ -9,6 +9,7 @@ mod explainer;
 mod golden;
 mod names;
 mod package;
+mod tsan;
 mod video;
 
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ fn usage() -> &'static str {
      \x20     quick tier (default): fmt, name deny-list, one wgpu, no wgpu in core/light/gpu-kernels/packs,\n\
      \x20     clippy -D warnings and tests of changed crates.\n\
      \x20     --full: release profile, all crates, GPU tests on lavapipe. --tsan: ThreadSanitizer run of\n\
-     \x20     the core tests on a nightly toolchain (reports, never gates).\n\
+     \x20     the core tests and gpu unit tests on nightly (reports, never gates).\n\
      \x20 names        scan the repository for names in tools/names/deny.txt\n\
      \x20 golden | package | bench | explainer | video   (later packages D1, D2)\n"
 }
