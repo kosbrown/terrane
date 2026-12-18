@@ -1,6 +1,6 @@
 # Terrane: revised build plan (plan only, nothing is built)
 
-Terrane is an original native Linux desktop app for procedural terrain design: Rust (cargo 1.97), eframe/egui with the wgpu backend, a wgpu 3D viewport, CPU (rayon) evaluation. Every run time, memory size and frame rate in this plan is an estimate. Nothing has been measured. Packages Q1a and Q1b replace the estimates with measurements.
+Terrane is an original native Linux desktop app for procedural terrain design: Rust (cargo 1.97), eframe/egui with the wgpu backend, a wgpu 3D viewport, multithreaded CPU evaluation (rayon) for every node (section 2.9), and optional GPU compute kernels (wgpu compute shaders) for selected nodes (section 2.10). Every run time, memory size and frame rate in this plan is an estimate. Nothing has been measured. Packages Q1a and Q1b replace the estimates with measurements.
 
 This revision answers the two critics. The answers are listed one by one in section 11. The largest changes are:
 
@@ -10,6 +10,8 @@ This revision answers the two critics. The answers are listed one by one in sect
 4. Every request above 4096 px is evaluated in tiles, the preview included. The tile store moved to milestone M0.
 5. Simulations keep one fixed layout across preview resolutions ("stable layout").
 6. Node names that the critics flagged were changed, a deny-list test was added, and the user's name approval is a gate before any pack starts.
+
+**Change of 2026-12-18.** The user asked for GPU support and multithread support. Section 2.9 (multithreading) and section 2.10 (GPU compute) are new, 15 work packages were added, and the places that said "no GPU compute" were changed. Two critics reviewed the addition; their findings and the answers are at the end of section 11. The development machine has no GPU, so GPU kernels are tested for correct results on software Vulkan only and every GPU speed number is an estimate.
 
 ## 0. Design choices that were in conflict, and which one won
 
@@ -40,6 +42,11 @@ This revision answers the two critics. The answers are listed one by one in sect
 | 23 | Coarse resolution name | **context resolution G** (`profile.context_res`, default 4096, max 8192) | One concept |
 | 24 | Camera render and SVG export | Node actions that write files. They are not node outputs | A camera image is not a world-grid field, so the conformance rules do not apply to it |
 | 25 | Dirty-rectangle repaint while painting | Later. v1 re-evaluates at 256-512 px during a stroke | Not on the critical path |
+| 26 | Where node work runs | Every node has a CPU kernel, which is the reference. A node may also have a GPU kernel (WGSL compute through wgpu). The backend is chosen in the planning step; any GPU error falls back to the CPU (2.10) | The user asked for GPU support; the dev machine has no GPU, so the CPU path must always work |
+| 27 | GPU hook and the contract freeze | A side registry by `type_id`; `Node` and `NodeSpec` do not change; packs hold no GPU code. The engine side freezes with the contract in E1b. The kernel-side traits stay a draft until a Global-node kernel and a far-field kernel have merged | The trial runs only two kinds of kernel; no pack uses the kernel traits, so they can freeze later |
+| 28 | GPU data and device | Fields are storage buffers, not textures. Compute has its own device on the viewport's adapter | No optional wgpu feature needed; validation errors stay apart. It does not protect against a GPU reset |
+| 29 | Thread model | One pool per process, jobs run as a dependency graph, fixed 32-row bands, ordered reduction, GPU work on one lane thread (2.9) | No over-subscription; on the CPU path results do not depend on the thread count |
+| 30 | Backend choice against stable results | The backend of a node is fixed per preview session or per build from static inputs, never from the thread count or the request size. `prepare` and every context pass always run on the CPU | The preview must not shift between rungs; rivers and lakes must be equal on every machine |
 
 ## 1. Goals and non-goals
 
@@ -48,12 +55,15 @@ This revision answers the two critics. The answers are listed one by one in sect
 2. Terrain from an imported heightmap or generated in the app, through one node graph that is also shown as stacks.
 3. Every item in the user's feature list has a node, a tool or an honest status (section 7).
 4. One evaluation path serves the preview (256 to 8192), region builds and tiled builds to 262,144 x 262,144.
-5. A headless core and CLI, so AI agents can build and test without a GPU (lavapipe + Xvfb).
+5. A headless core and CLI, so AI agents can build and test without a GPU (lavapipe + Xvfb). GPU kernels are tested for correctness on the same software adapter.
 6. A data-driven node contract, frozen after a trial, so 20 node packs can be written in parallel.
 7. Delivery: tar.gz package, README, HTML explainer with diagrams, demo video recorded from the real app.
+8. Multithreading as a described feature: all cores are used inside nodes, between graph branches and between tiles; thread count and low-priority settings; on the CPU path results do not depend on the thread count (section 2.9).
+9. GPU compute through wgpu compute shaders for a first set of nodes (Noise, Blur, Thermal Erosion tile phase, Occlusion), with a choice fixed per session or build, CPU fallback, a self-test on the user's adapter and a benchmark command for the user's GPU machine (section 2.10).
 
 **Non-goals for v1**
-- No GPU compute. wgpu draws the viewport only.
+- No GPU-only node: every node has a CPU kernel and works without a GPU. No vendor-specific GPU API and no multi-GPU. No GPU kernels in v1 for `prepare` of any simulation, flow routing, priority-flood, droplet erosion or the camera renderer (section 2.10 says why).
+- No speed promise for the GPU path: it cannot be measured on the development machine.
 - No names or node names of existing terrain products.
 - No true 3D geometry: the heightfield is 2.5D and stores no overhangs.
 - No spherical topology, multi-sheet worlds, subgraphs, shortcut editor, translation, pen pressure, FBX, path tracing.
@@ -70,10 +80,11 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  clippy.toml  .cargo/config.toml
 crates/terrane-color/        leaf: Oklab maths, Gradient, Palette, Library, generator, k-means
 crates/terrane-core/         headless engine (depends on terrane-color)
   src/ field region world data paths points maskset params spec node ctx registry error graph variation paint
-       ops/{hash,fmath,resample,pyramid,blur,gradient,distance,sdf,curve,smooth,raster,scatter,volume}.rs
+       gpu/{mod,types,registry,cost,wgsl}.rs  gpu/wgsl/{hash,cell,common}.wgsl   (GPU hook: types and shared WGSL text, no wgpu)
+       ops/{hash,fmath,resample,pyramid,blur,gradient,distance,sdf,curve,smooth,raster,scatter,volume,par}.rs
        ops/flow/{priority_flood,flats,routing,streams}.rs
        noise/{value,gradient,simplex,cellular,fbm,warp}.rs
-       eval/{engine,cache,budget,request,global,levels,fuse,mask_blend,resample_adapter,preview,tiled}.rs
+       eval/{engine,cache,budget,request,global,levels,fuse,mask_blend,resample_adapter,preview,tiled,threads,sched,exec,backend,cost}.rs
        io/{common,image_in,image_out,raw,mesh_in,mesh_out,points_out,tiles_out,manifest}.rs
        tile/{store,codec,pyramid}.rs
        build/{profile,plan,driver,journal,estimate,export}.rs
@@ -84,20 +95,23 @@ crates/packs/terrane-pack-<name>/   one crate per pack: nodes + its own simulati
 crates/packs/terrane-pack-trial/    trial and fixture nodes (feature `trial-nodes`)
 crates/terrane-nodes/        thin: calls each pack's `register`
 crates/terrane-view/         wgpu viewport renderer, no egui
+crates/terrane-gpu/          GPU compute runtime: adapter, capabilities, executor, buffer pool, readback, self-test, calibration (wgpu, no egui)
+crates/terrane-gpu-kernels/  GPU kernels and WGSL files, attached to nodes by type_id (depends on core and light, no wgpu)
+crates/terrane-testkit-gpu/  conformance rule 12 (GPU parity), fault-injecting executor; dev-dependency only
 crates/terrane-ui-kit/       theme tokens, fonts, icons, widgets, HitRegistry (egui only)
 crates/terrane-app-core/     AppState, Action, Edit, undo, Panel trait, engine bridge, automation (egui only, no wgpu)
 crates/panels/terrane-panel-<name>/  graph, stack, inspector, sidebar, viewport, colors, build, shell (egui only)
-crates/terrane-cli/          headless eval, build, plan, bench, render, palette
+crates/terrane-cli/          headless eval, build, plan, bench, render, palette, gpu (info, selftest, bench); cargo feature `gpu` (default on) links terrane-gpu
 crates/terrane-app/          binary: eframe host, kittest host, render bridge, panel registration
 xtask/                       cargo xtask ci | golden | package | explainer | video | bench
 assets/{fonts,icons,templates,palettes}/  docs/  tests/{ui,golden,fixtures}/  tools/  requests/
 ```
 
-Dependency order: `color -> core -> {testkit, light} -> packs -> nodes -> {cli, app}`; `view` depends on core; `ui-kit` on egui and color; `app-core` on core and ui-kit; panels on app-core; `app` on everything. Packs depend only on core, color and (two packs) light. Panels never depend on wgpu: the viewport panel draws through a `ViewportBackend` trait that `terrane-app` implements.
+Dependency order: `color -> core -> {testkit, light} -> packs -> nodes -> {cli, app}`; `gpu` depends on core and wgpu; `gpu-kernels` depends on core and light (no wgpu; its tests dev-depend on `gpu`, `testkit-gpu` and the one pack under test); `testkit-gpu` depends on testkit and `gpu`; `app` links `gpu` and `gpu-kernels`, and `cli` links them behind its feature `gpu`; CI checks with `cargo tree -e normal` that core, light, `gpu-kernels` and every pack have no wgpu; `view` depends on core; `ui-kit` on egui and color; `app-core` on core and ui-kit; panels on app-core; `app` on everything. Packs depend only on core, color and (two packs) light. Panels never depend on wgpu: the viewport panel draws through a `ViewportBackend` trait that `terrane-app` implements.
 
 **Rules for parallel agents**
 - Each agent has its own git worktree and its own `CARGO_TARGET_DIR` (set by `tools/agent-env.sh <package>`). A headless target (core + one pack) is estimated at 1-2 GB, an egui-only panel target at 2-3 GB. The directory is deleted when the package is merged. At most 8 agent targets exist at once and at most 4 agents compile at once.
-- One shared target, `target-app/`, is used for crates that link wgpu (`terrane-view`, `terrane-app`). It is taken by one agent at a time through a file lock in `tools/agent-env.sh`.
+- One shared target, `target-app/`, is used for crates that link wgpu (`terrane-view`, `terrane-app`). It is taken by one agent at a time through a file lock in `tools/agent-env.sh`. A second shared target with its own lock, `target-gpu/`, serves only `-p terrane-gpu -p terrane-gpu-kernels -p terrane-testkit-gpu` runs and the full CLI build (I0, GP6). wgpu therefore compiles in both shared targets (estimated 3-4 GB each; the E0a spike reports the real size). CLI packages build `terrane-cli --no-default-features` in their own small targets.
 - **Integrator role (package I0, standing through all milestones).** After E0a and A1 hand over, only the integrator edits: all `Cargo.toml` files, `Cargo.lock`, `terrane-nodes/src/lib.rs`, the panel registration list in `terrane-app`, and `action.rs`, `edits.rs`, `menus.rs`, `keymap.rs` in `terrane-app-core`. Other agents ask through a small file `requests/<package>.toml` (new dependency, new Action, menu entry, key binding). The integrator applies requests one at a time, merges finished worktrees and runs the full CI tier.
 - Module lists (`lib.rs`, `mod.rs`) are written in full by E0a with stub modules. Owners fill module bodies; they never edit the lists. E0a also declares every bench target and dev-dependency named in this plan, with an empty stub file per bench.
 - Dev profile: `[profile.dev] opt-level = 1, debug = "line-tables-only"`; `[profile.dev.package."*"] opt-level = 2`; `terrane-core`, `terrane-light`, `terrane-color` and every pack crate at `opt-level = 3` with debug assertions on. Release: `lto = "thin"`, `codegen-units = 4`, `panic = "unwind"`.
@@ -218,7 +232,7 @@ impl EvalCtx<'_> {
 ```
 
 **Locality classes**
-- **Pointwise**: output pixel depends on the same world point of the inputs. Tiled equals whole, bit for bit.
+- **Pointwise**: output pixel depends on the same world point of the inputs. Tiled equals whole, bit for bit (CPU kernels; a Pointwise GPU kernel must give the same on one device, rule 12).
 - **Halo**: bounded neighbourhood declared in metres per input by `halo_m`. If a halo exceeds 512 px, the evaluator runs the node at the coarsest power-of-two resolution where it fits and upsamples by each output's `Upsample` rule, with a notice.
 - **Pull**: the node declares the input regions it needs in `input_regions` (transforms, layer stacks, coarse low-pass on world-aligned LOD grids). The evaluator fetches them before `eval`; `ctx.fetch` is a lookup. A fetch outside the declared set is a Contract error.
 - **Global**: `prepare` once at the simulation resolution S, then `eval` per region. See 2.5.
@@ -229,6 +243,8 @@ impl EvalCtx<'_> {
 - Rotated or resampled working grids (for example a wind-aligned or sun-aligned grid) are allowed only in `prepare`. A tile phase works on the world pixel grid.
 - A node that builds a local pyramid in its tile phase returns `align_px` = the coarsest factor (4, 8 ...), so its coarse levels sit on the same lattice in every tile.
 - Packs do not depend on other packs.
+- Threads (section 2.9): `eval` and `prepare` can run for several regions at the same time. Parallel loops use `ops::par` (fixed bands and chunks, ordered reduction). Direct rayon calls, thread spawns and reading the thread count are contract errors. `ctx.cancelled()` is checked at least once per band, chunk or iteration. `CtxBackend` is `Send`.
+- GPU (section 2.10): a node never needs a GPU and holds no GPU code. A GPU kernel is attached by `type_id` in the `GpuRegistry`; it names the `impl_version` it matches, the outputs it can produce and their tolerances. `ops::hash` uses 32-bit word operations only, so a WGSL copy gives the same integers. A node raises `impl_version` on any change of its result; a kernel that names an older version is taken off.
 
 **`Upsample` rules**
 - `Smooth`: Catmull-Rom bicubic up, area average down.
@@ -240,20 +256,21 @@ impl EvalCtx<'_> {
 Default sizes: Pointwise 1024; Halo 512; Global 256 with simulation resolution 64-128 and reduced iterations; 4 random parameter sets in the quick tier and 16 in the full tier.
 
 1. **Output size**: output fields equal `ctx.region()`.
-2. **Determinism**: same bits for 1 and 4 threads. Randomness only from `ops::hash(seed, salt, ix, iy, round)`. Parallel updates are Jacobi or merged in a fixed order.
+2. **Determinism** (CPU kernels): same bits for 1 and 4 threads for all parameter sets, and for 2 and 7 threads for one parameter set per node in the full tier; the result never depends on the thread count (2.9). Randomness only from `ops::hash(seed, salt, ix, iy, round)`. Parallel updates are Jacobi or merged in a fixed order.
 3. **Tile invariance, two set-ups.** (a) Whole against a 3 x 3 tile layout placed at an odd, non-zero world offset. (b) For Global nodes, Halo-fallback nodes and far-field nodes: the same with `context_res` forced to request/4 and request/16 and the halo cap lowered to 32 px, so the coarse-to-fine path is really used. The reference is the direct result **with the same context resolution**. Bounds: Pointwise bit-exact; Halo, Pull, Global tile phase at most 1e-5 of the value range; far-field nodes (Occlusion, Sun Shadow, Light Bake) 4/255. The difference to a full-resolution whole-image result is a separate accuracy number that is reported, not gated.
 4. **Resolution coherence.** Procedural nodes: 512 against the 1024 result box-filtered to 512, RMS at most 2 % of range. Simulations: a structural test instead. Example for erosion: the stream mask at simulation resolution 512, dilated by 2 cells, covers at least 80 % of the main streams of the 1024 result (target value, confirmed or changed in E1b). `detail: true` nodes are exempt.
-5. **Cancel** honoured within 100 ms.
+5. **Cancel** honoured within 100 ms (CPU kernels; GPU kernels: rule 12).
 6. **No hidden state**: no statics, no file writes outside `ctx`, no panic on a missing optional input.
 7. **Finite output** for default and random parameter sets, and at the far corner of a 256K grid.
 8. **Volume** where the node declares it, including one run with a painted mask.
 9. **Bypass** is a pass-through of `primary`; params round-trip through JSON.
 10. **Declared regions**: `eval` reads nothing outside `input_regions`.
 11. **Speed guideline**: Pointwise at most 100 ns per pixel per core; slower nodes say so in their docs page.
+12. **GPU parity** (only for nodes with a GPU kernel; crate `terrane-testkit-gpu`; runs on software Vulkan in strict mode, so a silent CPU fallback is a failure, and the test asserts that the kernel ran on the GPU): GPU against the CPU reference within the kernel's tolerance per output; GPU tiled against GPU whole (bit-equal for Pointwise kernels, the bounds of rule 3 for the others); the same bits on a second run; finite at the far corner of a 256K grid; cancel within the software gate (target 1 s, fixed after the E0a spike); a GPU node with a painted mask followed by a GPU node; an injected GPU error (also at tile 5 of 16) ends with the CPU bits, one notice and no GPU-tagged entry of that node. Speed is not tested.
 
 Each pack crate has `pub fn register(r:&mut Registry)` and a test `conformance::check_pack(register, tier)` that checks only its own nodes. The registry-wide run happens in the full CI tier at integration.
 
-**Freeze procedure.** E0b writes the contract as a draft with an in-memory backend. E1, E1c and E7 implement evaluator and harness. E1b writes one trial node per case: Pointwise noise, Halo blur, Pull placement (rotated), Global thermal with `prepare` + tile phase at ratio 4 and a refine level, Vector path, a Points producer, a Masks pass-through, a layer-stack-shaped node (two parallel variadic inputs), a table-shaped node with open mask keys, a node with an action of every `ActionResult` kind, and one fixture node per `ParamKind`. All run tiled and direct through the harness. Contract changes found here are made by E0b's owner. Only then is the contract frozen. Later changes must be additive.
+**Freeze procedure.** E0b writes the contract as a draft with an in-memory backend. E1, E1c and E7 implement evaluator and harness. E1b writes one trial node per case: Pointwise noise, Halo blur, Pull placement (rotated), Global thermal with `prepare` + tile phase at ratio 4 and a refine level, Vector path, a Points producer, a Masks pass-through, a layer-stack-shaped node (two parallel variadic inputs), a table-shaped node with open mask keys, a node with an action of every `ActionResult` kind, and one fixture node per `ParamKind`. All run tiled and direct through the harness. Contract changes found here are made by E0b's owner. The trial also attaches two trial GPU kernels (to the Pointwise noise node and the Halo blur node) and runs them through rule 12 on lavapipe, with a forced fallback; it runs every trial node at 1, 2, 4 and 7 threads; and the Global thermal trial node uses the multi-output form `for_rows_mut_n` and runs two regions at the same time. Only then is the contract frozen, together with the thread rules and the engine side of the GPU hook. The kernel-side GPU traits stay a draft until GP4b and GP5 have merged (2.10). Later changes must be additive.
 
 ### 2.4 Evaluator
 
@@ -261,13 +278,13 @@ Each pack crate has `pub fn register(r:&mut Registry)` and a test `conformance::
 fn evaluate(&self, g:&GraphSnapshot, target:PortRef, region:Region, o:&EvalOpts, c:&CancelToken) -> Result<Data, EvalError>
 ```
 
-Pull-based, depth-first, memoised. Per node: (1) cache key = blake3 over type_id, impl_version, canonical params, bypass, override, upstream keys, region, quality, resource revisions, seed; (2) hit: return; (3) input regions from `input_regions` (default from `halo_m`, expanded to `align_px`); (4) evaluate upstream, run `eval` inside `catch_unwind`; (5) validate outputs; (6) mask blend for `maskable` nodes: `out = lerp(primary_in, out, mask*strength)`; (7) store.
+Pull-based, depth-first, memoised. Planning is depth-first and pure: it gives cache keys, input regions and the backend (CPU or GPU kernel) of every node. E1 executes a plan in depth-first order on one thread (the reference executor); E1d executes the same plan on the evaluation pool as a dependency graph, so independent branches run in parallel, and sends GPU-planned nodes to the GPU lane (2.9, 2.10). Both give the same bits. A failed GPU attempt is discarded, the kernel is switched off and the request is planned again with the CPU kernel. Per node: (1) cache key = blake3 over type_id, impl_version, canonical params, bypass, override, upstream keys, region, quality, resource revisions, seed, compute backend tag (`cpu` or `gpu/<kernel_version>/<adapter and driver hash>`, fixed in the plan); (2) hit: return; (3) input regions from `input_regions` (default from `halo_m`, expanded to `align_px`); (4) evaluate upstream, run `eval` inside `catch_unwind`; (5) validate outputs; (6) mask blend for `maskable` nodes: `out = lerp(primary_in, out, mask*strength)`; (7) store.
 
 - **Bypass**: identity from primary input to primary output; other outputs zero.
 - **Per-node resolution override** (256 ... 8192, none): the node is evaluated on the whole world at that resolution as a cached world field and consumers sample it by the `Upsample` rule.
 - **Resample adapter**: an input on another grid is resampled automatically.
 - **Errors**: a failing node gets `Error(msg)`, dependants `Blocked(by)`; the viewport keeps the last good result.
-- **Chain fusion** (`eval/fuse.rs`): a run of Pointwise nodes with single consumers is computed in one pass per region and its intermediates are never stored.
+- **Chain fusion** (`eval/fuse.rs`): a run of Pointwise nodes with single consumers is computed in one pass per region and its intermediates are never stored. A node planned on the GPU ends a fused chain; its output is a stored layer.
 - **Two request modes.** *Direct*: the region as asked, used up to 4096. *Tiled* (`eval/tiled.rs`): every request above 4096, **the preview included**, is answered in 2048 tiles. Finished tiles of the viewed output go straight to the viewport pages, so the 8K rung appears tile by tile. Both modes call the same `Node::eval`; rule 3 keeps them equal.
 - **Colour in the cache** above 4096 is stored as 16-bit float RGBA; nodes still see f32.
 
@@ -277,8 +294,8 @@ Pull-based, depth-first, memoised. Per node: (1) cache key = blake3 over type_id
 - During a drag the session evaluates at 256-512 and refines on release.
 
 **Threads and memory**
-- The UI thread never evaluates. One coordinator thread per session. Global rayon pool with `cores` threads, `cores-1` on a software adapter.
-- `Budget{limit, used}`, default 50 % of RAM (7.5 GB here). `alloc` evicts LRU cache entries first, then returns `OutOfBudget`. Viewport textures are charged to the same budget.
+- The UI thread never evaluates. One coordinator thread per session. One evaluation pool per process; its size is the Threads setting (Auto = cores - 1 in the app, all cores in a CLI run started by hand). Section 2.9 is the single description of the thread model.
+- `Budget{limit, used}`, default 50 % of RAM (7.5 GB here). `alloc` evicts LRU cache entries first, then returns `OutOfBudget`. Jobs of the parallel executor reserve their bytes before they start and wait when the reservation does not fit (2.9). Viewport textures are charged to the same budget, and so are GPU staging buffers and, on integrated and software adapters, the GPU buffer pool (2.10).
 - When the app starts a build child process it first shrinks its own preview cache to 1 GB. The child receives `budget - 1 GB - viewport textures`. The two never add up to more than the budget.
 
 ### 2.5 Simulations, tiling and the 256K scheme
@@ -293,14 +310,14 @@ Pull-based, depth-first, memoised. Per node: (1) cache key = blake3 over type_id
 6. **Honest limit**, shown in the inspector and docs: new large features (rivers, lakes, dune fields, glaciers) come only from the solve at S (at most 8192). Refine levels sharpen channels and re-run the local erosion at each scale; they do not create new drainage. If the refine levels are cut for time, the erosion rows in section 7 change to "erosion structure is 4K-8K; above 32K only procedural detail is added".
 
 **Build driver** (`build/`), used for builds above 4096 and for region builds:
-1. **Plan**: classify nodes, compute halos and declared input regions, list tiles, decide which nodes are materialised, estimate bytes and seconds, choose `workers = min(threads, budget / peak_worker_bytes)`.
-2. **Materialisation rule.** A node's output is stored as aligned tiles only if it has a Halo, Pull or Global consumer, or more than one consumer, or is a refine level or a build output. Everything else is fused and computed in memory on the padded tile. Upstream Pointwise nodes are evaluated directly on the padded region; they are not assembled from 9 neighbour tiles.
+1. **Plan**: classify nodes, compute halos and declared input regions, list tiles, decide which nodes are materialised, estimate bytes and seconds, choose `workers = min(threads, (budget - tile cache - resident prepare states) / peak_worker_bytes)`. Fix the compute backend of every node for the whole build and write it to the journal (2.10).
+2. **Materialisation rule.** A node's output is stored as aligned tiles only if it has a Halo, Pull or Global consumer, or more than one consumer, or is a refine level or a build output. Everything else is fused and computed in memory on the padded tile. A node planned on the GPU ends a fused chain; its output counts as one layer in `peak_worker_bytes`. Upstream Pointwise nodes are evaluated directly on the padded region; they are not assembled from 9 neighbour tiles.
 3. **Pull footprints.** The planner uses `input_regions` for reference counts. If one tile's declared footprint on an input spans more than 4 tile rows (for example Placement rotated by 90 degrees), that input's upstream is evaluated once as a world field at `min(8192, request)` and sampled from there, with a notice. Stated limit: a rotated or strongly scaled Placement above 8K reads its source at 8K.
 4. **Preflight**: refuse when free disk is under 1.1 x (output bytes + live scratch + refine-level layers), unless forced. Live scratch = sum over materialised nodes of `live_rows x tiles_per_row x tile_bytes x channels`.
-5. **Context pass**: `prepare` for every Global node, overridden nodes, refine levels, in topological order.
+5. **Context pass**: `prepare` for every Global node, overridden nodes, refine levels, in topological order. `prepare` and all its inputs are always computed with CPU kernels, so the structure does not depend on the compute setting (2.10).
 6. **Tile sweep**: row-major over 2048 tiles; RAM LRU 2 GiB over a disk directory (lz4); reference counts from the plan.
 7. **Write, pyramid, export.** `build/export.rs` runs every Output node for direct and tiled builds: images, raw, terrain mesh, water-surface mesh, point clouds.
-- **Journal and resume**: append-only JSON lines, one per finished tile with blake3 and graph key.
+- **Journal and resume**: append-only JSON lines, one per finished tile with blake3 and graph key. The journal also holds the backend of every node; a resume reads it and does not choose again.
 - **Cancel**: workers stop within 250 ms; finished tiles stay valid; manifest says `"complete": false`.
 - **Region build**: the same driver on a sub-rectangle with its own pixel size. Global nodes still solve the whole world.
 
@@ -318,13 +335,13 @@ Pull-based, depth-first, memoised. Per node: (1) cache key = blake3 over type_id
 
 256K is 2^36 = 68.7 billion pixels (the feature list rounds to 65 billion).
 
-**Build time.** `terrane plan` prints: `seconds = sum over nodes(ns_per_px x pixels x padding_factor) / cores + scratch_bytes / disk_rate`. The hours for a 256K build are **unknown until Q1b measures ns per pixel**. The earlier figure of 1.6 h for a light graph was too low; a rough range from the critics' numbers is 5-10 h for a light graph and days for a graph with full-resolution simulations. The recommended recipe for 256K: simulations at G = 8192 with refine levels, procedural detail at full resolution.
+**Build time.** `terrane plan` prints: `seconds = sum over nodes(ns_per_px x pixels x padding_factor) / threads + gpu_seconds + scratch_bytes / disk_rate`. `threads` is the number the build will really get (2.9). Nodes planned on the GPU leave the first sum and enter `gpu_seconds = sum(gpu_ns_per_px x pixels x padding_factor + transfer_bytes / transfer_rate)`, with values from the calibration on the build machine; without a calibration the plan prints the CPU figure and says so. The hours for a 256K build are **unknown until Q1b measures ns per pixel**. The earlier figure of 1.6 h for a light graph was too low; a rough range from the critics' numbers is 5-10 h for a light graph and days for a graph with full-resolution simulations. The recommended recipe for 256K: simulations at G = 8192 with refine levels, procedural detail at full resolution.
 
 **What will and will not be proved on the dev machine (60 GB disk, 4 cores)**
 - Proved: full 8K (direct at 4K against tiled at 8K, compared on shared pixels; tiled against direct at 4096); full 16K and 32K tiled; optional overnight 64K of a light graph to u16 tiles; bounded memory (peak RSS); resume and cancel; the 256K plan arithmetic; sparse 256K builds (2 x 2 tile blocks at the origin, centre and far corner with seam and precision checks, including refine levels); one full 256K tile row of a light graph; file offsets above 4 GiB with sparse files.
-- Not proved: a complete 256K build, real GPU behaviour and frame rates, timings on more cores.
+- Not proved: a complete 256K build, real GPU behaviour and frame rates, the speed of GPU compute and its results on vendor drivers, timings on more cores. The user's run of `terrane gpu bench` gives the GPU numbers.
 
-### 2.6 Lighting kernels and renderer (terrane-light, CPU)
+### 2.6 Lighting kernels and renderer (terrane-light: the CPU reference; GPU kernel for the horizon scan in 2.10)
 
 - **Max pyramid** (maximum mipmaps).
 - **Horizon scan** (ambient occlusion, sky visibility): per pixel and azimuth (8 draft, 16 final, 32 high) march with growing steps over the pyramid up to radius R; interleaved 4 x 4 direction rotation and a depth-aware blur. `ao = mean(cos^2 e)`; also bent normal and horizon angles. **By default AO and bounce are computed at half resolution with depth-aware upsampling; full resolution only at `Quality::Final`. Beyond 64 px the scan uses 8 directions.** In tiles the full-resolution march is limited to a 256 px halo and continues in the coarse world field.
@@ -353,7 +370,7 @@ impl ViewRenderer {
 - **Geometry: CDLOD**: quadtree, one shared 65 x 65 grid drawn instanced, morphing, skirts. Triangle budget 600k on hardware; the software budget is set from a frame-time measurement in A0 (starting value 150k).
 - **One portable texture path, no optional wgpu features.** Height is `R32Float`, read with `textureLoad` and bilinear interpolation written in the shader (R32Float is not filterable by default). Pages are layers of one 2D array texture: 2048 px + a 2-texel gutter on each side, 16 layers at 8K. Height mips are built on the CPU from the world pyramid so all pages agree. Colour is an `Rgba8UnormSrgb` array with the same gutters. `R16Unorm` is used only if the adapter reports the feature. A V1 test renders across a page boundary and compares with a single-page render.
 - **Software mode** (adapter type Cpu or `TERRANE_SOFTWARE=1`): viewport textures capped at 4096, render scale 0.5, no MSAA, baked light maps only, repaint on change, 30 fps cap. So on this machine the 8K preview is computed and can be exported, but the viewport shades from 4K textures.
-- **Lighting**: sun + hemisphere; `lit` and `ao` light maps computed asynchronously on the CPU, capped at 2K. Analytic aerial perspective and height fog.
+- **Lighting**: sun + hemisphere; `lit` and `ao` light maps computed asynchronously on the CPU (as jobs of the evaluation pool), capped at 2K. Using the GPU horizon kernel for the `ao` map is later (2.10). Analytic aerial perspective and height fog.
 - **Water**: second CDLOD pass, Beer-Lambert tint, Schlick Fresnel, procedural ripples. **Points**: instanced discs with stable decimation; 2M on hardware, 200k on software. **Display modes**: Lit, Albedo, Height ramp, Slope, AO, Shadow, Normal, Mask overlay, Contour overlay, LOD wireframe, Flat 2D with tiling preview.
 - Golden images: `LP_NUM_THREADS` is pinned and the Mesa version is written into the golden manifest; viewport goldens are skipped (not failed) when the version differs.
 
@@ -365,9 +382,279 @@ impl ViewRenderer {
 - Document changes are `Edit`s in `Transaction`s; `apply` returns the inverse. 200 undo steps; one drag is one step.
 - Node actions: the inspector shows `NodeSpec.actions` as buttons, calls `run_action` on a worker and applies the `ActionResult` as one transaction (param edits, graph patch, new paths, new palette, resource edit) or shows the written file.
 - `engine_bridge.rs` is the only file that talks to the evaluator. `terrane-app/src/render_bridge.rs` is the only file that talks to `terrane-view`.
-- Builds run as a `terrane-cli build` child process with JSON-lines progress. Cancel = SIGTERM, SIGKILL after 5 s.
+- Builds run as a `terrane-cli build` child process with JSON-lines progress. The child gets the thread count, the low-priority flag, the compute policy, the GPU adapter and the GPU memory budget from the profile and the settings; the app keeps one preview thread and 256 MiB of GPU memory while it runs (2.9, 2.10). Cancel = SIGTERM, SIGKILL after 5 s.
 - Script targets are resolved through the ui-kit `HitRegistry`, which every widget and canvas item fills each frame, in both test tiers. `ctx.enable_accesskit()` is called when `--dump-ui` or a script is active, because eframe builds the AccessKit tree only on request.
 - Files: project `name.terrane` (JSON) plus `name.assets/`; prefs under `$XDG_CONFIG_HOME/terrane/`; user palettes under `$XDG_DATA_HOME/terrane/palettes/`; autosave every 60 s under `$XDG_STATE_HOME/terrane/autosave/`. Unknown param ids and node types are kept on load and save.
+
+### 2.9 Multithreading (one description for the whole program)
+
+Multithreading is a feature of v1, with settings and tests. This section is the only place that defines the thread model; other sections point here. Every scaling number below is an estimate.
+
+**Threads in the app process**
+
+| Thread | Count | Work |
+|---|---|---|
+| UI (`terrane-ui`) | 1 | egui, input, viewport draw calls. Never evaluates, never waits on a lock held by evaluation |
+| Coordinator (`terrane-coord`) | 1 per preview session | Plans a request, feeds the job scheduler, handles latest-wins and cancel |
+| Evaluation pool (`terrane-eval-N`) | T (the Threads setting) | One rayon pool, created by `eval/threads.rs`, with 8 MB stacks. Runs node jobs, the loops inside nodes, tile jobs, light-map and bake jobs, compression and encoding |
+| IO (`terrane-io-N`) | 2 | File reads and writes only: project, autosave, tile store, exports. IO threads only do system calls |
+| GPU lane (`terrane-gpu`) | 0 or 1 | Runs GPU kernels and waits for the device (2.10). It is the only evaluation thread that may block. Uses almost no CPU |
+
+`terrane-cli` has the same pool, IO threads and GPU lane, and no UI thread. A build started from the app is a separate `terrane-cli build` process with its own pool.
+
+**Four levels of parallel work, one pool**
+1. *Inside a node*: loops through `ops::par` (below).
+2. *Between nodes*: independent branches of the graph. A request is planned first (depth-first, pure: cache keys, input regions, the backend of every node). The planned jobs form a dependency graph. The scheduler (`eval/sched.rs`, used by `eval/exec.rs`) starts a job when all its inputs are done. No job waits for another job, so a pool thread never blocks on a result that sits below it on its own stack (the known rayon deadlock).
+3. *Between tiles*: in tiled requests and builds, a row-major window of tiles is in flight. Tile jobs are jobs of the same scheduler in the same pool.
+4. *Between processes*: the app and its build child.
+
+**No over-subscription**
+- One evaluation pool per process. Nested parallel calls share it by work stealing. Tile workers are pool jobs, not extra threads.
+- The scheduler holds T run tokens: at most T node and tile jobs are started at one time, whatever the memory budget allows. A job that waits inside an `ops::par` call can still steal another job; the tokens bound this, and a debug counter measures the nesting depth (reported in the stress test, with a limit of 4).
+- `RAYON_NUM_THREADS` is ignored; the pool size comes from the setting only. The rayon global pool is built with 1 thread at start, so a library that uses it by mistake (image or EXR encoders) cannot start a second set of threads. Encoders and codecs are called inside the evaluation pool (`pool.install`).
+- A lock is never held across a parallel call. Pool jobs do not block on IO: a finished tile hands its bytes to the IO threads, and writes that are still pending count in the tile window, so a slow disk slows the start of new tiles and never blocks a pool thread on a full channel.
+- GPU work runs on the GPU lane. A pool job never waits for the device.
+- On a software adapter the driver's own threads are extra; the viewport repaints only on change there (2.7).
+- Several windows are several processes (section 4). Each has its own pool; the limit is per process.
+
+**Thread counts.** C = `std::thread::available_parallelism()` (it respects cgroup limits and CPU affinity).
+
+| Case | Evaluation threads T |
+|---|---|
+| App, preview | Auto = C - 1 (minimum 1) |
+| `terrane-cli` started by hand | Auto = C |
+| Build child started from the app | Auto or Inherit = C - 1. While it runs, the app's preview pool drops to 1 thread. The two can add up to C; the UI thread is extra |
+| A number in the setting, the profile or `--threads` | That number, clamped to 1 ... C |
+
+`terrane plan` and the time formula use the number the build will really get.
+
+**Settings**
+
+| Setting | Where | Values | Default |
+|---|---|---|---|
+| Threads | Settings > Performance; `--threads`; `TERRANE_THREADS` | Auto, 1 ... C | Auto |
+| Threads for this build | Build profile field `threads` | Inherit, Auto, 1 ... C | Inherit |
+| Low-priority background mode | Settings > Performance; profile field `low_priority`; `--low-priority` | on, off | on for builds started from the app, off in the CLI |
+
+Low priority sets nice +10 on the build process and asks for the idle IO class. The IO class is best effort: it has an effect only with the BFQ disk scheduler. In the app the evaluation threads always run at nice +5, so the UI thread wins when both want a core.
+
+**Determinism: on the CPU path the result never depends on the thread count**
+- Fixed chunking: `ops::par` cuts work into bands of 32 rows (`BAND_ROWS`) or into chunks of a size the caller fixes, whatever the thread count.
+- Ordered reduction: `map_reduce`, `map_chunks` and `for_blocks_collect` give one value per band, chunk or block and combine them in index order on the calling thread. Sums, means and the volume rule use only these.
+- Randomness: only `ops::hash(seed, salt, ix, iy, round)` keyed by world cell. Where a kernel wants a stream, it is seeded per world-aligned block (`for_blocks`), never per thread and never per band.
+- Parallel updates are Jacobi (read old, write new) or merged in a fixed order (`for_blocks_collect`, then a merge in block order). No atomics on float data.
+- The order in which jobs finish changes nothing: a job's inputs are fixed by its cache key.
+- The choice between CPU and GPU kernel does not look at the thread count (2.10). All equal-bits promises and tests for thread counts are for a fixed backend plan; the tests use `--compute cpu`.
+
+```rust
+// crates/terrane-core/src/ops/par.rs (MT1a). Kernels and nodes use these; they do not call rayon directly.
+pub const BAND_ROWS: u32 = 32;
+pub fn for_rows(h: u32, f: impl Fn(Range<u32>) + Sync);                          // disjoint row bands
+pub fn for_rows_mut(out: &mut Field, f: impl Fn(Range<u32>, &mut [f32]) + Sync);
+pub fn for_rows_mut_n(outs: &mut [&mut Field], f: impl Fn(Range<u32>, &mut [&mut [f32]]) + Sync); // the same bands of N fields
+pub fn map_reduce<T: Send>(h: u32, map: impl Fn(Range<u32>) -> T + Sync, fold: impl FnMut(T, T) -> T) -> T;
+pub fn for_blocks(r: Region, block_px: u32, f: impl Fn(BlockId, Region) + Sync);  // world-aligned blocks
+pub fn for_blocks_collect<T: Send>(r: Region, block_px: u32, f: impl Fn(BlockId, Region) -> T + Sync) -> Vec<T>; // results in block order
+pub fn for_each_chunk(n: usize, chunk: usize, f: impl Fn(Range<usize>) + Sync);  // plain index range: lakes, paths, azimuths, sweep lines
+pub fn map_chunks<T: Send>(n: usize, chunk: usize, map: impl Fn(Range<usize>) -> T + Sync) -> Vec<T>; // results in index order
+pub fn join<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B);
+pub fn sort_by_key<T: Send, K: Ord>(v: &mut [T], key: impl Fn(&T) -> K + Sync);  // stable, same order for every thread count
+```
+
+The owner of MT1a adds helpers on request (a file in `requests/`). Additions are allowed after the freeze, because they are additive.
+
+**What the node contract states** (added to 2.3 before the freeze)
+- `eval` and `prepare` may be called for different regions at the same time on different threads. Nodes hold no mutable state (rule 6 already says this).
+- Parallel loops use `ops::par`. Direct rayon calls, thread spawns, thread-locals that affect results and reading the thread count are contract errors. A clippy `disallowed-methods` rule checks this in `terrane-core` (except `ops/par.rs` and `eval/`), `terrane-light`, every pack crate and the climate crates.
+- `ctx.fetch`, `ctx.coarse` and `ctx.parent` stay on the thread that entered `eval` (unchanged rule). `CtxBackend` is `Send`, because the engine can move a context to the GPU lane.
+- `ctx.cancelled()` is checked at least once per band, chunk or iteration.
+
+**Memory with parallel jobs.** The old depth-first pull kept few intermediate results alive. A scheduler that starts every ready job keeps more. So:
+- A job reserves, before it starts: the bytes of its inputs that it pins + the bytes of its outputs (by kind and channel count; colour is 4 channels) + `NodeCost.mem_layers x padded region bytes` of scratch. The scheduler asks through a small trait, `Reserve { fn try_reserve(&self, bytes) -> Option<Guard> }`, defined in `sched.rs` and implemented by the `Budget` of E1. A job that does not fit waits; one job always runs.
+- An output stays pinned until its last consumer has run (consumer reference count), then it becomes a normal cache entry that can be evicted.
+- Ready jobs are ordered depth-first: the scheduler prefers the job that frees the most pinned bytes, so a wide graph is not opened breadth-first.
+- The build planner subtracts the tile cache and the resident `prepare` states of all Global nodes before it computes `workers`.
+- Example for a build child started from the app on this machine (estimate): 7.5 GB budget - 1 GB app cache - about 0.5 GB viewport textures = about 6 GB; - 2 GiB tile cache = about 4 GB; - `prepare` states of one erosion node at S = 4096 (about 8 layers x 64 MiB = 0.5 GB) = about 3.5 GB. An erosion tile job needs about 12 layers x 29.6 MB = 355 MB, so 3 workers fit (the child has 3 threads). At S = 8192 the states take about 2 GB and the same 3 workers still fit, with little room. A second erosion node at 8192 would reduce the workers; the plan prints this.
+
+**Cancel latency.** Node: 100 ms (rule 5). Preview: a new edit stops the old ladder within 100 ms. Build: 250 ms. GPU work: 2.10.
+
+**Tests**
+- Rule 2 (CPU path): same hash for 1 and 4 threads for all parameter sets; 2 and 7 threads for one parameter set per node in the full tier; direct and tiled.
+- Build: the manifest hashes of one 4096 build with `--compute cpu` are equal for `--threads 1` and `--threads 4`. The backend plan of a build is equal for 1 and 4 threads when both read the same calibration file.
+- `sched.rs` (ready counter, reservation, run tokens, cancel, tile window) has `loom` models. A stress test runs 200 random job graphs with random cancel points at 1 to 8 threads under a 60 s watchdog and checks: no deadlock, never more than T running jobs, every job stops within 100 ms of the cancel, nesting depth at most 4.
+- A wide graph (16 branches at 4096) stays under a 2 GB test budget.
+- A test counts the threads of the process during an export: only the named threads exist.
+- ThreadSanitizer needs a nightly toolchain. It runs as a nightly job on the core tests that reports and does not gate.
+
+**Expected scaling (estimates, not measured; Q1a and Q1b measure 1, 2 and 4 threads)**
+
+| Work | 4 threads against 1 | Note |
+|---|---|---|
+| Pointwise and noise kernels | 3.4-3.8x | |
+| Halo filters, Jacobi iterations | 2.5-3.5x | limited by memory bandwidth |
+| Horizon scan | 3.5-3.8x | |
+| Priority-flood, flat resolution | 1x | sequential by nature |
+| Flow accumulation, implicit stream-power solve | 1-1.5x | order-dependent; only side work is parallel |
+| Hydraulic Erosion `prepare` as a whole | 1.5-2x | |
+| Tiled build of a procedural graph | 3.3-3.8x | until the disk is the limit |
+| Graph with independent branches | no gain on top of the rows above where the nodes already scale; a real gain only where the nodes are sequential (two sequential branches: up to 2x) | the total can never exceed T |
+
+In the app Auto is 3 threads on this machine, so the preview reaches about three quarters of the 4-thread numbers. More cores than 4: not measured here; the README says so.
+
+### 2.10 GPU compute (wgpu compute shaders, WGSL)
+
+GPU compute is a planned feature. A node may have a GPU kernel next to its CPU kernel. **The CPU kernel is mandatory and is the reference.** No node needs a GPU. The development machine has no GPU: correctness is tested on software Vulkan (lavapipe); speed is not. Every speed-up number in this plan is an estimate until the user's benchmark (below) measures it.
+
+**What freezes when.** The GPU hook has two sides.
+- *Engine side*, frozen with the node contract in E1b: `EvalOpts.compute`, the backend choice in the planning step, the backend tag in the cache key, the attempt wrapper with CPU fallback, `CtxBackend: Send` and a call that discards the outputs of a failed attempt. `Node` and `NodeSpec` do not change.
+- *Kernel side* (`GpuKernel`, `GpuCtx`, `GpuKernelSpec` in `docs/gpu-contract.md`): a draft owned by GP0 until the first kernel of a Global node (GP4b) and the first far-field kernel (GP5) have merged. If both are cut, it freezes with GP4a. This is possible because no pack uses these traits: kernels are attached by `type_id` in a side registry and live in their own crate. The E1b trial runs only a Pointwise and a Halo kernel, so it cannot prove the traits for the other kinds.
+
+```rust
+// crates/terrane-core/src/gpu/ (GP0): types only, no wgpu dependency
+pub enum ComputePolicy { Auto, CpuOnly, GpuPreferred }
+pub struct GpuTol { pub max_abs: f32, pub rms: f32, pub outlier_fraction: f32 }   // in units of the output's scale
+pub struct GpuOutput { pub id: &'static str, pub scale: TolScale /* HeightRange | One */, pub tol: GpuTol }
+pub struct GpuKernelSpec { pub type_id: &'static str, pub for_impl_version: u32, pub kernel_version: u32,
+    pub outputs: &'static [GpuOutput],          // the outputs this kernel can produce
+    pub min_px: u32, pub scratch_layers: u8, pub covers: GpuCovers /* Eval in v1; PrepareAndEval is reserved */ }
+pub trait GpuKernel: Send + Sync + 'static {
+    fn spec(&self) -> &'static GpuKernelSpec;
+    fn supports(&self, _p: &Params, _q: Quality, _l: LevelInfo, _caps: &GpuCaps) -> bool { true }
+    fn eval(&self, ctx: &mut EvalCtx, gx: &mut dyn GpuCtx) -> Result<(), GpuError>;   // runs on the GPU lane thread
+}
+pub trait GpuCtx {                         // implemented by terrane-gpu
+    fn caps(&self) -> &GpuCaps;
+    fn upload(&mut self, f: &Field) -> Result<GpuBuf, GpuError>;
+    fn upload_raw(&mut self, words: &[u32]) -> Result<GpuBuf, GpuError>;         // tables, pyramids, integer data, state from prepare
+    fn alloc(&mut self, w: u32, h: u32, channels: u8) -> Result<GpuBuf, GpuError>;
+    fn program(&mut self, id: &'static str, wgsl: &[&'static str], entry: &'static str) -> Result<GpuProg, GpuError>;
+    fn dispatch_rows(&mut self, p: GpuProg, binds: &[GpuBind], uniforms: &[u8], grid: [u32; 2]) -> Result<(), GpuError>; // the runtime cuts the grid into row strips
+    fn checkpoint(&mut self) -> Result<(), GpuError>;                            // flush, poll, cancel check, watchdog
+    fn cpu(&mut self, f: &mut (dyn FnMut() + Send));                             // CPU part of a kernel, run in the evaluation pool
+    fn readback(&mut self, b: GpuBuf, kind: FieldKind, core: Region) -> Result<Field, GpuError>; // core region only
+}
+pub trait GpuExecutor: Send + Sync { /* caps, run(job, reserve_bytes), shrink(bytes), status */ }
+pub struct GpuRegistry { /* type_id -> &'static dyn GpuKernel */ }
+pub trait CostModel: Send + Sync { fn prefers_gpu(&self, k: &GpuKernelSpec, ref_px: u64, bytes_up: u64, bytes_down: u64) -> bool; }
+pub struct CostTable { /* per kernel: gpu_ns_per_px, cpu_wall_ns_per_px; up_rate, down_rate, t_fixed */ }
+pub enum GpuError { Unsupported, OutOfMemory, DeviceLost, Validation(String), Timeout, Cancelled, NonFinite }
+```
+
+- `EvalOpts` gains `compute: Option<GpuSetup { executor: Arc<dyn GpuExecutor>, kernels: Arc<GpuRegistry>, policy, cost: Arc<dyn CostModel> }>`. `None` means CPU, as today. `terrane-core`, `terrane-light` and all packs build without wgpu.
+- `CostModel` and `CostTable` belong to GP0 (with the static `min_px` model). GP2 only supplies the measured model. So no M0 file needs a type from an M2 package.
+- A kernel whose `for_impl_version` differs from the node's `impl_version` is not attached ("stale kernel") and the node runs on the CPU. The quick CI tier reports it as a warning. The full tier at the end of a milestone fails on it. The pack author files `requests/<kernel package>.toml`; after a kernel package has merged, the integrator owns its kernel files.
+- `ops::hash` is defined in 32-bit word operations only, with test vectors, so WGSL gives the same integers. World cells (i64) are passed to WGSL as two u32 words. WGSL has no 64-bit integer and no f64 type. The shared WGSL sources (hash, cell arithmetic on two words, common bindings) are `&'static str` constants in `terrane-core::gpu::wgsl`, next to the CPU hash vectors, so the kernel crate needs no wgpu crate to use them.
+- WGSL kernels use + - * /, `sqrt`, `min`, `max`, `floor`, `abs`, `clamp`. `sin`, `cos`, `exp`, `pow` only with a wider tolerance written in the kernel spec. Drivers may still contract `a*b+c` and do not round division and `sqrt` exactly. That is fine for smooth outputs. For outputs with jumps (cell ids, thresholds of the Collapse mode, hard masks) one bit can flip a whole value, so those outputs are compared by `outlier_fraction`, and id outputs are not produced by GPU kernels at all: a request that wants an output outside `spec.outputs` is planned on the CPU.
+- Tolerances are stated in the output's scale: the world height range for heights (4096 m by default), 1.0 for masks, AO and other 0..1 maps.
+
+**Where a kernel runs.** `GpuKernel::eval` runs on the GPU lane thread. This thread may block on the device; pool threads never do. The CPU parts of a kernel (a max pyramid, the non-finite scan of the result) go through `gx.cpu(..)`, which runs them in the evaluation pool while the lane waits. One lane thread means one GPU job in flight in v1. `ctx.fetch`, `ctx.coarse` and `ctx.parent` are called on the lane thread, which is the thread that entered `eval`.
+
+**Crates.** `terrane-gpu` (runtime; depends on core and wgpu). `terrane-gpu-kernels` (kernels and WGSL files; depends on core and light, neither has wgpu; its tests dev-depend on `terrane-gpu`, `terrane-testkit-gpu` and the one pack under test). `terrane-testkit-gpu` (rule 12; a separate crate and not a feature of the testkit, so a workspace test run never makes a pack compile wgpu). `terrane-app` links `terrane-gpu`. `terrane-cli` links it behind the cargo feature `gpu` (on by default); CLI packages build with `--no-default-features` in their own small targets. The second shared target `target-gpu/` serves only `-p terrane-gpu -p terrane-gpu-kernels -p terrane-testkit-gpu` runs and the full CLI build of I0 and GP6. So wgpu compiles twice, in `target-app/` and in `target-gpu/` (estimated 3-4 GB each).
+
+**Device selection and capability checks**
+- Vulkan backend only. With no Vulkan adapter, GPU compute is off and everything runs on the CPU.
+- Adapter order: discrete, integrated, virtual, then software. Override: Settings > Performance > GPU, `--gpu-adapter <name|index>`, `TERRANE_GPU_ADAPTER`.
+- A software adapter (type Cpu, for example lavapipe) is never used by Auto, because it is slower than the CPU kernels. Tests force it with `TERRANE_GPU_ALLOW_SOFTWARE=1` or `--gpu-allow-software`.
+- **Fields live on the GPU as storage buffers (`array<f32>`, channels interleaved), not as textures.** Reason: read-write storage textures exist portably only for 1-channel 32-bit formats, and `R32Float` is not filterable without an optional feature. Buffers work for 1, 2 and 4 channels with no optional feature.
+- Checked at start and written to the log and to `terrane gpu info`: `max_storage_buffer_binding_size` and `max_buffer_size` (the adapter's real values are requested; the portable minimum is 128 MiB and 256 MiB), `max_storage_buffers_per_shader_stage` (kernels use at most 8), compute workgroup limits (kernels use 8 x 8), `max_texture_dimension_2d` and `r32float` storage support (both recorded only), `TIMESTAMP_QUERY` (optional), and the size of the device-local memory heaps (below).
+- A job whose largest buffer exceeds the binding limit cannot run on the GPU. This is checked in the planning step for the largest job of the session or build, so the node is then on the CPU for all of it. With the portable minimum a padded 2720 x 2720 tile fits (29.6 MB per channel, 118 MB for colour); a direct 4096 colour field (256 MB) does not.
+
+**Own device.** Compute uses its own wgpu device on the same adapter as the viewport. This isolates validation errors and buffer bookkeeping, gives the CLI and the app one code path, and leaves kittest unchanged. It does **not** protect against a GPU reset: a driver fault or reset on real hardware usually takes every device of the process on that GPU, the window's device included, and eframe has no recovery for it. So A0 adds a device-lost handler on the viewport device: autosave, then a banner "The graphics device was reset. Restart Terrane to continue." (tested with a simulated loss). Price of the own device: no zero-copy from a kernel into a viewport texture (later).
+
+**GPU memory budget.** wgpu cannot read GPU memory. At start the runtime reads the sizes of the device-local heaps through the raw Vulkan handle (`VK_EXT_memory_budget` when present); the E0a spike checks that this works with the pinned wgpu version. Setting `gpu_mem_budget`: Auto = min(2 GiB, 40 % of the largest device-local heap) minus the estimate of the viewport's own textures (0.6-0.8 GB at 8K, estimate), at least 256 MiB; 512 MiB when the heap size is unknown; user range 256 MiB to 16 GiB (Settings and `--gpu-mem`). A job reserves `(inputs + outputs + scratch_layers) x padded bytes` before it starts and waits when it does not fit; waiting never changes the backend. Staging buffers for upload and readback are host memory on every adapter, and on integrated and software adapters the whole GPU pool is host memory: both are charged to the RAM `Budget`. The budget is the defence against running out of GPU memory. A clean out-of-memory error is not reliable on real drivers (over-commit often ends in a device loss or in swapping); the runtime still empties its pool and retries once when it gets one, as best effort. While a build child runs, the app shrinks its GPU pool to 256 MiB.
+
+**Tiling.** Requests above 4096 already arrive as 2048 tiles with halo (2.4, 2.5); the same tiles go to the GPU, no second tile scheme.
+
+**Sliced dispatch.** No kernel sends one long dispatch. `dispatch_rows` cuts every grid into row strips and calls `checkpoint()` between them; the horizon kernel also cuts by azimuth, and iteration kernels send iterations in batches. Strip height: set from the calibration so one strip takes about 20-50 ms (estimate) on the user's adapter; a fixed 64 rows on software adapters and before a calibration exists. This keeps the desktop compositor responsive, stays under the hang check of GPU drivers and bounds cancel. `terrane gpu bench` reports the longest single dispatch and marks any above 100 ms.
+
+**Transfer and readback.** v1 reads every GPU result back at once; the CPU cache stays the only source of truth. Upload: `queue.write_buffer` of the padded inputs. Readback: a crop pass, a copy to a pooled `MAP_READ` staging buffer, `map_async`. Only the core region and only outputs that `ctx.wants()`. Estimate: 5-30 ms each way for one padded tile on hardware. **No buffer is reused between nodes in v1**: after readback the engine still changes a result on the CPU (mask blend, validation, resample adapter, 16-bit colour cache), and a consumer's input is its own padded region put together from tiles, so a resident GPU copy would be wrong data. The pool reuses allocations only. Keeping chains on the GPU is later (it needs lazy readback).
+
+**When the GPU is not used**
+- Pointwise nodes with inputs (Field Math, Remap, Clamp, colour maps) at any size in v1: the transfer costs more than the work.
+- A session or build whose largest job for that node is below the kernel's `min_px` (defaults: sources 512 x 512, filters and iterations 1024 x 1024).
+- `prepare` of every Global node, and every evaluation made for a context pass (rule below).
+- Algorithms that are sequential by nature (list below).
+
+**Backend choice: in the planning step, from static inputs only** (`eval/backend.rs`)
+
+The backend of every node is fixed when the request is planned, and it is part of the plan: once per graph edit for a preview session (all rungs of the ladder and all tiles use it), once per build (written to the journal). The inputs are: the policy; the adapter and its limits; whether a kernel is attached, `supports()` the parameters and can produce the wanted outputs; the stored self-test result; the stored calibration; and the largest job of the session's top rung or of the build. The inputs are **not**: the thread count, the size of the single request, the free memory at that moment. So:
+- the preview does not switch backend between rungs, and the terrain does not shift while it refines;
+- the same graph on the same machine gets the same plan for every thread count;
+- a new self-test result or calibration takes effect at the next edit or build, never inside a ladder.
+
+The GPU is chosen only if all of these hold: the policy is not CPU only; a hardware adapter is present (or software is forced); a kernel is attached, supports the parameters and outputs; the kernel passed the self-test on this adapter and driver; the largest job fits the limits; and
+- **Auto**: `t_gpu < 0.7 x t_cpu` for the reference job, with `t_gpu = t_fixed + upload_bytes / up_rate + px x gpu_ns_per_px + readback_bytes / down_rate` and `t_cpu = px x cpu_wall_ns_per_px`. Both rates come from the calibration on the user's machine (2-5 s, estimate; stored per adapter and driver version). `cpu_wall_ns_per_px` is measured once with the Auto thread count and stored; the Threads setting is not read. (A user who sets Threads to 1 can thus get a CPU choice that is slower than the GPU; "GPU preferred" is the switch for that.) Without a calibration the static rule `px >= min_px` is used.
+- **GPU preferred**: the cost test is skipped.
+- **CPU only**: never.
+
+Setting: Settings > Performance > Compute (Auto, CPU only, GPU preferred); build profile field `compute` (Inherit, Auto after benchmark, Auto, CPU only, GPU preferred); `--compute auto|cpu|gpu` on every command that evaluates. The status bar shows the active backend and adapter. The node inspector shows which backend computed the last result, and why.
+
+**Structure is always computed on the CPU.** A GPU result is within a tolerance of the CPU result, but nodes after it can make discrete choices: flow routing and priority-flood pick receivers, lakes get a table, and a 2e-5 change can move a river. So: `prepare` always runs the CPU kernel, and every evaluation made for a context pass (the inputs of `prepare`, at S or at the 2x supersample) runs with CPU kernels, in the preview and in builds. The drainage, the lakes, the dune field and every other structure that comes from a `prepare` are therefore bit-equal on every machine and for every compute setting, and the stable-layout promise of 2.5 holds. GPU kernels are used only for tile-phase work and for work that feeds no context pass. Prices, stated: (1) a node that feeds a Global node is computed twice at the context resolution when it is also viewed on the GPU (once CPU-tagged, once GPU-tagged); (2) a preview at or below S of a graph that ends in a simulation uses almost no GPU work; (3) other discrete outputs after a GPU node (scatter points, contour lines, id maps) can differ in a few places from the CPU result. "CPU only" removes (3).
+
+**Self-test.** At first start on an adapter and driver version (and after a driver change), every kernel runs a 256-512 px probe on the real device and is compared with the CPU reference at its tolerance. A kernel that fails is off on that adapter, with a notice. Results are cached under `$XDG_CACHE_HOME/terrane/gpu/`. Until the test is done, nodes run on the CPU. This is the only check that runs on the user's real GPU.
+
+**Fallback (one rule for preview and builds).** A GPU attempt fails on any `GpuError`, on a non-finite output, or when the watchdog sees no finished checkpoint for 10 s (100 s on a software adapter). Then: the outputs of the attempt are discarded; the request is cancelled; the kernel is switched off for the session; the request is planned again, so the node and everything after it get CPU-tagged keys; tiles of that node that the GPU already made in this request are not used. Nothing is ever stored under a GPU tag unless the GPU made it, and no layer mixes backends. The user sees one notice ("Blur ran on the CPU: GPU out of memory"). A lost device is created again once; a second loss turns GPU compute off for the session with a banner.
+
+**Strict mode for tests.** A silent fallback would let a parity test compare CPU with CPU. With `TERRANE_GPU_STRICT=1` (set by `terrane-testkit-gpu` and by every forced-GPU build in CI) any `GpuError` is a test failure, and the tests assert from the evaluation stats or the manifest that the kernel really ran on the GPU.
+
+**Builds.** `terrane build --compute auto|cpu|gpu [--gpu-adapter ..] [--gpu-mem ..] [--threads ..] [--low-priority]`. Headless with a GPU: the same executor. Headless without a GPU or without Vulkan: CPU, one log line, same exit codes.
+- The plan step fixes the backend of every node and writes it to the journal. A resume reads it from the journal and does not choose again.
+- Profile default `compute = Auto after benchmark`: the GPU is used in a build only when a `terrane gpu bench` report is stored for this adapter and driver; otherwise the build runs on the CPU and says so. Reason: a final build should not be the first run of a path that no developer has run on a real GPU.
+- A failed tile is tried again up to 3 times (the device is created again when lost). Then `on_gpu_failure` decides: `recompute` moves the node to the CPU and computes its finished tiles and their dependants again; `stop` ends the build cleanly for a later resume and prints the cost of a recompute. Default: `recompute` up to 256 tiles, `stop` above.
+- A resume on another adapter or driver version stops with a message. The user picks `--accept-driver-change` (run the self-test again and continue; finished tiles stay; the manifest records both drivers), `--compute cpu` for the rest (the GPU nodes' tiles are computed again), or a fresh build.
+- The manifest records policy, adapter, driver, the backend of every node, retries and fallbacks.
+
+**Determinism policy**
+
+| Case | Promise |
+|---|---|
+| CPU path | Same bits on every machine and for every thread count (unchanged) |
+| Structure from `prepare` (drainage, lakes, dunes) | Same bits on every machine and for every compute setting, because it is always computed on the CPU |
+| GPU path, same adapter and driver | Same bits from run to run (target; gated on lavapipe) |
+| GPU against CPU, per node | Within the kernel's tolerance |
+| After a GPU node | Smooth nodes stay close. Discrete outputs (points, contour lines, ids) can differ in a few places. Stated in the README |
+| GPU on different vendors | Each within tolerance of the CPU result; not bit-equal to each other |
+| Inside one build or one preview session | One backend per node. The cache key holds a backend tag: `cpu`, or `gpu/<kernel_version>/<adapter and driver hash>`. Downstream keys include it, so results never mix |
+| Seams between GPU tiles | GPU tiled against GPU whole on one device: bit-equal for Pointwise source kernels (integer world cells make this possible); the bounds of rule 3 for the others |
+| Final builds | "CPU only" gives the bit-exact result. Default: decision 13 |
+
+Tolerance targets against the CPU reference, confirmed or changed in writing by GP3-GP5 on lavapipe: noise and other sources 2e-5 of the scale; filters 2e-5; Jacobi iterations (thermal) 1e-3 maximum, 1e-4 RMS, outlier fraction 1e-4 in Collapse mode, and mass within 1e-5 relative; horizon scan 2/255. Goldens always compare the CPU result.
+
+**Which nodes get kernels**
+
+| Order | Node or kernel | Why | Set | Speed-up (estimate, not measured) |
+|---|---|---|---|---|
+| 1 | Noise (fBm, ridged, billow, cellular distance, warp) | source, no upload, heavy per pixel | v1 (GP3) | 5-20x |
+| 2 | Blur (separable Gaussian) | used in many graphs | v1 (GP4a) | 2-6x at 2K and above |
+| 3 | Thermal Erosion, tile phase only | Jacobi iterations with no transfer between them | v1, third on the cut list (GP4b) | 3-10x for the tile phase; no gain at or below S |
+| 4 | Occlusion (horizon scan) | 1-3 CPU minutes at 8K (estimate) | v1, first on the cut list (GP5) | 20-60x |
+| 5 | Hydraulic Erosion tile phase: guided incision and thermal steps | Jacobi; the droplet step stays on the CPU between them | later (GP7) | 2-4x for the tile phase |
+| 6 | Snow Cover relaxation, Wind Sand avalanche and ripples | Jacobi, shares the thermal WGSL | later (GP7) | 5-20x |
+| 7 | Light Bake and Sun Shadow | reuse the horizon kernel; the shadow becomes a per-pixel march | later (GP8) | 10-40x |
+| 8 | Landform sources; fused Pointwise chains, colour maps and resampling kept on the GPU without readback; `prepare` of Jacobi simulations | need a WGSL chain generator, lazy readback, and an answer to the structure rule | later, no package yet | unknown |
+
+The speed-up column is a guess for a mid-range discrete GPU against 4 CPU threads, transfer included. On integrated GPUs noise and blur may show no gain; the Auto rule then keeps them on the CPU.
+
+**Effect on a whole graph in v1 (estimate).** A graph of noise and blur without a simulation: 3-10x in the preview above 2K. A graph ruled by Hydraulic Erosion: **no gain in v1** in the preview (the solve is `prepare`, on the CPU), and a small gain in large builds from the noise, blur, thermal and occlusion tiles; 1.2-2x for its tile phase only after GP7.
+
+**Stays on the CPU, said plainly**
+- `prepare` of every Global node in v1 (the structure rule). Thermal Erosion runs all its `iterations` in `prepare` at S and only `talus_detail` iterations per refine level in the tile phase, so its GPU kernel helps in builds and preview rungs above S, not below.
+- Priority-flood, flat resolution, receiver graphs, MFD flow accumulation, the implicit stream-power solve (Hydraulic Erosion, Water Bodies, flow kernels E4): they follow a global order. GPU forms exist in the literature but need many data-dependent passes. Not planned. So the drainage solve does not get faster with a GPU.
+- Batched droplet erosion: each droplet walks a path and adds to cells others also write. That needs float scatter-add, which WGSL does not have. A GPU form would be a different algorithm (a grid pipe model) with its own CPU reference and a different look. Later, as a separate mode, not a silent swap.
+- The constrained lake fill of Water Bodies, Poisson scatter, the banded distance transform, the slab model of Wind Sand, all Vector nodes, the camera ray-marcher (later).
+- The climate kernel of the end phase (N21a): CPU, multithreaded through `ops::par`.
+- The Tempestarium export (X1) always evaluates with CPU only, so the exported file is equal on every machine.
+
+**Testing without a GPU**
+- Conformance rule 12 (GPU parity, crate `terrane-testkit-gpu`) runs every kernel on lavapipe in strict mode: GPU against CPU at the kernel tolerance; GPU tiled (3 x 3, odd offset) against GPU whole; the same bits on a second run; the far corner of a 256K grid; cancel; a GPU node with a painted mask followed by a second GPU node; and fault injection through a wrapping executor (validation error, out of memory, lost device, timeout, at tile 5 of 16 in a tiled request) that must end with the CPU bits, one notice, and no GPU-tagged entry of that node in the result.
+- GPU tests run in one process with one shared device, `--test-threads=1`, `LP_NUM_THREADS=2` and a 2-thread pool, because lavapipe has its own threads and compiles every shader with LLVM. In the quick tier rule 12 runs only for changed kernels at 256 px. The E0a spike measures the shader compile time and one 1024 dispatch on lavapipe; the cancel gate for software adapters (target 1 s) is fixed from that number.
+- lavapipe proves the WGSL and the plumbing. It does not prove vendor drivers. The self-test on the user's machine covers that.
+- Speed is not measured on this machine. Docs and UI say "estimate" next to every GPU number until a report exists.
+- **`terrane gpu bench [--out <dir>]`** (GP6) is run by the user on a GPU machine: adapter, limits and heap sizes, self-test result, upload and readback rates, ns per pixel of every kernel on CPU and GPU at 1K, 2K and 4K, the longest single dispatch, one small tiled build on both backends, and the largest difference found. It writes `terrane-gpu-report.json` and `.md` and stores the calibration. Also `terrane gpu info` and `terrane gpu selftest`.
+
+**Viewport.** Nothing moves in v1: the viewport keeps its CPU light maps (2.7). The Occlusion node gets the GPU kernel; using it for the viewport AO map, and real-time shadows in the fragment shader, are later.
+
+**Cost and cut order.** M0 gains MT1a, MT1b, E1d, GP0, GP1a and GP1c (all before the freeze; GP0 and MT1a hand over their signatures first, so E1 can start against them). M1 gains GP1b. M2 gains GP2, GP3, GP4a, GP4b. M3 gains GP5, GP6. M5 gains GP7, GP8. If time runs short the cuts are, in this order: GP5; the measured cost model in GP2 (the static thresholds stay); GP4b. Not cut: MT1a, MT1b, E1d, GP0, GP1a, GP1b, GP1c, GP3, GP4a, the self-test, the fallback and `terrane gpu bench`. Without those the feature would not be real. If GP1a slips, E1b freezes the engine side with the mock executor, and the lavapipe trial follows as an additive check.
 
 ## 3. Node catalog by pack
 
@@ -435,8 +722,8 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 ### 3.11 erosion (N11; kernels inside the pack crate)
 - **Hydraulic Erosion**. In `height`, opt `hardness`, `rain`, `area`, `loose`, `masks`. Out `height`, `flow`, `flow_dir`, `wear`, `deposit`, `sediment`, `soil_flow`, `masks`.
   `prepare`: stream-power law with deposition solved implicitly in O(n) (Braun and Willett 2013; Cordonnier et al. 2016; Yuan et al. 2019) on a pyramid from the base level 512 to S. Each finer level inherits receivers from its parent (stable structure). Filled surface and flats: plain labelled priority-flood plus an integer flat-resolution pass, no epsilon. Thermal iterations after each level.
-  `eval` at each refine level and at the final level: (a) add the parent delta; **the re-added input detail is damped where material was deposited or water flows: `detail *= 1 - saturate(deposit + channel)`**, so river beds and deposit flats stay smooth; (b) guided incision, 8 Jacobi iterations with the frozen discharge; (c) droplet detail (Beyer 2015) as batched Jacobi rounds, hashed by world cell; (d) 8 thermal iterations. Halo 336 px, `align_px` 4. With `preserve_volume` the deposit is rescaled so deposit equals wear; `volume_delta` is always reported. Estimated 3-4 s at 1K, 2-3 min at 8K.
-- **Thermal Erosion** (thermal and gravitational). Two layers (bedrock, debris), Jacobi over 8 neighbours; `talus`, `iterations`, `talus_detail`, `mode` Talus | Collapse, `anisotropy`, `direction`, `area` and `removal` masks, `erode_bedrock = false` (the no-erosion option). Out `height`, `debris`, `wear`, `soil_flow` (accumulated loose-material flux), `masks`. Mass exact outside removal areas. Tile-phase pyramid at 1/4, 1/2, full with `align_px` 4.
+  `eval` at each refine level and at the final level: (a) add the parent delta; **the re-added input detail is damped where material was deposited or water flows: `detail *= 1 - saturate(deposit + channel)`**, so river beds and deposit flats stay smooth; (b) guided incision, 8 Jacobi iterations with the frozen discharge; (c) droplet detail (Beyer 2015) as batched Jacobi rounds, hashed by world cell; (d) 8 thermal iterations. Halo 336 px, `align_px` 4. With `preserve_volume` the deposit is rescaled so deposit equals wear; `volume_delta` is always reported. Estimated 3-4 s at 1K, 2-3 min at 8K on the CPU (4 cores). No GPU kernel in v1: `prepare` is sequential by nature and always runs on the CPU; a GPU kernel for the incision and thermal steps of the tile phase is in the later set (2.10).
+- **Thermal Erosion** (thermal and gravitational). Two layers (bedrock, debris), Jacobi over 8 neighbours; `talus`, `iterations`, `talus_detail`, `mode` Talus | Collapse, `anisotropy`, `direction`, `area` and `removal` masks, `erode_bedrock = false` (the no-erosion option). Out `height`, `debris`, `wear`, `soil_flow` (accumulated loose-material flux), `masks`. Mass exact outside removal areas on the CPU; within 1e-5 relative with the GPU kernel. `prepare` runs all `iterations` at S on the CPU. The tile phase adds the parent delta and runs `talus_detail` iterations in a pyramid at 1/4, 1/2, full with `align_px` 4. GPU kernel in v1 (GP4b, third on the cut list) for the tile phase only: it helps in builds and preview rungs above S, not at or below S.
 - **Talus Apron** (thermal limited to slopes above a cliff angle; debris only), **Debris Settle** (droplets that move only the loose layer; out `soil_flow`), **Cut Deepen** (incision with no deposition, alternated with Collapse), **Rill Lines** (droplets with deposition off; path density mask and `flow_dir`).
 
 ### 3.12 water (N12)
@@ -491,7 +778,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 
 ## 4. App UX summary
 
-**Window** (minimum 1100 x 700, default 1600 x 1000). Title bar: `<document name> - Terrane`, with a dot before the name when there are unsaved changes. One document per window; File > New Window opens another process. In-window menu bar (File, Edit, View, Graph, Terrain, Build, Window, Help), toolbar (44), sidebar left (240, 200-360), inspector right (300, 260-420), centre split into 3D viewport and Graph/Stack editor, status bar (state, preview time, cache use, issues, build, and the single-letter keys of the focused pane). Both side panels collapse. Ctrl is the primary modifier wherever the HIG says Command.
+**Window** (minimum 1100 x 700, default 1600 x 1000). Title bar: `<document name> - Terrane`, with a dot before the name when there are unsaved changes. One document per window; File > New Window opens another process. In-window menu bar (File, Edit, View, Graph, Terrain, Build, Window, Help), toolbar (44), sidebar left (240, 200-360), inspector right (300, 260-420), centre split into 3D viewport and Graph/Stack editor, status bar (state, preview time, cache use, compute chip with thread count and GPU adapter or "CPU", issues, build, and the single-letter keys of the focused pane). Both side panels collapse. Ctrl is the primary modifier wherever the HIG says Command.
 
 **Toolbar**: sidebar toggle; `+ Node`; tool control Navigate, Move, Path, Paint, Region (disabled with an explaining tooltip when the selected node has no matching param); preview resolution and pin; Build with profile pull-down (becomes a progress capsule with Cancel); inspector toggle. Items show icon and text label when width allows; below 1300 px labels hide; below 1150 px the least used items move into a `>>` overflow menu.
 
@@ -521,15 +808,15 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 
 **Onboarding**: Welcome sheet (recents, templates, New Blank, Open). Templates (D3): Blank, Mountain Range, Canyon, Dune Field, River Valley, Island and Coast, Glacial Valley, Imported Heightmap, Rock Outcrop, Cliff Face (Scarp landform + Rock Layers + Rock Joints + Volume Displace with horizontal direction), Layered Construction, Layered Erosion (its ice step is optional and is left out if N14 is cut), Planet / Material Tile. Three coach marks. Help > Node Reference is generated from `NodeSpec`.
 
-**Automation**: `terrane-app [FILE] --template --fixtures --script <file.jsonl> --exit-after-script --screenshot --window-size --ui-scale --theme --no-animations --fixed-dt --config-dir --preview-res --threads --dump-ui --record-frames <dir|pipe> --log-json --offscreen`. Script steps: `action`, `click`, `drag`, `key`, `type`, `scroll`, `wait`, `screenshot`, `dump_ui`, `caption`, `assert`. Targets: HitRegistry `label`, `node`/`port`, `pane` + `uv`, `pos`. A failed step writes `failure.png` and the UI dump and exits 1. M1 scripts run on fixture documents (`tests/fixtures/*.terrane`, built from the trial pack, one fixture node per ParamKind). Scripts that need real packs and templates are in Q3.
+**Automation**: `terrane-app [FILE] --template --fixtures --script <file.jsonl> --exit-after-script --screenshot --window-size --ui-scale --theme --no-animations --fixed-dt --config-dir --preview-res --threads --compute --gpu-adapter --gpu-allow-software --dump-ui --record-frames <dir|pipe> --log-json --offscreen`. Script steps: `action`, `click`, `drag`, `key`, `type`, `scroll`, `wait`, `screenshot`, `dump_ui`, `caption`, `assert`. Targets: HitRegistry `label`, `node`/`port`, `pane` + `uv`, `pos`. A failed step writes `failure.png` and the UI dump and exits 1. M1 scripts run on fixture documents (`tests/fixtures/*.terrane`, built from the trial pack, one fixture node per ParamKind). Scripts that need real packs and templates are in Q3.
 
 ## 5. Build and export
 
-**Build tab**: profile pop-up; Area (whole terrain or region); Resolution 1024 ... 262144 with metres per pixel; tiling and halo readout; context resolution; memory budget with estimated peak; seed; bypass cache; output folder template; outputs; estimate of time and disk (output + scratch + refine levels) from the plan formula; Build. During a build: tile grid coloured by state, percent, elapsed, remaining, Cancel, Show Log, Open Folder. Above 4096 tiling is always used. Notices list overrides, Pull inputs read at 8K, and Global nodes whose structure stops at S.
+**Build tab**: profile pop-up; Area (whole terrain or region); Resolution 1024 ... 262144 with metres per pixel; tiling and halo readout; context resolution; memory budget with estimated peak; seed; bypass cache; threads (Inherit, Auto, number); compute (Inherit, Auto after benchmark, Auto, CPU only, GPU preferred) with the backend planned for each node; on GPU failure (recompute, stop); run at low priority; output folder template; outputs; estimate of time and disk (output + scratch + refine levels) from the plan formula; Build. During a build: tile grid coloured by state, percent, elapsed, remaining, Cancel, Show Log, Open Folder. Above 4096 tiling is always used. Notices list overrides, Pull inputs read at 8K, and Global nodes whose structure stops at S.
 
-**Profiles**: `{name, res, tile, context_res, region, seed, vary_seed, bypass_cache, mem_budget, threads, out_dir, outputs[]}`. Built in: Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K (tiles only), Region x4.
+**Profiles**: `{name, res, tile, context_res, region, seed, vary_seed, bypass_cache, mem_budget, threads, compute, low_priority, on_gpu_failure, out_dir, outputs[]}`. Built in: Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K (tiles only), Region x4.
 
-**CLI**: `terrane eval <project> --node --res --out [--action node:id]`, `info`, `nodes`, `plan`, `build <project> --profile|--profile-json --resume --force --progress json`, `bench`, `convert`, `cache`, `palette extract`, `render`. Exit codes: 0 done, 1 error, 2 cancelled, 3 preflight refused.
+**CLI**: `terrane eval <project> --node --res --out [--action node:id]`, `info`, `nodes`, `plan`, `build <project> --profile|--profile-json --resume --force --progress json`, `bench`, `convert`, `cache`, `palette extract`, `render`, `gpu info|selftest|bench`. Global flags on every command that evaluates (`eval`, `plan`, `build`, `bench`, `render`, `export`): `--threads N|auto`, `--compute auto|cpu|gpu`, `--gpu-adapter`, `--gpu-mem`, `--gpu-allow-software`; `build` also accepts `--low-priority` and `--accept-driver-change`. `export tempestarium` always evaluates with CPU only. Exit codes: 0 done, 1 error, 2 cancelled, 3 preflight refused.
 
 **Formats**
 
@@ -558,9 +845,9 @@ Tempestarium is the user's own weather and climate sandbox (repository kosbrown/
 1. `tempestarium-height.png`: 1000 x 1000, 8-bit grey, the whole square terrain, resampled with an area filter. The sea level comes from the Sea Level node when the graph has one, else from a field in the preset. Heights below the sea keep their relative depth, so Tempestarium gets a sea floor. Ordered dither is off (it would add noise to a 200-cell model).
 2. `tempestarium-settings.txt` (and the same as JSON): the exact values to type: Sea level in % = round(100 x (sea - min) / (max - min)), Highest peak in m = max height above the sea, World width in km, centre latitude (from the project's latitude setting, which the sun position already uses). Each value is checked against the Tempestarium range and the file says so when a value was clamped.
 3. Warnings, in the Build notices and in the settings file: world width under 200 km (Tempestarium's minimum; the default Terrane world is 16.4 km, so a weather export needs a larger world or the user accepts the 200 km reading); sea level outside 1-90 %; peak outside 200-9000 m; terrain range under 2 %.
-The export does not change Tempestarium. Test: the exporter's own reader repeats the Tempestarium normalisation and sea test in Rust and checks that land fraction and peak agree with the Terrane terrain within one grey level.
+The export always evaluates with CPU kernels (it is cheap at 1000 px), so the file is equal on every machine. The export does not change Tempestarium. Test: the exporter's own reader repeats the Tempestarium normalisation and sea test in Rust and checks that land fraction and peak agree with the Terrane terrain within one grey level.
 
-**End phase, milestone M5 "Climate" (after delivery M4; not part of v1).** A native port of the Tempestarium model, so the weather runs inside Terrane and its results drive other nodes. The pack is named `climate` (the name `weather` is taken by the mineral-staining pack N18).
+**End phase, milestone M5 "End phase: climate pack and GPU second set" (after delivery M4; not part of v1).** The GPU packages GP7 and GP8 are described in 2.10; GP7 starts after N21b, because N21b may change the nodes that GP7 writes kernels for. The climate kernel runs on the CPU, multithreaded through `ops::par`. A native port of the Tempestarium model, so the weather runs inside Terrane and its results drive other nodes. The pack is named `climate` (the name `weather` is taken by the mineral-staining pack N18).
 - **N21a Climate kernel** (crate `terrane-climate`, headless): port of the model to Rust: 200 x 200 grid (the grid size becomes a parameter, 100-400), 30-minute steps, sun, heat, wind with a set direction, water vapour, clouds, rain and snow, soil and snow cover; one full year gives four seasonal means. The ERA5 climate tables by latitude are taken from the Tempestarium file with the attribution that the ERA5 licence needs. Ocean currents and tides are a second step (N21c) and are cut first. Test: for the built-in comparison cases, seasonal means agree with the JavaScript model within a stated tolerance (the two run the same steps; exact bit equality is not promised).
 - **N21b Climate nodes** (pack `climate`): node **Climate** (inputs height, water; params latitude, wind, season, grid size; locality Global with a fixed small grid, so it is cheap in tiled builds; outputs per season: rainfall, snowfall, temperature, wind speed, wind direction, humidity, cloud cover) and node **Weather State** (one moment: season, day, time). Uses: rainfall drives Hydraulic Erosion rain masks and river discharge; temperature and snowfall drive Snow Cover and Ice Flow; rainfall and temperature drive Habitat (vegetation) in place of the simple climate guess; wind drives Wind Sand. Viewport: the climate outputs show as map layers with the standard gradients.
 - **N21c Ocean and tides** (optional): surface currents, sea temperature, tides as extra outputs.
@@ -570,58 +857,75 @@ The export does not change Tempestarium. Test: the exporter's own reader repeats
 
 **The `workPackages` list in the JSON part of this plan is the only source for ownership, dependencies and definitions of done.** The table below is a summary of it.
 
-Order: P0 (plan page). M0: E0a, then E0b, then E1-E8 and B1 in parallel, E1c, E7, then E1b (contract trial and freeze). G1 (name approval) runs during M0. M1 (app shell) starts after E0a/A0; M2 packs start only after E1b **and** G1. M3 after its dependencies. M4 last. I0 (integrator) runs through all of them. Every package: no warnings under `clippy -D warnings`, edits only files it owns, documents public items, ships tests, quick-tier tests finish in 60 s per test with the sizes of section 2.3, uses no name on the deny-list.
+Order: P0 (plan page). M0: E0a, then E0b, then MT1a and GP0 (both hand over their type signatures first), then E1-E8, B1, MT1b and GP1a in parallel, E1d, E1c, E7, GP1c, then E1b (contract trial and freeze, with the thread rules and the engine side of the GPU hook). GP1b runs in M1, GP2-GP4b in M2, GP5 and GP6 in M3, GP7 and GP8 in M5. G1 (name approval) runs during M0. M1 (app shell) starts after E0a/A0; M2 packs start only after E1b **and** G1. M3 after its dependencies. M4 is the delivery; M5 (end phase) follows it. I0 (integrator) runs through all of them, M5 included. Every package: no warnings under `clippy -D warnings`, edits only files it owns, documents public items, ships tests, quick-tier tests finish in 60 s per test with the sizes of section 2.3, uses no name on the deny-list.
 
 | ID | Title | Milestone | Depends on |
 |---|---|---|---|
 | P0 | Plan page (HTML with three diagrams) | Plan | - |
 | E0a | Workspace, module lists, spikes, CI, deny-list | M0 | - |
 | E0b | Types and contract draft, in-memory backend | M0 | E0a |
-| I0 | Integrator (standing) | M0-M4 | E0a |
+| I0 | Integrator (standing) | M0-M5 | E0a |
 | G1 | Name approval gate | M0 | E0b |
-| E1 | Evaluator (direct mode, levels, fusion, preview) | M0 | E0b |
-| B1 | Tile store | M0 | E0b |
-| E1c | Tiled request mode | M0 | E1, B1 |
-| E2 | Ops: filters, geometry, volume rule | M0 | E0b |
-| E3 | Noise and scatter | M0 | E0b |
-| E4 | Flow kernels | M0 | E0b |
-| E5 | IO | M0 | E0b |
-| E6 | Project, resources, paint model | M0 | E0b, E8 |
+| E1 | Evaluator (direct mode, levels, fusion, preview) | M0 | E0b, MT1a, GP0 |
+| B1 | Tile store | M0 | E0b, MT1a |
+| E1c | Tiled request mode | M0 | E1, B1, E1d |
+| E2 | Ops: filters, geometry, volume rule | M0 | E0b, MT1a |
+| E3 | Noise and scatter | M0 | E0b, MT1a |
+| E4 | Flow kernels | M0 | E0b, MT1a |
+| E5 | IO | M0 | E0b, MT1a |
+| E6 | Project, resources, paint model | M0 | E0b, E8, MT1a |
 | E7 | Testkit | M0 | E1, E1c |
 | E8 | Colour library | M0 | E0a |
-| E1b | Contract trial, fixtures, freeze | M0 | E1, E1c, E7, E2, E3, E6 |
-| E9 | CLI skeleton | M0 | E1b, E5 |
+| E1b | Contract trial, fixtures, freeze | M0 | E1, E1c, E7, E2, E3, E6, E1d, GP1a, GP1c |
+| E9 | CLI skeleton | M0 | E1b, E5, GP1a |
 | Q1a | Kernel benchmarks, first baseline | M0 | E2, E3, E4, B1, L1 |
+| MT1a | Parallel helpers (`ops::par`) and thread pools | M0 | E0b |
+| MT1b | Job scheduler | M0 | MT1a |
+| E1d | Parallel plan executor and backend integration | M0 | E1, MT1b, GP0 |
+| GP0 | GPU hook: types, backend choice, fallback, shared WGSL | M0 | E0b |
+| GP1a | GPU runtime, core part | M0 | E0a, GP0 |
+| GP1c | GPU conformance crate (rule 12) | M0 | E7, GP0, GP1a |
 | K1 | UI kit base | M1 | E0a |
 | K2 | UI kit editors | M1 | K1, E8 |
-| A0 | App hosts and panel trait | M1 | K1, E0b |
+| A0 | App hosts and panel trait | M1 | K1, E0b, GP1a |
 | A1 | State, actions, undo, engine bridge | M1 | A0, E1, E6 |
 | A2 | Automation | M1 | A0, A1 |
 | A3 | Graph panel | M1 | K1, A1, A2, E1b |
 | A4 | Stack panel | M1 | K1, A1, A2, E1b |
 | A5 | Inspector panel | M1 | K1, K2, A1, A2, E1b |
 | A6 | Sidebar, toolbar, status bar, welcome | M1 | K1, A1, A2, E1b |
-| L1 | Light kernels | M1 | E0b |
+| L1 | Light kernels | M1 | E0b, MT1a |
 | V1 | Viewport renderer core | M1 | E0b |
 | A7 | Viewport panel and render bridge | M1 | A1, A2, V1, L1, E1c, E1b |
+| GP1b | GPU runtime, robustness part | M1 | GP1a |
 | N01-N19 | Node packs (one crate each) | M2 | E1b, G1, plus kernels (see JSON) |
 | V2 | Viewport renderer features | M2 | V1 |
 | A8 | Viewport tools | M2 | A5, A7, V2, E6, E1b |
 | A10 | Colour library panel | M2 | K2, E8, A1, A2, A6 |
-| B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5 |
-| B3 | Tiled export | M3 | E5, B1 |
-| B4 | CLI build commands | M3 | E9, B2, B3 |
+| GP2 | GPU self-test, calibration, measured cost model | M2 | GP1b, E1b |
+| GP3 | GPU kernel: noise | M2 | GP1a, GP1c, E1b, E3, N01 |
+| GP4a | GPU kernel: blur | M2 | GP1a, GP1c, E1b, E2, N01 |
+| GP4b | GPU kernel: thermal erosion tile phase | M2 | GP1a, GP1c, E1b, N11 |
+| B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5, MT1b, GP0 |
+| B3 | Tiled export | M3 | E5, B1, MT1a |
+| B4 | CLI build commands | M3 | E9, B2, B3, GP1a |
 | A9 | Build panel | M3 | A1, A2, A8, B4 |
-| L2 | Bake and camera render kernels | M3 | L1 |
+| L2 | Bake and camera render kernels | M3 | L1, MT1a |
 | N20 | Pack render, CLI render and palette | M3 | L2, E9, E1b, G1, N16, N17 |
-| A11 | Shell polish, HIG checklist, accessibility | M3 | A3-A10, N08, N09, N17, N20 |
-| Q1b | Measured estimates | M4 | Q1a, B4, packs |
-| Q2 | Scale verification | M4 | B4, N01, N02, N11 |
+| A11 | Shell polish, HIG checklist, accessibility | M3 | A3-A10, N08, N09, N17, N20, GP2, GP6 |
+| GP5 | GPU kernel: horizon scan (Occlusion) | M3 | GP1b, GP1c, GP2, L1, N16 |
+| GP6 | CLI gpu commands and the user's GPU benchmark | M3 | E9, B4, GP2, GP3, GP4a |
+| Q1b | Measured estimates | M4 | Q1a, B4, packs, GP6 |
+| Q2 | Scale verification | M4 | B4, N01, N02, N11, GP4a |
 | D3 | Templates and feature status file | M4 | N01-N19, E9, A11 |
 | Q3 | End-to-end UI suite | M4 | A11, D3 |
 | R1 | Human visual review gate | M4 | D3, Q3 |
-| D1 | Packaging, README | M4 | Q1b, Q2, A11, Q3 |
+| D1 | Packaging, README | M4 | Q1b, Q2, A11, Q3, GP6 |
 | D2 | Explainer and demo video | M4 | D1, Q3, D3, R1 |
+| X1 | Tempestarium export | M4 | E5, E9, MT1a |
+| N21a-c | Climate kernel, climate pack, ocean and tides | M5 | see JSON |
+| GP7 | GPU kernels, second set (erosion tile phase, snow, sand) | M5 | GP4b, N11, N13, N21b, D1 |
+| GP8 | GPU light bake and sun shadow | M5 | GP5, L2, N20, D1 |
 
 ## 7. Coverage matrix (every feature in the user's list)
 
@@ -630,7 +934,7 @@ Status: **v1** = as described; **v1-reduced** = in v1 with the stated limit; **l
 | Group | Feature | Status | Package | Parts and limit |
 |---|---|---|---|---|
 | Headline | Terrain generation from editable shapes | v1 | N02, N05, N03, N08, A8 | Landform (13 kinds), Sketch Height, Profile Sweep, Layer Stack, Move tool |
-| Headline | Hydraulic erosion | v1-reduced | N11 | Drainage is solved at S (max 8192); refine levels sharpen, they add no new rivers. CPU minutes at 8K |
+| Headline | Hydraulic erosion | v1-reduced | N11 | Drainage is solved at S (max 8192); refine levels sharpen, they add no new rivers. CPU minutes at 8K; multithreaded, but no GPU kernel in v1 (the drainage solve is sequential and always on the CPU) |
 | Headline | River simulation | v1-reduced | N12, A8 | River Channel. One channel per guide, no braiding |
 | Headline | Dune simulation | v1-reduced | N13 | Wind Sand at 1K-2K; ripples are procedural |
 | Headline | Road and spline design | v1-reduced | N04, A8 | Route Grade, Assist action, Path tool. No bridges, tunnels, junctions |
@@ -655,7 +959,7 @@ Status: **v1** = as described; **v1-reduced** = in v1 with the stated limit; **l
 | Terrains | Terrain mutations | v1-reduced | E0b, N10, A8 | Variations sheet, Variant node |
 | Terrains | 2.7D terrain and displacement | v1-reduced | N10 | Top envelope + overhang mask |
 | Terrains | Open-ended creation | v1-reduced | N10, V2, D3 | Pattern, Sphere Noise, Cliff Face template; cliffs are steep heightfields |
-| Simulations | Erosion (hydraulic, thermal, gravitational) | v1-reduced | N11 | Same limit as the headline row; thermal mass exact |
+| Simulations | Erosion (hydraulic, thermal, gravitational) | v1-reduced | N11, GP4b | Same limit as the headline row; thermal mass exact on the CPU; GPU kernel for the thermal tile phase (within tolerance, on the cut list) |
 | Simulations | River simulation with reference heightmap | v1-reduced | N12, E1 | One channel per guide |
 | Simulations | Water simulation | v1-reduced | N12, B2, E5 | Static fill; water heightfield and grid mesh export |
 | Simulations | Sand simulation | v1-reduced | N13 | One wind direction per node |
@@ -679,7 +983,7 @@ Status: **v1** = as described; **v1-reduced** = in v1 with the stated limit; **l
 | Color | Geological maps | v1 | N11, N12, N13, N16 | sediment, soil_flow, wear, snow_depth, flow_dir |
 | Color | Water color | v1 | N17 | Water Tint |
 | Color | Weathering | v1-reduced | N18 | Mineral Staining at S |
-| Color | Rendering as light and shadow baker | v1-reduced | L2, N20 | Horizon and sweep methods, CPU |
+| Color | Rendering as light and shadow baker | v1-reduced | L2, N20 | Horizon and sweep methods, multithreaded CPU in v1; the Occlusion node has a GPU kernel (GP5); GPU Light Bake is later (GP8) |
 | Color | Renderer with GI, volume fog, atmosphere | v1-reduced | L2, N20, A11 | One or two bounces; on the cut list |
 | Color | Cartography | v1-reduced | N19 | Map Sheet; labels are contour elevations |
 | Build | 256K builds | v1-reduced | B2, Q2 | Not run end to end here |
@@ -688,14 +992,18 @@ Status: **v1** = as described; **v1-reduced** = in v1 with the stated limit; **l
 | Build | Build area and profiles | v1 | B2, B4, A9 | Profile, seed, bypass cache, output, cancel, resume |
 | Build | Per-node resolution override | v1 | E1, A5 | 256 to 8192 or Inherit |
 | App | HIG layout and behaviour, theme, light/dark, keyboard | v1 | K1, K2, A0-A7, A11 | Screen reader support and Match System are best effort |
+| Added by the user | Multithread support | v1 | MT1a, MT1b, E1d, E1c, B2, E7, A11, A9 | One pool, parallel nodes, branches and tiles; thread and low-priority settings; same CPU result for every thread count. Scaling numbers are estimates until Q1a and Q1b |
+| Added by the user | GPU support (GPU compute for nodes) | v1-reduced | GP0, GP1a-c, GP2, GP3, GP4a, GP4b, GP5, E1d, B2, B4, A11 | First set: Noise, Blur, Thermal Erosion tile phase (cut third), Occlusion (cut first). `prepare` and the drainage solve stay on the CPU. CPU fallback always. Tested on software Vulkan only; speed unmeasured until the user runs `terrane gpu bench` |
+| Added by the user | GPU benchmark on the user's machine | v1 | GP6, A11 | `terrane gpu info`, `selftest`, `bench`; the only source of measured GPU numbers |
+| Added by the user | GPU kernels, second set | later | GP7, GP8 | Erosion tile phase, snow, sand, light bake, sun shadow (M5). Flow routing and droplet erosion stay on the CPU |
 
 ## 8. Risks and mitigations
 
-See the JSON `risks` list (24 items). The five largest: the contract freeze; unmeasured performance; the limit of simulated structure at S; no complete 256K run; and the amount of work (about 65 packages). Cut order if time runs short: refine levels above 32K are not cut (they are required for honest 256K erosion); cut instead, in this order: Ice pack, Camera View render, Habitat Layers table, Map Sheet labels and SVG, Assist route, Contour Surface.
+See the JSON `risks` list (34 items; 10 are about threads and GPU compute). The five largest: the contract freeze; unmeasured performance; the limit of simulated structure at S; no complete 256K run; and the amount of work (85 packages in the JSON list; the thread model and GPU compute add 15 of them). Cut order if time runs short: refine levels above 32K are not cut (they are required for honest 256K erosion); cut instead, in this order (the GPU pieces come first, because every node still works on the CPU without them): GP5 (horizon-scan GPU kernel), the measured cost model in GP2 (static size thresholds stay), GP4b (thermal GPU kernel); then: Ice pack, Camera View render, Habitat Layers table, Map Sheet labels and SVG, Assist route, Contour Surface.
 
 ## 9. Test strategy
 
-- **Node conformance**: the 11 rules of 2.3, per pack (`check_pack`) in the quick tier, registry-wide in the full tier. Sizes per locality; coarse-path set-up (rule 3b) for every Global, Halo-fallback and far-field node.
+- **Node conformance**: the 12 rules of 2.3, per pack (`check_pack`) in the quick tier, registry-wide in the full tier. Sizes per locality; coarse-path set-up (rule 3b) for every Global, Halo-fallback and far-field node.
 - **Contract trial** (E1b): one node per locality and data kind, tiled and direct, before the freeze.
 - **Golden images**: `tests/golden/<node>/<case>.png`, 256 x 256, 16-bit, tolerance 2/65535, plus hillshade PNG. Cap 200 files.
 - **Analytic tests** per pack (talus cone, Halfar, sinuosity, wall shadow length, pyramid rasterisation, contour counts, volume with and without mask, 4096-cell flat at 4000 m for flow routing, dense scatter at several tile splits).
@@ -706,13 +1014,15 @@ See the JSON `risks` list (24 items). The five largest: the contract freeze; unm
 - **Smoke scripts** on fixtures (M1-M3): `open_fixture`, `graph_edit_undo`, `inspector_params`, `stack_reorder`, `spline_edit`, `paint_mask`, `transform_gizmo`, `region_build`, `color_library`, `keyboard_only`. On real packs and templates (A11, Q3): `new_template`, `layers`, `theme_light_dark`, `error_missing_file`, and the e2e scripts.
 - **Performance**: criterion benches per crate; Q1a baseline after M0; Q1b full tables; 25 % regression gate; a Q1b check that the Mountain Range template reaches the 8K rung within the 7.5 GB budget.
 - **CI**: quick tier under 15 minutes for changed crates; full tier in release, nightly and at merges.
+- **Threads** (2.9), all on the CPU path: same hash for 1 and 4 threads per node (2 and 7 threads for one parameter set) and for a 4096 build at 1 and 4 threads; the backend plan is equal for 1 and 4 threads; `loom` models of the job scheduler; a random-graph stress test with cancels under a watchdog (no deadlock, at most T running jobs, cancel latency, nesting depth); a wide graph under a 2 GB budget; a thread-count check during an export; ThreadSanitizer as a nightly job that reports and does not gate.
+- **GPU** (2.10): rule 12 for every kernel on lavapipe in strict mode (one process, one device, `--test-threads=1`, `LP_NUM_THREADS=2`); fault injection for every `GpuError`, also in the middle of a tiled request; a stale-kernel test (`impl_version` mismatch); a test that the stream mask of a noise to Hydraulic Erosion graph is bit-equal for `--compute cpu` and for forced GPU; a 4096 tiled build with the GPU path forced on the software adapter, compared with the CPU build at kernel tolerance and checked for seams; a simulated loss of the viewport device; no speed test on this machine. `terrane gpu bench` is run by the user on real hardware and its report is added to `docs/perf/gpu/`.
 
 ## 10. Decisions only the user can make
 
 1. Accept partial proof of 256K (full 16K and 32K, sparse 256K blocks, one 256K tile row)? Recommended: yes.
 2. Accept the palette substitute (2,400 procedural + about 120 curated, not from real landscapes)? Recommended: yes.
 3. Approve the node names (gate G1) before any pack is written. Recommended: review `docs/names.md` once; add any name you know from another product to the deny-list.
-4. Cut order: Ice pack, Camera View render, Habitat Layers table, Map Sheet labels and SVG, Assist route, Contour Surface. Recommended: accept.
+4. Cut order: first the GPU pieces of section 8 (GP5, the measured cost model, GP4b), then Ice pack, Camera View render, Habitat Layers table, Map Sheet labels and SVG, Assist route, Contour Surface. Recommended: accept.
 5. Default context resolution: 4096, with 8192 in the Final and World profiles. Recommended: yes.
 6. Default preview simulation resolution: 1024 (fast, main structure matches the build) or "Same as build" (exact, slower). Recommended: 1024.
 7. Default world: 16,384 m square, heights 0 to 4,096 m. Recommended: yes.
@@ -721,6 +1031,9 @@ See the JSON `risks` list (24 items). The five largest: the contract freeze; unm
 10. Product licence (the LICENSE file in D1). Recommended: decide before D1; proprietary "all rights reserved" by default if no choice is made, because an open licence cannot be taken back.
 11. Visual review (gate R1): who looks at the contact sheets of landform kinds, surface styles, palettes and templates, and when. Recommended: the user, once, after Q3; allow one round of tuning.
 12. Delivery details: silent captioned demo video, English-only UI, tar.gz as the guaranteed package. Recommended: yes.
+13. Default backend. Preview: Auto (GPU where a kernel exists and passed the self-test; results within tolerance of the CPU; rivers and lakes are equal to the CPU result in every case). Final builds: "Auto after benchmark" (CPU until `terrane gpu bench` has run on that adapter and driver, then Auto) or always CPU only (bit-exact on every machine, slower)? Recommended: preview Auto, builds "Auto after benchmark", with "CPU only" as one switch in the profile.
+14. GPU proof: the GPU path is tested only on software Vulkan here. Will you run `terrane gpu bench` on a machine with a real GPU and send the report, once when the first kernels land (M2) and once before delivery? Recommended: yes; without it v1 ships with every GPU speed figure marked as an estimate, and builds stay on the CPU by default.
+15. First GPU set and its cut order: Noise, Blur, Thermal Erosion tile phase, then Occlusion; `prepare` of every simulation (the drainage solve of Hydraulic Erosion included) stays on the multithreaded CPU; cuts in the order of section 8; second set in M5. Recommended: accept.
 
 ## 11. Critic findings and answers
 
@@ -763,3 +1076,38 @@ Blockers and majors are all resolved in the plan text above. One line each:
 35. **(minor) HIG gaps.** Accepted. HIG checklist in section 4, owned by K1 and verified in A11.
 36. **(minor) Table and JSON disagree.** Accepted. The JSON is the only source; the table is a summary; D1 depends on A11 and Q3.
 37. **(minor) Missing decisions and the plan page.** Accepted. Decisions 10 and 11; package P0 renders this plan as one HTML page with three diagrams before the build phase.
+
+### Change of 2026-12-18: GPU support and multithread support
+
+The user asked for GPU support and multithread support. The architect's addition (sections 2.9 and 2.10) was reviewed by two critics. Findings that both critics made are listed once.
+
+38. **(blocker) The GPU hook is synchronous, but pool threads may never wait.** Accepted. Kernels run on the GPU lane thread, the only evaluation thread that may block; CPU parts of a kernel run in the pool through `gx.cpu`; one GPU job in flight in v1; `CtxBackend: Send` and a discard call are in the contract (2.9, 2.10, E0b, GP0).
+39. **(blocker) Under Auto the backend depended on the thread count and the request size.** Accepted. The backend is fixed in the planning step, once per preview session or build, from static inputs; the thread count is not an input. Equal-bits promises for thread counts are for a fixed backend plan and are tested with `--compute cpu`; a test checks that the backend plan is equal for 1 and 4 threads.
+40. **(blocker) The hook would freeze after a trial of two kernels of two kinds.** Accepted, with the second of the two offered fixes: only the engine side freezes in E1b; the kernel-side traits stay a draft owned by GP0 until GP4b (Global node) and GP5 (far field) have merged. `upload_raw` was added for tables, pyramids and state. Not accepted: two more trial kernels before the freeze. Reason: they would put more GPU work on the path that every pack waits for, and the later freeze costs nothing because no pack uses these traits.
+41. **(major) Cache key and fallback did not fit together.** Accepted. One rule for preview and builds: a failed attempt is discarded, the request is cancelled and planned again with the kernel off; nothing is stored under a GPU tag unless the GPU made it; budget pressure makes a job wait and never changes the backend; a self-test or calibration result takes effect at the next edit or build. Tests in E1d and GP1c (fault at tile 5 of 16).
+42. **(major) A silent fallback hides failures in tests; the 10 s watchdog was per job.** Accepted. Strict mode `TERRANE_GPU_STRICT=1`; tests assert that the kernel ran on the GPU; the watchdog is per checkpoint and is 100 s on software adapters.
+43. **(major) Single long dispatches stall the desktop and break cancel.** Accepted. Sliced dispatch is a runtime rule (`dispatch_rows`, strips of about 20-50 ms, fixed 64 rows on software); the benchmark reports the longest dispatch.
+44. **(major) "A lost compute device cannot take the window down" is an overclaim; clean out-of-memory errors are not reliable.** Accepted. The text now says what the own device does and does not protect against; A0 gets a device-lost handler on the viewport device (autosave and banner); the budget is the defence and the retry is best effort.
+45. **(major) The 2 GiB GPU budget was a guess and ignored host memory.** Accepted. Heap sizes are read through the Vulkan handle (checked in the E0a spike; 512 MiB when unknown); Auto is min(2 GiB, 40 % of the heap) minus the viewport estimate; staging buffers, and the whole pool on integrated and software adapters, are charged to the RAM budget.
+46. **(major) The memory reservation left out pinned outputs, channels, `prepare` states and the child budget.** Accepted. Reservation = pinned inputs + outputs by kind + scratch; consumer reference counts; depth-first order of ready jobs; the planner subtracts the tile cache and `prepare` states; the example was redone for the build child (3 workers, estimate); wide-graph test.
+47. **(major) Ownership cycles: scheduler against `Budget`, backend against `CostTable`.** Accepted. `sched.rs` defines the traits `Reserve` and `CancelFlag`, and E1's types implement them; GP0 owns `CostModel` and `CostTable`, GP2 only supplies the measured model. Not accepted: a dependency of B2 on GP2. Reason: B2 reads cost values through the `CostModel` trait of GP0, so the cut of the measured model cannot block the build driver.
+48. **(major) `ops::par` was too small and the clippy rule covered only packs.** Accepted. Added `for_rows_mut_n`, `for_blocks_collect`, `for_each_chunk`, `map_chunks`, `join`, `sort_by_key`; helpers can be added on request; the rule covers core, light, packs and the climate crates; L2, E5, E6, B3, X1, N21a and N21b got the thread rules.
+49. **(major) Work stealing can invert latency and deepen stacks; a bounded IO channel blocks pool threads.** Accepted in part. Run tokens cap started jobs at T, pool stacks are 8 MB, pending writes count in the tile window, and the stress test checks cancel latency and nesting depth. Stealing between jobs cannot be removed inside one rayon pool; the plan says so and measures the depth.
+50. **(major) Thermal Erosion is a Global node; a tile-phase kernel may accelerate little.** Accepted. 3.11 now says how the iterations split; `prepare` stays on the CPU; the speed-up claim is for the tile phase only and the text says that rungs at or below S do not gain.
+51. **(major) Wrong or unanchored numbers.** Accepted. Hydraulic graphs: no gain in v1; the branch row was corrected; the GPU column names its assumption (mid-range discrete GPU, transfer included); a note covers the 3 threads of the app.
+52. **(major) One GPU fault or a driver update could discard days of tiles; final builds would default to an unproved path.** Accepted. Three retries per tile; `on_gpu_failure = stop` above 256 tiles; a resume after a driver change asks (`--accept-driver-change`); builds default to "Auto after benchmark" (decision 13).
+53. **(major) WGSL has no f64 or i64; contraction and rounding flip discontinuous outputs; "fraction of the range" was undefined.** Accepted. E3 defines noise coordinates without f64 (integer and fixed-point steps, documented for the port); `GpuTol` has `outlier_fraction` and a per-output scale; id outputs are never produced by GPU kernels.
+54. **(major) GP1, MT1, E1 and GP4 were too large.** Accepted. Split into GP1a and GP1b, MT1a and MT1b, E1 and the new E1d, GP4a and GP4b.
+55. **(major) Crate and dependency statements could not all be true.** Accepted. The shared WGSL text moved into `terrane-core::gpu`; rule 12 is the separate crate `terrane-testkit-gpu`; `gpu-kernels` depends on core and light; the CLI has a `gpu` feature; `target-gpu` has a stated use; the check is `cargo tree -e normal`; kernel tests depend on one pack only.
+56. **(major) A GPU tolerance grows through discrete nodes: rivers and lakes could differ between machines.** Accepted. `prepare` and every context pass always run on the CPU, so structure is bit-equal for every compute setting; the remaining limit (scatter points, contour lines, ids after a GPU node) is stated; a test compares the stream mask for CPU and forced GPU.
+57. **(major) Reusing a resident GPU buffer between nodes gives wrong data.** Accepted by removal: no buffer is reused between nodes in v1. Not accepted: an `input()` call with residency lookup. Reason: without reuse it has no purpose, and the kernel-side traits are still a draft when it is needed.
+58. **(major) The thread numbers contradicted each other.** Accepted. One table with C = available parallelism: app C - 1, CLI C, build child C - 1 with the app preview at 1 thread; several windows are several processes.
+59. **(major) plan.html kept false statements.** Accepted for the text: the fact cards, the limits, the diagram labels, the counts, the cut list, risks and decisions were corrected. Not accepted: redrawing the crate diagram and the milestone chart and adding table rows. Reason: the page keeps the layout of the first plan (earlier additions were added as cards too); the page says which packages the chart does not show and points to plan.json.
+60. **(major) The end phase was not planned for.** Accepted. GP7 depends on N21b; M5 is renamed; I0 runs to M5; the climate kernel is CPU with the thread rules; GP8 includes GP5 if GP5 was cut (GP7 likewise for GP4b); X1 always exports with CPU kernels.
+61. **(minor) lavapipe threads and shader compile times make timing tests flaky.** Accepted. One process, one device, `--test-threads=1`, `LP_NUM_THREADS=2`; the E0a spike measures compile and dispatch time before the cancel gate is fixed.
+62. **(minor) The child thread sum and the rayon global pool.** Accepted. Thread numbers are clamped to C; the global pool is built with 1 thread and encoders run inside the evaluation pool. Not accepted: a test that the global pool is never started. Reason: a library can touch it without notice; a 1-thread global pool is the safer guard, and a test counts the threads.
+63. **(minor) Package count.** Accepted. The JSON list has 85 packages; 15 are new.
+64. **(minor) Idle IO class; four thread counts for every node.** Accepted. The IO class is best effort; 2 and 7 threads run on one parameter set per node.
+65. **(minor) Statements left unqualified (Pointwise bit-exact, cancel 100 ms, thermal mass, materialisation).** Accepted. Each now names the CPU path or rule 12; a GPU node ends a fused chain and counts as a layer.
+66. **(minor) Tables, cut orders and old risks disagreed.** Accepted. Section 7 and the JSON coverage list have the same four new rows; decision 4, the old risks about the lavapipe pool, the shared target and the package count, and the E7 scope were updated.
+67. **(minor) CLI, profile and settings gaps.** Accepted. Global flags on every evaluating command; the GPU memory budget is a setting and a flag, not a profile field; A11 depends on GP2 and GP6; the app has `--gpu-allow-software`; a resume reads backends from the journal; a stale kernel is taken off and reported, and fails CI only in the full tier at the end of a milestone.
