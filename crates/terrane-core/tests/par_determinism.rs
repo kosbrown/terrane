@@ -250,11 +250,25 @@ fn only_named_threads_exist() {
     for t in tickets {
         t.wait().unwrap().unwrap();
     }
-    let mut after = threads::process_thread_names();
-    for b in &before {
-        if let Some(i) = after.iter().position(|a| a == b) {
-            after.remove(i);
+    // A new thread carries its creator's name until its own start code renames it, and a pool
+    // returns before all its threads have started; so wait (up to 5 s) until every thread is
+    // past that point. (Without the wait this test failed about 2 times in 100.)
+    let new_threads = || {
+        let mut after = threads::process_thread_names();
+        for b in &before {
+            if let Some(i) = after.iter().position(|a| a == b) {
+                after.remove(i);
+            }
         }
+        after
+    };
+    let t0 = std::time::Instant::now();
+    let mut after = new_threads();
+    while after.iter().any(|n| !n.starts_with("terrane-"))
+        && t0.elapsed() < std::time::Duration::from_secs(5)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        after = new_threads();
     }
     let unnamed: Vec<_> = after
         .iter()
@@ -262,7 +276,7 @@ fn only_named_threads_exist() {
         .collect();
     assert!(
         unnamed.is_empty(),
-        "threads without a terrane name: {unnamed:?}"
+        "threads without a terrane name: {unnamed:?} (before the start: {before:?})"
     );
     // 3 eval + 1 solo + 1 global + 2 IO.
     assert_eq!(after.len(), 7, "{after:?}");
