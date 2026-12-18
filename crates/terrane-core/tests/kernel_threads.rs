@@ -461,8 +461,9 @@ fn terrain2(r: Region, seed: u64) -> Field {
 
 /// Every resample and pyramid path that runs through `ops::par` (M0 close): the resample filters
 /// (`ops::resample`), the box downsample and pyramid (`ops::pyramid`), the residual transfer
-/// (`DeltaOf`), the resample adapter of the evaluator and the tile store's off-grid read. Equal
-/// bits at 1, 2, 3, 4 and 7 threads, and equal to checksums taken from the single-threaded code
+/// (`DeltaOf`) and the resample adapter of the evaluator (the tile store's off-grid read calls the
+/// same `resample` but has no case here; `read_region_resamples_like_the_whole_field` covers it in
+/// `tile::store`). Equal bits at 1, 2, 3, 4 and 7 threads, and equal to checksums taken from the single-threaded code
 /// before the change (commit d9f0a42), so the parallel loops did not change one bit.
 #[test]
 fn resample_and_pyramid() {

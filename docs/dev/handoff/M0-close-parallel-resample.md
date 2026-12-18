@@ -85,8 +85,9 @@ core (before and after alike): indicative only.
 
 ## Remaining issues
 
-- Scaling at 4T is below the plan's pointwise estimate (3.4-3.8x): 1.4-2.6x. These kernels are
-  memory bound (f64 intermediate of the separable filter, 4-8 MB per call) on a shared VM.
+- Scaling at 4T is below the plan's pointwise estimate (3.4-3.8x): 1.4-2.6x. The likely cause
+  (not confirmed by a measurement) is memory bandwidth: f64 intermediate of the separable filter,
+  4-8 MB per call, on a shared VM.
   `Pyramid::build` also copies level 0 on the calling thread (its API returns level 0 as a field);
   avoiding that copy would need an API change. A fused band-local two-pass resample (horizontal
   rows computed per output band, f32 or smaller scratch) would cut memory traffic; not done.
