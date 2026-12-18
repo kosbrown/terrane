@@ -160,7 +160,11 @@ fn filters_and_gradients() {
         || gradient::gradient(&src, out).unwrap(),
         bits,
     );
-    same_for_all_threads("gradient::slope", || gradient::slope(&src, out).unwrap(), bits);
+    same_for_all_threads(
+        "gradient::slope",
+        || gradient::slope(&src, out).unwrap(),
+        bits,
+    );
     same_for_all_threads(
         "gradient::normals",
         || gradient::normals(&src, out).unwrap(),
@@ -295,7 +299,12 @@ fn flow_routing_and_streams() {
                 let st = r.stack().unwrap();
                 let acc = r.accumulate(&st, None).unwrap();
                 let s = streams::extract(&r, &acc, 30.0, &t.region).unwrap();
-                (r.recv.clone(), bits_of(&acc), streams::stream_mask(&acc, 30.0), s)
+                (
+                    r.recv.clone(),
+                    bits_of(&acc),
+                    streams::stream_mask(&acc, 30.0),
+                    s,
+                )
             },
             |v| format!("{v:?}"),
         );
@@ -392,7 +401,12 @@ fn paint_render_and_bake() {
     ];
     for (i, op) in ops.iter().enumerate() {
         let pts = (0..12)
-            .map(|k| [k as f64 * 9.0 - 50.0 + i as f64 * 3.0, (k * k) as f64 * 0.6 - 20.0])
+            .map(|k| {
+                [
+                    k as f64 * 9.0 - 50.0 + i as f64 * 3.0,
+                    (k * k) as f64 * 0.6 - 20.0,
+                ]
+            })
             .collect();
         layer.push(Stroke::new(*op, pts, 7.0 + i as f64)).unwrap();
     }

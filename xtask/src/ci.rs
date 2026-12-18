@@ -363,12 +363,21 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         let base = std::fs::read_to_string(c.root.join("clippy.toml"))
             .map_err(|e| format!("clippy.toml: {e}"))?;
         let shared = clippy_shared_lines(&base);
+        let mut first: Option<(&str, String)> = None;
         for p in [
             "crates/terrane-core/clippy.toml",
             "crates/terrane-light/clippy.toml",
             "crates/packs/clippy.toml",
         ] {
             let t = std::fs::read_to_string(c.root.join(p)).map_err(|e| format!("{p}: {e}"))?;
+            // The determinism rules are the same in every restricted crate (plan 2.9).
+            match &first {
+                None => first = Some((p, t.clone())),
+                Some((q, u)) if clippy_shared_lines(u) != clippy_shared_lines(&t) => {
+                    return Err(format!("{p} differs from {q}; keep the copies identical"));
+                }
+                Some(_) => {}
+            }
             let lines = clippy_shared_lines(&t);
             if let Some(m) = shared.iter().find(|l| !lines.contains(l)) {
                 return Err(format!("{p} lacks the root setting `{m}`"));

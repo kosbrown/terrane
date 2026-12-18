@@ -24,17 +24,18 @@ const THREADS: [u32; 5] = [1, 2, 3, 4, 7];
 /// The value of `d` as something compared by bits (`-0.0`, `+0.0` and NaN payloads differ).
 fn key(d: &Data) -> Vec<String> {
     let f = |x: &Field| {
-        let h = x
-            .data()
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
-                (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3)
-            });
+        let h = x.data().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
+            (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3)
+        });
         format!("{:?} {} {h:016x}", x.region, x.channels)
     };
     match d {
         Data::Field(x) => vec![f(x)],
-        Data::Masks(m) => m.maps.iter().map(|(k, x)| format!("{k}: {}", f(x))).collect(),
+        Data::Masks(m) => m
+            .maps
+            .iter()
+            .map(|(k, x)| format!("{k}: {}", f(x)))
+            .collect(),
         Data::Paths(p) => vec![format!("{p:?}")],
         Data::Points(p) => vec![format!("{p:?}")],
     }
