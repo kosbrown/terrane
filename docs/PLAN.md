@@ -546,6 +546,26 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 
 Tile sets: naming tokens `{name} {channel} {x} {y} {row} {col} {lod}`; any tile size including 2^n+1; `shared_edge`; `y_up`. Height normalisation: fixed world range (default) or measured range. Every build writes `manifest.json` with hashes and `complete`.
 
+### 5.1 Tempestarium: weather export (v1) and climate pack (end phase)
+
+Tempestarium is the user's own weather and climate sandbox (repository kosbrown/Tempestarium, one HTML file). Its "Your own world" panel reads a heightmap and four typed values. The facts below come from its source (`readHeightFile`, `makeWorld`):
+
+- Image: SVG, PNG, WebP or JPG; light = high, dark = low; luminance times alpha; 8 bits. The image is fitted into a 1000 x 1000 square; space outside the image is open sea. Heights are normalised from the darkest to the lightest pixel. An image with less than 2 % range is refused.
+- Typed values: Sea level 1-90 % of the normalised range; Highest peak 200-9000 m (land runs from the coast at 0 m to this value); World width 200-5000 km (west to east, the map is square); latitude as a centre value (-70 to 70) or as north and south edges.
+- The model grid is 200 x 200 cells. Water joined to the map edge, or a large water body, is sea; small closed water is a lake. Sea is deeper where the image is darker.
+
+**v1, package X1 "Tempestarium export" (M4).** An Output preset and a CLI command `terrane export tempestarium <project> --node <id> --out <dir>`. It writes:
+1. `tempestarium-height.png`: 1000 x 1000, 8-bit grey, the whole square terrain, resampled with an area filter. The sea level comes from the Sea Level node when the graph has one, else from a field in the preset. Heights below the sea keep their relative depth, so Tempestarium gets a sea floor. Ordered dither is off (it would add noise to a 200-cell model).
+2. `tempestarium-settings.txt` (and the same as JSON): the exact values to type: Sea level in % = round(100 x (sea - min) / (max - min)), Highest peak in m = max height above the sea, World width in km, centre latitude (from the project's latitude setting, which the sun position already uses). Each value is checked against the Tempestarium range and the file says so when a value was clamped.
+3. Warnings, in the Build notices and in the settings file: world width under 200 km (Tempestarium's minimum; the default Terrane world is 16.4 km, so a weather export needs a larger world or the user accepts the 200 km reading); sea level outside 1-90 %; peak outside 200-9000 m; terrain range under 2 %.
+The export does not change Tempestarium. Test: the exporter's own reader repeats the Tempestarium normalisation and sea test in Rust and checks that land fraction and peak agree with the Terrane terrain within one grey level.
+
+**End phase, milestone M5 "Climate" (after delivery M4; not part of v1).** A native port of the Tempestarium model, so the weather runs inside Terrane and its results drive other nodes. The pack is named `climate` (the name `weather` is taken by the mineral-staining pack N18).
+- **N21a Climate kernel** (crate `terrane-climate`, headless): port of the model to Rust: 200 x 200 grid (the grid size becomes a parameter, 100-400), 30-minute steps, sun, heat, wind with a set direction, water vapour, clouds, rain and snow, soil and snow cover; one full year gives four seasonal means. The ERA5 climate tables by latitude are taken from the Tempestarium file with the attribution that the ERA5 licence needs. Ocean currents and tides are a second step (N21c) and are cut first. Test: for the built-in comparison cases, seasonal means agree with the JavaScript model within a stated tolerance (the two run the same steps; exact bit equality is not promised).
+- **N21b Climate nodes** (pack `climate`): node **Climate** (inputs height, water; params latitude, wind, season, grid size; locality Global with a fixed small grid, so it is cheap in tiled builds; outputs per season: rainfall, snowfall, temperature, wind speed, wind direction, humidity, cloud cover) and node **Weather State** (one moment: season, day, time). Uses: rainfall drives Hydraulic Erosion rain masks and river discharge; temperature and snowfall drive Snow Cover and Ice Flow; rainfall and temperature drive Habitat (vegetation) in place of the simple climate guess; wind drives Wind Sand. Viewport: the climate outputs show as map layers with the standard gradients.
+- **N21c Ocean and tides** (optional): surface currents, sea temperature, tides as extra outputs.
+- Limits, stated in the node help: this is a worldbuilding model on a coarse grid, not a forecast and not a full climate model; a terrain under 200 km wide has almost one climate, so the node warns there.
+
 ## 6. Milestones and work packages
 
 **The `workPackages` list in the JSON part of this plan is the only source for ownership, dependencies and definitions of done.** The table below is a summary of it.
