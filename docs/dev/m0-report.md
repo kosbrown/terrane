@@ -189,7 +189,7 @@ M1).
    incremental caches older than 2 hours (about 5.3 GB, they rebuild on demand), which was still
    too little for a full release build of everything. Instead I ran the same checks in the debug
    profile over all crates, plus the full conformance tier for the trial pack and the GPU crates
-   (section 3). Free disk after the check: about 6 GB. Run `cargo xtask ci --full` once there is
+   (section 3). Free disk at the end of the check: 4.7 GB (94 % used; other agents build here too). Run `cargo xtask ci --full` once there is
    about 15 GB free (estimate).
 2. **Name approval (gate G1).** `docs/names.md` marks the names as approved, but the G1 handoff
    note says that approval was written by an earlier agent run and could not be traced to a
