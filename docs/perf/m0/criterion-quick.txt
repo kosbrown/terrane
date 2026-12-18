@@ -1,0 +1,418 @@
+# Output of the criterion benches of terrane-core and terrane-light (Q1a, 2026-12-18T17:16:33Z, commit 9fca84e)
+# cargo bench -p terrane-core --bench par --bench tile --bench ops_filters --bench noise --bench flow -- --quick; cargo bench -p terrane-light --bench kernels
+# Quick mode, no control of other load on the machine (other agents were building): use baseline.json for numbers.
+# terrane-light's bench is an empty stub until L1 (M1).
+     Running benches/flow.rs (target/release/deps/flow-a475fd7d61748c9b)
+Gnuplot not found, using plotters backend
+Benchmarking flow/priority_flood/512
+Benchmarking flow/priority_flood/512: Analyzing
+flow/priority_flood/512 time:   [20.794 ms 20.817 ms 20.822 ms]
+                        change: [−22.092% −22.000% −21.907%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/route_rho8/512/t1
+Benchmarking flow/route_rho8/512/t1: Analyzing
+flow/route_rho8/512/t1  time:   [20.303 ms 20.366 ms 20.382 ms]
+                        change: [−12.276% −11.618% −10.953%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/route_rho8/512/t4
+Benchmarking flow/route_rho8/512/t4: Analyzing
+flow/route_rho8/512/t4  time:   [16.736 ms 16.819 ms 17.152 ms]
+                        change: [+0.0220% +3.7850% +7.7401%] (p = 0.13 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/stack_accumulate/512
+Benchmarking flow/stack_accumulate/512: Analyzing
+flow/stack_accumulate/512
+                        time:   [5.2053 ms 5.2734 ms 5.2904 ms]
+                        change: [+1.3832% +2.6741% +3.9767%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/mfd_accumulate/512/t1
+Benchmarking flow/mfd_accumulate/512/t1: Analyzing
+flow/mfd_accumulate/512/t1
+                        time:   [72.737 ms 72.997 ms 73.062 ms]
+                        change: [−2.5365% −1.9572% −1.3735%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/mfd_accumulate/512/t4
+Benchmarking flow/mfd_accumulate/512/t4: Analyzing
+flow/mfd_accumulate/512/t4
+                        time:   [49.816 ms 50.303 ms 52.254 ms]
+                        change: [+50.284% +55.041% +59.865%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/priority_flood/1024
+Benchmarking flow/priority_flood/1024: Analyzing
+flow/priority_flood/1024
+                        time:   [102.50 ms 102.80 ms 103.99 ms]
+                        change: [−22.928% −22.351% −21.774%] (p = 0.05 < 0.05)
+                        Performance has improved.
+Benchmarking flow/route_rho8/1024/t1
+Benchmarking flow/route_rho8/1024/t1: Analyzing
+flow/route_rho8/1024/t1 time:   [97.005 ms 97.167 ms 97.815 ms]
+                        change: [−9.9448% −9.2834% −8.6178%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/route_rho8/1024/t4
+Benchmarking flow/route_rho8/1024/t4: Analyzing
+flow/route_rho8/1024/t4 time:   [88.972 ms 89.594 ms 92.081 ms]
+                        change: [+10.418% +13.210% +16.045%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/stack_accumulate/1024
+Benchmarking flow/stack_accumulate/1024: Analyzing
+flow/stack_accumulate/1024
+                        time:   [22.894 ms 23.001 ms 23.028 ms]
+                        change: [−11.762% −10.625% −9.4653%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/mfd_accumulate/1024/t1
+Benchmarking flow/mfd_accumulate/1024/t1: Analyzing
+flow/mfd_accumulate/1024/t1
+                        time:   [274.40 ms 275.05 ms 277.65 ms]
+                        change: [−19.038% −17.261% −15.426%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/mfd_accumulate/1024/t4
+Benchmarking flow/mfd_accumulate/1024/t4: Analyzing
+flow/mfd_accumulate/1024/t4
+                        time:   [197.58 ms 199.09 ms 205.13 ms]
+                        change: [+3.4147% +7.7217% +12.224%] (p = 0.12 > 0.05)
+                        No change in performance detected.
+Benchmarking flow/inherit_512_to_1024
+Benchmarking flow/inherit_512_to_1024: Analyzing
+flow/inherit_512_to_1024
+                        time:   [156.08 ms 156.90 ms 160.16 ms]
+                        change: [−5.9852% −4.0965% −2.1815%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+
+     Running benches/noise.rs (target/release/deps/noise-e555844dc72df7d3)
+Gnuplot not found, using plotters backend
+Benchmarking noise/fbm8_value_512/1
+Benchmarking noise/fbm8_value_512/1: Analyzing
+noise/fbm8_value_512/1  time:   [50.869 ms 51.133 ms 52.189 ms]
+                        change: [−2.5518% −0.6033% +1.3725%] (p = 0.67 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/fbm8_gradient_512/1
+Benchmarking noise/fbm8_gradient_512/1: Analyzing
+noise/fbm8_gradient_512/1
+                        time:   [53.744 ms 53.783 ms 53.793 ms]
+                        change: [+3.3763% +4.3780% +5.3984%] (p = 0.08 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/fbm8_simplex_512/1
+Benchmarking noise/fbm8_simplex_512/1: Analyzing
+noise/fbm8_simplex_512/1
+                        time:   [66.667 ms 66.701 ms 66.836 ms]
+                        change: [+1.1184% +1.4901% +1.8636%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/cellular_512/1
+Benchmarking noise/cellular_512/1: Analyzing
+noise/cellular_512/1    time:   [66.336 ms 66.352 ms 66.420 ms]
+                        change: [−0.8420% +0.7381% +2.3673%] (p = 0.74 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/warp1_fbm4_512/1
+Benchmarking noise/warp1_fbm4_512/1: Analyzing
+noise/warp1_fbm4_512/1  time:   [86.103 ms 86.134 ms 86.259 ms]
+                        change: [+0.7336% +2.7629% +4.8718%] (p = 0.13 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/scatter_r2_512/1
+Benchmarking noise/scatter_r2_512/1: Analyzing
+noise/scatter_r2_512/1  time:   [281.97 ms 283.05 ms 287.39 ms]
+                        change: [+14.012% +15.727% +17.462%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/fbm8_value_512/4
+Benchmarking noise/fbm8_value_512/4: Analyzing
+noise/fbm8_value_512/4  time:   [34.477 ms 34.815 ms 34.900 ms]
+                        change: [+159.21% +161.38% +163.55%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/fbm8_gradient_512/4
+Benchmarking noise/fbm8_gradient_512/4: Analyzing
+noise/fbm8_gradient_512/4
+                        time:   [26.948 ms 27.076 ms 27.108 ms]
+                        change: [+84.015% +87.879% +91.884%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/fbm8_simplex_512/4
+Benchmarking noise/fbm8_simplex_512/4: Analyzing
+noise/fbm8_simplex_512/4
+                        time:   [44.980 ms 45.413 ms 47.144 ms]
+                        change: [+2.2441% +5.8224% +9.4780%] (p = 0.13 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/cellular_512/4
+Benchmarking noise/cellular_512/4: Analyzing
+noise/cellular_512/4    time:   [48.185 ms 48.348 ms 48.998 ms]
+                        change: [+92.522% +94.627% +96.743%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/warp1_fbm4_512/4
+Benchmarking noise/warp1_fbm4_512/4: Analyzing
+noise/warp1_fbm4_512/4  time:   [54.944 ms 55.461 ms 57.531 ms]
+                        change: [−5.7685% +0.3469% +6.9772%] (p = 0.90 > 0.05)
+                        No change in performance detected.
+Benchmarking noise/scatter_r2_512/4
+Benchmarking noise/scatter_r2_512/4: Analyzing
+noise/scatter_r2_512/4  time:   [210.79 ms 211.64 ms 215.05 ms]
+                        change: [+6.8905% +9.1807% +11.523%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+
+     Running benches/ops_filters.rs (target/release/deps/ops_filters-cbabf074e55474a4)
+Gnuplot not found, using plotters backend
+Benchmarking ops_filters_1024/blur_sigma4/1
+Benchmarking ops_filters_1024/blur_sigma4/1: Analyzing
+ops_filters_1024/blur_sigma4/1
+                        time:   [6.4046 ms 6.4091 ms 6.4267 ms]
+                        change: [−0.4910% +1.2849% +3.1189%] (p = 0.68 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/blur_sigma16/1
+Benchmarking ops_filters_1024/blur_sigma16/1: Analyzing
+ops_filters_1024/blur_sigma16/1
+                        time:   [17.482 ms 17.605 ms 17.636 ms]
+                        change: [+3.3200% +4.6313% +5.9646%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/gradient/1
+Benchmarking ops_filters_1024/gradient/1: Analyzing
+ops_filters_1024/gradient/1
+                        time:   [4.0983 ms 4.1099 ms 4.1127 ms]
+                        change: [−6.3374% −5.5173% −4.6857%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/curvature_profile/1
+Benchmarking ops_filters_1024/curvature_profile/1: Analyzing
+ops_filters_1024/curvature_profile/1
+                        time:   [7.0666 ms 7.1515 ms 7.1728 ms]
+                        change: [−9.6969% −9.0101% −8.3232%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/edt_band32/1
+Benchmarking ops_filters_1024/edt_band32/1: Analyzing
+ops_filters_1024/edt_band32/1
+                        time:   [47.944 ms 48.109 ms 48.151 ms]
+                        change: [+3.2168% +5.7811% +8.4642%] (p = 0.12 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/sdf_distance_field/1
+Benchmarking ops_filters_1024/sdf_distance_field/1: Analyzing
+ops_filters_1024/sdf_distance_field/1
+                        time:   [190.02 ms 190.16 ms 190.73 ms]
+                        change: [−6.3018% −5.6345% −4.9602%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/raster_131k_tris/1
+Benchmarking ops_filters_1024/raster_131k_tris/1: Analyzing
+ops_filters_1024/raster_131k_tris/1
+                        time:   [18.990 ms 19.131 ms 19.696 ms]
+                        change: [−1.0628% +2.0546% +5.2520%] (p = 0.53 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/volume_keep16/1
+Benchmarking ops_filters_1024/volume_keep16/1: Analyzing
+ops_filters_1024/volume_keep16/1
+                        time:   [22.156 ms 22.338 ms 22.383 ms]
+                        change: [−10.232% −9.7016% −9.1703%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/blur_sigma4/4
+Benchmarking ops_filters_1024/blur_sigma4/4: Analyzing
+ops_filters_1024/blur_sigma4/4
+                        time:   [6.1412 ms 6.3999 ms 6.4645 ms]
+                        change: [+102.62% +112.07% +121.90%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/blur_sigma16/4
+Benchmarking ops_filters_1024/blur_sigma16/4: Analyzing
+ops_filters_1024/blur_sigma16/4
+                        time:   [11.954 ms 11.977 ms 12.067 ms]
+                        change: [+108.23% +110.61% +113.03%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/gradient/4
+Benchmarking ops_filters_1024/gradient/4: Analyzing
+ops_filters_1024/gradient/4
+                        time:   [3.6707 ms 3.6775 ms 3.7045 ms]
+                        change: [+65.015% +67.455% +69.945%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/curvature_profile/4
+Benchmarking ops_filters_1024/curvature_profile/4: Analyzing
+ops_filters_1024/curvature_profile/4
+                        time:   [5.8907 ms 6.0889 ms 6.1384 ms]
+                        change: [+116.37% +121.67% +127.00%] (p = 0.08 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/edt_band32/4
+Benchmarking ops_filters_1024/edt_band32/4: Analyzing
+ops_filters_1024/edt_band32/4
+                        time:   [36.117 ms 36.333 ms 37.194 ms]
+                        change: [+57.208% +60.104% +63.020%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/sdf_distance_field/4
+Benchmarking ops_filters_1024/sdf_distance_field/4: Analyzing
+ops_filters_1024/sdf_distance_field/4
+                        time:   [113.41 ms 118.65 ms 119.96 ms]
+                        change: [+106.33% +116.13% +126.30%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/raster_131k_tris/4
+Benchmarking ops_filters_1024/raster_131k_tris/4: Analyzing
+ops_filters_1024/raster_131k_tris/4
+                        time:   [16.145 ms 16.296 ms 16.898 ms]
+                        change: [+63.629% +69.274% +75.044%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking ops_filters_1024/volume_keep16/4
+Benchmarking ops_filters_1024/volume_keep16/4: Analyzing
+ops_filters_1024/volume_keep16/4
+                        time:   [20.131 ms 20.386 ms 20.449 ms]
+                        change: [+117.20% +121.30% +125.49%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+
+     Running benches/par.rs (target/release/deps/par-b2a9c7aef0bff9ad)
+Gnuplot not found, using plotters backend
+Benchmarking par/map_reduce_sum_1024/1
+Benchmarking par/map_reduce_sum_1024/1: Analyzing
+par/map_reduce_sum_1024/1
+                        time:   [527.46 µs 527.76 µs 528.94 µs]
+                        change: [−10.479% −9.2774% −8.0464%] (p = 0.05 < 0.05)
+                        Performance has improved.
+Benchmarking par/for_rows_mut_sin_1024/1
+Benchmarking par/for_rows_mut_sin_1024/1: Analyzing
+par/for_rows_mut_sin_1024/1
+                        time:   [12.595 ms 12.611 ms 12.676 ms]
+                        change: [−26.951% −26.532% −26.110%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking par/sort_by_key_1m/1
+Benchmarking par/sort_by_key_1m/1: Analyzing
+par/sort_by_key_1m/1    time:   [59.918 ms 60.309 ms 61.873 ms]
+                        change: [−13.739% −11.972% −10.190%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking par/map_reduce_sum_1024/2
+Benchmarking par/map_reduce_sum_1024/2: Analyzing
+par/map_reduce_sum_1024/2
+                        time:   [518.24 µs 522.22 µs 538.17 µs]
+                        change: [+39.136% +45.072% +51.288%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking par/for_rows_mut_sin_1024/2
+Benchmarking par/for_rows_mut_sin_1024/2: Analyzing
+par/for_rows_mut_sin_1024/2
+                        time:   [11.259 ms 11.347 ms 11.369 ms]
+                        change: [+27.392% +30.103% +32.903%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking par/sort_by_key_1m/2
+Benchmarking par/sort_by_key_1m/2: Analyzing
+par/sort_by_key_1m/2    time:   [42.607 ms 42.682 ms 42.700 ms]
+                        change: [+21.066% +23.226% +25.459%] (p = 0.09 > 0.05)
+                        No change in performance detected.
+Benchmarking par/map_reduce_sum_1024/4
+Benchmarking par/map_reduce_sum_1024/4: Analyzing
+par/map_reduce_sum_1024/4
+                        time:   [375.72 µs 377.70 µs 385.63 µs]
+                        change: [+28.816% +33.441% +38.278%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking par/for_rows_mut_sin_1024/4
+Benchmarking par/for_rows_mut_sin_1024/4: Analyzing
+par/for_rows_mut_sin_1024/4
+                        time:   [3.3034 ms 3.3050 ms 3.3115 ms]
+                        change: [−29.529% −27.940% −26.283%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Benchmarking par/sort_by_key_1m/4
+Benchmarking par/sort_by_key_1m/4: Analyzing
+par/sort_by_key_1m/4    time:   [15.799 ms 15.952 ms 16.562 ms]
+                        change: [−15.862% −11.569% −7.0445%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+
+     Running benches/tile.rs (target/release/deps/tile-7120a77f3f46d693)
+Gnuplot not found, using plotters backend
+tile_codec_2048/F32Zstd: 8886007 bytes (53.0 % of f32)
+Benchmarking tile_codec_2048/encode/F32Zstd
+Benchmarking tile_codec_2048/encode/F32Zstd: Analyzing
+tile_codec_2048/encode/F32Zstd
+                        time:   [21.348 ms 21.364 ms 21.368 ms]
+                        thrpt:  [748.78 MiB/s 748.92 MiB/s 749.49 MiB/s]
+                 change:
+                        time:   [−25.008% −23.659% −22.262%] (p = 0.05 < 0.05)
+                        thrpt:  [+28.638% +30.991% +33.347%]
+                        Performance has improved.
+Benchmarking tile_codec_2048/decode/F32Zstd
+Benchmarking tile_codec_2048/decode/F32Zstd: Analyzing
+tile_codec_2048/decode/F32Zstd
+                        time:   [8.0537 ms 8.0888 ms 8.2291 ms]
+                        thrpt:  [1.8988 GiB/s 1.9317 GiB/s 1.9401 GiB/s]
+                 change:
+                        time:   [+14.702% +17.521% +20.418%] (p = 0.10 > 0.05)
+                        thrpt:  [−16.956% −14.909% −12.818%]
+                        No change in performance detected.
+tile_codec_2048/U16Zstd: 4458227 bytes (26.6 % of f32)
+Benchmarking tile_codec_2048/encode/U16Zstd
+Benchmarking tile_codec_2048/encode/U16Zstd: Analyzing
+tile_codec_2048/encode/U16Zstd
+                        time:   [24.025 ms 24.120 ms 24.498 ms]
+                        thrpt:  [653.11 MiB/s 663.36 MiB/s 665.97 MiB/s]
+                 change:
+                        time:   [−31.681% −29.372% −26.949%] (p = 0.07 > 0.05)
+                        thrpt:  [+36.891% +41.586% +46.373%]
+                        No change in performance detected.
+Benchmarking tile_codec_2048/decode/U16Zstd
+Benchmarking tile_codec_2048/decode/U16Zstd: Analyzing
+tile_codec_2048/decode/U16Zstd
+                        time:   [8.0161 ms 8.0404 ms 8.1377 ms]
+                        thrpt:  [1.9201 GiB/s 1.9433 GiB/s 1.9492 GiB/s]
+                 change:
+                        time:   [−4.5084% −2.4395% −0.3120%] (p = 0.10 > 0.05)
+                        thrpt:  [+0.3130% +2.5005% +4.7212%]
+                        No change in performance detected.
+tile_codec_2048/U8Zstd: 1593111 bytes (9.5 % of f32)
+Benchmarking tile_codec_2048/encode/U8Zstd
+Benchmarking tile_codec_2048/encode/U8Zstd: Analyzing
+tile_codec_2048/encode/U8Zstd
+                        time:   [48.983 ms 49.202 ms 50.082 ms]
+                        thrpt:  [319.48 MiB/s 325.19 MiB/s 326.65 MiB/s]
+                 change:
+                        time:   [−15.112% −13.698% −12.268%] (p = 0.07 > 0.05)
+                        thrpt:  [+13.983% +15.872% +17.802%]
+                        No change in performance detected.
+Benchmarking tile_codec_2048/decode/U8Zstd
+Benchmarking tile_codec_2048/decode/U8Zstd: Analyzing
+tile_codec_2048/decode/U8Zstd
+                        time:   [6.7144 ms 6.7236 ms 6.7604 ms]
+                        thrpt:  [2.3113 GiB/s 2.3239 GiB/s 2.3271 GiB/s]
+                 change:
+                        time:   [−6.8018% −4.0244% −1.0970%] (p = 0.10 > 0.05)
+                        thrpt:  [+1.1091% +4.1931% +7.2983%]
+                        No change in performance detected.
+tile_codec_2048/F16Lz4: 3475505 bytes (20.7 % of f32)
+Benchmarking tile_codec_2048/encode/F16Lz4
+Benchmarking tile_codec_2048/encode/F16Lz4: Analyzing
+tile_codec_2048/encode/F16Lz4
+                        time:   [18.080 ms 18.227 ms 18.264 ms]
+                        thrpt:  [876.04 MiB/s 877.80 MiB/s 884.93 MiB/s]
+                 change:
+                        time:   [−34.039% −33.265% −32.481%] (p = 0.07 > 0.05)
+                        thrpt:  [+48.108% +49.847% +51.604%]
+                        No change in performance detected.
+Benchmarking tile_codec_2048/decode/F16Lz4
+Benchmarking tile_codec_2048/decode/F16Lz4: Analyzing
+tile_codec_2048/decode/F16Lz4
+                        time:   [8.4638 ms 8.4971 ms 8.6305 ms]
+                        thrpt:  [1.8104 GiB/s 1.8389 GiB/s 1.8461 GiB/s]
+                 change:
+                        time:   [−18.265% −16.507% −14.707%] (p = 0.07 > 0.05)
+                        thrpt:  [+17.243% +19.770% +22.346%]
+                        No change in performance detected.
+tile_codec_2048/F32Lz4: 9571969 bytes (57.1 % of f32)
+Benchmarking tile_codec_2048/encode/F32Lz4
+Benchmarking tile_codec_2048/encode/F32Lz4: Analyzing
+tile_codec_2048/encode/F32Lz4
+                        time:   [19.321 ms 19.934 ms 20.087 ms]
+                        thrpt:  [796.54 MiB/s 802.66 MiB/s 828.11 MiB/s]
+                 change:
+                        time:   [−1.9839% +0.8914% +3.8210%] (p = 0.80 > 0.05)
+                        thrpt:  [−3.6804% −0.8836% +2.0241%]
+                        No change in performance detected.
+Benchmarking tile_codec_2048/decode/F32Lz4
+Benchmarking tile_codec_2048/decode/F32Lz4: Analyzing
+tile_codec_2048/decode/F32Lz4
+                        time:   [8.0067 ms 8.0077 ms 8.0115 ms]
+                        thrpt:  [1.9503 GiB/s 1.9512 GiB/s 1.9515 GiB/s]
+                 change:
+                        time:   [+0.3781% +1.4102% +2.4632%] (p = 0.12 > 0.05)
+                        thrpt:  [−2.4040% −1.3906% −0.3766%]
+                        No change in performance detected.
+
+Benchmarking tile_store_2048_f32lz4/write_tile
+Benchmarking tile_store_2048_f32lz4/write_tile: Analyzing
+tile_store_2048_f32lz4/write_tile
+                        time:   [30.907 ms 31.103 ms 31.888 ms]
+                        thrpt:  [501.75 MiB/s 514.42 MiB/s 517.68 MiB/s]
+                 change:
+                        time:   [−4.0673% −1.8010% +0.5000%] (p = 0.30 > 0.05)
+                        thrpt:  [−0.4976% +1.8341% +4.2397%]
+                        No change in performance detected.
+Benchmarking tile_store_2048_f32lz4/read_tile_from_file
+Benchmarking tile_store_2048_f32lz4/read_tile_from_file: Analyzing
+tile_store_2048_f32lz4/read_tile_from_file
+                        time:   [8.8569 ms 8.8831 ms 8.9877 ms]
+                        thrpt:  [1.7385 GiB/s 1.7590 GiB/s 1.7642 GiB/s]
+                 change:
+                        time:   [−68.740% −68.504% −68.267%] (p = 0.07 > 0.05)
+                        thrpt:  [+215.13% +217.50% +219.90%]
+                        No change in performance detected.
+
+     Running benches/kernels.rs (target/release/deps/kernels-12a8b9a614cf3318)

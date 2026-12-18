@@ -1,0 +1,51 @@
+[package]
+name = "terrane-spikes"
+description = "E0a spikes: wgpu compute on lavapipe, heap query, window under Xvfb, kittest device, TIFF f32/BigTIFF, zstd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Build with --features gpu in target-gpu, --features ui in target-app (tools/agent-env.sh).
+gpu = ["dep:wgpu", "dep:ash", "dep:pollster"]
+ui = ["dep:wgpu", "dep:pollster", "dep:eframe", "dep:egui", "dep:egui_kittest", "dep:image"]
+
+[dependencies]
+tiff.workspace = true
+zstd.workspace = true
+wgpu = { workspace = true, optional = true }
+ash = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+eframe = { workspace = true, optional = true }
+egui = { workspace = true, optional = true }
+egui_kittest = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+
+[[bin]]
+name = "spike-tiff"
+path = "src/bin/spike_tiff.rs"
+
+[[bin]]
+name = "spike-zstd"
+path = "src/bin/spike_zstd.rs"
+
+[[bin]]
+name = "spike-compute"
+path = "src/bin/spike_compute.rs"
+required-features = ["gpu"]
+
+[[bin]]
+name = "spike-window"
+path = "src/bin/spike_window.rs"
+required-features = ["ui"]
+
+[[bin]]
+name = "spike-kittest"
+path = "src/bin/spike_kittest.rs"
+required-features = ["ui"]

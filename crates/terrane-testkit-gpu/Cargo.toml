@@ -1,0 +1,18 @@
+[package]
+name = "terrane-testkit-gpu"
+description = "Terrane conformance rule 12 (GPU parity) and fault-injecting executor (dev-dependency only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-testkit.workspace = true
+terrane-gpu.workspace = true
+pollster.workspace = true
+thiserror.workspace = true

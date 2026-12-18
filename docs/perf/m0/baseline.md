@@ -1,0 +1,84 @@
+# Kernel baseline M0 (Q1a)
+
+Measured on 2026-12-18T17:07:16Z: Intel(R) Xeon(R) Processor @ 2.30GHz (4 cores, 16.9 GB RAM), Linux 6.18.44-fc-v2836, rustc 1.97.0 (2d8144b78 2026-07-07), profile release (lto thin, codegen-units 4), commit 9fca84e. Mode: full (median of 7-40 runs per point, at least 1.5 s per point; a point during which other processes used more than 0.25 cores was timed again, up to 8 attempts).
+
+Times are the median wall time of several runs inside an evaluation pool of 1, 2 and 4 threads. "ns/px" is wall time divided by pixels at that thread count. The scaling estimate is the 4-against-1 row of plan section 2.9; it is an **estimate**, the other columns are measurements on this machine only. "Other CPU" is the most CPU other processes used while a kernel was timed (other agents build on this machine); a point above the limit named under Mode was timed again and the quietest attempt was kept. Raw data: `baseline.json`.
+
+| Group | Kernel | Plan 2.9 row | ns/px 1T | ns/px 2T | ns/px 4T | 2T vs 1T | 4T vs 1T | Estimate 4T vs 1T | Verdict | Other CPU (cores) | Note |
+|---|---|---|---:|---:|---:|---:|---:|---|---|---:|---|
+| blur | blur_gaussian_sigma4 | halo filter | 5.48 | 3.84 | 2.36 | 1.43x | 2.32x | 2.5-3.5x (estimate) | below estimate | 0.24 | separable, row bands through ops::par |
+| blur | blur_gaussian_sigma16 | halo filter | 14.8 | 8.03 | 4.79 | 1.84x | 3.09x | 2.5-3.5x (estimate) | within estimate | 0.06 | separable, row bands through ops::par |
+| blur | low_pass_sigma64 | halo filter | 28.3 | 21.2 | 18.6 | 1.34x | 1.52x | 2.5-3.5x (estimate) | below estimate | 0.10 | pyramid + coarse blur + upsample |
+| blur | gradient_horn | halo filter | 3.69 | 2.16 | 1.58 | 1.70x | 2.34x | 2.5-3.5x (estimate) | below estimate | 0.15 | 3x3 window per pixel |
+| noise | fbm8_value | pointwise and noise | 194 | 97.0 | 49.0 | 2.00x | 3.97x | 3.4-3.8x (estimate) | within estimate | 0.10 |  |
+| noise | fbm8_gradient | pointwise and noise | 205 | 103 | 52.3 | 1.99x | 3.92x | 3.4-3.8x (estimate) | within estimate | 0.07 |  |
+| noise | fbm8_simplex | pointwise and noise | 259 | 130 | 65.2 | 1.99x | 3.97x | 3.4-3.8x (estimate) | within estimate | 0.10 |  |
+| noise | cellular_f1 | pointwise and noise | 259 | 130 | 65.8 | 2.00x | 3.93x | 3.4-3.8x (estimate) | within estimate | 0.05 |  |
+| noise | warp1_fbm4_gradient | pointwise and noise | 327 | 166 | 84.4 | 1.96x | 3.87x | 3.4-3.8x (estimate) | within estimate | 0.11 |  |
+| flow | priority_flood | sequential (priority-flood) | 94.8 | 97.1 | 111 | 0.98x | 0.86x | 1.0x (estimate) | below estimate | 0.05 | sequential by nature; runs on one pool thread |
+| flow | route_rho8 | flow accumulation | 98.8 | 74.0 | 63.5 | 1.34x | 1.56x | 1.0-1.5x (estimate) | within estimate | 0.02 | per-cell steepest neighbour is parallel; the flat pass is sequential |
+| flow | stack_accumulate_d | flow accumulation | 15.3 | 21.2 | 21.1 | 0.72x | 0.72x | 1.0-1.5x (estimate) | below estimate | 0.09 | sequential (order-dependent) |
+| flow | mfd_accumulate | flow accumulation | 270 | 180 | 134 | 1.50x | 2.02x | 1.0-1.5x (estimate) | above estimate | 0.09 | weights in parallel, order and accumulation sequential |
+| tile_codec | codec_f32lz4_encode | tiled build (one tile per job) | 4.86 | 2.57 | 1.26 | 1.89x | 3.84x | 3.3-3.8x (estimate) | within estimate | 0.08 | one tile is single-threaded; scaling comes from tiles in parallel |
+| tile_codec | codec_f32lz4_decode | tiled build (one tile per job) | 2.42 | 1.24 | 0.69 | 1.95x | 3.50x | 3.3-3.8x (estimate) | within estimate | 0.05 | includes a 4 MB output buffer per tile |
+| tile_codec | codec_f32zstd_encode | tiled build (one tile per job) | 6.47 | 3.50 | 1.74 | 1.85x | 3.72x | 3.3-3.8x (estimate) | within estimate | 0.02 | one tile is single-threaded; scaling comes from tiles in parallel |
+| tile_codec | codec_f32zstd_decode | tiled build (one tile per job) | 2.27 | 1.12 | 0.58 | 2.03x | 3.94x | 3.3-3.8x (estimate) | within estimate | 0.05 | includes a 4 MB output buffer per tile |
+| tile_codec | codec_u16zstd_encode | tiled build (one tile per job) | 7.87 | 4.06 | 1.99 | 1.94x | 3.96x | 3.3-3.8x (estimate) | within estimate | 0.03 | one tile is single-threaded; scaling comes from tiles in parallel |
+| tile_codec | codec_u16zstd_decode | tiled build (one tile per job) | 2.60 | 1.20 | 0.68 | 2.16x | 3.81x | 3.3-3.8x (estimate) | within estimate | 0.05 | includes a 4 MB output buffer per tile |
+| tile_store | store_write_f32lz4 | tiled build (one tile per job) | 6.51 | 3.56 | 2.45 | 1.83x | 2.66x | 3.3-3.8x (estimate) | below estimate | 0.16 | sync writes from pool jobs to measure the rate; the engine uses the IO threads |
+| tile_store | store_read_f32lz4 | tiled build (one tile per job) | 2.89 | 1.43 | 0.72 | 2.02x | 4.03x | 3.3-3.8x (estimate) | above estimate | 0.16 | page cache warm, so this is decode + copy, not the disk |
+| resample | resample_catmull_rom_up2 | pointwise and noise | 5.14 | 5.19 | 5.60 | 0.99x | 0.92x | 3.4-3.8x (estimate) | below estimate | 0.00 | the code has no ops::par loop yet, so it cannot scale |
+| resample | resample_area_down2 | pointwise and noise | 9.44 | 8.61 | 9.28 | 1.10x | 1.02x | 3.4-3.8x (estimate) | below estimate | 0.19 | the code has no ops::par loop yet, so it cannot scale |
+| resample | pyramid_downsample2 | pointwise and noise | 1.33 | 1.29 | 1.33 | 1.03x | 1.00x | 3.4-3.8x (estimate) | below estimate | 0.00 | the code has no ops::par loop yet, so it cannot scale |
+| par | par_map_reduce_sum | pointwise and noise | 0.62 | 0.33 | 0.25 | 1.87x | 2.50x | 3.4-3.8x (estimate) | below estimate | 0.00 | pure memory read; bandwidth-bound |
+| par | par_for_rows_mut_sin_exp | pointwise and noise | 7.43 | 3.90 | 2.06 | 1.91x | 3.60x | 3.4-3.8x (estimate) | within estimate | 0.22 |  |
+| par | par_sort_by_key_1m | no estimate in the plan | 58.7 | 29.9 | 15.9 | 1.96x | 3.69x | none | no estimate | 0.06 | stable parallel sort; includes the copy of the input |
+| light | horizon_scan | horizon scan | not yet built | not yet built | not yet built | - | - | 3.5-3.8x (estimate) | not yet built | - | L1 (milestone M1); target per thread from plan 2.6: 8K full resolution in 1-3 min on 4 cores |
+| light | sun_sweep | no estimate in the plan | not yet built | not yet built | not yet built | - | - | none | not yet built | - | L1 (milestone M1); the plan gives no time or scaling estimate for the sweep |
+
+## ns per pixel against the plan's targets
+
+| Kernel | Target or estimate (ns/px) | Measured ns/px 1T | Measured ns/px per thread at 4T |
+|---|---|---:|---:|
+| fbm8_value | <= 100 | 194 | 196 |
+| fbm8_gradient | <= 100 | 205 | 209 |
+| fbm8_simplex | <= 100 | 259 | 261 |
+| cellular_f1 | <= 100 | 259 | 263 |
+| warp1_fbm4_gradient | <= 100 | 327 | 337 |
+| codec_f32lz4_encode | <= 10.0 | 4.86 | 5.06 |
+| codec_f32lz4_decode | <= 10.0 | 2.42 | 2.76 |
+| resample_catmull_rom_up2 | <= 100 | 5.14 | 22.4 |
+| resample_area_down2 | <= 100 | 9.44 | 37.1 |
+| pyramid_downsample2 | <= 100 | 1.33 | 5.33 |
+| par_for_rows_mut_sin_exp | <= 100 | 7.43 | 8.24 |
+| horizon_scan | 3576-10729 (estimate) | not yet built | not yet built |
+
+## Throughput (MB/s of f32 data)
+
+| Kernel | 1T | 2T | 4T |
+|---|---:|---:|---:|
+| codec_f32lz4_encode | 823 | 1556 | 3163 |
+| codec_f32lz4_decode | 1655 | 3225 | 5795 |
+| codec_f32zstd_encode | 618 | 1144 | 2302 |
+| codec_f32zstd_decode | 1761 | 3583 | 6934 |
+| codec_u16zstd_encode | 508 | 986 | 2011 |
+| codec_u16zstd_decode | 1540 | 3326 | 5864 |
+| store_write_f32lz4 | 615 | 1124 | 1635 |
+| store_read_f32lz4 | 1386 | 2803 | 5590 |
+| par_map_reduce_sum | 6445 | 12051 | 16123 |
+
+## Inputs of the build-time formula (plan 2.5), measured
+
+| Input | Value | Unit | Note |
+|---|---:|---|---|
+| disk_rate (write, fsync) | 311 | MB/s | f32 lz4 tile files written with fsync, 8 tiles of 1024^2, one thread, under the working directory; bytes are file bytes |
+| tile write rate, page cache (4 threads) | 1635 | MB/s | MB of f32 tile data (decoded size) |
+| tile read rate, page cache (4 threads) | 5590 | MB/s | MB of f32 tile data (decoded size) |
+| f32 lz4 encode (4 threads) | 3163 | MB/s | MB of f32 tile data (decoded size) |
+| f32 zstd encode (4 threads) | 2302 | MB/s | MB of f32 tile data (decoded size) |
+| f32 lz4 encode, one thread (B1 target 400) | 823 | MB/s | MB of f32 input |
+| parallel efficiency at 4T, pointwise and noise | 0.98 | speed-up / threads | median over 7 kernels; the formula divides by threads, so multiply its threads by this |
+| parallel efficiency at 4T, halo filters | 0.58 | speed-up / threads | median over 4 kernels; the formula divides by threads, so multiply its threads by this |
+| parallel efficiency at 4T, flow | 0.39 | speed-up / threads | median over 3 kernels; the formula divides by threads, so multiply its threads by this |
+| parallel efficiency at 4T, one tile per job | 0.96 | speed-up / threads | median over 8 kernels; the formula divides by threads, so multiply its threads by this |
+| threads (C on this machine) | 4.00 | threads | available_parallelism |

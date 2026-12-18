@@ -1,0 +1,36 @@
+[package]
+name = "terrane-pack-trial"
+description = "Terrane node pack trial: contract trial and fixture nodes (feature trial-nodes of terrane-nodes)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-color.workspace = true
+libm.workspace = true
+glam.workspace = true
+# Only for the GPU kernel tests (feature `gpu-tests`): keeps the pack's normal tree wgpu-free.
+terrane-testkit-gpu = { workspace = true, optional = true }
+
+[features]
+gpu-tests = ["dep:terrane-testkit-gpu"]
+
+[dev-dependencies]
+terrane-testkit.workspace = true
+criterion.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "gpu_kernels"
+required-features = ["gpu-tests"]
+
+[[bench]]
+name = "trial"
+harness = false

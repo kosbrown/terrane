@@ -1,0 +1,27 @@
+[package]
+name = "terrane-light"
+description = "Terrane CPU lighting: max pyramid, horizon scan, sun sweep, sky, bake, camera render, picking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-color.workspace = true
+glam.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+terrane-testkit.workspace = true
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "kernels"
+harness = false

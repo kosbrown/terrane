@@ -1,0 +1,593 @@
+//! The preview session (plan 2.4 "Preview session", 2.9): one coordinator thread per session,
+//! latest wins, 30 ms debounce, a resolution ladder and a pinned target.
+//!
+//! Owner: E1.
+//!
+//! The UI thread calls [`PreviewSession::request`] on every edit; it never evaluates and never
+//! waits. A new request cancels the running one at once (its token), so the old ladder stops
+//! within the node cancel latency (100 ms). The coordinator waits until no new request has come
+//! for the debounce time, then evaluates the ladder rungs in order and sends one
+//! [`PreviewEvent`] per rung. During a drag the ladder stops at 512; the release request
+//! refines it. "Lock preview to node" is [`PreviewSession::pin`].
+//!
+//! Rungs above 4096 run tiled (plan 2.4), which is E1c's `tiled.rs`; until it lands this session
+//! stops the ladder at [`DIRECT_MAX_PX`] and says so in a notice.
+
+use crate::data::Data;
+use crate::eval::backend::JobSize;
+use crate::eval::engine::Engine;
+use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
+use crate::graph::{GraphSnapshot, PortRef};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// The full ladder (plan 2.4).
+pub const LADDER: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
+/// Highest rung during a drag.
+pub const DRAG_MAX: u32 = 512;
+/// Debounce of edits.
+pub const DEBOUNCE: Duration = Duration::from_millis(30);
+/// Name of the coordinator thread.
+pub const COORD_THREAD: &str = "terrane-coord";
+
+/// The rungs for a cap (the user's preview resolution limit), in order. During a drag only the
+/// rungs up to [`DRAG_MAX`]. The first rung is always included.
+pub fn ladder(cap: u32, dragging: bool) -> Vec<u32> {
+    let top = if dragging { cap.min(DRAG_MAX) } else { cap };
+    let mut v: Vec<u32> = LADDER.iter().copied().filter(|r| *r <= top).collect();
+    if v.is_empty() {
+        v.push(LADDER[0]);
+    }
+    v
+}
+
+/// One preview request: a graph snapshot, the viewed output and the options.
+#[derive(Clone, Debug)]
+pub struct PreviewRequest {
+    pub graph: GraphSnapshot,
+    pub target: PortRef,
+    pub opts: EvalOpts,
+    pub dragging: bool,
+}
+
+/// What the coordinator reports.
+#[derive(Debug)]
+pub enum PreviewEvent {
+    /// A rung finished.
+    Rung {
+        generation: u64,
+        res: u32,
+        target: PortRef,
+        data: Data,
+        report: EvalReport,
+    },
+    /// A rung failed; the ladder stops. The viewport keeps the last good result.
+    Failed {
+        generation: u64,
+        res: u32,
+        error: EvalError,
+        report: EvalReport,
+    },
+    /// A message for the status bar.
+    Notice { generation: u64, text: String },
+    /// Every rung of the ladder finished.
+    Finished { generation: u64 },
+}
+
+impl PreviewEvent {
+    pub fn generation(&self) -> u64 {
+        match self {
+            PreviewEvent::Rung { generation, .. }
+            | PreviewEvent::Failed { generation, .. }
+            | PreviewEvent::Notice { generation, .. }
+            | PreviewEvent::Finished { generation } => *generation,
+        }
+    }
+}
+
+/// Settings of a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewConfig {
+    /// The user's cap on the ladder.
+    pub cap: u32,
+    pub debounce: Duration,
+}
+
+impl Default for PreviewConfig {
+    fn default() -> Self {
+        Self {
+            cap: 4096,
+            debounce: DEBOUNCE,
+        }
+    }
+}
+
+enum Cmd {
+    Request(Box<PreviewRequest>, u64),
+    Pin(u64),
+    Stop,
+}
+
+struct Shared {
+    latest: AtomicU64,
+    token: Mutex<CancelToken>,
+    pinned: Mutex<Option<PortRef>>,
+    last_good: Mutex<Option<(u32, PortRef, Data)>>,
+}
+
+/// A preview session with its coordinator thread.
+pub struct PreviewSession {
+    tx: Sender<Cmd>,
+    events: Receiver<PreviewEvent>,
+    shared: Arc<Shared>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for PreviewSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "PreviewSession(generation {})",
+            self.shared.latest.load(Ordering::Acquire)
+        )
+    }
+}
+
+impl PreviewSession {
+    /// Start the coordinator thread.
+    pub fn start(engine: Arc<Engine>, cfg: PreviewConfig) -> Result<Self, EvalError> {
+        let (tx, rx) = unbounded();
+        let (etx, events) = unbounded();
+        let shared = Arc::new(Shared {
+            latest: AtomicU64::new(0),
+            token: Mutex::new(CancelToken::new()),
+            pinned: Mutex::new(None),
+            last_good: Mutex::new(None),
+        });
+        let sh = shared.clone();
+        let handle = std::thread::Builder::new()
+            .name(COORD_THREAD.into())
+            .spawn(move || coordinator(engine, cfg, rx, etx, sh))
+            .map_err(|e| EvalError::Threads(e.to_string()))?;
+        Ok(Self {
+            tx,
+            events,
+            shared,
+            handle: Some(handle),
+        })
+    }
+
+    fn next_generation(&self) -> u64 {
+        let g = self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
+        // Latest wins: stop the running ladder now.
+        lock(&self.shared.token).cancel();
+        g
+    }
+
+    /// Ask for a new preview; returns its generation. Cancels the running one.
+    pub fn request(&self, r: PreviewRequest) -> u64 {
+        let g = self.next_generation();
+        let _ = self.tx.send(Cmd::Request(Box::new(r), g));
+        g
+    }
+
+    /// Lock the preview to an output (`None` unlocks) and evaluate the last request again.
+    pub fn pin(&self, target: Option<PortRef>) -> u64 {
+        *lock(&self.shared.pinned) = target;
+        let g = self.next_generation();
+        let _ = self.tx.send(Cmd::Pin(g));
+        g
+    }
+
+    pub fn pinned(&self) -> Option<PortRef> {
+        lock(&self.shared.pinned).clone()
+    }
+
+    /// Cancel the running ladder (no new request).
+    pub fn cancel(&self) {
+        self.shared.latest.fetch_add(1, Ordering::AcqRel);
+        lock(&self.shared.token).cancel();
+    }
+
+    /// The event channel.
+    pub fn events(&self) -> &Receiver<PreviewEvent> {
+        &self.events
+    }
+
+    /// The next event, waiting at most `d`.
+    pub fn recv_timeout(&self, d: Duration) -> Option<PreviewEvent> {
+        self.events.recv_timeout(d).ok()
+    }
+
+    /// The last rung that succeeded: resolution, target and data.
+    pub fn last_good(&self) -> Option<(u32, PortRef, Data)> {
+        lock(&self.shared.last_good).clone()
+    }
+
+    /// Stop the coordinator and wait for it.
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        lock(&self.shared.token).cancel();
+        let _ = self.tx.send(Cmd::Stop);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for PreviewSession {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn coordinator(
+    engine: Arc<Engine>,
+    cfg: PreviewConfig,
+    rx: Receiver<Cmd>,
+    tx: Sender<PreviewEvent>,
+    sh: Arc<Shared>,
+) {
+    let mut pending: Option<(PreviewRequest, u64)> = None;
+    let mut last: Option<PreviewRequest> = None;
+    // Returns false on Stop.
+    let take = |c: Cmd,
+                pending: &mut Option<(PreviewRequest, u64)>,
+                last: &Option<PreviewRequest>|
+     -> bool {
+        match c {
+            Cmd::Request(r, g) => *pending = Some((*r, g)),
+            Cmd::Pin(g) => {
+                if let Some(l) = last {
+                    *pending = Some((l.clone(), g));
+                }
+            }
+            Cmd::Stop => return false,
+        }
+        true
+    };
+    loop {
+        if pending.is_none() {
+            match rx.recv() {
+                Ok(c) => {
+                    if !take(c, &mut pending, &last) {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            }
+        }
+        // Debounce: wait until no command came for `debounce`.
+        loop {
+            match rx.recv_timeout(cfg.debounce) {
+                Ok(c) => {
+                    if !take(c, &mut pending, &last) {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let Some((req, generation)) = pending.take() else {
+            continue;
+        };
+        last = Some(req.clone());
+        let token = CancelToken::new();
+        *lock(&sh.token) = token.clone();
+        if sh.latest.load(Ordering::Acquire) != generation {
+            continue; // a newer request is on its way
+        }
+        let target = lock(&sh.pinned).clone().unwrap_or(req.target.clone());
+        let rungs = ladder(cfg.cap, req.dragging);
+        // One backend choice for the whole ladder: the top direct rung is the largest job.
+        let mut opts = req.opts.clone();
+        if opts.largest_job.is_none()
+            && let Some(top) = rungs.iter().copied().filter(|r| *r <= DIRECT_MAX_PX).max()
+        {
+            let r = opts.world.grid_region(top);
+            opts.largest_job = Some(JobSize::new(r.w, r.h));
+        }
+        let mut complete = true;
+        for res in rungs {
+            if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
+                complete = false;
+                break;
+            }
+            if res > DIRECT_MAX_PX {
+                let _ = tx.send(PreviewEvent::Notice {
+                    generation,
+                    text: format!("rungs above {DIRECT_MAX_PX} need tiled mode; stopped there"),
+                });
+                break;
+            }
+            let region = opts.world.grid_region(res);
+            let out = engine.evaluate_full(&req.graph, &target, region, &opts, &token);
+            if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
+                complete = false;
+                break;
+            }
+            match out.result {
+                Ok(data) => {
+                    *lock(&sh.last_good) = Some((res, target.clone(), data.clone()));
+                    let _ = tx.send(PreviewEvent::Rung {
+                        generation,
+                        res,
+                        target: target.clone(),
+                        data,
+                        report: out.report,
+                    });
+                }
+                Err(error) => {
+                    complete = false;
+                    let _ = tx.send(PreviewEvent::Failed {
+                        generation,
+                        res,
+                        error,
+                        report: out.report,
+                    });
+                    break;
+                }
+            }
+        }
+        if complete {
+            let _ = tx.send(PreviewEvent::Finished { generation });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ctx::EvalCtx;
+    use crate::data::PortKind;
+    use crate::error::NodeError;
+    use crate::eval::budget::Budget;
+    use crate::field::{Field, FieldKind};
+    use crate::graph::{GraphDoc, NodeDoc, NodeId};
+    use crate::node::Node;
+    use crate::params::{ParamKind, ParamSpec, ParamValue};
+    use crate::registry::Registry;
+    use crate::spec::{NodeSpec, OutputSpec};
+    use std::time::Instant;
+
+    static P: &[ParamSpec] = &[
+        ParamSpec::float("v", "Value", -1e6, 1e6, 0.0),
+        ParamSpec::new(
+            "ms",
+            "Sleep",
+            ParamKind::Int {
+                min: 0,
+                max: 10_000,
+                default: 0,
+            },
+        ),
+    ];
+    static SRC: NodeSpec = NodeSpec {
+        params: P,
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("other", "Other", PortKind::Height),
+        ],
+        ..NodeSpec::new("tp.src", "Src", "t")
+    };
+    /// A constant `v` that takes `ms` milliseconds (checking cancel every millisecond).
+    struct Src;
+    impl Node for Src {
+        fn spec(&self) -> &'static NodeSpec {
+            &SRC
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            for _ in 0..ctx.p().int("ms")? {
+                ctx.cancelled()?;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let v = ctx.p().float32("v")?;
+            ctx.set("height", Field::filled(FieldKind::Height, ctx.region(), v));
+            ctx.set("other", Field::filled(FieldKind::Height, ctx.region(), -v));
+            Ok(())
+        }
+    }
+
+    fn session(cap: u32) -> PreviewSession {
+        let mut reg = Registry::new();
+        reg.add(Src);
+        let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
+        PreviewSession::start(
+            engine,
+            PreviewConfig {
+                cap,
+                debounce: DEBOUNCE,
+            },
+        )
+        .unwrap()
+    }
+
+    fn request(v: f64, ms: i64, dragging: bool) -> (PreviewRequest, NodeId) {
+        let mut g = GraphDoc::new();
+        let mut n = NodeDoc::new("tp.src");
+        n.params.set("v", ParamValue::Float(v));
+        n.params.set("ms", ParamValue::Int(ms));
+        let id = g.add_node(n);
+        (
+            PreviewRequest {
+                graph: GraphSnapshot::new(g, 0),
+                target: PortRef::new(id, "height"),
+                opts: EvalOpts::default(),
+                dragging,
+            },
+            id,
+        )
+    }
+
+    /// Events until `Finished` of `generation` (or a timeout).
+    fn collect(s: &PreviewSession, generation: u64) -> Vec<PreviewEvent> {
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut v = Vec::new();
+        while Instant::now() < end {
+            if let Some(e) = s.recv_timeout(Duration::from_millis(50)) {
+                let done = matches!(e, PreviewEvent::Finished { generation: g } if g == generation);
+                v.push(e);
+                if done {
+                    break;
+                }
+            }
+        }
+        v
+    }
+
+    fn rungs(ev: &[PreviewEvent], generation: u64) -> Vec<u32> {
+        ev.iter()
+            .filter_map(|e| match e {
+                PreviewEvent::Rung {
+                    generation: g, res, ..
+                } if *g == generation => Some(*res),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ladder_rungs() {
+        assert_eq!(ladder(1024, false), vec![256, 512, 1024]);
+        assert_eq!(ladder(8192, false), LADDER.to_vec());
+        assert_eq!(ladder(8192, true), vec![256, 512]);
+        assert_eq!(ladder(300, true), vec![256]);
+        assert_eq!(ladder(100, false), vec![256]);
+        assert_eq!(PreviewConfig::default().cap, 4096);
+    }
+
+    #[test]
+    fn preview_ladder_order() {
+        let s = session(1024);
+        let (r, _) = request(2.0, 0, false);
+        let g = s.request(r);
+        let ev = collect(&s, g);
+        assert_eq!(rungs(&ev, g), vec![256, 512, 1024]);
+        assert!(matches!(ev.last(), Some(PreviewEvent::Finished { .. })));
+        for e in &ev {
+            assert_eq!(e.generation(), g);
+            if let PreviewEvent::Rung { res, data, .. } = e {
+                let f = data.as_field().unwrap();
+                assert_eq!(f.region.w, *res);
+                assert!(f.data().iter().all(|v| *v == 2.0));
+            }
+        }
+        let (res, _, _) = s.last_good().unwrap();
+        assert_eq!(res, 1024);
+        // A drag stops at 512.
+        let (r, _) = request(3.0, 0, true);
+        let g = s.request(r);
+        assert_eq!(rungs(&collect(&s, g), g), vec![256, 512]);
+        assert!(format!("{s:?}").contains("generation"));
+        s.stop();
+    }
+
+    #[test]
+    fn latest_wins_and_debounce() {
+        let s = session(1024);
+        // Two requests inside the debounce: only the second runs.
+        let (a, _) = request(1.0, 0, false);
+        let (b, _) = request(2.0, 0, false);
+        let ga = s.request(a);
+        let gb = s.request(b);
+        let ev = collect(&s, gb);
+        assert!(ev.iter().all(|e| e.generation() == gb), "{ev:?}");
+        assert_eq!(rungs(&ev, gb), vec![256, 512, 1024]);
+        assert!(ga < gb);
+        // A slow ladder is cancelled by a new request within 100 ms of node time.
+        let (slow, _) = request(5.0, 5_000, false);
+        let gs = s.request(slow);
+        std::thread::sleep(Duration::from_millis(120));
+        let (fast, _) = request(6.0, 0, false);
+        let t = Instant::now();
+        let gf = s.request(fast);
+        let ev = collect(&s, gf);
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+        assert!(rungs(&ev, gs).is_empty());
+        assert!(
+            !ev.iter()
+                .any(|e| matches!(e, PreviewEvent::Finished { generation } if *generation == gs))
+        );
+        assert_eq!(rungs(&ev, gf), vec![256, 512, 1024]);
+        // cancel() stops without a new request.
+        let (slow, _) = request(7.0, 5_000, false);
+        let gc = s.request(slow);
+        std::thread::sleep(Duration::from_millis(60));
+        s.cancel();
+        assert!(s
+            .recv_timeout(Duration::from_millis(400))
+            .is_none_or(|e| e.generation() == gc && !matches!(e, PreviewEvent::Finished { .. })));
+    }
+
+    #[test]
+    fn pin_locks_the_target_and_failures_stop_the_ladder() {
+        let s = session(512);
+        let (r, id) = request(4.0, 0, false);
+        let g = s.request(r.clone());
+        collect(&s, g);
+        let gp = s.pin(Some(PortRef::new(id, "other")));
+        assert_eq!(s.pinned(), Some(PortRef::new(id, "other")));
+        let ev = collect(&s, gp);
+        let vals: Vec<f32> = ev
+            .iter()
+            .filter_map(|e| match e {
+                PreviewEvent::Rung { data, target, .. } => {
+                    assert_eq!(target.port, "other");
+                    Some(data.as_field().unwrap().data()[0])
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(vals, vec![-4.0, -4.0]);
+        s.pin(None);
+        assert_eq!(s.pinned(), None);
+        // A failing request reports Failed and keeps the last good result.
+        let bad = PreviewRequest {
+            target: PortRef::new(NodeId(77), "height"),
+            ..r
+        };
+        let gb = s.request(bad);
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut failed = false;
+        while Instant::now() < end && !failed {
+            if let Some(PreviewEvent::Failed {
+                generation, res, ..
+            }) = s.recv_timeout(Duration::from_millis(50))
+            {
+                failed = generation == gb && res == 256;
+            }
+        }
+        assert!(failed);
+        assert!(s.last_good().is_some());
+    }
+
+    #[test]
+    fn rungs_above_direct_mode_stop_with_a_notice() {
+        let s = session(8192);
+        let (r, _) = request(1.0, 0, false);
+        let g = s.request(r);
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut seen = Vec::new();
+        let mut notice = false;
+        while Instant::now() < end && !notice {
+            match s.recv_timeout(Duration::from_millis(100)) {
+                Some(PreviewEvent::Rung { res, .. }) => seen.push(res),
+                Some(PreviewEvent::Notice { generation, .. }) => notice = generation == g,
+                _ => {}
+            }
+        }
+        assert!(notice);
+        assert_eq!(seen, vec![256, 512, 1024, 2048, 4096]);
+    }
+}

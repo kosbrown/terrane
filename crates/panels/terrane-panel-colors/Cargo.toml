@@ -1,0 +1,18 @@
+[package]
+name = "terrane-panel-colors"
+description = "Terrane panel: colour library panel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-color.workspace = true
+terrane-core.workspace = true
+terrane-app-core.workspace = true
+terrane-ui-kit.workspace = true
+egui.workspace = true

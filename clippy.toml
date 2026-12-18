@@ -1,0 +1,9 @@
+# Clippy configuration for the Terrane workspace (E0a).
+# Clippy uses the first clippy.toml found walking up from a crate's directory, so the
+# crates with the determinism rules of plan 2.1/2.9 have their own copies:
+#   crates/terrane-core/clippy.toml, crates/terrane-light/clippy.toml, crates/packs/clippy.toml
+# Those copies are generated from this file plus the rules below; keep them in step
+# (cargo xtask ci checks that the shared part is identical).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true

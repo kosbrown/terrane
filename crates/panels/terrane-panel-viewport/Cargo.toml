@@ -1,0 +1,17 @@
+[package]
+name = "terrane-panel-viewport"
+description = "Terrane panel: viewport panel (draws through the ViewportBackend trait, no wgpu)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-app-core.workspace = true
+terrane-ui-kit.workspace = true
+egui.workspace = true

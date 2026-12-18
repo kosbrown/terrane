@@ -1,0 +1,64 @@
+[package]
+name = "terrane-core"
+description = "Terrane headless engine: data model, node contract, ops, evaluator, IO, tile store, builds"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-color.workspace = true
+glam = { workspace = true, features = ["serde"] }
+bytemuck.workspace = true
+blake3.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+thiserror.workspace = true
+rayon.workspace = true
+crossbeam-channel.workspace = true
+libc.workspace = true
+libm.workspace = true
+half.workspace = true
+kurbo.workspace = true
+image.workspace = true
+png.workspace = true
+tiff.workspace = true
+exr.workspace = true
+zstd.workspace = true
+lz4_flex.workspace = true
+tobj.workspace = true
+gltf.workspace = true
+stl_io.workspace = true
+image-webp.workspace = true
+resvg.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+loom.workspace = true
+tempfile.workspace = true
+naga.workspace = true
+
+[[bench]]
+name = "par"
+harness = false
+
+[[bench]]
+name = "tile"
+harness = false
+
+[[bench]]
+name = "ops_filters"
+harness = false
+
+[[bench]]
+name = "noise"
+harness = false
+
+[[bench]]
+name = "flow"
+harness = false

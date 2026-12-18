@@ -1,0 +1,25 @@
+[package]
+name = "terrane-app-core"
+description = "Terrane app core: AppState, Action, Edit, undo, Panel trait, engine bridge, automation (egui only, no wgpu)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-color.workspace = true
+terrane-ui-kit.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,300 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 1,
+        "to": {
+          "node": 5,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "density"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "deposit"
+        },
+        "slot": 1,
+        "to": {
+          "node": 5,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 10,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Noise",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "trial.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Blur",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          240.0,
+          -120.0
+        ],
+        "type": "trial.blur"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Place",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          240.0,
+          0.0
+        ],
+        "type": "trial.place"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Thermal",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          240.0,
+          120.0
+        ],
+        "type": "trial.thermal"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Points",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          240.0,
+          240.0
+        ],
+        "type": "trial.points"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Stack",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          0.0
+        ],
+        "type": "trial.stack"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Table",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          720.0,
+          -80.0
+        ],
+        "type": "trial.table"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Masks",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          960.0,
+          -80.0
+        ],
+        "type": "trial.masks"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Actions",
+        "override_res": null,
+        "params": {
+          "strokes": {
+            "t": "Paint",
+            "v": 1
+          }
+        },
+        "pos": [
+          720.0,
+          80.0
+        ],
+        "type": "trial.actions"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Path",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          240.0
+        ],
+        "type": "trial.path"
+      }
+    ]
+  },
+  "name": "Trial landscape",
+  "resources": [
+    {
+      "bytes": 395,
+      "file": "r1-b6d625f6686f0a2f.tpaint",
+      "hash": "b6d625f6686f0a2fdbfc0e0c2d2acedc6c0a023925c8b88e8a4cc79be4545954",
+      "id": 1,
+      "kind": "paint",
+      "name": "Actions strokes",
+      "revision": 1
+    }
+  ],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

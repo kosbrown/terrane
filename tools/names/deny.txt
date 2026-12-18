@@ -1,0 +1,42 @@
+# Terrane name deny-list (E0a; plan section 3 and gate G1).
+#
+# Names of existing terrain products, their makers and their distinctive feature names.
+# None of them may appear anywhere in the repository: node labels, type ids, pack, template
+# and tool names, docs headings, code, comments. `cargo xtask ci` (step names) fails on a match.
+# Matching ignores case and accepts spaces, _, -, . , camelCase or the joined form
+# (see xtask/src/names.rs). One name per line; # starts a comment.
+# Changes after E0a go through I0; the user adds names in gate G1.
+
+# Terrain generators and their makers
+World Machine
+World Creator
+BiteTheBytes
+Gaea
+QuadSpinner
+Terragen
+Planetside Software
+Instant Terra
+Wysilab
+L3DT
+Bundysoft
+TerreSculptor
+Demenzun
+Grome
+Quad Software
+EarthSculptor
+Wilbur
+GeoGlyph
+GeoControl
+TerrainComposer
+Terrain Composer
+MapMagic
+Gaia Pro
+Procedural Worlds
+Vue Infinite
+Vue xStream
+Bryce 3D
+Terraform Pro
+Houdini Heightfield
+Erosion Studio
+Mudbox
+Tangram Heightmap

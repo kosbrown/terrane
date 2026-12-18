@@ -1,0 +1,18 @@
+[package]
+name = "terrane-ui-kit"
+description = "Terrane UI kit: theme tokens, fonts, icons, widgets, HitRegistry (egui only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-color.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

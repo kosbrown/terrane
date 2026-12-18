@@ -1,0 +1,48 @@
+//! terrane-gpu-kernels: GPU kernels (WGSL) attached to nodes by `type_id` (plan 2.10).
+//! Depends on core and light, never on wgpu. Module list by E0a.
+
+pub mod bake;
+pub mod blur;
+pub mod erosion_tile;
+pub mod horizon;
+pub mod noise;
+pub mod sand;
+pub mod snow;
+pub mod sun_shadow;
+pub mod thermal;
+
+use terrane_core::gpu::registry::GpuRegistry;
+
+/// Attaches every kernel of this crate to `reg` (plan 2.10). Build `reg` with
+/// [`GpuRegistry::for_nodes`] so stale kernels and kernels of missing nodes are refused and
+/// listed in [`GpuRegistry::problems`]. In M0 every module is a stub and attaches nothing.
+pub fn attach(reg: &mut GpuRegistry) {
+    noise::attach(reg);
+    blur::attach(reg);
+    thermal::attach(reg);
+    horizon::attach(reg);
+    erosion_tile::attach(reg);
+    snow::attach(reg);
+    sand::attach(reg);
+    bake::attach(reg);
+    sun_shadow::attach(reg);
+}
+
+#[cfg(test)]
+mod tests {
+    use terrane_core::gpu::registry::GpuRegistry;
+    use terrane_core::registry::Registry;
+
+    #[test]
+    fn attach_runs() {
+        // M0: every module is a stub, so nothing is attached and nothing is refused
+        let mut reg = GpuRegistry::new();
+        super::attach(&mut reg);
+        assert!(reg.is_empty());
+        assert!(reg.problems().is_empty());
+        let mut reg = GpuRegistry::for_nodes(&Registry::new());
+        super::attach(&mut reg);
+        assert!(reg.is_empty());
+        assert!(reg.problems().is_empty());
+    }
+}
