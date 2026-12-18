@@ -436,6 +436,7 @@ fn run_eval(
     let port = pick_port(reg, &project.graph, id, asked)?;
     OutFormat::of(&a.out)?;
     let target = PortRef::new(id, &port);
+    let jobs_before = setup.gpu_jobs_run();
     let data = evaluate(reg, project, setup, &target, a.res)?;
     write_data(&data, &a.out, &project.world, a.norm)?;
     let mut summary = json!({
@@ -446,6 +447,9 @@ fn run_eval(
         "out": a.out.display().to_string(),
         "threads": setup.threads,
         "backend": setup.backend_name(),
+        // Jobs the GPU really ran for this request: "backend" names the active compute
+        // backend, while a node without an attached kernel still runs on the CPU.
+        "gpu_jobs": setup.gpu_jobs_run().saturating_sub(jobs_before),
     });
     if let Data::Field(f) = &data {
         summary["size"] = json!([f.w(), f.h()]);
@@ -978,6 +982,9 @@ mod tests {
         };
         setup.compute = Some(gs.with_strict(true));
         assert!(setup.backend_name().starts_with("gpu/"));
+        // No kernel is attached in M0 (GP3 attaches them), so no GPU job runs yet; once one
+        // is, this count must grow for the nodes that have a kernel.
+        let jobs_before = setup.gpu_jobs_run();
         let p = landscape();
         for sel in ["Noise", "Blur", "Stack"] {
             let (id, _) = find_node(&p.graph, sel).unwrap();
@@ -993,5 +1000,6 @@ mod tests {
             let pc = encode_raster(c, OutFormat::Png, &p.world, NormMode::World).unwrap();
             assert_eq!(pg.len(), pc.len());
         }
+        eprintln!("GPU jobs run: {}", setup.gpu_jobs_run() - jobs_before);
     }
 }

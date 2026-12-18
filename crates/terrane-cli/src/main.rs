@@ -212,6 +212,14 @@ impl Setup {
             Some(s) => format!("gpu/{}", s.executor.caps().adapter_name),
         }
     }
+
+    /// GPU jobs the executor has run so far (0 without a GPU). The difference over a request
+    /// tells whether any node really ran on the GPU.
+    pub fn gpu_jobs_run(&self) -> u64 {
+        self.compute
+            .as_ref()
+            .map_or(0, |s| s.executor.status().jobs_run)
+    }
 }
 
 /// Opens the GPU executor (feature `gpu`). `None` with a note when no usable adapter exists.
@@ -709,6 +717,7 @@ mod tests {
         assert_eq!(s.threads, 1);
         assert!(s.compute.is_none());
         assert_eq!(s.backend_name(), "cpu");
+        assert_eq!(s.gpu_jobs_run(), 0);
         let reg = Registry::new();
         let flags = EvalFlags {
             threads: Some(ThreadSetting::Count(1)),

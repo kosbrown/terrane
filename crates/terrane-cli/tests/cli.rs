@@ -79,6 +79,7 @@ fn eval_writes_the_golden_png_for_one_and_four_threads() {
     let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
     assert_eq!(v["threads"], 1);
     assert_eq!(v["backend"], "cpu");
+    assert_eq!(v["gpu_jobs"], 0);
 }
 
 /// `--compute gpu --gpu-allow-software` in strict mode: the PNG stays within the kernel
@@ -115,6 +116,14 @@ fn eval_gpu_software_strict() {
         png,
         std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
     );
+    // M0: no kernel is attached (GP3 attaches them), so nothing really ran on the GPU. Once a
+    // kernel is attached, this must become `> 0` and the PNG check a tolerance check.
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert!(
+        v["backend"].as_str().unwrap_or("").starts_with("gpu/"),
+        "{v}"
+    );
+    assert_eq!(v["gpu_jobs"], 0, "{v}");
 }
 
 #[test]

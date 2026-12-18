@@ -71,6 +71,19 @@ pub fn must_be_wgpu_free(name: &str) -> bool {
     ) || name.starts_with("terrane-pack-")
 }
 
+/// Whether the trial pack's GPU kernel tests (feature `gpu-tests`) run for these crates: the
+/// pack itself, the GPU runtime and conformance crates, and terrane-core (the GPU hook).
+pub fn runs_trial_gpu_kernels(selected: &BTreeSet<String>) -> bool {
+    [
+        "terrane-pack-trial",
+        "terrane-gpu",
+        "terrane-testkit-gpu",
+        "terrane-core",
+    ]
+    .iter()
+    .any(|n| selected.contains(*n))
+}
+
 #[derive(Debug, Clone)]
 pub struct Package {
     pub name: String,
@@ -507,6 +520,31 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         cx.step(&format!("test {kind:?}"), |c| c.cargo(kind, &test));
     }
 
+    // The trial pack's GPU kernels (rule 12 on the device) build only with its feature
+    // `gpu-tests`, so neither the headless group nor `cargo test --workspace` runs them.
+    if runs_trial_gpu_kernels(&selected) {
+        let release: &[&str] = if opts.full { &["--release"] } else { &[] };
+        let base = [
+            "--offline",
+            "-p",
+            "terrane-pack-trial",
+            "--features",
+            "gpu-tests",
+            "--test",
+            "gpu_kernels",
+        ];
+        let mut clippy = s(&["clippy"]);
+        clippy.extend(s(release));
+        clippy.extend(s(&base));
+        clippy.extend(s(&["--", "-D", "warnings"]));
+        cx.step("clippy trial GPU kernels", |c| c.cargo(Kind::Gpu, &clippy));
+        let mut test = s(&["test"]);
+        test.extend(s(release));
+        test.extend(s(&base));
+        test.extend(s(&["--", "--test-threads=1"]));
+        cx.step("test trial GPU kernels", |c| c.cargo(Kind::Gpu, &test));
+    }
+
     if opts.tsan {
         // Reports only; never gates.
         println!("\n=== ci: tsan (reports, does not gate)");
@@ -590,6 +628,23 @@ mod tests {
         assert!(Opts::parse(&s(&["--base"])).is_err());
         assert!(Opts::parse(&s(&["--nope"])).is_err());
         assert_eq!(Opts::parse(&[]).expect("empty"), Opts::default());
+    }
+
+    #[test]
+    fn trial_gpu_kernels_run_for_the_gpu_path_crates() {
+        let set = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        assert!(runs_trial_gpu_kernels(&set(&["terrane-pack-trial"])));
+        assert!(runs_trial_gpu_kernels(&set(&[
+            "terrane-color",
+            "terrane-gpu"
+        ])));
+        assert!(runs_trial_gpu_kernels(&set(&["terrane-testkit-gpu"])));
+        assert!(runs_trial_gpu_kernels(&set(&["terrane-core"])));
+        assert!(!runs_trial_gpu_kernels(&set(&[
+            "terrane-color",
+            "terrane-view"
+        ])));
+        assert!(!runs_trial_gpu_kernels(&set(&[])));
     }
 
     #[test]
