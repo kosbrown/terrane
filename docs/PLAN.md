@@ -423,7 +423,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Detail Transfer** (transposition). `D_s = S - LP(S)`; modulation `M = a * (1 + slope_adapt*(slope - mean slope))`; **`D' = M*D_s - LP_sigma(M*D_s)`** (high-passed again after modulation, so the integral is zero); Add `out = T + gain*D'`; Replace `out = LP(T) + gain*D'`. Add keeps the target volume for every setting.
 
 ### 3.9 import (N09)
-- **Import** (one node for image or mesh). Image: PNG 8/16, TIFF 8/16/32f, EXR, JPEG, raw r16/r32; `channel`, height range, placement, edge, filter, `deband`. Out `height`, `mask`, `color`. Limit 32768 px. Mesh: OBJ, glTF/GLB, STL; Transform3D, up axis, fit, surface top | bottom | thickness; edge-function rasterisation with max-z. About 20 million triangles. Dropping an image or mesh file on the window creates this node.
+- **Import** (one node for image or mesh). Image: PNG 8/16, TIFF 8/16/32f, EXR, JPEG, WebP (lossless and lossy, 8-bit), SVG (rasterised with `resvg` at a chosen size up to 16384 px; fill and stroke luminance becomes height or mask), raw r16/r32; `channel`, height range, placement, edge, filter, `deband`. Out `height`, `mask`, `color`. Limit 32768 px. Mesh: OBJ, glTF/GLB, STL; Transform3D, up axis, fit, surface top | bottom | thickness; edge-function rasterisation with max-z. About 20 million triangles. Dropping an image or mesh file on the window creates this node. WebP and JPEG are 8-bit: the inspector shows a notice that 256 height levels give terraces, and `deband` is on by default for them. **SVG as paths**: the Import node action "Make paths from SVG" converts SVG path, line, polyline, polygon, rect, circle and ellipse elements (transforms applied, curves kept as Beziers) into a Paths value on a new path node, so a drawing from a vector program becomes roads, rivers or envelopes. SVG text, filters, gradients and embedded images are ignored for paths and are drawn only by the raster branch.
 
 ### 3.10 form3d (N10)
 - **Volume Displace** (2.7D): lift vertices to 3D, displace along smoothed normals by 3D noise or a triplanar pattern, rasterise the displaced triangles top-down with a max-z buffer; `overhang` mask. Only the top envelope is stored.
@@ -536,12 +536,13 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 | Format | Use | Single-file cap | Notes |
 |---|---|---|---|
 | PNG 16-bit grey, 8-bit RGBA | height, masks, colour | 16384 | streamed by rows; ordered dither for 8-bit |
+| WebP lossless 8-bit RGBA | colour maps, masks, previews | 16383 (format limit) | `image-webp` crate; not offered for height (8-bit only) |
 | TIFF u16 / f32, BigTIFF above 4 GiB | height | 65536 | strips; smoke-tested in E0a, fallback EXR and tiles |
 | OpenEXR f32 / f16 | height + masks, render passes | 16384 | |
 | RAW r16 / r32 + JSON sidecar | any | none | written at offsets in any tile order |
 | OBJ, binary PLY mesh | terrain and water surface | 4096 x 4096 vertices | regular grid, UVs, optional skirt; water masked to depth > 0 |
 | Point cloud CSV, binary PLY | fragments, plants, habitats | streamed | x, y, z, scale, yaw, class, r, g, b |
-| SVG | contours from Map Sheet | 8192 input | node action |
+| SVG | contours from Map Sheet; paths of any path node (roads, rivers, envelopes) | 8192 input | node action; paths are written in world units with a viewBox |
 
 Tile sets: naming tokens `{name} {channel} {x} {y} {row} {col} {lod}`; any tile size including 2^n+1; `shared_edge`; `y_up`. Height normalisation: fixed world range (default) or measured range. Every build writes `manifest.json` with hashes and `complete`.
 
