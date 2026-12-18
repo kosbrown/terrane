@@ -1,4 +1,988 @@
-//! `terrane eval`
+//! `terrane eval`: evaluate one node output of a project to a file, plus a hillshade of height
+//! outputs, or run a node action (plan 5 "CLI"). Owner: E9.
 //!
-//! Stub module written by E0a. Owner: E9. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! ```text
+//! terrane eval <project> --node <id|label>[:port] [--port P] --res N --out FILE
+//!              [--hillshade FILE | --no-hillshade] [--norm world|measured]
+//! terrane eval <project> --action <node>:<action> --out DIR [--res N]
+//! ```
+//!
+//! Output by extension and kind: `.png` = 16-bit grey for height (world height range, or the
+//! measured range with `--norm measured`), mask (0..1) and scalar (measured range), 8-bit RGBA
+//! for colour; `.exr` = every channel as f32; `.svg` for paths; `.csv`/`.ply` for points. The
+//! request covers the whole world at `--res` pixels across; above 4096 it runs in tiles.
+//! Files are written north first (row 0 = north).
+
+use crate::{CliError, Setup};
+use clap::{Args, ValueEnum};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use terrane_core::ctx::{MemBackend, ViewInfo};
+use terrane_core::data::Data;
+use terrane_core::eval::budget::{Budget, default_limit};
+use terrane_core::eval::exec::ParallelExecutor;
+use terrane_core::eval::request::{CancelToken, DEFAULT_CONTEXT_RES, EvalError, EvalOpts};
+use terrane_core::eval::tiled::{self, TiledOpts};
+use terrane_core::field::{Field, FieldKind};
+use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
+use terrane_core::io::common::{Norm, write_file_atomic};
+use terrane_core::io::image_out::{
+    ExrPrecision, FieldEncoding, SvgStyle, encode_field, write_png_gray8, write_svg_paths,
+};
+use terrane_core::io::points_out::{write_points_csv, write_points_ply};
+use terrane_core::node::ActionResult;
+use terrane_core::params::ParamValue;
+use terrane_core::project::format::Project;
+use terrane_core::registry::Registry;
+use terrane_core::world::WorldInfo;
+
+/// Largest `--res` (the PNG and EXR single-file cap of plan 5).
+pub const MAX_RES: u32 = 16_384;
+/// Smallest `--res`.
+pub const MIN_RES: u32 = 16;
+
+/// How height is mapped to 16-bit PNG values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum NormMode {
+    /// The world height range (plan 5: fixed world range, the default).
+    #[default]
+    World,
+    /// The measured min..max of the result.
+    Measured,
+}
+
+/// Arguments of `terrane eval`.
+#[derive(Args, Debug, Clone)]
+pub struct EvalArgs {
+    /// The project file (`.terrane`).
+    pub project: PathBuf,
+    /// The node: its id, its label or its type id (when unique), optionally `:port`.
+    #[arg(long, required_unless_present = "action")]
+    pub node: Option<String>,
+    /// The output port (default: the node's first output).
+    #[arg(long)]
+    pub port: Option<String>,
+    /// Pixels across the world.
+    #[arg(long, default_value_t = 1024, value_parser = clap::value_parser!(u32).range(MIN_RES as i64..=MAX_RES as i64))]
+    pub res: u32,
+    /// Output file (`.png`, `.exr`, `.svg`, `.csv`, `.ply`); with `--action` a folder.
+    #[arg(long)]
+    pub out: PathBuf,
+    /// Run a node action instead: `<node>:<action id>`; the result is printed as JSON.
+    #[arg(long, value_name = "NODE:ACTION")]
+    pub action: Option<String>,
+    /// Hillshade file of a height output (default: `<out stem>.hillshade.png`).
+    #[arg(long, conflicts_with = "no_hillshade")]
+    pub hillshade: Option<PathBuf>,
+    /// Do not write the hillshade.
+    #[arg(long)]
+    pub no_hillshade: bool,
+    /// Height range of 16-bit PNGs.
+    #[arg(long, value_enum, default_value_t = NormMode::World)]
+    pub norm: NormMode,
+    #[command(flatten)]
+    pub flags: crate::EvalFlags,
+}
+
+/// Runs `terrane eval`; returns the JSON summary printed on stdout.
+pub fn run(a: &EvalArgs, setup: &Setup, reg: &Arc<Registry>) -> Result<Value, CliError> {
+    let project = load_project(&a.project)?;
+    match &a.action {
+        Some(act) => run_action(a, act, &project, setup, reg),
+        None => {
+            let sel = a
+                .node
+                .as_deref()
+                .ok_or_else(|| CliError::Usage("give --node or --action".into()))?;
+            run_eval(a, sel, &project, setup, reg)
+        }
+    }
+}
+
+/// Loads a project file; load warnings go to stderr.
+pub fn load_project(path: &Path) -> Result<Project, CliError> {
+    let loaded =
+        Project::load(path).map_err(|e| CliError::Usage(format!("{}: {e}", path.display())))?;
+    for w in &loaded.report.warnings {
+        eprintln!("terrane: {}: {w}", path.display());
+    }
+    for p in &loaded.report.resource_problems {
+        eprintln!("terrane: {}: {p:?}", path.display());
+    }
+    Ok(loaded.project)
+}
+
+/// Finds a node by id, label or type id, with an optional `:port` suffix. A label or type id
+/// must name exactly one node.
+pub fn find_node(doc: &GraphDoc, sel: &str) -> Result<(NodeId, Option<String>), CliError> {
+    let (name, port) = match sel.rsplit_once(':') {
+        Some((n, p)) if !p.is_empty() && !n.is_empty() => (n, Some(p.to_string())),
+        _ => (sel, None),
+    };
+    if let Ok(id) = name.parse::<u64>() {
+        if doc.nodes.contains_key(&NodeId(id)) {
+            return Ok((NodeId(id), port));
+        }
+        return Err(CliError::Usage(format!("no node with id {id}")));
+    }
+    let by_label: Vec<NodeId> = doc
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label.as_deref() == Some(name))
+        .map(|(id, _)| *id)
+        .collect();
+    let found = if by_label.is_empty() {
+        doc.nodes
+            .iter()
+            .filter(|(_, n)| n.type_id == name)
+            .map(|(id, _)| *id)
+            .collect()
+    } else {
+        by_label
+    };
+    match found.as_slice() {
+        [one] => Ok((*one, port)),
+        [] => Err(CliError::Usage(format!(
+            "no node `{name}` (give an id, a label or a type id)"
+        ))),
+        many => Err(CliError::Usage(format!(
+            "`{name}` names {} nodes ({}); give an id",
+            many.len(),
+            many.iter()
+                .map(|i| i.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+/// The output port to evaluate: the asked one (checked against the spec) or the first output.
+pub fn pick_port(
+    reg: &Registry,
+    doc: &GraphDoc,
+    id: NodeId,
+    asked: Option<&str>,
+) -> Result<String, CliError> {
+    let n = doc
+        .nodes
+        .get(&id)
+        .ok_or_else(|| CliError::Usage(format!("no node with id {}", id.0)))?;
+    let spec = reg.spec(&n.type_id).ok_or_else(|| {
+        CliError::Usage(format!(
+            "node {} has the unknown type `{}` (missing pack?)",
+            id.0, n.type_id
+        ))
+    })?;
+    match asked {
+        Some(p) if spec.output(p).is_some() => Ok(p.to_string()),
+        Some(p) => Err(CliError::Usage(format!(
+            "node {} ({}) has no output `{p}`; outputs: {}",
+            id.0,
+            n.type_id,
+            spec.outputs
+                .iter()
+                .map(|o| o.id)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+        None => spec
+            .outputs
+            .first()
+            .map(|o| o.id.to_string())
+            .ok_or_else(|| CliError::Usage(format!("node {} has no outputs", id.0))),
+    }
+}
+
+/// Evaluation options of the CLI: final quality, the project's world and resources, the setup's
+/// threads and backend.
+pub fn eval_opts(project: &Project, setup: &Setup) -> EvalOpts {
+    EvalOpts {
+        world: project.world.clone(),
+        resources: project.resource_table(),
+        threads: Some(setup.threads),
+        compute: setup.compute.clone(),
+        ..EvalOpts::build(DEFAULT_CONTEXT_RES)
+    }
+}
+
+/// Evaluates `target` on the whole world at `res` pixels across (tiled above 4096).
+pub fn evaluate(
+    reg: &Arc<Registry>,
+    project: &Project,
+    setup: &Setup,
+    target: &PortRef,
+    res: u32,
+) -> Result<Data, CliError> {
+    let engine = terrane_core::eval::engine::Engine::new(reg.clone(), Budget::new(default_limit()));
+    let exec = ParallelExecutor::new(Arc::new(engine));
+    let opts = eval_opts(project, setup);
+    let snap = GraphSnapshot::new(project.graph.clone(), 0);
+    let region = project.world.grid_region(res);
+    let out = tiled::evaluate(
+        &exec,
+        &snap,
+        target,
+        region,
+        &opts,
+        &TiledOpts::default(),
+        &CancelToken::new(),
+    );
+    for n in &out.report.notices {
+        eprintln!("terrane: {n}");
+    }
+    for n in &out.report.gpu_notices {
+        eprintln!("terrane: GPU: {n:?}");
+    }
+    for (node, w) in &out.report.warnings {
+        eprintln!("terrane: node {}: {w}", node.0);
+    }
+    out.result.map_err(eval_error)
+}
+
+/// Maps an evaluation error to a CLI error (cancel = exit 2).
+pub fn eval_error(e: EvalError) -> CliError {
+    if e.is_cancelled() {
+        CliError::Cancelled
+    } else {
+        CliError::Failed(e.to_string())
+    }
+}
+
+/// The file format of an output path, by extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutFormat {
+    Png,
+    Exr,
+    Svg,
+    Csv,
+    Ply,
+}
+
+impl OutFormat {
+    /// The format of `path` by its extension (any case).
+    pub fn of(path: &Path) -> Result<Self, CliError> {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "png" => Ok(Self::Png),
+            "exr" => Ok(Self::Exr),
+            "svg" => Ok(Self::Svg),
+            "csv" => Ok(Self::Csv),
+            "ply" => Ok(Self::Ply),
+            _ => Err(CliError::Usage(format!(
+                "{}: unknown output format (use .png, .exr, .svg, .csv or .ply)",
+                path.display()
+            ))),
+        }
+    }
+}
+
+/// Encodes a field for a raster format: PNG 16-bit grey (height through the world range or the
+/// measured range, mask 0..1, scalar measured), PNG 8-bit RGBA for colour (ordered dither), EXR
+/// f32 for any field.
+pub fn encode_raster(
+    f: &Field,
+    fmt: OutFormat,
+    world: &WorldInfo,
+    norm: NormMode,
+) -> Result<Vec<u8>, CliError> {
+    let enc = match (fmt, f.kind) {
+        (OutFormat::Exr, _) => FieldEncoding::Exr {
+            precision: ExrPrecision::F32,
+        },
+        (OutFormat::Png, FieldKind::Color) => FieldEncoding::PngRgba8 { dither: true },
+        (OutFormat::Png, FieldKind::Height) => FieldEncoding::Png16 {
+            norm: match norm {
+                NormMode::World => Norm::new(world.height_range.0, world.height_range.1),
+                NormMode::Measured => Norm::measured(f, 0),
+            },
+        },
+        (OutFormat::Png, FieldKind::Mask) => FieldEncoding::Png16 { norm: Norm::unit() },
+        (OutFormat::Png, FieldKind::Scalar) => FieldEncoding::Png16 {
+            norm: Norm::measured(f, 0),
+        },
+        (OutFormat::Png, k) => {
+            return Err(CliError::Usage(format!(
+                "a {k:?} field cannot be written as PNG; use .exr"
+            )));
+        }
+        (other, k) => {
+            return Err(CliError::Usage(format!(
+                "a {k:?} field cannot be written as {other:?}; use .png or .exr"
+            )));
+        }
+    };
+    encode_field(f, enc).map_err(|e| CliError::Failed(e.to_string()))
+}
+
+/// Writes an evaluated value to `path` in the format of its extension.
+pub fn write_data(
+    d: &Data,
+    path: &Path,
+    world: &WorldInfo,
+    norm: NormMode,
+) -> Result<(), CliError> {
+    let fmt = OutFormat::of(path)?;
+    let io = |e: terrane_core::io::common::IoError| CliError::Failed(e.to_string());
+    match (d, fmt) {
+        (Data::Field(f), OutFormat::Png | OutFormat::Exr) => {
+            let bytes = encode_raster(f, fmt, world, norm)?;
+            write_file_atomic(path, &bytes).map_err(io)
+        }
+        (Data::Paths(p), OutFormat::Svg) => {
+            let mut buf = Vec::new();
+            let style = SvgStyle {
+                stroke_width: world.rect.size().x / 1024.0,
+                ..SvgStyle::default()
+            };
+            write_svg_paths(&mut buf, p, world.rect, &style).map_err(io)?;
+            write_file_atomic(path, &buf).map_err(io)
+        }
+        (Data::Points(p), OutFormat::Csv) => write_points_csv(path, p).map(|_| ()).map_err(io),
+        (Data::Points(p), OutFormat::Ply) => write_points_ply(path, p).map(|_| ()).map_err(io),
+        (Data::Masks(_), _) => Err(CliError::Usage(
+            "a mask set cannot be written as one file yet; evaluate a mask output".into(),
+        )),
+        (d, f) => Err(CliError::Usage(format!(
+            "this output ({}) cannot be written as {f:?}",
+            data_kind(d)
+        ))),
+    }
+}
+
+/// A short name of the kind of a value.
+pub fn data_kind(d: &Data) -> &'static str {
+    match d {
+        Data::Field(_) => "field",
+        Data::Paths(_) => "paths",
+        Data::Points(_) => "points",
+        Data::Masks(_) => "masks",
+    }
+}
+
+/// Sun of the hillshade: azimuth 315 degrees (north-west), elevation 45 degrees. The light
+/// vector in (east, north, up) is `(sin az cos el, cos az cos el, sin el)` =
+/// `(-1/2, 1/2, 1/sqrt 2)`, written as exact constants so no libm call enters the result.
+const SUN: [f64; 3] = [-0.5, 0.5, std::f64::consts::FRAC_1_SQRT_2];
+
+/// Hillshade of channel 0 of a height field: 8-bit grey, rows north first (file order).
+/// Lambert shading of the surface normal from central differences (one-sided at the borders,
+/// clamped), sun from the north-west at 45 degrees; flat ground is `round(255 / sqrt 2)` = 180.
+/// Only `+ - * / sqrt` in f64: the same bits on every machine.
+pub fn hillshade(f: &Field) -> Vec<u8> {
+    let (w, h) = (f.w() as i64, f.h() as i64);
+    let px = f.region.px;
+    let mut out = Vec::with_capacity((w * h).max(0) as usize);
+    for fy in (0..h).rev() {
+        for x in 0..w {
+            let z = |dx: i64, dy: i64| f64::from(f.get_clamped(x + dx, fy + dy, 0));
+            let (x0, x1) = ((x - 1).max(0), (x + 1).min(w - 1));
+            let (y0, y1) = ((fy - 1).max(0), (fy + 1).min(h - 1));
+            let dzdx = if x1 > x0 {
+                (z(x1 - x, 0) - z(x0 - x, 0)) / ((x1 - x0) as f64 * px)
+            } else {
+                0.0
+            };
+            let dzdy = if y1 > y0 {
+                (z(0, y1 - fy) - z(0, y0 - fy)) / ((y1 - y0) as f64 * px)
+            } else {
+                0.0
+            };
+            let n = [-dzdx, -dzdy, 1.0];
+            let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let d = (n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) / len;
+            let v = if d.is_finite() {
+                d.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            out.push((v * 255.0).round() as u8);
+        }
+    }
+    out
+}
+
+/// The hillshade as an 8-bit grey PNG.
+pub fn hillshade_png(f: &Field) -> Result<Vec<u8>, CliError> {
+    let mut buf = Vec::new();
+    write_png_gray8(&mut buf, f.w(), f.h(), &hillshade(f))
+        .map_err(|e| CliError::Failed(e.to_string()))?;
+    Ok(buf)
+}
+
+/// `<dir>/<stem>.hillshade.png` next to `out`.
+pub fn default_hillshade_path(out: &Path) -> PathBuf {
+    let stem = out
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("out")
+        .to_string();
+    out.with_file_name(format!("{stem}.hillshade.png"))
+}
+
+fn run_eval(
+    a: &EvalArgs,
+    sel: &str,
+    project: &Project,
+    setup: &Setup,
+    reg: &Arc<Registry>,
+) -> Result<Value, CliError> {
+    let (id, port_in_sel) = find_node(&project.graph, sel)?;
+    let asked = a.port.as_deref().or(port_in_sel.as_deref());
+    let port = pick_port(reg, &project.graph, id, asked)?;
+    OutFormat::of(&a.out)?;
+    let target = PortRef::new(id, &port);
+    let data = evaluate(reg, project, setup, &target, a.res)?;
+    write_data(&data, &a.out, &project.world, a.norm)?;
+    let mut summary = json!({
+        "node": id.0,
+        "port": port,
+        "res": a.res,
+        "kind": data_kind(&data),
+        "out": a.out.display().to_string(),
+        "threads": setup.threads,
+        "backend": setup.backend_name(),
+    });
+    if let Data::Field(f) = &data {
+        summary["size"] = json!([f.w(), f.h()]);
+        summary["field_kind"] = json!(format!("{:?}", f.kind));
+        if let Some((lo, hi)) = f.min_max(0) {
+            summary["range"] = json!([lo, hi]);
+        }
+        if f.kind == FieldKind::Height && !a.no_hillshade {
+            let hp = a
+                .hillshade
+                .clone()
+                .unwrap_or_else(|| default_hillshade_path(&a.out));
+            let bytes = hillshade_png(f)?;
+            write_file_atomic(&hp, &bytes).map_err(|e| CliError::Failed(e.to_string()))?;
+            summary["hillshade"] = json!(hp.display().to_string());
+        }
+    }
+    Ok(summary)
+}
+
+/// Parses `<node>:<action>`; the node part may itself be a label.
+pub fn split_action(s: &str) -> Result<(&str, &str), CliError> {
+    match s.rsplit_once(':') {
+        Some((n, a)) if !n.is_empty() && !a.is_empty() => Ok((n, a)),
+        _ => Err(CliError::Usage(format!(
+            "--action `{s}`: use <node>:<action id>"
+        ))),
+    }
+}
+
+fn run_action(
+    a: &EvalArgs,
+    act: &str,
+    project: &Project,
+    setup: &Setup,
+    reg: &Arc<Registry>,
+) -> Result<Value, CliError> {
+    let (node_sel, action_id) = split_action(act)?;
+    let (id, _) = find_node(&project.graph, node_sel)?;
+    let doc = project
+        .graph
+        .nodes
+        .get(&id)
+        .ok_or_else(|| CliError::Usage(format!("no node with id {}", id.0)))?;
+    let node = reg.get(&doc.type_id).ok_or_else(|| {
+        CliError::Usage(format!(
+            "node {} has the unknown type `{}`",
+            id.0, doc.type_id
+        ))
+    })?;
+    let spec = node.spec();
+    let aspec = spec.action(action_id).ok_or_else(|| {
+        CliError::Usage(format!(
+            "node {} ({}) has no action `{action_id}`; actions: {}",
+            id.0,
+            spec.type_id,
+            spec.actions
+                .iter()
+                .map(|x| x.id)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })?;
+    let res = aspec.needs.inputs_res.unwrap_or(a.res);
+    let region = project.world.grid_region(res);
+    let mut b = MemBackend::new(spec, region)
+        .with_world(project.world.clone())
+        .with_seed(project.world.seed)
+        .with_quality(terrane_core::ctx::Quality::Final)
+        .with_params(&doc.params)
+        .map_err(|e| CliError::Failed(format!("node {}: {e}", id.0)))?;
+    let table = project.resource_table();
+    for (_, v) in doc.params.iter() {
+        if let ParamValue::Paint(Some(rid)) = v
+            && let Some(r) = table.get(*rid)
+        {
+            b = b.resource(*rid, (*r).clone());
+        }
+    }
+    if aspec.needs.inputs_res.is_some() {
+        let snap = GraphSnapshot::new(project.graph.clone(), 0);
+        for inp in spec.inputs {
+            for src in snap.inputs(id, inp.id) {
+                let d = evaluate(reg, project, setup, src, res)?;
+                b = b.input(inp.id, d);
+            }
+        }
+    }
+    std::fs::create_dir_all(&a.out)
+        .map_err(|e| CliError::Failed(format!("{}: {e}", a.out.display())))?;
+    let result = b
+        .run_action(
+            node.as_ref(),
+            action_id,
+            ViewInfo::default(),
+            Some(a.out.clone()),
+        )
+        .map_err(|e| match e {
+            terrane_core::error::NodeError::Cancelled => CliError::Cancelled,
+            e => CliError::Failed(format!("node {} action `{action_id}`: {e}", id.0)),
+        })?;
+    let mut summary = json!({
+        "node": id.0,
+        "action": action_id,
+        "res": res,
+    });
+    summary["result"] = describe_result(&result, &a.out, action_id, &project.world, a.norm)?;
+    Ok(summary)
+}
+
+/// The JSON form of an action result; `Image` and `Paths` results are written to `dir` as
+/// `<action>.png` and `<action>.svg`.
+pub fn describe_result(
+    r: &ActionResult,
+    dir: &Path,
+    action_id: &str,
+    world: &WorldInfo,
+    norm: NormMode,
+) -> Result<Value, CliError> {
+    let ser = |v: Result<Value, serde_json::Error>| v.map_err(|e| CliError::Failed(e.to_string()));
+    Ok(match r {
+        ActionResult::ParamEdits(edits) => {
+            let list: Vec<Value> = edits
+                .iter()
+                .map(|e| {
+                    Ok(json!({"param": e.param, "value": ser(serde_json::to_value(&e.value))?}))
+                })
+                .collect::<Result<_, CliError>>()?;
+            json!({"kind": "ParamEdits", "edits": list})
+        }
+        ActionResult::GraphEdits(p) => {
+            json!({"kind": "GraphEdits", "patch": ser(serde_json::to_value(p))?})
+        }
+        ActionResult::FileWritten(p) => {
+            json!({"kind": "FileWritten", "path": p.display().to_string()})
+        }
+        ActionResult::Paths(p) => {
+            let path = dir.join(format!("{action_id}.svg"));
+            write_data(&Data::Paths(Arc::new(p.clone())), &path, world, norm)?;
+            json!({"kind": "Paths", "curves": p.paths.len(), "path": path.display().to_string()})
+        }
+        ActionResult::Palette(p) => {
+            json!({"kind": "Palette", "palette": ser(serde_json::to_value(p))?})
+        }
+        ActionResult::ResourceEdit(id, _) => {
+            json!({"kind": "ResourceEdit", "resource": ser(serde_json::to_value(id))?})
+        }
+        ActionResult::Image(f) => {
+            let path = dir.join(format!("{action_id}.png"));
+            let bytes = encode_raster(f, OutFormat::Png, world, norm)?;
+            write_file_atomic(&path, &bytes).map_err(|e| CliError::Failed(e.to_string()))?;
+            json!({"kind": "Image", "size": [f.w(), f.h()], "path": path.display().to_string()})
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::region::Region;
+    use terrane_testkit::golden::Golden;
+
+    fn trial_registry() -> Arc<Registry> {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        Arc::new(r)
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures")
+            .join(name)
+    }
+
+    fn args(project: &str, node: Option<&str>, out: &Path, res: u32) -> EvalArgs {
+        EvalArgs {
+            project: fixture(project),
+            node: node.map(str::to_string),
+            port: None,
+            res,
+            out: out.to_path_buf(),
+            action: None,
+            hillshade: None,
+            no_hillshade: false,
+            norm: NormMode::World,
+            flags: crate::EvalFlags::default(),
+        }
+    }
+
+    fn landscape() -> Project {
+        load_project(&fixture("trial-landscape.terrane")).unwrap()
+    }
+
+    #[test]
+    fn find_node_by_id_label_type_and_port() {
+        let p = landscape();
+        let g = &p.graph;
+        assert_eq!(find_node(g, "5").unwrap(), (NodeId(5), None));
+        assert_eq!(find_node(g, "Stack").unwrap(), (NodeId(5), None));
+        assert_eq!(
+            find_node(g, "Thermal:deposit").unwrap(),
+            (NodeId(3), Some("deposit".into()))
+        );
+        assert_eq!(find_node(g, "trial.blur").unwrap(), (NodeId(1), None));
+        assert!(find_node(g, "99").is_err());
+        assert!(find_node(g, "Nothing").is_err());
+        // a type id used twice is ambiguous
+        let mut g2 = g.clone();
+        g2.add_node(terrane_core::graph::NodeDoc::new("trial.blur"));
+        assert!(
+            matches!(find_node(&g2, "trial.blur"), Err(CliError::Usage(m)) if m.contains("2 nodes"))
+        );
+    }
+
+    #[test]
+    fn pick_port_default_and_checked() {
+        let reg = trial_registry();
+        let p = landscape();
+        assert_eq!(
+            pick_port(&reg, &p.graph, NodeId(3), None).unwrap(),
+            "height"
+        );
+        assert_eq!(
+            pick_port(&reg, &p.graph, NodeId(3), Some("deposit")).unwrap(),
+            "deposit"
+        );
+        assert!(pick_port(&reg, &p.graph, NodeId(3), Some("nope")).is_err());
+        assert!(pick_port(&Registry::new(), &p.graph, NodeId(3), None).is_err());
+    }
+
+    #[test]
+    fn split_action_forms() {
+        assert_eq!(split_action("8:measure").unwrap(), ("8", "measure"));
+        assert_eq!(split_action("Actions:trace").unwrap(), ("Actions", "trace"));
+        assert!(split_action("8").is_err());
+        assert!(split_action(":x").is_err());
+        assert!(split_action("8:").is_err());
+    }
+
+    #[test]
+    fn out_format_by_extension() {
+        assert_eq!(OutFormat::of(Path::new("a.PNG")).unwrap(), OutFormat::Png);
+        assert_eq!(OutFormat::of(Path::new("a.exr")).unwrap(), OutFormat::Exr);
+        assert_eq!(OutFormat::of(Path::new("a.svg")).unwrap(), OutFormat::Svg);
+        assert_eq!(OutFormat::of(Path::new("a.csv")).unwrap(), OutFormat::Csv);
+        assert_eq!(OutFormat::of(Path::new("a.ply")).unwrap(), OutFormat::Ply);
+        assert!(OutFormat::of(Path::new("a.jpg")).is_err());
+        assert!(OutFormat::of(Path::new("a")).is_err());
+    }
+
+    #[test]
+    fn hillshade_of_flat_and_slopes() {
+        let r = Region::on_grid(1.0, 0, 0, 4, 3);
+        let flat = Field::filled(FieldKind::Height, r, 100.0);
+        // n = (0, 0, 1): n . sun = 1/sqrt 2 -> round(180.31) = 180
+        assert!(hillshade(&flat).iter().all(|&v| v == 180));
+        // rising to the east by 1 m per m: n = (-1, 0, 1)/sqrt 2, n . sun = (0.5 + 0.7071)/sqrt 2
+        let east = Field::from_fn(FieldKind::Height, r, |x, _, _| x as f32);
+        let want = ((0.5 + std::f64::consts::FRAC_1_SQRT_2) / 2f64.sqrt() * 255.0).round() as u8;
+        assert!(hillshade(&east).iter().all(|&v| v == want), "{want}");
+        // rising to the north (facing the sun less): n = (0, -1, 1)/sqrt 2 -> (-0.5 + 0.7071)/sqrt 2
+        let north = Field::from_fn(FieldKind::Height, r, |_, y, _| y as f32);
+        let want = ((-0.5 + std::f64::consts::FRAC_1_SQRT_2) / 2f64.sqrt() * 255.0).round() as u8;
+        assert!(hillshade(&north).iter().all(|&v| v == want));
+        // a cliff facing away from the sun is black, never negative
+        let steep = Field::from_fn(FieldKind::Height, r, |_, y, _| y as f32 * 1000.0);
+        assert!(hillshade(&steep).iter().all(|&v| v == 0));
+        // file order: the first row is north (highest y)
+        let ramp = Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(1.0, 0, 0, 1, 3),
+            |_, y, _| [0.0, 0.0, 5.0][y as usize],
+        );
+        let hs = hillshade(&ramp);
+        assert_eq!(hs.len(), 3);
+        assert_ne!(hs[0], hs[2]);
+        assert_eq!(hs[0], hs[1]); // rows 2 and 1 share the one-sided slope at the north border
+        // NaN does not panic
+        let nan = Field::filled(FieldKind::Height, r, f32::NAN);
+        assert!(hillshade(&nan).iter().all(|&v| v == 0));
+        assert!(hillshade_png(&flat).unwrap().starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn hillshade_path_next_to_out() {
+        assert_eq!(
+            default_hillshade_path(Path::new("/tmp/x/height.png")),
+            PathBuf::from("/tmp/x/height.hillshade.png")
+        );
+        assert_eq!(
+            default_hillshade_path(Path::new("h.exr")),
+            PathBuf::from("h.hillshade.png")
+        );
+    }
+
+    #[test]
+    fn encode_raster_by_kind() {
+        let w = WorldInfo::default();
+        let r = Region::on_grid(1.0, 0, 0, 8, 8);
+        let h = Field::from_fn(FieldKind::Height, r, |x, _, _| x as f32 * 100.0);
+        for k in [FieldKind::Height, FieldKind::Mask, FieldKind::Scalar] {
+            let f = Field::filled(k, r, 0.5);
+            assert!(
+                encode_raster(&f, OutFormat::Png, &w, NormMode::World)
+                    .unwrap()
+                    .starts_with(b"\x89PNG")
+            );
+        }
+        let c = Field::new(FieldKind::Color, r);
+        assert!(encode_raster(&c, OutFormat::Png, &w, NormMode::World).is_ok());
+        let v = Field::new(FieldKind::Vector2, r);
+        assert!(encode_raster(&v, OutFormat::Png, &w, NormMode::World).is_err());
+        assert!(encode_raster(&v, OutFormat::Exr, &w, NormMode::World).is_ok());
+        assert!(encode_raster(&h, OutFormat::Svg, &w, NormMode::World).is_err());
+        // the world range and the measured range give different files
+        assert_ne!(
+            encode_raster(&h, OutFormat::Png, &w, NormMode::World).unwrap(),
+            encode_raster(&h, OutFormat::Png, &w, NormMode::Measured).unwrap()
+        );
+    }
+
+    #[test]
+    fn write_data_checks_kind_and_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let w = WorldInfo::default();
+        let f = Data::Field(Arc::new(Field::new(
+            FieldKind::Height,
+            Region::on_grid(1.0, 0, 0, 4, 4),
+        )));
+        assert!(write_data(&f, &dir.path().join("a.png"), &w, NormMode::World).is_ok());
+        assert!(write_data(&f, &dir.path().join("a.csv"), &w, NormMode::World).is_err());
+        let p = Data::Paths(Arc::new(terrane_core::paths::PathSet::default()));
+        assert!(write_data(&p, &dir.path().join("a.svg"), &w, NormMode::World).is_ok());
+        assert!(write_data(&p, &dir.path().join("a.png"), &w, NormMode::World).is_err());
+        let pts = Data::Points(Arc::new(terrane_core::points::PointSet::default()));
+        assert!(write_data(&pts, &dir.path().join("a.csv"), &w, NormMode::World).is_ok());
+        assert!(write_data(&pts, &dir.path().join("a.ply"), &w, NormMode::World).is_ok());
+        assert_eq!(data_kind(&pts), "points");
+    }
+
+    /// Definition of done: `terrane eval` on a fixture writes the expected PNG (golden), and
+    /// the hillshade too. `TERRANE_BLESS=1` rewrites `tests/golden/`.
+    #[test]
+    fn eval_fixture_matches_golden() {
+        let reg = trial_registry();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("stack.png");
+        let a = args("trial-landscape.terrane", Some("Stack"), &out, 256);
+        let s = run(&a, &Setup::cpu(2), &reg).unwrap();
+        assert_eq!(s["node"], 5);
+        assert_eq!(s["port"], "height");
+        assert_eq!(s["size"], json!([256, 256]));
+        let png = std::fs::read(&out).unwrap();
+        let hs = std::fs::read(dir.path().join("stack.hillshade.png")).unwrap();
+        let g = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+        g.check_bytes("eval-landscape-stack-256.png", &png).unwrap();
+        g.check_bytes("eval-landscape-stack-256.hillshade.png", &hs)
+            .unwrap();
+    }
+
+    /// Definition of done: the same PNG for 1 and 4 threads on the CPU, for every field output
+    /// of the landscape fixture.
+    #[test]
+    fn same_png_for_one_and_four_threads() {
+        let reg = trial_registry();
+        let p = landscape();
+        let dir = tempfile::tempdir().unwrap();
+        let mut checked = 0;
+        for (id, n) in &p.graph.nodes {
+            let Some(spec) = reg.spec(&n.type_id) else {
+                continue;
+            };
+            for o in spec.outputs {
+                let target = PortRef::new(*id, o.id);
+                let a = evaluate(&reg, &p, &Setup::cpu(1), &target, 192).unwrap();
+                let b = evaluate(&reg, &p, &Setup::cpu(4), &target, 192).unwrap();
+                if let (Data::Field(fa), Data::Field(fb)) = (&a, &b) {
+                    assert!(fa.bits_eq(fb), "{} {}", n.type_id, o.id);
+                    if fa.kind != FieldKind::Vector2 {
+                        let pa = dir.path().join("a.png");
+                        let pb = dir.path().join("b.png");
+                        write_data(&a, &pa, &p.world, NormMode::World).unwrap();
+                        write_data(&b, &pb, &p.world, NormMode::World).unwrap();
+                        assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap());
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 8, "{checked}");
+    }
+
+    #[test]
+    fn eval_paths_points_and_errors() {
+        let reg = trial_registry();
+        let dir = tempfile::tempdir().unwrap();
+        let svg = dir.path().join("path.svg");
+        let s = run(
+            &args("trial-landscape.terrane", Some("Path"), &svg, 128),
+            &Setup::cpu(1),
+            &reg,
+        )
+        .unwrap();
+        assert_eq!(s["kind"], "paths");
+        assert!(std::fs::read_to_string(&svg).unwrap().contains("<svg"));
+        let csv = dir.path().join("pts.csv");
+        let s = run(
+            &args("trial-landscape.terrane", Some("Points:points"), &csv, 128),
+            &Setup::cpu(1),
+            &reg,
+        )
+        .unwrap();
+        assert_eq!(s["kind"], "points");
+        // a mask output, no hillshade
+        let m = dir.path().join("density.png");
+        let s = run(
+            &args("trial-landscape.terrane", Some("Points:density"), &m, 128),
+            &Setup::cpu(1),
+            &reg,
+        )
+        .unwrap();
+        assert!(s.get("hillshade").is_none());
+        // missing file, unknown node, empty registry
+        let bad = args("missing.terrane", Some("1"), &m, 128);
+        assert!(matches!(
+            run(&bad, &Setup::cpu(1), &reg),
+            Err(CliError::Usage(_))
+        ));
+        let bad = args("trial-landscape.terrane", Some("Nope"), &m, 128);
+        assert!(matches!(
+            run(&bad, &Setup::cpu(1), &reg),
+            Err(CliError::Usage(_))
+        ));
+        let bad = args("trial-landscape.terrane", Some("Stack"), &m, 128);
+        assert!(run(&bad, &Setup::cpu(1), &Arc::new(Registry::new())).is_err());
+        // an unconnected required input fails with exit code 1, no panic
+        let bad = args("trial-params.terrane", Some("trial.convert_color"), &m, 128);
+        let e = run(&bad, &Setup::cpu(1), &reg).unwrap_err();
+        assert_eq!(e.exit_code(), crate::EXIT_ERROR);
+    }
+
+    #[test]
+    fn eval_runs_node_actions() {
+        let reg = trial_registry();
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = args("trial-landscape.terrane", None, dir.path(), 128);
+        let mut kinds = Vec::new();
+        for act in [
+            "measure",
+            "add_source",
+            "export_stats",
+            "trace",
+            "palette",
+            "stamp",
+            "shade",
+        ] {
+            a.action = Some(format!("Actions:{act}"));
+            let s = run(&a, &Setup::cpu(2), &reg).unwrap_or_else(|e| panic!("{act}: {e}"));
+            assert_eq!(s["action"], act);
+            kinds.push(s["result"]["kind"].as_str().unwrap_or("").to_string());
+        }
+        assert_eq!(
+            kinds,
+            [
+                "ParamEdits",
+                "GraphEdits",
+                "FileWritten",
+                "Paths",
+                "Palette",
+                "ResourceEdit",
+                "Image"
+            ]
+        );
+        assert!(dir.path().join("trace.svg").exists());
+        assert!(dir.path().join("shade.png").exists());
+        a.action = Some("Actions:nope".into());
+        assert!(matches!(
+            run(&a, &Setup::cpu(1), &reg),
+            Err(CliError::Usage(_))
+        ));
+        a.action = Some("Actions".into());
+        assert!(run(&a, &Setup::cpu(1), &reg).is_err());
+    }
+
+    #[test]
+    fn eval_error_maps_cancel() {
+        assert!(matches!(
+            eval_error(EvalError::Cancelled),
+            CliError::Cancelled
+        ));
+        assert!(matches!(eval_error(EvalError::Cycle), CliError::Failed(_)));
+    }
+
+    #[test]
+    fn eval_opts_take_setup_and_world() {
+        let p = landscape();
+        let o = eval_opts(&p, &Setup::cpu(3));
+        assert_eq!(o.threads, Some(3));
+        assert!(o.compute.is_none());
+        assert!(!o.is_preview());
+        assert_eq!(o.world, p.world);
+    }
+
+    /// Definition of done: `--compute gpu --gpu-allow-software` in strict mode gives a PNG
+    /// within the kernel tolerance of the CPU one. Skips when no Vulkan adapter exists.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn gpu_software_strict_png_within_tolerance() {
+        use terrane_core::gpu::types::{ComputePolicy, GpuTol};
+        let reg = trial_registry();
+        let flags = crate::EvalFlags {
+            threads: Some(terrane_core::eval::threads::ThreadSetting::Count(2)),
+            compute: Some(ComputePolicy::GpuPreferred),
+            gpu_allow_software: true,
+            ..crate::EvalFlags::default()
+        };
+        let mut setup = Setup::from_flags(&flags, &reg).unwrap();
+        let Some(gs) = setup.compute.take() else {
+            eprintln!("skipped: no Vulkan adapter ({:?})", setup.notes);
+            return;
+        };
+        setup.compute = Some(gs.with_strict(true));
+        assert!(setup.backend_name().starts_with("gpu/"));
+        let p = landscape();
+        for sel in ["Noise", "Blur", "Stack"] {
+            let (id, _) = find_node(&p.graph, sel).unwrap();
+            let t = PortRef::new(id, "height");
+            let g = evaluate(&reg, &p, &setup, &t, 256).unwrap();
+            let c = evaluate(&reg, &p, &Setup::cpu(2), &t, 256).unwrap();
+            let (Data::Field(g), Data::Field(c)) = (&g, &c) else {
+                panic!("not fields")
+            };
+            let rep = GpuTol::SMOOTH.compare(c.data(), g.data(), p.world.height_span());
+            assert!(rep.pass, "{sel}: {rep:?}");
+            let pg = encode_raster(g, OutFormat::Png, &p.world, NormMode::World).unwrap();
+            let pc = encode_raster(c, OutFormat::Png, &p.world, NormMode::World).unwrap();
+            assert_eq!(pg.len(), pc.len());
+        }
+    }
+}

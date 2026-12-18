@@ -3828,6 +3828,7 @@ dependencies = [
  "terrane-gpu-kernels",
  "terrane-light",
  "terrane-nodes",
+ "terrane-pack-trial",
  "terrane-testkit",
  "thiserror 2.0.21",
 ]

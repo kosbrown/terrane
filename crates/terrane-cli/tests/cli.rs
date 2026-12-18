@@ -1,0 +1,156 @@
+//! E9: the `terrane` binary end to end (needs the feature `trial-nodes`, which registers the
+//! trial and fixture nodes the fixture documents use).
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn bin() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_terrane"));
+    c.env_remove("TERRANE_THREADS")
+        .env_remove("TERRANE_COMPUTE")
+        .env_remove("TERRANE_GPU_STRICT");
+    c
+}
+
+fn run(args: &[&str]) -> Output {
+    bin().args(args).output().unwrap()
+}
+
+fn fixture(name: &str) -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(name)
+        .display()
+        .to_string()
+}
+
+fn golden(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name)
+}
+
+fn eval_png(dir: &Path, name: &str, extra: &[&str]) -> (Output, Vec<u8>) {
+    let out = dir.join(name);
+    let o = out.display().to_string();
+    let land = fixture("trial-landscape.terrane");
+    let mut args = vec![
+        "eval", &land, "--node", "Stack", "--res", "256", "--out", &o,
+    ];
+    args.extend_from_slice(extra);
+    let r = run(&args);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let bytes = std::fs::read(&out).unwrap();
+    (r, bytes)
+}
+
+#[test]
+fn nodes_prints_json() {
+    let r = run(&["nodes"]);
+    assert!(r.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(v["count"], 32);
+}
+
+#[test]
+fn eval_writes_the_golden_png_for_one_and_four_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, one) = eval_png(
+        dir.path(),
+        "t1.png",
+        &["--threads", "1", "--compute", "cpu"],
+    );
+    let (_, four) = eval_png(
+        dir.path(),
+        "t4.png",
+        &["--threads", "4", "--compute", "cpu"],
+    );
+    assert_eq!(one, four);
+    assert_eq!(
+        one,
+        std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("t1.hillshade.png")).unwrap(),
+        std::fs::read(golden("eval-landscape-stack-256.hillshade.png")).unwrap()
+    );
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(v["threads"], 1);
+    assert_eq!(v["backend"], "cpu");
+}
+
+/// `--compute gpu --gpu-allow-software` in strict mode: the PNG stays within the kernel
+/// tolerance (here: equal, because no kernel of the trial nodes is attached in M0).
+#[test]
+fn eval_gpu_software_strict() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("g.png").display().to_string();
+    let land = fixture("trial-landscape.terrane");
+    let r = bin()
+        .env("TERRANE_GPU_STRICT", "1")
+        .args([
+            "eval",
+            &land,
+            "--node",
+            "Stack",
+            "--res",
+            "256",
+            "--out",
+            &out,
+            "--compute",
+            "gpu",
+            "--gpu-allow-software",
+            "--threads",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success(), "{err}");
+    assert!(err.contains("compute:"), "{err}");
+    let png = std::fs::read(&out).unwrap();
+    assert_eq!(
+        png,
+        std::fs::read(golden("eval-landscape-stack-256.png")).unwrap()
+    );
+}
+
+#[test]
+fn eval_runs_an_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().display().to_string();
+    let land = fixture("trial-landscape.terrane");
+    let r = run(&["eval", &land, "--action", "Actions:measure", "--out", &d]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(v["result"]["kind"], "ParamEdits");
+    assert_eq!(v["result"]["edits"][0]["param"], "level");
+}
+
+#[test]
+fn info_and_exit_codes() {
+    let r = run(&["info", &fixture("trial-landscape.terrane"), "--json"]);
+    assert!(r.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(v["unknown_types"], 0);
+    // usage errors exit 1 (2 means cancelled)
+    assert_eq!(run(&["eval"]).status.code(), Some(1));
+    assert_eq!(run(&["no-such-command"]).status.code(), Some(1));
+    assert_eq!(run(&["--help"]).status.code(), Some(0));
+    // stubs exit 1 and name their package
+    let r = run(&["gpu", "info"]);
+    assert_eq!(r.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("GP6"));
+    // bad input file
+    let r = run(&[
+        "eval",
+        "/nonexistent.terrane",
+        "--node",
+        "1",
+        "--out",
+        "/tmp/x.png",
+    ]);
+    assert_eq!(r.status.code(), Some(1));
+}

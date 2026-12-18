@@ -17,7 +17,7 @@ path = "src/main.rs"
 [features]
 default = ["gpu"]
 gpu = ["dep:terrane-gpu", "dep:terrane-gpu-kernels"]
-trial-nodes = ["terrane-nodes/trial-nodes"]
+trial-nodes = ["terrane-nodes/trial-nodes", "dep:terrane-pack-trial"]
 
 [dependencies]
 terrane-core.workspace = true
@@ -30,7 +30,15 @@ serde_json.workspace = true
 thiserror.workspace = true
 terrane-gpu = { workspace = true, optional = true }
 terrane-gpu-kernels = { workspace = true, optional = true }
+# The trial and fixture nodes (feature `trial-nodes`): `terrane-nodes::register_all` does not
+# fill a registry yet, so the CLI registers the trial pack itself (E9).
+terrane-pack-trial = { workspace = true, optional = true }
 
 [dev-dependencies]
 terrane-testkit.workspace = true
+terrane-pack-trial.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "cli"
+required-features = ["trial-nodes"]
