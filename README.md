@@ -1,1 +1,137 @@
-# terrane
+# Terrane
+
+**Terrane is a native Linux desktop app for procedural terrain design.**
+You build a terrain from nodes. You import a heightmap, or you generate one in the app.
+Then you shape it with erosion, rivers, sand, snow, ice, roads and paint.
+You colour it, light it and export it at sizes from 1K up to 256K.
+
+Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D viewport uses wgpu.
+
+> **Status: in development.** Milestone **M0 (the foundation)** is built. All 879 tests of the debug run pass.
+> The closing checks of M0 (release full tier, ThreadSanitizer) run now.
+> There is no app window yet, and there are no real terrain nodes yet.
+> See [Status](#status) and [`devlog.md`](devlog.md).
+
+## What Terrane will do
+
+- **Node graph and layer stack.** Edit the same project as a graph of nodes or as a stack of layers.
+- **Start from any source.** Generate terrain from noise and landforms, or import a heightmap
+  (PNG, TIFF, EXR, RAW, JPEG, WebP, SVG) or a mesh (OBJ, glTF, STL).
+- **Simulations.** Hydraulic and thermal erosion, river channels and water bodies, wind-blown sand,
+  snow cover. Ice flow and glacial carving come in a reduced form in v1.
+- **Paths and paint.** Draw paths for rivers and roads (Route Grade), paint masks and sketch heights
+  directly on the terrain.
+- **Surfacing and colour.** Rock layers and joints, data maps (slope, curvature, occlusion, sun exposure),
+  palette and photo-gradient colouring, light bakes.
+- **Live 3D viewport.** An **isometric** view by default (orthographic, 45° around, 35° up).
+  You can orbit the camera to any angle, look straight down, and switch to perspective.
+- **Large builds.** Previews up to 8K, tiled builds up to 256K × 256K, with exact tile seams.
+- **Multithreaded.** Nodes, graph branches and tiles run on all CPU cores.
+  On the CPU path, the result is the same for any thread count.
+- **Optional GPU compute.** Selected nodes have GPU (wgpu compute) kernels. The CPU result is the
+  reference, and Terrane falls back to the CPU when the GPU fails.
+- **Export.** Heightmaps (PNG 8/16, TIFF 16/32f, BigTIFF, EXR, RAW r16/r32), colour and masks
+  (also lossless WebP), meshes (OBJ, PLY), point clouds, SVG paths.
+- **Weather simulation export.** A compatible export for the Tempestarium weather simulator
+  (heightmap PNG plus a settings file). A climate node pack follows in the end phase.
+- **Command-line tool.** `terrane` evaluates and builds projects without a window.
+
+## Status
+
+| Milestone | Content | State |
+|---|---|---|
+| **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built** ([report](docs/dev/m0-report.md)) |
+| M1 | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | Next |
+| M2 | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | Planned |
+| M3 | Build pipeline: tiled builds up to 256K, export, render, GPU benchmark | Planned |
+| M4 | Delivery: packaging for Linux, Tempestarium export | Planned |
+| M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
+
+The node names are approved ([`docs/names.md`](docs/names.md)).
+
+## Architecture
+
+```mermaid
+flowchart TB
+  app["terrane-app<br/>(window, M1)"] --> panels["panels: graph, stack, inspector,<br/>sidebar, viewport (M1), colors (M2), build (M3)"]
+  app --> view["terrane-view<br/>viewport renderer (M1)"]
+  app --> nodes["terrane-nodes<br/>registers every pack"]
+  panels --> appcore["terrane-app-core<br/>state, undo, engine bridge (M1)"]
+  panels --> uikit["terrane-ui-kit (M1)"]
+  appcore --> uikit
+  cli["terrane-cli<br/>command line"] --> nodes
+  cli --> kernels["terrane-gpu-kernels"]
+  kernels --> light
+  nodes --> packs["node packs<br/>crates/packs/* (M2)"]
+  packs --> core
+  packs --> light["terrane-light<br/>light kernels (M1)"]
+  packs --> color["terrane-color<br/>Oklab, gradients, palettes"]
+  appcore --> core
+  cli --> gpu["terrane-gpu<br/>wgpu compute runtime"]
+  gpu --> core["terrane-core<br/>data model, node contract, evaluator,<br/>threads, ops, noise, flow, IO, tile store"]
+  light --> core
+  light --> color
+  core --> color
+  testkit["terrane-testkit<br/>conformance rules"] -.-> core
+```
+
+The diagram shows the main dependencies only.
+
+- **One node contract** ([`docs/node-contract.md`](docs/node-contract.md), frozen) for every node:
+  spec, ports, parameters, locality (pointwise, halo, pull, global), halos and refine levels.
+- **One evaluator** with a content-hash cache, cancel, preview levels and tiled mode above 4096 px.
+- **Determinism.** The CPU path is bit-exact. Results do not change with the thread count or the tiling.
+- **GPU contract** ([`docs/gpu-contract.md`](docs/gpu-contract.md)). A GPU kernel is attached to a node
+  by its type. It must match the CPU result within a stated tolerance.
+
+## Build and run
+
+You need Linux and Rust 1.97.0. The repository pins this version in `rust-toolchain.toml`.
+GPU tests need Vulkan. Without a GPU, the software Vulkan driver **lavapipe** works.
+
+```bash
+cargo xtask ci --all
+```
+
+This runs format, name and dependency checks, clippy with `-D warnings`, and the tests of every crate
+(quick tier, debug build). `cargo xtask ci --full` runs the full tier in release mode.
+
+```bash
+cargo build -p terrane-cli --features trial-nodes
+```
+
+This builds the command-line tool with the test nodes. The real node packs are still empty.
+In a plain shell, the binary goes to `target/debug/terrane`. With the developer set-up
+(`source tools/agent-env.sh me gpu`, then `tcargo build ...`), it goes to `target-gpu/debug/terrane`.
+
+```bash
+target/debug/terrane eval tests/fixtures/trial-landscape.terrane --node Thermal --res 1024 --out thermal.png
+```
+
+This evaluates the node labelled Thermal in a test project. It writes `thermal.png` (heights)
+and `thermal.hillshade.png`. It also prints a JSON summary.
+
+Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and run commands.
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `crates/terrane-core` | Data model, node contract, evaluator, scheduler, threads, ops, noise, flow, IO, project files, tile store |
+| `crates/terrane-color` | Colour maths, gradients, palette library |
+| `crates/terrane-gpu`, `crates/terrane-gpu-kernels` | GPU runtime (wgpu, Vulkan) and the GPU kernels |
+| `crates/terrane-testkit`, `crates/terrane-testkit-gpu` | Conformance rules for nodes and GPU kernels |
+| `crates/packs/*` | One crate for each node pack (`terrane-pack-trial` holds the contract test nodes) |
+| `crates/terrane-light` | Light kernels: hillshade, sky, sun, bakes |
+| `crates/terrane-nodes` | Registers every node pack |
+| `crates/panels/*`, `crates/terrane-app`, `crates/terrane-app-core`, `crates/terrane-ui-kit`, `crates/terrane-view` | App and UI (M1) |
+| `crates/terrane-cli` | The `terrane` command-line tool |
+| `xtask` | Developer tasks: `cargo xtask ci`, `cargo xtask names` (more come in later milestones) |
+| `docs/PLAN.md`, `docs/plan.html` | The full build plan, with diagrams |
+| `docs/mockup` | The approved look (flat dark theme) |
+| `docs/dev` | Developer notes, milestone reports, handoff notes |
+| `devlog.md` | What was built and when (updated after every commit) |
+
+## Licence
+
+All rights reserved. This is proprietary software. It is not published to crates.io.
