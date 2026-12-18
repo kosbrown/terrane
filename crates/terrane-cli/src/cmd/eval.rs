@@ -559,8 +559,9 @@ impl Clipped {
 }
 
 /// Counts the pixels of channel 0 of `f` that the PNG encoding `enc` clamps (values below `lo`
-/// or above `hi` of its [`Norm`]). `None` for encodings that do not clamp (EXR, TIFF f32,
-/// colour) and when nothing was clamped.
+/// or above `hi` of its [`Norm`]). `None` for encodings that keep the values (EXR, TIFF f32)
+/// or are not counted (8-bit colour, which clamps to 0..1 silently) and when nothing was
+/// clamped.
 pub fn clipped_pixels(f: &Field, enc: FieldEncoding) -> Option<Clipped> {
     let norm = match enc {
         FieldEncoding::Png16 { norm }
@@ -649,8 +650,9 @@ fn channel_suffixes(f: &Field) -> Result<&'static [&'static str], CliError> {
 }
 
 /// The channels of the multi-channel EXR of a mask set: one per key (`<key>`, or
-/// `<key>.R`... for a field of several channels), in key order, values north first. Every map
-/// must cover the same region. An empty set is refused.
+/// `<key>.R`... for a field of several channels), sorted by channel name as OpenEXR stores them
+/// (file order), values north first. Every map must cover the same region. An empty set is
+/// refused.
 pub fn maskset_channels(m: &MaskSet) -> Result<Vec<(String, Vec<f32>)>, CliError> {
     let mut first: Option<&Field> = None;
     let mut out = Vec::new();
@@ -681,11 +683,14 @@ pub fn maskset_channels(m: &MaskSet) -> Result<Vec<(String, Vec<f32>)>, CliError
             "the mask set is empty: nothing to write".into(),
         ));
     }
+    // OpenEXR stores channels sorted by name; key order alone differs from that for fields of
+    // several channels (`user.a.R` sorts before `user.a.b`).
+    out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
 }
 
-/// Encodes a mask set as one ZIP-compressed f32 OpenEXR with one channel per key (see
-/// [`maskset_channels`]).
+/// Encodes a mask set as one losslessly compressed (RLE) f32 OpenEXR with one channel per key
+/// (see [`maskset_channels`]).
 pub fn encode_maskset_exr(m: &MaskSet) -> Result<Vec<u8>, CliError> {
     let chans = maskset_channels(m)?;
     let (w, h) = m
@@ -738,6 +743,8 @@ pub fn write_data(
                     channels.push((format!("{key}{suffix}"), f.min_max(c as u8)));
                 }
             }
+            // the order of the file (see `maskset_channels`)
+            channels.sort_by(|a, b| a.0.cmp(&b.0));
             let size = m.maps.values().next().map(|f| (f.w(), f.h()));
             Ok(Written {
                 channels,
@@ -1327,6 +1334,25 @@ mod tests {
         )
         .unwrap();
         assert!(encode_maskset_exr(&bad).is_err());
+        // a field of several channels: OpenEXR sorts `user.a.R`, `.G`, `.B`, `.A` by name, and
+        // the channel list is in the file's order
+        let mut v = MaskSet::default();
+        v.insert("user.a", Arc::new(Field::filled(FieldKind::Color, r, 1.0)))
+            .unwrap();
+        v.insert("user.a.b", Arc::new(Field::filled(FieldKind::Mask, r, 0.5)))
+            .unwrap();
+        let listed: Vec<String> = maskset_channels(&v)
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        let (_, _, chans) = exr_channels(&encode_maskset_exr(&v).unwrap());
+        let in_file: Vec<String> = chans.into_iter().map(|(n, _)| n).collect();
+        assert_eq!(
+            listed,
+            ["user.a.A", "user.a.B", "user.a.G", "user.a.R", "user.a.b"]
+        );
+        assert_eq!(listed, in_file);
     }
 
     #[test]

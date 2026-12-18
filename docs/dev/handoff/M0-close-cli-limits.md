@@ -103,3 +103,22 @@ The existing goldens (`eval-landscape-stack-256{,.hillshade}.png`) pass unchange
   warning is new.
 - No JSON sidecar with mask names: not required by the plan's format table; can be added if a
   consumer needs names that survive tools that rename EXR layers.
+
+## Verification (adversarial check, M0 close)
+
+Re-ran everything above: all passed (headless 38 unit + 8 binary, gpu 10 binary on lavapipe,
+clippy clean on both targets with and without `trial-nodes`, rustfmt clean, no wgpu/naga with
+`--no-default-features`). Goldens unchanged. Independent checks:
+
+- The clip count is exact: with the 0..500 m fixture at 128 px, the warning and JSON say 15428 of
+  16384; decoding the PNG by hand gives 15428 pixels at 65535 and none at 0 (heights
+  107.47..1739.20 m).
+- The mask-set EXR (three bands, 300 px) is byte-identical at 1, 2, 3, 4 and 7 threads; a 5000 px
+  (tiled) mask set writes too.
+
+Fixed: OpenEXR stores channels sorted by name, but `maskset_channels` and the JSON `channels`
+list were in key order. For a single-channel mask set the two agree; for a field of several
+channels in a set (`user.a.R`, `.G`, `.B`, `.A`) the JSON order did not match the file. Both are
+now sorted by name (unit test with a colour map in a set). Doc fixes: the EXR is RLE-compressed
+(the exr crate's FAST_LOSSLESS), not ZIP; 8-bit colour PNGs also clamp to 0..1 but are not
+counted (only 16-bit grey PNGs warn).
