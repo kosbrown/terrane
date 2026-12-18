@@ -9,9 +9,15 @@
 //!
 //! Output by extension and kind: `.png` = 16-bit grey for height (world height range, or the
 //! measured range with `--norm measured`), mask (0..1) and scalar (measured range), 8-bit RGBA
-//! for colour; `.exr` = every channel as f32; `.svg` for paths; `.csv`/`.ply` for points. The
-//! request covers the whole world at `--res` pixels across; above 4096 it runs in tiles.
-//! Files are written north first (row 0 = north).
+//! for colour; `.exr` = every channel as f32; `.svg` for paths; `.csv`/`.ply` for points. A
+//! mask set (`Masks` output) is written as one multi-channel `.exr` (plan 5 "Formats": OpenEXR
+//! for height + masks), one f32 channel per mask key named by the key (`snow`,
+//! `user.species.pine`, ...). The request covers the whole world at `--res` pixels across; above
+//! 4096 it runs in tiles. Files are written north first (row 0 = north).
+//!
+//! 16-bit PNG values are clamped to the PNG's value range (the world height range for height
+//! with `--norm world`, 0..1 for masks). When any pixel was clamped, a warning with the count
+//! goes to stderr and the JSON summary has `"clipped"`.
 //!
 //! Threads (plan 2.9): every evaluation runs on the setup's one executor and evaluation pool;
 //! the project is read on an IO thread (`Project::load_on`); encoders run inside the evaluation
@@ -21,6 +27,7 @@
 use crate::{CliError, Setup};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use terrane_core::ctx::{MemBackend, ViewInfo};
@@ -33,9 +40,11 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::io::common::{IoError, IoResult, Norm, export_job, wait_export};
 use terrane_core::io::image_out::{
-    ExrPrecision, FieldEncoding, SvgStyle, encode_field, write_png_gray8, write_svg_paths,
+    ExrPrecision, FieldEncoding, SvgStyle, encode_field, f32_from_field, write_exr,
+    write_png_gray8, write_svg_paths,
 };
 use terrane_core::io::points_out::{write_points_csv, write_points_ply};
+use terrane_core::maskset::MaskSet;
 use terrane_core::node::ActionResult;
 use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
@@ -50,10 +59,11 @@ pub const MIN_RES: u32 = 16;
 /// How height is mapped to 16-bit PNG values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum NormMode {
-    /// The world height range (plan 5: fixed world range, the default).
+    /// The world height range (plan 5: fixed world range, the default); heights outside it
+    /// are clipped, with a warning.
     #[default]
     World,
-    /// The measured min..max of the result.
+    /// The measured min..max of the result (never clips).
     Measured,
 }
 
@@ -72,6 +82,9 @@ pub struct EvalArgs {
     #[arg(long, default_value_t = 1024, value_parser = clap::value_parser!(u32).range(MIN_RES as i64..=MAX_RES as i64))]
     pub res: u32,
     /// Output file (`.png`, `.exr`, `.svg`, `.csv`, `.ply`); with `--action` a folder.
+    ///
+    /// A mask set (a `Masks` output) is written as one multi-channel `.exr`: one f32 channel
+    /// per mask key, named by the key.
     #[arg(long)]
     pub out: PathBuf,
     /// Run a node action instead: `<node>:<action id>`; the result is printed as JSON.
@@ -83,7 +96,14 @@ pub struct EvalArgs {
     /// Do not write the hillshade.
     #[arg(long)]
     pub no_hillshade: bool,
-    /// Height range of 16-bit PNGs.
+    /// How height maps to 16-bit PNG values: `world` or `measured`.
+    ///
+    /// `world` (default) maps the project's world height range to 0..65535, so the same height
+    /// gives the same PNG value in every file; heights outside that range are clipped to its
+    /// ends, and terrane prints a warning with the number of clipped pixels. `measured` maps
+    /// the result's own min..max to 0..65535 (nothing is clipped; the range is in the JSON
+    /// summary as `range`). Has no effect on masks (always 0..1), on scalars (always measured)
+    /// or on `.exr` files, which keep the values as stored.
     #[arg(long, value_enum, default_value_t = NormMode::World)]
     pub norm: NormMode,
     #[command(flatten)]
@@ -511,23 +531,219 @@ fn on_io<R: Send + 'static>(
         .map_err(io_error)
 }
 
+/// Pixels of a field whose values a 16-bit PNG clamped to its value range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clipped {
+    /// Pixels outside `lo..=hi` (NaN is not counted: it is written as 0, not clipped).
+    pub count: u64,
+    /// Pixels of the field.
+    pub total: u64,
+    /// The PNG's value range.
+    pub lo: f32,
+    pub hi: f32,
+    /// The measured range of the field (finite values; `lo..hi` when there are none).
+    pub min: f32,
+    pub max: f32,
+}
+
+impl Clipped {
+    /// The JSON form (`count`, `total`, `png_range`, `range`).
+    pub fn to_json(self) -> Value {
+        json!({
+            "count": self.count,
+            "total": self.total,
+            "png_range": [self.lo, self.hi],
+            "range": [self.min, self.max],
+        })
+    }
+}
+
+/// Counts the pixels of channel 0 of `f` that the PNG encoding `enc` clamps (values below `lo`
+/// or above `hi` of its [`Norm`]). `None` for encodings that do not clamp (EXR, TIFF f32,
+/// colour) and when nothing was clamped.
+pub fn clipped_pixels(f: &Field, enc: FieldEncoding) -> Option<Clipped> {
+    let norm = match enc {
+        FieldEncoding::Png16 { norm }
+        | FieldEncoding::Png8 { norm, .. }
+        | FieldEncoding::TiffU16 { norm } => norm,
+        _ => return None,
+    };
+    let ch = usize::from(f.channels.max(1));
+    let (mut count, mut total) = (0u64, 0u64);
+    let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &v in f.data().iter().step_by(ch) {
+        total += 1;
+        if v < norm.lo || v > norm.hi {
+            count += 1;
+        }
+        if v.is_finite() {
+            min = min.min(v);
+            max = max.max(v);
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    if min > max {
+        (min, max) = (norm.lo, norm.hi);
+    }
+    Some(Clipped {
+        count,
+        total,
+        lo: norm.lo,
+        hi: norm.hi,
+        min,
+        max,
+    })
+}
+
+/// The stderr warning for clipped PNG values (one line).
+pub fn clipped_warning(path: &Path, kind: FieldKind, norm: NormMode, c: &Clipped) -> String {
+    let pct = c.count as f64 * 100.0 / c.total.max(1) as f64;
+    let (range, unit, hint) = match (kind, norm) {
+        (FieldKind::Height, NormMode::World) => (
+            "the world height range",
+            " m",
+            "use --norm measured, widen the world height range, or write .exr to keep them",
+        ),
+        (FieldKind::Height, _) => ("the PNG value range", " m", "write .exr to keep them"),
+        _ => ("the PNG value range", "", "write .exr to keep them"),
+    };
+    format!(
+        "terrane: warning: {}: {} of {} pixels ({pct:.2} %) lie outside {range} {}..{}{unit} and \
+         were clipped (values {}..{}{unit}); {hint}",
+        path.display(),
+        c.count,
+        c.total,
+        c.lo,
+        c.hi,
+        c.min,
+        c.max
+    )
+}
+
+/// What [`write_data`] wrote, besides the file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// Pixels a PNG clamped to its value range (a warning was printed).
+    pub clipped: Option<Clipped>,
+    /// The EXR channels of a mask set, in file order, with their measured ranges.
+    pub channels: Vec<(String, Option<(f32, f32)>)>,
+    /// Pixels across and down of a raster (mask set) file.
+    pub size: Option<(u32, u32)>,
+}
+
+/// EXR channel suffixes of a field with more than one channel.
+fn channel_suffixes(f: &Field) -> Result<&'static [&'static str], CliError> {
+    Ok(match (f.kind, f.channels) {
+        (_, 1) => &[""],
+        (_, 2) => &[".X", ".Y"],
+        (_, 3) => &[".R", ".G", ".B"],
+        (_, 4) => &[".R", ".G", ".B", ".A"],
+        (_, n) => {
+            return Err(CliError::Failed(format!(
+                "a mask set field has {n} channels"
+            )));
+        }
+    })
+}
+
+/// The channels of the multi-channel EXR of a mask set: one per key (`<key>`, or
+/// `<key>.R`... for a field of several channels), in key order, values north first. Every map
+/// must cover the same region. An empty set is refused.
+pub fn maskset_channels(m: &MaskSet) -> Result<Vec<(String, Vec<f32>)>, CliError> {
+    let mut first: Option<&Field> = None;
+    let mut out = Vec::new();
+    for (key, f) in &m.maps {
+        match first {
+            None => first = Some(f),
+            Some(a) if a.region != f.region => {
+                return Err(CliError::Failed(format!(
+                    "mask set: `{key}` covers {}x{} px at {:?} m, the first map {}x{} px at \
+                     {:?} m; cannot write one file",
+                    f.w(),
+                    f.h(),
+                    f.region.origin,
+                    a.w(),
+                    a.h(),
+                    a.region.origin,
+                )));
+            }
+            Some(_) => {}
+        }
+        for (c, suffix) in channel_suffixes(f)?.iter().enumerate() {
+            let vals = f32_from_field(f, c as u8).map_err(io_error)?;
+            out.push((format!("{key}{suffix}"), vals));
+        }
+    }
+    if out.is_empty() {
+        return Err(CliError::Failed(
+            "the mask set is empty: nothing to write".into(),
+        ));
+    }
+    Ok(out)
+}
+
+/// Encodes a mask set as one ZIP-compressed f32 OpenEXR with one channel per key (see
+/// [`maskset_channels`]).
+pub fn encode_maskset_exr(m: &MaskSet) -> Result<Vec<u8>, CliError> {
+    let chans = maskset_channels(m)?;
+    let (w, h) = m
+        .maps
+        .values()
+        .next()
+        .map(|f| (f.w(), f.h()))
+        .ok_or_else(|| CliError::Failed("the mask set is empty: nothing to write".into()))?;
+    let refs: Vec<(&str, &[f32])> = chans
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_slice()))
+        .collect();
+    let mut out = Cursor::new(Vec::new());
+    write_exr(&mut out, w, h, &refs, ExrPrecision::F32).map_err(io_error)?;
+    Ok(out.into_inner())
+}
+
 /// Writes an evaluated value to `path` in the format of its extension: rasters and SVG are
 /// encoded in the setup's evaluation pool and written by an IO thread; points are streamed to
-/// the file by an IO thread.
+/// the file by an IO thread. A mask set goes to one multi-channel EXR. Clipped PNG values are
+/// counted and reported on stderr.
 pub fn write_data(
     d: &Data,
     path: &Path,
     world: &WorldInfo,
     norm: NormMode,
     setup: &Setup,
-) -> Result<(), CliError> {
+) -> Result<Written, CliError> {
     let fmt = OutFormat::of(path)?;
     match (d, fmt) {
         (Data::Field(f), OutFormat::Png | OutFormat::Exr) => {
-            let enc = setup
-                .pool
-                .install(|| raster_encoding(f, fmt, world, norm))?;
-            export_file(setup, path, || encode_field(f, enc)).map(|_| ())
+            let (enc, clipped) = setup.pool.install(|| {
+                raster_encoding(f, fmt, world, norm).map(|e| (e, clipped_pixels(f, e)))
+            })?;
+            export_file(setup, path, || encode_field(f, enc))?;
+            if let Some(c) = &clipped {
+                eprintln!("{}", clipped_warning(path, f.kind, norm, c));
+            }
+            Ok(Written {
+                clipped,
+                ..Written::default()
+            })
+        }
+        (Data::Masks(m), OutFormat::Exr) => {
+            let bytes = setup.pool.install(|| encode_maskset_exr(m))?;
+            export_file(setup, path, move || Ok(bytes))?;
+            let mut channels = Vec::new();
+            for (key, f) in &m.maps {
+                for (c, suffix) in channel_suffixes(f)?.iter().enumerate() {
+                    channels.push((format!("{key}{suffix}"), f.min_max(c as u8)));
+                }
+            }
+            let size = m.maps.values().next().map(|f| (f.w(), f.h()));
+            Ok(Written {
+                channels,
+                size,
+                ..Written::default()
+            })
         }
         (Data::Paths(p), OutFormat::Svg) => {
             let style = SvgStyle {
@@ -540,7 +756,7 @@ pub fn write_data(
                 write_svg_paths(&mut buf, p, rect, &style)?;
                 Ok(buf)
             })
-            .map(|_| ())
+            .map(|_| Written::default())
         }
         (Data::Points(p), OutFormat::Csv | OutFormat::Ply) => {
             let (p, path) = (p.clone(), path.to_path_buf());
@@ -551,11 +767,13 @@ pub fn write_data(
                     write_points_ply(&path, &p)
                 }
             })
-            .map(|_| ())
+            .map(|_| Written::default())
         }
-        (Data::Masks(_), _) => Err(CliError::Usage(
-            "a mask set cannot be written as one file yet; evaluate a mask output".into(),
-        )),
+        (Data::Masks(_), _) => Err(CliError::Usage(format!(
+            "{}: a mask set is written as one multi-channel .exr (one channel per mask key); \
+             use .exr, or evaluate a single mask output as PNG",
+            path.display()
+        ))),
         (d, f) => Err(CliError::Usage(format!(
             "this output ({}) cannot be written as {f:?}",
             data_kind(d)
@@ -648,7 +866,7 @@ fn run_eval(
     selftest_kernels(project, setup, target.node);
     let jobs_before = setup.gpu_jobs_run();
     let data = evaluate(project, setup, &target, a.res)?;
-    write_data(&data, &a.out, &project.world, a.norm, setup)?;
+    let written = write_data(&data, &a.out, &project.world, a.norm, setup)?;
     let mut summary = json!({
         "node": id.0,
         "port": port,
@@ -661,6 +879,22 @@ fn run_eval(
         // backend, while a node without an attached kernel still runs on the CPU.
         "gpu_jobs": setup.gpu_jobs_run().saturating_sub(jobs_before),
     });
+    if let Some(c) = &written.clipped {
+        summary["clipped"] = c.to_json();
+    }
+    if let Data::Masks(_) = &data {
+        if let Some((w, h)) = written.size {
+            summary["size"] = json!([w, h]);
+        }
+        summary["channels"] = written
+            .channels
+            .iter()
+            .map(|(name, r)| match r {
+                Some((lo, hi)) => json!({"name": name, "range": [lo, hi]}),
+                None => json!({"name": name}),
+            })
+            .collect();
+    }
     if let Data::Field(f) = &data {
         summary["size"] = json!([f.w(), f.h()]);
         summary["field_kind"] = json!(format!("{:?}", f.kind));
@@ -807,11 +1041,16 @@ pub fn describe_result(
         }
         ActionResult::Image(f) => {
             let path = dir.join(format!("{action_id}.png"));
-            let enc = setup
-                .pool
-                .install(|| raster_encoding(f, OutFormat::Png, world, norm))?;
+            let (enc, clipped) = setup.pool.install(|| {
+                raster_encoding(f, OutFormat::Png, world, norm).map(|e| (e, clipped_pixels(f, e)))
+            })?;
             export_file(setup, &path, || encode_field(f, enc))?;
-            json!({"kind": "Image", "size": [f.w(), f.h()], "path": path.display().to_string()})
+            let mut v = json!({"kind": "Image", "size": [f.w(), f.h()], "path": path.display().to_string()});
+            if let Some(c) = &clipped {
+                eprintln!("{}", clipped_warning(&path, f.kind, norm, c));
+                v["clipped"] = c.to_json();
+            }
+            v
         }
     })
 }
@@ -979,6 +1218,145 @@ mod tests {
         assert_ne!(
             encode_raster(&h, OutFormat::Png, &w, NormMode::World).unwrap(),
             encode_raster(&h, OutFormat::Png, &w, NormMode::Measured).unwrap()
+        );
+    }
+
+    /// Reads every channel of an EXR: (name, values north first), in file order.
+    fn exr_channels(bytes: &[u8]) -> (usize, usize, Vec<(String, Vec<f32>)>) {
+        use exr::prelude::*;
+        let img = read()
+            .no_deep_data()
+            .largest_resolution_level()
+            .all_channels()
+            .first_valid_layer()
+            .all_attributes()
+            .non_parallel()
+            .from_buffered(std::io::Cursor::new(bytes))
+            .unwrap();
+        let l = &img.layer_data;
+        let chans = l
+            .channel_data
+            .list
+            .iter()
+            .map(|c| {
+                (
+                    c.name.to_string(),
+                    c.sample_data.values_as_f32().collect::<Vec<f32>>(),
+                )
+            })
+            .collect();
+        (l.size.width(), l.size.height(), chans)
+    }
+
+    #[test]
+    fn clipped_pixels_counts_values_outside_the_png_range() {
+        let r = Region::on_grid(1.0, 0, 0, 4, 2);
+        let vals = [-5.0, 0.0, 50.0, 100.0, 100.5, f32::NAN, 1e9, f32::INFINITY];
+        let h = Field::from_fn(FieldKind::Height, r, |x, y, _| vals[(y * 4 + x) as usize]);
+        let png = FieldEncoding::Png16 {
+            norm: Norm::new(0.0, 100.0),
+        };
+        let c = clipped_pixels(&h, png).unwrap();
+        // -5, 100.5, 1e9 and +inf; NaN is written as 0, not clipped
+        assert_eq!((c.count, c.total), (4, 8));
+        assert_eq!((c.lo, c.hi, c.min, c.max), (0.0, 100.0, -5.0, 1e9));
+        // nothing clipped, or an encoding that keeps the values: no report
+        assert!(
+            clipped_pixels(
+                &h,
+                FieldEncoding::Png16 {
+                    norm: Norm::new(-10.0, f32::INFINITY)
+                }
+            )
+            .is_none()
+        );
+        let exr = FieldEncoding::Exr {
+            precision: ExrPrecision::F32,
+        };
+        assert!(clipped_pixels(&h, exr).is_none());
+        // measured norm never clips finite values
+        let finite = Field::from_fn(FieldKind::Height, r, |x, y, _| (x * 7 + y) as f32 - 3.0);
+        let w = WorldInfo::default();
+        let enc = raster_encoding(&finite, OutFormat::Png, &w, NormMode::Measured).unwrap();
+        assert!(clipped_pixels(&finite, enc).is_none());
+        // the warning names the file, the count and the way out
+        let msg = clipped_warning(Path::new("h.png"), FieldKind::Height, NormMode::World, &c);
+        assert!(
+            msg.contains("h.png") && msg.contains("4 of 8 pixels"),
+            "{msg}"
+        );
+        assert!(msg.contains("--norm measured"), "{msg}");
+        let msg = clipped_warning(Path::new("m.png"), FieldKind::Mask, NormMode::World, &c);
+        assert!(!msg.contains("--norm"), "{msg}");
+    }
+
+    #[test]
+    fn maskset_exr_has_one_named_channel_per_key() {
+        let r = Region::on_grid(2.0, 3, 5, 6, 4);
+        let mut m = MaskSet::default();
+        assert!(encode_maskset_exr(&m).is_err()); // empty
+        let snow = Field::from_fn(FieldKind::Mask, r, |x, y, _| (x + 10 * y) as f32 / 100.0);
+        m.insert("snow", Arc::new(snow.clone())).unwrap();
+        m.insert(
+            "water_depth",
+            Arc::new(Field::filled(FieldKind::Scalar, r, 2.5)),
+        )
+        .unwrap();
+        m.insert(
+            "user.species.pine",
+            Arc::new(Field::filled(FieldKind::Mask, r, 0.75)),
+        )
+        .unwrap();
+        let bytes = encode_maskset_exr(&m).unwrap();
+        let (w, h, chans) = exr_channels(&bytes);
+        assert_eq!((w, h), (6, 4));
+        let names: Vec<&str> = chans.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["snow", "user.species.pine", "water_depth"]);
+        // values as stored (f32), north first
+        assert_eq!(chans[0].1, f32_from_field(&snow, 0).unwrap());
+        assert!(chans[1].1.iter().all(|&v| v == 0.75));
+        assert!(chans[2].1.iter().all(|&v| v == 2.5));
+        // maps on different regions cannot share one file
+        let mut bad = m.clone();
+        bad.insert(
+            "sand",
+            Arc::new(Field::new(
+                FieldKind::Mask,
+                Region::on_grid(2.0, 0, 0, 6, 4),
+            )),
+        )
+        .unwrap();
+        assert!(encode_maskset_exr(&bad).is_err());
+    }
+
+    #[test]
+    fn eval_writes_a_mask_set_as_one_exr() {
+        let reg = trial_registry();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("masks.exr");
+        let s = run(
+            &args("trial-landscape.terrane", Some("Masks"), &out, 64),
+            &Setup::cpu(&reg, 1).unwrap(),
+            &reg,
+        )
+        .unwrap();
+        assert_eq!(s["kind"], "masks");
+        assert_eq!(s["size"], json!([64, 64]));
+        assert_eq!(s["channels"][0]["name"], "user.lowland");
+        let (w, h, chans) = exr_channels(&std::fs::read(&out).unwrap());
+        assert_eq!((w, h, chans.len()), (64, 64, 1));
+        assert_eq!(chans[0].0, "user.lowland");
+        // a mask set as PNG is a usage error that names .exr
+        let png = dir.path().join("masks.png");
+        let e = run(
+            &args("trial-landscape.terrane", Some("Masks"), &png, 64),
+            &Setup::cpu(&reg, 1).unwrap(),
+            &reg,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&e, CliError::Usage(m) if m.contains(".exr")),
+            "{e:?}"
         );
     }
 

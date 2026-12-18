@@ -198,8 +198,11 @@ M1).
    pyramid are single-threaded. Both are tuning work for later packages.
 5. **Wall-time tests.** Rules 5 and 11 (cancel latency, speed bounds) measure wall time; under
    heavy load from other builds a node near the bound can fail. It did not happen in this check.
-6. **CLI limits** (E9): mask sets cannot be written as one file yet; PNG heights clip to the world
-   height range unless `--norm measured`.
+6. **CLI limits (E9): closed** (M0 close, `docs/dev/handoff/M0-close-cli-limits.md`). `terrane eval`
+   writes a mask set as one multi-channel f32 EXR (one channel per key, plan 5 "Formats"); PNG
+   heights still clip to the world height range unless `--norm measured`, but the CLI now prints a
+   warning with the count of clipped pixels on stderr (and `clipped` in the JSON summary), and
+   `--help` documents `--norm`.
 7. **ThreadSanitizer: closed** (M0 close, `docs/dev/handoff/M0-close-tsan.md`). `cargo xtask ci --tsan` runs on the nightly toolchain: 0 reports, 0 suppressed over 577 terrane-core and terrane-gpu unit tests (loom models left out, one thread-list test skipped; reasons in the note); about 5.5 min.
 8. 20 duplicate third-party crate versions (none of them wgpu); harmless, but they cost build time.
 
