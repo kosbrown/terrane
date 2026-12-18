@@ -65,9 +65,20 @@ pub fn blend(
     let md = m.as_ref().map(|m| m.data());
     for (i, (o, a)) in res.data_mut().iter_mut().zip(a.data()).enumerate() {
         let px = i / ch;
-        let mv = md.map_or(1.0, |d| d[px * mch].clamp(0.0, 1.0));
+        // A NaN mask value counts as 0 (keep the input).
+        let mv = md.map_or(1.0, |d| {
+            let v = d[px * mch];
+            if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) }
+        });
         let t = mv * s;
-        *o = (1.0 - t) * *a + t * *o;
+        // t = 0 and t = 1 are exact even for non-finite values on the other side.
+        *o = if t <= 0.0 {
+            *a
+        } else if t >= 1.0 {
+            *o
+        } else {
+            (1.0 - t) * *a + t * *o
+        };
     }
     Ok(res)
 }
@@ -80,6 +91,25 @@ mod tests {
 
     fn r(x: i64, w: u32) -> Region {
         Region::on_grid(1.0, x, 0, w, 1)
+    }
+
+    #[test]
+    fn ends_are_exact_for_non_finite_values_and_nan_mask_keeps_input() {
+        let a = Field::from_vec(
+            FieldKind::Height,
+            r(0, 3),
+            1,
+            &[f32::INFINITY, 2.0, f32::NAN],
+        )
+        .unwrap();
+        let o = Field::from_vec(FieldKind::Height, r(0, 3), 1, &[5.0, f32::NAN, 7.0]).unwrap();
+        let m = Field::from_vec(FieldKind::Mask, r(0, 3), 1, &[1.0, f32::NAN, 1.0]).unwrap();
+        let b = blend(&a, &o, Some(&m), 1.0).unwrap();
+        assert_eq!(b.data()[0], 5.0);
+        assert_eq!(b.data()[1], 2.0);
+        assert_eq!(b.data()[2], 7.0);
+        let z = blend(&a, &o, None, 0.0).unwrap();
+        assert_eq!(z.data()[1], 2.0);
     }
 
     #[test]

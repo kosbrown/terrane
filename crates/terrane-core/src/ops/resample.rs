@@ -162,14 +162,59 @@ pub fn upsample(
         Upsample::Nearest => Ok(resample(coarse, dst, Filter::Nearest)),
         Upsample::DeltaOf(id) => {
             let hi = delta_input.ok_or_else(|| NodeError::MissingInput(id.to_string()))?;
-            let hi = if hi.region == dst {
-                hi.clone()
-            } else {
-                hi.crop(&dst)?
-            };
-            crate::ops::pyramid::residual_transfer(&hi, coarse)
+            if hi.region == dst {
+                return crate::ops::pyramid::residual_transfer(hi, coarse);
+            }
+            if !hi.region.contains_region(&dst) {
+                return Err(NodeError::Contract(format!(
+                    "DeltaOf(`{id}`): input region {:?} does not cover {dst:?}",
+                    hi.region
+                )));
+            }
+            // The transfer runs on the whole input and is cut afterwards: `down(in_hi)` of the
+            // coarse cells under the Catmull-Rom taps near `dst`'s border then reads real input
+            // pixels instead of edge-clamped ones, so the result does not depend on how a request
+            // is cut into tiles once the input carries a margin (see `delta_margin_region`).
+            crate::ops::pyramid::residual_transfer(
+                &hi.crop(&delta_cover(&hi.region, coarse, &dst))?,
+                coarse,
+            )?
+            .crop(&dst)
         }
     }
+}
+
+/// Coarse cells of margin around `dst` that a `DeltaOf` transfer reads (Catmull-Rom: 2 taps).
+pub const DELTA_MARGIN_COARSE_PX: u32 = 2;
+
+/// The region on `dst`'s grid that a `DeltaOf` transfer from a coarse grid of pixel size
+/// `coarse_px` onto `dst` needs from its input to be independent of tiling: every fine pixel of
+/// the coarse cells that cover `dst` plus [`DELTA_MARGIN_COARSE_PX`] cells on every side.
+/// Planners request the `DeltaOf` input on this region (or a larger one).
+pub fn delta_margin_region(dst: &Region, coarse_px: f64) -> Region {
+    if coarse_px.is_nan() || coarse_px <= dst.px || dst.is_empty() {
+        return *dst;
+    }
+    let c = grid_cover(dst, coarse_px).expand_px(DELTA_MARGIN_COARSE_PX);
+    grid_cover(&c, dst.px)
+}
+
+/// The part of `hi` that the transfer onto `dst` uses: `hi` cut to the margin region (keeps the
+/// work bounded when the input is much bigger than `dst`, e.g. a whole-world input).
+fn delta_cover(hi: &Region, coarse: &Field, dst: &Region) -> Region {
+    let m = delta_margin_region(dst, coarse.region.px);
+    hi.intersect(&m).unwrap_or(*dst)
+}
+
+/// The smallest region on the world grid of pixel size `px` that covers `r`'s rectangle.
+fn grid_cover(r: &Region, px: f64) -> Region {
+    const EPS: f64 = 1e-9;
+    let rect = r.rect();
+    let x0 = (rect.min.x / px + EPS).floor() as i64;
+    let y0 = (rect.min.y / px + EPS).floor() as i64;
+    let x1 = (rect.max.x / px - EPS).ceil() as i64;
+    let y1 = (rect.max.y / px - EPS).ceil() as i64;
+    Region::on_grid(px, x0, y0, (x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32)
 }
 
 /// Value of channel `c` of the pixel nearest to world point `p` (edge-clamped).
@@ -331,5 +376,46 @@ mod tests {
         let d = upsample(&coarse, dst, Upsample::DeltaOf("height"), Some(&hi)).unwrap();
         assert_eq!(d.region, dst);
         assert!(d.data().iter().all(|&v| (v - 10.0).abs() < 1e-5));
+        // An input that does not cover dst is a contract error, not a panic.
+        let small = Field::filled(FieldKind::Height, Region::on_grid(1.0, 3, 3, 4, 4), 3.0);
+        assert!(upsample(&coarse, dst, Upsample::DeltaOf("height"), Some(&small)).is_err());
+    }
+
+    #[test]
+    fn delta_margin_region_covers_the_taps() {
+        let dst = Region::on_grid(1.0, 5, 6, 7, 3);
+        let m = delta_margin_region(&dst, 4.0);
+        // Coarse cover of dst: cells 1..3 x 1..3; plus 2 cells: -1..5 x -1..5; refined: -4..20.
+        assert_eq!(m, Region::on_grid(1.0, -4, -4, 24, 24));
+        assert!(m.contains_region(&dst));
+        assert_eq!(delta_margin_region(&dst, 1.0), dst);
+        assert_eq!(delta_margin_region(&dst, 0.5), dst);
+    }
+
+    /// A tile of a residual transfer equals the same pixels of a bigger request when the input
+    /// carries the margin (the planners request it on `delta_margin_region`).
+    #[test]
+    fn delta_of_is_tile_invariant_with_margin() {
+        let coarse = Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(4.0, -4, -4, 24, 24),
+            |x, y, _| ((x * 7 + y * 13) % 5) as f32,
+        );
+        let hi_r = Region::on_grid(1.0, -16, -16, 96, 96);
+        let hi = Field::from_fn(FieldKind::Height, hi_r, |x, y, _| {
+            ((x * 3 + y * 5) % 11) as f32
+        });
+        let whole_r = Region::on_grid(1.0, 0, 0, 64, 64);
+        let whole = upsample(&coarse, whole_r, Upsample::DeltaOf("h"), Some(&hi)).unwrap();
+        for tile in [
+            Region::on_grid(1.0, 0, 0, 16, 16),
+            Region::on_grid(1.0, 13, 21, 9, 17),
+            Region::on_grid(1.0, 47, 50, 17, 14),
+        ] {
+            let need = delta_margin_region(&tile, 4.0);
+            let t_in = hi.crop(&need).unwrap();
+            let t = upsample(&coarse, tile, Upsample::DeltaOf("h"), Some(&t_in)).unwrap();
+            assert!(t.bits_eq(&whole.crop(&tile).unwrap()), "{tile:?}");
+        }
     }
 }

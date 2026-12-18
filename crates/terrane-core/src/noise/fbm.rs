@@ -385,6 +385,39 @@ mod tests {
         }
     }
 
+    /// Every basis and mode stays inside -1..1 over dense samples near the origin and far away
+    /// (one octave shows the basis' own range, several the normalised sum).
+    #[test]
+    fn ranges_every_basis() {
+        for basis in [Basis::Value, Basis::Gradient, Basis::Simplex] {
+            for mode in [
+                FbmMode::Standard,
+                FbmMode::Ridged,
+                FbmMode::Billow,
+                FbmMode::Damped,
+            ] {
+                for oct in [1, 4] {
+                    let p = plan(basis, mode, 3.0, oct);
+                    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+                    for i in 0..20_000i64 {
+                        let w =
+                            WPos::new(i * 0x1234_5679 - (1 << 40), (i * 0x0765_4321) ^ (1 << 33));
+                        let v = p.eval(w);
+                        assert!(v.is_finite());
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                    assert!(
+                        lo >= -1.0001 && hi <= 1.0001,
+                        "{basis:?} {mode:?} {oct}: {lo}..{hi}"
+                    );
+                    // Not degenerate: the samples spread over a good part of the range.
+                    assert!(hi - lo > 0.3, "{basis:?} {mode:?} {oct}: {lo}..{hi}");
+                }
+            }
+        }
+    }
+
     fn region_field(r: Region) -> Field {
         Field::new(FieldKind::Height, r)
     }

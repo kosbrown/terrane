@@ -102,12 +102,16 @@ out of order, LayerList inputs that are not variadic, float/int/enum defaults ou
 `out_hi = in_hi + up(out_lo - down(in_hi))`, `down` a box/area filter), `Nearest` (id maps).
 Implemented in `ops::resample::{resample, resample_smooth, upsample}` and
 `ops::pyramid::residual_transfer`, all in world coordinates. `Smooth` and `Nearest` are
-tile-invariant. **Known issue (E1b):** the engine's `DeltaOf` path is not tile-invariant within
-about 8 px of a tile edge, because `upsample` crops `in_hi` to the destination before the
-transfer, so `down(in_hi)` is edge-clamped where the parent's margin lies outside it (trial:
-23 m worst at a refine ratio of 2). Until the engine plans the `DeltaOf` input with the parent's
-margin, a Global node that needs the transfer does it itself in the tile phase
-(`trial.thermal`: `height = input + bilinear(state delta)` sampled on the world lattice).
+tile-invariant. `DeltaOf` is tile-invariant too when its input carries the margin the transfer
+reads: `ops::resample::delta_margin_region(dst, coarse_px)` (the coarse cells covering `dst` plus
+`DELTA_MARGIN_COARSE_PX` = 2 on every side, on `dst`'s grid). `upsample` runs the transfer on
+the whole input it gets and cuts the result to `dst`, and the engine plans the `DeltaOf` input
+on that margin for the Halo fallback, resolution overrides and the refine levels of Global nodes
+(so on a refine level `ctx.field(input)` of a `DeltaOf` input can be larger than its halo
+region: read it through `offset_of`). For `ctx.apply_coarse` the margin is the node's own halo
+on that input. (Until verification fixed this, the engine cropped the input first and was not
+tile-invariant within about 8 px of a tile edge; E1b's `trial.thermal` still does its transfer
+itself, which stays valid.)
 
 **Framework names** (`spec::framework`, kept equal to the evaluator's constants by a test):
 `fx.mask` (the mask input every `maskable` node gets; `NodeSpec::framework_input(port)` gives
@@ -304,7 +308,7 @@ The contract is **frozen** with the change log below. Later changes are additive
 
 ## Change log
 
-All applied by E1b at the freeze; the requests came from the M0 handoff notes.
+Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff notes); later rows are fixes from the M0 verification.
 
 | # | Change | Files | Asked by |
 |---|---|---|---|
@@ -315,6 +319,7 @@ All applied by E1b at the freeze; the requests came from the M0 handoff notes.
 | 5 | `Resource` is `#[non_exhaustive]`, so a `Resource::Paint` variant can be added later without a breaking change (the variant itself is deferred: paint layers stay `Bytes` "paint.tpaint") | `data.rs` | E6 |
 | 6 | Rules 10 (paths and points are not region-bound) and 11 (scatter halo = `ScatterCfg::halo_m()`) written down | this file | E1b, E3 |
 | 7 | `DeltaOf` tile variance recorded as a known issue (section 4) with the node-side workaround | this file | E1b |
+| 8 | `DeltaOf` tile variance fixed: `upsample` keeps the input's margin, the engine plans the `DeltaOf` input on `ops::resample::delta_margin_region` (new, additive); `WorldInfo::grid_region` ignores float noise (49 px across gave 50 rows); the mask blend is exact at t = 0 and 1 for non-finite values and treats a NaN mask as 0 | `ops/resample.rs`, `eval/engine.rs`, `world.rs`, `eval/mask_blend.rs`, this file | M0 verification (engine) |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

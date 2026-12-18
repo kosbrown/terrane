@@ -48,8 +48,8 @@ use crate::eval::threads::{EVAL_PREFIX, EvalPool};
 use crate::field::{Field, FieldKind};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::maskset::MaskSet;
-use crate::node::{GlobalState, Node, halo_px, plan_inputs};
-use crate::ops::resample::upsample;
+use crate::node::{GlobalState, InputRequest, Node, halo_px, plan_inputs};
+use crate::ops::resample::{delta_margin_region, upsample};
 use crate::params::{ParamValue, Params};
 use crate::paths::PathSet;
 use crate::points::PointSet;
@@ -478,8 +478,13 @@ impl<'a> Planner<'a> {
         }
         let mut delta = Vec::new();
         for o in spec.outputs {
+            // The input with the margin the residual transfer reads, so tiles agree.
+            let dr = delta_margin_region(&r, self.steps[src].region.px);
             if let Upsample::DeltaOf(input) = o.upsample
-                && let Some(s) = self.sources(id, input, r, f.upstream())?.into_iter().next()
+                && let Some(s) = self
+                    .sources(id, input, dr, f.upstream())?
+                    .into_iter()
+                    .next()
             {
                 delta.push((o.id.to_string(), s));
             }
@@ -615,7 +620,24 @@ impl<'a> Planner<'a> {
         let mut st = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Eval, r);
         st.params = params.clone();
         let up = f.upstream();
+        // A refine level reads its parent through the `DeltaOf` rules: those inputs also cover
+        // the margin the residual transfer reads, so the levels of every tile agree.
+        let parent_px = global
+            .as_ref()
+            .and_then(|l| l.parent)
+            .map(|p| self.steps[p].region.px);
         for q in plan_inputs(node, params, r, self.world()) {
+            let mut region = q.region;
+            if let Some(ppx) = parent_px
+                && spec
+                    .outputs
+                    .iter()
+                    .any(|o| o.upsample == Upsample::DeltaOf(q.input))
+            {
+                region =
+                    union(&region, &delta_margin_region(&r, ppx)).align_to(node.align_px(params));
+            }
+            let q = InputRequest { region, ..q };
             let sources = self.sources(id, q.input, q.region, up)?;
             st.inputs.push(InputBinding {
                 input: q.input.to_string(),
@@ -742,6 +764,20 @@ impl<'a> Planner<'a> {
         let last = prev.ok_or(EvalError::BadRegion(r))?;
         self.resample_to(id, spec, last, r, f)
     }
+}
+
+/// The smallest region on `a`'s grid that holds both regions (`a` if the grids differ).
+fn union(a: &Region, b: &Region) -> Region {
+    if !a.same_grid(b) {
+        return *a;
+    }
+    let [ax, ay] = a.world_px();
+    let [bx, by] = b.world_px();
+    let x0 = ax.min(bx);
+    let y0 = ay.min(by);
+    let x1 = (ax + a.w as i64).max(bx + b.w as i64);
+    let y1 = (ay + a.h as i64).max(by + b.h as i64);
+    Region::on_grid(a.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1684,7 +1720,7 @@ mod tests {
         TolScale,
     };
     use crate::graph::{Edge, GraphDoc, NodeDoc};
-    use crate::node::{InputPlan, InputRequest, SimState};
+    use crate::node::{InputPlan, SimState};
     use crate::params::{ParamKind, ParamSpec};
     use crate::spec::{InputSpec, OutputSpec};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1814,6 +1850,31 @@ mod tests {
         }
     }
 
+    static DBLUR: NodeSpec = NodeSpec {
+        params: P_BLUR,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)
+            .upsample(crate::spec::Upsample::DeltaOf("a"))],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.dblur", "Delta blur", "t")
+    };
+    /// [`Blur`] with a `DeltaOf("a")` output rule (for the Halo fallback's residual transfer).
+    struct DBlur(Blur);
+    impl Node for DBlur {
+        fn spec(&self) -> &'static NodeSpec {
+            &DBLUR
+        }
+        fn halo_m(&self, p: &Params, px: f64, input: &str) -> f64 {
+            self.0.halo_m(p, px, input)
+        }
+        fn align_px(&self, p: &Params) -> u32 {
+            self.0.align_px(p)
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            self.0.eval(ctx)
+        }
+    }
+
     static P_PULL: &[ParamSpec] = &[ParamSpec::new(
         "bad",
         "Bad",
@@ -1908,6 +1969,49 @@ mod tests {
             let g = ctx.p().float("gain")?;
             for v in o.data_mut() {
                 *v += (m * g) as f32;
+            }
+            ctx.set("height", o);
+            Ok(())
+        }
+    }
+
+    static DSIM: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)
+            .upsample(crate::spec::Upsample::DeltaOf("a"))],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.dsim", "Delta sim", "t")
+    };
+    /// Global with a `DeltaOf("a")` output: the base level writes `sin`-like detail of the input,
+    /// refine levels pass their parent through (the parent is the residual transfer).
+    struct DSim;
+    impl Node for DSim {
+        fn spec(&self) -> &'static NodeSpec {
+            &DSIM
+        }
+        fn prepare(&self, _ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            Ok(GlobalState::new(Mean(0.0)))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            if let Some(p) = ctx.parent("height") {
+                let o = p.crop(&r)?;
+                ctx.set("height", o);
+                return Ok(());
+            }
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let mut o = a.crop(&r)?;
+            let [ox, oy] = r.world_px();
+            for y in 0..r.h {
+                for x in 0..r.w {
+                    let k = ((ox + x as i64) * 7 + (oy + y as i64) * 13).rem_euclid(5) as f32;
+                    let i = o.index(x, y);
+                    o.data_mut()[i] += k;
+                }
             }
             ctx.set("height", o);
             Ok(())
@@ -2014,6 +2118,8 @@ mod tests {
         reg.add(Add(add.clone()));
         reg.add(Blur(blur.clone()));
         reg.add(Pull);
+        reg.add(DSim);
+        reg.add(DBlur(Blur(Arc::new(AtomicUsize::new(0)))));
         reg.add(Sim {
             prepares: prepares.clone(),
             evals: sim_evals.clone(),
@@ -2371,6 +2477,32 @@ mod tests {
         assert!(evals[1].parent.is_some() && evals[0].parent.is_none());
     }
 
+    /// Refine levels with a `DeltaOf` rule: the input of every level carries the margin the
+    /// residual transfer reads, so a tile equals the same pixels of a bigger request.
+    #[test]
+    fn refine_levels_delta_of_are_tile_invariant() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("slope", ParamValue::Float(0.75))]));
+        let s = g.add_node(node("t.dsim", &[]));
+        wire(&mut g, c, "height", s, "a");
+        let o = EvalOpts {
+            context_res: 64,
+            preview_sim_res: None,
+            ..EvalOpts::default()
+        };
+        let whole_r = reg(16.0, 96, 192, 96, 80);
+        let whole = field(eval(&r, &g, s, whole_r, &o).result.unwrap());
+        let mut worst = 0.0f32;
+        for tile in [reg(16.0, 117, 213, 21, 17), reg(16.0, 150, 230, 30, 25)] {
+            let t = field(eval(&r, &g, s, tile, &o).result.unwrap());
+            for (a, b) in t.data().iter().zip(whole.crop(&tile).unwrap().data()) {
+                worst = worst.max((a - b).abs());
+            }
+        }
+        assert!(worst < 1e-3, "tile differs from the whole by {worst}");
+    }
+
     #[test]
     fn aligned_input_regions_at_odd_offsets_and_tiles_equal_whole() {
         let r = rig(GB);
@@ -2434,6 +2566,36 @@ mod tests {
         let f = field(out.result.unwrap());
         assert_eq!(f.region, reg(1.0, 0, 0, 16, 16));
         assert!(f.data().iter().all(|v| v.abs() < 1e-4));
+    }
+
+    /// The Halo fallback with a `DeltaOf` rule: a tile equals the same pixels of a bigger request
+    /// (the residual transfer must not read edge-clamped `down(in_hi)` cells).
+    #[test]
+    fn halo_fallback_delta_of_is_tile_invariant() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("slope", ParamValue::Float(0.5))]));
+        let b = g.add_node(node(
+            "t.dblur",
+            &[
+                ("r", ParamValue::Float(100.0)),
+                ("align", ParamValue::Int(1)),
+            ],
+        ));
+        wire(&mut g, c, "height", b, "a");
+        let o = EvalOpts {
+            halo_cap_px: 32,
+            ..EvalOpts::default()
+        };
+        let whole = field(eval(&r, &g, b, reg(1.0, 0, 0, 64, 64), &o).result.unwrap());
+        let tile_r = reg(1.0, 21, 13, 17, 19);
+        let tile = field(eval(&r, &g, b, tile_r, &o).result.unwrap());
+        let want = whole.crop(&tile_r).unwrap();
+        let mut worst = 0.0f32;
+        for (a, w) in tile.data().iter().zip(want.data()) {
+            worst = worst.max((a - w).abs());
+        }
+        assert!(worst < 1e-3, "tile differs from the whole by {worst}");
     }
 
     #[test]
