@@ -10,7 +10,7 @@
 //! away is at least 2 units away. Distances are Euclidean, in lattice units. Ties keep the first
 //! cell in the scan order (south to north, west to east), so results are deterministic.
 
-use super::value::{LPos2, NoiseKey};
+use super::value::{Freq, KeyHash, LPos2, NoiseKey, WPos, lattice2};
 use crate::ops::hash;
 
 /// Salt of the y coordinate of a feature point.
@@ -42,32 +42,59 @@ impl CellSample {
 
 /// The feature point of cell `(cx, cy)` inside the cell, and the cell's hash.
 pub fn feature_point(key: NoiseKey, cx: i64, cy: i64, jitter: f32) -> ([f32; 2], u32) {
-    let j = if jitter.is_finite() {
+    let h = key.hash2(cx, cy);
+    (point_of_hash(h, clamp_jitter(jitter)), h)
+}
+
+/// The jitter as used: clamped to `[0, 1]`, 1 when not finite.
+#[inline]
+fn clamp_jitter(jitter: f32) -> f32 {
+    if jitter.is_finite() {
         jitter.clamp(0.0, 1.0)
     } else {
         1.0
-    };
-    let h = key.hash2(cx, cy);
-    let ux = hash::to_unit(h);
-    let uy = hash::to_unit(hash::fmix(h ^ SALT_Y));
-    ([0.5 + j * (ux - 0.5), 0.5 + j * (uy - 0.5)], h)
+    }
 }
 
-/// Cellular noise at `p` with feature points jittered by `jitter` in `[0, 1]` (1 = fully random).
-pub fn cellular2(key: NoiseKey, p: &LPos2, jitter: f32) -> CellSample {
+/// The feature point of a cell with hash `h` at the clamped jitter `j`.
+#[inline]
+fn point_of_hash(h: u32, j: f32) -> [f32; 2] {
+    let ux = hash::to_unit(h);
+    let uy = hash::to_unit(hash::fmix(h ^ SALT_Y));
+    [0.5 + j * (ux - 0.5), 0.5 + j * (uy - 0.5)]
+}
+
+/// The feature points and hashes of the 5 x 5 cells around a query cell, `[row][column]`, rows
+/// from `cy - 2` (south) to `cy + 2`, columns from `cx - 2` (west) to `cx + 2`.
+type Window = [[([f32; 2], u32); 5]; 5];
+
+/// The 5 x 5 window of cell `(cx, cy)` for one key and clamped jitter.
+#[inline]
+fn fill_window(kh: &KeyHash, j: f32, cx: i64, cy: i64, win: &mut Window) {
+    let cols = [-2i64, -1, 0, 1, 2].map(|i| kh.col(cx.wrapping_add(i)));
+    for (r, dy) in win.iter_mut().zip(-2i64..=2) {
+        let row = KeyHash::row(cy.wrapping_add(dy));
+        for (e, &c) in r.iter_mut().zip(&cols) {
+            let h = kh.at(c, row);
+            *e = (point_of_hash(h, j), h);
+        }
+    }
+}
+
+/// The search of [`cellular2`] over a filled window.
+#[inline]
+fn search(win: &Window, p: &LPos2) -> CellSample {
     let [cx, cy] = p.cell;
     let [tx, ty] = p.t();
     let mut best = (f32::INFINITY, [0.0f32; 2], 0u32, [cx, cy]);
     let mut second = (f32::INFINITY, [0.0f32; 2]);
-    for j in -2i64..=2 {
-        for i in -2i64..=2 {
-            let c = [cx.wrapping_add(i), cy.wrapping_add(j)];
-            let (fp, h) = feature_point(key, c[0], c[1], jitter);
+    for (row, j) in win.iter().zip(-2i64..=2) {
+        for (&(fp, h), i) in row.iter().zip(-2i64..=2) {
             let dv = [i as f32 + fp[0] - tx, j as f32 + fp[1] - ty];
             let d2 = dv[0] * dv[0] + dv[1] * dv[1];
             if d2 < best.0 {
                 second = (best.0, best.1);
-                best = (d2, dv, h, c);
+                best = (d2, dv, h, [cx.wrapping_add(i), cy.wrapping_add(j)]);
             } else if d2 < second.0 {
                 second = (d2, dv);
             }
@@ -90,6 +117,48 @@ pub fn cellular2(key: NoiseKey, p: &LPos2, jitter: f32) -> CellSample {
         d2,
         id: best.2,
         cell: best.3,
+    }
+}
+
+/// Cellular noise at `p` with feature points jittered by `jitter` in `[0, 1]` (1 = fully random).
+pub fn cellular2(key: NoiseKey, p: &LPos2, jitter: f32) -> CellSample {
+    let mut win: Window = [[([0.0; 2], 0); 5]; 5];
+    fill_window(
+        &KeyHash::new(key),
+        clamp_jitter(jitter),
+        p.cell[0],
+        p.cell[1],
+        &mut win,
+    );
+    search(&win, p)
+}
+
+/// [`cellular2`] for many positions at once: `out[i] = cellular2(key, &lattice2(ps[i], freq),
+/// jitter)`, the same bits, but the 25 feature points are reused while the positions stay in one
+/// lattice cell, and a step of one cell to the east computes only the new column. Positions in
+/// row order (pixels of a row) are the fast case. `out` is filled up to the shorter length.
+pub fn cellular2_many(key: NoiseKey, freq: Freq, jitter: f32, ps: &[WPos], out: &mut [CellSample]) {
+    let kh = KeyHash::new(key);
+    let j = clamp_jitter(jitter);
+    let mut win: Window = [[([0.0; 2], 0); 5]; 5];
+    let mut cur: Option<[i64; 2]> = None;
+    for (w, o) in ps.iter().zip(out.iter_mut()) {
+        let p = lattice2(*w, freq);
+        let [cx, cy] = p.cell;
+        match cur {
+            Some([px, py]) if px == cx && py == cy => {}
+            Some([px, py]) if py == cy && cx == px.wrapping_add(1) => {
+                let col = kh.col(cx.wrapping_add(2));
+                for (r, dy) in win.iter_mut().zip(-2i64..=2) {
+                    r.copy_within(1.., 0);
+                    let h = kh.at(col, KeyHash::row(cy.wrapping_add(dy)));
+                    r[4] = (point_of_hash(h, j), h);
+                }
+            }
+            _ => fill_window(&kh, j, cx, cy, &mut win),
+        }
+        cur = Some([cx, cy]);
+        *o = search(&win, &p);
     }
 }
 

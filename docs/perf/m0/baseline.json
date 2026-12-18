@@ -302,6 +302,316 @@
     "profile": "release (lto thin, codegen-units 4)",
     "what": "M0 close, parallel resample and pyramid: ops::resample (both passes), ops::pyramid::downsample and residual_transfer run in 32-row bands through ops::par; outputs bit-identical to the single-threaded code (kernel_threads.rs resample_and_pyramid)"
   },
+  "after_m0_close_noise": {
+    "base_commit": "d9f0a42",
+    "before": "the bench binary built from base commit d9f0a42 (pointwise path only), run twice, interleaved with the after runs",
+    "chosen_runs": {
+      "after": "after_run2",
+      "before": "before_run2"
+    },
+    "date_utc": "2026-12-18",
+    "kernels": [
+      {
+        "many_id": "noise/fbm8_value_many_512",
+        "name": "fbm8_value",
+        "pixels": 262144,
+        "pointwise_id": "noise/fbm8_value_512",
+        "threads_1": {
+          "after_many_ns_per_px": 38.053131103515625,
+          "after_many_ns_per_px_per_thread": 38.053131103515625,
+          "after_pointwise_ns_per_px": 179.48532104492188,
+          "before_pointwise_ns_per_px": 182.09457397460938,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 10426000.0,
+              "pointwise": 49355000.0
+            },
+            "after_run2": {
+              "many": 9975400.0,
+              "pointwise": 47051000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 48729000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 47735000.0
+            }
+          },
+          "speedup_many_vs_before": 4.7852717685506345,
+          "speedup_pointwise_vs_before": 1.0145374168455505
+        },
+        "threads_4": {
+          "after_many_ns_per_px": 11.986923217773438,
+          "after_many_ns_per_px_per_thread": 47.94769287109375,
+          "after_pointwise_ns_per_px": 45.879364013671875,
+          "before_pointwise_ns_per_px": 46.722412109375,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 3245700.0,
+              "pointwise": 12489000.0
+            },
+            "after_run2": {
+              "many": 3142300.0,
+              "pointwise": 12027000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 12988000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 12248000.0
+            }
+          },
+          "speedup_many_vs_before": 3.897781879515005,
+          "speedup_pointwise_vs_before": 1.0183753221917353
+        },
+        "what": "fBm 8 octaves, value noise, period 128 m, 1 m pixels"
+      },
+      {
+        "many_id": "noise/fbm8_gradient_many_512",
+        "name": "fbm8_gradient",
+        "pixels": 262144,
+        "pointwise_id": "noise/fbm8_gradient_512",
+        "threads_1": {
+          "after_many_ns_per_px": 47.59979248046875,
+          "after_many_ns_per_px_per_thread": 47.59979248046875,
+          "after_pointwise_ns_per_px": 190.31524658203125,
+          "before_pointwise_ns_per_px": 195.20950317382812,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 12346000.0,
+              "pointwise": 52820000.0
+            },
+            "after_run2": {
+              "many": 12478000.0,
+              "pointwise": 49890000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 54178000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 51173000.0
+            }
+          },
+          "speedup_many_vs_before": 4.101057861836833,
+          "speedup_pointwise_vs_before": 1.0257165764682301
+        },
+        "threads_4": {
+          "after_many_ns_per_px": 13.082122802734375,
+          "after_many_ns_per_px_per_thread": 52.3284912109375,
+          "after_pointwise_ns_per_px": 50.937652587890625,
+          "before_pointwise_ns_per_px": 53.81011962890625,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 3720400.0,
+              "pointwise": 14462000.0
+            },
+            "after_run2": {
+              "many": 3429400.0,
+              "pointwise": 13353000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 13925000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 14106000.0
+            }
+          },
+          "speedup_many_vs_before": 4.11325596314224,
+          "speedup_pointwise_vs_before": 1.056391822062458
+        },
+        "what": "fBm 8 octaves, gradient noise, period 128 m, 1 m pixels"
+      },
+      {
+        "many_id": "noise/fbm8_simplex_many_512",
+        "name": "fbm8_simplex",
+        "pixels": 262144,
+        "pointwise_id": "noise/fbm8_simplex_512",
+        "threads_1": {
+          "after_many_ns_per_px": 74.76425170898438,
+          "after_many_ns_per_px_per_thread": 74.76425170898438,
+          "after_pointwise_ns_per_px": 230.88836669921875,
+          "before_pointwise_ns_per_px": 244.75860595703128,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 20935000.0,
+              "pointwise": 63346000.0
+            },
+            "after_run2": {
+              "many": 19599000.0,
+              "pointwise": 60526000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 67752000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 64162000.00000001
+            }
+          },
+          "speedup_many_vs_before": 3.273738456043676,
+          "speedup_pointwise_vs_before": 1.060073356904471
+        },
+        "threads_4": {
+          "after_many_ns_per_px": 20.490264892578125,
+          "after_many_ns_per_px_per_thread": 81.9610595703125,
+          "after_pointwise_ns_per_px": 62.564849853515625,
+          "before_pointwise_ns_per_px": 61.60736083984374,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 6367200.0,
+              "pointwise": 17348000.0
+            },
+            "after_run2": {
+              "many": 5371400.0,
+              "pointwise": 16401000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 17501000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 16149999.999999998
+            }
+          },
+          "speedup_many_vs_before": 3.0066649290687715,
+          "speedup_pointwise_vs_before": 0.9846960551185903
+        },
+        "what": "fBm 8 octaves, simplex noise, period 128 m, 1 m pixels"
+      },
+      {
+        "many_id": "noise/cellular_many_512",
+        "name": "cellular_f1",
+        "pixels": 262144,
+        "pointwise_id": "noise/cellular_512",
+        "threads_1": {
+          "after_many_ns_per_px": 57.6324462890625,
+          "after_many_ns_per_px_per_thread": 57.6324462890625,
+          "after_pointwise_ns_per_px": 182.76214599609375,
+          "before_pointwise_ns_per_px": 239.26544189453125,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 15395000.0,
+              "pointwise": 48113000.0
+            },
+            "after_run2": {
+              "many": 15108000.0,
+              "pointwise": 47910000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 66614999.99999999
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 62722000.0
+            }
+          },
+          "speedup_many_vs_before": 4.15157532433148,
+          "speedup_pointwise_vs_before": 1.3091630139845545
+        },
+        "threads_4": {
+          "after_many_ns_per_px": 16.03851318359375,
+          "after_many_ns_per_px_per_thread": 64.154052734375,
+          "after_pointwise_ns_per_px": 51.07879638671875,
+          "before_pointwise_ns_per_px": 60.924530029296875,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 4585800.0,
+              "pointwise": 14179000.0
+            },
+            "after_run2": {
+              "many": 4204400.0,
+              "pointwise": 13390000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 17124000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 15971000.0
+            }
+          },
+          "speedup_many_vs_before": 3.798639520502331,
+          "speedup_pointwise_vs_before": 1.192755787901419
+        },
+        "what": "cellular F1, period 16 m, 1 m pixels"
+      },
+      {
+        "many_id": "noise/warp1_fbm4_many_512",
+        "name": "warp1_fbm4_gradient",
+        "pixels": 262144,
+        "pointwise_id": "noise/warp1_fbm4_512",
+        "threads_1": {
+          "after_many_ns_per_px": 66.05148315429688,
+          "after_many_ns_per_px_per_thread": 66.05148315429688,
+          "after_pointwise_ns_per_px": 316.0362243652344,
+          "before_pointwise_ns_per_px": 306.43463134765625,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 18188000.0,
+              "pointwise": 85372000.0
+            },
+            "after_run2": {
+              "many": 17315000.0,
+              "pointwise": 82847000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 85936000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 80330000.0
+            }
+          },
+          "speedup_many_vs_before": 4.639330060641063,
+          "speedup_pointwise_vs_before": 0.9696186947022826
+        },
+        "threads_4": {
+          "after_many_ns_per_px": 18.215179443359375,
+          "after_many_ns_per_px_per_thread": 72.8607177734375,
+          "after_pointwise_ns_per_px": 83.0230712890625,
+          "before_pointwise_ns_per_px": 78.94515991210938,
+          "runs_median_ns": {
+            "after_run1": {
+              "many": 5160200.0,
+              "pointwise": 23686000.0
+            },
+            "after_run2": {
+              "many": 4775000.0,
+              "pointwise": 21764000.0
+            },
+            "before_run1": {
+              "many": null,
+              "pointwise": 23796000.0
+            },
+            "before_run2": {
+              "many": null,
+              "pointwise": 20695000.0
+            }
+          },
+          "speedup_many_vs_before": 4.334031413612565,
+          "speedup_pointwise_vs_before": 0.9508821907737548
+        },
+        "what": "one warp of a 4-octave gradient fBm, then a 4-octave gradient fBm at the warped position"
+      }
+    ],
+    "machine_note": "same 4-core shared VM as the Q1a baseline; another agent built and benchmarked at the same time (load average about 3 during every run); no foreign-CPU control, so the numbers are indicative to about +-5 %",
+    "note": "Q1a numbers in kernels[] are 1024^2 from terrane-bench (pointwise path); these are 512^2 from criterion, so compare the before and after columns here with each other",
+    "tool": "criterion, cargo bench -p terrane-core --bench noise (release, thin LTO), 10 samples per point, 512^2 field, EvalPool of 1 and 4 threads",
+    "what": "noise kernels after the M0 close speed work (package M0-close-noise-speed): pointwise path (FbmPlan::eval in render) and the new row path (eval_many / cellular2_many / apply_many in render_many); outputs bit-identical to the M0 E3 code"
+  },
   "cost_formula_inputs": [
     {
       "name": "disk_rate (write, fsync)",

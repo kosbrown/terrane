@@ -97,3 +97,17 @@ Measured 2026-12-18 on the same machine, release profile, base commit d9f0a42, `
 | low_pass_sigma64 | 29.9 | 19.2 | 1.56x | 20.6 | 11.4 | 8.51 | 2.42x | 2.26x |
 
 Notes: the 1T gain of the Catmull-Rom and residual-transfer rows comes from the vertical pass, which now accumulates a whole row tap by tap (the same additions in the same order per value, so the same bits). `pyramid_build4` scales least: `Pyramid::build` copies level 0 (4 MB) on the calling thread before the parallel levels, and its smallest levels (64 rows) are only two bands. `low_pass_sigma64` (blur, LOD path) gains from the parallel downsample and upsample; at 2.42x it is now "within estimate" (plan 2.9 halo row 2.5-3.5x, the bench allows 5 %), before it was 1.56x. Speed-ups at 4T are limited by memory bandwidth on this shared 4-core VM.
+
+## After M0 close: noise speed
+
+Measured 2026-12-18 on the same machine, release profile, base commit d9f0a42, with the criterion bench `cargo bench -p terrane-core --bench noise` (512^2 field, 10 samples per point, pools of 1 and 4 threads). Not load-controlled: another agent built and benchmarked at the same time (load average about 3 in every run), so read the numbers as about +-5 %. Each side ran twice, interleaved; the table shows the quieter run of each side (all four runs: `baseline.json`, key `after_m0_close_noise`). "Before" is the bench binary of d9f0a42 (one position per call, `render(|w| plan.eval(w))`). "After, one position" is the same call on the new code; "after, many positions" is the new row path (`render_many` with `FbmPlan::eval_many`, `cellular2_many`, `Warp::apply_many`). All paths give the same bits as before (tests in `noise::fbm::bit_identity`). The Q1a rows above are 1024^2 from `terrane-bench` (pointwise path) and stay as they were.
+
+| Kernel | ns/px 1T before | ns/px 1T after, one position | ns/px 1T after, many positions | ns/px 4T before | ns/px 4T after, one position | ns/px 4T after, many positions | many vs before, 1T | many vs before, 4T |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fbm8_value | 182 | 179 | 38 | 46.7 | 46 | 12.0 | 4.8x | 3.9x |
+| fbm8_gradient | 195 | 190 | 48 | 53.8 | 51 | 13.1 | 4.1x | 4.1x |
+| fbm8_simplex | 245 | 231 | 75 | 61.6 | 63 | 20.5 | 3.3x | 3.0x |
+| cellular_f1 | 239 | 183 | 58 | 60.9 | 51 | 16.0 | 4.2x | 3.8x |
+| warp1_fbm4_gradient | 306 | 316 | 66 | 78.9 | 83 | 18.2 | 4.6x | 4.3x |
+
+Against the plan's guideline of 100 ns per pixel per core (rule 11): the many-positions path meets it for every kernel above (per core at 4T: 48, 52, 82, 64 and 73 ns). The one-position path stays at 180-320 ns per pixel; `noise::fbm` documents both costs and how the cost grows with the octave count. What changed: corner hashes of a lattice cell computed once per cell (with the key, column and row parts of the hash precomputed), the y lattice axis reused along a row, the float part of each basis as a branch-free loop over chunks of 64 positions that the compiler vectorises, the simplex skew in i64 words for cells within +-2^29, and no derivative work in `FbmPlan::eval`. The one-position warp row is within the noise of before (306 and 328 ns before, 326 and 316 ns after, in the two runs of each side). `terrane-bench` (Q1a) still times the one-position path only.

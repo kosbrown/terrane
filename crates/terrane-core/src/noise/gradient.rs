@@ -6,7 +6,7 @@
 //! ([`DIR2`], [`DIR3`]), never from `sin` or `cos` at run time, so the WGSL port uses the same
 //! numbers: 2D takes `DIR2[h >> 28]`, 3D takes `DIR3[h >> 28]`.
 
-use super::value::{LPos2, LPos3, NoiseKey, Sample2, Sample3, quintic};
+use super::value::{KeyHash, LPos2, LPos3, NoiseKey, Sample2, Sample3, quintic};
 
 /// 16 unit directions at angles `(k + 0.5) * 22.5` degrees (literals, rounded to f32).
 pub const DIR2: [[f32; 2]; 16] = [
@@ -67,14 +67,27 @@ pub fn dir3(h: u32) -> [f32; 3] {
 
 /// Gradient noise in 2D. Value in `[-1, 1]`; derivative per lattice unit.
 pub fn gradient2(key: NoiseKey, p: &LPos2) -> Sample2 {
-    let [cx, cy] = p.cell;
-    let [tx, ty] = p.t();
-    let cx1 = cx.wrapping_add(1);
-    let cy1 = cy.wrapping_add(1);
-    let g00 = dir2(key.hash2(cx, cy));
-    let g10 = dir2(key.hash2(cx1, cy));
-    let g01 = dir2(key.hash2(cx, cy1));
-    let g11 = dir2(key.hash2(cx1, cy1));
+    gradient2_h(&KeyHash::new(key), p)
+}
+
+/// [`gradient2`] with a precomputed key state.
+#[inline]
+pub fn gradient2_h(kh: &KeyHash, p: &LPos2) -> Sample2 {
+    gradient2_corners(kh.quad(p.cell[0], p.cell[1]), p.t())
+}
+
+/// [`gradient2`] from the four corner hashes (order of [`KeyHash::quad`]) and the fractions `t`.
+#[inline]
+pub fn gradient2_corners(h: [u32; 4], t: [f32; 2]) -> Sample2 {
+    gradient2_dirs(h.map(dir2), t)
+}
+
+/// [`gradient2`] from the four corner directions `dir2(hash)` (order of [`KeyHash::quad`]) and
+/// the fractions `t`.
+#[inline]
+pub fn gradient2_dirs(g: [[f32; 2]; 4], t: [f32; 2]) -> Sample2 {
+    let [tx, ty] = t;
+    let [g00, g10, g01, g11] = g;
     let n00 = g00[0] * tx + g00[1] * ty;
     let n10 = g10[0] * (tx - 1.0) + g10[1] * ty;
     let n01 = g01[0] * tx + g01[1] * (ty - 1.0);

@@ -23,7 +23,7 @@
 //! Gradients: [`super::gradient::DIR2`] and [`super::gradient::DIR3`] from the hash.
 
 use super::gradient::{dir2, dir3};
-use super::value::{LPos2, LPos3, NoiseKey, Sample2, Sample3};
+use super::value::{KeyHash, LPos2, LPos3, NoiseKey, QuadCache, Sample2, Sample3};
 
 /// `(sqrt(3) - 1) / 2` in Q0.32.
 pub const F2_Q: i128 = 1_572_067_139;
@@ -56,6 +56,13 @@ fn small_to_f32(q: i128) -> f32 {
     s as f32 * INV_2_23
 }
 
+/// [`small_to_f32`] of an i64 (the same result, without i128 compares).
+#[inline]
+fn small_to_f32_i64(q: i64) -> f32 {
+    let s = (q >> 9).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    s as f32 * INV_2_23
+}
+
 /// Skewed cells and first-corner offsets (steps 1-5) in 2D.
 pub fn skew2(p: &LPos2) -> ([i64; 2], [i128; 2]) {
     let x = wide(p.cell[0], p.frac[0]);
@@ -79,36 +86,155 @@ pub fn skew3(p: &LPos3) -> ([i64; 3], [i128; 3]) {
     (c, o)
 }
 
-/// Kernel of one corner: value and derivative.
+/// Kernel of one corner: value and derivative; zero (`+0.0`) where `0.5 - x^2 - y^2 <= 0`.
+/// `BRANCH = true` returns early there (one position at a time); `false` has no branch, so
+/// that loops over many positions can run it in vector lanes (the discarded lanes may hold any
+/// value; the selected result is the same bits).
 #[inline]
-fn corner2(g: [f32; 2], x: f32, y: f32) -> (f32, [f32; 2]) {
+fn corner2<const BRANCH: bool>(g: [f32; 2], x: f32, y: f32) -> (f32, [f32; 2]) {
     let t = 0.5 - x * x - y * y;
-    if t <= 0.0 {
+    if BRANCH && t <= 0.0 {
         return (0.0, [0.0, 0.0]);
     }
     let t2 = t * t;
     let t4 = t2 * t2;
     let gd = g[0] * x + g[1] * y;
     let k = -8.0 * t2 * t * gd;
-    (t4 * gd, [k * x + t4 * g[0], k * y + t4 * g[1]])
+    // `pick(v)` is `0.0` where `t <= 0` and `v` elsewhere, as a bit mask so that the compiler
+    // keeps it free of branches.
+    let m = ((t <= 0.0) as u32).wrapping_sub(1);
+    let pick = |v: f32| f32::from_bits(v.to_bits() & m);
+    (
+        pick(t4 * gd),
+        [pick(k * x + t4 * g[0]), pick(k * y + t4 * g[1])],
+    )
 }
 
 /// Simplex noise in 2D. Value in about `[-1, 1]`; derivative per lattice unit.
 pub fn simplex2(key: NoiseKey, p: &LPos2) -> Sample2 {
+    simplex2_h(&KeyHash::new(key), p)
+}
+
+/// [`simplex2`] with a precomputed key state.
+#[inline]
+pub fn simplex2_h(kh: &KeyHash, p: &LPos2) -> Sample2 {
+    let c = simplex2_cell(p);
+    let c0 = kh.col(c.i);
+    let c1 = kh.col(c.i.wrapping_add(1));
+    let r0 = KeyHash::row(c.j);
+    let r1 = KeyHash::row(c.j.wrapping_add(1));
+    let h1 = if c.lower {
+        kh.at(c1, r0)
+    } else {
+        kh.at(c0, r1)
+    };
+    simplex2_kernel(
+        [dir2(kh.at(c0, r0)), dir2(h1), dir2(kh.at(c1, r1))],
+        c.lower,
+        c.x0,
+    )
+}
+
+/// [`simplex2`] with the corner directions from a [`QuadCache`] keyed by the skewed cell (for
+/// many nearby positions; the same bits as [`simplex2`]).
+#[inline]
+pub fn simplex2_cached(kh: &KeyHash, cache: &mut QuadCache<[f32; 2]>, p: &LPos2) -> Sample2 {
+    let c = simplex2_cell(p);
+    let (g, lower, x0) = simplex2_corners(kh, cache, &c);
+    simplex2_kernel(g, lower, x0)
+}
+
+/// The integer part of [`simplex2`] at one position (steps 1-6 of the module docs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimplexCell {
+    /// The skewed cell.
+    pub i: i64,
+    pub j: i64,
+    /// The lower triangle (`X0 > Y0`): the middle corner is `(i + 1, j)`, else `(i, j + 1)`.
+    pub lower: bool,
+    /// Offset to the first corner (step 5).
+    pub x0: [f32; 2],
+}
+
+/// Cells below this magnitude take the i64 form of the skew in [`simplex2_cell`].
+const SKEW_I64_LIMIT: i64 = 1 << 29;
+
+/// The skewed cell, the triangle and the first-corner offset of `p` (steps 1-5, as
+/// [`skew2`]). For cells within `+-2^29` the same integers are computed in i64 words instead of
+/// i128 (speed only): with `X = cx 2^32 + fx` and `Y = cy 2^32 + fy`,
+/// `S = (cx + cy) F2_Q + (((fx + fy) F2_Q) >> 32)` and `i = cx + ((fx + S) >> 32)`, because
+/// whole multiples of 2^32 pass through the floor shift unchanged; no intermediate exceeds
+/// 2^63 in magnitude below that limit. The test `cell_i64_form_equals_skew2` checks it.
+#[inline]
+pub fn simplex2_cell(p: &LPos2) -> SimplexCell {
+    let [cx, cy] = p.cell;
+    if cx.abs() < SKEW_I64_LIMIT && cy.abs() < SKEW_I64_LIMIT {
+        let [fx, fy] = p.frac.map(i64::from);
+        let lo = ((fx + fy) as u64 * F2_Q as u64) >> 32;
+        let s = (cx + cy) * F2_Q as i64 + lo as i64;
+        let i = cx + ((fx + s) >> 32);
+        let j = cy + ((fy + s) >> 32);
+        let t = (i + j) * G2_Q as i64;
+        let qx = ((cx - i) << 32) + fx + t;
+        let qy = ((cy - j) << 32) + fy + t;
+        return SimplexCell {
+            i,
+            j,
+            lower: qx > qy,
+            x0: [small_to_f32_i64(qx), small_to_f32_i64(qy)],
+        };
+    }
     let ([i, j], [qx, qy]) = skew2(p);
-    let x0 = small_to_f32(qx);
-    let y0 = small_to_f32(qy);
-    let (i1, j1) = if qx > qy { (1i64, 0i64) } else { (0, 1) };
-    let x1 = x0 - i1 as f32 + G2;
-    let y1 = y0 - j1 as f32 + G2;
+    SimplexCell {
+        i,
+        j,
+        lower: qx > qy,
+        x0: [small_to_f32(qx), small_to_f32(qy)],
+    }
+}
+
+/// The directions of the three corners of `c` (first, middle, last) from `cache`, the triangle
+/// and the first-corner offset.
+#[inline]
+pub fn simplex2_corners(
+    kh: &KeyHash,
+    cache: &mut QuadCache<[f32; 2]>,
+    c: &SimplexCell,
+) -> ([[f32; 2]; 3], bool, [f32; 2]) {
+    let q = cache.get(kh, c.i, c.j, dir2);
+    (
+        [q[0], if c.lower { q[1] } else { q[2] }, q[3]],
+        c.lower,
+        c.x0,
+    )
+}
+
+/// The float part of [`simplex2`]: the kernels of the three corners with directions `g` (first,
+/// middle, last), for the triangle `lower` and the first-corner offset `x0`.
+#[inline]
+pub fn simplex2_kernel(g: [[f32; 2]; 3], lower: bool, x0: [f32; 2]) -> Sample2 {
+    kernel::<true>(g, if lower { 1.0 } else { 0.0 }, x0)
+}
+
+/// [`simplex2_kernel`] with the triangle as a number, `i1 = 1` for the lower triangle and `0`
+/// for the upper one (`j1 = 1 - i1`, exact), and without branches (for loops over many
+/// positions; the same bits).
+#[inline]
+pub fn simplex2_kernel_f(g: [[f32; 2]; 3], i1: f32, x0: [f32; 2]) -> Sample2 {
+    kernel::<false>(g, i1, x0)
+}
+
+#[inline]
+fn kernel<const BRANCH: bool>(g: [[f32; 2]; 3], i1: f32, x0: [f32; 2]) -> Sample2 {
+    let [x0, y0] = x0;
+    let j1 = 1.0 - i1;
+    let x1 = x0 - i1 + G2;
+    let y1 = y0 - j1 + G2;
     let x2 = x0 - 1.0 + 2.0 * G2;
     let y2 = y0 - 1.0 + 2.0 * G2;
-    let g0 = dir2(key.hash2(i, j));
-    let g1 = dir2(key.hash2(i.wrapping_add(i1), j.wrapping_add(j1)));
-    let g2 = dir2(key.hash2(i.wrapping_add(1), j.wrapping_add(1)));
-    let (n0, d0) = corner2(g0, x0, y0);
-    let (n1, d1) = corner2(g1, x1, y1);
-    let (n2, d2) = corner2(g2, x2, y2);
+    let (n0, d0) = corner2::<BRANCH>(g[0], x0, y0);
+    let (n1, d1) = corner2::<BRANCH>(g[1], x1, y1);
+    let (n2, d2) = corner2::<BRANCH>(g[2], x2, y2);
     Sample2 {
         v: SCALE2 * (n0 + n1 + n2),
         d: [
@@ -194,6 +320,42 @@ mod tests {
         assert_eq!(F3_Q, (4_294_967_296.0f64 / 3.0).round() as i128);
         assert_eq!(G3_Q, (4_294_967_296.0f64 / 6.0).round() as i128);
         assert!((G2 as f64 - (3.0 - s3) / 6.0).abs() < 1e-7);
+    }
+
+    #[test]
+    fn cell_i64_form_equals_skew2() {
+        let check = |p: LPos2| {
+            let ([i, j], [qx, qy]) = skew2(&p);
+            let c = simplex2_cell(&p);
+            assert_eq!((c.i, c.j, c.lower), (i, j, qx > qy), "{p:?}");
+            assert_eq!(
+                c.x0.map(f32::to_bits),
+                [small_to_f32(qx).to_bits(), small_to_f32(qy).to_bits()]
+            );
+        };
+        let lim = SKEW_I64_LIMIT;
+        let edges = [0, 1, -1, lim - 1, -(lim - 1), lim, -lim, 12_345, -(1 << 28)];
+        let fracs = [0u32, 1, 0x8000_0000, u32::MAX, 0x1234_5678];
+        for cx in edges {
+            for cy in edges {
+                for fx in fracs {
+                    for fy in fracs {
+                        check(LPos {
+                            cell: [cx, cy],
+                            frac: [fx, fy],
+                        });
+                    }
+                }
+            }
+        }
+        for n in 0..50_000i64 {
+            let h = |s: u32| crate::ops::hash::hash(3, s, n, 0, 0);
+            let cell = |a: u32, b: u32| ((a as i64) << 32 | b as i64) >> (34 + (n % 4));
+            check(LPos {
+                cell: [cell(h(1), h(2)), cell(h(3), h(4))],
+                frac: [h(5), h(6)],
+            });
+        }
     }
 
     #[test]

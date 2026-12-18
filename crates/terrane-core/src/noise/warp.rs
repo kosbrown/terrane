@@ -64,6 +64,24 @@ impl Warp {
         }
         q
     }
+
+    /// The warped positions of many positions: `out[i] = self.apply(ps[i])`, the same bits,
+    /// filled up to the shorter length. The displacement noises go through
+    /// [`FbmPlan::eval_many`], which is faster for nearby positions in order (a row of pixels).
+    pub fn apply_many(&self, ps: &[WPos], out: &mut [WPos]) {
+        let n = ps.len().min(out.len());
+        let (ps, out) = (&ps[..n], &mut out[..n]);
+        out.copy_from_slice(ps);
+        let mut vx = vec![0.0f32; n];
+        let mut vy = vec![0.0f32; n];
+        for _ in 0..self.iterations {
+            self.x.eval_many(out, &mut vx);
+            self.y.eval_many(out, &mut vy);
+            for (((q, w), dx), dy) in out.iter_mut().zip(ps).zip(&vx).zip(&vy) {
+                *q = w.displaced([self.amp_m * dx, self.amp_m * dy]);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
