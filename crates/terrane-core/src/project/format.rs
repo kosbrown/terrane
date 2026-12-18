@@ -342,6 +342,7 @@ impl Project {
                 WorldInfo::default()
             }
         };
+        world.validate().map_err(ProjectError::Corrupt)?;
         let settings: Map<String, Value> =
             opt_field(&mut top, "settings", "project")?.unwrap_or_default();
         let metas: Vec<ResourceMeta> =
@@ -796,6 +797,19 @@ mod tests {
             Project::from_value(json!({"format": FORMAT_ID, "version": 99}), None),
             Err(ProjectError::Migrate(MigrateError::TooNew { .. }))
         ));
+        // A degenerate world is refused with a clear message (it would make nodes overflow).
+        for rect in [
+            json!({"min": [0.0, 0.0], "max": [1e308, 1e308]}),
+            json!({"min": [0.0, 0.0], "max": [1e-300, 1e-300]}),
+            json!({"min": [100.0, 100.0], "max": [0.0, 0.0]}),
+        ] {
+            let mut w = serde_json::to_value(WorldInfo::default()).unwrap();
+            w["rect"] = rect;
+            let f = json!({"format": FORMAT_ID, "version": 1, "world": w});
+            assert!(
+                matches!(Project::from_value(f, None), Err(ProjectError::Corrupt(m)) if m.contains("world")),
+            );
+        }
         // Minimal valid file.
         let p = Project::from_value(json!({"format": FORMAT_ID, "version": 1}), None).unwrap();
         assert_eq!(p.project.name, "Untitled");

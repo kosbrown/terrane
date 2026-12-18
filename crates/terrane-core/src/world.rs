@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 /// World size of the default world in metres (16,384 m square).
 pub const DEFAULT_WORLD_SIZE_M: f64 = 16_384.0;
 
+/// Largest |coordinate| of a world rectangle in metres (100,000 km). Keeps world pixel indices
+/// far inside `i64` at every resolution the program offers.
+pub const MAX_WORLD_COORD_M: f64 = 1e8;
+/// Smallest world width and height in metres. Below it nodes with sizes in metres (spacing,
+/// radii) would need astronomically many cells.
+pub const MIN_WORLD_SIZE_M: f64 = 1e-3;
+
 /// The world a graph is evaluated in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldInfo {
@@ -38,6 +45,37 @@ impl Default for WorldInfo {
 }
 
 impl WorldInfo {
+    /// Checks the values a file may carry: a finite rectangle with positive size between
+    /// [`MIN_WORLD_SIZE_M`] and twice [`MAX_WORLD_COORD_M`], inside +-[`MAX_WORLD_COORD_M`];
+    /// a finite height range with `lo <= hi`; a finite sea level.
+    pub fn validate(&self) -> Result<(), String> {
+        let r = &self.rect;
+        let finite = [r.min.x, r.min.y, r.max.x, r.max.y]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= MAX_WORLD_COORD_M);
+        if !finite {
+            return Err(format!(
+                "world rectangle {r:?} is not finite or reaches beyond +-{MAX_WORLD_COORD_M} m"
+            ));
+        }
+        let s = r.size();
+        if !(s.x >= MIN_WORLD_SIZE_M && s.y >= MIN_WORLD_SIZE_M) {
+            return Err(format!(
+                "world rectangle {r:?} must be at least {MIN_WORLD_SIZE_M} m wide and high (min below max)"
+            ));
+        }
+        let (lo, hi) = self.height_range;
+        if !(lo.is_finite() && hi.is_finite() && lo <= hi) {
+            return Err(format!(
+                "height range {lo}..{hi} must be finite with min <= max"
+            ));
+        }
+        if !self.sea_level.is_finite() {
+            return Err(format!("sea level {} is not finite", self.sea_level));
+        }
+        Ok(())
+    }
+
     /// `height_range.1 - height_range.0` (the scale of height tolerances).
     pub fn height_span(&self) -> f32 {
         self.height_range.1 - self.height_range.0
@@ -65,6 +103,44 @@ impl WorldInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_rejects_degenerate_worlds() {
+        assert_eq!(WorldInfo::default().validate(), Ok(()));
+        let with_rect = |min: [f64; 2], max: [f64; 2]| WorldInfo {
+            rect: DRect {
+                min: DVec2::from(min),
+                max: DVec2::from(max),
+            },
+            ..WorldInfo::default()
+        };
+        for (min, max) in [
+            ([0.0, 0.0], [0.0, 0.0]),
+            ([10.0, 0.0], [0.0, 10.0]),
+            ([0.0, 0.0], [1e308, 1e308]),
+            ([0.0, 0.0], [1e-300, 1e-300]),
+            ([f64::NAN, 0.0], [1.0, 1.0]),
+            ([-2e8, 0.0], [0.0, 1.0]),
+        ] {
+            assert!(with_rect(min, max).validate().is_err(), "{min:?}..{max:?}");
+        }
+        assert!(with_rect([-1e8, -1e8], [1e8, 1e8]).validate().is_ok());
+        assert!(with_rect([5.0, 5.0], [5.001, 5.001]).validate().is_ok());
+        let mut w = WorldInfo {
+            height_range: (10.0, 5.0),
+            ..WorldInfo::default()
+        };
+        assert!(w.validate().is_err());
+        w.height_range = (5.0, 5.0);
+        assert!(w.validate().is_ok());
+        w.height_range = (0.0, f32::INFINITY);
+        assert!(w.validate().is_err());
+        let w = WorldInfo {
+            sea_level: f32::NAN,
+            ..WorldInfo::default()
+        };
+        assert!(w.validate().is_err());
+    }
 
     #[test]
     fn default_world() {

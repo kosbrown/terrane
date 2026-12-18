@@ -84,6 +84,8 @@ fn eval_writes_the_golden_png_for_one_and_four_threads() {
 
 /// `--compute gpu --gpu-allow-software` in strict mode: the PNG stays within the kernel
 /// tolerance (here: equal, because no kernel of the trial nodes is attached in M0).
+/// Needs the feature `gpu` (without it the CLI has no GPU backend and reports `cpu`).
+#[cfg(feature = "gpu")]
 #[test]
 fn eval_gpu_software_strict() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,4 +164,56 @@ fn info_and_exit_codes() {
         "/tmp/x.png",
     ]);
     assert_eq!(r.status.code(), Some(1));
+}
+
+/// M0 verification (io): bad input files and a failing stdout are clear errors with exit code 1,
+/// never a panic (exit 101).
+#[test]
+fn bad_inputs_and_stdout_errors_exit_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("o.png").display().to_string();
+    let land = std::fs::read_to_string(fixture("trial-landscape.terrane")).unwrap();
+    // A truncated project, a binary file, a missing file.
+    let cut = dir.path().join("cut.terrane");
+    std::fs::write(&cut, &land[..land.len() / 3]).unwrap();
+    let bin_file = dir.path().join("bin.terrane");
+    std::fs::write(&bin_file, [0xff, 0xfe, 0, 1, 2]).unwrap();
+    let missing = dir.path().join("missing.terrane");
+    // A world rectangle that would overflow node arithmetic.
+    let mut v: serde_json::Value = serde_json::from_str(&land).unwrap();
+    v["world"]["rect"] = serde_json::json!({"min": [0.0, 0.0], "max": [1e308, 1e308]});
+    let huge = dir.path().join("huge.terrane");
+    std::fs::write(&huge, serde_json::to_vec(&v).unwrap()).unwrap();
+    for p in [&cut, &bin_file, &missing, &huge] {
+        let ps = p.display().to_string();
+        for args in [
+            vec!["info", &ps],
+            vec![
+                "eval",
+                &ps,
+                "--node",
+                "Stack",
+                "--res",
+                "16",
+                "--out",
+                &out,
+                "--compute",
+                "cpu",
+            ],
+        ] {
+            let r = run(&args);
+            let err = String::from_utf8_lossy(&r.stderr);
+            assert_eq!(r.status.code(), Some(1), "{args:?}: {err}");
+            assert!(!err.contains("panicked"), "{args:?}: {err}");
+        }
+    }
+    let r = run(&["info", &huge.display().to_string()]);
+    assert!(String::from_utf8_lossy(&r.stderr).contains("world"));
+    // stdout on a full disk.
+    if let Ok(full) = std::fs::OpenOptions::new().write(true).open("/dev/full") {
+        let r = bin().arg("nodes").stdout(full).output().unwrap();
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert_eq!(r.status.code(), Some(1), "{err}");
+        assert!(err.contains("stdout"), "{err}");
+    }
 }

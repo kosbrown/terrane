@@ -22,7 +22,9 @@ use terrane_core::ctx::{MemBackend, ViewInfo};
 use terrane_core::data::Data;
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::exec::ParallelExecutor;
-use terrane_core::eval::request::{CancelToken, DEFAULT_CONTEXT_RES, EvalError, EvalOpts};
+use terrane_core::eval::request::{
+    CancelToken, DEFAULT_CONTEXT_RES, EvalError, EvalOpts, NodeStatus,
+};
 use terrane_core::eval::tiled::{self, TiledOpts};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
@@ -236,6 +238,14 @@ pub fn evaluate(
     }
     for (node, w) in &out.report.warnings {
         eprintln!("terrane: node {}: {w}", node.0);
+    }
+    // "Blocked by node N" alone does not say what went wrong: name the failed nodes' errors.
+    if out.result.is_err() {
+        for (node, s) in &out.report.status {
+            if let NodeStatus::Error(msg) = s {
+                eprintln!("terrane: node {} failed: {msg}", node.0);
+            }
+        }
     }
     out.result.map_err(eval_error)
 }

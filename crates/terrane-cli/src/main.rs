@@ -453,6 +453,16 @@ pub enum ExportCommand {
     },
 }
 
+/// Writes a command's result to stdout. A write error (a full disk, a closed pipe) is a
+/// command error with exit code 1, not a panic (`println!` panics on a failed write).
+pub fn emit(text: &str) -> Result<(), CliError> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|e| CliError::Failed(format!("cannot write the result to stdout: {e}")))
+}
+
 /// Runs a parsed command line.
 pub fn run(cli: Cli) -> Result<(), CliError> {
     let not_yet = |command, owner| Err(CliError::NotYet { command, owner });
@@ -464,17 +474,17 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
                 eprintln!("terrane: {n}");
             }
             let summary = cmd::eval::run(&a, &setup, &reg)?;
-            println!("{}", summary);
+            emit(&format!("{summary}\n"))?;
             Ok(())
         }
         Command::Info(a) => {
             let reg = registry();
-            print!("{}", cmd::info::run(&a, &reg)?);
+            emit(&cmd::info::run(&a, &reg)?)?;
             Ok(())
         }
         Command::Nodes(a) => {
             let reg = registry();
-            println!("{}", cmd::nodes::run(&a, &reg)?);
+            emit(&format!("{}\n", cmd::nodes::run(&a, &reg)?))?;
             Ok(())
         }
         Command::Plan(_) => not_yet("plan", "B4"),
