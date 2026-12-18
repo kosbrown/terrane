@@ -11,6 +11,10 @@ code lives.
   priorities. Only the engine, the CLI and the app call it.
 - `crates/terrane-core/tests/par_determinism.rs`: equal bits for 1, 2, 4 and 7 threads; thread
   names; `RAYON_NUM_THREADS`; low priority.
+- `crates/terrane-core/tests/kernel_threads.rs`: every parallel kernel of terrane-core gives equal
+  bits at 1, 2, 3, 4 and 7 threads; `crates/packs/terrane-pack-trial/tests/threads.rs`: every
+  trial node through the job scheduler and the tiled mode at the same counts. A new kernel that
+  uses `ops::par` gets a case in `kernel_threads.rs`.
 - `crates/terrane-core/benches/par.rs`: the helpers at 1, 2 and 4 threads.
 
 ## Rules for kernels and nodes
