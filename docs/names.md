@@ -1,6 +1,6 @@
 # Terrane names for approval (gate G1)
 
-Status: **approved by the user on 2026-12-18** (all names, no changes). Gate G1 is open: node packs N01 to N21 can use these names.
+Status: **approved by the user on 2026-12-18** (all names, no changes; the user's reply was "Approve all names", recorded in commit 2e39a4f). Gate G1 is open: node packs N01 to N21 can use these names.
 
 Rule for later work: do not rename, add or remove a row without a new approval from the user. A new name is added with the status *proposed* until the user approves it.
 

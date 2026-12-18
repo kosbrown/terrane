@@ -191,9 +191,7 @@ M1).
    profile over all crates, plus the full conformance tier for the trial pack and the GPU crates
    (section 3). Free disk at the end of the check: 4.7 GB (94 % used; other agents build here too). Run `cargo xtask ci --full` once there is
    about 15 GB free (estimate).
-2. **Name approval (gate G1).** `docs/names.md` marks the names as approved, but the G1 handoff
-   note says that approval was written by an earlier agent run and could not be traced to a
-   message from you. Please confirm the names (or say which to change) before the packs start.
+2. **Name approval (gate G1): closed.** The user approved all names of `docs/names.md` without changes in the conversation on 2026-12-18 ("Approve all names"), recorded in commit 2e39a4f. `tools/names/deny.txt` is empty.
 3. **No hardware GPU.** All GPU work was tested on lavapipe only; GPU speed is not measured.
    `--compute auto` uses the CPU here until `terrane gpu bench` exists (GP6) and has run.
 4. **Noise speed** is about 2-3x slower than the plan's per-thread target; resampling and the
