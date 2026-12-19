@@ -60,6 +60,10 @@ use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
 pub const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Height pages uploaded per frame (the rest wait for the next frames).
 pub const UPLOADS_PER_FRAME: usize = 4;
+/// Height texels uploaded per frame at most (after the first page of the frame): one 2048-px
+/// page with gutters, or four 1024-px ones. Four 2048-px pages took about 250 ms on the UI
+/// thread on lavapipe.
+pub const UPLOAD_TEXELS_PER_FRAME: usize = 2052 * 2052;
 /// Largest radius of the AO scan in metres.
 pub const AO_RADIUS_M: f64 = 2_000.0;
 
@@ -317,6 +321,17 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Every height page of the GPU levels, coarsest level first (cut in the prepare job, so
+    /// the UI thread only uploads).
+    pub fn height_pages(&self) -> Vec<(PageId, Vec<f32>)> {
+        self.layout
+            .page_ids()
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.levels.page(id).ok().map(|t| (id, t)))
+            .collect()
+    }
+
     /// The level field the light maps are computed on (the finest of at most 2K pixels).
     pub fn light_field(&self) -> Option<&Field> {
         self.layout
@@ -524,10 +539,14 @@ pub fn light_maps(
     Ok((ao, lit))
 }
 
+/// Height pages with gutters, as uploaded.
+type HeightPages = Vec<(PageId, Vec<f32>)>;
+
 enum Done {
     Prepared {
         epoch: u64,
-        result: Result<Scene, String>,
+        /// The scene and its height pages (coarsest level first), cut in the job.
+        result: Result<(Scene, HeightPages), String>,
     },
     Colors {
         epoch: u64,
@@ -615,6 +634,8 @@ pub struct RenderBridge {
     preparing: Option<RungKey>,
     message: Option<String>,
     uploads: VecDeque<(PageId, Vec<f32>)>,
+    /// Colour pages waiting for upload (coarsest level first), after the height pages.
+    color_uploads: VecDeque<(PageId, Vec<u8>)>,
     resident: std::collections::BTreeSet<PageId>,
     colors: Option<ColorSource>,
     color_job: bool,
@@ -670,6 +691,7 @@ impl RenderBridge {
             preparing: None,
             message: None,
             uploads: VecDeque::new(),
+            color_uploads: VecDeque::new(),
             resident: Default::default(),
             colors: None,
             color_job: false,
@@ -731,7 +753,7 @@ impl RenderBridge {
                 }
                 let key = self.preparing.take();
                 match result {
-                    Ok(scene) => {
+                    Ok((scene, pages)) => {
                         // The renderer's layout, not the last scene's: a tiled rung may have
                         // set up its own layout since.
                         let same =
@@ -742,12 +764,7 @@ impl RenderBridge {
                                 return;
                             }
                         }
-                        self.uploads.clear();
-                        for id in scene.layout.page_ids().into_iter().rev() {
-                            if let Ok(t) = scene.levels.page(id) {
-                                self.uploads.push_back((id, t));
-                            }
-                        }
+                        self.uploads = pages.into();
                         self.scene = Some(Arc::new(scene));
                         self.scene_serial += 1;
                         self.shown_key = key;
@@ -755,6 +772,7 @@ impl RenderBridge {
                         self.colors = None;
                         self.light_key = None;
                         self.light = LightMapState::None;
+                        self.color_uploads.clear();
                         if let Some(rd) = self.renderer.as_mut() {
                             rd.clear_color_pages();
                             rd.set_light_maps(None, None);
@@ -767,6 +785,7 @@ impl RenderBridge {
                         self.scene_serial += 1;
                         self.resident.clear();
                         self.uploads.clear();
+                        self.color_uploads.clear();
                         if let Some(rd) = self.renderer.as_mut() {
                             rd.clear_terrain();
                         }
@@ -785,12 +804,10 @@ impl RenderBridge {
                 }
                 if let Some(rd) = self.renderer.as_mut() {
                     rd.clear_color_pages();
-                    for (id, p) in &pages {
-                        if let Err(e) = rd.set_color_page(*id, p) {
-                            self.error = Some(e.to_string());
-                        }
-                    }
                 }
+                // Uploaded a few per frame, coarsest level first (a missing page shows the
+                // next coarser level's colours meanwhile).
+                self.color_uploads = pages.into_iter().rev().collect();
                 self.colors = src;
             }
             Done::Light {
@@ -880,6 +897,7 @@ impl RenderBridge {
                 self.preparing = None;
                 self.resident.clear();
                 self.uploads.clear();
+                self.color_uploads.clear();
                 if !self.new_layout(&layout) {
                     continue;
                 }
@@ -1002,7 +1020,10 @@ impl RenderBridge {
         let epoch = self.epoch;
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene(&shown, &caps, k),
+            result: prepare_scene(&shown, &caps, k).map(|scene| {
+                let pages = scene.height_pages();
+                (scene, pages)
+            }),
         });
     }
 
@@ -1027,7 +1048,10 @@ impl RenderBridge {
             self.want_light();
         }
         self.want_sky();
-        self.jobs > 0 || !self.uploads.is_empty() || self.preparing.is_some()
+        self.jobs > 0
+            || !self.uploads.is_empty()
+            || !self.color_uploads.is_empty()
+            || self.preparing.is_some()
     }
 
     /// The offscreen image of the last render as RGBA8 (sRGB) rows (tests).
@@ -1047,6 +1071,7 @@ impl RenderBridge {
             return;
         }
         if src.is_none() {
+            self.color_uploads.clear();
             if let Some(rd) = self.renderer.as_mut() {
                 rd.clear_color_pages();
             }
@@ -1137,32 +1162,53 @@ impl RenderBridge {
         });
     }
 
+    /// Uploads queued height pages: at most [`UPLOADS_PER_FRAME`] pages and, after the first,
+    /// [`UPLOAD_TEXELS_PER_FRAME`] texels per frame, so a large rung arrives over a few frames
+    /// instead of stalling one.
     fn upload_some(&mut self) {
+        let mut texels_sent = 0usize;
         for _ in 0..UPLOADS_PER_FRAME {
+            if texels_sent > 0
+                && texels_sent + self.uploads.front().map_or(0, |p| p.1.len())
+                    > UPLOAD_TEXELS_PER_FRAME
+            {
+                break;
+            }
             let Some((id, texels)) = self.uploads.pop_front() else {
                 break;
             };
             let Some(rd) = self.renderer.as_mut() else {
                 break;
             };
-            let Some(layout) = rd.layout().copied() else {
-                break;
-            };
-            // The texels as a field on the page's level grid (with its gutters).
-            let res = Field::from_vec(
-                FieldKind::Height,
-                layout.page_region_with_gutter(id),
-                1,
-                &texels,
-            )
-            .map_err(|e| e.to_string())
-            .and_then(|f| rd.set_terrain_page(id, &f).map_err(|e| e.to_string()));
+            texels_sent += texels.len();
+            let res = rd
+                .set_terrain_page_texels(id, &texels)
+                .map_err(|e| e.to_string());
             match res {
                 Ok(true) => {
                     self.resident.insert(id);
                 }
                 Ok(false) => {}
                 Err(e) => self.error = Some(e),
+            }
+        }
+        // Colour pages share the frame's budget (an RGBA8 texel counts as one).
+        for _ in 0..UPLOADS_PER_FRAME {
+            if texels_sent > 0
+                && texels_sent + self.color_uploads.front().map_or(0, |p| p.1.len() / 4)
+                    > UPLOAD_TEXELS_PER_FRAME
+            {
+                break;
+            }
+            let Some((id, rgba)) = self.color_uploads.pop_front() else {
+                break;
+            };
+            let Some(rd) = self.renderer.as_mut() else {
+                break;
+            };
+            texels_sent += rgba.len() / 4;
+            if let Err(e) = rd.set_color_page(id, &rgba) {
+                self.error = Some(e.to_string());
             }
         }
     }
@@ -1286,7 +1332,7 @@ impl ViewportBackend for RenderBridge {
             tiles_done: self.fill.as_ref().map_or(0, |f| f.done),
             tiles_total: self.fill.as_ref().map_or(0, |f| f.total),
             light_maps: self.light,
-            jobs: self.jobs + self.uploads.len(),
+            jobs: self.jobs + self.uploads.len() + self.color_uploads.len(),
             message: self.message.clone(),
             triangles: self.triangles,
             render_size: self.render_size,
@@ -1835,6 +1881,63 @@ mod tests {
             d < 0.05,
             "light maps of the seed terrain kept (mean diff {d})"
         );
+    }
+
+    #[test]
+    fn gpu_large_pages_upload_over_several_frames() {
+        // UI-thread work per frame stays bounded: pages arrive cut (from the job) and at most
+        // UPLOAD_TEXELS_PER_FRAME texels go up per frame after the first page.
+        let caps = Caps::software(None).with_page_px(1024);
+        let Some(mut b) = bridge_with(Some(caps)) else {
+            return;
+        };
+        b.show_rung(1, 2048, &Data::Field(Arc::new(terrain(2048))));
+        let page = 1028usize * 1028;
+        let mut steps = Vec::new();
+        let mut last = 0;
+        for _ in 0..1000 {
+            let more = b.pump();
+            let n = b.status().pages_resident as usize;
+            if n != last {
+                steps.push(n - last);
+                last = n;
+            }
+            if !more {
+                break;
+            }
+        }
+        let s = b.status();
+        assert_eq!(s.pages_resident, s.pages_total, "{s:?}");
+        assert!(steps.len() > 1, "all pages in one frame: {steps:?}");
+        for n in &steps {
+            assert!(
+                *n == 1 || n * page <= UPLOAD_TEXELS_PER_FRAME,
+                "{n} pages of {page} texels in one frame: {steps:?}"
+            );
+        }
+        assert!(b.uploads.is_empty() && b.error.is_none());
+        // colour pages (Height ramp) arrive the same way, coarsest level first
+        let mut v = b.view;
+        v.mode = DisplayMode::HeightRamp;
+        b.set_view(&v);
+        let mut frames = 0;
+        for _ in 0..1000 {
+            let queued = b.color_uploads.len();
+            // what is left waits coarsest level first
+            let levels: Vec<u32> = b.color_uploads.iter().map(|p| p.0.level).collect();
+            assert!(levels.windows(2).all(|w| w[0] >= w[1]), "{levels:?}");
+            let more = b.pump();
+            if queued > 0 {
+                frames += 1;
+                assert!(queued - b.color_uploads.len() <= UPLOADS_PER_FRAME);
+            }
+            if !more {
+                break;
+            }
+        }
+        assert!(frames >= 1, "colour pages in one frame");
+        assert!(b.color_uploads.is_empty() && b.error.is_none());
+        assert_eq!(b.colors, Some(ColorSource::HeightRamp));
     }
 
     fn golden_dir() -> PathBuf {

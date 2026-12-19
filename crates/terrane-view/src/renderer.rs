@@ -956,6 +956,31 @@ impl ViewRenderer {
         Ok(true)
     }
 
+    /// Uploads one height page given as its texels with gutters (`layout.texels()` squared,
+    /// row-major, as [`TerrainLevels::page`] or [`TerrainLayout::extract_page`] make them), so a
+    /// caller that cut the page in a job does not copy it again on the UI thread. `Ok(false)` for
+    /// a page below the software cap (ignored), an error for a wrong size or an unknown page.
+    pub fn set_terrain_page_texels(
+        &mut self,
+        page: PageId,
+        texels: &[f32],
+    ) -> Result<bool, ViewError> {
+        let layout = self.layout.ok_or(ViewError::NoLayout)?;
+        if page.level < layout.min_level {
+            return Ok(false);
+        }
+        let t = layout.texels() as usize;
+        if texels.len() != t * t {
+            return Err(ViewError::Page(PageError::BadLayout(format!(
+                "a height page has {} texels, expected {}",
+                texels.len(),
+                t * t
+            ))));
+        }
+        self.upload_height(&layout, page, texels)?;
+        Ok(true)
+    }
+
     fn upload_height(
         &mut self,
         layout: &TerrainLayout,

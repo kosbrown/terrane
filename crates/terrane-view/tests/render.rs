@@ -339,6 +339,43 @@ fn render_across_page_boundaries_equals_single_page_render() {
     }
 }
 
+/// M1 verify viewport: pages handed over as texels (cut in a job) render exactly like pages
+/// cut by the renderer from a field; wrong sizes and missing layouts are errors.
+#[test]
+fn texel_pages_render_like_field_pages() {
+    let g = gpu();
+    let h = height(Terrain::Ridges);
+    let mut a = renderer(&g, 64);
+    a.set_terrain_field(&h).expect("terrain");
+    let mut b = renderer(&g, 64);
+    assert!(
+        b.set_terrain_page_texels(
+            PageId {
+                level: 0,
+                x: 0,
+                y: 0
+            },
+            &[]
+        )
+        .is_err()
+    );
+    let layout = b.set_terrain_layout(h.region).expect("layout");
+    let levels = terrane_view::pages::TerrainLevels::build(&layout, &h).expect("levels");
+    for id in layout.page_ids().into_iter().rev() {
+        let t = levels.page(id).expect("page");
+        assert!(b.set_terrain_page_texels(id, &t).expect("upload"));
+    }
+    let id = layout.page_ids()[0];
+    assert!(b.set_terrain_page_texels(id, &[0.0; 7]).is_err());
+    let s = ViewSettings::default();
+    for cam in [iso(&a), perspective(&a)] {
+        let x = render(&g, &mut a, &cam, &s);
+        let y = render(&g, &mut b, &cam, &s);
+        let (max, _) = diff(&x, &y, 0);
+        assert_eq!(max, 0, "texel pages render differently");
+    }
+}
+
 #[test]
 fn lod_levels_in_orthographic_and_perspective_renders() {
     let g = gpu();
