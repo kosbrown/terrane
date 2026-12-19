@@ -128,7 +128,20 @@ impl Opener {
 }
 
 /// Size of a template card.
-pub const CARD: Vec2 = Vec2::new(96.0, 92.0);
+pub const CARD: Vec2 = Vec2::new(96.0, 106.0);
+
+/// Height of the name area under a card's image: two caption lines (names such as "Imported
+/// Heightmap" or "Layered Construction" wrap at the card width and must not be cut off).
+pub const CARD_LABEL_H: f32 = 36.0;
+
+/// The name of a card laid out at the card width: at most two lines, elided with "…" after that.
+pub fn card_label(ui: &Ui, name: &str, width: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple(name.to_owned(), TextRole::Caption.font(), color, width);
+    job.wrap.max_rows = 2;
+    job.wrap.break_anywhere = false;
+    ui.painter().layout_job(job)
+}
 
 /// One template card: a thumbnail (or an icon), the name below. Unavailable templates are drawn
 /// dimmed and say so in their tooltip. Registers as `Thumbnail` under the name.
@@ -140,7 +153,7 @@ pub fn card(ui: &mut Ui, e: &TemplateEntry, selected: bool, size: Vec2) -> Respo
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, avail, selected, &e.name));
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let img = Rect::from_min_size(rect.min, Vec2::new(size.x, size.y - 22.0));
+        let img = Rect::from_min_size(rect.min, Vec2::new(size.x, size.y - CARD_LABEL_H));
         let hovered = response.hovered() || response.has_focus();
         let fill = if hovered && avail {
             t.row_hover
@@ -182,7 +195,7 @@ pub fn card(ui: &mut Ui, e: &TemplateEntry, selected: bool, size: Vec2) -> Respo
         } else {
             t.text_secondary.gamma_multiply(0.8)
         };
-        let g = p.layout(e.name.clone(), TextRole::Caption.font(), text, size.x);
+        let g = card_label(ui, &e.name, size.x, text);
         p.with_clip_rect(rect).galley(
             egui::pos2(rect.left(), img.bottom() + 4.0),
             g,
@@ -280,6 +293,31 @@ impl SidebarTab for TemplatesTab {
 mod tests {
     use super::*;
     use terrane_core::project::format::Project;
+
+    #[test]
+    fn every_template_name_fits_its_card_without_being_cut_off() {
+        let ctx = egui::Context::default();
+        terrane_ui_kit::fonts::install(&ctx);
+        let mut checked = 0;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for size in [CARD, crate::welcome::CARD] {
+                for e in templates::scan(None) {
+                    let g = card_label(ui, &e.name, size.x, Color32::WHITE);
+                    assert_eq!(g.text(), e.name, "{} elided at {}", e.name, size.x);
+                    assert!(g.size().x <= size.x + 0.5, "{} too wide", e.name);
+                    assert!(
+                        4.0 + g.size().y <= CARD_LABEL_H,
+                        "{} needs {} px under the image",
+                        e.name,
+                        g.size().y
+                    );
+                    checked += 1;
+                }
+            }
+        });
+        out.textures_delta.clear();
+        assert_eq!(checked, 26);
+    }
 
     #[test]
     fn opener_opens_blank_and_files_and_asks_when_dirty() {
