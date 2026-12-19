@@ -30,6 +30,7 @@ use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus, SelfTest};
 use terrane_core::registry::Registry;
 use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
+use terrane_gpu::calibrate;
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
 use terrane_gpu::selftest::{self, SelfTestReport};
 use terrane_gpu::store::GpuStore;
@@ -170,6 +171,17 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
                 let kernels = Arc::new(kernel_registry(&nodes, &mut notes));
                 let gate = SoftwareGate::new(exec.clone(), allow);
                 let caps = gate.caps().clone();
+                // GP2: the stored calibration of this adapter and driver gives the measured
+                // cost model (else the static rule), its strip height and the bench report.
+                let store = match &req.store_dir {
+                    Some(d) => Some(GpuStore::new(d.clone())),
+                    None => GpuStore::from_env(),
+                };
+                let installed = calibrate::install(&exec, store.as_ref());
+                notes.push(installed.note());
+                if let Some(e) = &installed.store_error {
+                    notes.push(format!("compute: GPU store not used: {e}"));
+                }
                 notes.push(format!(
                     "compute: {} ({} kernels){}",
                     terrane_gpu::caps::summary_line(&caps),
@@ -184,15 +196,14 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
                 // and driver; without this nothing would ever be planned on the GPU. Not
                 // started when the planner may not use the executor (software, not allowed).
                 let selftest = if caps.usable() && !kernels.is_empty() {
-                    start_selftest(exec, nodes, kernels.clone(), req, &mut notes)
+                    start_selftest(exec, nodes, kernels.clone(), store, &mut notes)
                 } else {
                     None
                 };
                 return ComputeOpen {
-                    handles: Some(ComputeHandles {
-                        executor: Arc::new(gate),
-                        kernels,
-                    }),
+                    handles: Some(
+                        ComputeHandles::new(Arc::new(gate), kernels).with_cost(installed.cost),
+                    ),
                     notes,
                     selftest,
                 };
@@ -216,13 +227,9 @@ fn start_selftest(
     exec: Arc<WgpuExecutor>,
     nodes: Registry,
     kernels: Arc<GpuRegistry>,
-    req: &ComputeRequest,
+    store: Option<GpuStore>,
     notes: &mut Vec<String>,
 ) -> Option<JoinHandle<SelfTestReport>> {
-    let store = match &req.store_dir {
-        Some(d) => Some(GpuStore::new(d.clone())),
-        None => GpuStore::from_env(),
-    };
     match &store {
         Some(s) => match selftest::load_stored(&exec, &kernels, s) {
             Ok(n) => notes.push(format!(
@@ -1207,6 +1214,87 @@ pub(crate) mod tests {
         );
         let rep2 = again.selftest.expect("started").join().unwrap();
         assert_eq!(rep2.probes_run(), 0);
+    }
+
+    /// GP2 gap: the stored calibration reaches the engine. A calibration that says the CPU is
+    /// far faster for Noise turns the Auto plan at 2048 px to the CPU (`Cost`), where the
+    /// static rule plans the GPU (see the test above).
+    #[test]
+    fn a_stored_calibration_gives_the_engine_the_measured_cost_model() {
+        use terrane_core::gpu::cost::{CostTable, KernelCost};
+        let dir = tempfile::tempdir().unwrap();
+        let req = ComputeRequest {
+            allow_software: true,
+            store_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let open = open_compute(&req);
+        let Some(h) = open.handles else {
+            eprintln!("no Vulkan compute device: skipped");
+            return;
+        };
+        assert!(
+            open.notes.iter().any(|n| n.contains("cost model static")),
+            "{:?}",
+            open.notes
+        );
+        open.selftest.expect("started").join().expect("self-test");
+        let nodes = node_registry();
+        let spec = nodes.spec("basic.noise").unwrap();
+        let params = Params::defaults(spec.params);
+        let size = JobSize::new(2048, 2048);
+        let plan =
+            |h: &ComputeHandles| {
+                BackendSnapshot::take(Some(&h.setup(ComputePolicy::Auto)), size)
+                    .plan(&NodeQuery::eval(spec, &params, &["height"]))
+            };
+        assert!(plan(&h).tag.is_gpu(), "static rule: GPU");
+        let kspec = h
+            .kernels
+            .lookup("basic.noise")
+            .expect("noise kernel")
+            .spec();
+        let mut table = CostTable {
+            up_rate: 1e9,
+            down_rate: 1e9,
+            t_fixed_ns: 1e6,
+            ..CostTable::default()
+        };
+        table.set(
+            kspec,
+            KernelCost {
+                gpu_ns_per_px: 100.0,
+                cpu_wall_ns_per_px: 1.0,
+            },
+        );
+        let caps = h.executor.caps().clone();
+        let c = calibrate::Calibration {
+            table,
+            kernels: Vec::new(),
+            strip_rows: 64,
+            side: 1024,
+            cpu_threads: 3,
+            software: caps.is_software(),
+            adapter_kind: caps.kind,
+            notes: Vec::new(),
+        };
+        let store = GpuStore::new(dir.path());
+        calibrate::store_calibration(&store, &caps, &c).unwrap();
+        let again = open_compute(&req);
+        assert!(
+            again
+                .notes
+                .iter()
+                .any(|n| n.contains("cost model measured")),
+            "{:?}",
+            again.notes
+        );
+        let h2 = again.handles.expect("opened before");
+        if let Some(t) = again.selftest {
+            t.join().expect("self-test");
+        }
+        let d = plan(&h2);
+        assert_eq!(d.cpu_reason, Some(CpuReason::Cost), "{d:?}");
     }
 
     #[test]

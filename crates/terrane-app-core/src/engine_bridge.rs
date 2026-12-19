@@ -1016,10 +1016,7 @@ mod tests {
         let exec = Arc::new(MockExecutor::discrete());
         let mut k = GpuRegistry::new();
         terrane_pack_trial::gpu::attach_gpu(&mut k);
-        let h = ComputeHandles {
-            executor: exec.clone(),
-            kernels: Arc::new(k),
-        };
+        let h = ComputeHandles::new(exec.clone(), Arc::new(k));
         (exec, h)
     }
 

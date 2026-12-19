@@ -296,7 +296,6 @@ fn gpu_setup(
     notes: &mut Vec<String>,
     selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
-    use terrane_core::gpu::cost::StaticCost;
     use terrane_core::gpu::registry::GpuRegistry;
     use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
     use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor, clamp_budget};
@@ -329,6 +328,13 @@ fn gpu_setup(
                 notes.push(format!("compute: kernel not attached: {p}"));
             }
             let exec = Arc::new(exec);
+            // GP2: the stored calibration of this adapter and driver (TERRANE_GPU_STORE or the
+            // cache folder) gives the measured cost model, else the static rule.
+            let installed = terrane_gpu::calibrate::install(
+                &exec,
+                terrane_gpu::store::GpuStore::from_env().as_ref(),
+            );
+            notes.push(installed.note());
             let store = exec.clone();
             *selftest = Some(Arc::new(move |t: &str, v: u32, r: SelfTest| {
                 store.set_selftest(t, v, r)
@@ -342,7 +348,7 @@ fn gpu_setup(
                 exec,
                 Arc::new(kernels),
                 policy,
-                Arc::new(StaticCost),
+                installed.cost,
             )))
         }
         Err(e) => {

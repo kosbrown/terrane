@@ -378,6 +378,84 @@ pub fn cost_model(store: Option<&GpuStore>, caps: &GpuCaps) -> Arc<dyn CostModel
     }
 }
 
+/// What [`install`] put in place for an adapter and driver.
+#[derive(Clone)]
+pub struct Installed {
+    /// The cost model the engine gets (`GpuSetup::new(.., cost)`): measured when a usable
+    /// calibration is stored, else the static `min_px` rule.
+    pub cost: Arc<dyn CostModel>,
+    /// The stored calibration, if any (usable or not).
+    pub calibration: Option<Calibration>,
+    /// A benchmark report is stored ("Auto after benchmark" may use the GPU).
+    pub bench_report: bool,
+    /// The store could not be read (the static rule is used).
+    pub store_error: Option<StoreError>,
+}
+
+impl Installed {
+    /// True when the measured model is in use.
+    pub fn is_measured(&self) -> bool {
+        self.calibration
+            .as_ref()
+            .is_some_and(|c| c.cost_model().is_usable())
+    }
+
+    /// One log line: which cost model is in use and why.
+    pub fn note(&self) -> String {
+        match (&self.calibration, self.is_measured()) {
+            (Some(c), true) if c.software => {
+                "compute: cost model measured (software adapter: not a speed measurement)".into()
+            }
+            (Some(_), true) => "compute: cost model measured (stored calibration)".into(),
+            (Some(_), false) => {
+                "compute: cost model static (the stored calibration is not usable)".into()
+            }
+            (None, _) => "compute: cost model static (no calibration stored)".into(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Installed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Installed")
+            .field("measured", &self.is_measured())
+            .field("bench_report", &self.bench_report)
+            .field("store_error", &self.store_error)
+            .finish()
+    }
+}
+
+/// Install the stored calibration of the executor's adapter and driver, once at start (the app
+/// and the CLI call it after opening the executor): returns the cost model for the engine, uses
+/// the calibration's strip height (hardware only, [`apply_strip_rows`]) and records on the
+/// executor whether a benchmark report is stored. Without a store, or with a bad file, the
+/// static rule stays and nothing is changed.
+pub fn install(exec: &crate::executor::WgpuExecutor, store: Option<&GpuStore>) -> Installed {
+    let (rec, store_error) = match store {
+        Some(s) => {
+            let (r, e) = s.load_or_empty(&AdapterKey::of(exec.caps()));
+            (Some(r), e)
+        }
+        None => (None, None),
+    };
+    let calibration = rec.as_ref().and_then(|r| r.calibration.clone());
+    let bench_report = rec.as_ref().is_some_and(|r| r.has_bench_report());
+    let cost: Arc<dyn CostModel> = match &calibration {
+        Some(c) if c.cost_model().is_usable() => {
+            apply_strip_rows(exec, c);
+            Arc::new(c.cost_model())
+        }
+        _ => Arc::new(StaticCost),
+    };
+    exec.set_bench_report(bench_report);
+    Installed {
+        cost,
+        calibration,
+        bench_report,
+        store_error,
+    }
+}
+
 /// Use a calibration's strip height on the executor (hardware adapters only; software keeps 64).
 pub fn apply_strip_rows(exec: &crate::executor::WgpuExecutor, c: &Calibration) {
     if !c.software && exec.caps().kind != AdapterKind::Software {

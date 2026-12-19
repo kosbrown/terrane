@@ -254,6 +254,8 @@ pub struct WgpuExecutor {
     lane: Mutex<()>,
     cancel_requested: AtomicBool,
     selftests: Mutex<BTreeMap<(String, u32), SelfTest>>,
+    /// A benchmark report is stored for this adapter and driver (GP2 `calibrate::install`).
+    bench_report: AtomicBool,
     c: Counters,
 }
 
@@ -317,6 +319,7 @@ impl WgpuExecutor {
             lane: Mutex::new(()),
             cancel_requested: AtomicBool::new(false),
             selftests: Mutex::new(BTreeMap::new()),
+            bench_report: AtomicBool::new(false),
             c: Counters::default(),
         })
     }
@@ -426,6 +429,12 @@ impl WgpuExecutor {
     pub fn set_strip_rows(&self, rows: u32) {
         self.strip_rows
             .store(u64::from(rows.max(1)), Ordering::Relaxed);
+    }
+
+    /// Record whether a benchmark report is stored for this adapter and driver (reported by
+    /// `status().bench_report`; set by GP2's `calibrate::install`).
+    pub fn set_bench_report(&self, stored: bool) {
+        self.bench_report.store(stored, Ordering::Relaxed);
     }
 
     /// Store a self-test result (GP2 replaces this with its store).
@@ -601,7 +610,7 @@ impl GpuExecutor for WgpuExecutor {
             },
             pool_bytes: self.pool.bytes(),
             budget_bytes: self.budget.limit(),
-            bench_report: false,
+            bench_report: self.bench_report.load(Ordering::Relaxed),
         }
     }
 }

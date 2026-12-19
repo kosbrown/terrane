@@ -568,3 +568,67 @@ fn auto_after_benchmark_is_cpu_until_a_report_is_stored() {
         ComputePolicy::Auto
     );
 }
+
+#[test]
+fn install_gives_the_engine_the_stored_calibration() {
+    let _g = serial();
+    let e = exec();
+    let noise = |cost: &Arc<dyn CostModel>, side: u64| {
+        cost.prefers_gpu(&NOISE_KSPEC, side * side, 0, side * side * 4)
+    };
+    // no store: the static rule, no benchmark report
+    let none = calibrate::install(&e, None);
+    assert!(!none.is_measured() && none.calibration.is_none());
+    assert!(none.note().contains("static"), "{}", none.note());
+    assert!(!e.status().bench_report);
+    // an empty store folder: the same
+    let dir = tempfile::tempdir().unwrap();
+    let store = GpuStore::new(dir.path());
+    let empty = calibrate::install(&e, Some(&store));
+    assert!(!empty.is_measured() && empty.store_error.is_none());
+    // a stored calibration: the measured model (CPU at 256 px, GPU at 4096 px) reaches the engine
+    let c = calibrate::Calibration {
+        table: synthetic_table(),
+        kernels: Vec::new(),
+        strip_rows: 64,
+        side: 1024,
+        cpu_threads: 3,
+        software: true,
+        adapter_kind: e.caps().kind,
+        notes: Vec::new(),
+    };
+    calibrate::store_calibration(&store, e.caps(), &c).unwrap();
+    let inst = calibrate::install(&e, Some(&store));
+    assert!(inst.is_measured(), "{inst:?}");
+    assert_eq!(inst.calibration.as_ref(), Some(&c));
+    assert!(inst.note().contains("measured"), "{}", inst.note());
+    assert!(!noise(&inst.cost, 256), "measured: CPU at 256 px");
+    assert!(noise(&inst.cost, 4096), "measured: GPU at 4096 px");
+    assert!(noise(&none.cost, 256), "static: GPU at 256 px (min_px 64)");
+    let setup = GpuSetup::new(
+        dyn_exec(&e),
+        Arc::new(trial_kernels(&nodes())),
+        ComputePolicy::Auto,
+        inst.cost.clone(),
+    );
+    assert!(
+        !setup
+            .cost
+            .prefers_gpu(&NOISE_KSPEC, 256 * 256, 0, 256 * 256 * 4)
+    );
+    // a benchmark report is reported by the executor's status
+    assert!(!inst.bench_report && !e.status().bench_report);
+    store
+        .update(&AdapterKey::of(e.caps()), |r| {
+            r.bench_report = Some("terrane-gpu-report.json".into())
+        })
+        .unwrap();
+    let inst = calibrate::install(&e, Some(&store));
+    assert!(inst.bench_report && e.status().bench_report);
+    // a bad file: reported, ignored, static rule
+    std::fs::write(store.path(&AdapterKey::of(e.caps())), "{not json").unwrap();
+    let bad = calibrate::install(&e, Some(&store));
+    assert!(bad.store_error.is_some() && !bad.is_measured() && !bad.bench_report);
+    assert!(!e.status().bench_report);
+    assert!(noise(&bad.cost, 256));
+}

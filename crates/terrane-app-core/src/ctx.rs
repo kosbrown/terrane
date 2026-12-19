@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use egui::TextureId;
 use serde::Serialize;
-use terrane_core::gpu::cost::StaticCost;
+use terrane_core::gpu::cost::{CostModel, StaticCost};
 use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{ComputePolicy, GpuExecutor, GpuSetup};
 
@@ -66,9 +66,27 @@ pub struct RendererInfo {
 pub struct ComputeHandles {
     pub executor: Arc<dyn GpuExecutor>,
     pub kernels: Arc<GpuRegistry>,
+    /// The engine's cost model: GP2's measured model when a usable calibration is stored for
+    /// this adapter and driver (`terrane_gpu::calibrate::install`), else the static rule.
+    pub cost: Arc<dyn CostModel>,
 }
 
 impl ComputeHandles {
+    /// Handles with the static cost model.
+    pub fn new(executor: Arc<dyn GpuExecutor>, kernels: Arc<GpuRegistry>) -> Self {
+        Self {
+            executor,
+            kernels,
+            cost: Arc::new(StaticCost),
+        }
+    }
+
+    /// The same handles with another cost model.
+    pub fn with_cost(mut self, cost: Arc<dyn CostModel>) -> Self {
+        self.cost = cost;
+        self
+    }
+
     /// The adapter name of the executor.
     pub fn adapter(&self) -> String {
         self.executor.caps().adapter_name.clone()
@@ -80,14 +98,13 @@ impl ComputeHandles {
         self.executor.caps().usable()
     }
 
-    /// The engine's [`GpuSetup`] for a compute policy (the cost model is the static one until the
-    /// calibration of GP2 stores another).
+    /// The engine's [`GpuSetup`] for a compute policy, with the handles' cost model.
     pub fn setup(&self, policy: ComputePolicy) -> GpuSetup {
         GpuSetup::new(
             self.executor.clone(),
             self.kernels.clone(),
             policy,
-            Arc::new(StaticCost),
+            self.cost.clone(),
         )
     }
 }
@@ -224,10 +241,7 @@ mod tests {
     fn handles(kind: AdapterKind, allow: bool) -> ComputeHandles {
         let mut caps = GpuCaps::portable("test adapter", kind);
         caps.allow_software = allow;
-        ComputeHandles {
-            executor: Arc::new(FakeExec(caps)),
-            kernels: Arc::new(GpuRegistry::new()),
-        }
+        ComputeHandles::new(Arc::new(FakeExec(caps)), Arc::new(GpuRegistry::new()))
     }
 
     #[test]
