@@ -3942,6 +3942,7 @@ dependencies = [
 name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "terrane-core",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
@@ -3964,6 +3965,7 @@ dependencies = [
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-pack-weather",
+ "terrane-testkit",
 ]
 
 [[package]]

@@ -37,3 +37,7 @@ terrane-pack-carto.workspace = true
 terrane-pack-render.workspace = true
 terrane-pack-trial = { workspace = true, optional = true }
 terrane-core.workspace = true
+
+[dev-dependencies]
+terrane-testkit.workspace = true
+glam.workspace = true
