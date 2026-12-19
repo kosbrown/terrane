@@ -3999,12 +3999,14 @@ name = "terrane-pack-carto"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
  "terrane-light",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
