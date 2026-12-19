@@ -35,14 +35,15 @@ mod tests {
 
     #[test]
     fn attach_runs() {
-        // M0: every module is a stub, so nothing is attached and nothing is refused
+        // without node information every kernel is attached and nothing is refused
         let mut reg = GpuRegistry::new();
         super::attach(&mut reg);
-        assert!(reg.is_empty());
+        let n = reg.len();
         assert!(reg.problems().is_empty());
+        // against a registry without the nodes every kernel is refused, with a reason
         let mut reg = GpuRegistry::for_nodes(&Registry::new());
         super::attach(&mut reg);
         assert!(reg.is_empty());
-        assert!(reg.problems().is_empty());
+        assert_eq!(reg.problems().len(), n);
     }
 }
