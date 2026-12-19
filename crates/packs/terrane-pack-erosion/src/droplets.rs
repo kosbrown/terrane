@@ -1,0 +1,645 @@
+//! Batched droplets (after Beyer 2015): the droplet detail of Hydraulic Erosion, Debris Settle
+//! and Rill Lines.
+//!
+//! A droplet starts in a world cell chosen by `ops::hash` (about one per `spacing^2` cells,
+//! at a hashed point inside the cell), follows the bilinear gradient with some inertia, picks
+//! up material where it is faster than its load and drops it where it slows down or climbs,
+//! and loses water on the way. All droplets of one **round** read the same frozen surface
+//! (Jacobi); their changes are collected per world-aligned block of 64 pixels
+//! (`ops::par::for_blocks_collect`) and added in block order, inside a block in world-cell
+//! order. So every pixel gets the same sum in the same order in every tile and for every
+//! thread count. A droplet keeps its position as a world-anchored cell plus an `f32` fraction,
+//! so its path does not depend on where the request region starts.
+//!
+//! A droplet picks up and drops material over a brush of `brush` pixels radius (weights
+//! falling linearly to the rim; at most 1: the bilinear weights of the four pixels around it),
+//! never cutting a pixel below the point it moves to. A droplet that leaves the work region
+//! stops (its load is lost; this happens only in the halo).
+//!
+//! **Two passes per round.** Droplets of one round do not see each other, so many of them can
+//! fill the same hollow or cut the same pixel. The first pass sums what every pixel would get;
+//! per pixel a factor then limits the round's deposit to the lowest neighbour plus 0.03 pixel
+//! sizes and its cut to half the way down to the lowest neighbour (and to the loose depth). The
+//! second pass runs the same paths (a path does not depend on the load) with these factors: what
+//! a pixel does not take stays in the droplet, so the mass is kept. The result of a pixel
+//! depends on droplets up to `rounds * 2 * (2 * steps + 4 + 2 * brush) + 2` pixels away
+//! ([`halo_px`]). The droplet speed is capped at twice the start speed.
+
+use terrane_core::error::NodeError;
+use terrane_core::ops::{hash, par};
+use terrane_core::region::Region;
+
+const SALT_SPAWN: u32 = 0x4452_4f50; // "DROP"
+const SALT_JX: u32 = 0x4452_4a58;
+const SALT_JY: u32 = 0x4452_4a59;
+const BLOCK: u32 = 64;
+
+/// Settings of a droplet run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropCfg {
+    /// Mean distance between droplet starts in pixels (one droplet per `spacing^2` cells).
+    pub spacing: f32,
+    /// Steps of one droplet (one pixel each).
+    pub steps: u32,
+    /// Rounds; each round reads the surface left by the one before.
+    pub rounds: u32,
+    /// 0..1: how much of its direction a droplet keeps per step.
+    pub inertia: f32,
+    /// Load a droplet can carry per unit of slope, speed and water (in pixel heights).
+    pub capacity: f32,
+    /// 0..1: fraction of the free capacity picked up per step.
+    pub erode: f32,
+    /// 0..1: fraction of the surplus dropped per step (0: deposition off).
+    pub deposit: f32,
+    /// 0..1: water lost per step.
+    pub evaporate: f32,
+    /// Smallest slope used for the capacity.
+    pub min_slope: f32,
+    /// Largest cut per step in pixel heights (`* px` metres).
+    pub max_cut: f32,
+    /// Radius in pixels over which a droplet picks up material (soft cuts; at most 1 uses the
+    /// four bilinear pixels).
+    pub brush: f32,
+    /// Only the loose layer can be picked up.
+    pub loose_only: bool,
+    pub seed: u64,
+}
+
+/// Pixels a result depends on (the halo of a droplet run).
+pub fn halo_px(cfg: &DropCfg) -> u32 {
+    // two passes per round: the factors of the second pass depend on droplets one path away
+    cfg.rounds * 2 * (2 * cfg.steps + 4 + 2 * brush_r(cfg)) + 2
+}
+
+/// Whole pixels the brush reaches beyond the droplet's cell (0: bilinear corners).
+fn brush_r(cfg: &DropCfg) -> u32 {
+    if cfg.brush <= 1.0 {
+        0
+    } else {
+        cfg.brush.min(8.0).ceil() as u32
+    }
+}
+
+/// Brush cells and weights (sum 1) around a point; `None` when a cell is outside the surface.
+fn brush(
+    s: &Surf,
+    cx: i64,
+    cy: i64,
+    fx: f32,
+    fy: f32,
+    radius: f32,
+    out: &mut Vec<(usize, f32)>,
+) -> bool {
+    out.clear();
+    let r = radius.min(8.0).ceil() as i64;
+    let mut sum = 0.0f32;
+    for j in -r..=r {
+        for i in -r..=r {
+            let (x, y) = (cx + i, cy + j);
+            let (ddx, ddy) = (i as f32 + 0.5 - fx, j as f32 + 0.5 - fy);
+            let w = radius - (ddx * ddx + ddy * ddy).sqrt();
+            if w <= 0.0 {
+                continue;
+            }
+            if x < 0 || y < 0 || x >= s.w || y >= s.hgt {
+                return false;
+            }
+            out.push(((y * s.w + x) as usize, w));
+            sum += w;
+        }
+    }
+    if sum <= 0.0 {
+        return false;
+    }
+    for e in out.iter_mut() {
+        e.1 /= sum;
+    }
+    true
+}
+
+/// Result of [`run`].
+#[derive(Clone, Debug, Default)]
+pub struct DropOut {
+    pub h: Vec<f32>,
+    /// The loose layer after the run (`loose_only`), else empty.
+    pub loose: Vec<f32>,
+    /// Water that passed each pixel (summed over steps and rounds).
+    pub density: Vec<f32>,
+    /// Water-weighted sum of droplet directions per pixel.
+    pub dir: Vec<[f32; 2]>,
+    /// Material picked up and dropped (pixel heights).
+    pub eroded: f64,
+    pub deposited: f64,
+}
+
+#[derive(Default)]
+struct Contrib {
+    dh: Vec<(u32, f32)>,
+    dens: Vec<(u32, f32, f32, f32)>,
+    eroded: f64,
+    deposited: f64,
+}
+
+struct Surf<'a> {
+    h: &'a [f32],
+    loose: Option<&'a [f32]>,
+    w: i64,
+    hgt: i64,
+    /// Per-pixel factors of the deposits and cuts (second pass of a round); `None`: 1.
+    dep_s: Option<&'a [f32]>,
+    cut_s: Option<&'a [f32]>,
+}
+
+impl Surf<'_> {
+    #[inline]
+    fn dep(&self, i: usize) -> f32 {
+        self.dep_s.map_or(1.0, |v| v[i])
+    }
+    #[inline]
+    fn cut(&self, i: usize) -> f32 {
+        self.cut_s.map_or(1.0, |v| v[i])
+    }
+}
+
+/// Bilinear corners of a point given as cell + fraction (pixel centres at +0.5).
+#[inline]
+fn corners(
+    s: &Surf,
+    cx: i64,
+    cy: i64,
+    fx: f32,
+    fy: f32,
+) -> Option<([usize; 4], [f32; 4], f32, f32)> {
+    let (i0, tx) = if fx >= 0.5 {
+        (cx, fx - 0.5)
+    } else {
+        (cx - 1, fx + 0.5)
+    };
+    let (j0, ty) = if fy >= 0.5 {
+        (cy, fy - 0.5)
+    } else {
+        (cy - 1, fy + 0.5)
+    };
+    if i0 < 0 || j0 < 0 || i0 + 1 >= s.w || j0 + 1 >= s.hgt {
+        return None;
+    }
+    let a = (j0 * s.w + i0) as usize;
+    let idx = [a, a + 1, a + s.w as usize, a + s.w as usize + 1];
+    let wts = [
+        (1.0 - tx) * (1.0 - ty),
+        tx * (1.0 - ty),
+        (1.0 - tx) * ty,
+        tx * ty,
+    ];
+    Some((idx, wts, tx, ty))
+}
+
+#[inline]
+fn corner_list(idx: &[usize; 4], wts: &[f32; 4], out: &mut Vec<(usize, f32)>) {
+    out.clear();
+    out.extend(idx.iter().copied().zip(wts.iter().copied()));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trace(
+    s: &Surf,
+    cfg: &DropCfg,
+    px: f32,
+    mut cx: i64,
+    mut cy: i64,
+    mut fx: f32,
+    mut fy: f32,
+    out: &mut Contrib,
+) {
+    let (mut dx, mut dy) = (0.0f32, 0.0f32);
+    let mut speed = 1.0f32;
+    let mut water = 1.0f32;
+    let mut sed = 0.0f32;
+    let max_cut = cfg.max_cut * px;
+    let use_brush = brush_r(cfg) > 0;
+    let mut bw: Vec<(usize, f32)> = Vec::new();
+    let mut last: Option<([usize; 4], [f32; 4])> = None;
+    for _ in 0..cfg.steps {
+        let Some((idx, wts, tx, ty)) = corners(s, cx, cy, fx, fy) else {
+            return; // left the work region: the load is lost
+        };
+        let hh = [s.h[idx[0]], s.h[idx[1]], s.h[idx[2]], s.h[idx[3]]];
+        let h0 = hh[0] * wts[0] + hh[1] * wts[1] + hh[2] * wts[2] + hh[3] * wts[3];
+        let gx = ((hh[1] - hh[0]) * (1.0 - ty) + (hh[3] - hh[2]) * ty) / px;
+        let gy = ((hh[2] - hh[0]) * (1.0 - tx) + (hh[3] - hh[1]) * tx) / px;
+        dx = dx * cfg.inertia - gx * (1.0 - cfg.inertia);
+        dy = dy * cfg.inertia - gy * (1.0 - cfg.inertia);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len.is_nan() || len <= 1e-9 {
+            break;
+        }
+        dx /= len;
+        dy /= len;
+        out.dens
+            .push((idx[0] as u32, water, dx * water, dy * water));
+        // move one pixel
+        let nfx = fx + dx;
+        let nfy = fy + dy;
+        let (sx, sy) = (nfx.floor(), nfy.floor());
+        let (ncx, ncy) = (cx + sx as i64, cy + sy as i64);
+        let (nfx, nfy) = (nfx - sx, nfy - sy);
+        let Some((nidx, nwts, _, _)) = corners(s, ncx, ncy, nfx, nfy) else {
+            return;
+        };
+        let h1 = s.h[nidx[0]] * nwts[0]
+            + s.h[nidx[1]] * nwts[1]
+            + s.h[nidx[2]] * nwts[2]
+            + s.h[nidx[3]] * nwts[3];
+        let dh = h1 - h0;
+        let slope = -dh / px;
+        let cap = slope.max(cfg.min_slope) * speed * water * cfg.capacity * px;
+        if sed > cap || dh > 0.0 {
+            if cfg.deposit > 0.0 {
+                let amt = if dh > 0.0 {
+                    dh.min(sed)
+                } else {
+                    (sed - cap) * cfg.deposit
+                };
+                if amt > 0.0 {
+                    if use_brush {
+                        if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
+                            return;
+                        }
+                    } else {
+                        corner_list(&idx, &wts, &mut bw);
+                    }
+                    let mut put = 0.0f32;
+                    for &(i, w) in &bw {
+                        let a = amt * w * s.dep(i);
+                        out.dh.push((i as u32, a));
+                        put += a;
+                    }
+                    out.deposited += put as f64;
+                    sed -= put;
+                }
+            }
+        } else {
+            let mut amt = ((cap - sed) * cfg.erode).min(-dh).min(max_cut);
+            if amt > 0.0 {
+                if use_brush {
+                    if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
+                        return; // the brush leaves the work region (halo only)
+                    }
+                } else {
+                    corner_list(&idx, &wts, &mut bw);
+                }
+                let loose = s.loose.filter(|_| cfg.loose_only);
+                if let Some(l) = loose {
+                    // only the loose layer: shares by the loose depth under the brush
+                    let avail: f32 = bw.iter().map(|&(i, w)| w * l[i].max(0.0)).sum();
+                    amt = amt.min(0.5 * avail);
+                    if avail > 0.0 {
+                        for e in bw.iter_mut() {
+                            e.1 = e.1 * l[e.0].max(0.0) / avail;
+                        }
+                    }
+                }
+                // never cut a pixel below the point the droplet moves to
+                let floor = h1;
+                let mut taken = 0.0f32;
+                if amt > 0.0 {
+                    for &(i, w) in &bw {
+                        let a = (amt * w * s.cut(i)).min((s.h[i] - floor).max(0.0));
+                        if a > 0.0 {
+                            out.dh.push((i as u32, -a));
+                            taken += a;
+                        }
+                    }
+                }
+                amt = taken;
+                out.eroded += amt as f64;
+                sed += amt;
+            }
+        }
+        speed = (speed * speed + slope * 4.0).max(0.0).sqrt().min(MAX_SPEED);
+        water *= 1.0 - cfg.evaporate;
+        cx = ncx;
+        cy = ncy;
+        fx = nfx;
+        fy = nfy;
+        last = Some((nidx, nwts));
+    }
+    if cfg.deposit > 0.0
+        && sed > 0.0
+        && let Some((idx, wts)) = last
+    {
+        if use_brush {
+            // the rest of the load spreads over the brush (no mound at the end of a path)
+            if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
+                return;
+            }
+            for &(i, w) in &bw {
+                out.dh.push((i as u32, sed * w));
+            }
+        } else {
+            for c in 0..4 {
+                out.dh.push((idx[c] as u32, sed * wts[c]));
+            }
+        }
+        out.deposited += sed as f64;
+    }
+}
+
+/// One pass of the droplets of `round` over `r` (block-ordered contributions).
+fn droplet_pass(r: Region, cfg: &DropCfg, round: u32, p_spawn: f32, surf: &Surf) -> Vec<Contrib> {
+    let [ox, oy] = r.world_px();
+    let px = r.px as f32;
+    par::for_blocks_collect(r, BLOCK, |_, part| {
+        let mut c = Contrib::default();
+        let [px0, py0] = part.world_px();
+        for wy in py0..py0 + part.h as i64 {
+            for wx in px0..px0 + part.w as i64 {
+                let u = hash::hash_unit(cfg.seed, SALT_SPAWN, wx, wy, round);
+                if u >= p_spawn {
+                    continue;
+                }
+                let fx = hash::hash_unit(cfg.seed, SALT_JX, wx, wy, round);
+                let fy = hash::hash_unit(cfg.seed, SALT_JY, wx, wy, round);
+                trace(surf, cfg, px, wx - ox, wy - oy, fx, fy, &mut c);
+            }
+        }
+        c
+    })
+}
+
+/// Per-pixel factors `(deposit, cut)` that keep the summed change of a round within the
+/// pixel's neighbourhood.
+fn limits(
+    r: Region,
+    h: &[f32],
+    loose: Option<&[f32]>,
+    gain: &[f32],
+    loss: &[f32],
+    px: f32,
+) -> (Vec<f32>, Vec<f32>) {
+    let (w, hg) = (r.w as i64, r.h as i64);
+    let n = h.len();
+    let (mut dep_s, mut cut_s) = (vec![1.0f32; n], vec![1.0f32; n]);
+    let slack = DEPOSIT_SLACK * px;
+    for y in 0..hg {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            if gain[i] <= 0.0 && loss[i] <= 0.0 {
+                continue;
+            }
+            let mut lowest = f32::INFINITY;
+            for (dx, dy) in NEIGHBOURS {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && nx < w && ny < hg {
+                    lowest = lowest.min(h[(ny * w + nx) as usize]);
+                }
+            }
+            if !lowest.is_finite() {
+                continue;
+            }
+            let room = (lowest - h[i]).max(0.0) + slack;
+            if gain[i] > room {
+                dep_s[i] = room / gain[i];
+            }
+            let mut cut = 0.5 * (h[i] - lowest).max(0.0);
+            if let Some(l) = loose {
+                cut = cut.min(l[i].max(0.0));
+            }
+            if loss[i] > cut {
+                cut_s[i] = cut / loss[i];
+            }
+        }
+    }
+    (dep_s, cut_s)
+}
+
+/// The eight neighbours.
+const NEIGHBOURS: [(i64, i64); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (-1, 1),
+    (1, -1),
+    (-1, -1),
+];
+/// Largest droplet speed (relative to the start): bounds the load on long steep paths.
+const MAX_SPEED: f32 = 2.0;
+/// Height (in pixel sizes) a round may pile above a pixel's lowest neighbour.
+const DEPOSIT_SLACK: f32 = 0.03;
+
+/// Run the droplets on the work region `r` (heights `h`, optional loose depth). `cancel(round)`
+/// is called before every round.
+pub fn run(
+    r: Region,
+    h: &[f32],
+    loose: Option<&[f32]>,
+    cfg: &DropCfg,
+    mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<DropOut, NodeError> {
+    let n = r.pixel_count() as usize;
+    if h.len() != n || loose.is_some_and(|l| l.len() != n) {
+        return Err(NodeError::Contract("droplets: input sizes differ".into()));
+    }
+    let px = r.px as f32;
+    let p_spawn = 1.0 / (cfg.spacing.max(1.0) * cfg.spacing.max(1.0));
+    let mut cur = h.to_vec();
+    let mut cur_loose: Vec<f32> = loose.map(|l| l.to_vec()).unwrap_or_default();
+    let mut density = vec![0.0f32; n];
+    let mut dir = vec![[0.0f32; 2]; n];
+    let (mut eroded, mut deposited) = (0.0f64, 0.0f64);
+    for round in 0..cfg.rounds {
+        cancel(round)?;
+        let lo = if cfg.loose_only && loose.is_some() {
+            Some(cur_loose.as_slice())
+        } else {
+            None
+        };
+        // pass 1: what every pixel would get from all droplets of this round
+        let first = droplet_pass(
+            r,
+            cfg,
+            round,
+            p_spawn,
+            &Surf {
+                h: &cur,
+                loose: lo,
+                w: r.w as i64,
+                hgt: r.h as i64,
+                dep_s: None,
+                cut_s: None,
+            },
+        );
+        let (mut gain, mut loss) = (vec![0.0f32; n], vec![0.0f32; n]);
+        for c in &first {
+            for &(i, v) in &c.dh {
+                if v > 0.0 {
+                    gain[i as usize] += v;
+                } else {
+                    loss[i as usize] -= v;
+                }
+            }
+        }
+        // factors: a pixel fills at most to its lowest neighbour (plus a slack) and is cut at
+        // most half way down to it, whatever the number of droplets of the round
+        let (dep_s, cut_s) = limits(r, &cur, lo, &gain, &loss, px);
+        // pass 2: the same paths (they do not depend on the load) with the factors
+        let parts = droplet_pass(
+            r,
+            cfg,
+            round,
+            p_spawn,
+            &Surf {
+                h: &cur,
+                loose: lo,
+                w: r.w as i64,
+                hgt: r.h as i64,
+                dep_s: Some(&dep_s),
+                cut_s: Some(&cut_s),
+            },
+        );
+        let mut acc = vec![0.0f32; n];
+        for c in parts {
+            for (i, v) in c.dh {
+                acc[i as usize] += v;
+            }
+            for (i, wv, ddx, ddy) in c.dens {
+                density[i as usize] += wv;
+                dir[i as usize][0] += ddx;
+                dir[i as usize][1] += ddy;
+            }
+            eroded += c.eroded;
+            deposited += c.deposited;
+        }
+        if cfg.loose_only && loose.is_some() {
+            for i in 0..n {
+                let l0 = cur_loose[i];
+                let l1 = (l0 + acc[i]).max(0.0);
+                cur_loose[i] = l1;
+                cur[i] += l1 - l0;
+            }
+        } else {
+            for (a, d) in cur.iter_mut().zip(&acc) {
+                *a += *d;
+            }
+        }
+    }
+    Ok(DropOut {
+        h: cur,
+        loose: cur_loose,
+        density,
+        dir,
+        eroded,
+        deposited,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub fn cfg() -> DropCfg {
+        DropCfg {
+            spacing: 2.0,
+            steps: 20,
+            rounds: 2,
+            inertia: 0.3,
+            capacity: 4.0,
+            erode: 0.3,
+            deposit: 0.3,
+            evaporate: 0.02,
+            min_slope: 0.01,
+            max_cut: 0.5,
+            brush: 2.5,
+            loose_only: false,
+            seed: 3,
+        }
+    }
+
+    fn hill(r: Region) -> Vec<f32> {
+        let (w, h) = (r.w as i64, r.h as i64);
+        let [ox, oy] = r.world_px();
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w + ox) as f32, (i / w + oy) as f32);
+                let d = ((x - 40.0) * (x - 40.0) + (y - 40.0) * (y - 40.0)).sqrt();
+                (60.0 - d).max(0.0) * 2.0
+                    + terrane_core::ops::fmath::sin(x * 0.37) * 2.0
+                    + terrane_core::ops::fmath::cos(y * 0.29) * 2.0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn erodes_slopes_deposits_below_and_conserves_without_edges() {
+        let r = Region::on_grid(1.0, 0, 0, 80, 80);
+        let h = hill(r);
+        let o = run(r, &h, None, &cfg(), |_| Ok(())).unwrap();
+        assert!(o.eroded > 0.0 && o.deposited > 0.0);
+        assert!(o.h.iter().all(|v| v.is_finite()));
+        assert!(o.density.iter().any(|d| *d > 0.0));
+        // with deposition off, nothing is added anywhere
+        let c = DropCfg {
+            deposit: 0.0,
+            ..cfg()
+        };
+        let o2 = run(r, &h, None, &c, |_| Ok(())).unwrap();
+        assert!(o2.h.iter().zip(&h).all(|(a, b)| *a <= *b));
+        assert_eq!(o2.deposited, 0.0);
+        assert!(run(r, &h[..10], None, &c, |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn tiles_agree_with_the_whole_inside_the_halo() {
+        let c = cfg();
+        let halo = halo_px(&c);
+        let whole = Region::on_grid(1.0, -150, -150, 400, 400);
+        let wo = run(whole, &hill(whole), None, &c, |_| Ok(())).unwrap();
+        let out = Region::on_grid(1.0, 20, 25, 30, 17);
+        let pad = out.expand_px(halo);
+        let to = run(pad, &hill(pad), None, &c, |_| Ok(())).unwrap();
+        let a = crate::common::crop_vec(&wo.h, whole, out).unwrap();
+        let b = crate::common::crop_vec(&to.h, pad, out).unwrap();
+        assert_eq!(
+            a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            b.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn loose_only_moves_only_the_loose_layer() {
+        let r = Region::on_grid(1.0, 0, 0, 80, 80);
+        let h = hill(r);
+        let loose: Vec<f32> = (0..80 * 80)
+            .map(|i| if i % 80 < 40 { 0.5 } else { 0.0 })
+            .collect();
+        let c = DropCfg {
+            loose_only: true,
+            ..cfg()
+        };
+        let o = run(r, &h, Some(&loose), &c, |_| Ok(())).unwrap();
+        for i in 0..80 * 80 {
+            let bed0 = h[i] - loose[i];
+            let bed1 = o.h[i] - o.loose[i];
+            assert!((bed0 - bed1).abs() < 1e-3, "bedrock moved at {i}");
+            assert!(o.loose[i] >= 0.0);
+        }
+        assert!(o.eroded > 0.0);
+    }
+
+    #[test]
+    fn same_bits_for_1_and_4_threads() {
+        let r = Region::on_grid(1.0, 3, -7, 150, 130);
+        let h = hill(r);
+        let go = || run(r, &h, None, &cfg(), |_| Ok(())).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let a = pool(1).install(go);
+        let b = pool(4).install(go);
+        assert_eq!(
+            a.h.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            b.h.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(a.density, b.density);
+    }
+}

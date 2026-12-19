@@ -1,0 +1,541 @@
+//! Stream-power erosion with deposition on hierarchical routing: the `prepare` of Hydraulic
+//! Erosion and Cut Deepen (plan 2.5 item 3, plan 3.11).
+//!
+//! **Levels.** The solve starts at a base level of at most `base_res` pixels across the world
+//! (512) and doubles the resolution up to the simulation resolution S. The base level is the
+//! same world lattice for every S that halves down to it, and its random routing numbers
+//! (Rho8) are keyed on base-level world cells, so the main drainage is the same network at
+//! S = 1024 and S = 4096. Every finer level starts from its own input plus the upsampled change
+//! of the level below, and inherits the receivers of the level below
+//! (`ops::flow::routing::inherit`): its streams are refined only locally.
+//!
+//! **One iteration** (Braun and Willett 2013; deposition after Davy and Lague 2009 and Yuan et
+//! al. 2019, explicit in the sediment flux):
+//!
+//! 1. Route: base level: labelled priority-flood plus the integer flat pass (no epsilon), then
+//!    Rho8 receivers of the filled surface; finer levels: inherited receivers.
+//! 2. Drainage area `A` (m^2, weighted by the rain mask) by the stack accumulation.
+//! 3. Implicit stream power (`n = 1`), receivers first:
+//!    `h_i' = (h_i + F h_r') / (1 + F)`, `F = K dt A^m / d` when `h_i > h_r'`. `K dt` is
+//!    dimensionless for `m = 0.5`, so the law does not depend on the pixel size. Standing water
+//!    (a cell more than 1 cm below the flood level) does not cut.
+//! 4. Deposition, donors first: the sediment flux `Qs` (m^3) arriving from the donors; the
+//!    cell keeps `G Qs / A` metres of it, then adds its own wear to the flux. In lakes of the
+//!    flood (cells below the flood level before the step) everything arriving settles up to
+//!    the lake level; elsewhere a deposit never rises above half the way to the lowest donor
+//!    (no new pits). What reaches an outlet leaves the map.
+//!
+//! The drainage area reported for lake cells is one cell: routing across a flat lake runs in
+//! parallel lines that are not channels (the flow mask and the tile phase use this area).
+//!
+//! After the iterations of each level, `thermal_iterations` steps of the one-layer talus
+//! relaxation. Cut Deepen sets `G = 0` and runs two collapse steps after every iteration.
+//!
+//! **Sequential by nature** (plan 2.9): the flood, the stack and both stack passes follow one
+//! global order on the calling thread; routing, the relaxation and the resampling use
+//! `ops::par`. The result does not depend on the thread count.
+
+use crate::common::{D8_LEN, finite_copy};
+use crate::talus;
+use terrane_core::error::NodeError;
+use terrane_core::field::{Field, FieldKind};
+use terrane_core::ops::flow::priority_flood::{Grid, NONE, Outlets, priority_flood};
+use terrane_core::ops::flow::routing::{HashKey, Receivers, Router, inherit, route};
+use terrane_core::ops::fmath;
+use terrane_core::ops::resample::{Filter, resample};
+use terrane_core::region::Region;
+
+/// Settings of the solve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StreamCfg {
+    /// `K dt` per iteration (dimensionless for `m = 0.5`).
+    pub kdt: f64,
+    /// Area exponent `m`.
+    pub m: f64,
+    /// Deposition coefficient `G` (0: no deposition).
+    pub deposition: f64,
+    /// Iterations at the base level.
+    pub iterations: u32,
+    /// Iterations at every finer level.
+    pub fine_iterations: u32,
+    /// Rest slope (tan) of the relaxation after each level.
+    pub talus: f64,
+    /// Relaxation steps after each level.
+    pub thermal_iterations: u32,
+    /// Cut Deepen: two collapse steps at `talus` after every iteration.
+    pub collapse: bool,
+    /// Seed of the Rho8 numbers.
+    pub seed: u64,
+    /// Resolution of the base level (pixels across the world).
+    pub base_res: u32,
+    /// Simulation resolution S (pixels across the world) of the input grid.
+    pub sim_res: u32,
+    /// Cells at or below this height are outlets (the sea).
+    pub sea_level: f32,
+}
+
+/// Inputs of the solve, all on the prepare region at S.
+#[derive(Clone, Copy)]
+pub struct StreamIn<'a> {
+    pub height: &'a Field,
+    pub hardness: Option<&'a Field>,
+    pub rain: Option<&'a Field>,
+    pub area: Option<&'a Field>,
+    pub loose: Option<&'a Field>,
+}
+
+/// Result of the solve on the prepare region.
+#[derive(Clone, Debug)]
+pub struct StreamOut {
+    pub region: Region,
+    pub height: Vec<f32>,
+    /// Natural log of the drainage area in m^2.
+    pub ln_area: Vec<f32>,
+    /// Unit vector (east, north) to the receiver; 0 at outlets.
+    pub dir: Vec<[f32; 2]>,
+    /// Sediment flux leaving each cell in the last iteration (m^3).
+    pub sediment: Vec<f64>,
+    /// Material moved by the relaxation (m).
+    pub soil: Vec<f32>,
+    /// Sediment that left through outlets over all iterations (m^3).
+    pub exported: f64,
+    /// Number of levels.
+    pub levels: u32,
+}
+
+/// The factor between the base level and S: the largest power of two `f <= 64` with
+/// `sim_res / f >= base_res` not exceeded by more than a factor 2.
+pub fn base_factor(sim_res: u32, base_res: u32) -> u32 {
+    let mut f = 1u32;
+    while f < 64 && sim_res / f > base_res.max(1) {
+        f *= 2;
+    }
+    f
+}
+
+/// The base region: the cells of the coarse grid (pixel size `p.px * f`) that lie wholly
+/// inside `p`.
+pub fn inner_coarse(p: &Region, f: u32) -> Region {
+    let fi = f.max(1) as i64;
+    let [ix, iy] = p.world_px();
+    let x0 = -((-ix).div_euclid(fi));
+    let y0 = -((-iy).div_euclid(fi));
+    let x1 = (ix + p.w as i64).div_euclid(fi);
+    let y1 = (iy + p.h as i64).div_euclid(fi);
+    Region::on_grid(
+        p.px * fi as f64,
+        x0,
+        y0,
+        (x1 - x0).max(1) as u32,
+        (y1 - y0).max(1) as u32,
+    )
+}
+
+fn values_on(f: &Field, r: Region) -> Vec<f32> {
+    finite_copy(&resample(f, r, Filter::Area))
+}
+
+fn mask_or(f: Option<&Field>, r: Region, d: f32) -> Vec<f32> {
+    match f {
+        Some(f) => values_on(f, r).iter().map(|v| v.clamp(0.0, 1.0)).collect(),
+        None => vec![d; r.pixel_count() as usize],
+    }
+}
+
+/// Water depth (m) of a filled depression from which a cell counts as a lake.
+const LAKE_DEPTH: f32 = 0.01;
+
+/// One level's working data.
+struct Level {
+    region: Region,
+    input: Vec<f32>,
+    h: Vec<f32>,
+    recv: Receivers,
+    soil: Vec<f32>,
+}
+
+/// Run the solve. `cancel(progress)` is called before every iteration.
+pub fn solve(
+    inp: &StreamIn,
+    cfg: &StreamCfg,
+    cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
+) -> Result<StreamOut, NodeError> {
+    let p = inp.height.region;
+    let f = base_factor(cfg.sim_res, cfg.base_res);
+    let mut k = f.trailing_zeros();
+    let mut base = inner_coarse(&p, f);
+    if base.w < 4 || base.h < 4 {
+        k = 0;
+        base = p;
+    }
+    let total = (cfg.iterations + k * cfg.fine_iterations).max(1) as f32;
+    let mut done = 0u32;
+    let mut prev: Option<Level> = None;
+    let mut exported = 0.0f64;
+    let mut sediment = Vec::new();
+    let mut last_area = Vec::new();
+    for l in 0..=k {
+        let region = base.refine(1 << l);
+        let grid = Grid::of(&region)?;
+        let n = grid.len();
+        let px = region.px;
+        let cell = px * px;
+        let input = values_on(inp.height, region);
+        let mut h = match &prev {
+            None => input.clone(),
+            Some(pl) => {
+                let d: Vec<f32> = pl.h.iter().zip(&pl.input).map(|(a, b)| a - b).collect();
+                let df = Field::from_vec(FieldKind::Scalar, pl.region, 1, &d)?;
+                let up = resample(&df, region, Filter::CatmullRom);
+                input.iter().zip(up.data()).map(|(a, b)| a + b).collect()
+            }
+        };
+        let hard = mask_or(inp.hardness, region, 0.0);
+        let rain = mask_or(inp.rain, region, 1.0);
+        let area = mask_or(inp.area, region, 1.0);
+        let loose: Vec<f32> = match inp.loose {
+            Some(f) => values_on(f, region).iter().map(|v| v.max(0.0)).collect(),
+            None => vec![0.0; n],
+        };
+        let kdt: Vec<f64> = (0..n)
+            .map(|i| {
+                let ls = fmath::saturate(loose[i] / 10.0) as f64;
+                cfg.kdt.max(0.0) * (1.0 - 0.8 * hard[i] as f64) * area[i] as f64 * (1.0 + 2.0 * ls)
+            })
+            .collect();
+        let weight: Vec<f32> = rain.iter().map(|r| (*r as f64 * cell) as f32).collect();
+        let sea: Vec<bool> = input.iter().map(|v| *v <= cfg.sea_level).collect();
+        let outlets = Outlets::edges_and_mask(&sea);
+        let key = HashKey::for_region(cfg.seed, &region, 1 << l);
+        let iters = if l == 0 {
+            cfg.iterations
+        } else {
+            cfg.fine_iterations
+        };
+        let mut recv = Receivers {
+            grid,
+            recv: vec![NONE; n],
+        };
+        let mut soil = match &prev {
+            None => vec![0.0f32; n],
+            Some(pl) => {
+                let sf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.soil)?;
+                finite_copy(&resample(&sf, region, Filter::Bilinear))
+            }
+        };
+        let tg = talus::Grid {
+            w: grid.w as usize,
+            h: grid.h as usize,
+            px,
+        };
+        for it in 0..iters.max(1) {
+            cancel(done as f32 / total)?;
+            done += 1;
+            // 1. route
+            let filled = match &prev {
+                None => {
+                    let fl = priority_flood(&h, grid, &outlets)?;
+                    recv = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?.0;
+                    fl.filled
+                }
+                Some(pl) => {
+                    let inh = inherit(
+                        &h,
+                        &region,
+                        &outlets,
+                        &pl.recv,
+                        &pl.region,
+                        &Router::Rho8(key),
+                    )?;
+                    recv = inh.receivers;
+                    inh.flood.filled
+                }
+            };
+            if it >= iters {
+                break;
+            }
+            // 2. drainage area
+            let stack = recv.stack()?;
+            let acc = recv.accumulate(&stack, Some(&weight))?;
+            // 3. implicit stream power, receivers first
+            let mut hn = h.clone();
+            for &c in &stack {
+                let c = c as usize;
+                let r = recv.recv[c];
+                if r == NONE {
+                    continue;
+                }
+                let hc = h[c] as f64;
+                let hr = hn[r as usize] as f64;
+                // standing water in a lake does not cut
+                if hc <= hr || kdt[c] <= 0.0 || filled[c] > h[c] + LAKE_DEPTH {
+                    continue;
+                }
+                let kdir = grid.direction(c as u32, r).unwrap_or(0);
+                let d = px * D8_LEN[kdir];
+                let a = acc[c].max(0.0) as f64;
+                let am = if cfg.m == 0.5 {
+                    a.sqrt()
+                } else {
+                    fmath::powf64(a, cfg.m)
+                };
+                let fk = kdt[c] * am / d;
+                hn[c] = ((hc + fk * hr) / (1.0 + fk)) as f32;
+            }
+            // 4. deposition, donors first
+            let mut qs_in = vec![0.0f64; n];
+            let mut sed = vec![0.0f64; n];
+            for &c in stack.iter().rev() {
+                let c = c as usize;
+                let e = (h[c] - hn[c]).max(0.0) as f64;
+                // only the arriving sediment settles here; the cell's own wear leaves
+                let mut qs = qs_in[c];
+                if cfg.deposition > 0.0 && qs > 0.0 && area[c] > 0.0 {
+                    let lake = filled[c] > h[c] + LAKE_DEPTH;
+                    let cap = if lake {
+                        (filled[c] - hn[c]) as f64
+                    } else {
+                        let mut md = f32::INFINITY;
+                        for kk in 0..8 {
+                            if let Some(j) = grid.neighbour(c as u32, kk)
+                                && recv.recv[j as usize] == c as u32
+                            {
+                                md = md.min(hn[j as usize]);
+                            }
+                        }
+                        if md.is_finite() {
+                            ((md - hn[c]) as f64 * 0.5).max(0.0)
+                        } else {
+                            0.0
+                        }
+                    };
+                    let frac = if lake {
+                        1.0
+                    } else {
+                        (cfg.deposition * area[c] as f64 * cell / (acc[c] as f64).max(cell))
+                            .min(1.0)
+                    };
+                    let dep = (frac * qs / cell).min(cap).max(0.0);
+                    hn[c] += dep as f32;
+                    qs = (qs - dep * cell).max(0.0);
+                }
+                qs += e * cell;
+                sed[c] = qs;
+                let r = recv.recv[c];
+                if r == NONE {
+                    exported += qs;
+                } else {
+                    qs_in[r as usize] += qs;
+                }
+            }
+            // lakes route in parallel lines: they carry no channel downstream of here
+            let mut acc = acc;
+            for (c, a) in acc.iter_mut().enumerate() {
+                if filled[c] > h[c] + LAKE_DEPTH {
+                    *a = a.min(cell as f32);
+                }
+            }
+            h = hn;
+            if cfg.collapse {
+                h = talus::relax(
+                    tg,
+                    &h,
+                    cfg.talus,
+                    0.2,
+                    Some(&area),
+                    2,
+                    Some(&mut soil),
+                    |_| Ok(()),
+                )?;
+            }
+            sediment = sed;
+            last_area = acc;
+        }
+        if cfg.thermal_iterations > 0 {
+            h = talus::relax(
+                tg,
+                &h,
+                cfg.talus,
+                0.2,
+                None,
+                cfg.thermal_iterations,
+                Some(&mut soil),
+                |_| cancel(done as f32 / total),
+            )?;
+        }
+        prev = Some(Level {
+            region,
+            input,
+            h,
+            recv,
+            soil,
+        });
+    }
+    let fin = prev.ok_or_else(|| NodeError::Failed("stream: no level".into()))?;
+    // onto the prepare region: unchanged outside the finest level
+    let n = p.pixel_count() as usize;
+    let mut height = finite_copy(inp.height);
+    let mut ln_area = vec![fmath::ln64(p.px * p.px) as f32; n];
+    let mut dir = vec![[0.0f32; 2]; n];
+    let mut sed_out = vec![0.0f64; n];
+    let mut soil = vec![0.0f32; n];
+    let [ox, oy] = p.offset_of(&fin.region).ok_or_else(|| {
+        NodeError::Contract("stream: the finest level is not inside the prepare region".into())
+    })?;
+    let fw = fin.region.w as usize;
+    let grid = fin.recv.grid;
+    for (i, hv) in fin.h.iter().enumerate() {
+        let (x, y) = (i % fw, i / fw);
+        let o = (oy as usize + y) * p.w as usize + ox as usize + x;
+        height[o] = *hv;
+        if let Some(a) = last_area.get(i) {
+            ln_area[o] = fmath::ln64((*a as f64).max(1e-6)) as f32;
+        }
+        if let Some(s) = sediment.get(i) {
+            sed_out[o] = *s;
+        }
+        soil[o] = fin.soil[i];
+        let r = fin.recv.recv[i];
+        if r != NONE
+            && let Some(k) = grid.direction(i as u32, r)
+        {
+            let d = crate::common::D8[k];
+            let l = D8_LEN[k] as f32;
+            dir[o] = [d.0 as f32 / l, d.1 as f32 / l];
+        }
+    }
+    Ok(StreamOut {
+        region: p,
+        height,
+        ln_area,
+        dir,
+        sediment: sed_out,
+        soil,
+        exported,
+        levels: k + 1,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn never(_: f32) -> Result<(), NodeError> {
+        Ok(())
+    }
+
+    /// A tilted, bumpy plane: valleys form along the slope.
+    pub fn terrain(r: Region) -> Field {
+        Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let (xf, yf) = (x as f32, y as f32);
+            200.0
+                + yf * 3.0
+                + 25.0 * fmath::sin(xf * 0.31) * fmath::cos(yf * 0.17)
+                + 10.0 * fmath::sin(xf * 0.07 + yf * 0.11)
+        })
+    }
+
+    fn cfg(sim_res: u32) -> StreamCfg {
+        StreamCfg {
+            kdt: 0.003,
+            m: 0.5,
+            deposition: 1.0,
+            iterations: 12,
+            fine_iterations: 3,
+            talus: 0.8,
+            thermal_iterations: 2,
+            collapse: false,
+            seed: 7,
+            base_res: 32,
+            sim_res,
+            sea_level: -1e9,
+        }
+    }
+
+    #[test]
+    fn base_factor_and_inner_region() {
+        assert_eq!(base_factor(512, 512), 1);
+        assert_eq!(base_factor(1024, 512), 2);
+        assert_eq!(base_factor(4096, 512), 8);
+        assert_eq!(base_factor(100, 512), 1);
+        let p = Region::on_grid(1.0, -5, -3, 70, 66);
+        let b = inner_coarse(&p, 4);
+        assert_eq!(b.world_px(), [-1, 0]);
+        assert!(p.contains_region(&b.refine(4)));
+    }
+
+    #[test]
+    fn erodes_valleys_and_deposits_with_levels() {
+        let p = Region::on_grid(8.0, -3, -3, 70, 70);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let out = solve(&inp, &cfg(64), &mut never).unwrap();
+        assert_eq!(out.levels, 2);
+        assert_eq!(out.height.len(), 70 * 70);
+        assert!(out.height.iter().all(|v| v.is_finite()));
+        let wear: f64 = out
+            .height
+            .iter()
+            .zip(h.data())
+            .map(|(a, b)| (*b - *a).max(0.0) as f64)
+            .sum();
+        let dep: f64 = out
+            .height
+            .iter()
+            .zip(h.data())
+            .map(|(a, b)| (*a - *b).max(0.0) as f64)
+            .sum();
+        assert!(wear > 10.0, "wear {wear}");
+        assert!(dep > 0.0, "deposit {dep}");
+        let big = out.ln_area.iter().cloned().fold(f32::MIN, f32::max);
+        assert!(big > fmath::ln(500.0 * 8.0 * 8.0), "largest area {big}");
+        assert!(out.dir.iter().any(|d| d[0] != 0.0 || d[1] != 0.0));
+        // no deposition (one level, so no upsampled change): only wear
+        let c = StreamCfg {
+            deposition: 0.0,
+            thermal_iterations: 0,
+            ..cfg(32)
+        };
+        let o2 = solve(&inp, &c, &mut never).unwrap();
+        assert!(
+            o2.height.iter().zip(h.data()).all(|(a, b)| *a <= *b + 1e-3),
+            "no deposit without deposition"
+        );
+    }
+
+    #[test]
+    fn same_bits_for_1_and_4_threads_and_cancel() {
+        let p = Region::on_grid(8.0, 0, 0, 66, 66);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let go = || solve(&inp, &cfg(64), &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let a = pool(1).install(go);
+        let b = pool(4).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.height), bits(&b.height));
+        assert_eq!(bits(&a.ln_area), bits(&b.ln_area));
+        let mut n = 0;
+        let r = solve(&inp, &cfg(64), &mut |_| {
+            n += 1;
+            if n > 3 {
+                Err(NodeError::Cancelled)
+            } else {
+                Ok(())
+            }
+        });
+        assert!(matches!(r, Err(NodeError::Cancelled)));
+    }
+}
