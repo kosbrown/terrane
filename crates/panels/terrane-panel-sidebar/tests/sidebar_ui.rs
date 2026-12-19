@@ -213,3 +213,53 @@ fn a_dropped_document_opens_and_the_title_marks_unsaved_changes() {
     let reg = HitRegistry::frame(&ctx);
     assert!(reg.by_role(HitRole::Tab).len() >= 4);
 }
+
+/// Plan 4: "The app opens with a plain splash screen (name, load steps, progress line), then the
+/// Welcome sheet." The app puts a `Splash` into the extensions; the overlay host draws it and
+/// holds the Welcome sheet back until it closes.
+#[test]
+fn the_splash_comes_before_the_welcome_sheet() {
+    use terrane_panel_sidebar::splash::Splash;
+    use terrane_ui_kit::hit::HitRegistry;
+    let welcome = |c: &mut terrane_app_core::core::AppCore| {
+        c.extensions()
+            .get::<terrane_app_core::automation::probes::ScriptProbes>()
+            .and_then(|p| p.get("welcome").cloned())
+            .expect("welcome probe")
+    };
+    for (splash, want_welcome) in [
+        (Splash::new(0.8), true),
+        (Splash::new(0.8).without_welcome(), false),
+    ] {
+        let d = tempfile::tempdir().expect("temp dir");
+        let ctx = egui::Context::default();
+        let mut c = core(d.path(), registry());
+        c.extensions().insert(splash);
+        let mut t = 0.0;
+        let mut step = |c: &mut terrane_app_core::core::AppCore, dt: f64| {
+            t += dt;
+            c.set_virtual_clock(Some(t));
+            frame(&ctx, c, window());
+        };
+        step(&mut c, 0.0);
+        step(&mut c, 0.1);
+        let p = welcome(&mut c);
+        assert_eq!(p["splash"], true, "{p}");
+        assert_eq!(p["open"], false, "{p}");
+        let reg = HitRegistry::frame(&ctx);
+        assert!(reg.by_label("Splash").is_some());
+        for _ in 0..10 {
+            step(&mut c, 0.1);
+        }
+        let p = welcome(&mut c);
+        assert_eq!(p["splash"], false, "{p}");
+        assert_eq!(p["open"], want_welcome, "{p}");
+        assert!(HitRegistry::frame(&ctx).by_label("Splash").is_none());
+        let s = c.extensions().get::<Splash>().cloned().expect("splash");
+        assert!(s.is_done());
+        assert_eq!(
+            s.steps()[1].detail,
+            format!("{} node types", registry().len())
+        );
+    }
+}

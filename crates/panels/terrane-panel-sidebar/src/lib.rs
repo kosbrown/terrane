@@ -20,6 +20,7 @@ pub mod nodes_tab;
 pub mod outline;
 pub mod overlays;
 pub mod sidebar;
+pub mod splash;
 pub mod statusbar;
 pub mod templates;
 pub mod templates_ui;

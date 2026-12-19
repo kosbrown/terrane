@@ -98,6 +98,12 @@ impl Welcome {
         }
     }
 
+    /// Count the start as handled without opening the sheet (the command line chose a
+    /// document, e.g. `--template`; see [`crate::splash::Splash::welcome`]).
+    pub fn skip_start(&mut self) {
+        self.started = true;
+    }
+
     /// Close because another document became the open one; returns true if it closed.
     pub fn follow_document(&mut self, app: &AppState) -> bool {
         if self.open && self.key.as_ref() != Some(&doc_key(app)) {

@@ -1,5 +1,5 @@
 //! Window overlays, hosted by the status bar (drawn in every layout, even with both side panels
-//! hidden): the Welcome sheet, the template opener and its "Discard changes?" sheet, the coach
+//! hidden): the start-up splash (when the app put one in), the Welcome sheet, the template opener and its "Discard changes?" sheet, the coach
 //! marks, and file drop (an overlay while files hover, then [`DropHandler`]).
 
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use terrane_ui_kit::theme::tokens;
 
 use crate::coach::Coach;
 use crate::drop::{DropHandler, hover_text};
+use crate::splash::Splash;
 use crate::statusbar::WELCOME_ID;
 use crate::templates_ui::Opener;
 use crate::welcome::{Closed, Welcome};
@@ -67,16 +68,27 @@ impl Overlays {
             self.drops.handle(cx.app, &dropped);
         }
         self.drops.poll(cx.app);
-        // Welcome, then coach marks
-        if self.coach_pending {
-            self.coach_pending = false;
-            self.coach.start(cx.app);
+        // The start-up splash (put in by the app), then Welcome, then coach marks
+        let mut splash_on = false;
+        if let Some(mut sp) = cx.ext.remove::<Splash>() {
+            let was_done = sp.is_done();
+            splash_on = sp.ui(ctx, cx);
+            if !splash_on && !was_done && !sp.welcome {
+                self.welcome.skip_start();
+            }
+            cx.ext.insert(sp);
         }
-        if let Some(Closed::ByUser) = self.welcome.ui(ctx, cx) {
-            self.coach_pending = true;
-        }
-        if !self.welcome.is_open() {
-            self.coach.ui(ctx, cx.app);
+        if !splash_on {
+            if self.coach_pending {
+                self.coach_pending = false;
+                self.coach.start(cx.app);
+            }
+            if let Some(Closed::ByUser) = self.welcome.ui(ctx, cx) {
+                self.coach_pending = true;
+            }
+            if !self.welcome.is_open() {
+                self.coach.ui(ctx, cx.app);
+            }
         }
         if loading || self.drops.busy() {
             ctx.request_repaint();
@@ -85,6 +97,7 @@ impl Overlays {
             "welcome",
             serde_json::json!({
                 "open": self.welcome.is_open(),
+                "splash": splash_on,
                 "template": self.welcome.template(),
                 "coach": self.coach.step(),
                 "loading": loading,
