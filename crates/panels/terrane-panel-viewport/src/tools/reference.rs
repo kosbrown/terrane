@@ -204,11 +204,17 @@ impl ReferenceOverlay {
         if !(view.reference || self.open) {
             return;
         }
+        let r = s.drect();
+        if view.reference && cx.backend.is_some_and(|b| b.draws_reference()) {
+            // the renderer drapes the image (V2); only the placement frame is painted here
+            self.drawn = true;
+            self.place(cx, &s, navigate);
+            return;
+        }
         let file = s.file(cx.app.doc.path.as_deref());
         let Some((tex, _)) = self.texture_for(cx.ui.ctx(), &file) else {
             return;
         };
-        let r = s.drect();
         let c = corners(&r);
         let painter = cx.painter();
         let mut mesh = Mesh::with_texture(tex);
@@ -246,7 +252,12 @@ impl ReferenceOverlay {
         }
         painter.add(egui::Shape::mesh(mesh));
         self.drawn = true;
-        // placement
+        self.place(cx, &s, navigate);
+    }
+
+    /// Placement of the overlay while the card is open (the frame, corner and move drags).
+    fn place(&mut self, cx: &mut ToolCx<'_>, s: &ReferenceSettings, navigate: bool) {
+        let r = s.drect();
         if !(self.open && navigate) {
             return;
         }
@@ -288,7 +299,7 @@ impl ReferenceOverlay {
             {
                 let mut ns = d.start.clone();
                 ns.set_drect(nr);
-                if ns != s {
+                if ns != *s {
                     cx.commit(
                         settings_tx("Place reference", Some(&ns)),
                         Some("reference/place".into()),

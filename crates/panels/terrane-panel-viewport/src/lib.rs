@@ -1151,8 +1151,9 @@ mod tests {
     fn modes_labels_and_badges() {
         let mut p = ViewportPanel::new();
         assert!(p.set_mode(DisplayMode::Slope));
-        assert!(!p.set_mode(DisplayMode::Flat2d));
         assert_eq!(p.view().mode, DisplayMode::Slope);
+        assert!(p.set_mode(DisplayMode::Flat2d));
+        assert_eq!(p.view().mode, DisplayMode::Flat2d);
         p.apply_preset(Preset::Top, Bounds::default_world(), 1.0);
         assert_eq!(Preset::matching(p.camera()), Some(Preset::Top));
         let app = AppState::default();

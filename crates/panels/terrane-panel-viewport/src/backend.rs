@@ -102,6 +102,11 @@ pub trait ViewportBackend {
     fn pick(&self, camera: &CameraState, size: [u32; 2], px: [f32; 2]) -> Option<[f64; 3]>;
     /// The backend's facts.
     fn status(&self) -> BackendStatus;
+    /// Whether the backend draws the reference overlay itself (draped and depth-tested in the
+    /// renderer); the reference tool then paints only its placement frame.
+    fn draws_reference(&self) -> bool {
+        false
+    }
 }
 
 /// The backend in the core's extensions.

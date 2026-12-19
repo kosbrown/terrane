@@ -3,9 +3,9 @@
 //!
 //! [`ViewOptions`] is the viewport's look; the panel keeps it in [`crate::ViewState`] (shared
 //! through `AppCtx::ext`, so the inspector's View tab and the viewport's own View popover edit
-//! the same value). [`view_tab_ui`] draws the controls. Water, grid and the reference overlay
-//! belong to the renderer features of V2 and the tools of A8; their controls are shown disabled
-//! with "Not available yet." until then.
+//! the same value). [`view_tab_ui`] draws the controls. Water, grid, the tiling preview of
+//! Flat 2D and the reference overlay switch the renderer features of V2 (the render bridge of
+//! terrane-app maps them onto `terrane-view`).
 
 use egui::Ui;
 use serde::{Deserialize, Serialize};
@@ -76,12 +76,9 @@ impl DisplayMode {
         }
     }
 
-    /// Whether this build draws the mode (the overlays and Flat 2D come with V2).
+    /// Whether this build draws the mode (every mode since V2).
     pub const fn available(self) -> bool {
-        !matches!(
-            self,
-            DisplayMode::MaskOverlay | DisplayMode::ContourOverlay | DisplayMode::Flat2d
-        )
+        true
     }
 
     /// The modes that can be picked now.
@@ -116,12 +113,14 @@ pub struct ViewOptions {
     pub fog: f64,
     /// Vertical exaggeration of the displayed heights.
     pub exaggeration: f64,
-    /// Water surface (V2).
+    /// Water surface (V2): a viewed water depth is drawn as water on the terrain.
     pub water: bool,
-    /// Grid overlay (V2).
+    /// Grid lines on the terrain (V2).
     pub grid: bool,
     /// Reference overlay (A8).
     pub reference: bool,
+    /// Flat 2D repeats the terrain and marks the tile borders (tiling preview, V2).
+    pub tiling: bool,
 }
 
 impl Default for ViewOptions {
@@ -138,6 +137,7 @@ impl Default for ViewOptions {
             water: false,
             grid: false,
             reference: false,
+            tiling: false,
         }
     }
 }
@@ -234,13 +234,16 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
         .decimals(2)
         .suffix("\u{d7}"),
     );
-    ui.add_enabled_ui(false, |ui| {
-        controls::checkbox(ui, &mut v.water, "Water")
-            .on_disabled_hover_text("Water: Not available yet.");
-        controls::checkbox(ui, &mut v.grid, "Grid")
-            .on_disabled_hover_text("Grid: Not available yet.");
-        controls::checkbox(ui, &mut v.reference, "Reference overlay")
-            .on_disabled_hover_text("Reference overlay: Not available yet.");
+    controls::checkbox(ui, &mut v.water, "Water")
+        .on_hover_text("Shows a viewed water depth as water on the terrain.");
+    controls::checkbox(ui, &mut v.grid, "Grid").on_hover_text("Draws grid lines on the terrain.");
+    controls::checkbox(ui, &mut v.reference, "Reference overlay")
+        .on_hover_text("Shows the reference image (Terrain > Reference overlay).");
+    let flat = v.mode == DisplayMode::Flat2d;
+    ui.add_enabled_ui(flat, |ui| {
+        controls::checkbox(ui, &mut v.tiling, "Tiling preview")
+            .on_hover_text("Repeats the terrain to check that its edges meet.")
+            .on_disabled_hover_text("Tiling preview: only in the Flat 2D display mode.");
     });
     *v = v.clamped();
     *v != before
@@ -274,7 +277,7 @@ mod tests {
     fn modes_have_labels_and_availability() {
         assert_eq!(DisplayMode::default(), DisplayMode::Lit);
         assert_eq!(DisplayMode::ALL.len(), 11);
-        assert_eq!(DisplayMode::available_modes().len(), 8);
+        assert_eq!(DisplayMode::available_modes().len(), 11);
         for m in DisplayMode::ALL {
             assert_eq!(DisplayMode::from_label(m.label()), Some(m));
         }
@@ -283,7 +286,9 @@ mod tests {
             Some(DisplayMode::HeightRamp)
         );
         assert_eq!(DisplayMode::from_label("x"), None);
-        assert!(!DisplayMode::Flat2d.available());
+        assert!(DisplayMode::Flat2d.available());
+        assert!(DisplayMode::MaskOverlay.available());
+        assert!(DisplayMode::ContourOverlay.available());
     }
 
     #[test]
@@ -303,8 +308,9 @@ mod tests {
         assert_eq!(v.softness_deg, 0.267);
         assert_eq!(v.fog, 1.0);
         assert_eq!(v.exaggeration, 4.0);
-        assert_eq!(v.mode, DisplayMode::Lit);
+        assert_eq!(v.mode, DisplayMode::Flat2d);
         let d = ViewOptions::default();
+        assert!(!d.water && !d.grid && !d.reference && !d.tiling);
         assert!(!d.light_maps_differ(&ViewOptions { fog: 0.5, ..d }));
         assert!(d.light_maps_differ(&ViewOptions {
             sun_elevation_deg: 10.0,
@@ -330,6 +336,71 @@ mod tests {
         let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
         assert!(reg.by_label("Display mode").is_some());
         assert!(reg.by_label("Sun azimuth").is_some());
+    }
+
+    /// Clicks the control labelled `label` in [`view_tab_ui`]; returns whether a value changed.
+    fn click_in_view_tab(v: &mut ViewOptions, label: &str) -> bool {
+        use egui::{Event, PointerButton, RawInput};
+        let ctx = egui::Context::default();
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            view_tab_ui(ui, v);
+        });
+        let at = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+            .by_label(label)
+            .unwrap_or_else(|| panic!("{label}"))
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut any = false;
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+            vec![],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                any |= view_tab_ui(ui, v);
+            });
+        }
+        any
+    }
+
+    #[test]
+    fn water_grid_and_reference_can_be_switched_on() {
+        for (label, get) in [
+            (
+                "Water",
+                (|v: &ViewOptions| v.water) as fn(&ViewOptions) -> bool,
+            ),
+            ("Grid", |v: &ViewOptions| v.grid),
+            ("Reference overlay", |v: &ViewOptions| v.reference),
+        ] {
+            let mut v = ViewOptions::default();
+            assert!(click_in_view_tab(&mut v, label), "{label}");
+            assert!(get(&v), "{label}");
+        }
+    }
+
+    #[test]
+    fn the_tiling_preview_works_only_in_flat_2d() {
+        let mut v = ViewOptions::default();
+        assert!(!click_in_view_tab(&mut v, "Tiling preview"));
+        assert!(!v.tiling);
+        let mut v = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            ..ViewOptions::default()
+        };
+        assert!(click_in_view_tab(&mut v, "Tiling preview"));
+        assert!(v.tiling);
     }
 
     #[test]
