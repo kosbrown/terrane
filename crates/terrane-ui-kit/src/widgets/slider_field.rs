@@ -106,6 +106,22 @@ fn ordered(range: &RangeInclusive<f64>) -> (f64, f64) {
     if a <= b { (a, b) } else { (b, a) }
 }
 
+/// Width of the value field: [`VALUE_WIDTH`], wider when the value with its unit does not fit
+/// (columns of fields stay aligned unless a value is too long for them).
+pub fn value_field_width(ui: &Ui, v: f64, decimals: usize, suffix: &str) -> f32 {
+    if !v.is_finite() {
+        return VALUE_WIDTH;
+    }
+    let style = ui.style().drag_value_text_style.clone();
+    let text_w = egui::WidgetText::from(format!("{v:.decimals$}{suffix}"))
+        .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
+        .size()
+        .x;
+    (text_w + 2.0 * ui.spacing().button_padding.x + 1.0)
+        .ceil()
+        .max(VALUE_WIDTH)
+}
+
 impl Widget for SliderField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
@@ -133,7 +149,11 @@ impl Widget for SliderField<'_> {
             let row = Vec2::new(ui.available_width(), metrics::CONTROL_HEIGHT_DENSE);
             crate::theme::controls::ltr_row(ui, row, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let track_w = (ui.available_width() - VALUE_WIDTH - 8.0).max(48.0);
+                // The field grows past VALUE_WIDTH for long values or units ("200.0 m"); the
+                // track gives way so the row never overflows its column (a side panel would
+                // otherwise widen every frame and spill past the window).
+                let field_w = value_field_width(ui, *value, decimals, &suffix);
+                let track_w = (ui.available_width() - field_w - 8.0).max(48.0);
                 let (rect, mut slider) = ui.allocate_exact_size(
                     egui::vec2(track_w, metrics::CONTROL_HEIGHT_DENSE),
                     Sense::click_and_drag(),
@@ -230,7 +250,7 @@ impl Widget for SliderField<'_> {
                 );
                 // Value field.
                 let field = ui.add_sized(
-                    Vec2::new(VALUE_WIDTH, metrics::CONTROL_HEIGHT_DENSE),
+                    Vec2::new(field_w, metrics::CONTROL_HEIGHT_DENSE),
                     DragValue::new(value)
                         .range(lo..=hi)
                         .speed(step)
@@ -268,5 +288,36 @@ mod tests {
         assert_eq!(fraction(&r, 0.25), 0.25);
         assert_eq!(fraction(&(0.0..=0.0), 0.25), 0.0);
         assert_eq!(fraction(&(10.0..=20.0), 30.0), 1.0);
+    }
+
+    #[test]
+    fn a_long_value_with_a_unit_stays_inside_its_column() {
+        let ctx = egui::Context::default();
+        crate::theme::Theme::dark().apply(&ctx);
+        let column = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(300.0, 200.0));
+        for (v, hi, suffix) in [
+            (200.0, 1000.0, " m"),
+            (0.5, 1.0, ""),
+            (16384.0, 16384.0, " m"),
+        ] {
+            let mut right = f32::NAN;
+            let mut field_w = 0.0;
+            for _ in 0..3 {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |root| {
+                    let mut ui = root.new_child(egui::UiBuilder::new().max_rect(column));
+                    let mut x = v;
+                    let r = ui.add(SliderField::new("Radius", &mut x, 0.0..=hi).suffix(suffix));
+                    right = r.rect.right().max(ui.min_rect().right());
+                    field_w = value_field_width(&ui, v, 2, suffix);
+                });
+                out.textures_delta.clear();
+            }
+            assert!(field_w >= VALUE_WIDTH);
+            assert!(
+                right <= column.right() + 0.5,
+                "{v}{suffix}: row ends at {right}, column at {}",
+                column.right()
+            );
+        }
     }
 }
