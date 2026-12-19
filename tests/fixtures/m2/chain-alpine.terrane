@@ -1,0 +1,364 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "flow"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "water_depth"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "water_depth"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "water_type"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "water_type"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Foothills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 150.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 8
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Mountain Range",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 2400.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 30,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0,
+                0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 11000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Hydraulic Erosion",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 40
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Thermal Erosion",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 60
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "erosion.thermal_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "River Channel",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 5.0
+          },
+          "width": {
+            "t": "Float",
+            "v": 60.0
+          }
+        },
+        "pos": [
+          0.0,
+          200.0
+        ],
+        "type": "water.river_channel"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Water Bodies",
+        "override_res": null,
+        "params": {
+          "sea": {
+            "t": "Enum",
+            "v": "custom"
+          },
+          "sea_level": {
+            "t": "Float",
+            "v": 120.0
+          }
+        },
+        "pos": [
+          260.0,
+          200.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Snow Cover",
+        "override_res": null,
+        "params": {
+          "snow_line": {
+            "t": "Float",
+            "v": 1700.0
+          },
+          "transition": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          520.0,
+          200.0
+        ],
+        "type": "aeolian.snow_cover"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Palette Map",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          780.0,
+          200.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Water Tint",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          400.0
+        ],
+        "type": "color.water_tint"
+      }
+    ]
+  },
+  "name": "M2 chain: alpine range",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 4,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Heightmap",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/heightmap16.png"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1400.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hydraulic Erosion",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 6
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Thermal Erosion",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 40
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "erosion.thermal_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Water Bodies",
+        "override_res": null,
+        "params": {
+          "sea": {
+            "t": "Enum",
+            "v": "none"
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      }
+    ]
+  },
+  "name": "M2 chain: imported heightmap",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
