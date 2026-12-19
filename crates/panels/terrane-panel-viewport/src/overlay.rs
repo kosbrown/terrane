@@ -170,13 +170,14 @@ pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassActi
             action = Some(CompassAction::Preset(*preset));
         }
     }
-    // North needle around the Top cell: points where north is on screen.
+    // North needle around the Top cell: points where north is on screen, outside the label.
     let top = cell(1, 1);
-    let dir = north_on_screen(cam);
-    let c = top.center();
-    let tip = c + dir * (COMPASS_CELL * 0.5 + 2.0);
+    let label = ui
+        .painter()
+        .layout_no_wrap("Top".into(), TextRole::Caption.font(), t.text)
+        .size();
     ui.painter().line_segment(
-        [c + dir * (COMPASS_CELL * 0.35), tip],
+        needle(top, label, north_on_screen(cam)),
         Stroke::new(2.0, t.error),
     );
     // Projection row.
@@ -203,6 +204,27 @@ pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassActi
         action = Some(CompassAction::Projection(Projection::Perspective));
     }
     action
+}
+
+/// The north needle of the Top cell `top` whose centred label is `label` big: a segment along
+/// `dir` (unit, screen) that starts just outside the label, so it never crosses the text, and
+/// ends at most 2 px outside the cell.
+pub fn needle(top: Rect, label: egui::Vec2, dir: egui::Vec2) -> [Pos2; 2] {
+    let c = top.center();
+    let half = label * 0.5 + vec2(1.5, 1.5);
+    // distance along dir at which the ray leaves the label box
+    let exit = |h: f32, d: f32| {
+        if d.abs() < 1e-6 {
+            f32::INFINITY
+        } else {
+            h / d.abs()
+        }
+    };
+    let start = exit(half.x, dir.x).min(exit(half.y, dir.y));
+    let tip = (start + 6.0)
+        .min(exit(top.width() * 0.5 + 2.0, dir.x).min(exit(top.height() * 0.5 + 2.0, dir.y)));
+    let start = start.min(tip - 3.0);
+    [c + dir * start, c + dir * tip]
 }
 
 /// The screen direction (x right, y down, unit) in which world north points; straight up when
@@ -312,6 +334,29 @@ pub fn thousands(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_north_needle_never_crosses_the_top_label() {
+        let top = Rect::from_min_size(Pos2::new(100.0, 100.0), vec2(COMPASS_CELL, COMPASS_CELL));
+        // "Top" in the 11 px caption font is about 20 x 13 px
+        for label in [vec2(20.0, 13.0), vec2(22.0, 14.0)] {
+            let text = Rect::from_center_size(top.center(), label);
+            for deg in 0..360 {
+                let a = (deg as f32).to_radians();
+                let dir = vec2(a.cos(), a.sin());
+                let [p0, p1] = needle(top, label, dir);
+                assert!((p1 - p0).length() >= 2.9, "{deg}: needle too short");
+                assert!(top.expand(2.5).contains(p1), "{deg}: tip outside the cell");
+                for k in 0..=20 {
+                    let p = p0 + (p1 - p0) * (k as f32 / 20.0);
+                    assert!(
+                        !text.contains(p),
+                        "{deg}: needle crosses the label at {p:?}"
+                    );
+                }
+            }
+        }
+    }
     use egui::{Context, RawInput, pos2};
 
     #[test]
