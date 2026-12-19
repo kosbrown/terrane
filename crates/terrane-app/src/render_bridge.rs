@@ -652,6 +652,8 @@ pub struct RenderBridge {
     sky_base: Option<Box<SkyLighting>>,
     /// The sun and mode of the light the renderer has.
     sky_applied: Option<((u64, u64), DisplayMode)>,
+    /// See [`RenderBridge::measured_ms`].
+    measured_ms: Option<f64>,
 }
 
 impl RenderBridge {
@@ -659,7 +661,20 @@ impl RenderBridge {
     /// 150k triangles, if known).
     pub fn new(rs: &egui_wgpu::RenderState, measured_ms: Option<f64>) -> Self {
         let caps = Caps::for_adapter(&rs.adapter.get_info(), measured_ms);
-        Self::with_caps(rs, caps)
+        let mut b = Self::with_caps(rs, caps);
+        b.measured_ms = measured_ms.filter(|_| caps.software);
+        b
+    }
+
+    /// The bridge's caps (software mode, triangle budget, render scale).
+    pub fn caps(&self) -> &Caps {
+        &self.caps
+    }
+
+    /// The software frame time of 150k triangles the triangle budget came from (`None`: the
+    /// starting budget, or hardware mode).
+    pub fn measured_ms(&self) -> Option<f64> {
+        self.measured_ms
     }
 
     /// A bridge with given caps (tests use small pages).
@@ -705,6 +720,7 @@ impl RenderBridge {
             content: 0,
             sky_base: None,
             sky_applied: None,
+            measured_ms: None,
         }
     }
 
@@ -1360,10 +1376,93 @@ pub fn panels() -> Vec<Box<dyn Panel>> {
 
 /// Put a render bridge on `rs` into `core` (hosts call this once they have a device).
 pub fn install(core: &mut AppCore, rs: &egui_wgpu::RenderState) {
-    terrane_panel_viewport::backend::install(
-        core.extensions(),
-        Box::new(RenderBridge::new(rs, None)),
-    );
+    terrane_panel_viewport::backend::install(core.extensions(), Box::new(bridge_for(rs)));
+}
+
+/// The bridge the hosts install: on a software adapter its triangle budget comes from A0's
+/// frame-time measurement ([`software_frame_ms`]); on hardware the hardware caps.
+pub fn bridge_for(rs: &egui_wgpu::RenderState) -> RenderBridge {
+    let info = rs.adapter.get_info();
+    let software = Caps::for_adapter(&info, None).software;
+    let measured = if software {
+        software_frame_ms(rs)
+    } else {
+        None
+    };
+    let b = RenderBridge::new(rs, measured);
+    if b.caps().software {
+        static NOTED: std::sync::Once = std::sync::Once::new();
+        NOTED.call_once(|| {
+            eprintln!(
+                "terrane-app: software viewport on {}: {} per 150k triangles, budget {} triangles",
+                info.name,
+                b.measured_ms()
+                    .map_or("not measured".to_string(), |ms| format!("{ms:.1} ms")),
+                b.caps().triangle_budget
+            );
+        });
+    }
+    b
+}
+
+/// The software frame time (ms) of A0's 150k-triangle scene to use instead of measuring it: a
+/// number of milliseconds, or `off` / `none` for no measurement (the starting budget). The UI
+/// script harness pins it so screenshots do not depend on the machine's speed.
+pub const FRAME_MS_ENV: &str = "TERRANE_SOFTWARE_FRAME_MS";
+/// Frames A0's scene is timed for at start-up (after one warm-up frame).
+pub const STARTUP_MEASURE_FRAMES: usize = 8;
+
+/// What [`FRAME_MS_ENV`] says: `None` (unset or not understood: measure), `Some(None)` (no
+/// measurement), `Some(Some(ms))` (use `ms`).
+pub fn pinned_frame_ms(value: Option<&str>) -> Option<Option<f64>> {
+    let v = value?.trim().to_ascii_lowercase();
+    match v.as_str() {
+        "off" | "none" | "0" => Some(None),
+        _ => v
+            .parse::<f64>()
+            .ok()
+            .filter(|ms| ms.is_finite() && *ms > 0.0)
+            .map(Some),
+    }
+}
+
+/// A0's measurement as the frame time of 150k triangles (the median, scaled from the scene's
+/// 150,152).
+pub fn frame_ms_150k(stats: &crate::gpu::FrameStats) -> Option<f64> {
+    let ms = stats.median_ms * terrane_view::renderer::SOFTWARE_MEASURE_TRIANGLES as f64
+        / f64::from(stats.triangles.max(1));
+    (ms.is_finite() && ms > 0.0).then_some(ms)
+}
+
+/// The software frame time of 150k triangles on `rs`'s device (plan 2.7): [`FRAME_MS_ENV`] if
+/// set, else A0's scene timed for [`STARTUP_MEASURE_FRAMES`] frames at 800 x 500, once per
+/// adapter and process (about a third of a second on lavapipe). `None` when the measurement
+/// fails (the starting budget then applies).
+pub fn software_frame_ms(rs: &egui_wgpu::RenderState) -> Option<f64> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    if let Some(p) = pinned_frame_ms(std::env::var(FRAME_MS_ENV).ok().as_deref()) {
+        return p;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<f64>>>> = OnceLock::new();
+    let info = rs.adapter.get_info();
+    let key = format!("{}|{}|{}", info.name, info.driver, info.driver_info);
+    let cache = CACHE.get_or_init(Default::default);
+    let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    *cache.entry(key).or_insert_with(|| {
+        match crate::gpu::measure_frame_time(
+            &rs.device,
+            &rs.queue,
+            crate::gpu::MEASURE_SIZE,
+            STARTUP_MEASURE_FRAMES,
+        ) {
+            Ok(st) => frame_ms_150k(&st),
+            Err(e) => {
+                eprintln!("terrane-app: frame-time measurement failed ({e}); starting budget");
+                None
+            }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -1396,6 +1495,87 @@ mod tests {
                 None
             }
         }
+    }
+
+    #[test]
+    fn the_frame_time_setting_is_read() {
+        assert_eq!(pinned_frame_ms(None), None);
+        assert_eq!(pinned_frame_ms(Some("35")), Some(Some(35.0)));
+        assert_eq!(pinned_frame_ms(Some(" 32.5 ")), Some(Some(32.5)));
+        assert_eq!(pinned_frame_ms(Some("off")), Some(None));
+        assert_eq!(pinned_frame_ms(Some("None")), Some(None));
+        assert_eq!(pinned_frame_ms(Some("0")), Some(None));
+        assert_eq!(pinned_frame_ms(Some("-3")), None);
+        assert_eq!(pinned_frame_ms(Some("NaN")), None);
+        assert_eq!(pinned_frame_ms(Some("fast")), None);
+    }
+
+    #[test]
+    fn the_frame_time_is_scaled_to_150k_triangles() {
+        let st = |triangles, median_ms| crate::gpu::FrameStats {
+            triangles,
+            size: crate::gpu::MEASURE_SIZE,
+            frames: 8,
+            first_ms: 500.0,
+            median_ms,
+            p90_ms: median_ms,
+            min_ms: median_ms,
+            max_ms: median_ms,
+        };
+        assert_eq!(frame_ms_150k(&st(150_000, 35.0)), Some(35.0));
+        assert_eq!(frame_ms_150k(&st(300_000, 40.0)), Some(20.0));
+        assert_eq!(frame_ms_150k(&st(150_152, 0.0)), None);
+        assert_eq!(frame_ms_150k(&st(0, f64::NAN)), None);
+    }
+
+    /// V1's definition of done: software mode on a Cpu adapter, and the triangle budget of the
+    /// bridge the hosts install comes from A0's measurement (not the 150k starting value).
+    #[test]
+    fn gpu_the_installed_bridge_takes_its_budget_from_the_measurement() {
+        let rs = match crate::kittest_host::render_state() {
+            Ok(rs) => rs,
+            Err(e) => {
+                eprintln!("{e}: skipped");
+                return;
+            }
+        };
+        let info = rs.adapter.get_info();
+        let b = bridge_for(&rs);
+        if info.device_type != wgpu::DeviceType::Cpu && !b.caps().software {
+            assert_eq!(b.measured_ms(), None, "hardware mode measures nothing");
+            return;
+        }
+        assert!(b.caps().software, "{info:?}: software mode");
+        let env = std::env::var(FRAME_MS_ENV).ok();
+        let pinned = pinned_frame_ms(env.as_deref());
+        let ms = match pinned {
+            Some(p) => p,
+            None => Some(b.measured_ms().expect("lavapipe can be measured")),
+        };
+        assert_eq!(b.measured_ms(), ms);
+        assert_eq!(b.caps().triangle_budget, Caps::software_budget(ms));
+        if pinned.is_none() {
+            let ms = ms.unwrap_or_default();
+            eprintln!(
+                "{}: {ms:.1} ms per 150k triangles -> budget {}",
+                info.name,
+                b.caps().triangle_budget
+            );
+            // measured once per adapter and process: the second bridge reuses the value
+            assert_eq!(bridge_for(&rs).measured_ms(), Some(ms));
+            // lavapipe with 2 threads draws 150k triangles in well over the 20 ms frame
+            if ms > terrane_view::renderer::SOFTWARE_VIEWPORT_MS {
+                assert!(b.caps().triangle_budget < 150_000);
+            }
+        }
+        // the hosts install this bridge: the panel's backend reports software mode
+        let mut core = AppCore::new(panels(), Default::default());
+        install(&mut core, &rs);
+        let status = core
+            .extensions()
+            .get::<terrane_panel_viewport::backend::BackendSlot>()
+            .map(|s| s.0.status());
+        assert!(status.is_some_and(|s| s.software && s.adapter == info.name));
     }
 
     fn settle(b: &mut RenderBridge) {
