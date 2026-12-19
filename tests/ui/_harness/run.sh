@@ -11,11 +11,15 @@
 # (a PNG ImageMagick can read) and failure.json (the UI dump with the failure) behind.
 # Each run gets TERRANE_UI_TIER=a|b (scripts name per-tier goldens with ${TERRANE_UI_TIER}); with
 # TERRANE_BLESS=1 golden conditions write their goldens instead of comparing.
-# Artefacts: OUT/<script>/<tier>/ (TERRANE_SCRIPT_OUT). Without scripts, every *.jsonl under
-# tests/ui/ is run (this folder's samples included).
+# Artefacts: OUT/<script>/<tier>/ (TERRANE_SCRIPT_OUT). Every run starts from fresh prefs,
+# autosaves and recents: its own XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME under
+# OUT/<script>/<tier>/xdg-*, so one script's first-run state (coach marks done, favourites)
+# never leaks into the next. Without scripts, every *.jsonl under tests/ui/ is run (this
+# folder's samples included).
 #
 # --self-test additionally checks frame recording: --record-frames to a folder and to a FIFO,
-# both encoded with ffmpeg, frame counts checked with ffprobe.
+# both encoded with ffmpeg, frame counts checked with ffprobe; and that two runs of
+# fresh_prefs.jsonl in a row both see a first start.
 #
 # Exit 0 when every check passes.
 set -euo pipefail
@@ -32,7 +36,7 @@ while [ $# -gt 0 ]; do
         --out) out="$2"; shift 2 ;;
         --release) profile=release; shift ;;
         --self-test) self_test=1; shift ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         -*) echo "ui-harness: unknown argument $1" >&2; exit 2 ;;
         *) scripts+=("$1"); shift ;;
     esac
@@ -53,8 +57,14 @@ export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 # the viewport's software triangle budget from a fixed frame time (A0's 32-37 ms on the reference
 # machine) instead of a start-up measurement, so screenshots and goldens do not depend on speed
 export TERRANE_SOFTWARE_FRAME_MS="${TERRANE_SOFTWARE_FRAME_MS:-35}"
-# keep autosaves and prefs out of the user's folders
+# keep autosaves and prefs out of the user's folders (each run below gets its own; see fresh_xdg)
 export XDG_STATE_HOME="$out/xdg-state" XDG_CONFIG_HOME="$out/xdg-config" XDG_DATA_HOME="$out/xdg-data"
+# fresh_xdg DIR: the XDG folders of one run, empty (call in a function after `local -x` of the
+# three variables, so they reach only that run).
+fresh_xdg() {
+    rm -rf "$1/xdg-state" "$1/xdg-config" "$1/xdg-data"
+    XDG_STATE_HOME="$1/xdg-state" XDG_CONFIG_HOME="$1/xdg-config" XDG_DATA_HOME="$1/xdg-data"
+}
 xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24")
 
 fail=0
@@ -71,6 +81,8 @@ run_script() {
     want="${want:-0}"
     dir="$out/$name/$t"
     rm -rf "$dir"; mkdir -p "$dir"
+    local -x XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
+    fresh_xdg "$dir"
     set +e
     if [ "$t" = a ]; then
         TERRANE_UI_TIER=a TERRANE_SCRIPT_OUT="$dir" "$bin" --offscreen --script "$s" --exit-after-script >"$dir/log.txt" 2>&1
@@ -111,6 +123,8 @@ if [ "$self_test" = 1 ]; then
     rec_dir() { # tier: record into a folder, encode, count frames
         local t="$1" d="$out/record-$1"
         rm -rf "$d"; mkdir -p "$d"
+        local -x XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
+        fresh_xdg "$d"
         if [ "$t" = a ]; then
             TERRANE_SCRIPT_OUT="$d/script" "$bin" --offscreen --script "$sample" --exit-after-script \
                 --fixed-dt 0.04 --record-frames "$d/frames" >"$d/log.txt" 2>&1 || return 1
@@ -132,6 +146,8 @@ if [ "$self_test" = 1 ]; then
     rec_pipe() { # tier A into a FIFO read by ffmpeg
         local d="$out/record-pipe"
         rm -rf "$d"; mkdir -p "$d"
+        local -x XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
+        fresh_xdg "$d"
         mkfifo "$d/frames.pipe"
         ffmpeg -hide_banner -loglevel error -y -f image2pipe -c:v png -framerate 25 -i "$d/frames.pipe" \
             -c:v libx264 -pix_fmt yuv420p "$d/video.mp4" &
@@ -145,11 +161,22 @@ if [ "$self_test" = 1 ]; then
         echo "ui-harness: pipe: $m frames in $d/video.mp4"
         [ "$m" -gt 10 ]
     }
+    fresh_twice() { # tier: fresh_prefs twice in a row; each run writes prefs in its own folder
+        local t="$1" s="$root/tests/ui/_harness/fresh_prefs.jsonl" p
+        run_script "$t" "$s" || return 1
+        p="$out/fresh_prefs/$t/xdg-config/terrane/prefs.json"
+        [ -s "$p" ] || { echo "ui-harness: the run wrote no $p" >&2; return 1; }
+        grep -q '"coach_marks_done": *true' "$p" || { echo "ui-harness: $p: coach marks not done" >&2; return 1; }
+        [ ! -e "$out/xdg-config/terrane/prefs.json" ] || { echo "ui-harness: prefs in the shared folder" >&2; return 1; }
+        run_script "$t" "$s"
+    }
     if [ "$tier" = a ] || [ "$tier" = both ]; then
+        check "tier A: every run starts with fresh prefs" fresh_twice a
         check "tier A: record to a folder, encode with ffmpeg" rec_dir a
         check "tier A: record to a pipe, encode with ffmpeg" rec_pipe
     fi
     if [ "$tier" = b ] || [ "$tier" = both ]; then
+        check "tier B: every run starts with fresh prefs" fresh_twice b
         check "tier B: record to a folder, encode with ffmpeg" rec_dir b
     fi
 fi
