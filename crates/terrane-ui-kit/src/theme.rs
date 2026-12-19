@@ -468,12 +468,14 @@ pub mod controls {
                 ButtonKind::Plain => t.text_secondary,
                 ButtonKind::Secondary => t.text,
             };
-            let galley = ui
-                .painter()
-                .layout_no_wrap(self.label.clone(), font, text_color);
+            // Laid out with the placeholder colour: the colour is chosen when painting (hover
+            // brightens plain buttons; the key cap of a primary button is white on the fill).
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(self.label.clone(), font, Color32::PLACEHOLDER);
             let key = self.shortcut.as_ref().map(|k| {
                 ui.painter()
-                    .layout_no_wrap(k.clone(), TextRole::Key.font(), t.text_secondary)
+                    .layout_no_wrap(k.clone(), TextRole::Key.font(), Color32::PLACEHOLDER)
             });
             let mut width = pad * 2.0 + galley.size().x;
             if self.icon.is_some() {
@@ -898,6 +900,51 @@ pub mod controls {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The painted colour of every text shape, by its text.
+    fn text_colors(out: &egui::FullOutput) -> Vec<(String, Color32)> {
+        out.shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => {
+                    let own = t
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map_or(Color32::PLACEHOLDER, |s| s.format.color);
+                    let c = t
+                        .override_text_color
+                        .unwrap_or(if own == Color32::PLACEHOLDER {
+                            t.fallback_color
+                        } else {
+                            own
+                        });
+                    Some((t.galley.text().to_owned(), c))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_primary_buttons_key_cap_is_readable_on_its_fill() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let t = theme.tokens;
+            let ctx = egui::Context::default();
+            theme.apply(&ctx);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.add(controls::Button::primary("Build").shortcut("Ctrl B"));
+            });
+            out.textures_delta.clear();
+            let colors = text_colors(&out);
+            let key = colors.iter().find(|(s, _)| s == "Ctrl B").map(|c| c.1);
+            let label = colors.iter().find(|(s, _)| s == "Build").map(|c| c.1);
+            assert_eq!(key, Some(t.on_accent), "dark {}", t.dark);
+            assert_eq!(label, Some(t.on_accent), "dark {}", t.dark);
+            assert!(crate::tokens::contrast_ratio(t.on_accent, t.accent_fill) >= 4.5);
+        }
+    }
 
     #[test]
     fn mode_labels_and_parse() {
