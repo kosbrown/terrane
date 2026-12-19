@@ -261,8 +261,12 @@ impl Keymap {
                 Event::Paste(_) => ctrl(Key::V),
                 _ => continue,
             };
-            // Text fields handle their own copy, cut and paste.
-            if cx.typing && matches!(e, Event::Copy | Event::Cut | Event::Paste(_)) {
+            // Text fields handle their own copy, cut, paste and select all (Ctrl+A selects the
+            // field's text, not every node of the graph).
+            if cx.typing
+                && (matches!(e, Event::Copy | Event::Cut | Event::Paste(_))
+                    || chord == ctrl(Key::A))
+            {
                 continue;
             }
             if let Some(a) = self.lookup(chord, cx) {
@@ -371,6 +375,15 @@ mod tests {
             vec!["edit.copy", "edit.cut", "edit.paste"]
         );
         assert!(k.actions_for(&[Event::Copy], typing).is_empty());
+        assert!(
+            k.actions_for(&[key(Key::A, Modifiers::CTRL)], typing)
+                .is_empty(),
+            "Ctrl+A in a text field selects its text"
+        );
+        assert_eq!(
+            k.actions_for(&[key(Key::A, Modifiers::CTRL)], free),
+            vec!["edit.select_all"]
+        );
         let shift = Modifiers {
             shift: true,
             ..Modifiers::NONE
