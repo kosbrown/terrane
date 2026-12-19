@@ -4383,8 +4383,11 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "png",
  "pollster",
  "terrane-core",
+ "terrane-light",
+ "terrane-testkit",
  "thiserror 2.0.21",
  "wgpu",
 ]
