@@ -1,0 +1,556 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "mask"
+        }
+      }
+    ],
+    "next_id": 14,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Noise",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 11
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Ridged Noise",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 2200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 23
+          },
+          "warp": {
+            "t": "Float",
+            "v": 700.0
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Cell Noise",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1600.0
+          },
+          "cell_value": {
+            "t": "Enum",
+            "v": "edge"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "cellular"
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "warp": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          0.0,
+          320.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Constant",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "mask": {
+            "t": "Float",
+            "v": 0.5
+          }
+        },
+        "pos": [
+          0.0,
+          480.0
+        ],
+        "type": "basic.constant"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Field Math",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "smooth_max"
+          },
+          "smoothness": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          240.0,
+          80.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Band Select",
+        "override_res": null,
+        "params": {
+          "falloff": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "high": {
+            "t": "Float",
+            "v": 4096.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 1900.0
+          }
+        },
+        "pos": [
+          480.0,
+          240.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Slope Band",
+        "override_res": null,
+        "params": {
+          "by": {
+            "t": "Enum",
+            "v": "slope"
+          },
+          "high_slope": {
+            "t": "Float",
+            "v": 90.0
+          },
+          "low_slope": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "slope_falloff": {
+            "t": "Float",
+            "v": 4.0
+          }
+        },
+        "pos": [
+          480.0,
+          400.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Mask Blend",
+        "override_res": null,
+        "params": {
+          "strength": {
+            "t": "Float",
+            "v": 0.6
+          }
+        },
+        "pos": [
+          720.0,
+          80.0
+        ],
+        "type": "basic.mask_blend"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Remap",
+        "override_res": null,
+        "params": {
+          "curve": {
+            "t": "Curve1D",
+            "v": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.4,
+                0.18
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ]
+          },
+          "in_max": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "in_min": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "out_max": {
+            "t": "Float",
+            "v": 3400.0
+          },
+          "out_min": {
+            "t": "Float",
+            "v": 0.0
+          }
+        },
+        "pos": [
+          960.0,
+          80.0
+        ],
+        "type": "basic.remap"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Clamp",
+        "override_res": null,
+        "params": {
+          "high": {
+            "t": "Float",
+            "v": 3100.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 250.0
+          },
+          "smoothness": {
+            "t": "Float",
+            "v": 150.0
+          }
+        },
+        "pos": [
+          1200.0,
+          80.0
+        ],
+        "type": "basic.clamp"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Blur",
+        "override_res": null,
+        "params": {
+          "radius": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          1440.0,
+          80.0
+        ],
+        "type": "basic.blur"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Invert",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          240.0,
+          480.0
+        ],
+        "type": "basic.invert"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "Convert",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          720.0,
+          320.0
+        ],
+        "type": "basic.convert"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": "Output",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u16"
+          },
+          "format": {
+            "t": "Enum",
+            "v": "png"
+          },
+          "layout": {
+            "t": "Enum",
+            "v": "single"
+          },
+          "name": {
+            "t": "Text",
+            "v": "n01"
+          },
+          "naming": {
+            "t": "Text",
+            "v": ""
+          },
+          "normalization": {
+            "t": "Enum",
+            "v": "world"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          },
+          "shared_edge": {
+            "t": "Bool",
+            "v": false
+          },
+          "skirt": {
+            "t": "Bool",
+            "v": false
+          },
+          "tile_size": {
+            "t": "Int",
+            "v": 1024
+          },
+          "y_up": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          1680.0,
+          80.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "N01 basic nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

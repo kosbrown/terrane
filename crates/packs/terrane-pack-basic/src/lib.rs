@@ -2,15 +2,62 @@
 //!
 //! Owner: N01 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
+//!
+//! | type_id | Label | Locality | Notes |
+//! |---|---|---|---|
+//! | `basic.noise` | Noise | Pointwise | fBm, ridged, billow, cellular; domain warp; GPU kernel GP3 |
+//! | `basic.constant` | Constant | Pointwise | flat height and mask |
+//! | `basic.field_math` | Field Math | Pointwise | two fields, maskable |
+//! | `basic.mask_blend` | Mask Blend | Pointwise | lerp by mask |
+//! | `basic.remap` | Remap | Pointwise | range + curve, maskable |
+//! | `basic.clamp` | Clamp | Pointwise | smooth corners, maskable |
+//! | `basic.invert` | Invert | Pointwise | maskable |
+//! | `basic.band_select` | Band Select | Halo (1 px by slope) | height or slope band to mask |
+//! | `basic.convert` | Convert | Pointwise | tag `convert` |
+//! | `basic.blur` | Blur | Halo (3 sigma) | Gaussian, maskable; GPU kernel GP4a |
+//! | `basic.output` | Output | Pointwise | tag `output`; export settings |
+//!
+//! The Noise and Blur nodes keep their parameter ids stable and raise `impl_version` on any
+//! change of their result: GP3 and GP4a attach GPU kernels to them by type id and version.
+
+pub mod band_select;
+pub mod blur;
+pub mod clamp;
+pub mod common;
+pub mod constant;
+pub mod convert;
+pub mod field_math;
+pub mod invert;
+pub mod mask_blend;
+pub mod noise;
+pub mod output;
+pub mod remap;
 
 use terrane_core::registry::Registry;
 
-/// Registers the nodes of this pack. Stub: no nodes yet (the pack owner adds them).
-pub fn register(_r: &mut Registry) {}
+/// Number of nodes of this pack.
+pub const NODE_COUNT: usize = 11;
+
+/// Registers the nodes of this pack.
+pub fn register(r: &mut Registry) {
+    r.add(noise::Noise);
+    r.add(constant::Constant);
+    r.add(field_math::FieldMath);
+    r.add(mask_blend::MaskBlend);
+    r.add(remap::Remap);
+    r.add(clamp::Clamp);
+    r.add(invert::Invert);
+    r.add(band_select::BandSelect);
+    r.add(convert::Convert);
+    r.add(blur::Blur);
+    r.add(output::Output);
+}
 
 #[cfg(test)]
 mod tests {
     use super::register;
+    use terrane_core::params::Params;
+    use terrane_core::registry::Registry;
     use terrane_testkit::cfg::Tier;
     use terrane_testkit::conformance::check_pack;
 
@@ -18,5 +65,52 @@ mod tests {
     #[test]
     fn check_pack_conformance() {
         check_pack(register, Tier::from_env()).assert_ok();
+    }
+
+    #[test]
+    fn register_adds_every_node_with_docs_and_tags() {
+        let mut r = Registry::new();
+        register(&mut r);
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+        assert_eq!(r.iter().count(), super::NODE_COUNT);
+        for n in r.iter() {
+            let s = n.spec();
+            assert!(s.type_id.starts_with("basic."), "{}", s.type_id);
+            assert!(!s.help.is_empty(), "{} has no help", s.type_id);
+            for p in s.params {
+                assert!(!p.help.is_empty(), "{}.{} has no help", s.type_id, p.id);
+            }
+            // every node evaluates its defaults without a parameter error
+            let _ = Params::defaults(s.params);
+        }
+        let tagged = |t: &str| r.by_tag(t).map(|n| n.spec().type_id).collect::<Vec<_>>();
+        assert_eq!(tagged("convert"), vec!["basic.convert"]);
+        assert_eq!(tagged("output"), vec!["basic.output"]);
+    }
+
+    /// The labels and type ids approved in docs/names.md.
+    #[test]
+    fn names_match_the_approved_list() {
+        let mut r = Registry::new();
+        register(&mut r);
+        let got: Vec<(&str, &str)> = r
+            .iter()
+            .map(|n| (n.spec().label, n.spec().type_id))
+            .collect();
+        for want in [
+            ("Noise", "basic.noise"),
+            ("Constant", "basic.constant"),
+            ("Field Math", "basic.field_math"),
+            ("Mask Blend", "basic.mask_blend"),
+            ("Remap", "basic.remap"),
+            ("Clamp", "basic.clamp"),
+            ("Invert", "basic.invert"),
+            ("Band Select", "basic.band_select"),
+            ("Convert", "basic.convert"),
+            ("Blur", "basic.blur"),
+            ("Output", "basic.output"),
+        ] {
+            assert!(got.contains(&want), "{want:?}");
+        }
     }
 }

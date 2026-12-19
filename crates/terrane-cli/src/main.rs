@@ -844,7 +844,13 @@ mod tests {
     #[test]
     fn registry_and_features() {
         let reg = registry();
-        assert_eq!(reg.is_empty(), !cfg!(feature = "trial-nodes"));
+        // the real packs are always registered (N01 on); the trial pack only with its feature
+        assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+        assert!(reg.get("basic.noise").is_some());
+        assert_eq!(
+            reg.get("trial.noise").is_some(),
+            cfg!(feature = "trial-nodes")
+        );
         assert_eq!(features().contains(&"gpu"), cfg!(feature = "gpu"));
     }
 }
