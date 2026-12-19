@@ -1,12 +1,14 @@
 //! GP1b on a real Vulkan device (lavapipe here): injected device faults and their errors, device
 //! loss with one re-creation and the switch-off, the watchdog, the buffer pool inside the budget,
-//! RAM charging and the heap query. One process, one GPU test at a time:
+//! RAM charging and the heap query. Every test holds [`serial`], so the file runs one GPU test at
+//! a time under the default parallel `cargo test` too (the tests share [`EXEC`], its faults,
+//! watchdog limit and pool cap, and time stalls against the watchdog):
 //!
-//! `tools/agent-env.sh GP1b gpu -- cargo test -p terrane-gpu --test robust -- --test-threads=1 --nocapture`
+//! `tools/agent-env.sh GP1b gpu -- cargo test -p terrane-gpu --test robust -- --nocapture`
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use terrane_core::ctx::{EvalCtx, MemBackend};
 use terrane_core::data::{Data, PortKind};
@@ -167,8 +169,27 @@ fn expected_bits() -> Vec<u32> {
     vec![0.25f32.to_bits(); (region().w * region().h) as usize]
 }
 
-/// The executor shared by tests that keep their device.
+/// The executor shared by tests that keep their device (use it through [`shared`]).
 static EXEC: LazyLock<Arc<WgpuExecutor>> = LazyLock::new(open);
+
+/// Held by every test of this file for its whole run.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+/// One test at a time: the lock of [`SERIAL`] (a test that failed while holding it does not stop
+/// the others).
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// [`EXEC`] in its starting state (no faults, a long watchdog limit, no pool cap), whatever an
+/// earlier test (perhaps a failed one) left behind. Call it while holding [`serial`].
+fn shared() -> Arc<WgpuExecutor> {
+    let e = EXEC.clone();
+    e.faults().clear();
+    e.watchdog().set_limit(Duration::from_secs(100));
+    e.shrink(u64::MAX);
+    e
+}
 
 // ---------------------------------------------------------------------------------------------
 // fault injection
@@ -176,7 +197,8 @@ static EXEC: LazyLock<Arc<WgpuExecutor>> = LazyLock::new(open);
 
 #[test]
 fn each_injected_fault_maps_to_its_gpu_error() {
-    let e = EXEC.clone();
+    let _serial = serial();
+    let e = shared();
     assert_eq!(run(&e), Ok(expected_bits()), "warm-up (pipeline compiled)");
     let limit = Duration::from_millis(250);
     let stall = FaultKind::Stall(Duration::from_millis(600));
@@ -258,6 +280,7 @@ fn each_injected_fault_maps_to_its_gpu_error() {
 
 #[test]
 fn a_simulated_device_loss_recreates_once_and_the_second_turns_off() {
+    let _serial = serial();
     let e = open();
     let events: Arc<Mutex<Vec<LostEvent>>> = Arc::default();
     let sink = events.clone();
@@ -368,6 +391,7 @@ fn slow_job(
 
 #[test]
 fn a_stalled_checkpoint_ends_in_timeout() {
+    let _serial = serial();
     let e = open();
     // the plan's limit for this adapter: 100 s on lavapipe (software)
     assert_eq!(
@@ -430,6 +454,7 @@ impl Rng {
 
 #[test]
 fn the_pool_never_exceeds_the_budget_in_a_random_allocation_test() {
+    let _serial = serial();
     let budget = 24 * MIB;
     let e = open_with(budget);
     let mut rng = Rng(0x6b1b);
@@ -521,6 +546,7 @@ fn the_pool_never_exceeds_the_budget_in_a_random_allocation_test() {
 
 #[test]
 fn out_of_memory_empties_the_pool_and_retries_once() {
+    let _serial = serial();
     let e = open();
     let grow = |e: &Arc<WgpuExecutor>| {
         e.run(0, &mut |gx: &mut dyn GpuCtx| {
@@ -560,7 +586,8 @@ fn out_of_memory_empties_the_pool_and_retries_once() {
 
 #[test]
 fn shrink_limits_the_pool() {
-    let e = EXEC.clone();
+    let _serial = serial();
+    let e = shared();
     e.shrink(u64::MAX);
     e.run(0, &mut |gx: &mut dyn GpuCtx| {
         for _ in 0..4 {
@@ -583,6 +610,7 @@ fn shrink_limits_the_pool() {
 
 #[test]
 fn ram_charging_is_visible_in_the_budget() {
+    let _serial = serial();
     let e = open();
     assert!(e.pool().host_memory(), "lavapipe: the pool is host memory");
     let ram = Budget::new(64 << 30);
@@ -624,7 +652,8 @@ fn ram_charging_is_visible_in_the_budget() {
 
 #[test]
 fn the_heap_query_is_in_the_capability_record() {
-    let e = EXEC.clone();
+    let _serial = serial();
+    let e = shared();
     let dev = e.device();
     let q = dev.heap().clone();
     println!("{}", q.describe());
