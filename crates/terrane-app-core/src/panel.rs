@@ -1,4 +1,349 @@
-//! Panel trait and AppCtx
+//! Panel trait and AppCtx (plan 2.8). Owner: A0.
 //!
-//! Stub module written by E0a. Owner: A0. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Every panel crate implements [`Panel`]; the app lists its panels once (the registration list
+//! in `terrane-app/src/panels.rs`) and hands them to [`crate::core::AppCore::new`]. The core lays
+//! the panels out by [`Slot`] and calls [`Panel::ui`] with an [`AppCtx`] each frame. Several
+//! panels in one slot share it through tabs (Graph and Stack in the centre, Ctrl+1 / Ctrl+2).
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::fmt;
+use std::path::PathBuf;
+
+use egui::Ui;
+use terrane_ui_kit::widgets::toast::Toasts;
+
+use crate::ctx::{GpuHandles, HostInfo, HostRequests};
+use crate::file_browser::{FileBrowser, FileChoice};
+
+/// Stable id of a panel (`"graph"`, `"stack"`, `"inspector"` ...). Also used by
+/// `Action::Panel(PanelId, ..)` (A1) and as the pane name in the `HitRegistry`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PanelId(pub &'static str);
+
+impl PanelId {
+    /// The id text.
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl fmt::Display for PanelId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+/// Where a panel lives in the main window (the Main screen of the mockup).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Slot {
+    /// In-window menu bar (File, Edit, View ...), top.
+    MenuBar,
+    /// Toolbar under the menu bar (44 px).
+    Toolbar,
+    /// Left side panel (240, 200-360).
+    Sidebar,
+    /// Upper part of the centre: the 3D viewport.
+    Viewport,
+    /// Lower part of the centre: Graph / Stack editors (tabs).
+    Editor,
+    /// Right side panel (300, 260-420).
+    Inspector,
+    /// Status bar at the bottom.
+    StatusBar,
+}
+
+impl Slot {
+    /// Every slot, in layout order.
+    pub const ALL: [Slot; 7] = [
+        Slot::MenuBar,
+        Slot::Toolbar,
+        Slot::Sidebar,
+        Slot::Viewport,
+        Slot::Editor,
+        Slot::Inspector,
+        Slot::StatusBar,
+    ];
+
+    /// Pane name used in the `HitRegistry` (`pane` targets of scripts).
+    pub const fn pane(self) -> &'static str {
+        match self {
+            Slot::MenuBar => "menubar",
+            Slot::Toolbar => "toolbar",
+            Slot::Sidebar => "sidebar",
+            Slot::Viewport => "viewport",
+            Slot::Editor => "editor",
+            Slot::Inspector => "inspector",
+            Slot::StatusBar => "statusbar",
+        }
+    }
+}
+
+/// A panel of the main window.
+pub trait Panel {
+    /// Stable id.
+    fn id(&self) -> PanelId;
+    /// Title shown on its tab (sentence case), e.g. "Graph".
+    fn title(&self) -> &str;
+    /// The slot the panel lives in.
+    fn slot(&self) -> Slot;
+    /// Shortcut shown on the tab, e.g. "Ctrl 1" (only for slots with tabs).
+    fn shortcut(&self) -> Option<&str> {
+        None
+    }
+    /// Draw the panel into `ui` (the slot's area, frame and margins already applied).
+    fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>);
+}
+
+/// A type map for state that panels share without a field in [`AppCtx`] (one value per type).
+#[derive(Default)]
+pub struct Extensions {
+    map: HashMap<TypeId, Box<dyn Any>>,
+}
+
+impl Extensions {
+    /// An empty map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Insert a value, returning the previous one of the same type.
+    pub fn insert<T: Any>(&mut self, value: T) -> Option<T> {
+        self.map
+            .insert(TypeId::of::<T>(), Box::new(value))
+            .and_then(|b| b.downcast::<T>().ok().map(|b| *b))
+    }
+
+    /// The value of type `T`, if any.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.map.get(&TypeId::of::<T>())?.downcast_ref::<T>()
+    }
+
+    /// The value of type `T`, mutable.
+    pub fn get_mut<T: Any>(&mut self) -> Option<&mut T> {
+        self.map.get_mut(&TypeId::of::<T>())?.downcast_mut::<T>()
+    }
+
+    /// The value of type `T`, inserted with `Default` when missing.
+    pub fn get_or_default<T: Any + Default>(&mut self) -> &mut T {
+        let b = self
+            .map
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(T::default()));
+        match b.downcast_mut::<T>() {
+            Some(v) => v,
+            // The key is the TypeId of T, so the box always holds a T.
+            None => unreachable!("Extensions: entry of another type"),
+        }
+    }
+
+    /// Remove and return the value of type `T`.
+    pub fn remove<T: Any>(&mut self) -> Option<T> {
+        self.map
+            .remove(&TypeId::of::<T>())
+            .and_then(|b| b.downcast::<T>().ok().map(|b| *b))
+    }
+
+    /// Number of values.
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// No values.
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+impl fmt::Debug for Extensions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Extensions")
+            .field("len", &self.map.len())
+            .finish()
+    }
+}
+
+/// File-browser requests and results of panels (one browser open at a time).
+#[derive(Debug, Default)]
+pub struct FileDialogs {
+    /// The browser the core shows, with the tag of the panel that asked.
+    pub(crate) open: Option<(String, FileBrowser)>,
+    /// Finished choices by tag, taken by the panel that asked.
+    pub(crate) results: HashMap<String, Option<FileChoice>>,
+}
+
+impl FileDialogs {
+    /// Whether a browser is open.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Tag of the open browser.
+    pub fn open_tag(&self) -> Option<&str> {
+        self.open.as_ref().map(|(t, _)| t.as_str())
+    }
+}
+
+/// What a panel gets each frame (plan 2.8). A1 adds the document state, selection, dispatcher
+/// and engine bridge as fields; panels share other things through [`Extensions`].
+pub struct AppCtx<'a> {
+    /// The GPU side of this frame (viewport image, compute runtime, device state).
+    pub gpu: &'a GpuHandles,
+    /// The host and its command-line facts.
+    pub host: &'a HostInfo,
+    /// Requests to the host (viewport size, screenshot, close, repaint).
+    pub requests: &'a mut HostRequests,
+    /// Toasts for background events.
+    pub toasts: &'a mut Toasts,
+    /// Shared state of panels.
+    pub ext: &'a mut Extensions,
+    /// The in-app file browser.
+    pub files: &'a mut FileDialogs,
+}
+
+impl AppCtx<'_> {
+    /// Open the in-app file browser for `tag` (replaces a browser that is open). The choice is
+    /// returned later by [`AppCtx::take_file_choice`] with the same tag.
+    pub fn open_file_browser(&mut self, tag: impl Into<String>, browser: FileBrowser) {
+        self.files.open = Some((tag.into(), browser));
+    }
+
+    /// The result for `tag` once the browser closed: `Some(Some(choice))` when a file was
+    /// chosen, `Some(None)` when it was cancelled, `None` while nothing is there.
+    pub fn take_file_choice(&mut self, tag: &str) -> Option<Option<FileChoice>> {
+        self.files.results.remove(tag)
+    }
+
+    /// The chosen path for `tag`, if the browser closed with a choice.
+    pub fn take_file_path(&mut self, tag: &str) -> Option<PathBuf> {
+        self.take_file_choice(tag).flatten().map(|c| c.path)
+    }
+}
+
+/// A panel that only reserves its slot: a title and an empty state. Used for slots whose
+/// real panel has not landed yet (the app shell of A0).
+pub struct PlaceholderPanel {
+    id: PanelId,
+    title: String,
+    slot: Slot,
+    shortcut: Option<String>,
+}
+
+impl PlaceholderPanel {
+    /// A placeholder for `id` in `slot`.
+    pub fn new(id: &'static str, title: impl Into<String>, slot: Slot) -> Self {
+        Self {
+            id: PanelId(id),
+            title: title.into(),
+            slot,
+            shortcut: None,
+        }
+    }
+
+    /// With a tab shortcut ("Ctrl 1").
+    pub fn with_shortcut(mut self, keys: impl Into<String>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+}
+
+impl Panel for PlaceholderPanel {
+    fn id(&self) -> PanelId {
+        self.id
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn slot(&self) -> Slot {
+        self.slot
+    }
+
+    fn shortcut(&self) -> Option<&str> {
+        self.shortcut.as_deref()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _cx: &mut AppCtx<'_>) {
+        crate::core::placeholder_body(ui, &self.title);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_id_shows_its_text() {
+        let id = PanelId("graph");
+        assert_eq!(id.as_str(), "graph");
+        assert_eq!(id.to_string(), "graph");
+    }
+
+    #[test]
+    fn slots_have_unique_pane_names() {
+        let mut names: Vec<_> = Slot::ALL.iter().map(|s| s.pane()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Slot::ALL.len());
+        assert_eq!(Slot::Viewport.pane(), "viewport");
+    }
+
+    #[test]
+    fn extensions_store_one_value_per_type() {
+        let mut e = Extensions::new();
+        assert!(e.is_empty());
+        assert_eq!(e.insert(3u32), None);
+        assert_eq!(e.insert(4u32), Some(3));
+        e.insert(String::from("a"));
+        assert_eq!(e.len(), 2);
+        assert_eq!(e.get::<u32>(), Some(&4));
+        *e.get_mut::<u32>().unwrap() += 1;
+        assert_eq!(e.get::<u32>(), Some(&5));
+        e.get_or_default::<Vec<u8>>().push(1);
+        assert_eq!(e.get::<Vec<u8>>(), Some(&vec![1]));
+        assert_eq!(e.remove::<String>(), Some("a".into()));
+        assert_eq!(e.get::<String>(), None);
+        assert!(format!("{e:?}").contains("len"));
+    }
+
+    #[test]
+    fn placeholder_reports_its_identity() {
+        let p = PlaceholderPanel::new("graph", "Graph", Slot::Editor).with_shortcut("Ctrl 1");
+        assert_eq!(p.id(), PanelId("graph"));
+        assert_eq!(p.title(), "Graph");
+        assert_eq!(p.slot(), Slot::Editor);
+        assert_eq!(p.shortcut(), Some("Ctrl 1"));
+    }
+
+    #[test]
+    fn file_choices_are_taken_once_by_tag() {
+        let gpu = GpuHandles::none();
+        let host = HostInfo::default();
+        let mut req = HostRequests::default();
+        let mut toasts = Toasts::new();
+        let mut ext = Extensions::new();
+        let mut files = FileDialogs::default();
+        let mut cx = AppCtx {
+            gpu: &gpu,
+            host: &host,
+            requests: &mut req,
+            toasts: &mut toasts,
+            ext: &mut ext,
+            files: &mut files,
+        };
+        cx.open_file_browser("open", FileBrowser::open_file("/"));
+        assert!(cx.files.is_open());
+        assert_eq!(cx.files.open_tag(), Some("open"));
+        cx.files.results.insert(
+            "open".into(),
+            Some(FileChoice {
+                path: "/a.terrane".into(),
+            }),
+        );
+        assert_eq!(cx.take_file_path("open"), Some(PathBuf::from("/a.terrane")));
+        assert_eq!(cx.take_file_choice("open"), None);
+        cx.files.results.insert("save".into(), None);
+        assert_eq!(cx.take_file_choice("save"), Some(None));
+    }
+}

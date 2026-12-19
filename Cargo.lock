@@ -3768,14 +3768,17 @@ dependencies = [
 name = "terrane-app"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "clap",
  "eframe",
  "egui",
  "egui-wgpu",
  "egui_extras",
  "egui_kittest",
+ "image",
  "pollster",
  "rfd",
+ "serde",
  "serde_json",
  "tempfile",
  "terrane-app-core",
@@ -3785,6 +3788,7 @@ dependencies = [
  "terrane-gpu-kernels",
  "terrane-light",
  "terrane-nodes",
+ "terrane-pack-trial",
  "terrane-panel-build",
  "terrane-panel-colors",
  "terrane-panel-graph",

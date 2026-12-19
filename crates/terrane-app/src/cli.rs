@@ -1,4 +1,288 @@
-//! app command-line flags
+//! App command-line flags (plan 4, Automation). Owner: A0.
 //!
-//! Stub module written by E0a. Owner: A0. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Every flag of the plan is parsed here so later packages only fill in behaviour. A0 implements
+//! `--screenshot`, `--window-size`, `--ui-scale`, `--theme`, `--no-animations`, `--threads`,
+//! `--compute`, `--gpu-adapter`, `--gpu-allow-software`, `--dump-ui` and `--offscreen`, plus the
+//! hidden test flags `--frames`, `--simulate-device-loss` and `--measure-frame-time`. The others
+//! are accepted and reported as not available yet.
+
+use std::path::PathBuf;
+
+use clap::Parser;
+use terrane_core::eval::threads::ThreadSetting;
+use terrane_core::gpu::types::ComputePolicy;
+use terrane_ui_kit::theme::ThemeMode;
+
+/// Default window size (plan 4).
+pub const DEFAULT_WINDOW: [u32; 2] = [1600, 1000];
+/// Minimum window size (plan 4).
+pub const MIN_WINDOW: [u32; 2] = [1100, 700];
+
+/// `terrane-app` command line.
+#[derive(Clone, Debug, Default, Parser)]
+#[command(
+    name = "terrane-app",
+    version,
+    about = "Terrane: procedural terrain design"
+)]
+pub struct Args {
+    /// Project to open.
+    pub file: Option<PathBuf>,
+    /// Start from a template.
+    #[arg(long, value_name = "NAME")]
+    pub template: Option<String>,
+    /// Load the fixture documents (tests).
+    #[arg(long)]
+    pub fixtures: bool,
+    /// Run a JSON Lines script.
+    #[arg(long, value_name = "FILE")]
+    pub script: Option<PathBuf>,
+    /// Quit when the script ends.
+    #[arg(long)]
+    pub exit_after_script: bool,
+    /// Write a PNG of the window after the first frames, then quit (unless a script runs).
+    #[arg(long, value_name = "FILE.png")]
+    pub screenshot: Option<PathBuf>,
+    /// Window size, e.g. 1600x1000 (at least 1100x700).
+    #[arg(long, value_name = "WxH", value_parser = parse_size)]
+    pub window_size: Option<[u32; 2]>,
+    /// UI scale 0.8 to 2.0.
+    #[arg(long, value_name = "S", value_parser = parse_scale)]
+    pub ui_scale: Option<f32>,
+    /// Theme: dark, light or system.
+    #[arg(long, value_name = "dark|light|system", value_parser = parse_theme)]
+    pub theme: Option<ThemeMode>,
+    /// Turn animations off.
+    #[arg(long)]
+    pub no_animations: bool,
+    /// Fixed frame time in seconds for scripts.
+    #[arg(long, value_name = "S")]
+    pub fixed_dt: Option<f32>,
+    /// Settings folder instead of $XDG_CONFIG_HOME/terrane.
+    #[arg(long, value_name = "DIR")]
+    pub config_dir: Option<PathBuf>,
+    /// Preview resolution.
+    #[arg(long, value_name = "PX")]
+    pub preview_res: Option<u32>,
+    /// Evaluation threads: a number or auto.
+    #[arg(long, value_name = "N|auto", value_parser = parse_threads)]
+    pub threads: Option<ThreadSetting>,
+    /// Compute policy: auto, cpu or gpu.
+    #[arg(long, value_name = "auto|cpu|gpu", value_parser = parse_compute)]
+    pub compute: Option<ComputePolicy>,
+    /// GPU adapter for compute: a name (substring) or an index.
+    #[arg(long, value_name = "NAME|INDEX")]
+    pub gpu_adapter: Option<String>,
+    /// Let compute use a software adapter (lavapipe).
+    #[arg(long)]
+    pub gpu_allow_software: bool,
+    /// Write the UI dump (HitRegistry and AccessKit labels) as JSON to FILE, or "-" for stdout,
+    /// then quit (unless a script runs).
+    #[arg(long, value_name = "FILE|-")]
+    pub dump_ui: Option<String>,
+    /// Record frames to a folder or a pipe.
+    #[arg(long, value_name = "DIR|PIPE")]
+    pub record_frames: Option<PathBuf>,
+    /// Log as JSON lines on stderr.
+    #[arg(long)]
+    pub log_json: bool,
+    /// Run without a window (kittest host with its own device).
+    #[arg(long)]
+    pub offscreen: bool,
+    /// Frames to draw before --screenshot / --dump-ui act (default 5).
+    #[arg(long, hide = true, value_name = "N")]
+    pub frames: Option<u32>,
+    /// Simulate a loss of the viewport device after N frames (test).
+    #[arg(long, hide = true, value_name = "N")]
+    pub simulate_device_loss: Option<u32>,
+    /// Measure the viewport frame time of the 150k-triangle test scene at 800 x 500, print it as
+    /// JSON and quit.
+    #[arg(long, hide = true)]
+    pub measure_frame_time: bool,
+}
+
+impl Args {
+    /// The window size (default 1600 x 1000, at least the minimum).
+    pub fn window(&self) -> [u32; 2] {
+        let [w, h] = self.window_size.unwrap_or(DEFAULT_WINDOW);
+        [w.max(MIN_WINDOW[0]), h.max(MIN_WINDOW[1])]
+    }
+
+    /// Frames before one-shot outputs.
+    pub fn settle_frames(&self) -> u32 {
+        self.frames.unwrap_or(5).max(2)
+    }
+
+    /// The app quits after the one-shot outputs (`--screenshot`, `--dump-ui`) when no script
+    /// runs.
+    pub fn one_shot(&self) -> bool {
+        self.script.is_none() && (self.screenshot.is_some() || self.dump_ui.is_some())
+    }
+
+    /// Flags that are accepted but have no behaviour yet (named for a warning).
+    pub fn not_available(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        let mut add = |on: bool, name: &'static str| {
+            if on {
+                v.push(name);
+            }
+        };
+        add(self.file.is_some(), "FILE");
+        add(self.template.is_some(), "--template");
+        add(self.fixtures, "--fixtures");
+        add(self.script.is_some(), "--script");
+        add(self.exit_after_script, "--exit-after-script");
+        add(self.fixed_dt.is_some(), "--fixed-dt");
+        add(self.config_dir.is_some(), "--config-dir");
+        add(self.preview_res.is_some(), "--preview-res");
+        add(self.record_frames.is_some(), "--record-frames");
+        add(self.log_json, "--log-json");
+        v
+    }
+}
+
+/// `WxH`.
+pub fn parse_size(s: &str) -> Result<[u32; 2], String> {
+    let (w, h) = s
+        .trim()
+        .split_once(['x', 'X'])
+        .ok_or_else(|| format!("{s:?}: write the size as WIDTHxHEIGHT, e.g. 1600x1000"))?;
+    let w: u32 = w.trim().parse().map_err(|_| format!("{s:?}: bad width"))?;
+    let h: u32 = h.trim().parse().map_err(|_| format!("{s:?}: bad height"))?;
+    if w == 0 || h == 0 || w > 16384 || h > 16384 {
+        return Err(format!("{s:?}: the size must be 1 to 16384 per side"));
+    }
+    Ok([w, h])
+}
+
+/// UI scale in 0.8 ..= 2.0.
+pub fn parse_scale(s: &str) -> Result<f32, String> {
+    let v: f32 = s
+        .trim()
+        .parse()
+        .map_err(|_| format!("{s:?}: not a number"))?;
+    if !(0.8..=2.0).contains(&v) {
+        return Err(format!("{s:?}: the UI scale must be 0.8 to 2.0"));
+    }
+    Ok(v)
+}
+
+/// `dark`, `light` or `system`.
+pub fn parse_theme(s: &str) -> Result<ThemeMode, String> {
+    ThemeMode::parse(s).ok_or_else(|| format!("{s:?}: use dark, light or system"))
+}
+
+/// `auto`, `cpu` or `gpu`.
+pub fn parse_compute(s: &str) -> Result<ComputePolicy, String> {
+    ComputePolicy::parse(s).ok_or_else(|| format!("{s:?}: use auto, cpu or gpu"))
+}
+
+/// `auto` or a whole number.
+pub fn parse_threads(s: &str) -> Result<ThreadSetting, String> {
+    match s.parse::<ThreadSetting>() {
+        Ok(ThreadSetting::Inherit) => Err(format!("{s:?}: use auto or a number")),
+        Ok(t) => Ok(t),
+        Err(_) => Err(format!("{s:?}: use auto or a number")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(a: &[&str]) -> Result<Args, clap::Error> {
+        Args::try_parse_from(std::iter::once("terrane-app").chain(a.iter().copied()))
+    }
+
+    #[test]
+    fn every_plan_flag_parses() {
+        let a = parse(&[
+            "p.terrane",
+            "--template",
+            "Blank",
+            "--fixtures",
+            "--script",
+            "s.jsonl",
+            "--exit-after-script",
+            "--screenshot",
+            "o.png",
+            "--window-size",
+            "1280x800",
+            "--ui-scale",
+            "1.25",
+            "--theme",
+            "light",
+            "--no-animations",
+            "--fixed-dt",
+            "0.016",
+            "--config-dir",
+            "/tmp/c",
+            "--preview-res",
+            "1024",
+            "--threads",
+            "2",
+            "--compute",
+            "cpu",
+            "--gpu-adapter",
+            "llvmpipe",
+            "--gpu-allow-software",
+            "--dump-ui",
+            "-",
+            "--record-frames",
+            "/tmp/f",
+            "--log-json",
+            "--offscreen",
+        ])
+        .unwrap();
+        assert_eq!(a.window_size, Some([1280, 800]));
+        assert_eq!(a.window(), [1280, 800]);
+        assert_eq!(a.ui_scale, Some(1.25));
+        assert_eq!(a.theme, Some(ThemeMode::Light));
+        assert_eq!(a.threads, Some(ThreadSetting::Count(2)));
+        assert_eq!(a.compute, Some(ComputePolicy::CpuOnly));
+        assert_eq!(a.gpu_adapter.as_deref(), Some("llvmpipe"));
+        assert!(a.gpu_allow_software && a.offscreen && a.no_animations);
+        assert_eq!(a.dump_ui.as_deref(), Some("-"));
+        assert!(!a.one_shot(), "a script runs");
+        assert_eq!(a.not_available().len(), 10);
+    }
+
+    #[test]
+    fn defaults_and_one_shot() {
+        let a = parse(&[]).unwrap();
+        assert_eq!(a.window(), DEFAULT_WINDOW);
+        assert_eq!(a.settle_frames(), 5);
+        assert!(!a.one_shot());
+        assert!(a.not_available().is_empty());
+        let a = parse(&[
+            "--screenshot",
+            "x.png",
+            "--frames",
+            "1",
+            "--window-size",
+            "800x600",
+        ])
+        .unwrap();
+        assert!(a.one_shot());
+        assert_eq!(a.settle_frames(), 2);
+        assert_eq!(a.window(), MIN_WINDOW, "clamped to the minimum");
+    }
+
+    #[test]
+    fn bad_values_are_refused() {
+        assert!(parse(&["--window-size", "big"]).is_err());
+        assert!(parse(&["--window-size", "0x10"]).is_err());
+        assert!(parse(&["--window-size", "10xq"]).is_err());
+        assert!(parse(&["--ui-scale", "3"]).is_err());
+        assert!(parse(&["--ui-scale", "x"]).is_err());
+        assert!(parse(&["--theme", "blue"]).is_err());
+        assert!(parse(&["--compute", "tpu"]).is_err());
+        assert!(parse(&["--threads", "many"]).is_err());
+        assert!(parse(&["--threads", "inherit"]).is_err());
+        assert_eq!(parse_threads("auto"), Ok(ThreadSetting::Auto));
+        assert_eq!(parse_size(" 10X20 "), Ok([10, 20]));
+        assert_eq!(parse_theme("system"), Ok(ThemeMode::MatchSystem));
+        assert_eq!(parse_compute("gpu"), Ok(ComputePolicy::GpuPreferred));
+        assert_eq!(parse_scale("0.8"), Ok(0.8));
+    }
+}

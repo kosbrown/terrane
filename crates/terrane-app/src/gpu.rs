@@ -1,4 +1,1069 @@
-//! compute executor and GpuRegistry set-up
+//! Compute executor and GpuRegistry set-up, the viewport device-lost handler and the offscreen
+//! test scene (plan 2.7, 2.8, 2.10). Owner: A0.
 //!
-//! Stub module written by E0a. Owner: A0. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! - [`open_compute`] opens the compute runtime of `terrane-gpu` on its own device, on the same
+//!   adapter as the window unless the user chose another (`--gpu-adapter`), and builds the
+//!   [`GpuRegistry`] with `terrane_gpu_kernels::attach`. A software adapter (lavapipe) is opened
+//!   too, so the executor exists, but [`SoftwareGate`] reports it as not allowed unless
+//!   `--gpu-allow-software` (or `TERRANE_GPU_ALLOW_SOFTWARE=1`) was given: the planner then
+//!   answers `CpuReason::SoftwareAdapter` and Auto never uses it.
+//! - [`LostSignal`] and [`install_lost_handler`]: the device-lost callback of the viewport
+//!   device; the host turns the signal into `GpuHandles::device_lost`, and the core autosaves and
+//!   shows the restart banner. `--simulate-device-loss N` raises the same signal.
+//! - [`Scene`]: the offscreen viewport image of the shell, a 150,152-triangle height field drawn
+//!   with the default Isometric camera (orthographic, azimuth 45, elevation 35.264), the same in
+//!   both hosts; [`measure_frame_time`] times it at 800 x 500 (the software triangle budget of
+//!   plan 2.7). A7's render bridge replaces the scene with `terrane-view`.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use terrane_core::eval::sched::CancelFlag;
+use terrane_core::eval::threads::EvalPool;
+use terrane_core::gpu::registry::GpuRegistry;
+use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus, SelfTest};
+use terrane_core::registry::Registry;
+use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
+use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
+
+use terrane_app_core::ctx::ComputeHandles;
+
+// ---------------------------------------------------------------------------------------------
+// Compute
+
+/// The executor as the engine sees it: the runtime with its software flag set to what the user
+/// allowed, so the planner refuses a software adapter unless allowed.
+pub struct SoftwareGate {
+    inner: Arc<WgpuExecutor>,
+    caps: GpuCaps,
+}
+
+impl SoftwareGate {
+    /// Wrap `inner`; `allow_software` is the user's choice.
+    pub fn new(inner: Arc<WgpuExecutor>, allow_software: bool) -> Self {
+        let mut caps = inner.device().caps().clone();
+        caps.allow_software = allow_software;
+        Self { inner, caps }
+    }
+}
+
+impl GpuExecutor for SoftwareGate {
+    fn caps(&self) -> &GpuCaps {
+        &self.caps
+    }
+    fn selftest(&self, type_id: &str, kernel_version: u32) -> SelfTest {
+        self.inner.selftest(type_id, kernel_version)
+    }
+    fn run(&self, reserve_bytes: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError> {
+        self.inner.run(reserve_bytes, job)
+    }
+    fn run_cancellable(
+        &self,
+        reserve_bytes: u64,
+        cancel: &dyn CancelFlag,
+        job: &mut GpuJob<'_>,
+    ) -> Result<(), GpuError> {
+        self.inner.run_cancellable(reserve_bytes, cancel, job)
+    }
+    fn shrink(&self, bytes: u64) {
+        self.inner.shrink(bytes)
+    }
+    fn status(&self) -> GpuStatus {
+        self.inner.status()
+    }
+}
+
+/// Inputs of [`open_compute`].
+#[derive(Clone, Debug, Default)]
+pub struct ComputeRequest {
+    /// `--gpu-adapter` (a name substring or an index).
+    pub adapter: Option<String>,
+    /// `--gpu-allow-software`.
+    pub allow_software: bool,
+    /// The window's adapter name: used when the user chose none.
+    pub window_adapter: Option<String>,
+    /// The pool for the CPU parts of kernels (`gx.cpu`); the GPU lane when `None`.
+    pub eval_pool: Option<Arc<EvalPool>>,
+}
+
+/// The result of [`open_compute`]: the handles (if any device opened) and log lines.
+pub struct ComputeOpen {
+    pub handles: Option<ComputeHandles>,
+    pub notes: Vec<String>,
+}
+
+/// The kernel registry of the registered nodes, with every built-in kernel attached (and the
+/// trial pack's with the feature `trial-nodes`). Problems go to `notes`.
+pub fn kernel_registry(notes: &mut Vec<String>) -> GpuRegistry {
+    let mut nodes = Registry::new();
+    terrane_nodes::register_all(&mut nodes);
+    let mut kernels = GpuRegistry::for_nodes(&nodes);
+    terrane_gpu_kernels::attach(&mut kernels);
+    #[cfg(feature = "trial-nodes")]
+    terrane_pack_trial::attach_gpu(&mut kernels);
+    for p in kernels.problems() {
+        notes.push(format!("compute: kernel not attached: {p}"));
+    }
+    kernels
+}
+
+/// Open the compute executor on its own device. Never panics: with no usable Vulkan adapter it
+/// returns no handles and a note.
+pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
+    let mut notes = Vec::new();
+    let env = AdapterChoice::from_env();
+    let allow = req.allow_software || env.allow_software;
+    let user_selector = match req.adapter.as_deref() {
+        Some(a) => match AdapterSelector::parse(a) {
+            Some(s) => Some(s),
+            None => {
+                notes.push("compute: --gpu-adapter is empty; ignored".into());
+                None
+            }
+        },
+        None => env.selector.clone(),
+    };
+    // The executor is opened with software allowed so that it exists on lavapipe; the gate
+    // below tells the planner what the user allowed.
+    let base = AdapterChoice {
+        selector: None,
+        allow_software: true,
+    };
+    let mut attempts: Vec<AdapterChoice> = Vec::new();
+    match (&user_selector, &req.window_adapter) {
+        (Some(s), _) => attempts.push(base.clone().with_selector(s.clone())),
+        (None, Some(w)) => {
+            attempts.push(base.clone().with_selector(AdapterSelector::Name(w.clone())));
+            attempts.push(base.clone());
+        }
+        (None, None) => attempts.push(base.clone()),
+    }
+    let mut last_err = String::new();
+    for choice in attempts {
+        let opts = ExecutorOptions {
+            choice,
+            eval_pool: req.eval_pool.clone(),
+            ..ExecutorOptions::default()
+        };
+        match WgpuExecutor::open(opts) {
+            Ok(exec) => {
+                let exec = Arc::new(exec);
+                let kernels = kernel_registry(&mut notes);
+                let gate = SoftwareGate::new(exec, allow);
+                let caps = gate.caps().clone();
+                notes.push(format!(
+                    "compute: {} ({} kernels){}",
+                    terrane_gpu::caps::summary_line(&caps),
+                    kernels.len(),
+                    if caps.usable() {
+                        ""
+                    } else {
+                        "; software adapter: Auto stays on the CPU (--gpu-allow-software to use it)"
+                    }
+                ));
+                return ComputeOpen {
+                    handles: Some(ComputeHandles {
+                        executor: Arc::new(gate),
+                        kernels: Arc::new(kernels),
+                    }),
+                    notes,
+                };
+            }
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    notes.push(format!(
+        "compute: no Vulkan compute device ({last_err}); CPU"
+    ));
+    ComputeOpen {
+        handles: None,
+        notes,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Device loss
+
+/// Set once when the viewport device is lost (by the driver callback or the simulation).
+#[derive(Clone, Debug, Default)]
+pub struct LostSignal(Arc<Mutex<Option<String>>>);
+
+impl LostSignal {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record a loss (the first message is kept).
+    pub fn signal(&self, message: impl Into<String>) {
+        if let Ok(mut g) = self.0.lock()
+            && g.is_none()
+        {
+            *g = Some(message.into());
+        }
+    }
+
+    /// The loss message, if lost.
+    pub fn get(&self) -> Option<String> {
+        self.0.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// Install the device-lost callback of the viewport device.
+pub fn install_lost_handler(device: &wgpu::Device, signal: LostSignal) {
+    device.set_device_lost_callback(move |reason, message| {
+        signal.signal(format!("{reason:?}: {message}"));
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Offscreen test scene
+
+/// Quads per side of the scene grid: 2 x 274^2 = 150,152 triangles.
+pub const SCENE_GRID: u32 = 274;
+/// Size of the frame-time measurement (plan 2.7, A0).
+pub const MEASURE_SIZE: [u32; 2] = [800, 500];
+/// Colour format of the offscreen image. egui-wgpu samples native textures as gamma-encoded
+/// data, so the shader writes sRGB-encoded values into a plain `Rgba8Unorm` target (no view
+/// formats: the GL backend has none).
+pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Wait limit of one scene frame.
+const WAIT: Duration = Duration::from_secs(30);
+/// Isometric elevation in degrees (atan(1 / sqrt 2)).
+pub const ISO_ELEVATION_DEG: f32 = 35.264;
+/// Isometric azimuth in degrees.
+pub const ISO_AZIMUTH_DEG: f32 = 45.0;
+/// Canvas colour #121316, sRGB-encoded (the clear colour).
+const CANVAS: [f64; 3] = [18.0 / 255.0, 19.0 / 255.0, 22.0 / 255.0];
+/// Height of the water plane in scene units.
+const SEA: f32 = 0.02;
+
+const SCENE_WGSL: &str = r#"
+struct U { right: vec4<f32>, up: vec4<f32>, dir: vec4<f32>, scale: vec4<f32>, sun: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: U;
+struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32> };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) h: f32 };
+
+@vertex fn vs(v: VIn) -> VOut {
+    var o: VOut;
+    let x = dot(u.right.xyz, v.pos) * u.scale.x;
+    let y = (dot(u.up.xyz, v.pos) - u.scale.z) * u.scale.y;
+    let z = 0.5 - dot(u.dir.xyz, v.pos) * 0.2;
+    o.clip = vec4<f32>(x, y, z, 1.0);
+    o.nrm = v.nrm;
+    o.h = v.pos.y;
+    return o;
+}
+
+fn encode(c: vec3<f32>) -> vec4<f32> {
+    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    let lo = x * 12.92;
+    let hi = 1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return vec4<f32>(select(hi, lo, x <= vec3<f32>(0.0031308)), 1.0);
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let n = normalize(i.nrm);
+    let lambert = max(dot(n, normalize(u.sun.xyz)), 0.0);
+    let sky = 0.5 + 0.5 * n.y;
+    if (i.h <= u.sun.w + 0.0005) {
+        let water = vec3<f32>(0.02, 0.12, 0.25);
+        return encode(water * (0.6 + 0.4 * lambert));
+    }
+    let t = clamp((i.h - u.sun.w) / 0.33, 0.0, 1.0);
+    let sand = vec3<f32>(0.42, 0.36, 0.22);
+    let grass = vec3<f32>(0.10, 0.20, 0.06);
+    let rock = vec3<f32>(0.20, 0.15, 0.11);
+    let snow = vec3<f32>(0.80, 0.82, 0.86);
+    var c = mix(sand, grass, smoothstep(0.0, 0.08, t));
+    c = mix(c, rock, smoothstep(0.35, 0.6, t));
+    c = mix(c, snow, smoothstep(0.72, 0.85, t) * smoothstep(0.5, 0.8, n.y));
+    return encode(c * (0.2 * sky + 0.85 * lambert));
+}
+"#;
+
+/// The scene's height at a grid point in [-1, 1]^2 (an island, scene units; at least [`SEA`]).
+pub fn scene_height(x: f32, z: f32) -> f32 {
+    let r = (x * x + z * z).sqrt();
+    // A ragged coast: the radius of the island wobbles with the angle and a little noise.
+    let wobble =
+        0.12 * (3.0 * x + 1.7).sin() * (2.6 * z - 0.4).cos() + 0.06 * (7.3 * x - 2.1 * z).sin();
+    let edge = (1.0 - r / (0.9 + wobble)).clamp(0.0, 1.0);
+    let island = edge * edge * (3.0 - 2.0 * edge);
+    let ridges = 0.45
+        + 0.25 * (5.1 * x + 1.3).sin() * (4.3 * z - 0.7).cos()
+        + 0.16 * ((11.7 * x + 3.0 * z).sin() * (9.1 * z - 2.0 * x).cos()).abs()
+        + 0.07 * (23.0 * x + 1.0).sin() * (19.0 * z + 2.0).sin()
+        + 0.03 * (47.0 * x - 13.0 * z).sin() * (41.0 * z + 7.0 * x).cos();
+    let peak = (-((x - 0.1).powi(2) + (z + 0.05).powi(2)) * 5.0).exp();
+    (0.42 * island * ridges * (0.45 + 0.9 * peak)).max(SEA)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    pos: [f32; 3],
+    nrm: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniform {
+    right: [f32; 4],
+    up: [f32; 4],
+    dir: [f32; 4],
+    scale: [f32; 4],
+    sun: [f32; 4],
+}
+
+fn mesh() -> (Vec<Vertex>, Vec<u32>) {
+    let n = SCENE_GRID + 1;
+    let step = 2.0 / SCENE_GRID as f32;
+    let e = step * 0.5;
+    let mut verts = Vec::with_capacity((n * n) as usize);
+    for j in 0..n {
+        for i in 0..n {
+            let x = -1.0 + i as f32 * step;
+            let z = -1.0 + j as f32 * step;
+            let h = scene_height(x, z);
+            let dx = scene_height(x + e, z) - scene_height(x - e, z);
+            let dz = scene_height(x, z + e) - scene_height(x, z - e);
+            let nv = [-dx, 2.0 * e, -dz];
+            let l = (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]).sqrt();
+            verts.push(Vertex {
+                pos: [x, h, z],
+                nrm: [nv[0] / l, nv[1] / l, nv[2] / l],
+            });
+        }
+    }
+    let mut idx = Vec::with_capacity((SCENE_GRID * SCENE_GRID * 6) as usize);
+    for j in 0..SCENE_GRID {
+        for i in 0..SCENE_GRID {
+            let a = j * n + i;
+            let b = a + 1;
+            let c = a + n;
+            let d = c + 1;
+            idx.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+    (verts, idx)
+}
+
+/// The camera vectors of an orbit view toward the origin: (right, up, toward the camera).
+pub fn orbit_basis(azimuth_deg: f32, elevation_deg: f32) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let (az, el) = (azimuth_deg.to_radians(), elevation_deg.to_radians());
+    let dir = [el.cos() * az.sin(), el.sin(), el.cos() * az.cos()];
+    // right = normalize(cross(world up, dir)) = (dir.z, 0, -dir.x) / |..|
+    let l = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt().max(1e-6);
+    let right = [dir[2] / l, 0.0, -dir[0] / l];
+    // up = cross(dir, right)
+    let up = [
+        dir[1] * right[2] - dir[2] * right[1],
+        dir[2] * right[0] - dir[0] * right[2],
+        dir[0] * right[1] - dir[1] * right[0],
+    ];
+    (right, up, dir)
+}
+
+fn uniform(size: [u32; 2]) -> Uniform {
+    let (right, up, dir) = orbit_basis(ISO_AZIMUTH_DEG, ISO_ELEVATION_DEG);
+    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+    // Frame the island: about 1.25 wide either side and 0.95 up and down.
+    let half_h = (0.95f32).max(1.25 / aspect) * 1.04;
+    let half_w = half_h * aspect;
+    Uniform {
+        right: [right[0], right[1], right[2], 0.0],
+        up: [up[0], up[1], up[2], 0.0],
+        dir: [dir[0], dir[1], dir[2], 0.0],
+        scale: [1.0 / half_w, 1.0 / half_h, 0.08, 0.0],
+        sun: [-0.45, 0.7, 0.35, SEA],
+    }
+}
+
+struct Target {
+    size: [u32; 2],
+    color: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+}
+
+/// The offscreen test scene.
+pub struct Scene {
+    pipeline: wgpu::RenderPipeline,
+    vbuf: wgpu::Buffer,
+    ibuf: wgpu::Buffer,
+    index_count: u32,
+    ubuf: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    target: Option<Target>,
+}
+
+impl Scene {
+    /// Build the mesh and pipeline on `device`.
+    pub fn new(device: &wgpu::Device) -> Self {
+        use wgpu::util::DeviceExt;
+        let (verts, idx) = mesh();
+        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrane-scene-vertices"),
+            contents: bytemuck::cast_slice(&verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrane-scene-indices"),
+            contents: bytemuck::cast_slice(&idx),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrane-scene-uniform"),
+            size: std::mem::size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("terrane-scene"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrane-scene"),
+            layout: &bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ubuf.as_entire_binding(),
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("terrane-scene"),
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("terrane-scene"),
+            source: wgpu::ShaderSource::Wgsl(SCENE_WGSL.into()),
+        });
+        let attrs = [
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 12,
+                shader_location: 1,
+            },
+        ];
+        let targets = [Some(wgpu::ColorTargetState {
+            format: SCENE_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrane-scene"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            vbuf,
+            ibuf,
+            index_count: idx.len() as u32,
+            ubuf,
+            bind,
+            target: None,
+        }
+    }
+
+    /// Triangles drawn per frame.
+    pub fn triangles(&self) -> u32 {
+        self.index_count / 3
+    }
+
+    /// The current target size.
+    pub fn size(&self) -> Option<[u32; 2]> {
+        self.target.as_ref().map(|t| t.size)
+    }
+
+    /// The colour texture view for the egui renderer (gamma-encoded bytes).
+    pub fn view(&self) -> Option<&wgpu::TextureView> {
+        self.target.as_ref().map(|t| &t.color_view)
+    }
+
+    /// Make the target `size` (clamped to 1 ..= the device's limit); true if it was recreated.
+    pub fn ensure_target(&mut self, device: &wgpu::Device, size: [u32; 2]) -> bool {
+        let max = device.limits().max_texture_dimension_2d.max(1);
+        let size = [size[0].clamp(1, max), size[1].clamp(1, max)];
+        if self.size() == Some(size) {
+            return false;
+        }
+        let extent = wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        };
+        let color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("terrane-scene-color"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SCENE_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("terrane-scene-depth"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        self.target = Some(Target {
+            size,
+            color_view: color.create_view(&Default::default()),
+            depth_view: depth.create_view(&Default::default()),
+            color,
+        });
+        true
+    }
+
+    /// Record and submit one frame into the target (none if there is no target).
+    pub fn render(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Option<wgpu::SubmissionIndex> {
+        let t = self.target.as_ref()?;
+        queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(&uniform(t.size)));
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("terrane-scene"),
+        });
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("terrane-scene"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: CANVAS[0],
+                            g: CANVAS[1],
+                            b: CANVAS[2],
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_vertex_buffer(0, self.vbuf.slice(..));
+            pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.index_count, 0, 0..1);
+        }
+        Some(queue.submit([enc.finish()]))
+    }
+
+    /// Render and wait; returns the wall time of the frame.
+    pub fn render_and_wait(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Duration, String> {
+        let t0 = Instant::now();
+        let idx = self.render(device, queue).ok_or("no target")?;
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: Some(WAIT),
+            })
+            .map_err(|e| format!("wait: {e}"))?;
+        Ok(t0.elapsed())
+    }
+
+    /// Read the colour target back as tightly packed RGBA8 rows (top row first).
+    pub fn read_back(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Vec<u8>, String> {
+        let t = self.target.as_ref().ok_or("no target")?;
+        let [w, h] = t.size;
+        let row = w * 4;
+        let padded =
+            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrane-scene-readback"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &t.color,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let idx = queue.submit([enc.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buf.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = tx.send(r);
+        });
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: Some(WAIT),
+            })
+            .map_err(|e| format!("wait: {e}"))?;
+        match rx.recv_timeout(WAIT) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(format!("map: {e}")),
+            Err(_) => return Err("map: no answer".into()),
+        }
+        let mut out = Vec::with_capacity((row * h) as usize);
+        {
+            let view = buf.get_mapped_range(..).map_err(|e| format!("map: {e}"))?;
+            for y in 0..h as usize {
+                let start = y * padded as usize;
+                out.extend_from_slice(&view[start..start + row as usize]);
+            }
+        }
+        buf.unmap();
+        Ok(out)
+    }
+}
+
+/// The viewport image of a host: the scene on the host's egui-wgpu device, registered as a
+/// native texture, re-rendered when its size changes (software mode repaints on change), and the
+/// device-lost state. Both hosts use it, so both show the same offscreen image.
+pub struct ViewportDriver {
+    scene: Option<Scene>,
+    texture: Option<egui::TextureId>,
+    dirty: bool,
+    lost: LostSignal,
+    info: terrane_app_core::ctx::RendererInfo,
+    error: Option<String>,
+}
+
+impl ViewportDriver {
+    /// A driver for a host whose egui renderer runs on `rs`; installs the device-lost callback.
+    pub fn new(rs: &egui_wgpu::RenderState) -> Self {
+        let lost = LostSignal::new();
+        install_lost_handler(&rs.device, lost.clone());
+        let i = rs.adapter.get_info();
+        Self {
+            scene: None,
+            texture: None,
+            dirty: true,
+            lost,
+            info: terrane_app_core::ctx::RendererInfo {
+                adapter: i.name,
+                backend: backend_name(i.backend),
+                software: i.device_type == wgpu::DeviceType::Cpu,
+                frame_ms: None,
+            },
+            error: None,
+        }
+    }
+
+    /// The loss signal (the simulation raises it too).
+    pub fn lost(&self) -> &LostSignal {
+        &self.lost
+    }
+
+    /// The renderer facts and the last frame time.
+    #[cfg(test)]
+    pub fn info(&self) -> &terrane_app_core::ctx::RendererInfo {
+        &self.info
+    }
+
+    /// The last render error, if any.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// The scene (for read-back in tests and dumps).
+    pub fn scene(&self) -> Option<&Scene> {
+        self.scene.as_ref()
+    }
+
+    /// Bring the image to `want` pixels (default [`MEASURE_SIZE`]) and fill the GPU part of the
+    /// frame's handles: the texture, the renderer facts and the loss message.
+    pub fn prepare(
+        &mut self,
+        rs: &egui_wgpu::RenderState,
+        want: Option<[u32; 2]>,
+        gpu: &mut terrane_app_core::ctx::GpuHandles,
+    ) {
+        gpu.renderer = self.info.clone();
+        if let Some(m) = self.lost.get() {
+            if let Some(id) = self.texture.take() {
+                rs.renderer.write().free_texture(&id);
+            }
+            self.scene = None;
+            gpu.viewport = None;
+            gpu.device_lost = Some(m);
+            return;
+        }
+        let scene = self.scene.get_or_insert_with(|| Scene::new(&rs.device));
+        let size = want.unwrap_or(MEASURE_SIZE);
+        if scene.ensure_target(&rs.device, size) {
+            self.dirty = true;
+        }
+        if self.dirty {
+            match scene.render_and_wait(&rs.device, &rs.queue) {
+                Ok(d) => {
+                    self.info.frame_ms = Some(d.as_secs_f64() * 1e3);
+                    self.error = None;
+                }
+                Err(e) => self.error = Some(e),
+            }
+            if let Some(view) = scene.view() {
+                let mut r = rs.renderer.write();
+                match self.texture {
+                    Some(id) => r.update_egui_texture_from_wgpu_texture(
+                        &rs.device,
+                        view,
+                        wgpu::FilterMode::Linear,
+                        id,
+                    ),
+                    None => {
+                        self.texture = Some(r.register_native_texture(
+                            &rs.device,
+                            view,
+                            wgpu::FilterMode::Linear,
+                        ))
+                    }
+                }
+            }
+            self.dirty = false;
+        }
+        gpu.renderer = self.info.clone();
+        gpu.viewport = match (self.texture, scene.size()) {
+            (Some(id), Some(size)) => Some(terrane_app_core::ctx::ViewportTexture { id, size }),
+            _ => None,
+        };
+        gpu.device_lost = None;
+    }
+
+    /// The image as RGBA8 rows with its size and checksum (for `--dump-ui` and tests).
+    pub fn read_back(&self, rs: &egui_wgpu::RenderState) -> Result<([u32; 2], Vec<u8>), String> {
+        let scene = self.scene.as_ref().ok_or("no viewport image")?;
+        let size = scene.size().ok_or("no viewport image")?;
+        Ok((size, scene.read_back(&rs.device, &rs.queue)?))
+    }
+}
+
+/// FNV-1a 64 of `bytes` (to compare viewport images between hosts).
+pub fn checksum(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Frame times of the test scene.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct FrameStats {
+    pub triangles: u32,
+    pub size: [u32; 2],
+    pub frames: usize,
+    /// The first frame (pipeline compile on a software adapter), excluded from the others.
+    pub first_ms: f64,
+    pub median_ms: f64,
+    pub p90_ms: f64,
+    pub min_ms: f64,
+    pub max_ms: f64,
+}
+
+/// Render the scene `frames` times at `size` (after one warm-up frame) and report the times.
+pub fn measure_frame_time(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 2],
+    frames: usize,
+) -> Result<FrameStats, String> {
+    let mut scene = Scene::new(device);
+    scene.ensure_target(device, size);
+    let first = scene.render_and_wait(device, queue)?;
+    let mut ms = Vec::with_capacity(frames);
+    for _ in 0..frames.max(1) {
+        ms.push(scene.render_and_wait(device, queue)?.as_secs_f64() * 1e3);
+    }
+    Ok(stats(
+        scene.triangles(),
+        size,
+        first.as_secs_f64() * 1e3,
+        ms,
+    ))
+}
+
+fn stats(triangles: u32, size: [u32; 2], first_ms: f64, mut ms: Vec<f64>) -> FrameStats {
+    ms.sort_by(f64::total_cmp);
+    let n = ms.len();
+    let at = |q: f64| {
+        ms.get(((n as f64 - 1.0) * q).round() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    FrameStats {
+        triangles,
+        size,
+        frames: n,
+        first_ms,
+        median_ms: at(0.5),
+        p90_ms: at(0.9),
+        min_ms: ms.first().copied().unwrap_or(0.0),
+        max_ms: ms.last().copied().unwrap_or(0.0),
+    }
+}
+
+/// The backend name as the UI shows it (`Vulkan`, `Gl`).
+pub fn backend_name(b: wgpu::Backend) -> String {
+    format!("{b:?}")
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use terrane_core::eval::backend::{BackendSnapshot, CpuReason, JobSize, NodeQuery};
+    use terrane_core::gpu::types::ComputePolicy;
+    use terrane_core::params::Params;
+    use terrane_core::spec::NodeSpec;
+
+    /// A device on lavapipe for tests (own instance), or `None` without Vulkan.
+    pub(crate) fn test_device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::VULKAN;
+        let inst = wgpu::Instance::new(desc);
+        let adapter =
+            pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .ok()?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some((adapter, device, queue))
+    }
+
+    #[test]
+    fn scene_mesh_has_the_planned_triangle_count() {
+        let (v, i) = mesh();
+        assert_eq!(v.len(), 275 * 275);
+        assert_eq!(i.len() / 3, 150_152);
+        assert!(i.iter().all(|&k| (k as usize) < v.len()));
+        assert!(v.iter().all(|p| p.pos[1] >= SEA && p.pos[1] < 0.6));
+        assert!(scene_height(2.0, 2.0) == SEA, "outside the island is sea");
+        assert!(scene_height(0.1, -0.05) > 0.2, "the peak");
+    }
+
+    #[test]
+    fn isometric_basis_is_orthonormal() {
+        let (r, u, d) = orbit_basis(ISO_AZIMUTH_DEG, ISO_ELEVATION_DEG);
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        for (a, b) in [(r, u), (u, d), (r, d)] {
+            assert!(dot(a, b).abs() < 1e-5);
+        }
+        for a in [r, u, d] {
+            assert!((dot(a, a) - 1.0).abs() < 1e-5);
+        }
+        // Isometric: the three axes project with equal length.
+        let len = |axis: [f32; 3]| (dot(axis, r).powi(2) + dot(axis, u).powi(2)).sqrt();
+        let (x, y, z) = (
+            len([1.0, 0.0, 0.0]),
+            len([0.0, 1.0, 0.0]),
+            len([0.0, 0.0, 1.0]),
+        );
+        assert!((x - y).abs() < 1e-3 && (y - z).abs() < 1e-3, "{x} {y} {z}");
+        let un = uniform([800, 500]);
+        assert!(un.scale[0] > 0.0 && un.scale[1] > 0.0);
+    }
+
+    #[test]
+    fn stats_and_checksum() {
+        let s = stats(10, [8, 5], 100.0, vec![3.0, 1.0, 2.0, 5.0, 4.0]);
+        assert_eq!(
+            (s.median_ms, s.min_ms, s.max_ms, s.frames),
+            (3.0, 1.0, 5.0, 5)
+        );
+        assert_eq!(s.p90_ms, 5.0);
+        assert_eq!(checksum(b""), 0xcbf2_9ce4_8422_2325);
+        assert_ne!(checksum(b"a"), checksum(b"b"));
+        assert_eq!(backend_name(wgpu::Backend::Vulkan), "Vulkan");
+    }
+
+    #[test]
+    fn lost_signal_keeps_the_first_message() {
+        let s = LostSignal::new();
+        assert!(s.get().is_none());
+        s.signal("first");
+        s.clone().signal("second");
+        assert_eq!(s.get().as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn a_destroyed_device_raises_the_lost_signal() {
+        let Some((_a, device, _q)) = test_device() else {
+            eprintln!("no Vulkan adapter: skipped");
+            return;
+        };
+        let s = LostSignal::new();
+        install_lost_handler(&device, s.clone());
+        device.destroy();
+        let _ = device.poll(wgpu::PollType::Poll);
+        assert!(
+            s.get().is_some_and(|m| m.starts_with("Destroyed")),
+            "{:?}",
+            s.get()
+        );
+    }
+
+    #[test]
+    fn scene_renders_the_island_on_the_canvas() {
+        let Some((_a, device, queue)) = test_device() else {
+            eprintln!("no Vulkan adapter: skipped");
+            return;
+        };
+        let mut scene = Scene::new(&device);
+        assert_eq!(scene.triangles(), 150_152);
+        assert!(scene.render(&device, &queue).is_none());
+        assert!(scene.read_back(&device, &queue).is_err());
+        assert!(scene.ensure_target(&device, [200, 120]));
+        assert!(!scene.ensure_target(&device, [200, 120]));
+        assert_eq!(scene.size(), Some([200, 120]));
+        assert!(scene.view().is_some());
+        scene.render_and_wait(&device, &queue).unwrap();
+        let px = scene.read_back(&device, &queue).unwrap();
+        assert_eq!(px.len(), 200 * 120 * 4);
+        // Corner: canvas #121316; centre: terrain.
+        assert_eq!(&px[0..4], &[0x12, 0x13, 0x16, 0xff]);
+        let c = (60 * 200 + 100) * 4;
+        assert_ne!(&px[c..c + 3], &[0x12, 0x13, 0x16]);
+        // Deterministic on the same device.
+        scene.render_and_wait(&device, &queue).unwrap();
+        assert_eq!(
+            checksum(&px),
+            checksum(&scene.read_back(&device, &queue).unwrap())
+        );
+        let st = measure_frame_time(&device, &queue, [80, 50], 3).unwrap();
+        assert_eq!((st.frames, st.triangles), (3, 150_152));
+    }
+
+    #[test]
+    fn compute_opens_on_lavapipe_but_auto_does_not_use_it() {
+        let open = open_compute(&ComputeRequest::default());
+        let Some(h) = open.handles else {
+            // No Vulkan: nothing panics, the app runs on the CPU.
+            assert!(
+                open.notes.iter().any(|n| n.contains("CPU")),
+                "{:?}",
+                open.notes
+            );
+            return;
+        };
+        let caps = h.executor.caps().clone();
+        if caps.kind != terrane_core::gpu::types::AdapterKind::Software
+            || std::env::var("TERRANE_GPU_ALLOW_SOFTWARE").is_ok()
+        {
+            return;
+        }
+        assert!(!h.usable(), "software adapter not allowed");
+        static SPEC: NodeSpec = NodeSpec::new("test.node", "Test", "test");
+        let params = Params::default();
+        let snap = BackendSnapshot::take(Some(&h.setup(ComputePolicy::Auto)), JobSize::new(64, 64));
+        let d = snap.plan(&NodeQuery::eval(&SPEC, &params, &["height"]));
+        assert_eq!(d.cpu_reason, Some(CpuReason::SoftwareAdapter));
+        // With --gpu-allow-software the gate opens.
+        let open = open_compute(&ComputeRequest {
+            allow_software: true,
+            ..Default::default()
+        });
+        let h2 = open.handles.expect("opened before");
+        assert!(h2.usable());
+        assert!(h2.executor.status().adapter.is_empty() || !h2.adapter().is_empty());
+    }
+
+    #[test]
+    fn a_bad_adapter_name_leaves_compute_off() {
+        let open = open_compute(&ComputeRequest {
+            adapter: Some("no-such-adapter-xyz".into()),
+            ..Default::default()
+        });
+        assert!(open.handles.is_none());
+        assert!(open.notes.iter().any(|n| n.contains("CPU")));
+    }
+
+    #[test]
+    fn kernel_registry_has_no_problems() {
+        let mut notes = Vec::new();
+        let _k = kernel_registry(&mut notes);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+}
