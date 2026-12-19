@@ -1,0 +1,27 @@
+# A2 sample script: open a fixture, check it, edit through the menu, undo with the keyboard.
+# Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run).
+{"caption": "Open the landscape fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"state": "/title", "eq": "Trial landscape - Terrane"}}
+{"assert": {"all": [{"label": "viewport", "role": "pane"}, {"label": "editor", "role": "pane"}]}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"caption": "Select everything and delete it from the Edit menu", "seconds": 2}
+{"key": "Ctrl+A"}
+{"assert": {"state": "/selection/nodes", "contains": 1}}
+{"click": {"label": "Edit", "role": "menu_button"}}
+{"wait": {"until": {"label": "Delete", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Delete", "role": "menu_item"}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 0}, {"state": "/doc/dirty", "eq": true}]}}
+{"assert": {"state": "/title", "contains": "Trial landscape"}}
+{"caption": "Undo brings the nodes back", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/history/can_redo", "eq": true}]}}
+{"click": {"label": "Stack", "role": "button"}}
+{"assert": {"state": "/tabs/editor", "eq": "stack"}}
+{"scroll": {"at": {"pane": "editor"}, "delta": [0, -60]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.5]}, "to": {"pane": "viewport", "uv": [0.6, 0.5]}, "steps": 6}}
+{"wait": {"seconds": 0.5}}
+{"screenshot": "sample_open_fixture.png"}
+{"dump_ui": "sample_open_fixture.json"}

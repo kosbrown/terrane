@@ -18,6 +18,7 @@ use terrane_ui_kit::theme::ThemeSettings;
 use crate::cli::{Args, MIN_WINDOW};
 use crate::gpu::{ComputeRequest, MEASURE_SIZE, ViewportDriver, measure_frame_time, open_compute};
 use crate::kittest_host::viewport_json;
+use crate::record::{ScriptSession, WindowShots, prepare_core, window_after_frame};
 
 /// Theme settings from the command line.
 pub fn theme_settings(args: &Args) -> ThemeSettings {
@@ -71,6 +72,13 @@ struct WindowApp {
     dumped: bool,
     measured: bool,
     exit: Arc<AtomicI32>,
+    /// A2: `--script` / `--record-frames`.
+    session: Option<ScriptSession>,
+    shots: WindowShots,
+    /// The render state and GPU handles of the last frame (for dumps between frames).
+    rs: Option<egui_wgpu::RenderState>,
+    last_gpu: GpuHandles,
+    closing: bool,
 }
 
 impl WindowApp {
@@ -143,6 +151,34 @@ impl WindowApp {
 }
 
 impl eframe::App for WindowApp {
+    /// A2: the script runs between frames, where the `HitRegistry` holds the last pass of the
+    /// previous frame (egui may run a discarded sizing pass first), then injects this frame's
+    /// time and events.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let Some(s) = &mut self.session else { return };
+        if self.frames > 0 && !self.closing {
+            let (driver, rs, gpu) = (&self.driver, &self.rs, &self.last_gpu);
+            let dump = |core: &AppCore| {
+                let mut v = core.dump_ui(ctx, gpu);
+                if let (Some(d), Some(rs)) = (driver, rs) {
+                    v["viewport"] = viewport_json(d, rs);
+                }
+                v
+            };
+            if let Some(code) = window_after_frame(s, &mut self.shots, ctx, &mut self.core, dump) {
+                if code != 0 {
+                    self.exit.store(code, Ordering::SeqCst);
+                }
+                self.closing = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+        // also after the end: the time continues from the virtual clock
+        if let Some(r) = s.runner.as_mut() {
+            r.before_frame(raw_input);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames += 1;
@@ -162,6 +198,16 @@ impl eframe::App for WindowApp {
             d.prepare(rs, self.want, &mut gpu);
         }
         self.core.ui(ui, &gpu);
+        if let Some(r) = self.session.as_ref().and_then(|s| s.runner.as_ref()) {
+            r.paint(&ctx);
+        }
+        if self.session.is_some() {
+            if self.rs.is_none() {
+                self.rs = frame.wgpu_render_state().cloned();
+            }
+            self.last_gpu = gpu.clone();
+            ctx.request_repaint();
+        }
         let req = self.core.take_requests();
         if req.viewport_size.is_some() && req.viewport_size != self.want {
             self.want = req.viewport_size;
@@ -185,6 +231,13 @@ impl eframe::App for WindowApp {
 
 /// Run the window; returns the exit code.
 pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
+    let session = match ScriptSession::from_args(&args) {
+        Ok(s) => s,
+        Err(e) => {
+            notes.push(e);
+            return 1;
+        }
+    };
     let [w, h] = args.window();
     let core_host = HostInfo {
         kind: HostKind::Window,
@@ -209,8 +262,14 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
         Box::new(move |cc| {
             let mut core = AppCore::shell(core_host);
             core.set_theme(theme_settings(&args));
-            if args.dump_ui.is_some() {
+            let mut core = prepare_core(core, &args);
+            if args.dump_ui.is_some() || args.script.is_some() {
                 core.enable_accesskit(&cc.egui_ctx);
+            }
+            let mut session = session;
+            if let Some(r) = session.as_mut().and_then(|s| s.runner.as_mut()) {
+                r.set_time_origin(cc.egui_ctx.input(|i| i.time));
+                r.attach(&mut core);
             }
             let (driver, window_adapter) = match &cc.wgpu_render_state {
                 Some(rs) => {
@@ -249,6 +308,11 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
                 dumped: false,
                 measured: false,
                 exit: exit2,
+                session,
+                shots: WindowShots::default(),
+                rs: None,
+                last_gpu: GpuHandles::none(),
+                closing: false,
             }))
         }),
     );

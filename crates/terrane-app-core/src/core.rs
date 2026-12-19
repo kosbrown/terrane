@@ -157,6 +157,9 @@ pub struct AppCore {
     keymap: Keymap,
     custom_autosave: bool,
     synced_ui: Option<(String, f32, &'static str)>,
+    /// A2: the automation's virtual clock (seconds) for the next frame, instead of the wall
+    /// clock.
+    virtual_clock: Option<f64>,
 }
 
 impl AppCore {
@@ -195,6 +198,7 @@ impl AppCore {
             keymap: Keymap::new(),
             custom_autosave: false,
             synced_ui: None,
+            virtual_clock: None,
         }
         .with_panel_list()
     }
@@ -580,12 +584,21 @@ impl AppCore {
         &self.keymap
     }
 
+    /// A2: run the app on a virtual clock (`Some(seconds)`, set before every frame by the
+    /// automation) or on the wall clock (`None`).
+    pub fn set_virtual_clock(&mut self, now: Option<f64>) {
+        self.virtual_clock = now;
+    }
+
     /// Before the panels: compute runtime, preview events and jobs, prefs that the UI shows
     /// (theme, scale, editor tab), keyboard shortcuts.
     fn begin_frame_a1(&mut self, ctx: &egui::Context, gpu: &GpuHandles) {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         self.app.bridge.set_compute(gpu.compute.as_ref());
-        self.app.frame();
+        match self.virtual_clock {
+            Some(t) => self.app.frame_at(t),
+            None => self.app.frame(),
+        }
         let ui_now = (
             self.app.prefs.ui.theme.clone(),
             self.app.prefs.ui.scale,

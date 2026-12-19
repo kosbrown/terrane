@@ -54,7 +54,7 @@ fn main() -> ExitCode {
         } else {
             HostKind::Window
         },
-        accesskit: args.dump_ui.is_some(),
+        accesskit: args.dump_ui.is_some() || args.script.is_some(),
         threads: plan.threads,
         compute,
         no_animations: args.no_animations,

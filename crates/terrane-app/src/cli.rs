@@ -127,16 +127,16 @@ impl Args {
                 v.push(name);
             }
         };
-        add(self.file.is_some(), "FILE");
+        // A2: FILE, --script, --exit-after-script, --fixed-dt and --record-frames work.
         add(self.template.is_some(), "--template");
         add(self.fixtures, "--fixtures");
-        add(self.script.is_some(), "--script");
-        add(self.exit_after_script, "--exit-after-script");
-        add(self.fixed_dt.is_some(), "--fixed-dt");
         add(self.config_dir.is_some(), "--config-dir");
         add(self.preview_res.is_some(), "--preview-res");
-        add(self.record_frames.is_some(), "--record-frames");
         add(self.log_json, "--log-json");
+        add(
+            self.fixed_dt.is_some() && self.script.is_none(),
+            "--fixed-dt without --script",
+        );
         v
     }
 }
@@ -244,7 +244,7 @@ mod tests {
         assert!(a.gpu_allow_software && a.offscreen && a.no_animations);
         assert_eq!(a.dump_ui.as_deref(), Some("-"));
         assert!(!a.one_shot(), "a script runs");
-        assert_eq!(a.not_available().len(), 10);
+        assert_eq!(a.not_available().len(), 5);
     }
 
     #[test]

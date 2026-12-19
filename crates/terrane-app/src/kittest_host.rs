@@ -9,6 +9,7 @@ use std::path::Path;
 use egui_kittest::Harness;
 use egui_kittest::wgpu::{WgpuTestRenderer, default_wgpu_setup};
 use serde_json::Value;
+use terrane_app_core::automation::ScriptRunner;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
 
@@ -24,6 +25,8 @@ pub struct HostState {
     want: Option<[u32; 2]>,
     frames: u32,
     simulate_loss_at: Option<u32>,
+    /// A2: the script runner (paints its caption inside the pass).
+    pub script: Option<ScriptRunner>,
 }
 
 impl HostState {
@@ -40,6 +43,9 @@ impl HostState {
         let rect = ui.ctx().content_rect();
         let mut root = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         self.core.ui(&mut root, &self.gpu);
+        if let Some(s) = &self.script {
+            s.paint(ui.ctx());
+        }
         let req = self.core.take_requests();
         if req.viewport_size.is_some() {
             self.want = req.viewport_size;
@@ -90,6 +96,7 @@ impl KittestHost {
             want: None,
             frames: 0,
             simulate_loss_at,
+            script: None,
         };
         let harness = Harness::builder()
             .with_size(egui::vec2(size[0] as f32, size[1] as f32))
@@ -116,11 +123,12 @@ impl KittestHost {
             ..host
         });
         core.set_theme(crate::eframe_host::theme_settings(args));
+        let core = crate::record::prepare_core(core, args);
         Self::new(
             core,
             args.window(),
             compute,
-            args.dump_ui.is_some(),
+            args.dump_ui.is_some() || args.script.is_some(),
             args.simulate_device_loss,
         )
     }
@@ -130,19 +138,21 @@ impl KittestHost {
         self.harness.run_steps(n);
     }
 
-    #[cfg(test)]
     pub fn state(&self) -> &HostState {
         self.harness.state()
     }
 
-    #[cfg(test)]
     pub fn state_mut(&mut self) -> &mut HostState {
         self.harness.state_mut()
     }
 
-    #[cfg(test)]
     pub fn ctx(&self) -> &egui::Context {
         &self.harness.ctx
+    }
+
+    /// The input of the next frame (A2: the script's virtual time and events).
+    pub fn input_mut(&mut self) -> &mut egui::RawInput {
+        self.harness.input_mut()
     }
 
     /// Render the window and write it as PNG.
@@ -153,7 +163,6 @@ impl KittestHost {
     }
 
     /// Render the window to an image.
-    #[cfg(test)]
     pub fn render(&mut self) -> Result<image::RgbaImage, String> {
         self.harness.render()
     }
@@ -196,6 +205,13 @@ pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 
             return 1;
         }
     };
+    let session = match crate::record::ScriptSession::from_args(args) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("terrane-app: {e}");
+            return 1;
+        }
+    };
     h.step(args.settle_frames() as usize);
     let mut code = 0;
     if args.measure_frame_time {
@@ -219,6 +235,12 @@ pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 
     {
         eprintln!("terrane-app: screenshot: {e}");
         code = 1;
+    }
+    if let Some(s) = session {
+        let c = crate::record::run_kittest(&mut h, s, args.settle_frames());
+        if c != 0 {
+            code = c;
+        }
     }
     code
 }
