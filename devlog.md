@@ -31,11 +31,140 @@ What was built and when. This file is generated from the git history by `tools/d
 | E9 | CLI skeleton | Built | 2026-12-18 17:35 |
 | Q1a | Kernel benchmarks and first baseline | Built | 2026-12-18 17:18 |
 
+## Milestone M1: app shell
+
+13 of 13 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| K1 | UI kit base | Built | 2026-12-19 00:45 |
+| K2 | UI kit editors | Built | 2026-12-19 01:21 |
+| A0 | App hosts and panel trait | Built | 2026-12-19 01:14 |
+| A1 | State, actions, undo and engine bridge | Built | 2026-12-19 01:42 |
+| A2 | Automation | Built | 2026-12-19 02:05 |
+| A3 | Graph panel | Built | 2026-12-19 02:40 |
+| A4 | Stack panel | Built | 2026-12-19 03:21 |
+| A5 | Inspector panel | Built | 2026-12-19 03:04 |
+| A6 | Sidebar, toolbar, status bar, welcome | Built | 2026-12-19 03:06 |
+| L1 | Light kernels | Built | 2026-12-19 00:33 |
+| V1 | Viewport renderer core | Built | 2026-12-19 01:02 |
+| A7 | Viewport panel and render bridge | Built | 2026-12-19 02:41 |
+| GP1b | GPU runtime, robustness part | Built | 2026-12-19 01:37 |
+
 ## Log
 
 
 ### 2026-12-19
 
+- **05:26** `025141e` M1 final: M1 report (6 files)
+  - docs/dev/m1-report.md and m1-report.html (self-contained, architecture SVG, package table, test numbers, screenshots in docs/dev/m1/). CI --all quick tier: 1465 passed, 0 failed, 0 ignored, 806 s; UI scripts 28/28 (tiers A and B); terrane-app with trial-nodes 54/54.
+- **05:20** `c06f750` M1 final: fix the node library list shrinking every frame (2 files)
+  - The list left room for the help card measured from the side panel's min_rect, which fills the panel's height, so the list lost a few points per frame until it showed about one row. Measured from the cursor now. Test the_library_list_keeps_its_height_over_many_frames (24 rows before and after 300 frames; was 24 then 2). A6 file, small edit.
+- **04:57** `f14e400` M1 gaps: handoff note round 2 batch 1 (1 files)
+- **04:56** `e4d4e7b` M1 gaps: UI harness gives every script run its own XDG folders (fresh prefs) (2 files)
+  - run.sh exported one XDG_CONFIG_HOME for all scripts and tiers, so coach_marks_done, favourites and recents leaked from one run into the next. Each run now gets OUT/<script>/<tier>/xdg-*. --self-test runs the new fresh_prefs.jsonl twice per tier and checks that the prefs stay in the run's own folder.
+- **04:46** `c7d2277` M1 gaps: preview generations keep growing across preview sessions (viewport edit during an 8K fill) (1 files)
+  - A new resolution cap starts a new PreviewSession whose generations count from 1 again; the viewport compares (generation, res) and took the edit's rungs as older than the 8K fill it cancelled, so it stayed busy. EngineBridge now offsets each session's generations so the ones it hands out only grow. Test: engine_bridge::tests::generations_keep_growing_across_sessions.
+- **04:45** `f9fdae0` M1 gaps: appearance prefs (theme, UI scale, Reduce motion, Increase contrast) apply at start-up (4 files)
+  - The core copies prefs.ui into the theme from the first frame on; --theme/--ui-scale go into the run's prefs so the keys step from what is shown.
+- **04:26** `95ae229` M1 gaps: handoff note round 1 batch 1 (1 files)
+- **04:25** `86ac515` M1 gaps: UI scripts compare the viewport with goldens (camera presets, free angle, both projections) (53 files)
+  - A2's script language gets a golden condition ({"assert": {"golden": "x.png", "pane": "viewport"}}, also usable in wait until): the frame or a pane's part is compared with a PNG (at most 1% of the pixels may differ by more than 12), TERRANE_BLESS=1 writes the golden, a mismatch keeps <name>.actual.png. tests/ui/viewport_presets_golden.jsonl sets each camera preset and a dragged free angle in both p
+- **04:23** `a26c5b9` M1 gaps: handoff note r1 b2 (1 files)
+- **04:22** `bf93aa0` M1 gaps: inspector View tab, --template/--fixtures/--config-dir/--preview-res/--log-json, splash at start (11 files)
+  - The inspector's View tab edits the viewport's shared ViewState (view_tab::shared_view_tab_ui, installed by panels::install_tabs). The five automation flags that were parsed but ignored now work (startup.rs, log.rs, record::app_state); the app reads and writes its prefs (config dir) for the first time. Tests: unit tests plus tests/app_startup.rs on the binary.
+- **04:22** `7f7006b` M1 gaps: start-up splash before the Welcome sheet (5 files)
+  - Plan 4: plain splash (name, load steps, progress line), then the Welcome sheet. New terrane-panel-sidebar::splash::Splash (in Extensions, put in by the app); the overlay host draws it and holds the Welcome sheet back until it closes; Welcome::skip_start for --template. Never drawn with a minimum time of 0 (automation).
+- **04:10** `c24a7e5` M1 gaps: the software viewport's triangle budget comes from A0's measurement (2 files)
+  - render_bridge::install now builds the bridge with bridge_for: on a software adapter it times A0's 150k-triangle scene (8 frames at 800x500, once per adapter and process) and passes the frame time to Caps, so the budget is Caps::software_budget(measured) instead of the 150k starting value. TERRANE_SOFTWARE_FRAME_MS pins the frame time (or 'off'); the UI script harness pins 35 ms so screenshots do n
+- **04:07** `8686bd6` M1 gaps: GP1b robustness tests pass under the parallel cargo test (1 files)
+  - Every test in tests/robust.rs holds one lock (poison-tolerant) and the shared executor is reset (faults, watchdog limit, pool cap) before use, so the file no longer needs --test-threads=1.
+- **04:06** `ae70a39` M1 gaps: a shortcut of a disabled action does nothing (1 files)
+  - AppCore queues a key's action only when dispatch::is_enabled allows it, like the greyed-out menu item (Ctrl+. with no build no longer toasts 'Cancel build: Not available yet.'). Test: core::tests::a_shortcut_of_a_disabled_action_does_nothing.
+- **04:05** `eb2118c` M1 gaps: tooltips after 600 ms (2 files)
+  - The theme's tooltip delay was 0.5 s; plan 4 says 600 ms. New token metrics::TOOLTIP_DELAY; theme test checks it for both themes.
+- **03:50** `9a1350a` M1 verify app: handoff note (1 files)
+- **03:49** `e333efc` M1 verify app: Ctrl+A in a text field selects its text, not every node (1 files)
+  - The keymap treats chords with Ctrl as global, so Ctrl+A in the inspector's Document name (or any text field) also ran edit.select_all: every node got selected, the inspector switched to its multi-node view, the field disappeared and the typed text was lost. Ctrl+A is now left to the text field like copy, cut and paste. Test: keymap::tests::single_letters_never_act_in_a_text_field_and_tab_only_in_t
+- **03:49** `7757ac2` M1 verify viewport: handoff note (1 files)
+- **03:48** `20b2d1c` M1 verify app: the offscreen host draws a box for a missing glyph instead of panicking (1 files)
+  - egui_kittest sets MissingGlyphPolicy::Panic for its snapshot tests, and the --offscreen host inherited it: typing, pasting or opening any text with a CJK character or an emoji (a node search, a document or file name) aborted the app with 'No glyph for ...'. The window host already drew a box. The kittest host now uses Tofu like the window. Test: kittest_host::tests::text_without_a_glyph_draws_a_bo
+- **03:48** `2e8bf9a` M1 verify viewport: perspective Frame and preset fill the view (4 files)
+  - CameraState::frame placed a perspective camera at the bounding-sphere distance, which left the default world on about 55 % of the view width (A7 known issue 'the perspective framing is far'). It now takes the smallest distance that keeps all eight box corners inside the 5 % margin. Ortho framing unchanged. Test perspective_frame_fills_the_view (3 boxes, 4 angles, 3 fields of view: inside the margi
+- **03:46** `d40fc38` M1 verify viewport: bounded UI-thread work when a rung arrives (3 files)
+  - Measured on lavapipe with a 4096 rung (software caps, 2048-px pages): applying the prepared scene took 212 ms on the UI thread (every height page cut there), each frame's 4 page uploads 200-250 ms (copied twice more through a Field), and a display-mode change put all colour pages up in one frame (122 ms). Pages are now cut in the prepare job, uploaded as texels through the new additive ViewRendere
+- **03:46** `40c8ed4` M1 verify app: end-to-end UI script of the first-use flow (1 files)
+  - tests/ui/verify_app_e2e.jsonl: Blank template, library inserts, a wire dragged in the graph, an inspector slider with undo and redo, Save dialog, save, reopen, Stack view, library search. Passes in tiers A and B (tests/ui/_harness/run.sh).
+- **03:44** `6d967ac` M1 verify app: script clicks wait for a new dialog to be enabled (2 files)
+  - egui lays out a new modal once invisible, and its buttons register as disabled in that pass. A click right after 'wait until <label>' (Save dialog: Ctrl+S, wait for the name field, click Cancel) failed with '"Cancel" is disabled' in both tiers. A disabled target is now retried for the same TARGET_RETRY_FRAMES as a missing one before the step fails. Test: automation::runner::tests::a_click_waits_fo
+- **03:42** `bccdabc` M1 verify app: a failed Save As no longer renames the document (1 files)
+  - save_to gave the document the new file's name before the write, and kept it when the write failed: Save As to an unwritable folder left the window titled with the new name while the path and dirty state were the old ones. The file is still written with the new name; the open document takes it only once the save succeeded. Test: dispatch::tests::a_failed_save_as_keeps_the_name_and_path.
+- **03:42** `d9009bc` M1 verify threads-gpu: handoff note (1 files)
+  - Findings, fixes, what holds and what is reported as not fixed.
+- **03:41** `f6c7d03` M1 verify viewport: UI script for an edit during the 8K fill (1 files)
+  - tests/ui/viewport_edit_cancel.jsonl: the 8K rung fills tile by tile, the user orbits, lowers the preview and edits the noise; the viewport must end idle on the 1024 rung without an error. Passes in tier A and tier B (xvfb-run, lavapipe).
+- **03:41** `7cb7584` M1 verify app: keep the keys_active doc comment on its function (1 files)
+- **03:41** `ea9cf72` M1 verify app: Ctrl+digit no longer also turns the viewport camera (1 files)
+  - The viewport's number-key presets checked the frame's modifier state. A Ctrl+2 tap whose Ctrl press and release land in one frame (any script key step; a quick tap on a slow software frame) read as a plain 2: switching to the Stack view also animated the camera to a preset. The keys are now judged by the modifiers of the key event. Test: tests::a_quick_ctrl_digit_does_not_turn_the_camera.
+- **03:40** `6e2ad8d` M1 verify viewport: a cancelled preview request leaves no node Computing (1 files)
+  - request_preview marked only Done/Cached nodes outside the new target's upstream as Stale, and cancel() changed no state, so nodes of a replaced or cancelled request showed 'Computing' on their cards forever (seen after an edit during the 8K fill). Both now become Stale. Test: a_cancelled_request_leaves_no_node_computing.
+- **03:40** `83f1e7b` M1 verify threads-gpu: bridge preview determinism test (1 files)
+  - The engine bridge's preview of trial-landscape at 512 is bit-equal for 1 and 3 threads and equal to an evaluation with the options of terrane eval (checked once by hand against the CLI binary's EXR). No defect found; the test guards it.
+- **03:38** `c2f36e2` M1 verify look: viewport captions readable in the light theme (1 files)
+  - The camera and terrain captions were drawn in the theme's secondary text straight on the 3D image: in the light theme #5C5C61 on the dark sky and terrain was nearly invisible. Captions now sit on a 96 % panel-colour plate (radius 4); test checks 4.5:1 over black, white and sky in both themes.
+- **03:38** `9ff77c2` M1 verify app: slider value field with a unit no longer overflows its column (1 files)
+  - SliderField sized the track for a 64 px value field, but a value with a unit ("200.0 m", any metre parameter of the inspector) lays out about 75 px wide. The row overflowed by ~11 px every frame, so the inspector side panel grew to its 420 px maximum and spilled 11 px past the right edge of the window. The field now measures its text and the track gives way. Test: slider_field::tests::a_long_value
+- **03:36** `c4e0dcf` M1 verify look: a document opens on terrain, not on a path sink (1 files)
+  - default_target took the last sink in dependency order, so the landscape fixture opened viewing its Path node: the viewport showed only the sky and 'Paths are drawn by a later viewport version'. Sinks tagged output still win; then the last sink with a height output; then the last sink. Test adds a later path sink.
+- **03:34** `d10b7ab` M1 verify threads-gpu: compute chip shows CPU when the GPU is not in use (2 files)
+  - The status bar's compute chip said 'GPU <adapter>' whenever a usable adapter existed, also with the setting CPU only or after GPU compute was switched off for the session (two device losses). EngineBridge::gpu_in_use and statusbar::shown_compute; tests in both.
+- **03:34** `622afbf` M1 verify viewport: cancel on edit ends a tiled fill; stale light maps dropped (1 files)
+  - Render bridge: (1) an edit's rung arriving while a tiled rung filled left the fill busy forever ('Tiles 0 of 4', viewport busy); a newer request now ends the fill and a late lower rung of the same request no longer stops it. (2) A prepared scene compared its layout with the previous scene instead of the renderer's, so after a fill the new rung's pages were never resident (0 of 16). (3) Light and c
+- **03:33** `6431132` M1 verify look: register the M1 panels in the app (2 files)
+  - The binary still showed A0's look-alikes ('Nodes: Not available yet', 'Graph: Not available yet'): requests A3-A6 were not applied. panels::all() puts the graph, stack, inspector, toolbar, sidebar, status bar and Welcome inbox in place of the shell panels; render_bridge::panels() builds on it. Also read_back of the render bridge is test-only (it was a dead-code warning in the binary).
+- **03:33** `d56debd` M1 verify look: compass north needle no longer crosses the Top label (1 files)
+  - The needle started 9 px from the Top cell's centre and ran through the 'Top' text for the default isometric view. needle() now starts where the ray leaves the label box; test sweeps 360 directions.
+- **03:33** `9ec3a73` M1 verify look: template card names are not cut off (1 files)
+  - In the sidebar Templates tab 'Imported Heightmap' and 'Layered Construction' wrapped to a second line that was clipped by the 18 px name area. Cards now keep a two-line name area (sidebar card 96 x 106, the Welcome card keeps its size); test lays out every approved template name at both card widths.
+- **03:33** `d461529` M1 verify look: status bar key hints read keys first (1 files)
+  - In the status bar's right-to-left layout key_hint drew 'tidy L + Ctrl' instead of 'Ctrl + L tidy' (mockup: key caps, then the meaning). key_hint now reverses its pieces in a right-to-left layout; test reads the painted order in both directions.
+- **03:33** `bb9be09` M1 verify look: primary button key cap is white on the fill (1 files)
+  - Button laid out its label and key cap galleys with fixed colours, so the painter's colour argument was ignored: the Build button's 'Ctrl B' key cap stayed secondary grey on #2F6FD0 (about 1.6:1) and plain buttons did not brighten on hover. Galleys now use the placeholder colour; test checks the painted colours in dark and light.
+- **03:33** `660303e` M1 verify app: rustfmt of the Escape test (1 files)
+- **03:33** `a7eae38` M1 verify app: Escape that ends text editing no longer clears the selection (1 files)
+  - egui drops a text field's focus on Escape before the panels run, so the keymap saw 'not typing' and also ran edit.escape: pressing Escape in the node library search (or graph quick-add) cleared the graph selection. The keymap now also counts the field that had focus at the end of the last frame. Test: core::tests::escape_that_ends_text_editing_keeps_the_selection.
+- **03:32** `d889b53` M1 verify threads-gpu: app threads follow the plan (5 files)
+  - terrane-app: init the rayon global pool (1 thread, terrane-global) first in main; --threads/TERRANE_THREADS become the engine bridge's overrides and --compute its compute setting (both were ignored). EngineBridge::eval_pool: the viewport's jobs run on the engine's own pool (solo pool during a build) instead of a second terrane-eval pool made on the bare engine. Tests: tests/app_threads.rs (thread 
+- **03:30** `dc9a2db` M1 verify viewport: soft-shadow penumbra follows the visible part of the sun disc (1 files)
+  - The two-limb sweep interpolated the two shadow heights (du / (du - dl)). The upper limb's running maximum is usually the ground just up-sun, so most of the penumbra came out nearly black (0.06 where 0.32 is right, 2-degree disc behind a 100 m wall). The partial case now uses the elevation of the limbs' dominant occluders; seeded samples keep the old interpolation. New test: penumbra_follows_the_vi
+- **03:21** `0857c27` M1 A4: Stack panel (16 files)
+  - Stack detection from primary ports, stack cards with rows, side-input chips, add, reorder, delete and bypass as graph transactions, row context menu, keys; stack_reorder script passes headless and undo restores the graph.
+- **03:06** `893a6de` M1 A6: Sidebar, toolbar, status bar, welcome (23 files)
+  - Sidebar host with tab registry (Nodes library with search, favourites, recents, help card; Templates; Colors placeholder; Outline), toolbar with labels and overflow, status bar with compute chip and pane keys, Welcome sheet, coach marks, file drop. Scripts keyboard_only and open_fixture pass headless; request A6 asks I0 to register the panels in the app.
+- **03:04** `49ff945` M1 A5: Inspector panel (18 files)
+  - Node tab generated from ParamSpec (a widget per ParamKind, groups, visible_when, reset, copy/paste), header with backend tag and reason tooltip, resolution and preview simulation pop-ups, error banner with fixes, action buttons, output thumbnails, Paint button for mask inputs, multi-selection, document properties. Headless tests for every trial node, every param kind, every action result kind; scr
+- **02:41** `68231c3` M1 A7: Viewport panel and render bridge (43 files)
+  - Viewport panel behind ViewportBackend (camera, presets, compass, display modes, View popover, options bar frame, context menu, pinning chips) and the render bridge on terrane-view (paged terrain from preview rungs, 8K rung filled tile by tile, async light maps, half-scale while interacting). Additive PreviewEvent::Tile and EngineBridge::take_tiles; goldens and UI scripts.
+- **02:40** `b79cdcf` M1 A3: Graph panel (21 files)
+  - Graph canvas panel: node cards, typed ports and wires, gestures, quick-add, insert on wire, auto-bridge, automatic Convert insertion by tag with adapter chip, frames, tidy layout, culling and level of detail, status badges, context menus, JSON clipboard, script probes. Loop refusal, undo-able edits, 300-node release perf gate (about 1 ms). Script tests/ui/graph_edit_undo.jsonl passes headless; app
+- **02:05** `360a1f2` M1 A2: Automation (18 files)
+  - JSON Lines script runner (all step kinds, HitRegistry targets, conditions, state snapshot, panel probes), virtual clock, frame recording to a folder or pipe, failure artefacts; driven by the kittest host (tier A) and the window (tier B). Harness tests/ui/_harness/run.sh, tools/ui-video.sh, sample scripts on fixtures.
+- **01:53** `881deb7` M1 Q1a-light: light kernel baseline (8 files)
+  - terrane-bench times 9 terrane-light kernels (max pyramid, horizon scan Final/Preview/Draft, sun sweep direct/tile/coarse, sky table, picking) at 1, 2 and 4 threads; baseline re-recorded with them replacing the not-yet-built rows; L1 criterion bench at 1, 2, 4 threads.
+- **01:42** `8c99093` M1 A1: State, actions, undo and engine bridge (19 files)
+  - AppState, Action/Edit enums, dispatcher, keymap, menus, command palette, transactions with inverses and coalescing, prefs, autosave and recovery, engine bridge with preview session and thread/compute settings, node actions applied as one undo step.
+- **01:37** `ab2b509` M1 GP1b: GPU runtime, robustness part (10 files)
+  - Size-class buffer pool with LRU inside the GPU budget (allocations only), RAM charging of staging and host-memory pools, Vulkan heap query into the capability record, watchdog bounding every wait, one device re-creation after a loss and switch-off on the second, device-level fault injection; tests on lavapipe in tests/robust.rs. Hooks in GP1a's executor.rs/device.rs and a 4-line update of the M0 f
+- **01:21** `79a9287` M1 K2: UI kit editors (12 files)
+  - Colour well with Oklch popover, gradient editor with drop target, curve editor, angle dial, reorderable layer list and table editor in terrane-ui-kit; kittest interaction tests and snapshots in both themes.
+- **01:14** `f2c29e2` M1 A0: App hosts and panel trait (13 files)
+  - AppCore::ui, Panel/AppCtx/GpuHandles, three-column shell, eframe and kittest hosts sharing one offscreen viewport texture, screenshot and dump-ui, AccessKit capture, in-app file browser, compute executor on its own device (software-gated), device-lost autosave and banner, 150k-triangle frame-time measurement, tools/ui-test.sh.
+- **01:02** `1b442f7` M1 V1: Viewport renderer core (18 files)
+  - CDLOD with instanced 65x65 grid, morphing, forced transition edges and skirts; R32Float array-texture pages with 2-texel gutters and CPU-built page levels; manual bilinear; per-pixel normals; sun + hemisphere with light maps, sky table, closed-form aerial perspective and height fog; orbit camera with orthographic (Isometric default) and perspective projection, projected-pixel-size LOD and parallel
+- **00:45** `a609aaf` M1 K1: UI kit base (123 files)
+  - Dark and light theme tokens matching docs/mockup/theme.css, bundled Inter, JetBrains Mono and Lucide icons with licences, HitRegistry, Match System detection with gsettings and Dark fallback, 16 base widgets with labels, focus rings and keyboard control, kit gallery, kittest snapshots and HIG checklist.
+- **00:33** `86b5552` M1 L1: Light kernels (8 files)
+  - Max pyramid, horizon scan (half res, 4x4 rotation, depth-aware blur, coarse far field), two-limb sun sweep with sun-aligned grid and coarse seeding, sun position, sky table and closed-form aerial perspective, CPU picking, criterion benches. Tiles equal the direct result at the same context resolution bit for bit.
 - **00:11** `e477c0e` M0 close: M0 complete (3 files)
   - Exit check at 0066887: cargo xtask ci --full 901 passed, 0 failed (1373 s); cargo xtask ci --tsan 0 reports over 587 tests. m0-report marks M0 complete, lists only the open items with owners and the close changes; new m0-report.html.
 
