@@ -6,10 +6,11 @@
 //! up material where it is faster than its load and drops it where it slows down or climbs,
 //! and loses water on the way. All droplets of one **round** read the same frozen surface
 //! (Jacobi); their changes are collected per world-aligned block of 64 pixels
-//! (`ops::par::for_blocks_collect`) and added in block order, inside a block in world-cell
-//! order. So every pixel gets the same sum in the same order in every tile and for every
-//! thread count. A droplet keeps its position as a world-anchored cell plus an `f32` fraction,
-//! so its path does not depend on where the request region starts.
+//! (`ops::par::for_blocks_collect`, a band of 4 block rows at a time to bound the memory) and
+//! added in block order, inside a block in world-cell order. So every pixel gets the same sum
+//! in the same order in every tile and for every thread count. A droplet keeps its position as
+//! a world-anchored cell plus an `f32` fraction, so its path does not depend on where the
+//! request region starts.
 //!
 //! A droplet picks up and drops material over a brush of `brush` pixels radius (weights
 //! falling linearly to the rim; at most 1: the bilinear weights of the four pixels around it),
@@ -33,6 +34,9 @@ const SALT_SPAWN: u32 = 0x4452_4f50; // "DROP"
 const SALT_JX: u32 = 0x4452_4a58;
 const SALT_JY: u32 = 0x4452_4a59;
 const BLOCK: u32 = 64;
+/// Rows of blocks whose contribution lists are alive at one time (memory: the lists hold
+/// about 0.25 KB per pixel of the band, instead of per pixel of the whole region).
+const BAND_BLOCK_ROWS: i64 = 4;
 
 /// Settings of a droplet run.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -345,11 +349,35 @@ fn trace(
     }
 }
 
-/// One pass of the droplets of `round` over `r` (block-ordered contributions).
-fn droplet_pass(r: Region, cfg: &DropCfg, round: u32, p_spawn: f32, surf: &Surf) -> Vec<Contrib> {
+/// The bands of `r`: runs of [`BAND_BLOCK_ROWS`] world-aligned block rows, south to north. The
+/// blocks of the bands, in band order, are the blocks of `r` in block order.
+fn bands(r: Region) -> Vec<Region> {
+    let step = i64::from(BLOCK) * BAND_BLOCK_ROWS;
+    let [ix, iy] = r.world_px();
+    let end = iy + i64::from(r.h);
+    let mut out = Vec::new();
+    let mut y0 = iy;
+    while y0 < end {
+        let y1 = ((y0.div_euclid(step) + 1) * step).min(end);
+        out.push(Region::on_grid(r.px, ix, y0, r.w, (y1 - y0) as u32));
+        y0 = y1;
+    }
+    out
+}
+
+/// One pass of the droplets of `round` that start in `band` (a band of `r`, see [`bands`]),
+/// on the surface of `r` (block-ordered contributions).
+fn droplet_pass(
+    r: Region,
+    band: Region,
+    cfg: &DropCfg,
+    round: u32,
+    p_spawn: f32,
+    surf: &Surf,
+) -> Vec<Contrib> {
     let [ox, oy] = r.world_px();
     let px = r.px as f32;
-    par::for_blocks_collect(r, BLOCK, |_, part| {
+    par::for_blocks_collect(band, BLOCK, |_, part| {
         let mut c = Contrib::default();
         let [px0, py0] = part.world_px();
         for wy in py0..py0 + part.h as i64 {
@@ -456,28 +484,32 @@ pub fn run(
         } else {
             None
         };
-        // pass 1: what every pixel would get from all droplets of this round
-        let first = droplet_pass(
-            r,
-            cfg,
-            round,
-            p_spawn,
-            &Surf {
-                h: &cur,
-                loose: lo,
-                w: r.w as i64,
-                hgt: r.h as i64,
-                dep_s: None,
-                cut_s: None,
-            },
-        );
+        // pass 1: what every pixel would get from all droplets of this round (band by band,
+        // in block order, so only one band's lists are alive at a time)
         let (mut gain, mut loss) = (vec![0.0f32; n], vec![0.0f32; n]);
-        for c in &first {
-            for &(i, v) in &c.dh {
-                if v > 0.0 {
-                    gain[i as usize] += v;
-                } else {
-                    loss[i as usize] -= v;
+        for band in bands(r) {
+            let first = droplet_pass(
+                r,
+                band,
+                cfg,
+                round,
+                p_spawn,
+                &Surf {
+                    h: &cur,
+                    loose: lo,
+                    w: r.w as i64,
+                    hgt: r.h as i64,
+                    dep_s: None,
+                    cut_s: None,
+                },
+            );
+            for c in &first {
+                for &(i, v) in &c.dh {
+                    if v > 0.0 {
+                        gain[i as usize] += v;
+                    } else {
+                        loss[i as usize] -= v;
+                    }
                 }
             }
         }
@@ -485,32 +517,35 @@ pub fn run(
         // most half way down to it, whatever the number of droplets of the round
         let (dep_s, cut_s) = limits(r, &cur, lo, &gain, &loss, px);
         // pass 2: the same paths (they do not depend on the load) with the factors
-        let parts = droplet_pass(
-            r,
-            cfg,
-            round,
-            p_spawn,
-            &Surf {
-                h: &cur,
-                loose: lo,
-                w: r.w as i64,
-                hgt: r.h as i64,
-                dep_s: Some(&dep_s),
-                cut_s: Some(&cut_s),
-            },
-        );
         let mut acc = vec![0.0f32; n];
-        for c in parts {
-            for (i, v) in c.dh {
-                acc[i as usize] += v;
+        for band in bands(r) {
+            let parts = droplet_pass(
+                r,
+                band,
+                cfg,
+                round,
+                p_spawn,
+                &Surf {
+                    h: &cur,
+                    loose: lo,
+                    w: r.w as i64,
+                    hgt: r.h as i64,
+                    dep_s: Some(&dep_s),
+                    cut_s: Some(&cut_s),
+                },
+            );
+            for c in parts {
+                for (i, v) in c.dh {
+                    acc[i as usize] += v;
+                }
+                for (i, wv, ddx, ddy) in c.dens {
+                    density[i as usize] += wv;
+                    dir[i as usize][0] += ddx;
+                    dir[i as usize][1] += ddy;
+                }
+                eroded += c.eroded;
+                deposited += c.deposited;
             }
-            for (i, wv, ddx, ddy) in c.dens {
-                density[i as usize] += wv;
-                dir[i as usize][0] += ddx;
-                dir[i as usize][1] += ddy;
-            }
-            eroded += c.eroded;
-            deposited += c.deposited;
         }
         if cfg.loose_only && loose.is_some() {
             for i in 0..n {
@@ -538,6 +573,36 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bands of a region hold exactly its blocks, with the same parts, in block order: the
+    /// banded passes add the contributions in the same order as one pass over the region did
+    /// (bit-exact results), with the lists of one band alive at a time.
+    #[test]
+    fn bands_keep_the_block_order() {
+        for (ix, iy, w, h) in [
+            (0i64, 0i64, 64u32, 64u32),
+            (-37, 11, 300, 700),
+            (5, -300, 129, 1),
+            (1000, 255, 1, 1025),
+            (-4096, -4096, 2368, 2368),
+        ] {
+            let r = Region::on_grid(8.0, ix, iy, w, h);
+            let whole = par::blocks(r, BLOCK);
+            let banded: Vec<_> = bands(r)
+                .into_iter()
+                .flat_map(|b| par::blocks(b, BLOCK))
+                .collect();
+            assert_eq!(whole, banded, "{r:?}");
+            let rows: u32 = bands(r).iter().map(|b| b.h).sum();
+            assert_eq!(rows, h);
+            assert!(
+                bands(r)
+                    .iter()
+                    .all(|b| b.h as i64 <= i64::from(BLOCK) * BAND_BLOCK_ROWS)
+            );
+        }
+        assert!(bands(Region::on_grid(1.0, 0, 0, 5, 0)).is_empty());
+    }
 
     pub fn cfg() -> DropCfg {
         DropCfg {
