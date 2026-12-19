@@ -1,0 +1,330 @@
+//! User preferences: `$XDG_CONFIG_HOME/terrane/prefs.json` (plan 2.8). Owner: A1.
+//!
+//! Unknown keys are kept and written back, so an older program does not drop settings of a newer
+//! one. A damaged file never stops the app: [`Prefs::load`] returns the defaults and a warning.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
+use terrane_core::eval::threads::ThreadSetting;
+use terrane_core::gpu::types::ComputePolicy;
+use terrane_core::project::resources::write_atomic;
+
+/// File name inside the config folder.
+pub const PREFS_FILE: &str = "prefs.json";
+/// Largest prefs file read.
+pub const MAX_PREFS_BYTES: u64 = 4 << 20;
+/// Recent files kept.
+pub const MAX_RECENTS: usize = 12;
+/// UI scale limits (plan 4: 80-200 %).
+pub const UI_SCALE_RANGE: (f32, f32) = (0.8, 2.0);
+/// Step of Ctrl+= / Ctrl+-.
+pub const UI_SCALE_STEP: f32 = 0.1;
+
+/// Settings > Performance (plan 2.9, 2.10).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerfPrefs {
+    /// Threads: `auto` or a number (clamped to 1 ... C).
+    #[serde(with = "thread_setting")]
+    pub threads: ThreadSetting,
+    /// Builds started from the app run at low priority.
+    pub low_priority: bool,
+    /// Compute: `auto`, `cpu` or `gpu`.
+    #[serde(with = "compute_policy")]
+    pub compute: ComputePolicy,
+    /// The GPU adapter by name; `None` = the window's adapter. Read when the app starts.
+    pub gpu_adapter: Option<String>,
+    /// GPU memory budget in MiB; `None` = Auto (plan 2.10).
+    pub gpu_mem_budget: Option<u64>,
+}
+
+impl Default for PerfPrefs {
+    fn default() -> Self {
+        Self {
+            threads: ThreadSetting::Auto,
+            low_priority: true,
+            compute: ComputePolicy::Auto,
+            gpu_adapter: None,
+            gpu_mem_budget: None,
+        }
+    }
+}
+
+/// Appearance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiPrefs {
+    /// `dark`, `light` or `system`.
+    pub theme: String,
+    /// 0.8 ... 2.0.
+    pub scale: f32,
+    pub reduce_motion: bool,
+    pub increase_contrast: bool,
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        Self {
+            theme: "dark".into(),
+            scale: 1.0,
+            reduce_motion: false,
+            increase_contrast: false,
+        }
+    }
+}
+
+/// Preview settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PreviewPrefs {
+    /// Cap of the resolution ladder (256 ... 8192).
+    pub res_cap: u32,
+    /// Preview simulation resolution of Global nodes; `None` = same as build.
+    pub sim_res: Option<u32>,
+}
+
+impl Default for PreviewPrefs {
+    fn default() -> Self {
+        Self {
+            res_cap: 1024,
+            sim_res: Some(1024),
+        }
+    }
+}
+
+/// Autosave.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutosavePrefs {
+    pub enabled: bool,
+    /// Seconds between autosaves (plan 2.8: 60).
+    pub interval_s: u64,
+}
+
+impl Default for AutosavePrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_s: 60,
+        }
+    }
+}
+
+/// Every preference.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub ui: UiPrefs,
+    pub preview: PreviewPrefs,
+    pub perf: PerfPrefs,
+    pub autosave: AutosavePrefs,
+    /// Recently opened files, newest first.
+    pub recents: Vec<PathBuf>,
+    /// Favourite node types (Nodes tab).
+    pub favourites: Vec<String>,
+    /// Recently inserted node types, newest first.
+    pub recent_nodes: Vec<String>,
+    /// Keys this version does not know, kept as they are.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// The config folder: `$XDG_CONFIG_HOME/terrane`, else `$HOME/.config/terrane`.
+pub fn config_dir() -> Option<PathBuf> {
+    config_dir_from(
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+/// [`config_dir`] from given values (a relative `XDG_CONFIG_HOME` is ignored).
+pub fn config_dir_from(config_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let base = match config_home {
+        Some(p) if p.is_absolute() => p,
+        _ => home.filter(|h| h.is_absolute())?.join(".config"),
+    };
+    Some(base.join("terrane"))
+}
+
+impl Prefs {
+    /// Read `dir/prefs.json`. A missing file gives the defaults without a warning; a file that
+    /// cannot be read or parsed gives the defaults and a warning for a toast.
+    pub fn load(dir: &Path) -> (Prefs, Option<String>) {
+        let path = dir.join(PREFS_FILE);
+        if !path.exists() {
+            return (Prefs::default(), None);
+        }
+        let bytes = match terrane_core::project::resources::read_capped(&path, MAX_PREFS_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                return (
+                    Prefs::default(),
+                    Some(format!("Settings could not be read ({e}); using defaults.")),
+                );
+            }
+        };
+        match serde_json::from_slice::<Prefs>(&bytes) {
+            Ok(mut p) => {
+                p.clamp();
+                (p, None)
+            }
+            Err(e) => (
+                Prefs::default(),
+                Some(format!("Settings file is damaged ({e}); using defaults.")),
+            ),
+        }
+    }
+
+    /// Write `dir/prefs.json` (atomic rename). Small and quick; the app calls it on the IO thread.
+    pub fn save(&self, dir: &Path) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(PREFS_FILE);
+        let text = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        write_atomic(&path, &text)?;
+        Ok(path)
+    }
+
+    /// Bring values into their ranges.
+    pub fn clamp(&mut self) {
+        self.ui.scale = clamp_scale(self.ui.scale);
+        self.preview.res_cap = self.preview.res_cap.clamp(256, 8192);
+        self.autosave.interval_s = self.autosave.interval_s.clamp(10, 3600);
+        self.recents.truncate(MAX_RECENTS);
+    }
+
+    /// Put `path` first in the recent files.
+    pub fn push_recent(&mut self, path: &Path) {
+        self.recents.retain(|p| p != path);
+        self.recents.insert(0, path.to_path_buf());
+        self.recents.truncate(MAX_RECENTS);
+    }
+
+    /// Put a node type first in the recent node types (at most 12).
+    pub fn push_recent_node(&mut self, type_id: &str) {
+        self.recent_nodes.retain(|t| t != type_id);
+        self.recent_nodes.insert(0, type_id.to_string());
+        self.recent_nodes.truncate(12);
+    }
+}
+
+/// A UI scale in range, rounded to whole percent.
+pub fn clamp_scale(s: f32) -> f32 {
+    let s = if s.is_finite() { s } else { 1.0 };
+    (s.clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1) * 100.0).round() / 100.0
+}
+
+mod thread_setting {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &ThreadSetting, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&v.to_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ThreadSetting, D::Error> {
+        let v = Value::deserialize(d)?;
+        let text = match &v {
+            Value::String(t) => t.clone(),
+            Value::Number(n) => n.to_string(),
+            _ => return Err(serde::de::Error::custom("threads: `auto` or a number")),
+        };
+        match text.parse::<ThreadSetting>() {
+            Ok(ThreadSetting::Count(0)) | Err(_) => Err(serde::de::Error::custom(format!(
+                "threads: bad value `{text}`"
+            ))),
+            Ok(t) => Ok(t),
+        }
+    }
+}
+
+mod compute_policy {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &ComputePolicy, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(crate::ctx::policy_name(*v))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ComputePolicy, D::Error> {
+        let t = String::deserialize(d)?;
+        ComputePolicy::parse(&t)
+            .ok_or_else(|| serde::de::Error::custom(format!("compute: bad value `{t}`")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_round_trip_and_unknown_keys_are_kept() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (p, w) = Prefs::load(dir.path());
+        assert_eq!((p.clone(), w), (Prefs::default(), None));
+        let text = r#"{"perf":{"threads":3,"compute":"cpu","gpu_mem_budget":512},
+                       "ui":{"scale":5.0},"future":{"x":1}}"#;
+        std::fs::write(dir.path().join(PREFS_FILE), text).expect("write");
+        let (p, w) = Prefs::load(dir.path());
+        assert!(w.is_none());
+        assert_eq!(p.perf.threads, ThreadSetting::Count(3));
+        assert_eq!(p.perf.compute, ComputePolicy::CpuOnly);
+        assert_eq!(p.perf.gpu_mem_budget, Some(512));
+        assert!(p.perf.low_priority);
+        assert_eq!(p.ui.scale, 2.0);
+        assert!(p.extra.contains_key("future"));
+        let path = p.save(dir.path()).expect("save");
+        let back: Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("json");
+        assert_eq!(back["perf"]["threads"], "3");
+        assert_eq!(back["perf"]["compute"], "cpu");
+        assert_eq!(back["future"]["x"], 1);
+        let (q, _) = Prefs::load(dir.path());
+        assert_eq!(q, p);
+    }
+
+    #[test]
+    fn a_damaged_file_gives_defaults_and_a_warning() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join(PREFS_FILE), "{ not json").expect("write");
+        let (p, w) = Prefs::load(dir.path());
+        assert_eq!(p, Prefs::default());
+        assert!(w.expect("warning").contains("damaged"));
+        std::fs::write(dir.path().join(PREFS_FILE), r#"{"perf":{"threads":0}}"#).expect("w");
+        assert!(Prefs::load(dir.path()).1.is_some());
+        std::fs::write(dir.path().join(PREFS_FILE), r#"{"perf":{"compute":"tpu"}}"#).expect("w");
+        assert!(Prefs::load(dir.path()).1.is_some());
+    }
+
+    #[test]
+    fn recents_dirs_and_scale() {
+        let mut p = Prefs::default();
+        for i in 0..20 {
+            p.push_recent(Path::new(&format!("/p/{i}.terrane")));
+        }
+        p.push_recent(Path::new("/p/5.terrane"));
+        assert_eq!(p.recents.len(), MAX_RECENTS);
+        assert_eq!(p.recents[0], Path::new("/p/5.terrane"));
+        p.push_recent_node("trial.noise");
+        p.push_recent_node("trial.blur");
+        p.push_recent_node("trial.noise");
+        assert_eq!(p.recent_nodes, vec!["trial.noise", "trial.blur"]);
+        assert_eq!(clamp_scale(0.1), 0.8);
+        assert_eq!(clamp_scale(f32::NAN), 1.0);
+        assert_eq!(clamp_scale(1.234), 1.23);
+        assert_eq!(
+            config_dir_from(Some("/c".into()), Some("/h".into())),
+            Some(PathBuf::from("/c/terrane"))
+        );
+        assert_eq!(
+            config_dir_from(Some("rel".into()), Some("/h".into())),
+            Some(PathBuf::from("/h/.config/terrane"))
+        );
+        assert_eq!(config_dir_from(None, None), None);
+        let _ = config_dir();
+        let mut q = Prefs::default();
+        q.preview.res_cap = 1;
+        q.autosave.interval_s = 0;
+        q.clamp();
+        assert_eq!((q.preview.res_cap, q.autosave.interval_s), (256, 10));
+    }
+}

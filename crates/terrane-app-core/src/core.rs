@@ -36,9 +36,13 @@ use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::toast::Toasts;
 use terrane_ui_kit::widgets::toolbar_overflow::{ToolItem, toolbar};
 
+use crate::action::Action;
 use crate::ctx::{DEVICE_LOST_MESSAGE, GpuHandles, HostInfo, HostRequests};
-use crate::file_browser::{BrowserOutcome, FileChoice};
+use crate::file_browser::{BrowserOutcome, FileBrowser, FileChoice};
+use crate::keymap::{KeyContext, Keymap};
 use crate::panel::{AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot};
+use crate::state::{AppState, FileRequest};
+use terrane_ui_kit::theme::ThemeMode;
 
 /// Product name in the window title.
 pub const APP_NAME: &str = "Terrane";
@@ -148,6 +152,11 @@ pub struct AppCore {
     access: Option<Arc<Mutex<Vec<AccessNode>>>>,
     document: String,
     frames: u64,
+    /// A1: document, undo, selection, prefs, engine bridge, action queue.
+    app: AppState,
+    keymap: Keymap,
+    custom_autosave: bool,
+    synced_ui: Option<(String, f32, &'static str)>,
 }
 
 impl AppCore {
@@ -182,7 +191,12 @@ impl AppCore {
             access: None,
             document: "Untitled".into(),
             frames: 0,
+            app: AppState::default(),
+            keymap: Keymap::new(),
+            custom_autosave: false,
+            synced_ui: None,
         }
+        .with_panel_list()
     }
 
     /// The A0 shell: every slot with its placeholder, the viewport slot showing the host's
@@ -193,6 +207,7 @@ impl AppCore {
 
     /// Replace the autosave target.
     pub fn with_autosave(mut self, autosave: Box<dyn Autosave>) -> Self {
+        self.custom_autosave = true;
         self.autosave = autosave;
         self
     }
@@ -245,11 +260,12 @@ impl AppCore {
     /// The document name shown in the window title.
     pub fn set_document_name(&mut self, name: impl Into<String>) {
         self.document = name.into();
+        self.app.doc.project.name = self.document.clone();
     }
 
     /// `<document name> - Terrane` (plan 4).
     pub fn window_title(&self) -> String {
-        format!("{} - {APP_NAME}", self.document)
+        self.app.doc.window_title()
     }
 
     /// What happened after a device loss.
@@ -325,6 +341,7 @@ impl AppCore {
     pub fn ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
         let ctx = ui.ctx().clone();
         HitRegistry::begin_pass(&ctx);
+        self.begin_frame_a1(&ctx, gpu);
         self.apply_theme(&ctx);
         self.handle_device_loss(gpu);
         self.frames += 1;
@@ -368,18 +385,22 @@ impl AppCore {
             .frame(bar(t.window).stroke(Stroke::new(metrics::BORDER, t.separator)))
             .show(ui, |ui| self.slot_ui(ui, Slot::StatusBar, gpu, false));
         register_pane(&ctx, Slot::StatusBar, r.response.rect);
-        let r = egui::Panel::left("terrane-sidebar")
-            .default_size(240.0)
-            .size_range(200.0..=360.0)
-            .frame(side(10))
-            .show(ui, |ui| self.slot_ui(ui, Slot::Sidebar, gpu, true));
-        register_pane(&ctx, Slot::Sidebar, r.response.rect);
-        let r = egui::Panel::right("terrane-inspector")
-            .default_size(300.0)
-            .size_range(260.0..=420.0)
-            .frame(side(12))
-            .show(ui, |ui| self.slot_ui(ui, Slot::Inspector, gpu, true));
-        register_pane(&ctx, Slot::Inspector, r.response.rect);
+        if self.app.ui.sidebar_visible {
+            let r = egui::Panel::left("terrane-sidebar")
+                .default_size(240.0)
+                .size_range(200.0..=360.0)
+                .frame(side(10))
+                .show(ui, |ui| self.slot_ui(ui, Slot::Sidebar, gpu, true));
+            register_pane(&ctx, Slot::Sidebar, r.response.rect);
+        }
+        if self.app.ui.inspector_visible {
+            let r = egui::Panel::right("terrane-inspector")
+                .default_size(300.0)
+                .size_range(260.0..=420.0)
+                .frame(side(12))
+                .show(ui, |ui| self.slot_ui(ui, Slot::Inspector, gpu, true));
+            register_pane(&ctx, Slot::Inspector, r.response.rect);
+        }
         egui::CentralPanel::default()
             .frame(Frame::new().fill(t.canvas))
             .show(ui, |ui| {
@@ -401,6 +422,7 @@ impl AppCore {
             });
 
         self.file_dialog(&ctx);
+        self.end_frame_a1(&ctx);
         let _ = self.toasts.show(&ctx, 34.0);
     }
 
@@ -424,7 +446,11 @@ impl AppCore {
             && let Some(m) = &gpu.device_lost
         {
             self.lost.message = Some(m.clone());
-            self.lost.autosave = Some(self.autosave.autosave("graphics device lost"));
+            self.lost.autosave = Some(if self.custom_autosave {
+                self.autosave.autosave("graphics device lost")
+            } else {
+                self.app.autosave.save_now(&self.app.doc)
+            });
         }
     }
 
@@ -500,6 +526,7 @@ impl AppCore {
             toasts: &mut self.toasts,
             ext: &mut self.ext,
             files: &mut self.files,
+            app: &mut self.app,
         };
         self.panels[i].ui(ui, &mut cx);
     }
@@ -516,6 +543,153 @@ impl AppCore {
             BrowserOutcome::Cancelled => {
                 self.files.results.insert(tag, None::<FileChoice>);
             }
+        }
+    }
+}
+
+/// File-browser tags of the File menu (A1).
+const TAG_OPEN: &str = "a1.open";
+const TAG_SAVE_AS: &str = "a1.save_as";
+
+/// A1: the app state in the frame (state sync, keymap, actions, overlays).
+impl AppCore {
+    fn with_panel_list(mut self) -> Self {
+        let ids = self.panel_ids();
+        self.app.set_panels(ids);
+        self
+    }
+
+    /// Replace the app state (document, prefs, registry and bridge), keeping the panel list.
+    pub fn with_state(mut self, app: AppState) -> Self {
+        self.app = app;
+        self.with_panel_list()
+    }
+
+    /// The app state.
+    pub fn app(&self) -> &AppState {
+        &self.app
+    }
+
+    /// The app state, mutable (hosts and tests queue actions here).
+    pub fn app_mut(&mut self) -> &mut AppState {
+        &mut self.app
+    }
+
+    /// The keymap.
+    pub fn keymap(&self) -> &Keymap {
+        &self.keymap
+    }
+
+    /// Before the panels: compute runtime, preview events and jobs, prefs that the UI shows
+    /// (theme, scale, editor tab), keyboard shortcuts.
+    fn begin_frame_a1(&mut self, ctx: &egui::Context, gpu: &GpuHandles) {
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        self.app.bridge.set_compute(gpu.compute.as_ref());
+        self.app.frame();
+        let ui_now = (
+            self.app.prefs.ui.theme.clone(),
+            self.app.prefs.ui.scale,
+            self.app.ui.editor_tab,
+        );
+        match &self.synced_ui {
+            // first frame: the command line (`--theme`, `--ui-scale`) wins over the prefs
+            None => {}
+            Some(old) if *old == ui_now => {}
+            Some(old) => {
+                if old.0 != ui_now.0 {
+                    self.theme.mode = match ui_now.0.as_str() {
+                        "light" => ThemeMode::Light,
+                        "system" => ThemeMode::MatchSystem,
+                        _ => ThemeMode::Dark,
+                    };
+                }
+                if old.1 != ui_now.1 {
+                    self.theme.ui_scale = ui_now.1;
+                }
+                if old.2 != ui_now.2 {
+                    self.select_tab(PanelId(ui_now.2));
+                }
+            }
+        }
+        self.synced_ui = Some(ui_now);
+        // keyboard shortcuts (not while a modal of A1 is open: it handles its own keys)
+        if self.app.ui.palette_open || self.app.ui.confirm.is_some() || self.files.is_open() {
+            return;
+        }
+        let events = ctx.input(|i| i.events.clone());
+        if events.is_empty() {
+            return;
+        }
+        let hover = ctx.pointer_hover_pos();
+        let pane = hover.and_then(|p| {
+            HitRegistry::frame(ctx)
+                .by_role(HitRole::Pane)
+                .into_iter()
+                .find(|e| e.rect.contains(p))
+                .and_then(|e| e.pane.clone())
+        });
+        let pane = pane.unwrap_or_else(|| self.app.ui.pane_name().to_string());
+        let cx = KeyContext {
+            typing: ctx.egui_wants_keyboard_input(),
+            pane: Some(pane.as_str()),
+        };
+        for id in self.keymap.actions_for(&events, cx) {
+            self.app.queue_id(id);
+        }
+    }
+
+    /// After the panels: overlays, file dialogs, the action queue, the preview request, toasts
+    /// and host requests.
+    fn end_frame_a1(&mut self, ctx: &egui::Context) {
+        crate::menus::overlays_ui(ctx, &mut self.app, &self.keymap);
+        if let Some(req) = self.app.ui.file_request.take() {
+            let dir = self
+                .app
+                .doc
+                .path
+                .as_ref()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .unwrap_or_else(|| {
+                    crate::file_browser::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+                });
+            let filter = crate::file_browser::FileFilter::new("Terrane documents", &["terrane"]);
+            let browser = match req {
+                FileRequest::Open => FileBrowser::open_file(dir).with_filter(filter),
+                FileRequest::SaveAs => {
+                    FileBrowser::save_file(dir, format!("{}.terrane", self.app.doc.name()))
+                        .with_filter(filter)
+                }
+            };
+            let tag = match req {
+                FileRequest::Open => TAG_OPEN,
+                FileRequest::SaveAs => TAG_SAVE_AS,
+            };
+            self.files.open = Some((tag.to_string(), browser));
+        }
+        if let Some(Some(c)) = self.files.results.remove(TAG_OPEN) {
+            self.app.queue(Action::Open(c.path));
+        }
+        if let Some(Some(c)) = self.files.results.remove(TAG_SAVE_AS) {
+            let mut path = c.path;
+            if path.extension().is_none() {
+                path.set_extension("terrane");
+            }
+            self.app.queue(Action::SaveTo(path));
+        }
+        let before = self.app.clipboard.clone();
+        self.app.end_frame();
+        if self.app.clipboard != before
+            && let Some(t) = &self.app.clipboard
+        {
+            ctx.copy_text(t.clone());
+        }
+        if self.app.ui.quit {
+            self.requests.close = true;
+        }
+        self.document = self.app.doc.name().to_string();
+        self.app.drain_toasts_into(&mut self.toasts);
+        if !self.app.bridge.is_idle() || self.app.queued() > 0 {
+            self.requests.repaint = true;
         }
     }
 }
@@ -543,7 +717,7 @@ const PLACEHOLDERS: [(Slot, &str, &str, Option<&str>); 7] = [
 /// [`NOT_AVAILABLE`] until its package lands.
 pub fn shell_panels() -> Vec<Box<dyn Panel>> {
     vec![
-        Box::new(ShellMenuBar),
+        Box::new(crate::menus::MenuBarPanel::new()),
         Box::new(ShellToolbar::default()),
         Box::new(ShellSidebar::default()),
         Box::new(ViewportImagePanel),
@@ -586,35 +760,10 @@ fn not_available(cx: &mut AppCtx<'_>, what: &str) {
         .push(Status::Info, format!("{what}: {NOT_AVAILABLE}"));
 }
 
-/// In-window menu bar of the shell (A1 builds the real menus from actions).
-struct ShellMenuBar;
-
-/// Menu titles of the in-window menu bar (plan 4).
+/// Menu titles of the in-window menu bar (plan 4); A1's menus (`menus::MENU_LAYOUT`) use them.
 pub const MENUS: [&str; 8] = [
     "File", "Edit", "View", "Graph", "Terrain", "Build", "Window", "Help",
 ];
-
-impl Panel for ShellMenuBar {
-    fn id(&self) -> PanelId {
-        PanelId("menubar")
-    }
-    fn title(&self) -> &str {
-        "Menu bar"
-    }
-    fn slot(&self) -> Slot {
-        Slot::MenuBar
-    }
-    fn ui(&mut self, ui: &mut Ui, _cx: &mut AppCtx<'_>) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            for m in MENUS {
-                let r = ui.menu_button(TextRole::Label.rich(m), |ui| {
-                    ui.add_enabled(false, egui::Button::new(NOT_AVAILABLE));
-                });
-                r.response.hit(ui, m, HitRole::MenuButton);
-            }
-        });
-    }
-}
 
 /// Toolbar of the shell (A6 builds the real one).
 #[derive(Default)]

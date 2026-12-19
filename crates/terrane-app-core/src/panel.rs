@@ -184,8 +184,9 @@ impl FileDialogs {
     }
 }
 
-/// What a panel gets each frame (plan 2.8). A1 adds the document state, selection, dispatcher
-/// and engine bridge as fields; panels share other things through [`Extensions`].
+/// What a panel gets each frame (plan 2.8). `app` is the app state of A1 (document, undo,
+/// selection, prefs, engine bridge, action queue); panels share other things through
+/// [`Extensions`].
 pub struct AppCtx<'a> {
     /// The GPU side of this frame (viewport image, compute runtime, device state).
     pub gpu: &'a GpuHandles,
@@ -199,6 +200,9 @@ pub struct AppCtx<'a> {
     pub ext: &'a mut Extensions,
     /// The in-app file browser.
     pub files: &'a mut FileDialogs,
+    /// The app state (A1): read the document and statuses, change things with
+    /// `app.queue(Action::..)`.
+    pub app: &'a mut crate::state::AppState,
 }
 
 impl AppCtx<'_> {
@@ -324,6 +328,7 @@ mod tests {
         let mut toasts = Toasts::new();
         let mut ext = Extensions::new();
         let mut files = FileDialogs::default();
+        let mut app = crate::state::AppState::default();
         let mut cx = AppCtx {
             gpu: &gpu,
             host: &host,
@@ -331,6 +336,7 @@ mod tests {
             toasts: &mut toasts,
             ext: &mut ext,
             files: &mut files,
+            app: &mut app,
         };
         cx.open_file_browser("open", FileBrowser::open_file("/"));
         assert!(cx.files.is_open());

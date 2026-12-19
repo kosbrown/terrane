@@ -1,4 +1,917 @@
-//! Action enum
+//! The Action enum (plan 2.8, section 4). Owner: A1.
 //!
-//! Stub module written by E0a. Owner: A1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! One enum for menus, toolbar, shortcuts, the command palette and scripts. Every action has a
+//! stable id (`"edit.undo"`, `"graph.set_param"`) and an entry in [`ACTIONS`] with its label and
+//! menu. [`Action::from_id`] builds an action from an id and JSON arguments (the `action` step of
+//! scripts). The enum is complete from the start; the dispatcher (`dispatch.rs`) answers
+//! "not available" for actions whose feature has not landed. Panels add behaviour with
+//! [`Action::Panel`] and a type that implements [`PanelAction`].
+
+use std::any::Any;
+use std::fmt;
+use std::path::PathBuf;
+
+use serde_json::Value;
+use terrane_core::graph::{Edge, NodeId};
+use terrane_core::params::ParamValue;
+
+use crate::dispatch::Outcome;
+use crate::edits::Transaction;
+use crate::panel::PanelId;
+use crate::state::AppState;
+use crate::state::prefs::Prefs;
+
+/// Menus of the in-window menu bar (plan 4), plus `Hidden` for actions that have no menu item
+/// (they take arguments, or are gestures).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Menu {
+    File,
+    Edit,
+    View,
+    Graph,
+    Terrain,
+    Build,
+    Window,
+    Help,
+    Hidden,
+}
+
+impl Menu {
+    /// The menus in menu-bar order.
+    pub const BAR: [Menu; 8] = [
+        Menu::File,
+        Menu::Edit,
+        Menu::View,
+        Menu::Graph,
+        Menu::Terrain,
+        Menu::Build,
+        Menu::Window,
+        Menu::Help,
+    ];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Menu::File => "File",
+            Menu::Edit => "Edit",
+            Menu::View => "View",
+            Menu::Graph => "Graph",
+            Menu::Terrain => "Terrain",
+            Menu::Build => "Build",
+            Menu::Window => "Window",
+            Menu::Help => "Help",
+            Menu::Hidden => "",
+        }
+    }
+}
+
+/// Static facts of one action id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionInfo {
+    pub id: &'static str,
+    /// Menu and palette label (sentence case; "..." when it opens a dialog or sheet).
+    pub label: &'static str,
+    pub menu: Menu,
+    /// One line for the command palette and tooltips.
+    pub help: &'static str,
+    /// Needs arguments: not in menus or the palette, only from code and scripts.
+    pub args: bool,
+}
+
+const fn a(id: &'static str, label: &'static str, menu: Menu, help: &'static str) -> ActionInfo {
+    ActionInfo {
+        id,
+        label,
+        menu,
+        help,
+        args: false,
+    }
+}
+
+const fn x(id: &'static str, label: &'static str, help: &'static str) -> ActionInfo {
+    ActionInfo {
+        id,
+        label,
+        menu: Menu::Hidden,
+        help,
+        args: true,
+    }
+}
+
+use Menu::{
+    Build as B, Edit as E, File as F, Graph as G, Help as H, Terrain as T, View as V, Window as W,
+};
+
+/// Every action id, in menu order.
+pub const ACTIONS: &[ActionInfo] = &[
+    a("file.new", "New", F, "Start a new document."),
+    a(
+        "file.new_window",
+        "New window",
+        F,
+        "Open another window (a new process).",
+    ),
+    a("file.open", "Open...", F, "Open a .terrane document."),
+    x(
+        "file.open_path",
+        "Open file",
+        "Open the document at a path.",
+    ),
+    x(
+        "file.open_recent",
+        "Open recent",
+        "Open a recent document by its place in the list.",
+    ),
+    a("file.save", "Save", F, "Save the document."),
+    a(
+        "file.save_as",
+        "Save as...",
+        F,
+        "Save the document under a new name.",
+    ),
+    x("file.save_to", "Save to", "Save the document to a path."),
+    a("file.revert", "Revert", F, "Throw away unsaved changes."),
+    a(
+        "file.import",
+        "Import...",
+        F,
+        "Import an image or mesh as a node.",
+    ),
+    a("file.export", "Export...", F, "Export the viewed output."),
+    x("file.recover", "Recover", "Open an autosave."),
+    a("file.close", "Close", F, "Close the document."),
+    a("file.quit", "Quit", F, "Quit Terrane."),
+    a("edit.undo", "Undo", E, "Undo the last change."),
+    a("edit.redo", "Redo", E, "Redo the last undone change."),
+    a("edit.cut", "Cut", E, "Cut the selected nodes."),
+    a("edit.copy", "Copy", E, "Copy the selected nodes."),
+    a("edit.paste", "Paste", E, "Paste nodes."),
+    a(
+        "edit.duplicate",
+        "Duplicate",
+        E,
+        "Duplicate the selected nodes.",
+    ),
+    a("edit.delete", "Delete", E, "Delete the selected nodes."),
+    a("edit.select_all", "Select all", E, "Select every node."),
+    a(
+        "edit.escape",
+        "Deselect",
+        E,
+        "Clear the selection or close a pop-up.",
+    ),
+    a("edit.settings", "Settings...", E, "Open the settings."),
+    x("edit.set_prefs", "Change settings", "Replace the settings."),
+    x("edit.apply", "Apply edits", "Apply a transaction (panels)."),
+    a("view.sidebar", "Sidebar", V, "Show or hide the sidebar."),
+    a(
+        "view.inspector",
+        "Inspector",
+        V,
+        "Show or hide the inspector.",
+    ),
+    a("view.graph", "Graph", V, "Show the graph editor."),
+    a("view.stack", "Stack", V, "Show the stack editor."),
+    a("view.zoom_in", "Zoom in", V, "Make the interface larger."),
+    a(
+        "view.zoom_out",
+        "Zoom out",
+        V,
+        "Make the interface smaller.",
+    ),
+    a(
+        "view.zoom_reset",
+        "Actual size",
+        V,
+        "Interface scale 100 %.",
+    ),
+    a(
+        "view.theme",
+        "Switch theme",
+        V,
+        "Switch between dark and light.",
+    ),
+    a(
+        "view.frame",
+        "Frame",
+        V,
+        "Frame the selection in the focused pane.",
+    ),
+    a("view.top", "Top view", V, "Look straight down."),
+    a(
+        "view.projection",
+        "Perspective",
+        V,
+        "Switch between isometric and perspective.",
+    ),
+    x(
+        "view.camera_preset",
+        "Camera preset",
+        "Set a camera preset by number.",
+    ),
+    a(
+        "view.next_pane",
+        "Next pane",
+        V,
+        "Move focus to the next pane.",
+    ),
+    a(
+        "view.prev_pane",
+        "Previous pane",
+        V,
+        "Move focus to the previous pane.",
+    ),
+    a("graph.add_node", "Add node...", G, "Open the node library."),
+    x("graph.insert", "Insert node", "Insert a node of a type."),
+    a("graph.quick_add", "Quick add", G, "Add a node by name."),
+    a("graph.tidy", "Tidy layout", G, "Arrange the nodes."),
+    a(
+        "graph.add_frame",
+        "Add frame",
+        G,
+        "Put a frame around the selection.",
+    ),
+    a(
+        "graph.bypass",
+        "Bypass",
+        G,
+        "Pass the primary input through.",
+    ),
+    a(
+        "graph.pin",
+        "Pin preview",
+        G,
+        "Lock the preview to the selected node.",
+    ),
+    x(
+        "graph.view_node",
+        "View node",
+        "Show a node's output in the viewport.",
+    ),
+    a(
+        "graph.reset",
+        "Reset parameters",
+        G,
+        "Set every parameter to its default.",
+    ),
+    a(
+        "graph.help",
+        "Node help",
+        G,
+        "Show the help page of the selected node.",
+    ),
+    x("graph.select", "Select", "Select nodes."),
+    x("graph.set_param", "Set parameter", "Change one parameter."),
+    x(
+        "graph.end_gesture",
+        "End gesture",
+        "End a drag (one undo step).",
+    ),
+    x("graph.connect", "Connect", "Connect an output to an input."),
+    x("graph.disconnect", "Disconnect", "Remove a wire."),
+    x("graph.move", "Move nodes", "Move nodes on the canvas."),
+    x("graph.delete_nodes", "Delete nodes", "Delete nodes by id."),
+    x(
+        "graph.set_resolution",
+        "Set resolution",
+        "Per-node resolution override.",
+    ),
+    x("graph.run_action", "Run node action", "Run a node action."),
+    a(
+        "tool.navigate",
+        "Navigate",
+        T,
+        "Orbit, pan and zoom the viewport.",
+    ),
+    a(
+        "tool.move",
+        "Move",
+        T,
+        "Move the selected node's transform.",
+    ),
+    a("tool.rotate", "Rotate", T, "Rotate with the Move tool."),
+    a("tool.scale", "Scale", T, "Scale with the Move tool."),
+    a("tool.path", "Path", T, "Edit path knots."),
+    a("tool.paint", "Paint", T, "Paint strokes on the terrain."),
+    a("tool.region", "Region", T, "Draw a region."),
+    a(
+        "terrain.reference",
+        "Reference overlay...",
+        T,
+        "Show a reference image.",
+    ),
+    a(
+        "terrain.variations",
+        "Variations...",
+        T,
+        "Try eight variations.",
+    ),
+    a("terrain.render", "Render...", T, "Render an image."),
+    x(
+        "terrain.preview_res",
+        "Preview resolution",
+        "Cap of the preview ladder.",
+    ),
+    a(
+        "build.build",
+        "Build",
+        B,
+        "Build with the selected profile.",
+    ),
+    a("build.cancel", "Cancel build", B, "Stop the running build."),
+    a("build.plan", "Plan", B, "Estimate time, memory and disk."),
+    a(
+        "build.open_folder",
+        "Open output folder",
+        B,
+        "Show the build output.",
+    ),
+    a(
+        "window.command_palette",
+        "Command palette",
+        W,
+        "Run any command by name.",
+    ),
+    a(
+        "window.library_search",
+        "Search library",
+        W,
+        "Search the node library.",
+    ),
+    a("window.nodes", "Nodes", W, "Sidebar: node library."),
+    a("window.templates", "Templates", W, "Sidebar: templates."),
+    a("window.colors", "Colors", W, "Sidebar: colour library."),
+    a("window.outline", "Outline", W, "Sidebar: node list."),
+    a("window.node_tab", "Node", W, "Inspector: node."),
+    a("window.build_tab", "Build", W, "Inspector: build."),
+    a("window.view_tab", "View", W, "Inspector: view."),
+    a(
+        "help.node_reference",
+        "Node reference",
+        H,
+        "Every node and parameter.",
+    ),
+    a("help.shortcuts", "Keyboard shortcuts", H, "Every key."),
+    a("help.welcome", "Welcome", H, "Show the Welcome sheet."),
+    a("help.about", "About Terrane", H, "Version and licences."),
+    x("panel", "Panel action", "An action of a panel."),
+];
+
+/// The info of an id.
+pub fn info(id: &str) -> Option<&'static ActionInfo> {
+    ACTIONS.iter().find(|i| i.id == id)
+}
+
+fn de<T: serde::de::DeserializeOwned>(id: &str, v: Value, what: &str) -> Result<T, String> {
+    serde_json::from_value(v).map_err(|e| format!("action `{id}`: bad `{what}`: {e}"))
+}
+
+/// Viewport tools (plan 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tool {
+    #[default]
+    Navigate,
+    Move,
+    Path,
+    Paint,
+    Region,
+}
+
+impl Tool {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Tool::Navigate => "Navigate",
+            Tool::Move => "Move",
+            Tool::Path => "Path",
+            Tool::Paint => "Paint",
+            Tool::Region => "Region",
+        }
+    }
+}
+
+/// Sub-mode of the Move tool (W, E, R).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MoveMode {
+    #[default]
+    Translate,
+    Rotate,
+    Scale,
+}
+
+/// Behaviour a panel adds without touching the enum (plan 2.8:
+/// `Action::Panel(PanelId, Box<dyn PanelAction>)`).
+///
+/// The dispatcher first calls [`PanelAction::apply`] with the app state. If it returns `None`
+/// the action is put into the panel's inbox; the panel takes it in its next frame with
+/// `AppState::take_panel_actions` and downcasts it with [`PanelAction::into_any`].
+pub trait PanelAction: fmt::Debug + Send {
+    /// Label for messages ("Tidy layout").
+    fn label(&self) -> String;
+    /// Act on the app state directly; `None` = deliver to the panel.
+    fn apply(&self, _state: &mut AppState) -> Option<Outcome> {
+        None
+    }
+    /// For the panel's downcast.
+    fn into_any(self: Box<Self>) -> Box<dyn Any>;
+}
+
+/// Every command of the app.
+#[derive(Debug)]
+pub enum Action {
+    // File
+    New,
+    NewWindow,
+    OpenDialog,
+    Open(PathBuf),
+    OpenRecent(usize),
+    Save,
+    SaveAsDialog,
+    SaveTo(PathBuf),
+    Revert,
+    Import,
+    Export,
+    Recover(PathBuf),
+    Close,
+    Quit,
+    // Edit
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    Duplicate,
+    Delete,
+    SelectAll,
+    Escape,
+    Settings,
+    SetPrefs(Box<Prefs>),
+    /// Apply a transaction (panels' document edits).
+    Apply(Transaction),
+    // View
+    ToggleSidebar,
+    ToggleInspector,
+    ShowGraph,
+    ShowStack,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    ToggleTheme,
+    Frame,
+    TopView,
+    ToggleProjection,
+    CameraPreset(u8),
+    NextPane,
+    PrevPane,
+    // Graph
+    AddNodeDialog,
+    /// Insert a node of `type_id` at `pos` (canvas coordinates; `None` = next to the selection).
+    InsertNode {
+        type_id: String,
+        pos: Option<[f32; 2]>,
+    },
+    QuickAdd,
+    Tidy,
+    AddFrame,
+    ToggleBypass,
+    PinPreview,
+    ViewNode(NodeId),
+    ResetParams,
+    NodeHelp,
+    Select(Vec<NodeId>),
+    /// Change one parameter. With `drag` set, consecutive changes with the same key are one undo
+    /// step and the preview runs in drag mode until [`Action::EndGesture`].
+    SetParam {
+        node: NodeId,
+        param: String,
+        value: Option<ParamValue>,
+        drag: Option<String>,
+    },
+    EndGesture,
+    Connect(Edge),
+    Disconnect(Edge),
+    MoveNodes {
+        moves: Vec<(NodeId, [f32; 2])>,
+        drag: Option<String>,
+    },
+    DeleteNodes(Vec<NodeId>),
+    SetResolution {
+        node: NodeId,
+        res: Option<u32>,
+    },
+    /// Run a node action (`NodeSpec.actions`) on a worker; the result is applied as one undo step.
+    RunNodeAction {
+        node: NodeId,
+        action: String,
+        out_dir: Option<PathBuf>,
+    },
+    // Terrain
+    Tool(Tool),
+    MoveMode(MoveMode),
+    ReferenceOverlay,
+    Variations,
+    Render,
+    PreviewRes(u32),
+    // Build
+    Build,
+    CancelBuild,
+    BuildPlan,
+    OpenBuildFolder,
+    // Window
+    CommandPalette,
+    LibrarySearch,
+    SidebarTab(&'static str),
+    InspectorTab(&'static str),
+    // Help
+    NodeReference,
+    Shortcuts,
+    Welcome,
+    About,
+    /// A panel's own action.
+    Panel(PanelId, Box<dyn PanelAction>),
+}
+
+impl Action {
+    /// The stable id of this action.
+    pub fn id(&self) -> &'static str {
+        use Action::*;
+        match self {
+            New => "file.new",
+            NewWindow => "file.new_window",
+            OpenDialog => "file.open",
+            Open(_) => "file.open_path",
+            OpenRecent(_) => "file.open_recent",
+            Save => "file.save",
+            SaveAsDialog => "file.save_as",
+            SaveTo(_) => "file.save_to",
+            Revert => "file.revert",
+            Import => "file.import",
+            Export => "file.export",
+            Recover(_) => "file.recover",
+            Close => "file.close",
+            Quit => "file.quit",
+            Undo => "edit.undo",
+            Redo => "edit.redo",
+            Cut => "edit.cut",
+            Copy => "edit.copy",
+            Paste => "edit.paste",
+            Duplicate => "edit.duplicate",
+            Delete => "edit.delete",
+            SelectAll => "edit.select_all",
+            Escape => "edit.escape",
+            Settings => "edit.settings",
+            SetPrefs(_) => "edit.set_prefs",
+            Apply(_) => "edit.apply",
+            ToggleSidebar => "view.sidebar",
+            ToggleInspector => "view.inspector",
+            ShowGraph => "view.graph",
+            ShowStack => "view.stack",
+            ZoomIn => "view.zoom_in",
+            ZoomOut => "view.zoom_out",
+            ZoomReset => "view.zoom_reset",
+            ToggleTheme => "view.theme",
+            Frame => "view.frame",
+            TopView => "view.top",
+            ToggleProjection => "view.projection",
+            CameraPreset(_) => "view.camera_preset",
+            NextPane => "view.next_pane",
+            PrevPane => "view.prev_pane",
+            AddNodeDialog => "graph.add_node",
+            InsertNode { .. } => "graph.insert",
+            QuickAdd => "graph.quick_add",
+            Tidy => "graph.tidy",
+            AddFrame => "graph.add_frame",
+            ToggleBypass => "graph.bypass",
+            PinPreview => "graph.pin",
+            ViewNode(_) => "graph.view_node",
+            ResetParams => "graph.reset",
+            NodeHelp => "graph.help",
+            Select(_) => "graph.select",
+            SetParam { .. } => "graph.set_param",
+            EndGesture => "graph.end_gesture",
+            Connect(_) => "graph.connect",
+            Disconnect(_) => "graph.disconnect",
+            MoveNodes { .. } => "graph.move",
+            DeleteNodes(_) => "graph.delete_nodes",
+            SetResolution { .. } => "graph.set_resolution",
+            RunNodeAction { .. } => "graph.run_action",
+            Tool(t) => match t {
+                self::Tool::Navigate => "tool.navigate",
+                self::Tool::Move => "tool.move",
+                self::Tool::Path => "tool.path",
+                self::Tool::Paint => "tool.paint",
+                self::Tool::Region => "tool.region",
+            },
+            MoveMode(m) => match m {
+                self::MoveMode::Translate => "tool.move",
+                self::MoveMode::Rotate => "tool.rotate",
+                self::MoveMode::Scale => "tool.scale",
+            },
+            ReferenceOverlay => "terrain.reference",
+            Variations => "terrain.variations",
+            Render => "terrain.render",
+            PreviewRes(_) => "terrain.preview_res",
+            Build => "build.build",
+            CancelBuild => "build.cancel",
+            BuildPlan => "build.plan",
+            OpenBuildFolder => "build.open_folder",
+            CommandPalette => "window.command_palette",
+            LibrarySearch => "window.library_search",
+            SidebarTab(t) => match *t {
+                "templates" => "window.templates",
+                "colors" => "window.colors",
+                "outline" => "window.outline",
+                _ => "window.nodes",
+            },
+            InspectorTab(t) => match *t {
+                "build" => "window.build_tab",
+                "view" => "window.view_tab",
+                _ => "window.node_tab",
+            },
+            NodeReference => "help.node_reference",
+            Shortcuts => "help.shortcuts",
+            Welcome => "help.welcome",
+            About => "help.about",
+            Panel(..) => "panel",
+        }
+    }
+
+    /// The label for messages ("Undo", "Set parameter").
+    pub fn label(&self) -> String {
+        match self {
+            Action::Panel(_, p) => p.label(),
+            Action::Apply(t) => t.label.clone(),
+            a => info(a.id())
+                .map(|i| i.label)
+                .unwrap_or("Action")
+                .to_string(),
+        }
+    }
+
+    /// Build an action from its id and JSON arguments (`null` or `{}` for none): the `action`
+    /// step of scripts and the menus, palette and keymap (no arguments).
+    pub fn from_id(id: &str, args: &Value) -> Result<Action, String> {
+        use Action::*;
+        let need = |k: &str| -> Result<&Value, String> {
+            args.get(k)
+                .ok_or_else(|| format!("action `{id}` needs the argument `{k}`"))
+        };
+        let node = |k: &str| -> Result<NodeId, String> {
+            need(k)?
+                .as_u64()
+                .map(NodeId)
+                .ok_or_else(|| format!("action `{id}`: `{k}` must be a node id"))
+        };
+        let string = |k: &str| -> Result<String, String> {
+            need(k)?
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("action `{id}`: `{k}` must be text"))
+        };
+        let opt_string = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
+        let parse = |k: &str| -> Result<Value, String> { need(k).cloned() };
+        Ok(match id {
+            "file.new" => New,
+            "file.new_window" => NewWindow,
+            "file.open" => OpenDialog,
+            "file.open_path" => Open(string("path")?.into()),
+            "file.open_recent" => OpenRecent(
+                need("index")?
+                    .as_u64()
+                    .ok_or("action `file.open_recent`: `index` must be a number")?
+                    as usize,
+            ),
+            "file.save" => Save,
+            "file.save_as" => SaveAsDialog,
+            "file.save_to" => SaveTo(string("path")?.into()),
+            "file.revert" => Revert,
+            "file.import" => Import,
+            "file.export" => Export,
+            "file.recover" => Recover(string("path")?.into()),
+            "file.close" => Close,
+            "file.quit" => Quit,
+            "edit.undo" => Undo,
+            "edit.redo" => Redo,
+            "edit.cut" => Cut,
+            "edit.copy" => Copy,
+            "edit.paste" => Paste,
+            "edit.duplicate" => Duplicate,
+            "edit.delete" => Delete,
+            "edit.select_all" => SelectAll,
+            "edit.escape" => Escape,
+            "edit.settings" => Settings,
+            "edit.set_prefs" => SetPrefs(Box::new(de(id, parse("prefs")?, "prefs")?)),
+            "view.sidebar" => ToggleSidebar,
+            "view.inspector" => ToggleInspector,
+            "view.graph" => ShowGraph,
+            "view.stack" => ShowStack,
+            "view.zoom_in" => ZoomIn,
+            "view.zoom_out" => ZoomOut,
+            "view.zoom_reset" => ZoomReset,
+            "view.theme" => ToggleTheme,
+            "view.frame" => Frame,
+            "view.top" => TopView,
+            "view.projection" => ToggleProjection,
+            "view.camera_preset" => CameraPreset(
+                need("preset")?
+                    .as_u64()
+                    .and_then(|n| u8::try_from(n).ok())
+                    .ok_or("action `view.camera_preset`: `preset` must be 0 ... 9")?,
+            ),
+            "view.next_pane" => NextPane,
+            "view.prev_pane" => PrevPane,
+            "graph.add_node" => AddNodeDialog,
+            "graph.insert" => InsertNode {
+                type_id: string("type_id")?,
+                pos: match args.get("pos") {
+                    Some(v) if !v.is_null() => Some(de(id, v.clone(), "pos")?),
+                    _ => None,
+                },
+            },
+            "graph.quick_add" => QuickAdd,
+            "graph.tidy" => Tidy,
+            "graph.add_frame" => AddFrame,
+            "graph.bypass" => ToggleBypass,
+            "graph.pin" => PinPreview,
+            "graph.view_node" => ViewNode(node("node")?),
+            "graph.reset" => ResetParams,
+            "graph.help" => NodeHelp,
+            "graph.select" => Select(de(id, parse("nodes")?, "nodes")?),
+            "graph.set_param" => SetParam {
+                node: node("node")?,
+                param: string("param")?,
+                value: match args.get("value") {
+                    Some(v) if !v.is_null() => Some(de(id, v.clone(), "value")?),
+                    _ => None,
+                },
+                drag: opt_string("drag"),
+            },
+            "graph.end_gesture" => EndGesture,
+            "graph.connect" => Connect(de(id, parse("edge")?, "edge")?),
+            "graph.disconnect" => Disconnect(de(id, parse("edge")?, "edge")?),
+            "graph.move" => MoveNodes {
+                moves: de(id, parse("moves")?, "moves")?,
+                drag: opt_string("drag"),
+            },
+            "graph.delete_nodes" => DeleteNodes(de(id, parse("nodes")?, "nodes")?),
+            "graph.set_resolution" => SetResolution {
+                node: node("node")?,
+                res: match args.get("res") {
+                    Some(v) if !v.is_null() => Some(de(id, v.clone(), "res")?),
+                    _ => None,
+                },
+            },
+            "graph.run_action" => RunNodeAction {
+                node: node("node")?,
+                action: string("action")?,
+                out_dir: opt_string("out_dir").map(PathBuf::from),
+            },
+            "tool.navigate" => Tool(self::Tool::Navigate),
+            "tool.move" => Tool(self::Tool::Move),
+            "tool.rotate" => MoveMode(self::MoveMode::Rotate),
+            "tool.scale" => MoveMode(self::MoveMode::Scale),
+            "tool.path" => Tool(self::Tool::Path),
+            "tool.paint" => Tool(self::Tool::Paint),
+            "tool.region" => Tool(self::Tool::Region),
+            "terrain.reference" => ReferenceOverlay,
+            "terrain.variations" => Variations,
+            "terrain.render" => Render,
+            "terrain.preview_res" => PreviewRes(de(id, parse("res")?, "res")?),
+            "build.build" => Build,
+            "build.cancel" => CancelBuild,
+            "build.plan" => BuildPlan,
+            "build.open_folder" => OpenBuildFolder,
+            "window.command_palette" => CommandPalette,
+            "window.library_search" => LibrarySearch,
+            "window.nodes" => SidebarTab("nodes"),
+            "window.templates" => SidebarTab("templates"),
+            "window.colors" => SidebarTab("colors"),
+            "window.outline" => SidebarTab("outline"),
+            "window.node_tab" => InspectorTab("node"),
+            "window.build_tab" => InspectorTab("build"),
+            "window.view_tab" => InspectorTab("view"),
+            "help.node_reference" => NodeReference,
+            "help.shortcuts" => Shortcuts,
+            "help.welcome" => Welcome,
+            "help.about" => About,
+            "edit.apply" | "panel" => {
+                return Err(format!("action `{id}` cannot be built from arguments"));
+            }
+            other => return Err(format!("unknown action `{other}`")),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn every_listed_id_is_unique_and_round_trips() {
+        let mut seen = std::collections::BTreeSet::new();
+        for i in ACTIONS {
+            assert!(seen.insert(i.id), "duplicate id {}", i.id);
+            assert!(!i.label.is_empty() && !i.help.is_empty());
+            assert_eq!(i.args, i.menu == Menu::Hidden, "{}", i.id);
+            if !i.args {
+                let act = Action::from_id(i.id, &Value::Null).expect(i.id);
+                assert_eq!(act.id(), i.id);
+                assert_eq!(act.label(), i.label);
+            }
+        }
+        assert!(info("edit.undo").is_some() && info("nope").is_none());
+    }
+
+    #[test]
+    fn actions_with_arguments_parse() {
+        let cases = [
+            ("file.open_path", json!({"path": "/a.terrane"})),
+            ("file.open_recent", json!({"index": 0})),
+            ("file.save_to", json!({"path": "/a.terrane"})),
+            ("file.recover", json!({"path": "/a.terrane"})),
+            ("view.camera_preset", json!({"preset": 3})),
+            (
+                "graph.insert",
+                json!({"type_id": "trial.noise", "pos": [1.0, 2.0]}),
+            ),
+            ("graph.view_node", json!({"node": 1})),
+            ("graph.select", json!({"nodes": [1, 2]})),
+            (
+                "graph.set_param",
+                json!({"node": 1, "param": "scale", "value": {"t": "Float", "v": 2.0}, "drag": "d"}),
+            ),
+            (
+                "graph.connect",
+                json!({"edge": {"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}}}),
+            ),
+            (
+                "graph.disconnect",
+                json!({"edge": {"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}, "slot": 0}}),
+            ),
+            ("graph.move", json!({"moves": [[1, [3.0, 4.0]]]})),
+            ("graph.delete_nodes", json!({"nodes": [1]})),
+            ("graph.set_resolution", json!({"node": 1, "res": 512})),
+            ("graph.run_action", json!({"node": 1, "action": "measure"})),
+            ("terrain.preview_res", json!({"res": 512})),
+            (
+                "edit.set_prefs",
+                json!({"prefs": {"perf": {"threads": "2"}}}),
+            ),
+        ];
+        for (id, args) in cases {
+            let a = Action::from_id(id, &args).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert_eq!(a.id(), id);
+        }
+        let a =
+            Action::from_id("graph.set_param", &json!({"node": 1, "param": "p"})).expect("none");
+        assert!(matches!(
+            a,
+            Action::SetParam {
+                value: None,
+                drag: None,
+                ..
+            }
+        ));
+        for (id, args) in [
+            ("graph.set_param", json!({"param": "p"})),
+            ("graph.view_node", json!({"node": "x"})),
+            (
+                "graph.set_param",
+                json!({"node": 1, "param": "p", "value": {"Nope": 1}}),
+            ),
+            ("view.camera_preset", json!({"preset": 300})),
+            ("edit.apply", Value::Null),
+            ("panel", Value::Null),
+            ("x.y", Value::Null),
+        ] {
+            assert!(Action::from_id(id, &args).is_err(), "{id}");
+        }
+        assert_eq!(Menu::BAR.len(), 8);
+        assert_eq!(Menu::Terrain.title(), "Terrain");
+        assert_eq!(Tool::Paint.label(), "Paint");
+        assert_eq!(Action::MoveMode(MoveMode::Translate).id(), "tool.move");
+    }
+
+    #[derive(Debug)]
+    struct Hello;
+    impl PanelAction for Hello {
+        fn label(&self) -> String {
+            "Hello".into()
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn Any> {
+            self
+        }
+    }
+
+    #[test]
+    fn panel_and_apply_labels() {
+        let p = Action::Panel(PanelId("graph"), Box::new(Hello));
+        assert_eq!((p.id(), p.label().as_str()), ("panel", "Hello"));
+        let t = Action::Apply(Transaction::new("Move knot"));
+        assert_eq!(t.label(), "Move knot");
+        let mut st = AppState::default();
+        if let Action::Panel(_, b) = p {
+            assert!(b.apply(&mut st).is_none());
+            assert!(b.into_any().downcast::<Hello>().is_ok());
+        }
+    }
+}

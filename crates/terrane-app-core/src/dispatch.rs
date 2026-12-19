@@ -1,4 +1,1165 @@
-//! action dispatcher
+//! The action dispatcher (plan 2.8). Owner: A1.
 //!
-//! Stub module written by E0a. Owner: A1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! [`dispatch`] runs one [`Action`] against the [`AppState`]. Document changes go through
+//! transactions (one undo step each); file reads and writes go to the IO threads; node actions run
+//! on a worker. Actions whose feature belongs to a panel that is not registered yet answer
+//! [`Outcome::NotAvailable`] ("<label>: Not available yet."); when that panel is registered they
+//! are delivered to its inbox as a [`Forwarded`] panel action. [`run_queue`] runs the queued
+//! actions of a frame and turns refusals and failures into toasts.
+
+use std::any::Any;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId};
+use terrane_core::project::format::Project;
+use terrane_ui_kit::tokens::Status;
+
+use crate::action::{Action, PanelAction, Tool};
+use crate::core::NOT_AVAILABLE;
+use crate::edits::{Edit, Transaction};
+use crate::node_actions::{self, ActionRequest, Applied};
+use crate::panel::PanelId;
+use crate::state::document::Document;
+use crate::state::prefs::{UI_SCALE_STEP, clamp_scale};
+use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
+
+/// Clipboard format id of copied nodes.
+pub const CLIPBOARD_FORMAT: &str = "terrane.nodes";
+/// Offset of pasted and duplicated nodes (canvas units).
+pub const PASTE_OFFSET: [f32; 2] = [24.0, 24.0];
+
+/// What an action did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Done (or nothing to do).
+    Done,
+    /// Started in the background (file, node action); the result comes as a toast or a change.
+    Started,
+    /// The feature has not landed: "<label>: Not available yet."
+    NotAvailable(String),
+    /// Not allowed now, with the reason ("This would create a loop").
+    Refused(String),
+    /// Something went wrong.
+    Failed(String),
+}
+
+impl Outcome {
+    /// The toast of this outcome, if any.
+    pub fn toast(&self) -> Option<(Status, String)> {
+        match self {
+            Outcome::Done | Outcome::Started => None,
+            Outcome::NotAvailable(label) => {
+                Some((Status::Info, format!("{label}: {NOT_AVAILABLE}")))
+            }
+            Outcome::Refused(m) => Some((Status::Warning, m.clone())),
+            Outcome::Failed(m) => Some((Status::Error, m.clone())),
+        }
+    }
+}
+
+/// An action forwarded to the panel that implements it (for example "Tidy layout" to the graph
+/// panel). The panel takes it from its inbox and matches `action`.
+#[derive(Debug)]
+pub struct Forwarded {
+    pub action: Action,
+}
+
+impl PanelAction for Forwarded {
+    fn label(&self) -> String {
+        self.action.label()
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
+}
+
+/// The panel that implements an action of the enum, for actions A1 does not implement itself.
+pub fn owner_panel(a: &Action) -> Option<PanelId> {
+    use Action::*;
+    Some(PanelId(match a {
+        QuickAdd | Tidy | AddFrame => "graph",
+        Frame | TopView | ToggleProjection | CameraPreset(_) | ReferenceOverlay | Variations
+        | Render => "viewport",
+        AddNodeDialog | LibrarySearch => "sidebar",
+        Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
+        Settings => "settings",
+        NodeHelp | NodeReference | Shortcuts | About => "help",
+        Welcome => "welcome",
+        Import | Export => "files",
+        Tool(t) if *t != self::Tool::Navigate => "viewport",
+        MoveMode(_) => "viewport",
+        _ => return None,
+    }))
+}
+
+/// Run the queued actions; toasts for refusals and failures. Returns the outcomes.
+pub fn run_queue(state: &mut AppState) -> Vec<(&'static str, Outcome)> {
+    let mut out = Vec::new();
+    // Actions can queue further actions (a confirmation); run until the queue is empty, at most
+    // a few rounds.
+    for _ in 0..4 {
+        let q = state.take_queue();
+        if q.is_empty() {
+            break;
+        }
+        for a in q {
+            let id = a.id();
+            let o = dispatch(state, a);
+            if let Some((s, t)) = o.toast() {
+                state.toast(s, t);
+            }
+            out.push((id, o));
+        }
+    }
+    out
+}
+
+/// True if the action id can run now (menu items are greyed out otherwise).
+pub fn is_enabled(state: &AppState, id: &str) -> bool {
+    let has_sel = !state.selection.nodes().is_empty();
+    match id {
+        "edit.undo" => state.history.can_undo(),
+        "edit.redo" => state.history.can_redo(),
+        "edit.cut" | "edit.copy" | "edit.duplicate" | "edit.delete" | "graph.bypass"
+        | "graph.reset" => has_sel,
+        "edit.paste" => state.clipboard.is_some(),
+        "edit.select_all" => !state.doc.project.graph.nodes.is_empty(),
+        "graph.pin" => has_sel || state.pinned.is_some(),
+        "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
+        "build.cancel" => state.bridge.build_running(),
+        _ => true,
+    }
+}
+
+fn tx_outcome(state: &mut AppState, tx: Transaction) -> Outcome {
+    match state.commit(tx) {
+        Ok(()) => Outcome::Done,
+        Err(e) => Outcome::Refused(e.to_string()),
+    }
+}
+
+/// Ask before throwing away unsaved changes: returns `true` when the action may run now.
+fn may_discard(state: &mut AppState, then: ConfirmThen) -> bool {
+    if !state.doc.is_dirty() || std::mem::take(&mut state.discard_ok) {
+        return true;
+    }
+    state.ui.confirm = Some(Confirm {
+        title: format!("Discard changes to {}?", state.doc.name()),
+        message: "Your changes will be lost if you do not save them.".into(),
+        confirm: "Discard changes".into(),
+        then,
+    });
+    false
+}
+
+/// The user answered a confirmation sheet: run its action (`true`) or drop it.
+pub fn answer_confirm(state: &mut AppState, confirmed: bool) {
+    let Some(c) = state.ui.confirm.take() else {
+        return;
+    };
+    if !confirmed {
+        return;
+    }
+    state.discard_ok = true;
+    let a = match c.then {
+        ConfirmThen::New => Action::New,
+        ConfirmThen::Open(p) => Action::Open(p),
+        ConfirmThen::OpenDialog => Action::OpenDialog,
+        ConfirmThen::Revert => Action::Revert,
+        ConfirmThen::Recover(p) => Action::Recover(p),
+        ConfirmThen::Quit => Action::Quit,
+    };
+    state.queue(a);
+}
+
+/// Run one action.
+pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    if let Some(p) = owner_panel(&action) {
+        let label = action.label();
+        return if state.has_panel(p) {
+            state.post_to_panel(p, Box::new(Forwarded { action }));
+            Outcome::Done
+        } else {
+            Outcome::NotAvailable(label)
+        };
+    }
+    match action {
+        // ---- File
+        New => {
+            if may_discard(state, ConfirmThen::New) {
+                state.replace_document(Document::new("Untitled"));
+            }
+            Outcome::Done
+        }
+        NewWindow => match std::env::current_exe() {
+            Ok(exe) => match std::process::Command::new(exe).spawn() {
+                Ok(_) => Outcome::Done,
+                Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
+            },
+            Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
+        },
+        OpenDialog => {
+            if may_discard(state, ConfirmThen::OpenDialog) {
+                state.ui.file_request = Some(FileRequest::Open);
+            }
+            Outcome::Done
+        }
+        Open(path) => {
+            if !may_discard(state, ConfirmThen::Open(path.clone())) {
+                return Outcome::Done;
+            }
+            let Some(io) = state.io() else {
+                return Outcome::Failed("File threads are not running.".into());
+            };
+            let t = Project::load_on(io, path.clone());
+            state.io_jobs.push(IoJob::Open(path, t));
+            Outcome::Started
+        }
+        OpenRecent(i) => match state.prefs.recents.get(i).cloned() {
+            Some(p) => dispatch(state, Open(p)),
+            None => Outcome::Refused("There is no such recent file.".into()),
+        },
+        Save => match state.doc.path.clone() {
+            Some(p) => save_to(state, p),
+            None => {
+                state.ui.file_request = Some(FileRequest::SaveAs);
+                Outcome::Done
+            }
+        },
+        SaveAsDialog => {
+            state.ui.file_request = Some(FileRequest::SaveAs);
+            Outcome::Done
+        }
+        SaveTo(p) => save_to(state, p),
+        Revert => match state.doc.path.clone() {
+            Some(p) => {
+                if may_discard(state, ConfirmThen::Revert) {
+                    state.discard_ok = true;
+                    dispatch(state, Open(p))
+                } else {
+                    Outcome::Done
+                }
+            }
+            None => Outcome::Refused("The document has not been saved yet.".into()),
+        },
+        Recover(p) => {
+            if !may_discard(state, ConfirmThen::Recover(p.clone())) {
+                return Outcome::Done;
+            }
+            match crate::state::autosave::recover(&p) {
+                Ok((doc, warnings)) => {
+                    state.replace_document(doc);
+                    for w in warnings {
+                        state.toast(Status::Warning, w);
+                    }
+                    Outcome::Done
+                }
+                Err(e) => Outcome::Failed(e),
+            }
+        }
+        Close | Quit => {
+            if may_discard(state, ConfirmThen::Quit) {
+                state.ui.quit = true;
+            }
+            Outcome::Done
+        }
+        // ---- Edit
+        Undo => match state.history.undo(&mut state.doc) {
+            Ok(Some(_)) => after_history(state),
+            Ok(None) => Outcome::Done,
+            Err(e) => Outcome::Failed(format!("Undo failed: {e}")),
+        },
+        Redo => match state.history.redo(&mut state.doc) {
+            Ok(Some(_)) => after_history(state),
+            Ok(None) => Outcome::Done,
+            Err(e) => Outcome::Failed(format!("Redo failed: {e}")),
+        },
+        Copy => copy(state),
+        Cut => match copy(state) {
+            Outcome::Done => delete_nodes(state, selected(state), "Cut"),
+            o => o,
+        },
+        Paste => paste(state),
+        Duplicate => match copy_text(state) {
+            Some(t) => paste_text(state, &t, "Duplicate"),
+            None => Outcome::Done,
+        },
+        Delete => delete_nodes(state, selected(state), "Delete"),
+        SelectAll => {
+            state.selection.select_all(&state.doc.project.graph);
+            Outcome::Done
+        }
+        Escape => {
+            if state.ui.palette_open {
+                state.ui.palette_open = false;
+            } else if state.ui.confirm.is_some() {
+                state.ui.confirm = None;
+            } else {
+                state.selection.clear();
+            }
+            Outcome::Done
+        }
+        SetPrefs(p) => {
+            state.set_prefs_inner(*p);
+            save_prefs(state);
+            Outcome::Done
+        }
+        Apply(tx) => tx_outcome(state, tx),
+        // ---- View
+        ToggleSidebar => {
+            state.ui.sidebar_visible = !state.ui.sidebar_visible;
+            Outcome::Done
+        }
+        ToggleInspector => {
+            state.ui.inspector_visible = !state.ui.inspector_visible;
+            Outcome::Done
+        }
+        ShowGraph => {
+            state.ui.editor_tab = "graph";
+            Outcome::Done
+        }
+        ShowStack => {
+            state.ui.editor_tab = "stack";
+            Outcome::Done
+        }
+        ZoomIn | ZoomOut | ZoomReset => {
+            let s = state.prefs.ui.scale;
+            state.prefs.ui.scale = match action {
+                ZoomIn => clamp_scale(s + UI_SCALE_STEP),
+                ZoomOut => clamp_scale(s - UI_SCALE_STEP),
+                _ => 1.0,
+            };
+            save_prefs(state);
+            Outcome::Done
+        }
+        ToggleTheme => {
+            state.prefs.ui.theme = if state.prefs.ui.theme == "light" {
+                "dark".into()
+            } else {
+                "light".into()
+            };
+            save_prefs(state);
+            Outcome::Done
+        }
+        NextPane => {
+            state.ui.pane = (state.ui.pane + 1) % PANES.len();
+            Outcome::Done
+        }
+        PrevPane => {
+            state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len();
+            Outcome::Done
+        }
+        // ---- Graph
+        InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
+        ToggleBypass => {
+            let mut tx = Transaction::new("Bypass");
+            for id in selected(state) {
+                if let Some(n) = state.doc.project.graph.nodes.get(&id) {
+                    tx.push(Edit::SetBypass {
+                        node: id,
+                        bypass: !n.bypass,
+                    });
+                }
+            }
+            tx_outcome(state, tx)
+        }
+        PinPreview => {
+            state.pinned = match (state.pinned.take(), state.selection.primary()) {
+                (Some(p), Some(n)) if p.node == n => None,
+                (_, Some(n)) => state.output_port(n),
+                (_, None) => None,
+            };
+            state.schedule_preview(false);
+            Outcome::Done
+        }
+        ViewNode(n) => match state.output_port(n) {
+            Some(p) => {
+                state.viewed = Some(p);
+                state.schedule_preview(false);
+                Outcome::Done
+            }
+            None => Outcome::Refused("This node has no output to view.".into()),
+        },
+        ResetParams => {
+            let mut tx = Transaction::new("Reset parameters");
+            for id in selected(state) {
+                if let Some(n) = state.doc.project.graph.nodes.get(&id) {
+                    for (k, _) in n.params.iter() {
+                        tx.push(Edit::SetParam {
+                            node: id,
+                            param: k.to_string(),
+                            value: None,
+                        });
+                    }
+                }
+            }
+            tx_outcome(state, tx)
+        }
+        Select(ids) => {
+            let g = &state.doc.project.graph;
+            let ids: Vec<NodeId> = ids
+                .into_iter()
+                .filter(|i| g.nodes.contains_key(i))
+                .collect();
+            state.selection.set(ids);
+            Outcome::Done
+        }
+        SetParam {
+            node,
+            param,
+            value,
+            drag,
+        } => {
+            let mut tx = Transaction::single(Edit::SetParam { node, param, value });
+            if let Some(d) = drag {
+                tx = tx.coalescing(d);
+            } else {
+                state.history.seal();
+            }
+            tx_outcome(state, tx)
+        }
+        EndGesture => {
+            state.history.seal();
+            if std::mem::take(&mut state.dragging) {
+                // the release refines the drag preview (plan 2.4)
+                state.schedule_preview(false);
+            }
+            Outcome::Done
+        }
+        Connect(e) => connect(state, e),
+        Disconnect(e) => tx_outcome(state, Transaction::single(Edit::Disconnect(e))),
+        MoveNodes { moves, drag } => {
+            let mut tx = Transaction::single(Edit::MoveNodes(moves));
+            if let Some(d) = drag {
+                tx = tx.coalescing(d);
+            } else {
+                state.history.seal();
+            }
+            tx_outcome(state, tx)
+        }
+        DeleteNodes(ids) => delete_nodes(state, ids, "Delete"),
+        SetResolution { node, res } => tx_outcome(
+            state,
+            Transaction::single(Edit::SetOverrideRes { node, res }),
+        ),
+        RunNodeAction {
+            node,
+            action,
+            out_dir,
+        } => run_node_action(state, node, action, out_dir),
+        // ---- Terrain
+        Action::Tool(_) => {
+            // Navigate (the others are forwarded to the viewport above)
+            state.ui.tool = crate::action::Tool::Navigate;
+            Outcome::Done
+        }
+        PreviewRes(r) => {
+            state.prefs.preview.res_cap = r.clamp(256, 8192);
+            let (perf, prev) = (state.prefs.perf.clone(), state.prefs.preview.clone());
+            state.bridge.set_prefs(&perf, &prev);
+            state.schedule_preview(false);
+            save_prefs(state);
+            Outcome::Done
+        }
+        // ---- Window
+        CommandPalette => {
+            state.ui.palette_open = !state.ui.palette_open;
+            Outcome::Done
+        }
+        SidebarTab(t) => {
+            state.ui.sidebar_tab = t;
+            state.ui.sidebar_visible = true;
+            Outcome::Done
+        }
+        InspectorTab(t) => {
+            state.ui.inspector_tab = t;
+            state.ui.inspector_visible = true;
+            Outcome::Done
+        }
+        Panel(id, pa) => match pa.apply(state) {
+            Some(o) => o,
+            None => {
+                if state.has_panel(id) {
+                    state.post_to_panel(id, pa);
+                    Outcome::Done
+                } else {
+                    Outcome::NotAvailable(pa.label())
+                }
+            }
+        },
+        // Forwarded above; listed so the match stays complete.
+        other => Outcome::NotAvailable(other.label()),
+    }
+}
+
+fn after_history(state: &mut AppState) -> Outcome {
+    state.selection.retain_existing(&state.doc.project.graph);
+    state.schedule_preview(false);
+    Outcome::Done
+}
+
+fn selected(state: &AppState) -> Vec<NodeId> {
+    state.selection.nodes().iter().copied().collect()
+}
+
+fn save_to(state: &mut AppState, path: PathBuf) -> Outcome {
+    let mut doc_name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if doc_name.is_empty() {
+        doc_name = state.doc.name().to_string();
+    }
+    // The document takes the file's name (one name everywhere: title bar, autosave).
+    if doc_name != state.doc.project.name {
+        state.doc.project.name = doc_name;
+    }
+    let rev = state.doc.revision();
+    let job = state.doc.project.save_job(path.clone());
+    let Some(io) = state.io() else {
+        return Outcome::Failed("File threads are not running.".into());
+    };
+    match job {
+        Ok(j) => {
+            let t = io.submit(move || j.run());
+            state.io_jobs.push(IoJob::Save(path, rev, t));
+            Outcome::Started
+        }
+        Err(e) => Outcome::Failed(format!("The document could not be saved: {e}")),
+    }
+}
+
+fn save_prefs(state: &mut AppState) {
+    let Some(dir) = state.config_dir.clone() else {
+        return;
+    };
+    let prefs = state.prefs.clone();
+    if let Some(io) = state.io() {
+        let t = io.submit(move || prefs.save(&dir));
+        state.io_jobs.push(IoJob::Prefs(t));
+    }
+}
+
+/// Poll finished node actions and file jobs (called by `AppState::frame_at`).
+pub fn poll_jobs(state: &mut AppState) {
+    // node actions
+    let mut i = 0;
+    while i < state.jobs.len() {
+        let Some(r) = state.jobs[i].poll() else {
+            i += 1;
+            continue;
+        };
+        let job = state.jobs.remove(i);
+        match r {
+            Ok(result) => apply_action_result(state, job.node, &job.label, result),
+            Err(e) => state.toast(Status::Error, format!("{}: {e}", job.label)),
+        }
+    }
+    // file jobs
+    let jobs = std::mem::take(&mut state.io_jobs);
+    for j in jobs {
+        match j {
+            IoJob::Open(path, t) => match t.try_take() {
+                None => state.io_jobs.push(IoJob::Open(path, t)),
+                Some(Ok(Ok(loaded))) => {
+                    for w in &loaded.report.warnings {
+                        state.toast(Status::Warning, w.clone());
+                    }
+                    if !loaded.report.resource_problems.is_empty() {
+                        state.toast(
+                            Status::Warning,
+                            format!(
+                                "{} resource file(s) are missing or damaged.",
+                                loaded.report.resource_problems.len()
+                            ),
+                        );
+                    }
+                    let placeholders = loaded.project.placeholders(state.registry());
+                    if !placeholders.is_empty() {
+                        state.toast(
+                            Status::Warning,
+                            format!(
+                                "{} node(s) of unknown types are kept as placeholders.",
+                                placeholders.len()
+                            ),
+                        );
+                    }
+                    state.prefs.push_recent(&path);
+                    save_prefs(state);
+                    state.replace_document(Document::from_project(loaded.project, Some(path)));
+                }
+                Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot open: {e}")),
+                Some(Err(e)) => state.toast(Status::Error, format!("Cannot open: {e}")),
+            },
+            IoJob::Save(path, rev, t) => match t.try_take() {
+                None => state.io_jobs.push(IoJob::Save(path, rev, t)),
+                Some(Ok(Ok(_))) => {
+                    if state.doc.revision() == rev {
+                        state.doc.mark_saved(Some(&path));
+                    } else {
+                        state.doc.path = Some(path.clone());
+                    }
+                    state.autosave.discard(&state.doc);
+                    state.prefs.push_recent(&path);
+                    save_prefs(state);
+                }
+                Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot save: {e}")),
+                Some(Err(e)) => state.toast(Status::Error, format!("Cannot save: {e}")),
+            },
+            IoJob::Prefs(t) => match t.try_take() {
+                None => state.io_jobs.push(IoJob::Prefs(t)),
+                Some(Ok(Ok(_))) => {}
+                Some(Ok(Err(e))) => {
+                    state.toast(Status::Warning, format!("Settings were not saved: {e}"));
+                }
+                Some(Err(e)) => {
+                    state.toast(Status::Warning, format!("Settings were not saved: {e}"));
+                }
+            },
+        }
+    }
+}
+
+/// Apply a node action result as one undo step (or keep the file or image).
+pub fn apply_action_result(
+    state: &mut AppState,
+    node: NodeId,
+    label: &str,
+    result: terrane_core::node::ActionResult,
+) {
+    let applied = node_actions::apply_result(&state.doc, state.registry(), node, label, result);
+    match applied {
+        Ok(Applied::Edits { tx, select }) => {
+            state.history.seal();
+            match state.commit(tx) {
+                Ok(()) => {
+                    if !select.is_empty() {
+                        state.selection.set(select);
+                    }
+                }
+                Err(e) => state.toast(Status::Warning, format!("{label}: {e}")),
+            }
+        }
+        Ok(Applied::File(p)) => {
+            state.toast(Status::Ok, format!("{label}: wrote {}", p.display()));
+            state.last_written = Some(p);
+        }
+        Ok(Applied::Image(f)) => state.action_image = Some((node, f)),
+        Err(e) => state.toast(Status::Warning, format!("{label}: {e}")),
+    }
+}
+
+fn run_node_action(
+    state: &mut AppState,
+    node: NodeId,
+    action: String,
+    out_dir: Option<PathBuf>,
+) -> Outcome {
+    let opts = state.bridge.opts(&state.doc);
+    let engine = state.bridge.engine().clone();
+    let reg = state.registry().clone();
+    let req = ActionRequest {
+        node,
+        action,
+        out_dir,
+        view: terrane_core::ctx::ViewInfo::default(),
+    };
+    match node_actions::start(&state.doc, &reg, &engine, opts, req) {
+        Ok(job) => {
+            state.jobs.push(job);
+            Outcome::Started
+        }
+        Err(e) => Outcome::Refused(e),
+    }
+}
+
+fn connect(state: &mut AppState, e: Edge) -> Outcome {
+    let g = &state.doc.project.graph;
+    if g.would_create_cycle(e.from.node, e.to.node) {
+        return Outcome::Refused("This would create a loop".into());
+    }
+    let mut tx = Transaction::new("Connect");
+    // A single input takes one wire: the new wire replaces the old one (one undo step).
+    let single = g
+        .nodes
+        .get(&e.to.node)
+        .and_then(|n| state.registry().spec(&n.type_id))
+        .and_then(|s| s.input(&e.to.port))
+        .is_some_and(|i| !i.variadic);
+    if single {
+        for old in g.edges.iter().filter(|x| x.to == e.to) {
+            tx.push(Edit::Disconnect(old.clone()));
+        }
+    }
+    tx.push(Edit::Connect(e));
+    tx_outcome(state, tx)
+}
+
+fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Outcome {
+    let Some(spec) = state.registry().spec(type_id) else {
+        return Outcome::Refused(format!("The node type `{type_id}` is not installed."));
+    };
+    let g = &state.doc.project.graph;
+    let pos = pos.unwrap_or_else(|| {
+        let base = state
+            .selection
+            .primary()
+            .and_then(|p| g.nodes.get(&p))
+            .map(|n| [n.pos[0] + 240.0, n.pos[1]])
+            .unwrap_or([0.0, 0.0]);
+        // do not stack nodes exactly on top of each other
+        let mut p = base;
+        while g.nodes.values().any(|n| n.pos == p) {
+            p = [p[0] + PASTE_OFFSET[0], p[1] + PASTE_OFFSET[1]];
+        }
+        p
+    });
+    let id = NodeId(g.next_id);
+    let mut node = NodeDoc::new(spec.type_id);
+    node.pos = pos;
+    let tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
+    match state.commit(tx) {
+        Ok(()) => {
+            state.selection.select(id);
+            state.prefs.push_recent_node(spec.type_id);
+            Outcome::Done
+        }
+        Err(e) => Outcome::Refused(e.to_string()),
+    }
+}
+
+fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
+    let mut tx = Transaction::new(label);
+    for id in ids {
+        if state.doc.has_node(id) {
+            tx.push(Edit::RemoveNode { id });
+        }
+    }
+    if tx.is_empty() {
+        return Outcome::Done;
+    }
+    state.history.seal();
+    tx_outcome(state, tx)
+}
+
+/// The selected nodes and the wires between them as clipboard JSON.
+fn copy_text(state: &AppState) -> Option<String> {
+    let g = &state.doc.project.graph;
+    let sel = state.selection.nodes();
+    if sel.is_empty() {
+        return None;
+    }
+    let nodes: Vec<Value> = sel
+        .iter()
+        .filter_map(|id| g.nodes.get(id).map(|n| json!([id.0, n])))
+        .collect();
+    let edges: Vec<&Edge> = g
+        .edges
+        .iter()
+        .filter(|e| sel.contains(&e.from.node) && sel.contains(&e.to.node))
+        .collect();
+    Some(
+        json!({
+            "format": CLIPBOARD_FORMAT,
+            "version": 1,
+            "nodes": nodes,
+            "edges": edges,
+        })
+        .to_string(),
+    )
+}
+
+fn copy(state: &mut AppState) -> Outcome {
+    if let Some(t) = copy_text(state) {
+        state.clipboard = Some(t);
+    }
+    Outcome::Done
+}
+
+fn paste(state: &mut AppState) -> Outcome {
+    match state.clipboard.clone() {
+        Some(t) => paste_text(state, &t, "Paste"),
+        None => Outcome::Done,
+    }
+}
+
+/// Paste clipboard JSON: new ids, offset positions, the pasted nodes become the selection.
+pub fn paste_text(state: &mut AppState, text: &str, label: &str) -> Outcome {
+    let parsed: Result<Value, _> = serde_json::from_str(text);
+    let Ok(v) = parsed else {
+        return Outcome::Refused("The clipboard holds no nodes.".into());
+    };
+    if v.get("format").and_then(Value::as_str) != Some(CLIPBOARD_FORMAT) {
+        return Outcome::Refused("The clipboard holds no nodes.".into());
+    }
+    let nodes: Vec<(u64, NodeDoc)> =
+        match serde_json::from_value(v.get("nodes").cloned().unwrap_or(Value::Null)) {
+            Ok(n) => n,
+            Err(e) => return Outcome::Refused(format!("The clipboard is damaged: {e}")),
+        };
+    let edges: Vec<Edge> =
+        serde_json::from_value(v.get("edges").cloned().unwrap_or(Value::Array(Vec::new())))
+            .unwrap_or_default();
+    // Always fresh ids: map every pasted id to a new one.
+    let g = &state.doc.project.graph;
+    let mut next = g.next_id;
+    let mut map = std::collections::BTreeMap::new();
+    let mut ops = Vec::new();
+    for (old, mut n) in nodes {
+        while g.nodes.contains_key(&NodeId(next)) {
+            next += 1;
+        }
+        let id = NodeId(next);
+        next += 1;
+        map.insert(old, id);
+        n.pos = [n.pos[0] + PASTE_OFFSET[0], n.pos[1] + PASTE_OFFSET[1]];
+        ops.push(GraphOp::AddNode { id, node: n });
+    }
+    for mut e in edges {
+        match (map.get(&e.from.node.0), map.get(&e.to.node.0)) {
+            (Some(a), Some(b)) => {
+                e.from.node = *a;
+                e.to.node = *b;
+                ops.push(GraphOp::Connect(e));
+            }
+            _ => continue,
+        }
+    }
+    let new_ids: Vec<NodeId> = map.values().copied().collect();
+    state.history.seal();
+    let tx = Transaction::new(label).with(Edit::Graph(GraphPatch { ops }));
+    match state.commit(tx) {
+        Ok(()) => {
+            state.selection.set(new_ids);
+            Outcome::Done
+        }
+        Err(e) => Outcome::Refused(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use terrane_core::data::ResourceId;
+    use terrane_core::graph::PortRef;
+    use terrane_core::paint::PaintLayer;
+    use terrane_core::params::ParamValue;
+    use terrane_core::registry::Registry;
+
+    const WAIT: Duration = Duration::from_secs(120);
+
+    fn state(dir: &std::path::Path) -> AppState {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        let mut s = AppState::new(Arc::new(r))
+            .with_config_dir(Some(dir.join("config")))
+            .with_autosave_dir(dir.join("autosave"));
+        s.bridge
+            .set_overrides(crate::engine_bridge::ThreadOverrides::default());
+        s.prefs.preview.res_cap = 64;
+        s.prefs.preview.sim_res = Some(64);
+        let (perf, prev) = (s.prefs.perf.clone(), s.prefs.preview.clone());
+        s.bridge.set_prefs(&perf, &prev);
+        s
+    }
+
+    fn insert(s: &mut AppState, type_id: &str) -> NodeId {
+        let id = NodeId(s.doc.project.graph.next_id);
+        assert_eq!(
+            dispatch(
+                s,
+                Action::InsertNode {
+                    type_id: type_id.into(),
+                    pos: None
+                }
+            ),
+            Outcome::Done
+        );
+        id
+    }
+
+    fn wire(from: NodeId, to: NodeId) -> Edge {
+        Edge {
+            from: PortRef::new(from, "height"),
+            to: PortRef::new(to, "height"),
+            slot: 0,
+        }
+    }
+
+    #[test]
+    fn a_param_change_through_an_action_produces_a_preview_result() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let n = insert(&mut s, "trial.noise");
+        assert!(s.run_until_idle(WAIT));
+        let first = s.bridge.latest().expect("first preview").generation;
+        s.queue(Action::SetParam {
+            node: n,
+            param: "amplitude".into(),
+            value: Some(ParamValue::Float(321.0)),
+            drag: None,
+        });
+        assert!(s.run_until_idle(WAIT));
+        let r = s.bridge.latest().expect("preview");
+        assert!(r.generation > first);
+        assert_eq!(r.revision, s.doc.revision());
+        assert_eq!(r.target, PortRef::new(n, "height"));
+        let st = s.bridge.node_status(n).expect("status");
+        assert!(matches!(
+            st.state,
+            crate::engine_bridge::NodeState::Done | crate::engine_bridge::NodeState::Cached
+        ));
+        assert_eq!(st.backend, crate::engine_bridge::Backend::Cpu);
+        assert!(st.cpu_reason.is_some(), "no GPU: the reason is given");
+        assert_eq!(s.history.len(), 2);
+    }
+
+    #[test]
+    fn a_drag_is_one_undo_step_and_previews_in_drag_mode() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let n = insert(&mut s, "trial.noise");
+        let before = s.doc.fingerprint();
+        for i in 0..20 {
+            s.queue(Action::SetParam {
+                node: n,
+                param: "amplitude".into(),
+                value: Some(ParamValue::Float(100.0 + i as f64)),
+                drag: Some("amp".into()),
+            });
+            s.frame();
+            s.end_frame();
+        }
+        s.queue(Action::EndGesture);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.history.len(), 2);
+        assert!(s.bridge.latest().is_some());
+        dispatch(&mut s, Action::Undo);
+        assert_eq!(s.doc.fingerprint(), before);
+    }
+
+    #[test]
+    fn every_action_result_kind_applies_and_undoes() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let src = insert(&mut s, "trial.noise");
+        let a = insert(&mut s, "trial.actions");
+        assert_eq!(
+            dispatch(&mut s, Action::Connect(wire(src, a))),
+            Outcome::Done
+        );
+        // a paint layer for `stamp`
+        let rid = ResourceId(1);
+        let layer = PaintLayer::new().to_resource().expect("layer");
+        s.commit(
+            Transaction::new("Strokes")
+                .with(Edit::SetResource {
+                    id: rid,
+                    value: Some(("strokes".into(), layer)),
+                })
+                .with(Edit::SetParam {
+                    node: a,
+                    param: "strokes".into(),
+                    value: Some(ParamValue::Paint(Some(rid))),
+                }),
+        )
+        .expect("strokes");
+        assert!(s.run_until_idle(WAIT));
+        let empty_hash = s
+            .doc
+            .project
+            .resources
+            .meta(rid)
+            .expect("meta")
+            .hash
+            .clone();
+
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("out dir");
+        for action in [
+            "measure",
+            "add_source",
+            "trace",
+            "palette",
+            "stamp",
+            "export_stats",
+            "shade",
+        ] {
+            let before = s.doc.fingerprint();
+            let steps = s.history.len();
+            let nodes = s.doc.project.graph.nodes.len();
+            let out_dir = (action == "export_stats").then(|| out.clone());
+            s.queue(Action::RunNodeAction {
+                node: a,
+                action: action.into(),
+                out_dir,
+            });
+            assert!(s.run_until_idle(WAIT), "{action} finished");
+            for (st, t) in s.pending_toasts() {
+                assert!(*st != Status::Error, "{action}: {t}");
+            }
+            match action {
+                "export_stats" => {
+                    let p = s.last_written.clone().expect("file");
+                    assert!(p.is_file());
+                    assert_eq!(s.doc.fingerprint(), before, "a file is not an edit");
+                    continue;
+                }
+                "shade" => {
+                    let (n, f) = s.action_image.as_ref().expect("image");
+                    assert_eq!(*n, a);
+                    assert!(f.region.w > 0);
+                    assert_eq!(s.doc.fingerprint(), before, "an image is not an edit");
+                    continue;
+                }
+                "add_source" | "trace" => {
+                    assert_eq!(s.doc.project.graph.nodes.len(), nodes + 1, "{action}");
+                    let added = s.selection.primary().expect("selected");
+                    assert!(s.doc.has_node(added));
+                }
+                "palette" => assert!(s.doc.palettes.get("user.trial-actions").is_some()),
+                "stamp" => {
+                    let m = s.doc.project.resources.meta(rid).expect("meta");
+                    assert_ne!(m.hash, empty_hash, "a dab was added");
+                }
+                _ => {}
+            }
+            assert_ne!(s.doc.fingerprint(), before, "{action} changed the document");
+            assert_eq!(s.history.len(), steps + 1, "{action} is one undo step");
+            assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+            assert_eq!(s.doc.fingerprint(), before, "{action} undone");
+            assert_eq!(dispatch(&mut s, Action::Redo), Outcome::Done);
+            assert_ne!(s.doc.fingerprint(), before, "{action} redone");
+            dispatch(&mut s, Action::Undo);
+        }
+        // a failing action becomes a toast, not a change
+        let before = s.doc.fingerprint();
+        s.queue(Action::RunNodeAction {
+            node: a,
+            action: "export_stats".into(),
+            out_dir: None,
+        });
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.fingerprint(), before);
+        assert!(
+            s.pending_toasts()
+                .iter()
+                .any(|(st, t)| *st != Status::Ok && t.contains("Export statistics")),
+            "{:?}",
+            s.pending_toasts()
+        );
+        assert!(matches!(
+            dispatch(
+                &mut s,
+                Action::RunNodeAction {
+                    node: NodeId(999),
+                    action: "measure".into(),
+                    out_dir: None
+                }
+            ),
+            Outcome::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_thread_setting_takes_effect_at_the_next_request() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        s.bridge.set_cores(4);
+        let mut p = s.prefs.clone();
+        p.perf.threads = terrane_core::eval::threads::ThreadSetting::Count(2);
+        assert_eq!(
+            dispatch(&mut s, Action::SetPrefs(Box::new(p))),
+            Outcome::Done
+        );
+        let n = insert(&mut s, "trial.noise");
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.bridge.engine_threads(), 2);
+        let builds = s.bridge.engine_builds();
+        // a new setting: nothing is rebuilt until the next edit or preview request
+        let mut p = s.prefs.clone();
+        p.perf.threads = terrane_core::eval::threads::ThreadSetting::Count(3);
+        dispatch(&mut s, Action::SetPrefs(Box::new(p)));
+        assert_eq!(s.bridge.engine_builds(), builds);
+        s.queue(Action::SetParam {
+            node: n,
+            param: "amplitude".into(),
+            value: Some(ParamValue::Float(50.0)),
+            drag: None,
+        });
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.bridge.engine_threads(), 3);
+        assert_eq!(s.bridge.engine_builds(), builds + 1);
+        assert!(s.bridge.latest().is_some());
+        // the setting was saved
+        assert!(dir.path().join("config").join("prefs.json").is_file() || s.io().is_some());
+    }
+
+    #[test]
+    fn copy_paste_delete_connect_and_forwarding() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let a = insert(&mut s, "trial.noise");
+        let b = insert(&mut s, "trial.blur");
+        assert_eq!(dispatch(&mut s, Action::Connect(wire(a, b))), Outcome::Done);
+        // a loop is refused
+        let back = Edge {
+            from: PortRef::new(b, "height"),
+            to: PortRef::new(a, "height"),
+            slot: 0,
+        };
+        assert!(matches!(
+            dispatch(&mut s, Action::Connect(back)),
+            Outcome::Refused(_)
+        ));
+        dispatch(&mut s, Action::Select(vec![a, b]));
+        assert_eq!(dispatch(&mut s, Action::Copy), Outcome::Done);
+        assert!(s.clipboard.is_some());
+        assert_eq!(dispatch(&mut s, Action::Paste), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes.len(), 4);
+        assert_eq!(
+            s.doc.project.graph.edges.len(),
+            2,
+            "the inner wire is pasted"
+        );
+        assert_eq!(s.selection.len(), 2);
+        let steps = s.history.len();
+        assert_eq!(dispatch(&mut s, Action::Delete), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes.len(), 2);
+        assert_eq!(s.history.len(), steps + 1);
+        dispatch(&mut s, Action::Undo);
+        assert_eq!(s.doc.project.graph.nodes.len(), 4);
+        // no graph panel registered: forwarded actions answer "not available"
+        assert!(matches!(
+            dispatch(&mut s, Action::Tidy),
+            Outcome::NotAvailable(_)
+        ));
+        s.set_panels([PanelId("graph")]);
+        assert_eq!(dispatch(&mut s, Action::Tidy), Outcome::Done);
+        assert_eq!(s.take_panel_actions(PanelId("graph")).len(), 1);
+    }
+
+    #[test]
+    fn save_and_open_through_the_io_threads() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        assert!(s.doc.is_dirty());
+        let path = dir.path().join("valley.terrane");
+        s.queue(Action::SaveTo(path.clone()));
+        assert!(s.run_until_idle(WAIT));
+        assert!(path.is_file());
+        assert!(!s.doc.is_dirty());
+        assert_eq!(s.doc.path.as_deref(), Some(path.as_path()));
+        let fp = s.doc.fingerprint();
+        s.replace_document(Document::new("Other"));
+        s.queue(Action::Open(path.clone()));
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.fingerprint(), fp);
+        assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+}

@@ -3814,6 +3814,7 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
  "thiserror 2.0.21",
 ]
