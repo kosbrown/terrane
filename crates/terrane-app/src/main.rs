@@ -29,6 +29,10 @@ fn thread_plan(args: &Args) -> Result<ThreadPlan, String> {
 }
 
 fn main() -> ExitCode {
+    // Before anything touches rayon (plan 2.9, docs/dev/threads.md): the global pool gets one
+    // thread named `terrane-global`. Without it a stray `ops::par` call (the viewport's default
+    // sky light in `terrane-view`) started an unnamed global pool of C threads.
+    terrane_core::eval::threads::init_global_pool();
     let args = Args::parse();
     for f in args.not_available() {
         eprintln!("terrane-app: {f}: not available yet; ignored");

@@ -383,6 +383,23 @@ impl EngineBridge {
         self.engine_threads
     }
 
+    /// The evaluation pool that other preview work (the viewport's jobs) should run on: the
+    /// engine's own pool, or its 1-thread solo pool while a build child runs. Builds the engine
+    /// the first time (so no extra pool is ever created); after a thread change it keeps the
+    /// current engine's pool until the next preview request rebuilds the engine. Call it every
+    /// frame and drop older pools, so the process never holds more than the planned threads.
+    pub fn eval_pool(&mut self) -> Option<Arc<EvalPool>> {
+        if self.engine_threads == 0 {
+            self.ensure_engine();
+        }
+        let t = if self.build_running {
+            1
+        } else {
+            self.engine_threads.max(1)
+        };
+        self.engine.pool_for(t).ok()
+    }
+
     /// How many engines were built (1 after the first request; +1 per thread change).
     pub fn engine_builds(&self) -> u32 {
         self.engine_builds
@@ -1017,6 +1034,56 @@ mod tests {
         b.cancel();
         assert!(b.issues().is_empty());
         assert!(b.take_toasts().is_empty());
+    }
+
+    /// M1 verify threads-gpu: the viewport's jobs share the engine's pool. Before the fix the
+    /// render bridge asked the bare engine for a pool before the first request, which made a
+    /// second `terrane-eval` pool (nice 0) that lived for the whole run next to the engine's.
+    #[test]
+    fn the_eval_pool_is_the_engines_own_pool() {
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        let p = b.eval_pool().expect("pool");
+        assert_eq!(
+            b.engine_builds(),
+            1,
+            "the first call builds the engine once"
+        );
+        assert_eq!(p.threads(), b.configured_threads());
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.engine_builds(), 1, "the request keeps that engine");
+        let q = b.eval_pool().expect("pool");
+        assert!(Arc::ptr_eq(&p, &q));
+        assert!(Arc::ptr_eq(
+            &q,
+            &b.engine().pool_for(b.engine_threads()).expect("pool")
+        ));
+        // a build child: the 1-thread solo pool of the same engine
+        b.set_build_running(true);
+        let solo = b.eval_pool().expect("solo");
+        assert_eq!(solo.threads(), 1);
+        assert!(!Arc::ptr_eq(&solo, &q));
+        assert!(Arc::ptr_eq(&solo, &b.eval_pool().expect("solo")));
+        b.set_build_running(false);
+        // a thread change: the old engine's pool until the next request rebuilds the engine
+        let perf = PerfPrefs {
+            threads: ThreadSetting::Count(2),
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(
+            &perf,
+            &PreviewPrefs {
+                res_cap: 64,
+                sim_res: Some(64),
+            },
+        );
+        assert!(Arc::ptr_eq(&q, &b.eval_pool().expect("pool")));
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let r = b.eval_pool().expect("pool");
+        assert_eq!(r.threads(), 2);
+        assert!(Arc::ptr_eq(&r, &b.engine().pool_for(2).expect("pool")));
     }
 
     #[test]

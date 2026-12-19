@@ -26,6 +26,7 @@ use terrane_app_core::automation::{
     HostCommand, RunnerOptions, ScriptRunner, Vars, clock::DEFAULT_DT, load_script,
 };
 use terrane_app_core::core::AppCore;
+use terrane_app_core::engine_bridge::ThreadOverrides;
 use terrane_app_core::state::AppState;
 use terrane_core::registry::Registry;
 
@@ -174,11 +175,29 @@ pub fn script_out_dir(script: &Path) -> PathBuf {
 pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
-    let mut core = core.with_state(AppState::new(Arc::new(r)));
+    let mut core = core.with_state(app_state(Arc::new(r), args));
     if let Some(f) = &args.file {
         core.app_mut().queue(Action::Open(f.clone()));
     }
     core
+}
+
+/// The app state for the command line (M1 verify threads-gpu): `--threads` and
+/// `TERRANE_THREADS` are the engine bridge's overrides (they win over the setting, plan 2.9), and
+/// `--compute` is the compute setting of this run. Without this the preview ignored both and ran
+/// on the default Auto threads and backend while the status bar showed the flag's values.
+pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
+    let mut state = AppState::new(registry);
+    state
+        .bridge
+        .set_overrides(ThreadOverrides::from_process(args.threads));
+    if let Some(c) = args.compute {
+        state.prefs.perf.compute = c;
+        state
+            .bridge
+            .set_prefs(&state.prefs.perf, &state.prefs.preview);
+    }
+    state
 }
 
 /// The script and recording of one host run.
@@ -520,6 +539,33 @@ mod tests {
 
     fn img(w: usize, h: usize, c: egui::Color32) -> ColorImage {
         ColorImage::new([w, h], vec![c; w * h])
+    }
+
+    /// M1 verify threads-gpu: `--threads` and `--compute` reach the engine bridge.
+    #[test]
+    fn the_command_line_threads_and_compute_reach_the_engine_bridge() {
+        use terrane_core::gpu::types::ComputePolicy;
+        let reg = Arc::new(Registry::new());
+        let a = Args::parse_from(["terrane-app", "--threads", "1", "--compute", "cpu"]);
+        let mut s = app_state(reg.clone(), &a);
+        s.bridge.set_cores(4);
+        assert_eq!(s.bridge.configured_threads(), 1);
+        assert_eq!(s.prefs.perf.compute, ComputePolicy::CpuOnly);
+        assert_eq!(s.bridge.perf().compute, ComputePolicy::CpuOnly);
+        let pool = s.bridge.eval_pool().expect("pool");
+        assert_eq!(pool.threads(), 1);
+        // the flag wins over the setting
+        let mut perf = s.prefs.perf.clone();
+        perf.threads = "3".parse().unwrap();
+        s.bridge.set_prefs(&perf, &s.prefs.preview);
+        assert_eq!(s.bridge.configured_threads(), 1);
+        // without flags: the setting (Auto = cores - 1, unless TERRANE_THREADS is set)
+        let mut s = app_state(reg, &Args::parse_from(["terrane-app"]));
+        s.bridge.set_cores(4);
+        if std::env::var(terrane_core::eval::threads::ENV_THREADS).is_err() {
+            assert_eq!(s.bridge.configured_threads(), 3);
+        }
+        assert_eq!(s.prefs.perf.compute, ComputePolicy::Auto);
     }
 
     /// Tier A: the sample scripts of `tests/ui/_harness` on the kittest host (own lavapipe

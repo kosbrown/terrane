@@ -1138,12 +1138,10 @@ impl RenderBridge {
 
 impl ViewportBackend for RenderBridge {
     fn update(&mut self, app: &mut AppState, view: &ViewOptions) {
-        if self.pool.is_none() {
-            self.pool = app
-                .bridge
-                .engine()
-                .pool_for(app.bridge.effective_threads())
-                .ok();
+        // The engine's own pool (its solo pool while a build child runs), refreshed every
+        // frame: an older pool is dropped once its jobs end, so the viewport never adds threads.
+        if let Some(p) = app.bridge.eval_pool() {
+            self.pool = Some(p);
         }
         while let Ok(d) = self.rx.try_recv() {
             self.apply_done(d);
