@@ -176,16 +176,35 @@ pub fn note(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
 }
 
-/// A key cap followed by its meaning, for hint lines.
-pub fn key_hint(ui: &mut Ui, keys: &str, what: &str) {
-    let t = tokens(ui.ctx());
+/// The pieces of a hint in reading order: key caps (`Some`) with "+" between them, then the
+/// meaning (`None` = plain text), e.g. `Ctrl+L` / tidy reads "Ctrl + L tidy".
+pub fn key_hint_parts<'a>(keys: &'a str, what: &'a str) -> Vec<(bool, &'a str)> {
+    let mut parts = Vec::new();
     for (i, k) in keys.split('+').enumerate() {
         if i > 0 {
-            ui.label(TextRole::Caption.rich("+").color(t.text_secondary));
+            parts.push((false, "+"));
         }
-        terrane_ui_kit::theme::controls::key_cap(ui, k);
+        parts.push((true, k));
     }
-    ui.label(TextRole::Caption.rich(what).color(t.text_secondary));
+    parts.push((false, what));
+    parts
+}
+
+/// A key cap followed by its meaning, for hint lines. Reads left to right in a right-to-left
+/// layout too (the status bar's right side), where the pieces are added in reverse.
+pub fn key_hint(ui: &mut Ui, keys: &str, what: &str) {
+    let t = tokens(ui.ctx());
+    let mut parts = key_hint_parts(keys, what);
+    if ui.layout().prefer_right_to_left() {
+        parts.reverse();
+    }
+    for (cap, s) in parts {
+        if cap {
+            terrane_ui_kit::theme::controls::key_cap(ui, s);
+        } else {
+            ui.label(TextRole::Caption.rich(s).color(t.text_secondary));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +252,40 @@ mod tests {
         assert_eq!(r.role, HitRole::Row);
         assert_eq!(r.value.as_deref(), Some("trial.blur"));
         assert!(reg.undersized_targets().is_empty());
+    }
+
+    #[test]
+    fn key_hints_read_keys_first_in_both_layout_directions() {
+        assert_eq!(
+            key_hint_parts("Ctrl+L", "tidy"),
+            vec![(true, "Ctrl"), (false, "+"), (true, "L"), (false, "tidy")]
+        );
+        // draw in both directions and read the pieces back by their x position
+        for rtl in [false, true] {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let layout = if rtl {
+                    egui::Layout::right_to_left(egui::Align::Center)
+                } else {
+                    egui::Layout::left_to_right(egui::Align::Center)
+                };
+                ui.with_layout(layout, |ui| {
+                    ui.horizontal(|ui| key_hint(ui, "Ctrl+L", "tidy"));
+                });
+            });
+            out.textures_delta.clear();
+            let mut xs: Vec<(f32, String)> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_owned())),
+                    _ => None,
+                })
+                .collect();
+            xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let words: Vec<&str> = xs.iter().map(|(_, s)| s.as_str()).collect();
+            assert_eq!(words, ["Ctrl", "+", "L", "tidy"], "rtl {rtl}");
+        }
     }
 
     #[test]
