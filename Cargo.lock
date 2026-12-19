@@ -4136,6 +4136,7 @@ name = "terrane-pack-paint"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
