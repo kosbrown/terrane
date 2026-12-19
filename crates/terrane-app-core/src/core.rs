@@ -160,6 +160,9 @@ pub struct AppCore {
     /// A2: the automation's virtual clock (seconds) for the next frame, instead of the wall
     /// clock.
     virtual_clock: Option<f64>,
+    /// Whether egui wanted the keyboard at the end of the last frame (a text field had focus).
+    /// egui drops focus on Escape before the panels run, so the key belongs to that field.
+    typing_last_frame: bool,
 }
 
 impl AppCore {
@@ -199,6 +202,7 @@ impl AppCore {
             custom_autosave: false,
             synced_ui: None,
             virtual_clock: None,
+            typing_last_frame: false,
         }
         .with_panel_list()
     }
@@ -428,6 +432,7 @@ impl AppCore {
         self.file_dialog(&ctx);
         self.end_frame_a1(&ctx);
         let _ = self.toasts.show(&ctx, 34.0);
+        self.typing_last_frame = ctx.egui_wants_keyboard_input();
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -643,7 +648,8 @@ impl AppCore {
         });
         let pane = pane.unwrap_or_else(|| self.app.ui.pane_name().to_string());
         let cx = KeyContext {
-            typing: ctx.egui_wants_keyboard_input(),
+            // a key that ended text editing this frame (Escape, Tab) still belongs to the field
+            typing: ctx.egui_wants_keyboard_input() || self.typing_last_frame,
             pane: Some(pane.as_str()),
         };
         for id in self.keymap.actions_for(&events, cx) {
@@ -1341,5 +1347,68 @@ mod tests {
         assert!(core.files.results.is_empty());
         let got = core.extensions().get::<Got>().map(|g| g.0.clone());
         assert_eq!(got, Some(Some(d.path().join("a.terrane"))));
+    }
+
+    /// A panel with one text field that takes the focus on its first frame.
+    struct Typer {
+        text: String,
+        focused: bool,
+    }
+    impl Panel for Typer {
+        fn id(&self) -> PanelId {
+            PanelId("typer")
+        }
+        fn title(&self) -> &str {
+            "Typer"
+        }
+        fn slot(&self) -> Slot {
+            Slot::Inspector
+        }
+        fn ui(&mut self, ui: &mut Ui, _cx: &mut AppCtx<'_>) {
+            let r = ui.text_edit_singleline(&mut self.text);
+            if !self.focused {
+                r.request_focus();
+                self.focused = true;
+            }
+        }
+    }
+
+    #[test]
+    fn escape_that_ends_text_editing_keeps_the_selection() {
+        let ctx = egui::Context::default();
+        let mut core = AppCore::new(
+            vec![Box::new(Typer {
+                text: String::new(),
+                focused: false,
+            })],
+            HostInfo::default(),
+        );
+        let gpu = GpuHandles::none();
+        for _ in 0..2 {
+            let _ = frame(&ctx, &mut core, &gpu);
+        }
+        assert!(ctx.egui_wants_keyboard_input());
+        core.app_mut().selection.select(terrane_core::graph::NodeId(7));
+        let escape = || {
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            let mut i = input(1600.0, 1000.0);
+            i.events = vec![key(true), key(false)];
+            i
+        };
+        // the first Escape only ends editing in the field
+        let _ = step(&ctx, escape(), &mut core, &gpu);
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert!(!ctx.egui_wants_keyboard_input());
+        assert!(!core.app().selection.is_empty());
+        // the next one reaches the app and clears the selection
+        let _ = step(&ctx, escape(), &mut core, &gpu);
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert!(core.app().selection.is_empty());
     }
 }
