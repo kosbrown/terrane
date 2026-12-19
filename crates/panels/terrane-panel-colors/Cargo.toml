@@ -15,4 +15,11 @@ terrane-color.workspace = true
 terrane-core.workspace = true
 terrane-app-core.workspace = true
 terrane-ui-kit.workspace = true
+terrane-panel-sidebar.workspace = true
 egui.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+terrane-pack-trial.workspace = true
+terrane-panel-graph.workspace = true
+tempfile.workspace = true

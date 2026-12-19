@@ -1,0 +1,91 @@
+# A10 colour library: open the params fixture, show the Colors tab, search, chips, views, apply a
+# palette with Enter and by drag, Find similar, copy a palette and paste it back as a new palette,
+# the Palette Editor (a typed hex list becomes the gradient), New from Image, delete and undo, and a
+# long scroll through every palette.
+# Headless tier A: cargo test -p terrane-panel-colors --test colors_ui. In terrane-app (tiers A and
+# B): tests/ui/_harness/run.sh tests/ui/color_library.jsonl
+{"caption": "Open the parameter fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
+{"action": "window.colors"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/loaded", "eq": true}}, "timeout": 30}
+{"assert": {"all": [{"state": "/ui/sidebar_tab", "eq": "colors"}, {"state": "/panels/sidebar/colors/total", "ge": 2520}, {"label": "Find a palette", "role": "search"}, {"label": "Find similar", "role": "button"}, {"label": "New from image...", "role": "button"}, {"label": "Palettes", "role": "segment"}]}}
+{"caption": "Search and tag chips", "seconds": 2}
+{"click": {"label": "Find a palette", "role": "search"}}
+{"type": "alpine"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/query", "eq": "alpine"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/shown", "gt": 0}, {"state": "/panels/sidebar/colors/shown", "lt": 600}]}}
+{"key": "Escape"}
+{"click": {"label": "Cold", "role": "button"}}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/chip", "eq": "Cold"}, {"state": "/panels/sidebar/colors/shown", "gt": 0}, {"state": "/panels/sidebar/colors/shown", "lt": 2000}]}}
+{"click": {"label": "All", "role": "button"}}
+{"assert": {"state": "/panels/sidebar/colors/chip", "eq": "All"}}
+{"click": {"label": "Gradients", "role": "segment"}}
+{"assert": {"state": "/panels/sidebar/colors/view", "eq": "Gradients"}}
+{"click": {"label": "Swatches", "role": "segment"}}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/view", "eq": "Swatches"}, {"state": "/panels/sidebar/colors/swatches", "gt": 10000}]}}
+{"click": {"label": "Palettes", "role": "segment"}}
+{"caption": "Apply a palette to the selected node with Enter", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [19]}}
+{"click": {"label": "Find a palette", "role": "search"}}
+{"type": "alpine dawn"}
+{"wait": {"until": {"label": "Alpine dawn", "role": "row"}}, "timeout": 5}
+{"click": {"label": "Alpine dawn", "role": "row"}}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/selected_name", "eq": "Alpine dawn"}, {"target": {"label": "Selected palette"}, "value": "Selected: Alpine dawn"}]}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Apply palette Alpine dawn"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/in_use", "contains": "cur.alpine-dawn"}, {"label": "In use"}]}}
+{"caption": "Find similar palettes", "seconds": 2}
+{"click": {"label": "Find similar", "role": "button"}}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/similar_to", "eq": "cur.alpine-dawn"}, {"state": "/panels/sidebar/colors/shown", "eq": 24}, {"label": "Show all", "role": "button"}]}}
+{"click": {"label": "Show all", "role": "button"}}
+{"assert": {"state": "/panels/sidebar/colors/similar_to", "eq": null}}
+{"caption": "Copy a palette, paste it back as a new palette", "seconds": 2}
+{"click": {"label": "Alpine dawn", "role": "row"}, "button": "secondary"}
+{"click": {"label": "Copy", "role": "menu_item"}}
+{"assert": {"state": "/panels/sidebar/colors/clipboard_colors", "gt": 1}}
+{"click": {"label": "Alpine dawn", "role": "row"}}
+{"key": "Ctrl+V"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/selected_name", "eq": "Pasted colors"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Paste palette"}, {"state": "/panels/sidebar/colors/user", "eq": 1}, {"state": "/panels/sidebar/colors/user_ids", "contains": "user.pasted-colors"}, {"label": "Pasted colors", "role": "row"}, {"label": "Mine"}]}}
+{"caption": "The Palette Editor: a typed hex list becomes the gradient", "seconds": 2}
+{"click": {"label": "Pasted colors", "role": "row"}, "button": "secondary"}
+{"click": {"label": "Edit...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/sidebar/colors/editor_open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Hex colors", "role": "text_field"}}
+{"type": "#203040, #6a8f4e, #c8b98a, #f2f0e8"}
+{"click": {"label": "Make gradient", "role": "button"}}
+{"assert": {"state": "/panels/sidebar/colors/editor_stops", "eq": 4}}
+{"click": {"label": "Save", "role": "button"}}
+{"wait": {"until": {"state": "/panels/sidebar/colors/editor_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/colors/selected_stops", "eq": 4}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Save palette Pasted colors"}, {"state": "/panels/sidebar/colors/user", "eq": 1}]}}
+{"caption": "New from Image", "seconds": 2}
+{"click": {"label": "New from image...", "role": "button"}}
+{"wait": {"until": {"state": "/panels/sidebar/colors/image_open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Image file", "role": "text_field"}}
+{"type": "${script_dir}/../../crates/panels/terrane-panel-colors/tests/fixtures/bands.png"}
+{"click": {"label": "Preview", "role": "button"}}
+{"wait": {"until": {"state": "/panels/sidebar/colors/image_colors", "ge": 3}}, "timeout": 20}
+{"click": {"label": "Create", "role": "button"}}
+{"wait": {"until": {"state": "/panels/sidebar/colors/user", "eq": 2}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/image_open", "eq": false}, {"state": "/history/undo_label", "eq": "New palette bands"}, {"state": "/panels/sidebar/colors/selected_name", "eq": "bands"}]}}
+{"caption": "Apply a palette of mine to a gradient by drag", "seconds": 2}
+{"drag": {"from": {"label": "bands", "role": "row"}, "to": {"node": 10}, "steps": 12}}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Apply palette bands"}}, "timeout": 5}
+{"assert": {"state": "/panels/sidebar/colors/last_applied", "eq": "user.picture-colours"}}
+{"caption": "Delete a palette, then undo", "seconds": 2}
+{"click": {"label": "bands", "role": "row"}}
+{"key": "Delete"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/user", "eq": 1}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Delete palette bands"}, {"state": "/doc/nodes", "eq": 23}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/user", "eq": 2}}, "timeout": 5}
+{"caption": "Scroll through every palette", "seconds": 2}
+{"click": {"label": "Find a palette", "role": "search"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/shown", "ge": 2520}}, "timeout": 5}
+{"scroll": {"at": {"pane": "sidebar", "uv": [0.5, 0.5]}, "delta": [0, -200000]}}
+{"wait": {"frames": 10}}
+{"assert": {"all": [{"state": "/panels/sidebar/colors/scroll", "gt": 100000}, {"state": "/panels/sidebar/colors/drawn", "lt": 60}]}}
+{"screenshot": "color_library.png"}

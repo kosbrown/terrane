@@ -4293,9 +4293,14 @@ name = "terrane-panel-colors"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 

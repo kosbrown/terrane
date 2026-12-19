@@ -25,7 +25,8 @@ pub fn all() -> Vec<Box<dyn Panel>> {
         &mut v,
         Box::new(terrane_panel_inspector::InspectorPanel::new()),
     );
-    terrane_panel_sidebar::with_shell(v)
+    // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
+    terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }
 
 /// Fill the inspector's tabs that other panels draw: View is the viewport's view options
