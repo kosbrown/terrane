@@ -10,14 +10,18 @@
 //! [`PreviewEvent`] per rung. During a drag the ladder stops at 512; the release request
 //! refines it. "Lock preview to node" is [`PreviewSession::pin`].
 //!
-//! Rungs above 4096 run tiled (plan 2.4), which is E1c's `tiled.rs`; until it lands this session
-//! stops the ladder at [`DIRECT_MAX_PX`] and says so in a notice.
+//! Rungs above 4096 run tiled (plan 2.4) through E1c's `tiled.rs`: every finished tile of such a
+//! rung is sent at once as a [`PreviewEvent::Tile`] (so the viewport fills page by page), then the
+//! assembled result as the rung (added by A7).
 
 use crate::data::Data;
 use crate::eval::backend::JobSize;
 use crate::eval::engine::Engine;
+use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
+use crate::eval::tiled::{self, TileReady, TiledOpts};
 use crate::graph::{GraphSnapshot, PortRef};
+use crate::region::Region;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -71,6 +75,19 @@ pub enum PreviewEvent {
         error: EvalError,
         report: EvalReport,
     },
+    /// A tile of a tiled rung (above 4096) finished; `done` of `total` (A7: the viewport uploads
+    /// it to its pages before the whole rung is assembled). `attempt` grows when a GPU fault
+    /// restarted the rung (tiles of earlier attempts are replaced).
+    Tile {
+        generation: u64,
+        res: u32,
+        target: PortRef,
+        region: Region,
+        data: Data,
+        done: usize,
+        total: usize,
+        attempt: u32,
+    },
     /// A message for the status bar.
     Notice { generation: u64, text: String },
     /// Every rung of the ladder finished.
@@ -81,6 +98,7 @@ impl PreviewEvent {
     pub fn generation(&self) -> u64 {
         match self {
             PreviewEvent::Rung { generation, .. }
+            | PreviewEvent::Tile { generation, .. }
             | PreviewEvent::Failed { generation, .. }
             | PreviewEvent::Notice { generation, .. }
             | PreviewEvent::Finished { generation } => *generation,
@@ -227,6 +245,11 @@ impl Drop for PreviewSession {
     }
 }
 
+struct RungOut {
+    result: Result<Data, EvalError>,
+    report: EvalReport,
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -304,15 +327,35 @@ fn coordinator(
                 complete = false;
                 break;
             }
-            if res > DIRECT_MAX_PX {
-                let _ = tx.send(PreviewEvent::Notice {
-                    generation,
-                    text: format!("rungs above {DIRECT_MAX_PX} need tiled mode; stopped there"),
-                });
-                break;
-            }
             let region = opts.world.grid_region(res);
-            let out = engine.evaluate_full(&req.graph, &target, region, &opts, &token);
+            let out = if res > DIRECT_MAX_PX {
+                let exec = ParallelExecutor::new(engine.clone());
+                let (ttx, tt) = (tx.clone(), target.clone());
+                let topts = TiledOpts {
+                    on_tile: Some(Arc::new(move |t: &TileReady| {
+                        let _ = ttx.send(PreviewEvent::Tile {
+                            generation,
+                            res,
+                            target: tt.clone(),
+                            region: t.tile.region,
+                            data: t.data.clone(),
+                            done: t.done,
+                            total: t.total,
+                            attempt: t.attempt,
+                        });
+                    })),
+                    ..TiledOpts::default()
+                };
+                let o = tiled::evaluate(&exec, &req.graph, &target, region, &opts, &topts, &token);
+                (o.result, o.report)
+            } else {
+                let o = engine.evaluate_full(&req.graph, &target, region, &opts, &token);
+                (o.result, o.report)
+            };
+            let out = RungOut {
+                result: out.0,
+                report: out.1,
+            };
             if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
                 complete = false;
                 break;
@@ -573,21 +616,49 @@ mod tests {
     }
 
     #[test]
-    fn rungs_above_direct_mode_stop_with_a_notice() {
+    fn the_8k_rung_runs_tiled_and_sends_its_tiles_first() {
         let s = session(8192);
         let (r, _) = request(1.0, 0, false);
         let g = s.request(r);
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(120);
         let mut seen = Vec::new();
-        let mut notice = false;
-        while Instant::now() < end && !notice {
+        let mut tiles = Vec::new();
+        let mut finished = false;
+        while Instant::now() < end && !finished {
             match s.recv_timeout(Duration::from_millis(100)) {
-                Some(PreviewEvent::Rung { res, .. }) => seen.push(res),
-                Some(PreviewEvent::Notice { generation, .. }) => notice = generation == g,
+                Some(PreviewEvent::Rung { res, data, .. }) => {
+                    if res == 8192 {
+                        let f = data.as_field().expect("field");
+                        assert_eq!((f.region.w, f.region.h), (8192, 8192));
+                        assert!(f.data().iter().all(|v| *v == 1.0));
+                    }
+                    seen.push(res);
+                }
+                Some(PreviewEvent::Tile {
+                    generation,
+                    res,
+                    region,
+                    done,
+                    total,
+                    data,
+                    ..
+                }) => {
+                    assert_eq!((generation, res), (g, 8192));
+                    assert_eq!(data.as_field().map(|f| f.region), Some(region));
+                    assert!(seen.len() == 5, "tiles come after the 4096 rung");
+                    tiles.push((done, total, region));
+                }
+                Some(PreviewEvent::Finished { generation }) => finished = generation == g,
                 _ => {}
             }
         }
-        assert!(notice);
-        assert_eq!(seen, vec![256, 512, 1024, 2048, 4096]);
+        assert!(finished);
+        assert_eq!(seen, vec![256, 512, 1024, 2048, 4096, 8192]);
+        // 2048 tiles: 4 x 4, in order, before the assembled rung.
+        assert_eq!(tiles.len(), 16);
+        for (i, (done, total, r)) in tiles.iter().enumerate() {
+            assert_eq!((*done, *total), (i + 1, 16));
+            assert_eq!((r.w, r.h), (2048, 2048));
+        }
     }
 }

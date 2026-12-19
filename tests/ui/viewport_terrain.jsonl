@@ -1,0 +1,14 @@
+# A7 viewport: open the landscape fixture, wait until the viewport is idle, find terrain.
+# Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run).
+{"caption": "A new project opens in the Isometric view", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": "Isometric SW"}, {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}]}}
+{"caption": "Open the landscape fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"caption": "Show the Stack node's height", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "viewport_terrain.png"}
+{"dump_ui": "viewport_terrain.json"}

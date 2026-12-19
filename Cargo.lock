@@ -3770,11 +3770,13 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "clap",
+ "crossbeam-channel",
  "eframe",
  "egui",
  "egui-wgpu",
  "egui_extras",
  "egui_kittest",
+ "glam",
  "image",
  "pollster",
  "rfd",
@@ -4321,6 +4323,8 @@ name = "terrane-panel-viewport"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde",
+ "serde_json",
  "terrane-app-core",
  "terrane-core",
  "terrane-ui-kit",

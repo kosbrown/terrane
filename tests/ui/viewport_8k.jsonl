@@ -1,0 +1,18 @@
+# A7 viewport: the 8K preview rung runs tiled and fills the viewport page by page.
+# Slow on a 4-core machine without a GPU (several minutes); tier A only in quick runs.
+{"caption": "Open the landscape fixture at 8K", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 1}}
+{"action": "terrain.preview_res", "args": {"res": 8192}}
+{"caption": "Tiles of the 8K rung arrive", "seconds": 2}
+{"wait": {"until": {"state": "/panels/viewport/backend/tiles_done", "ge": 1}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/viewport/backend/tiles_total", "eq": 16}, {"state": "/panels/viewport/backend/pages_total", "gt": 0}]}}
+{"screenshot": "first_tiles.png"}
+{"wait": {"until": {"state": "/panels/viewport/backend/tiles_done", "ge": 8}}, "timeout": 900}
+{"screenshot": "half_tiles.png"}
+{"caption": "The assembled 8K rung", "seconds": 2}
+{"wait": {"until": {"state": "/panels/viewport/backend/res", "eq": 8192}}, "timeout": 1200}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "full_8k.png"}

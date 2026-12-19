@@ -85,6 +85,8 @@ impl KittestHost {
     ) -> Result<Self, String> {
         let rs = render_state()?;
         let driver = ViewportDriver::new(&rs);
+        let mut core = core;
+        crate::render_bridge::install(&mut core, &rs);
         let state = HostState {
             core,
             gpu: GpuHandles {
@@ -118,10 +120,13 @@ impl KittestHost {
         host: HostInfo,
         compute: Option<ComputeHandles>,
     ) -> Result<Self, String> {
-        let mut core = AppCore::shell(HostInfo {
-            kind: HostKind::Kittest,
-            ..host
-        });
+        let mut core = AppCore::new(
+            crate::render_bridge::panels(),
+            HostInfo {
+                kind: HostKind::Kittest,
+                ..host
+            },
+        );
         core.set_theme(crate::eframe_host::theme_settings(args));
         let core = crate::record::prepare_core(core, args);
         Self::new(

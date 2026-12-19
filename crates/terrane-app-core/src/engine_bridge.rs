@@ -136,6 +136,19 @@ pub struct PreviewResult {
     pub revision: u64,
 }
 
+/// A finished tile of a tiled rung (above 4096), for the viewport's pages (A7).
+#[derive(Clone, Debug)]
+pub struct PreviewTile {
+    pub generation: u64,
+    pub res: u32,
+    pub target: PortRef,
+    pub region: terrane_core::region::Region,
+    pub data: Data,
+    pub done: usize,
+    pub total: usize,
+    pub attempt: u32,
+}
+
 /// Thread overrides from the command line and the environment (they win over the setting).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThreadOverrides {
@@ -232,6 +245,7 @@ pub struct EngineBridge {
     status: BTreeMap<NodeId, NodeStatusInfo>,
     types: BTreeMap<NodeId, String>,
     latest: Option<PreviewResult>,
+    tiles: Vec<PreviewTile>,
     toasts: Vec<(Status, String)>,
     issues: Vec<Issue>,
     gpu_issues: Vec<Issue>,
@@ -283,6 +297,7 @@ impl EngineBridge {
             status: BTreeMap::new(),
             types: BTreeMap::new(),
             latest: None,
+            tiles: Vec::new(),
             toasts: Vec::new(),
             issues: Vec::new(),
             gpu_issues: Vec::new(),
@@ -600,6 +615,29 @@ impl EngineBridge {
                     revision: self.request_revision,
                 });
             }
+            PreviewEvent::Tile {
+                generation,
+                res,
+                target,
+                region,
+                data,
+                done,
+                total,
+                attempt,
+            } => {
+                // A7: kept until the viewport takes them (only the current request's).
+                self.tiles.retain(|t| t.generation == generation);
+                self.tiles.push(PreviewTile {
+                    generation,
+                    res,
+                    target,
+                    region,
+                    data,
+                    done,
+                    total,
+                    attempt,
+                });
+            }
             PreviewEvent::Failed { error, report, .. } => {
                 self.apply_report(&report);
                 if report.status.values().all(NodeStatus::is_ok) {
@@ -715,6 +753,12 @@ impl EngineBridge {
     /// The latest preview result.
     pub fn latest(&self) -> Option<&PreviewResult> {
         self.latest.as_ref()
+    }
+
+    /// Takes the tiles of tiled rungs that arrived since the last call (A7: the viewport's
+    /// render bridge uploads them page by page).
+    pub fn take_tiles(&mut self) -> Vec<PreviewTile> {
+        std::mem::take(&mut self.tiles)
     }
 
     /// The output the last request showed.
@@ -895,6 +939,33 @@ mod tests {
         store.set(id, l.to_resource().expect("res")).expect("set");
         let r2 = rv.table(&store).revision(id);
         assert_ne!(r1, r2);
+    }
+
+    #[test]
+    fn tiles_of_the_current_request_wait_for_the_viewport() {
+        use terrane_core::field::{Field, FieldKind};
+        use terrane_core::region::Region;
+        let mut b = bridge();
+        let tile = |generation, done| {
+            let region = Region::on_grid(1.0, 0, 0, 4, 4);
+            PreviewEvent::Tile {
+                generation,
+                res: 8192,
+                target: PortRef::new(NodeId(1), "height"),
+                region,
+                data: Data::Field(Arc::new(Field::new(FieldKind::Height, region))),
+                done,
+                total: 16,
+                attempt: 0,
+            }
+        };
+        b.handle(tile(1, 1));
+        b.handle(tile(1, 2));
+        b.handle(tile(2, 1)); // a newer request drops the older tiles
+        let t = b.take_tiles();
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].generation, t[0].done, t[0].total), (2, 1, 16));
+        assert!(b.take_tiles().is_empty());
     }
 
     #[test]

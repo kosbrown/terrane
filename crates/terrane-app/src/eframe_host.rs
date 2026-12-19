@@ -260,7 +260,10 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
         "terrane",
         options,
         Box::new(move |cc| {
-            let mut core = AppCore::shell(core_host);
+            let mut core = AppCore::new(crate::render_bridge::panels(), core_host);
+            if let Some(rs) = &cc.wgpu_render_state {
+                crate::render_bridge::install(&mut core, rs);
+            }
             core.set_theme(theme_settings(&args));
             let mut core = prepare_core(core, &args);
             if args.dump_ui.is_some() || args.script.is_some() {

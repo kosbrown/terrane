@@ -49,6 +49,8 @@ serde_json.workspace = true
 egui_kittest.workspace = true
 image.workspace = true
 bytemuck.workspace = true
+glam.workspace = true
+crossbeam-channel.workspace = true
 terrane-pack-trial = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 
