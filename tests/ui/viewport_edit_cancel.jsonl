@@ -1,0 +1,18 @@
+# M1 verify viewport: an edit while the 8K rung fills tile by tile cancels it; the viewport
+# shows the edit's rungs and does not stay busy with the abandoned fill.
+{"caption": "Open the landscape fixture at 8K", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 1}}
+{"action": "terrain.preview_res", "args": {"res": 8192}}
+{"wait": {"until": {"state": "/panels/viewport/backend/tiles_done", "ge": 2}}, "timeout": 900}
+{"caption": "Orbit while the tiles arrive", "seconds": 1}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.6]}, "to": {"pane": "viewport", "uv": [0.6, 0.5]}, "steps": 6}}
+{"caption": "Edit the noise and lower the preview while the fill runs", "seconds": 2}
+{"action": "terrain.preview_res", "args": {"res": 1024}}
+{"action": "graph.set_param", "args": {"node": 0, "param": "seed", "value": {"t": "Seed", "v": 77}}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/backend/res", "eq": 1024}, {"state": "/panels/viewport/backend/error", "eq": null}]}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "after_edit.png"}
