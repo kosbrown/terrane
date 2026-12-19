@@ -17,6 +17,9 @@ libm.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
+glam.workspace = true
+# test-only: the fixture project uses basic.noise as its terrain source
+terrane-pack-basic.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
