@@ -531,11 +531,13 @@ enum Done {
     },
     Colors {
         epoch: u64,
+        scene: u64,
         src: Option<ColorSource>,
         pages: Vec<(PageId, Vec<u8>)>,
     },
     Light {
         epoch: u64,
+        scene: u64,
         key: LightKey,
         result: Result<(Option<Field>, Option<Field>), String>,
     },
@@ -606,6 +608,9 @@ pub struct RenderBridge {
     /// older epochs are dropped.
     epoch: u64,
     scene: Option<Arc<Scene>>,
+    /// Counts the scenes put on screen; light and colour results of another scene are dropped
+    /// (a filled rung keeps the epoch, so the epoch alone does not tell).
+    scene_serial: u64,
     shown_key: Option<RungKey>,
     preparing: Option<RungKey>,
     message: Option<String>,
@@ -660,6 +665,7 @@ impl RenderBridge {
             jobs: 0,
             epoch: 0,
             scene: None,
+            scene_serial: 0,
             shown_key: None,
             preparing: None,
             message: None,
@@ -726,12 +732,10 @@ impl RenderBridge {
                 let key = self.preparing.take();
                 match result {
                     Ok(scene) => {
-                        let same = self
-                            .scene
-                            .as_ref()
-                            .is_some_and(|s| s.layout == scene.layout)
-                            || self.renderer.as_ref().and_then(|r| r.layout())
-                                == Some(&scene.layout);
+                        // The renderer's layout, not the last scene's: a tiled rung may have
+                        // set up its own layout since.
+                        let same =
+                            self.renderer.as_ref().and_then(|r| r.layout()) == Some(&scene.layout);
                         if !same {
                             self.resident.clear();
                             if !self.new_layout(&scene.layout) {
@@ -745,6 +749,7 @@ impl RenderBridge {
                             }
                         }
                         self.scene = Some(Arc::new(scene));
+                        self.scene_serial += 1;
                         self.shown_key = key;
                         self.message = None;
                         self.colors = None;
@@ -759,6 +764,7 @@ impl RenderBridge {
                         self.message = Some(m);
                         self.shown_key = key;
                         self.scene = None;
+                        self.scene_serial += 1;
                         self.resident.clear();
                         self.uploads.clear();
                         if let Some(rd) = self.renderer.as_mut() {
@@ -767,9 +773,14 @@ impl RenderBridge {
                     }
                 }
             }
-            Done::Colors { epoch, src, pages } => {
+            Done::Colors {
+                epoch,
+                scene,
+                src,
+                pages,
+            } => {
                 self.color_job = false;
-                if epoch != self.epoch {
+                if epoch != self.epoch || scene != self.scene_serial {
                     return;
                 }
                 if let Some(rd) = self.renderer.as_mut() {
@@ -782,9 +793,14 @@ impl RenderBridge {
                 }
                 self.colors = src;
             }
-            Done::Light { epoch, key, result } => {
+            Done::Light {
+                epoch,
+                scene,
+                key,
+                result,
+            } => {
                 self.light_job = None;
-                if epoch != self.epoch {
+                if epoch != self.epoch || scene != self.scene_serial {
                     return;
                 }
                 match result {
@@ -956,6 +972,17 @@ impl RenderBridge {
         if Some(key) == self.shown_key || Some(key) == self.preparing || self.preparing.is_some() {
             return;
         }
+        if let Some(f) = &self.fill {
+            // A lower rung of the request being filled tile by tile (taken late) or a rung of an
+            // older request is superseded by the fill; a newer request (an edit) or a higher
+            // rung ends the fill.
+            if (f.generation, f.res) > (generation, res) {
+                return;
+            }
+            if (f.generation, f.res) != (generation, res) {
+                self.fill = None;
+            }
+        }
         // A rung that was filled tile by tile keeps its layout (the epoch stays).
         let filled = self
             .fill
@@ -1029,8 +1056,10 @@ impl RenderBridge {
         }
         self.color_job = true;
         let epoch = self.epoch;
+        let serial = self.scene_serial;
         self.spawn(move || Done::Colors {
             epoch,
+            scene: serial,
             src,
             pages: src.map(|s| scene.color_pages(s)).unwrap_or_default(),
         });
@@ -1067,8 +1096,10 @@ impl RenderBridge {
         self.light_job = Some(key);
         self.light = LightMapState::Computing;
         let epoch = self.epoch;
+        let serial = self.scene_serial;
         self.spawn(move || Done::Light {
             epoch,
+            scene: serial,
             key,
             result: light_maps(
                 &h,
@@ -1661,6 +1692,149 @@ mod tests {
         assert_eq!(s.res, Some(512));
         assert_eq!(s.pages_resident, s.pages_total);
         assert_eq!(s.tiles_done, s.tiles_total);
+    }
+
+    fn tiles_of(full: &Field, generation: u64) -> Vec<PreviewTile> {
+        let region = full.region;
+        let half = region.w / 2;
+        (0..4)
+            .map(|i| {
+                let sub = Region::on_grid(
+                    region.px,
+                    i64::from((i % 2) * half),
+                    i64::from((i / 2) * half),
+                    half,
+                    half,
+                );
+                PreviewTile {
+                    generation,
+                    res: region.w,
+                    target: terrane_core::graph::PortRef::new(
+                        terrane_core::graph::NodeId(0),
+                        "height",
+                    ),
+                    region: sub,
+                    data: Data::Field(Arc::new(full.crop(&sub).unwrap())),
+                    done: i as usize + 1,
+                    total: 4,
+                    attempt: 0,
+                }
+            })
+            .collect()
+    }
+
+    fn small_caps() -> Caps {
+        Caps {
+            max_texture_px: 256,
+            ..Caps::software(None).with_page_px(64)
+        }
+    }
+
+    #[test]
+    fn gpu_an_edit_during_a_tiled_rung_abandons_the_fill() {
+        // Cancel on edit: a tiled rung of generation 2 is filling (its seed job still on the
+        // way back) when the edit's first rung (generation 3) arrives. The fill must end: no
+        // "Tiles n of m" and no busy viewport left behind, the new rung on screen.
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(256));
+        let full = terrain(512);
+        let region = full.region;
+        let mut tiles = tiles_of(&full, 2).into_iter();
+        b.feed_tiles(vec![tiles.next().unwrap()], |_| region);
+        // the seed job has finished but its result is not taken yet: the edit's rung arrives
+        b.show_rung(3, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        let s = b.status();
+        assert_eq!((s.generation, s.res), (Some(3), Some(256)));
+        assert!(
+            s.tiles_total == 0 || s.tiles_done >= s.tiles_total,
+            "a stale fill is left: {} of {}",
+            s.tiles_done,
+            s.tiles_total
+        );
+        assert!(!s.busy(), "the viewport stays busy: {s:?}");
+        assert!(s.error.is_none(), "{:?}", s.error);
+        assert_eq!(s.pages_resident, s.pages_total);
+    }
+
+    #[test]
+    fn gpu_a_lower_rung_arriving_after_the_tiles_does_not_stop_the_fill() {
+        // The 256 rung of generation 2 is taken late, after the tiles of its 512 rung started:
+        // the fill must go on (it supersedes the lower rung) and reach every tile.
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(128));
+        let full = terrain(512);
+        let region = full.region;
+        let mut tiles = tiles_of(&full, 2).into_iter();
+        b.feed_tiles(vec![tiles.next().unwrap()], |_| region);
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        for t in tiles {
+            b.feed_tiles(vec![t], |_| region);
+            settle(&mut b);
+        }
+        let s = b.status();
+        assert_eq!((s.tiles_done, s.tiles_total), (4, 4), "{s:?}");
+        b.show_rung(2, 512, &Data::Field(Arc::new(full)));
+        settle(&mut b);
+        let s = b.status();
+        assert_eq!(s.res, Some(512));
+        assert!(!s.busy(), "{s:?}");
+        assert_eq!(s.pages_resident, s.pages_total);
+    }
+
+    #[test]
+    fn gpu_light_maps_of_the_seed_terrain_are_not_kept_for_the_filled_rung() {
+        // While a tiled rung fills, the user moves the sun: a light job starts on the terrain
+        // on screen (the seed). The assembled rung is prepared before that slower job ends; its
+        // result must not stand as the light maps of the new terrain.
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        // a seed terrain unlike the rung (mirrored), so its shadows differ
+        let seed = terrain(256);
+        let r = seed.region;
+        let seed = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            seed.get(r.w - 1 - x, r.h - 1 - y, 0).unwrap_or(0.0)
+        });
+        let _ = shown(&mut b, seed);
+        let full = terrain(512);
+        let region = full.region;
+        for t in tiles_of(&full, 2) {
+            b.feed_tiles(vec![t], |_| region);
+            settle(&mut b);
+        }
+        let mut v = b.view;
+        v.sun_azimuth_deg = 100.0;
+        v.sun_elevation_deg = 12.0;
+        b.set_view(&v);
+        b.want_light(); // the job runs (inline here) and its result waits in the channel
+        b.show_rung(2, 512, &Data::Field(Arc::new(full.clone())));
+        // the pool finishes the prepare first: deliver in that order
+        let light = b.rx.try_recv().expect("light result");
+        let prepared = b.rx.try_recv().expect("prepared result");
+        assert!(matches!(light, Done::Light { .. }) && matches!(prepared, Done::Prepared { .. }));
+        b.tx.send(prepared).unwrap();
+        b.tx.send(light).unwrap();
+        settle(&mut b);
+        // the image equals that of a bridge that showed the rung directly with this sun
+        let cam = CameraState::isometric(b.scene_bounds().expect("bounds"), 1.6);
+        let got = shot(&mut b, cam, v);
+        let Some(mut fresh) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        fresh.set_view(&v);
+        let _ = shown(&mut fresh, full);
+        let want = shot(&mut fresh, cam, v);
+        let d = mean_diff(&got, &want);
+        assert!(
+            d < 0.05,
+            "light maps of the seed terrain kept (mean diff {d})"
+        );
     }
 
     fn golden_dir() -> PathBuf {
