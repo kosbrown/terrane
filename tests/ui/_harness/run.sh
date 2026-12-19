@@ -9,6 +9,8 @@
 # A script passes when the app's exit code equals the expected one: 0, or the number given on a
 # line "# expect-exit: N" of the script. A script expected to fail must also leave failure.png
 # (a PNG ImageMagick can read) and failure.json (the UI dump with the failure) behind.
+# Each run gets TERRANE_UI_TIER=a|b (scripts name per-tier goldens with ${TERRANE_UI_TIER}); with
+# TERRANE_BLESS=1 golden conditions write their goldens instead of comparing.
 # Artefacts: OUT/<script>/<tier>/ (TERRANE_SCRIPT_OUT). Without scripts, every *.jsonl under
 # tests/ui/ is run (this folder's samples included).
 #
@@ -71,9 +73,9 @@ run_script() {
     rm -rf "$dir"; mkdir -p "$dir"
     set +e
     if [ "$t" = a ]; then
-        TERRANE_SCRIPT_OUT="$dir" "$bin" --offscreen --script "$s" --exit-after-script >"$dir/log.txt" 2>&1
+        TERRANE_UI_TIER=a TERRANE_SCRIPT_OUT="$dir" "$bin" --offscreen --script "$s" --exit-after-script >"$dir/log.txt" 2>&1
     else
-        TERRANE_SCRIPT_OUT="$dir" "${xvfb[@]}" "$bin" --window-size 1600x1000 --script "$s" \
+        TERRANE_UI_TIER=b TERRANE_SCRIPT_OUT="$dir" "${xvfb[@]}" "$bin" --window-size 1600x1000 --script "$s" \
             --exit-after-script >"$dir/log.txt" 2>&1
     fi
     got=$?

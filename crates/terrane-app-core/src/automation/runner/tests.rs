@@ -456,3 +456,103 @@ fn host_errors_fail_the_script_and_debug_and_options_are_readable() {
         crate::automation::clock::DEFAULT_DT
     );
 }
+
+#[test]
+fn golden_conditions_compare_the_pane_with_a_png() {
+    use crate::automation::golden::{BLESS_ENV, bless_requested, read_png, write_png};
+    use crate::automation::script::parse_condition;
+    if bless_requested() {
+        eprintln!("{BLESS_ENV} is set: the comparison is not tested");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("out");
+    let ctx = Context::default();
+    let fill = Color32::from_rgb(0x30, 0x60, 0x90);
+    let golden = d.path().join("golden/view.png");
+    let script = |g: &Path, extra: &str| {
+        format!(
+            r#"{{"assert": {{"golden": "{}", "pane": "viewport"{extra}}}}}"#,
+            g.display()
+        )
+    };
+    let run = |text: &str| {
+        let home = tempfile::tempdir().unwrap();
+        let mut c = core(home.path());
+        let text = format!("{{\"wait\": {{\"frames\": 3}}}}\n{text}");
+        let mut r = runner(&text, &out);
+        let (code, h) = drive(&ctx, &mut c, &mut r, fill, 400);
+        (code, r.failure().map(|f| f.message.clone()), h)
+    };
+    // no golden yet: fails, says how to write it, keeps the pane's image
+    let (code, msg, h) = run(&script(&golden, ""));
+    assert_eq!(code, 1);
+    assert!(msg.as_deref().unwrap_or("").contains(BLESS_ENV), "{msg:?}");
+    assert_eq!(h.captures.len(), 2, "the comparison and failure.png");
+    let actual = read_png(&out.join("view.actual.png")).unwrap();
+    let [w, h] = actual.resolution();
+    assert!(
+        w > 100 && h > 100 && w < 1600 && h < 1000,
+        "the viewport pane: {w} x {h}"
+    );
+    assert!(actual.pixels().iter().all(|p| *p == fill));
+    // the pane's image as the golden: passes (also as a wait condition)
+    std::fs::create_dir_all(golden.parent().unwrap()).unwrap();
+    std::fs::copy(out.join("view.actual.png"), &golden).unwrap();
+    let (code, msg, _) = run(&script(&golden, ""));
+    assert_eq!(code, 0, "{msg:?}");
+    let wait = format!(
+        r#"{{"wait": {{"until": {{"golden": "{}", "pane": "viewport"}}}}, "timeout": 5}}"#,
+        golden.display()
+    );
+    let (code, msg, _) = run(&wait);
+    assert_eq!(code, 0, "{msg:?}");
+    // another colour: fails with the count; within a wide tolerance it passes
+    let other = d.path().join("golden/other.png");
+    let shifted = Color32::from_rgb(0x30, 0x60, 0xa0);
+    write_png(&other, &ColorImage::new([w, h], vec![shifted; w * h])).unwrap();
+    let (code, msg, _) = run(&script(&other, ""));
+    assert_eq!(code, 1);
+    assert!(
+        msg.as_deref().unwrap_or("").contains("pixels differ"),
+        "{msg:?}"
+    );
+    assert!(out.join("other.actual.png").is_file());
+    let (code, msg, _) = run(&script(&other, r#", "tolerance": 16"#));
+    assert_eq!(code, 0, "{msg:?}");
+    // without a pane: the whole frame
+    let whole = d.path().join("golden/whole.png");
+    write_png(
+        &whole,
+        &ColorImage::new([1600, 1000], vec![fill; 1_600_000]),
+    )
+    .unwrap();
+    let (code, msg, _) = run(&format!(
+        r#"{{"assert": {{"golden": "{}"}}}}"#,
+        whole.display()
+    ));
+    assert_eq!(code, 0, "{msg:?}");
+    // a pane that is not on screen
+    let (code, msg, _) = run(&format!(
+        r#"{{"assert": {{"golden": "{}", "pane": "nowhere"}}}}"#,
+        whole.display()
+    ));
+    assert_eq!(code, 1);
+    assert!(msg.as_deref().unwrap_or("").contains("no pane"), "{msg:?}");
+    // parsing
+    let c = parse_condition(&json!({"golden": "a.png", "pane": "viewport", "max_differ": 0.02}));
+    assert!(matches!(
+        c,
+        Ok(Condition::Golden { tolerance: 12, max_differ, pane: Some(_), .. }) if max_differ == 0.02
+    ));
+    for bad in [
+        json!({"golden": ""}),
+        json!({"golden": 3}),
+        json!({"golden": "a.png", "pane": 1}),
+        json!({"golden": "a.png", "tolerance": 300}),
+        json!({"golden": "a.png", "max_differ": 2.0}),
+        json!({"golden": "a.png", "eq": "#000000"}),
+    ] {
+        assert!(parse_condition(&bad).is_err(), "{bad}");
+    }
+}

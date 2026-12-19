@@ -103,6 +103,8 @@ struct Snapshot {
     state: Value,
     ppp: f32,
     idle: bool,
+    /// Where a failed golden comparison writes its image.
+    out_dir: PathBuf,
 }
 
 #[derive(Clone, Debug)]
@@ -334,6 +336,7 @@ impl ScriptRunner {
             state: state_json(core, self.idle_streak >= IDLE_FRAMES),
             ppp: ctx.pixels_per_point(),
             idle: self.idle_streak >= IDLE_FRAMES,
+            out_dir: self.opts.out_dir.clone(),
         };
         self.last_snapshot = Some(snap.clone());
         for _ in 0..MAX_STEPS_PER_FRAME {
@@ -762,6 +765,7 @@ impl ScriptRunner {
             state: Value::Null,
             ppp: 1.0,
             idle: false,
+            out_dir: self.opts.out_dir.clone(),
         });
         let png = self.opts.out_dir.join("failure.png");
         self.request_capture(CaptureFor::Failure, snap, Some(png));
@@ -893,7 +897,7 @@ pub fn state_json(core: &mut AppCore, idle: bool) -> Value {
 
 fn needs_image(c: &Condition) -> bool {
     match c {
-        Condition::Pixel { .. } => true,
+        Condition::Pixel { .. } | Condition::Golden { .. } => true,
         Condition::All(v) | Condition::Any(v) => v.iter().any(needs_image),
         Condition::Not(c) => needs_image(c),
         _ => false,
@@ -967,6 +971,35 @@ fn eval(c: &Condition, snap: &Snapshot, img: Option<&ColorImage>) -> Result<(), 
                 ));
             }
             Ok(())
+        }
+        Condition::Golden {
+            path,
+            pane,
+            tolerance,
+            max_differ,
+        } => {
+            let img = img.ok_or("no image")?;
+            let part = match pane {
+                None => img.clone(),
+                Some(p) => {
+                    let rect = snap
+                        .reg
+                        .pane(p)
+                        .ok_or_else(|| format!("no pane {p:?}"))?
+                        .rect;
+                    super::golden::crop(img, rect, snap.ppp)
+                        .ok_or_else(|| format!("pane {p:?} is outside the image"))?
+                }
+            };
+            super::golden::check(
+                &part,
+                path,
+                *tolerance,
+                *max_differ,
+                super::golden::bless_requested(),
+                &snap.out_dir,
+            )
+            .map(|_| ())
         }
         Condition::Pixel {
             at,

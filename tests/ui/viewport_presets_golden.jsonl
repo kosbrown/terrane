@@ -1,0 +1,167 @@
+# A7 definition of done: each camera preset and a free angle, in both projections, against
+# goldens (22 images of the viewport pane; at most 1% of the pixels may differ by more than 12
+# in a channel). Goldens per tier in tests/ui/golden/viewport_presets/<a|b>/ (the harness sets
+# TERRANE_UI_TIER and pins TERRANE_SOFTWARE_FRAME_MS, so the triangle budget is the same on
+# every machine). Write them with:
+#   TERRANE_BLESS=1 tests/ui/_harness/run.sh tests/ui/viewport_presets_golden.jsonl
+{"caption": "Open the landscape fixture and show the Stack node", "seconds": 1}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"assert": {"all": [{"state": "/panels/viewport/backend/light_maps", "eq": "ready"}, {"state": "/panels/viewport/image", "exists": true}]}}
+{"caption": "Camera presets, orthographic", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_isometric_sw.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 2}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_isometric_nw.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 3}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_isometric_ne.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 4}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_isometric_se.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_top.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 6}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_north.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 7}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_east.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_south.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 9}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_west.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_perspective.png", "pane": "viewport"}}
+{"caption": "A free angle, orthographic", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.6]}, "to": {"pane": "viewport", "uv": [0.6, 0.5]}, "steps": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": null}, {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}]}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/orthographic_free.png", "pane": "viewport"}}
+{"caption": "Camera presets, perspective", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_isometric_sw.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 2}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_isometric_nw.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 3}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_isometric_ne.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 4}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_isometric_se.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_top.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 6}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_north.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 7}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_east.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_south.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 9}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_west.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_perspective.png", "pane": "viewport"}}
+{"caption": "A free angle, perspective", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"action": "view.projection"}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.6]}, "to": {"pane": "viewport", "uv": [0.6, 0.5]}, "steps": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": null}, {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}]}}
+{"assert": {"golden": "${script_dir}/golden/viewport_presets/${TERRANE_UI_TIER}/perspective_free.png", "pane": "viewport"}}
+{"dump_ui": "viewport_presets_golden.json"}

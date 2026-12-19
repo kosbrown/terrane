@@ -12,10 +12,12 @@
 //! - [`clock`]: the virtual clock.
 //! - [`runner`]: the per-frame state machine that hosts drive, and the state snapshot.
 //! - [`probes`]: values panels publish for `state` conditions.
+//! - [`golden`]: golden image comparison (`golden` conditions).
 //!
 //! Frame recording (`--record-frames`) is host work and lives in `terrane-app/src/record.rs`.
 
 pub mod clock;
+pub mod golden;
 pub mod probes;
 pub mod runner;
 pub mod script;

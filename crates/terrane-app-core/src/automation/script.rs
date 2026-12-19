@@ -19,6 +19,7 @@
 //! {"dump_ui": "main.json"}
 //! {"caption": "Open a fixture", "seconds": 2}
 //! {"assert": {"target": {"label": "Build"}, "enabled": true}}
+//! {"assert": {"golden": "${script_dir}/golden/top.png", "pane": "viewport"}}
 //! ```
 
 use std::collections::BTreeMap;
@@ -97,6 +98,14 @@ pub enum Condition {
         eq: Option<Rgba>,
         ne: Option<Rgba>,
         tolerance: u8,
+    },
+    /// The frame image, or the part a pane covers, matches a golden PNG (see `golden.rs`):
+    /// at most `max_differ` of the pixels differ by more than `tolerance` in a channel.
+    Golden {
+        path: PathBuf,
+        pane: Option<String>,
+        tolerance: u8,
+        max_differ: f64,
     },
     /// No preview, node action, file job or queued action runs (two frames in a row).
     Idle,
@@ -639,7 +648,8 @@ pub const ROLE_NAMES: [&str; 23] = [
 ];
 
 /// Parse a condition: `{"target": .., "exists"?, "enabled"?, ..}`, `{"state": "/ptr", "eq":
-/// ..}`, `{"pixel": target, "eq"|"ne": "#rrggbb", "tolerance"?}`, `{"idle": true}`,
+/// ..}`, `{"pixel": target, "eq"|"ne": "#rrggbb", "tolerance"?}`, `{"golden": "x.png", "pane"?,
+/// "tolerance"?, "max_differ"?}`, `{"idle": true}`,
 /// `{"all": [..]}`, `{"any": [..]}`, `{"not": ..}`, and the short form `{"label": ..}` (the
 /// entry exists).
 pub fn parse_condition(v: &Value) -> Result<Condition, String> {
@@ -693,6 +703,37 @@ pub fn parse_condition(v: &Value) -> Result<Condition, String> {
             compare: parse_compare(o)?,
         });
     }
+    if let Some(g) = o.get("golden") {
+        only(&["golden", "pane", "tolerance", "max_differ"])?;
+        let path = g
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .ok_or("`golden` must be the path of a PNG")?;
+        let pane = match o.get("pane") {
+            None => None,
+            Some(p) => Some(p.as_str().ok_or("`pane` must be a pane name")?.to_string()),
+        };
+        let tolerance = match o.get("tolerance") {
+            None => super::golden::DEFAULT_TOLERANCE,
+            Some(t) => t
+                .as_u64()
+                .filter(|t| *t <= 255)
+                .ok_or("`tolerance` must be 0 ... 255")? as u8,
+        };
+        let max_differ = match o.get("max_differ") {
+            None => super::golden::DEFAULT_MAX_DIFFER,
+            Some(m) => m
+                .as_f64()
+                .filter(|m| (0.0..=1.0).contains(m))
+                .ok_or("`max_differ` must be a share of the pixels, 0 ... 1")?,
+        };
+        return Ok(Condition::Golden {
+            path: PathBuf::from(path),
+            pane,
+            tolerance,
+            max_differ,
+        });
+    }
     if let Some(t) = o.get("pixel") {
         only(&["pixel", "eq", "ne", "tolerance"])?;
         let colour = |k: &str| -> Result<Option<Rgba>, String> {
@@ -728,7 +769,7 @@ pub fn parse_condition(v: &Value) -> Result<Condition, String> {
         (parse_target(v)?, false)
     } else {
         return Err(
-            "a condition needs target, state, pixel, idle, all, any, not or a label".into(),
+            "a condition needs target, state, pixel, golden, idle, all, any, not or a label".into(),
         );
     };
     if props {
