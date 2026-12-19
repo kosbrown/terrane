@@ -42,6 +42,17 @@ pub fn compute_chip(gpu: &GpuHandles, threads: u32, fallback: bool) -> String {
     format!("{dev} \u{b7} {threads} {t}{mark}")
 }
 
+/// The handles the compute chip describes: without the compute executor while the preview
+/// cannot use it (setting CPU only, or GPU compute switched off for the session after device
+/// losses), so the chip says "CPU" then (M1 verify threads-gpu).
+pub fn shown_compute(app: &AppState, gpu: &GpuHandles) -> GpuHandles {
+    let mut g = gpu.clone();
+    if !app.bridge.gpu_in_use() {
+        g.compute = None;
+    }
+    g
+}
+
 /// A GPU fallback happened in this session (a node's last plan fell back to the CPU).
 pub fn had_fallback(app: &AppState) -> bool {
     app.bridge.statuses().values().any(|s| s.fallback.is_some())
@@ -150,7 +161,8 @@ impl Panel for StatusBarPanel {
         let ctx = ui.ctx().clone();
         let state = state_word(cx.app, cx.gpu);
         let fallback = had_fallback(cx.app);
-        let chip = compute_chip(cx.gpu, cx.app.bridge.effective_threads(), fallback);
+        let shown = shown_compute(cx.app, cx.gpu);
+        let chip = compute_chip(&shown, cx.app.bridge.effective_threads(), fallback);
         let issues = cx.app.bridge.issues().len();
         let pane = focused_pane(&ctx, cx.app);
         let mut parts = vec![state.to_string()];
@@ -312,5 +324,35 @@ mod tests {
             (WELCOME_ID, Slot::StatusBar, "Welcome")
         );
         assert_eq!(SettingsPage::default().0, None);
+    }
+
+    /// M1 verify threads-gpu: the chip says CPU when the setting is CPU only or the session
+    /// switched GPU compute off, even though a usable adapter exists.
+    #[test]
+    fn the_compute_chip_follows_the_setting_and_the_session() {
+        use std::sync::Arc;
+        use terrane_app_core::ctx::ComputeHandles;
+        use terrane_core::eval::backend::MockExecutor;
+        use terrane_core::gpu::registry::GpuRegistry;
+        use terrane_core::gpu::types::ComputePolicy;
+        let mut gpu = GpuHandles::none();
+        gpu.compute = Some(ComputeHandles {
+            executor: Arc::new(MockExecutor::discrete()),
+            kernels: Arc::new(GpuRegistry::new()),
+        });
+        let mut app = AppState::default();
+        app.bridge.set_compute(gpu.compute.as_ref());
+        let chip = |app: &AppState| compute_chip(&shown_compute(app, &gpu), 3, false);
+        assert_eq!(chip(&app), "GPU mock discrete \u{b7} 3 threads");
+        let mut perf = app.prefs.perf.clone();
+        perf.compute = ComputePolicy::CpuOnly;
+        app.bridge.set_prefs(&perf, &app.prefs.preview);
+        assert_eq!(chip(&app), "CPU \u{b7} 3 threads");
+        perf.compute = ComputePolicy::Auto;
+        app.bridge.set_prefs(&perf, &app.prefs.preview);
+        let doc = app.doc.clone();
+        let setup = app.bridge.opts(&doc).compute.expect("setup");
+        setup.session.switch_off_session();
+        assert_eq!(chip(&app), "CPU \u{b7} 3 threads");
     }
 }

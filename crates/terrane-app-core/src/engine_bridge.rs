@@ -400,6 +400,21 @@ impl EngineBridge {
         self.engine.pool_for(t).ok()
     }
 
+    /// Whether the preview may use the GPU now: a usable compute executor, a compute setting
+    /// other than CPU only, and GPU compute not switched off for the session (two device losses).
+    /// The status bar shows "GPU <adapter>" only while this holds (M1 verify threads-gpu).
+    pub fn gpu_in_use(&self) -> bool {
+        let Some(c) = &self.compute else {
+            return false;
+        };
+        c.usable()
+            && self.perf.compute != ComputePolicy::CpuOnly
+            && !self
+                .setup
+                .as_ref()
+                .is_some_and(|s| s.session.is_session_off())
+    }
+
     /// How many engines were built (1 after the first request; +1 per thread change).
     pub fn engine_builds(&self) -> u32 {
         self.engine_builds
@@ -1084,6 +1099,33 @@ mod tests {
         let r = b.eval_pool().expect("pool");
         assert_eq!(r.threads(), 2);
         assert!(Arc::ptr_eq(&r, &b.engine().pool_for(2).expect("pool")));
+    }
+
+    /// M1 verify threads-gpu: "GPU in use" follows the compute setting and the session's
+    /// switch-off after device losses, not only the adapter's caps.
+    #[test]
+    fn gpu_in_use_follows_the_setting_and_the_session() {
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        assert!(!b.gpu_in_use(), "no executor");
+        let (_exec, h) = mock();
+        b.set_compute(Some(&h));
+        assert!(b.gpu_in_use());
+        let preview = PreviewPrefs {
+            res_cap: 64,
+            sim_res: Some(64),
+        };
+        let cpu = PerfPrefs {
+            compute: ComputePolicy::CpuOnly,
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(&cpu, &preview);
+        assert!(!b.gpu_in_use(), "CPU only");
+        b.set_prefs(&PerfPrefs::default(), &preview);
+        assert!(b.gpu_in_use());
+        let setup = b.opts(&d).compute.expect("setup");
+        setup.session.switch_off_session();
+        assert!(!b.gpu_in_use(), "switched off for the session");
     }
 
     #[test]
