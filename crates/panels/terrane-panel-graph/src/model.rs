@@ -171,7 +171,8 @@ pub fn direct(from: PortKind, to: PortKind) -> bool {
 /// The category of a spec's category string (pack categories; `None` for others such as the
 /// trial pack's `trial`).
 pub fn category(cat: &str) -> Option<Category> {
-    Some(match cat {
+    // case-insensitive: packs write "Weather", "Compose", ...
+    Some(match cat.trim().to_ascii_lowercase().as_str() {
         "landform" => Category::Landform,
         "erosion" => Category::Erosion,
         "water" => Category::Water,
@@ -319,6 +320,9 @@ mod tests {
         let t = Tokens::dark();
         assert_eq!(category("erosion"), Some(Category::Erosion));
         assert_eq!(category("trial"), None);
+        // the packs' category strings are not all lower case (weather writes "Weather")
+        assert_eq!(category("Weather"), Some(Category::SnowSand));
+        assert_eq!(category(" Water "), Some(Category::Water));
         assert_eq!(category_color(&t, "trial"), t.text_secondary);
         assert_eq!(
             category_color(&t, "landform"),

@@ -43,7 +43,8 @@ pub fn entries(registry: &Registry) -> Vec<LibraryEntry> {
 /// The UI-kit category of a pack's category string (`None` for others, such as the trial
 /// pack's `trial`).
 pub fn category(cat: &str) -> Option<Category> {
-    Some(match cat {
+    // case-insensitive: packs write "Weather", "Compose", ...
+    Some(match cat.trim().to_ascii_lowercase().as_str() {
         "landform" => Category::Landform,
         "erosion" => Category::Erosion,
         "water" => Category::Water,
@@ -271,6 +272,16 @@ mod tests {
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
         r
+    }
+
+    #[test]
+    fn pack_categories_match_without_regard_to_case() {
+        // the weather pack writes "Weather": it belongs under "Wind and snow", not a grey group
+        assert_eq!(category("Weather"), Some(Category::SnowSand));
+        assert_eq!(group_label("Weather"), "Wind and snow");
+        assert_eq!(group_rank("Weather"), group_rank("aeolian"));
+        assert_eq!(category("LANDFORM"), Some(Category::Landform));
+        assert_eq!(group_label("Compose"), "Compose");
     }
 
     #[test]
