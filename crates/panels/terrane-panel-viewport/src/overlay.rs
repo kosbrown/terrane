@@ -299,7 +299,24 @@ pub fn camera_caption(cam: &CameraState) -> String {
     )
 }
 
-/// Draw a caption line at the bottom left or right of `rect`.
+/// Opacity of the plate behind a caption line: the 3D image under it can be any colour (a dark
+/// sky in the light theme, bright snow in the dark theme), the plate keeps the caption readable.
+pub const CAPTION_PLATE_ALPHA: f32 = 0.96;
+
+/// The colour of a caption plate of `panel` over `under`, as seen on screen.
+pub fn caption_plate_over(panel: Color32, under: Color32) -> Color32 {
+    let mix = |a: u8, b: u8| {
+        (f32::from(a) * CAPTION_PLATE_ALPHA + f32::from(b) * (1.0 - CAPTION_PLATE_ALPHA)).round()
+            as u8
+    };
+    Color32::from_rgb(
+        mix(panel.r(), under.r()),
+        mix(panel.g(), under.g()),
+        mix(panel.b(), under.b()),
+    )
+}
+
+/// Draw a caption line at the bottom left or right of `rect`, on a plate of the panel colour.
 pub fn caption(ui: &Ui, rect: Rect, text: &str, right: bool) {
     let t = tokens(ui.ctx());
     let (pos, align) = if right {
@@ -313,8 +330,16 @@ pub fn caption(ui: &Ui, rect: Rect, text: &str, right: bool) {
             egui::Align2::LEFT_BOTTOM,
         )
     };
-    ui.painter()
-        .text(pos, align, text, TextRole::Caption.font(), t.text_secondary);
+    let g =
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), TextRole::Caption.font(), t.text_secondary);
+    let r = align.anchor_size(pos, g.size());
+    ui.painter().rect_filled(
+        r.expand2(vec2(6.0, 2.0)),
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        t.panel.gamma_multiply(CAPTION_PLATE_ALPHA),
+    );
+    ui.painter().galley(r.min, g, t.text_secondary);
 }
 
 /// "1,234" with thousands separators.
@@ -334,6 +359,22 @@ pub fn thousands(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captions_stay_readable_over_any_image_in_both_themes() {
+        use terrane_ui_kit::tokens::{Tokens, contrast_ratio};
+        for t in [Tokens::dark(), Tokens::light()] {
+            for under in [
+                Color32::BLACK,
+                Color32::WHITE,
+                Color32::from_rgb(40, 60, 90),
+            ] {
+                let plate = caption_plate_over(t.panel, under);
+                let c = contrast_ratio(t.text_secondary, plate);
+                assert!(c >= 4.5, "dark {} over {under:?}: {c:.2}", t.dark);
+            }
+        }
+    }
 
     #[test]
     fn the_north_needle_never_crosses_the_top_label() {
