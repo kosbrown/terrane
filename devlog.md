@@ -34,8 +34,29 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-19
+
+- **00:11** `e477c0e` M0 close: M0 complete (3 files)
+  - Exit check at 0066887: cargo xtask ci --full 901 passed, 0 failed (1373 s); cargo xtask ci --tsan 0 reports over 587 tests. m0-report marks M0 complete, lists only the open items with owners and the close changes; new m0-report.html.
+
 ### 2026-12-18
 
+- **23:14** `0066887` M0 close: verify parallel-resample: honest docs and test comment (4 files)
+  - Checked a663f74: checksums reproduced against d9f0a42 sources, all core/testkit/trial tests, clippy, rustfmt, bench re-run. Test doc no longer claims a tile-store case; memory-bandwidth cause marked as unconfirmed; verifier re-run numbers and the bench --out overwrite hazard recorded.
+- **23:13** `42bee2c` M0 close: verify noise-speed: speed docs depend on pixel size (2 files)
+  - Bits, tests, thread rules, clippy and fmt verified for f91ea7c. The row path meets 100 ns/px/core only when octaves span several pixels (bench: base period 128 px); at 8-32 m pixels 8-octave sums take 93-166 ns/px. Written into noise::fbm docs (rule 11); verifier note added.
+- **23:06** `6fe087a` M0 close: verify cli-limits: mask-set channel list in EXR file order (2 files)
+  - OpenEXR sorts channels by name; maskset_channels and the JSON channels list now use that order (differed for multi-channel maps). Doc fixes (RLE not ZIP; colour clamps uncounted). Verification notes in the handoff.
+- **22:58** `6203d11` M0 close: CLI mask-set EXR and PNG clip warning (7 files)
+  - terrane eval writes a Masks output as one multi-channel f32 OpenEXR (one channel per key, plan 5 Formats); clipped 16-bit PNG values give a stderr warning with the count and 'clipped' in the JSON; --help documents --norm. Unit and binary tests; m0-report 7.6 closed.
+- **22:42** `f91ea7c` M0 close: noise speed (row path, bit-identical) (11 files)
+  - Adds FbmPlan::eval_many, render_many, cellular2_many and Warp::apply_many: corner hashes once per lattice cell (key, column and row parts of the hash precomputed), y axis reused along a row, branch-free float passes over chunks of 64 that LLVM vectorises, simplex skew in i64 below 2^29. 8-octave fBm 38-75 ns/px on one thread (was 182-245), cellular 58 (239), warp 66 (306); all under 100 ns/px/core
+- **22:36** `a663f74` M0 close: parallel resample and pyramid through ops::par (8 files)
+  - ops::resample (both passes), ops::pyramid::downsample and residual_transfer run in fixed 32-row bands through ops::par. Bits unchanged: new kernel_threads test resample_and_pyramid checks 1/2/3/4/7 threads and checksums taken from the single-threaded code. Bench kernels pyramid_build4 and residual_transfer_4x; before/after rows appended to docs/perf/m0 baseline.
+- **22:15** `d9f0a42` M0 close: tsan note and docs (3 files)
+  - Handoff note M0-close-tsan.md (0 reports, 0 suppressed over 577 tests; run time), agents.md section 4 documents target/tsan and the step, m0-report item 7 closed.
+- **21:49** `b674a52` M0 close: ThreadSanitizer step of cargo xtask ci --tsan (4 files)
+  - rustup run nightly cargo test -Zbuild-std --target x86_64-unknown-linux-gnu with -Zsanitizer=thread in target/tsan on the terrane-core tests (sched_loom left out, only_named_threads_exist skipped, reasons printed) and the terrane-gpu unit tests. Reports go to target/tsan/reports; the step ends with 'tsan: N report(s), M suppressed' and never gates. Suppression file tools/tsan/suppressions.txt (no 
 - **21:17** `18a4cde` README: project description, status, architecture and build steps (1 files)
   - Describes Terrane, its planned features, the milestone status (M0 built), a crate dependency diagram (Mermaid), build and run commands, the repository layout and the licence. Every claim was checked against the code, the plan and the M0 report.
 - **21:13** `0d8d3e9` Devlog: event-driven updates through a post-commit hook (2 files)
