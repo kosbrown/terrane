@@ -263,3 +263,30 @@ fn the_splash_comes_before_the_welcome_sheet() {
         );
     }
 }
+
+#[test]
+fn the_library_list_keeps_its_height_over_many_frames() {
+    // The list leaves room for the help card below it. That room was measured from the
+    // panel's whole height (a side panel fills its height), so the list lost a few points every
+    // frame until it showed about one row.
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1600.0, 1000.0));
+    let rows = |ctx: &Context| {
+        HitRegistry::frame(ctx)
+            .entries()
+            .iter()
+            .filter(|e| {
+                e.role == HitRole::Row
+                    && e.value.as_deref().is_some_and(|v| v.starts_with("trial."))
+            })
+            .count()
+    };
+    let early = rows(&ctx);
+    for _ in 0..300 {
+        frame(&ctx, &mut c, window_of(1600.0, 1000.0));
+    }
+    let late = rows(&ctx);
+    assert!(early >= 12, "rows at the start: {early}");
+    assert_eq!(late, early, "rows after 300 frames");
+}

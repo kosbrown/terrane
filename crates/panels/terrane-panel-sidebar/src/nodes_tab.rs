@@ -371,8 +371,10 @@ impl SidebarTab for NodesTab {
         ui.add_space(6.0);
         help_card(ui, &t, self.current.and_then(|id| reg.spec(id)));
         note(ui, "Drag a node to the graph, or press Enter");
-        // the list leaves room for the footer and the panel's bottom margin
-        let h = ui.min_rect().bottom() - top + 10.0;
+        // the list leaves room for the footer and the panel's bottom margin; measured from the
+        // cursor, not `min_rect`: a side panel's ui fills its height, so `min_rect` would count
+        // the list's own lost height again and the list would shrink every frame
+        let h = ui.cursor().top() - top + 10.0;
         if (h - self.footer_h).abs() > 0.5 {
             self.footer_h = h;
             ui.ctx().request_repaint();
