@@ -652,8 +652,11 @@ impl AppCore {
             typing: ctx.egui_wants_keyboard_input() || self.typing_last_frame,
             pane: Some(pane.as_str()),
         };
+        // a shortcut of a disabled action does nothing, as its greyed-out menu item
         for id in self.keymap.actions_for(&events, cx) {
-            self.app.queue_id(id);
+            if crate::dispatch::is_enabled(&self.app, id) {
+                self.app.queue_id(id);
+            }
         }
     }
 
@@ -1412,5 +1415,64 @@ mod tests {
         let _ = step(&ctx, escape(), &mut core, &gpu);
         let _ = frame(&ctx, &mut core, &gpu);
         assert!(core.app().selection.is_empty());
+    }
+    #[test]
+    fn a_shortcut_of_a_disabled_action_does_nothing() {
+        let ctx = egui::Context::default();
+        let mut core = AppCore::shell(HostInfo::default());
+        let gpu = GpuHandles::none();
+        for _ in 0..2 {
+            let _ = frame(&ctx, &mut core, &gpu);
+        }
+        let press = |key, modifiers| {
+            let mut i = input(1600.0, 1000.0);
+            i.events = vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }];
+            i
+        };
+        let toasts = |core: &mut AppCore| -> Vec<String> {
+            core.toasts()
+                .items()
+                .iter()
+                .map(|t| t.text.clone())
+                .collect()
+        };
+        // Ctrl+. with no build running: Cancel build is greyed out, so the key does nothing.
+        assert!(!crate::dispatch::is_enabled(core.app(), "build.cancel"));
+        let _ = step(
+            &ctx,
+            press(egui::Key::Period, egui::Modifiers::COMMAND),
+            &mut core,
+            &gpu,
+        );
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert!(
+            toasts(&mut core)
+                .iter()
+                .all(|t| !t.contains("Cancel build")),
+            "{:?}",
+            toasts(&mut core)
+        );
+        assert_eq!(core.app().queued(), 0);
+        // Ctrl+Z with nothing to undo: nothing happens either.
+        let _ = step(
+            &ctx,
+            press(egui::Key::Z, egui::Modifiers::COMMAND),
+            &mut core,
+            &gpu,
+        );
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert!(toasts(&mut core).is_empty(), "{:?}", toasts(&mut core));
+        // An enabled shortcut still runs: Ctrl+Alt+S hides the sidebar.
+        assert!(core.app().ui.sidebar_visible);
+        let ctrl_alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+        let _ = step(&ctx, press(egui::Key::S, ctrl_alt), &mut core, &gpu);
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert!(!core.app().ui.sidebar_visible);
     }
 }
