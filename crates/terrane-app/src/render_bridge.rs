@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use glam::{DVec2, DVec3};
-use terrane_app_core::core::{AppCore, shell_panels};
+use terrane_app_core::core::AppCore;
 use terrane_app_core::engine_bridge::PreviewTile;
 use terrane_app_core::panel::Panel;
 use terrane_app_core::state::AppState;
@@ -1003,7 +1003,8 @@ impl RenderBridge {
         self.jobs > 0 || !self.uploads.is_empty() || self.preparing.is_some()
     }
 
-    /// The offscreen image of the last render as RGBA8 (sRGB) rows.
+    /// The offscreen image of the last render as RGBA8 (sRGB) rows (tests).
+    #[cfg(test)]
     pub fn read_back(&self) -> Option<([u32; 2], Vec<u8>)> {
         let t = self.target.as_ref()?;
         let px = t.read_rgba8(&self.rs.device, &self.rs.queue).ok()?;
@@ -1270,7 +1271,7 @@ pub fn bounds_of(b: &Aabb) -> Bounds {
 
 /// The app's panels: A0's shell with the viewport panel in the Viewport slot.
 pub fn panels() -> Vec<Box<dyn Panel>> {
-    let mut v = shell_panels();
+    let mut v = crate::panels::all();
     let at = v
         .iter()
         .position(|p| p.id() == terrane_panel_viewport::PANEL_ID)
