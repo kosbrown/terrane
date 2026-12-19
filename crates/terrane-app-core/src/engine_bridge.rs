@@ -536,7 +536,11 @@ impl EngineBridge {
         for (id, s) in self.status.iter_mut() {
             if up.contains(id) {
                 s.state = NodeState::Computing;
-            } else if matches!(s.state, NodeState::Done | NodeState::Cached) {
+            } else if matches!(
+                s.state,
+                NodeState::Done | NodeState::Cached | NodeState::Computing
+            ) {
+                // Computing: a node of the request this one cancels (its results never come).
                 s.state = NodeState::Stale;
             }
         }
@@ -846,6 +850,12 @@ impl EngineBridge {
             s.cancel();
         }
         self.in_flight = None;
+        // The cancelled request's nodes will not report: they are no longer computing.
+        for s in self.status.values_mut() {
+            if s.state == NodeState::Computing {
+                s.state = NodeState::Stale;
+            }
+        }
     }
 }
 
@@ -1075,6 +1085,41 @@ mod tests {
         b.cancel();
         assert!(b.issues().is_empty());
         assert!(b.take_toasts().is_empty());
+    }
+
+    /// M1 verify viewport: a request that replaces (cancels) another, and `cancel`, leave no
+    /// node of the old request "Computing" (its results are dropped, so it never reports).
+    #[test]
+    fn a_cancelled_request_leaves_no_node_computing() {
+        let mut b = bridge();
+        let (mut d, a) = noise_doc();
+        let c = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        d.project.graph.nodes.insert(c, NodeDoc::new("trial.noise"));
+        b.request_preview(&d, Some(PortRef::new(a, "height")), false);
+        assert_eq!(
+            b.node_status(a).map(|s| s.state.clone()),
+            Some(NodeState::Computing)
+        );
+        b.request_preview(&d, Some(PortRef::new(c, "height")), false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(
+            b.node_status(a).map(|s| s.state.clone()),
+            Some(NodeState::Stale)
+        );
+        assert_ne!(
+            b.node_status(c).map(|s| s.state.clone()),
+            Some(NodeState::Computing)
+        );
+        b.request_preview(&d, Some(PortRef::new(a, "height")), false);
+        b.cancel();
+        assert!(
+            b.statuses()
+                .values()
+                .all(|s| s.state != NodeState::Computing),
+            "{:?}",
+            b.statuses()
+        );
     }
 
     /// M1 verify threads-gpu: the viewport's jobs share the engine's pool. Before the fix the
