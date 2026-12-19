@@ -4328,8 +4328,15 @@ name = "terrane-panel-stack"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
+ "proptest",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
  "terrane-ui-kit",
 ]
 

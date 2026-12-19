@@ -15,3 +15,14 @@ terrane-core.workspace = true
 terrane-app-core.workspace = true
 terrane-ui-kit.workspace = true
 egui.workspace = true
+# The stack's add and delete are the graph's own edits (plan 4 "Stack view").
+terrane-panel-graph.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+terrane-pack-trial.workspace = true
+tempfile.workspace = true
+# Screenshots through kittest's renderer trait with K1's CPU renderer (no wgpu in this crate).
+egui_kittest = { version = "0.38.1", default-features = false, features = ["snapshot"] }
+image.workspace = true
+proptest.workspace = true
