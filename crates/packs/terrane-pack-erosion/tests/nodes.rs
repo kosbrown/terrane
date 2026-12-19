@@ -199,3 +199,35 @@ fn streams_at_512_cover_the_main_streams_at_1024() {
     println!("stream overlap 512 -> 1024: {cover:.3}");
     assert!(cover >= STREAM_OVERLAP_MIN_COVER as f64, "cover {cover}");
 }
+
+/// M2 verification: the flow mask of a request finer than S keeps the streams of the result
+/// at S. The tile phase upsampled ln(area) with a B-spline, which flattened the one-pixel
+/// channel peaks: at 4x S the 99th percentile of the mask fell from 1.0 to 0.4 and the stream
+/// pixels (mask above 0.5) from 1.5 % to under 0.1 % of the world. Here: 19 % of the stream
+/// cells at S were left with the B-spline, 71 % with the linear upsampling (fine pixel centres
+/// lie between the S centres, so a few cells near the 0.5 threshold drop below it).
+#[test]
+fn flow_mask_finer_than_s_keeps_the_streams() {
+    let s = 256u32;
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(i64::from(s)))],
+    );
+    let at_s = eval_on(&doc, id, "flow", doc.world.grid_region(s), s, None);
+    let fine = eval_on(&doc, id, "flow", doc.world.grid_region(4 * s), s, None);
+    // Max over each 4 x 4 block of the fine mask, against the mask at S.
+    let (w, fw) = (at_s.w() as usize, fine.w() as usize);
+    let mut pooled = vec![0.0f32; w * w];
+    for (i, v) in fine.data().iter().enumerate() {
+        let (x, y) = (i % fw / 4, i / fw / 4);
+        pooled[y * w + x] = pooled[y * w + x].max(*v);
+    }
+    let streams = |v: &[f32]| v.iter().filter(|m| **m > 0.5).count();
+    let (n_s, n_fine) = (streams(at_s.data()), streams(&pooled));
+    println!("stream cells at S {n_s}, finer (pooled) {n_fine}");
+    assert!(n_s > 50, "no streams at S: {n_s}");
+    assert!(
+        n_fine as f64 >= 0.6 * n_s as f64,
+        "finer request lost the streams: {n_fine} of {n_s}"
+    );
+}

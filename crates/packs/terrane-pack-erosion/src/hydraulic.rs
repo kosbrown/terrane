@@ -196,6 +196,8 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 9_500.0,
         mem_layers: 14,
     },
+    // 2: the flow mask of a request finer than S upsamples ln(area) linearly.
+    impl_version: 2,
     ..NodeSpec::new("erosion.hydraulic_erosion", "Hydraulic Erosion", "erosion")
 };
 
@@ -222,6 +224,8 @@ pub static CUT_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 2_000.0,
         mem_layers: 10,
     },
+    // 2: the flow mask of a request finer than S upsamples ln(area) linearly.
+    impl_version: 2,
     ..NodeSpec::new("erosion.cut_deepen", "Cut Deepen", "erosion")
 };
 
@@ -598,7 +602,10 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
     };
     let world_w = ctx.world().rect.size().x;
     let lf = ln_full(world_w);
-    let ln_a = onto_smooth(&st.ln_area, r);
+    // Linear, not the B-spline: the B-spline does not pass through the samples and flattened
+    // the one-pixel channel peaks of ln(area), so the flow mask of a request finer than S
+    // lost most of the streams.
+    let ln_a = onto_linear(&st.ln_area, r);
     let flow: Vec<f32> = ln_a.data().iter().map(|l| flow_mask(*l, lf)).collect();
     let wear_s = onto_linear(&st.wear, r);
     let wear: Vec<f32> = (0..n)
