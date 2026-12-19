@@ -199,7 +199,7 @@ impl Theme {
         s.menu_width = 200.0;
         s.text_edit_width = 200.0;
         s.scroll = egui::style::ScrollStyle::thin();
-        style.interaction.tooltip_delay = 0.5;
+        style.interaction.tooltip_delay = metrics::TOOLTIP_DELAY;
         style.interaction.selectable_labels = false;
         style.url_in_tooltip = false;
         style
@@ -1015,6 +1015,9 @@ mod tests {
         assert_eq!(v.window_shadow.offset, [0, 12]);
         assert_eq!(v.window_shadow.blur, 32);
         assert!(s.spacing.interact_size.y >= metrics::MIN_TARGET);
+        // plan 4: tooltips after 600 ms
+        assert_eq!(s.interaction.tooltip_delay, 0.6);
+        assert_eq!(Theme::light().style().interaction.tooltip_delay, 0.6);
         assert_eq!(
             s.text_styles.get(&TextStyle::Body).map(|f| f.size),
             Some(13.0)

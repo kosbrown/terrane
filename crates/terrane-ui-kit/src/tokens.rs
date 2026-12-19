@@ -70,6 +70,8 @@ pub mod metrics {
     pub const MOTION_FAST: f32 = 0.12;
     /// Base motion, seconds (open, close).
     pub const MOTION_BASE: f32 = 0.2;
+    /// Hover delay before a tooltip shows, seconds (plan 4 "Tooltips ... after 600 ms").
+    pub const TOOLTIP_DELAY: f32 = 0.6;
     /// Opacity of disabled controls.
     pub const DISABLED_OPACITY: f32 = 0.45;
     /// Selection tint: accent at this opacity.
