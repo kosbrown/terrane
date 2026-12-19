@@ -85,10 +85,13 @@ fn main() -> ExitCode {
             allow_software: args.gpu_allow_software,
             window_adapter: None,
             eval_pool: None,
+            store_dir: None,
         });
         for n in &open.notes {
             log::info(n);
         }
+        // The background self-test applies its results itself; the handle is not joined.
+        drop(open.selftest);
         kittest_host::run(&args, host, open.handles)
     } else {
         let mut notes = Vec::new();

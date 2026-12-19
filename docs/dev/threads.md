@@ -59,6 +59,7 @@ code lives.
 | rayon global pool | `terrane-global` | 1 | `init_global_pool` |
 | IO | `terrane-io-0`, `terrane-io-1` | 2 | `IoThreads::start` |
 | UI, coordinator, GPU lane | `terrane-ui`, `terrane-coord`, `terrane-gpu` | owned by the app, the scheduler and the GPU runtime |
+| GPU self-test (app, at start, only when the executor may be used) | `terrane-gpu-selftest` (shows as `terrane-gpu-sel`) | 0 or 1, ends when the probes are done | `terrane-app` `gpu::open_compute`, `terrane_gpu::selftest::spawn_background` |
 
 Evaluation threads have 8 MB stacks. A test (`only_named_threads_exist`) checks that a process
 running pools, a stray `ops::par` call and IO writes has no thread without a `terrane-` name. The
