@@ -8,6 +8,8 @@
 //! detail shift) need more memory there than the harness budget (see the M2 contract
 //! verifier's handoff note).
 //!
+//! It takes about an hour in release on 4 cores (every node of every pack), so it is ignored in
+//! ordinary runs: `cargo test --release -p terrane-nodes --test contract_probe -- --ignored`.
 //! Runs in the tier of `TERRANE_TIER`; `TERRANE_PROBE_PACK=<pack>` limits it to one pack.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -32,6 +34,7 @@ fn probe_world() -> WorldInfo {
 }
 
 #[test]
+#[ignore = "about an hour in release; run with --ignored"]
 fn every_node_keeps_the_contract_in_another_world_and_layout() {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
