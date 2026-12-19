@@ -896,6 +896,8 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("species_7", "Species 8", PortKind::Mask),
     ],
     locality: Locality::Halo,
+    // bypass passes the wetness through as the density (rule 9)
+    primary: Some(("wetness", "density")),
     context_inputs: CONTEXT,
     cost: COST,
     ..NodeSpec::new("life.plant_cover", "Plant Cover", "life")
@@ -918,6 +920,8 @@ pub static HABITAT_SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("masks", "Masks", PortKind::Masks),
     ],
     locality: Locality::Halo,
+    // bypass passes the wetness through as the density (rule 9)
+    primary: Some(("wetness", "density")),
     context_inputs: CONTEXT,
     cost: COST,
     ..NodeSpec::new("life.habitat_layers", "Habitat Layers", "life")
@@ -1297,7 +1301,12 @@ impl Node for PlantCover {
     }
 
     fn conformance(&self) -> ConformanceCfg {
-        ConformanceCfg::for_locality(Locality::Halo)
+        ConformanceCfg {
+            // `biome` is a category index (Nearest) and `canopy_height` is stamped crowns, so
+            // box filtering does not apply; tests/nodes.rs checks the density's coherence.
+            coherence_rms: None,
+            ..ConformanceCfg::for_locality(Locality::Halo)
+        }
     }
 }
 

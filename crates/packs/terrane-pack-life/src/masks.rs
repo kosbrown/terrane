@@ -175,6 +175,7 @@ impl Node for MaskSplit {
         let empty = MaskSet::default();
         let set = Arc::new(ctx.masks("masks").cloned().unwrap_or(empty));
         for k in FIXED_KEYS {
+            ctx.cancelled()?;
             let (kind, unit) = kind_of(k);
             let f = match set.get(k) {
                 Some(f) => retag(&crop(f, &r)?, kind, unit)?,
@@ -182,7 +183,9 @@ impl Node for MaskSplit {
             };
             ctx.set(k, f);
         }
+        ctx.cancelled()?;
         ctx.set("depth", total_depth(&set, &r)?);
+        ctx.cancelled()?;
         let sel = match set.get(&key) {
             Some(f) if !key.is_empty() => retag(&crop(f, &r)?, FieldKind::Scalar, f.unit)?,
             _ => Field::new(FieldKind::Scalar, r),

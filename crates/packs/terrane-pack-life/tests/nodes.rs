@@ -277,6 +277,44 @@ fn cover_params() -> Params {
     Params::defaults(COVER_SPEC.params).with("spacing", ParamValue::Float(6.0))
 }
 
+/// Rule 4 for Plant Cover (its harness check is off because `biome` is a category and the
+/// canopy is stamped crowns): the density at 2 m matches the 1 m density box-filtered.
+#[test]
+fn plant_density_is_coherent_across_resolutions() {
+    let ins: &[InputFn] = &[("height", terrain), ("water", left_quarter)];
+    let fine = run(
+        &PlantCover,
+        &COVER_SPEC,
+        &cover_params(),
+        Region::on_grid(1.0, 0, 0, 512, 512),
+        ins,
+        None,
+    );
+    let coarse = run(
+        &PlantCover,
+        &COVER_SPEC,
+        &cover_params(),
+        Region::on_grid(2.0, 0, 0, 256, 256),
+        ins,
+        None,
+    );
+    let (f, c) = (field(&fine, "density"), field(&coarse, "density"));
+    let (fd, cd) = (f.data(), c.data());
+    assert_eq!((fd.len(), cd.len()), (512 * 512, 256 * 256));
+    let mut sq = 0.0f64;
+    for y in 0..256 {
+        for x in 0..256 {
+            let i = 2 * y * 512 + 2 * x;
+            let down = (fd[i] + fd[i + 1] + fd[i + 512] + fd[i + 513]) / 4.0;
+            let d = f64::from(down - cd[y * 256 + x]);
+            sq += d * d;
+        }
+    }
+    let rms = (sq / (256.0 * 256.0)).sqrt();
+    assert!(rms < 0.02, "rms {rms}");
+    assert!(cd.iter().any(|v| *v > 0.1));
+}
+
 #[test]
 fn plant_points_and_canopy_are_identical_across_tile_splits() {
     let whole = Region::on_grid(1.0, 120, 130, 150, 140);
