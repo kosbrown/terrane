@@ -15,7 +15,11 @@
 //! maximum of `g(k) = h(k) + k * px * tan(e)` in f64. Two limb heights give a soft shadow: the
 //! upper limb `e + r` and the lower limb `e - r` (`r` = angular radius of the sun disc). With
 //! `du = h - S_upper` and `dl = h - S_lower`, the lit fraction is 1 if `dl >= 0`, 0 if `du <= 0`,
-//! else `du / (du - dl)`. The lit fraction is resampled back onto the output grid (bilinear).
+//! else `(tan(e + r) - T) / (tan(e + r) - tan(e - r))`, where `T` is the larger elevation tangent
+//! `(h(k) - h) / ((i - k) * px)` of the two limbs' dominant occluders `k` (the windowed maxima),
+//! i.e. the visible part of the disc above the horizon. Where the coarse seed dominates the lower
+//! limb (occluder distance unknown) it is `du / (du - dl)`. The lit fraction is resampled back
+//! onto the output grid (bilinear).
 //!
 //! # Tiles and the coarse sweep
 //!
@@ -278,6 +282,9 @@ fn sweep(
                 let i = i0 + k as i64;
                 let Some(h) = *h else { continue };
                 let mut s = [0.0f64; 2];
+                // Tangent of the elevation of each limb's dominant occluder (None: the coarse
+                // seed dominates, so its distance is unknown).
+                let mut occ: [Option<f64>; 2] = [None, None];
                 let seed = if use_seed {
                     let ii = (i - window) as f64;
                     let jf = j as f64;
@@ -296,14 +303,20 @@ fn sweep(
                     while q.front().is_some_and(|&(ki, _)| ki < i - window) {
                         q.pop_front();
                     }
-                    let win = q
-                        .front()
-                        .map(|&(_, g)| g - i as f64 * step[l])
+                    let front = q.front().copied();
+                    let win = front
+                        .map(|(_, g)| g - i as f64 * step[l])
                         .unwrap_or(f64::NEG_INFINITY);
                     s[l] = match seed {
                         Some(sd) => win.max(sd[l]),
                         None => win,
                     };
+                    if let Some((ki, g)) = front
+                        && win >= s[l]
+                    {
+                        let hk = g - ki as f64 * step[l];
+                        occ[l] = Some((hk - h) / ((i - ki) as f64 * px));
+                    }
                     let g = h + i as f64 * step[l];
                     while q.back().is_some_and(|&(_, gb)| gb <= g) {
                         q.pop_back();
@@ -317,7 +330,7 @@ fn sweep(
                 } else if du <= 0.0 {
                     0.0
                 } else {
-                    du / (du - dl)
+                    partial_lit(du, dl, occ, [tan_u, tan_l])
                 };
                 let o = (r * ni + k) * ch;
                 out[o] = lit as f32;
@@ -346,6 +359,24 @@ fn sweep(
         ch,
         data,
     })
+}
+
+/// Lit fraction of a partly shadowed sample (`du > 0 > dl`): the visible part of the sun disc
+/// above the horizon, linear in the tangent of the elevation between the lower and the upper
+/// limb. The horizon is the higher of the two limbs' dominant occluders (`occ`, tangents of their
+/// elevations). The occluders matter: the upper limb's running maximum is usually the ground just
+/// up-sun, so interpolating the two shadow heights alone (`du / (du - dl)`) darkens most of the
+/// penumbra. Where the coarse seed dominates the lower limb (occluder distance unknown) the
+/// height interpolation is kept.
+fn partial_lit(du: f64, dl: f64, occ: [Option<f64>; 2], tans: [f64; 2]) -> f64 {
+    let [tan_u, tan_l] = tans;
+    match occ[1] {
+        Some(t_l) if tan_u > tan_l => {
+            let t = occ[0].map_or(t_l, |t_u| t_u.max(t_l));
+            ((tan_u - t) / (tan_u - tan_l)).clamp(0.0, 1.0)
+        }
+        _ => du / (du - dl),
+    }
 }
 
 /// Bilinear resampling of grid channels `chans` back onto `out` (one output channel each).
@@ -489,6 +520,37 @@ mod tests {
             assert_eq!(lit.get(10, 20, 0), Some(1.0));
             assert_eq!(lit.get(22, 20, 0), Some(1.0));
         }
+    }
+
+    #[test]
+    fn penumbra_follows_the_visible_part_of_the_disc() {
+        // A thin wall of height H with a wide sun disc: at distance d down-sun the wall top sits
+        // at elevation atan(H / d) and the lit fraction is the part of the disc above it,
+        // (tan(e + r) - H / d) / (tan(e + r) - tan(e - r)). The ground just up-sun must not
+        // darken the penumbra.
+        let r = Region::on_grid(1.0, 0, 0, 400, 10);
+        let wall_x = 11u32;
+        let wall_h = 100.0f64;
+        let f = Field::from_fn(FieldKind::Height, r, |x, _, _| {
+            if x == wall_x { wall_h as f32 } else { 0.0 }
+        });
+        let (el, rad) = (30.0f64, 2.0f64);
+        let mut p = SunShadowParams::new(SunDir::new(270.0, el));
+        p.disc_radius_deg = rad;
+        let lit = sun_shadow(&f, r, None, &p, None).unwrap();
+        let t = |deg: f64| fmath::tan64(fmath::to_radians64(deg));
+        let (tu, tl) = (t(el + rad), t(el - rad));
+        let mut checked = 0;
+        for x in (wall_x + 1)..400 {
+            let d = f64::from(x - wall_x);
+            let expect = ((tu - wall_h / d) / (tu - tl)).clamp(0.0, 1.0);
+            let got = f64::from(lit.get(x, 5, 0).unwrap());
+            assert!((got - expect).abs() < 0.02, "x {x}: {got} vs {expect}");
+            if expect > 0.1 && expect < 0.9 {
+                checked += 1;
+            }
+        }
+        assert!(checked > 15, "{checked} penumbra pixels");
     }
 
     #[test]
