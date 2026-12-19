@@ -66,3 +66,35 @@ fn every_real_node_inspector_fits_in_the_window() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn add_row_in_the_habitat_table_starts_from_the_column_defaults() {
+    use terrane_core::params::ParamValue;
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = core(d.path(), real_registry());
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    c.app_mut().queue(Action::InsertNode {
+        type_id: "life.habitat_layers".into(),
+        pos: Some([0.0, 0.0]),
+    });
+    for _ in 0..2 {
+        frame(&ctx, &mut c, window());
+    }
+    c.app_mut().queue(Action::Select(vec![NodeId(0)]));
+    for _ in 0..4 {
+        frame(&ctx, &mut c, window());
+    }
+    click(&ctx, &mut c, "Add row");
+    let node = &c.app().doc.project.graph.nodes[&NodeId(0)];
+    let Some(ParamValue::List(rows)) = node.params.get("species") else {
+        panic!("species is a list: {:?}", node.params.get("species"));
+    };
+    assert_eq!(rows.len(), 1);
+    // the column defaults of the life pack: best temperature 10 °C, range 6 °C, weight 1
+    assert_eq!(rows[0].get("temp_opt"), Some(&ParamValue::Float(10.0)));
+    assert_eq!(rows[0].get("temp_tol"), Some(&ParamValue::Float(6.0)));
+    assert_eq!(rows[0].get("weight"), Some(&ParamValue::Float(1.0)));
+}

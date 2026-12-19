@@ -28,15 +28,16 @@ use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 use terrane_ui_kit::widgets::stepper_field::StepperField;
-use terrane_ui_kit::widgets::table_editor::TableEditor;
+use terrane_ui_kit::widgets::table_editor::{TableEditor, TableEvent};
 
 use crate::convert::{
     can_paste, color_of, copy_value, decimals_for, gradient_of, gradient_value, next_seed,
     paste_value, rgba_of, slider_step, unit_suffix,
 };
 use crate::model::{
-    LayerMap, ListOp, WidgetKind, apply_knot_cells, effective_params, is_visible, knot_cells,
-    knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows, widget_for,
+    LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
+    knot_cells, knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows,
+    widget_for,
 };
 
 /// A change of one parameter, returned by a row.
@@ -653,6 +654,15 @@ fn widget_ui(
                         .show(ui)
                 })
                 .inner;
+            // a new row starts from the columns' declared defaults, not the widget's zeros
+            // (Habitat Layers: best temperature 10 °C, not 0; range 6 °C, not the 0.1 minimum)
+            for e in &out.events {
+                if let TableEvent::RowAdded(n) = e
+                    && let Some(row) = cells.get_mut(*n)
+                {
+                    *row = default_cells(columns);
+                }
+            }
             let nv = (!out.events.is_empty())
                 .then(|| ParamValue::List(table_rows(columns, &cells, rows)));
             plain(nv.filter(|v| v != value), out.response)
