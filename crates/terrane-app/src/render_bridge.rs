@@ -468,6 +468,12 @@ pub fn output_colors(f: &Field) -> Vec<u8> {
     }
 }
 
+/// RGBA8 (sRGB) of output port `port`'s values: its default display (plan 3.16, the datamaps
+/// pack's gradient or direction hue) when it has one, else [`output_colors`].
+pub fn output_colors_for(port: &str, f: &Field) -> Vec<u8> {
+    terrane_nodes::data_display::display_rgba(port, f).unwrap_or_else(|| output_colors(f))
+}
+
 /// How an output is shown.
 #[derive(Clone, Debug)]
 pub enum Shown {
@@ -570,7 +576,20 @@ impl Scene {
 }
 
 /// Build the scene of a rung (in a job): exaggeration applied, levels, output colours, picker.
+/// (Port "": no default display; the app uses [`prepare_scene_for`].)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Scene, String> {
+    prepare_scene_for(shown, "", caps, exaggeration)
+}
+
+/// [`prepare_scene`] for output port `port`: a flat output takes the port's default display
+/// ([`output_colors_for`]).
+pub fn prepare_scene_for(
+    shown: &Shown,
+    port: &str,
+    caps: &Caps,
+    exaggeration: f64,
+) -> Result<Scene, String> {
     let (height, color) = match shown {
         Shown::Height(f) => {
             let mut h = Field::new(FieldKind::Height, f.region);
@@ -600,7 +619,7 @@ pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Sc
             } else {
                 box_down(&c, 1 << layout.min_level).map_err(|e| e.to_string())?
             };
-            (Some(Arc::new(output_colors(&c))), Some(c.region))
+            (Some(Arc::new(output_colors_for(port, &c))), Some(c.region))
         }
         None => (None, None),
     };
@@ -1553,7 +1572,8 @@ impl RenderBridge {
         self.show_rung_of(generation, res, "", data);
     }
 
-    /// [`Self::show_rung`] of output port `port`.
+    /// [`Self::show_rung`] of output port `port` (a flat output takes the port's default
+    /// display, plan 3.16).
     pub fn show_rung_of(&mut self, generation: u64, res: u32, port: &str, data: &Data) {
         let key = RungKey {
             generation,
@@ -1591,12 +1611,13 @@ impl RenderBridge {
         self.preparing_base = matches!(data, Data::Field(f) if f.kind == FieldKind::Height)
             && port != WATER_DEPTH_PORT;
         let shown = classify(data);
+        let port = port.to_string();
         let caps = self.caps;
         let k = self.view.exaggeration;
         let epoch = self.epoch;
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene(&shown, &caps, k).map(|scene| {
+            result: prepare_scene_for(&shown, &port, &caps, k).map(|scene| {
                 let pages = scene.height_pages();
                 (scene, pages)
             }),
@@ -2317,6 +2338,70 @@ mod tests {
         );
         assert_eq!(flat.range, (0.0, 0.0));
         assert!(prepare_scene(&Shown::Nothing("x".into()), &caps, 1.0).is_err());
+    }
+
+    #[test]
+    fn standard_outputs_take_their_default_display() {
+        // plan 3.16: a flat geological output is shown through the datamaps pack's gradient
+        let r = Region::on_grid(1.0, 0, 0, 64, 64);
+        let m = Arc::new(Field::from_fn(FieldKind::Mask, r, |x, _, _| {
+            x as f32 / 63.0
+        }));
+        let caps = Caps::software(None).with_page_px(64);
+        let grey = prepare_scene(&Shown::Flat(m.clone()), &caps, 1.0).unwrap();
+        for port in ["sediment", "soil_flow", "wear", "snow_depth"] {
+            let want = terrane_nodes::data_display::display_rgba(port, &m).expect(port);
+            let s = prepare_scene_for(&Shown::Flat(m.clone()), port, &caps, 1.0).unwrap();
+            let got = s.output_rgba.as_ref().unwrap();
+            assert_eq!(got.as_ref(), &want, "{port}");
+            assert_eq!(output_colors_for(port, &m), want, "{port}");
+            assert!(
+                mean_diff(got, grey.output_rgba.as_ref().unwrap()) > 5.0,
+                "{port}"
+            );
+        }
+        // a flow direction shows its hue; an output without a default display stays grey
+        let v = Arc::new(Field::from_fn(FieldKind::Vector2, r, |x, y, c| {
+            if c == 0 {
+                x as f32 - 32.0
+            } else {
+                y as f32 - 32.0
+            }
+        }));
+        let hue = output_colors_for("flow_dir", &v);
+        assert_eq!(
+            Some(hue.clone()),
+            terrane_nodes::data_display::display_rgba("flow_dir", &v)
+        );
+        assert_ne!(hue, output_colors(&v));
+        assert_eq!(output_colors_for("height", &m), output_colors(&m));
+        assert_eq!(output_colors_for("", &m), output_colors(&m));
+    }
+
+    #[test]
+    fn gpu_a_standard_output_is_drawn_with_its_gradient() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        let r = Region::on_grid(1.0, 0, 0, 256, 256);
+        let m = Field::from_fn(FieldKind::Mask, r, |x, y, _| ((x + y) % 64) as f32 / 63.0);
+        let data = Data::Field(Arc::new(m));
+        let albedo = ViewOptions {
+            mode: DisplayMode::Albedo,
+            ..ViewOptions::default()
+        };
+        b.set_view(&albedo);
+        b.show_rung(1, 256, &data);
+        settle(&mut b);
+        let bounds = b.scene_bounds().expect("bounds");
+        let cam = CameraState::isometric(bounds, 1.6);
+        let grey = shot(&mut b, cam, albedo);
+        b.show_rung_of(2, 256, "snow_depth", &data);
+        let snow = shot(&mut b, cam, albedo);
+        assert!(
+            mean_diff(&grey, &snow) > 2.0,
+            "the gradient changes the image"
+        );
     }
 
     #[test]

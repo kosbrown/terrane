@@ -15,6 +15,12 @@
 //! ```
 
 use terrane_color::{Gradient, GradientStop, Rgba};
+use terrane_core::field::{Field, FieldKind};
+
+use crate::direction_hue::HueLut;
+
+/// Entries of the lookup table [`display_rgba`] samples a gradient through.
+pub const DISPLAY_LUT: usize = 1024;
 
 /// How an output is shown by default.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +103,64 @@ pub fn display_gradient(output: &str) -> Option<Gradient> {
     Gradient::new(st).ok()
 }
 
+/// The colours of output `output` shown with its default display: RGBA8 (sRGB) per pixel of
+/// `f`, row by row. A gradient spans 0..1 for a mask and the finite minimum to maximum of
+/// channel 0 otherwise; a direction map (two channels) takes the hue of its bearing, faded to
+/// grey toward zero length (full colour at the longest vector). Non-finite values show as the
+/// low end (or grey). `None` when the output has no default display or `f` does not fit it.
+pub fn display_rgba(output: &str, f: &Field) -> Option<Vec<u8>> {
+    let ch = f.channels.max(1) as usize;
+    match display_for(output)? {
+        Display::Gradient(g) => {
+            if f.kind == FieldKind::Color {
+                return None;
+            }
+            let (lo, hi) = match f.kind {
+                FieldKind::Mask => (0.0, 1.0),
+                _ => finite_range(f.data().chunks(ch).map(|c| c[0])).unwrap_or((0.0, 1.0)),
+            };
+            let span = (hi - lo).max(1e-9);
+            let lut = g.lut(DISPLAY_LUT);
+            Some(
+                f.data()
+                    .chunks(ch)
+                    .flat_map(|c| {
+                        let t = (c[0] - lo) / span;
+                        lut.sample(if t.is_finite() { t } else { 0.0 }).to_srgb8()
+                    })
+                    .collect(),
+            )
+        }
+        Display::DirectionHue => {
+            if ch < 2 {
+                return None;
+            }
+            let len = |c: &[f32]| (c[0] * c[0] + c[1] * c[1]).sqrt();
+            let full = finite_range(f.data().chunks(ch).map(len))
+                .map_or(1.0, |(_, hi)| hi)
+                .max(1e-9);
+            let lut = HueLut::new();
+            Some(
+                f.data()
+                    .chunks(ch)
+                    .flat_map(|c| {
+                        let [r, g, b] = lut.color(c[0], c[1], full, true);
+                        Rgba::new(r, g, b, 1.0).to_srgb8()
+                    })
+                    .collect(),
+            )
+        }
+    }
+}
+
+/// Minimum and maximum of the finite values.
+fn finite_range(v: impl Iterator<Item = f32>) -> Option<(f32, f32)> {
+    v.filter(|x| x.is_finite()).fold(None, |acc, x| match acc {
+        None => Some((x, x)),
+        Some((a, b)) => Some((a.min(x), b.max(x))),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +187,48 @@ mod tests {
         for o in ["sediment", "soil_flow", "wear", "snow_depth", "flow_dir"] {
             assert!(DISPLAY_OUTPUTS.contains(&o), "{o}");
         }
+    }
+
+    #[test]
+    fn display_rgba_follows_the_gradient_and_the_hue() {
+        use terrane_core::region::Region;
+        let r = Region::on_grid(1.0, 0, 0, 3, 1);
+        let mut m = Field::new(FieldKind::Mask, r);
+        m.data_mut().copy_from_slice(&[0.0, 1.0, f32::NAN]);
+        let px = display_rgba("snow_depth", &m).expect("gradient");
+        assert_eq!(px.len(), 3 * 4);
+        let g = display_gradient("snow_depth").expect("g");
+        assert_eq!(px[0..4], g.sample(0.0).to_srgb8());
+        assert_eq!(px[4..8], g.sample(1.0).to_srgb8());
+        assert_eq!(px[8..12], px[0..4], "NaN shows as the low end");
+        // a scalar spans its own finite range
+        let mut s = Field::new(FieldKind::Scalar, r);
+        s.data_mut().copy_from_slice(&[10.0, 30.0, f32::INFINITY]);
+        let px = display_rgba("sediment", &s).expect("gradient");
+        let g = display_gradient("sediment").expect("g");
+        assert_eq!(px[4..8], g.sample(1.0).to_srgb8());
+        assert_eq!(px[0..4], g.sample(0.0).to_srgb8());
+        // direction: hue of the bearing, grey at zero length
+        let mut v = Field::with_channels(FieldKind::Vector2, r, 2);
+        v.data_mut()
+            .copy_from_slice(&[1.0, 0.0, 0.0, 0.0, -1.0, 0.0]);
+        let px = display_rgba("flow_dir", &v).expect("hue");
+        let lut = HueLut::new();
+        let east = lut.color(1.0, 0.0, 1.0, true);
+        assert_eq!(
+            px[0..4],
+            Rgba::new(east[0], east[1], east[2], 1.0).to_srgb8()
+        );
+        let grey = lut.grey();
+        assert_eq!(
+            px[4..8],
+            Rgba::new(grey[0], grey[1], grey[2], 1.0).to_srgb8()
+        );
+        assert_ne!(px[0..4], px[8..12], "east and west differ");
+        // no display, or a field that does not fit it
+        assert!(display_rgba("height", &m).is_none());
+        assert!(display_rgba("flow_dir", &m).is_none());
+        let c = Field::with_channels(FieldKind::Color, r, 4);
+        assert!(display_rgba("sediment", &c).is_none());
     }
 }
