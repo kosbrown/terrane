@@ -156,6 +156,16 @@ fn mesh_pos(k: vec2<u32>, l: u32) -> vec2<f32> {
     return clamp((fine + vec2<f32>(0.5)) * px, vec2<f32>(0.5 * px), hi);
 }
 
+// True for a local position on the outer edge of the terrain (mesh_pos clamps edge vertices to
+// the outermost pixel centres).
+fn on_terrain_edge(xy: vec2<f32>) -> bool {
+    let px = g.terrain.x;
+    let lo = vec2<f32>(0.5 * px);
+    let hi = vec2<f32>(g.terrain.y - 0.5, g.terrain.z - 0.5) * px;
+    let eps = 0.01 * px;
+    return any(xy <= lo + vec2<f32>(eps)) || any(xy >= hi - vec2<f32>(eps));
+}
+
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
@@ -194,7 +204,10 @@ fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
     let l = node.x;
     let s = cdlod_surface(v, node);
     var z = s.z;
-    if (v.z == 1u) {
+    // Skirts hide cracks between nodes of different levels. On the outer edge of the terrain
+    // there is no neighbour, so the skirt stays on the surface: the terrain shows as a surface,
+    // not as a box with side walls.
+    if (v.z == 1u && !on_terrain_edge(s.xy)) {
         z = z - 4.0 * level_px(l);
     }
     var out: VsOut;
