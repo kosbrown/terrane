@@ -195,7 +195,8 @@ impl ResourceRevisions {
 }
 
 /// The node and output to preview when nothing is viewed or pinned: the last sink (a node whose
-/// outputs feed nothing) in dependency order, preferring nodes tagged `output`.
+/// outputs feed nothing) in dependency order, preferring nodes tagged `output`, then sinks that
+/// show a height field (so a document opens on terrain, not on a path or a points set).
 pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
     let order = g.topo_order().ok()?;
     let sinks: Vec<NodeId> = order
@@ -210,7 +211,20 @@ pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
             .and_then(|d| reg.spec(&d.type_id))
             .is_some_and(|s| s.has_tag("output"))
     });
-    let n = tagged.or_else(|| sinks.last().copied())?;
+    let height = || {
+        sinks.iter().rev().copied().find(|n| {
+            let kind = g
+                .nodes
+                .get(n)
+                .and_then(|d| reg.spec(&d.type_id))
+                .and_then(|s| {
+                    let o = output_of(g, reg, *n)?;
+                    s.outputs.iter().find(|p| p.id == o).map(|p| p.kind)
+                });
+            kind == Some(terrane_core::data::PortKind::Height)
+        })
+    };
+    let n = tagged.or_else(height).or_else(|| sinks.last().copied())?;
     output_of(g, reg, n).map(|p| PortRef::new(n, p))
 }
 
@@ -944,6 +958,18 @@ mod tests {
             "the sink is the target"
         );
         assert_eq!(default_target(&GraphDoc::default(), &reg), None);
+        // a later sink that is not a height field (a path) does not win over a height sink
+        let p = d.project.graph.next_id;
+        d.project.graph.next_id += 1;
+        d.project
+            .graph
+            .nodes
+            .insert(NodeId(p), NodeDoc::new("trial.path"));
+        assert_eq!(
+            default_target(&d.project.graph, &reg),
+            Some(PortRef::new(NodeId(b), "height")),
+            "a height sink is preferred to a path sink"
+        );
         let o = ThreadOverrides::from_process(Some(ThreadSetting::Count(2)));
         assert_eq!(o.cli, Some(ThreadSetting::Count(2)));
     }
