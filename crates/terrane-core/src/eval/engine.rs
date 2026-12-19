@@ -264,6 +264,10 @@ struct Planner<'a> {
     by_key: HashMap<(CacheKey, NodeId), StepId>,
     visiting: Vec<NodeId>,
     notices: Vec<String>,
+    /// The memory budget's limit when planning: a planned input region whose one-channel
+    /// field alone is larger fails its step with `OutOfBudget` instead of aborting the process
+    /// on allocation (M2 contract verifier).
+    budget_limit: u64,
 }
 
 const CPU: BackendDecision = BackendDecision {
@@ -667,6 +671,15 @@ impl<'a> Planner<'a> {
                 "input `{}` planned on {} x {} px at {} m (above {MAX_INPUT_SIDE_PX} px a side)",
                 q.input, q.region.w, q.region.h, q.region.px
             ));
+            return Ok(self.invalid(id, spec.type_id, r, e));
+        }
+        // A region the whole budget cannot hold even as one channel (a read distance in metres
+        // at a very fine pixel size) fails the step; allocating it would abort the process.
+        let one_channel = |q: &InputRequest| u64::from(q.region.w) * u64::from(q.region.h) * 4;
+        if let Some(q) = requests.iter().find(|q| one_channel(q) > self.budget_limit) {
+            let e = NodeError::OutOfBudget {
+                bytes: one_channel(q),
+            };
             return Ok(self.invalid(id, spec.type_id, r, e));
         }
         for q in requests {
@@ -1218,6 +1231,7 @@ impl Engine {
             by_key: HashMap::new(),
             visiting: Vec::new(),
             notices: Vec::new(),
+            budget_limit: self.budget().limit(),
         };
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
         let mut plan = Plan {
@@ -2090,7 +2104,7 @@ mod tests {
         "Mode",
         ParamKind::Int {
             min: 0,
-            max: 2,
+            max: 3,
             default: 0,
         },
     )];
@@ -2128,7 +2142,8 @@ mod tests {
         locality: Locality::Pull,
         ..NodeSpec::new("t.badpull", "Bad pull", "t")
     };
-    /// Mode 1 panics in `input_regions`, mode 2 asks for an absurd region.
+    /// Mode 1 panics in `input_regions`, mode 2 asks for an absurd region, mode 3 for a region
+    /// larger than any budget of the tests (80,000 px a side).
     struct BadPull;
     impl Node for BadPull {
         fn spec(&self) -> &'static NodeSpec {
@@ -2140,6 +2155,11 @@ mod tests {
                 2 => InputPlan::Explicit(vec![InputRequest {
                     input: "a",
                     region: out.expand_px(u32::MAX / 2),
+                    lod: 0,
+                }]),
+                3 => InputPlan::Explicit(vec![InputRequest {
+                    input: "a",
+                    region: out.expand_px(40_000),
                     lod: 0,
                 }]),
                 _ => InputPlan::FromHalo,
@@ -2774,6 +2794,29 @@ mod tests {
                     .is_ok()
             );
         }
+    }
+
+    /// A planned input region larger than the whole budget fails the step with `OutOfBudget`
+    /// before anything is allocated (25.6 GB here; it used to abort the process).
+    #[test]
+    fn an_input_region_beyond_the_budget_fails_the_step() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let b = g.add_node(node("t.badpull", &[("mode", ParamValue::Int(3))]));
+        wire(&mut g, c, "height", b, "a");
+        let out = eval(&r, &g, b, reg(1.0, 0, 0, 16, 16), &EvalOpts::default());
+        match out.result {
+            Err(EvalError::Node {
+                node,
+                error: NodeError::OutOfBudget { bytes },
+            }) => {
+                assert_eq!(node, b);
+                assert_eq!(bytes, 80_016u64 * 80_016 * 4);
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+        assert_eq!(r.engine.budget().used(), 0);
     }
 
     #[test]
