@@ -207,6 +207,12 @@ macro_rules! read_api {
         pub fn progress(&self, f: f32) {
             self.backend.progress(f)
         }
+        /// The request's cancel flag ([`CtxBackend::cancel_handle`]; `None` when the backend
+        /// has none), for kernels that take an `Option<&AtomicBool>` and check it inside their
+        /// parallel loops. Added by N16 (change log row 11).
+        pub fn cancel_handle(&self) -> Option<Arc<AtomicBool>> {
+            self.backend.cancel_handle()
+        }
     };
 }
 

@@ -4043,6 +4043,7 @@ dependencies = [
  "terrane-color",
  "terrane-core",
  "terrane-light",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
