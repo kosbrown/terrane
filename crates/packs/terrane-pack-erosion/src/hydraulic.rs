@@ -25,7 +25,7 @@
 //!   from the state (whole world) and the node's own input.
 
 use crate::common::{
-    angle, box_down, channel, crop_vec, field_of, finite_copy, flag, flow_mask, input, int,
+    Cancel, angle, box_down, channel, crop_vec, field_of, finite_copy, flag, flow_mask, input, int,
     local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth, same_px,
     sim_res_param, soft_mask, tan_deg, up_linear,
 };
@@ -400,6 +400,7 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
             c.cancelled()
         })?
     };
+    ctx.cancelled()?;
     let h_in = finite_copy(&h);
     let mut h_out = out.height.clone();
     if s.preserve {
@@ -492,6 +493,7 @@ fn local_passes(
     let in_w = finite_copy(hin);
     let hard_w = mask_on(ctx.field("hardness"), w, 0.0);
     let area_w = mask_on(ctx.field("area"), w, 1.0);
+    let cancel = Cancel::of(ctx);
     let mut prev: Option<(Region, Vec<f32>)> = None;
     let mut last = None;
     for (li, &f) in levels.iter().enumerate() {
@@ -499,10 +501,13 @@ fn local_passes(
         let (in_j, wj) = box_down(&in_w, w, f)?;
         let (hard_j, _) = box_down(&hard_w, w, f)?;
         let (area_j, _) = box_down(&area_w, w, f)?;
-        let delta = onto_smooth(&st.delta, wj);
-        let ins = onto_smooth(&st.in_s, wj);
-        let ln_a = onto_smooth(&st.ln_area, wj);
-        let dir_f = onto_smooth(&st.dir, wj);
+        ctx.cancelled()?;
+        // the B-spline copies are the costly part: banded, with a cancel check per band
+        let delta = onto_smooth(&st.delta, wj, &cancel)?;
+        let ins = onto_smooth(&st.in_s, wj, &cancel)?;
+        let ln_a = onto_smooth(&st.ln_area, wj, &cancel)?;
+        let dir_f = onto_smooth(&st.dir, wj, &cancel)?;
+        ctx.cancelled()?;
         let n = wj.pixel_count() as usize;
         let mut base = Vec::with_capacity(n);
         for (i, inj) in in_j.iter().enumerate() {
@@ -538,15 +543,17 @@ fn local_passes(
         let dirs: Vec<[f32; 2]> = (0..n)
             .map(|i| [dir_f.data()[2 * i], dir_f.data()[2 * i + 1]])
             .collect();
+        ctx.cancelled()?;
         if s.incision > 0.0 {
             h = incise(g, &h, &sqrt_a, &kdt, &dirs, INCISION_STEPS, |_| {
                 ctx.cancelled()
             })?;
         }
         if f == 1 && v == Variant::Hydraulic && s.droplets > 0.0 {
-            let d = droplets::run(wj, &h, None, &drop_cfg(s.droplets, s.seed), |_| {
-                ctx.cancelled()
-            })?;
+            let d =
+                droplets::run_with(wj, &h, None, &drop_cfg(s.droplets, s.seed), &cancel, |_| {
+                    ctx.cancelled()
+                })?;
             h = d.h;
         }
         h = talus::relax(
@@ -611,6 +618,7 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
     let wear: Vec<f32> = (0..n)
         .map(|i| fmath::saturate((wear_s.data()[i].max(0.0) + (-local[i]).max(0.0)) / s.mask_depth))
         .collect();
+    ctx.cancelled()?;
     let flow_f = field_of(FieldKind::Mask, r, flow)?;
     let wear_f = field_of(FieldKind::Mask, r, wear)?;
     let height_f = field_of(FieldKind::Height, r, height)?;

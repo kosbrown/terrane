@@ -2,11 +2,13 @@
 //! simulation state on the world lattice, masks and the local pyramid of the tile phase.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::maskset::MaskSet;
 use terrane_core::ops::fmath;
+use terrane_core::ops::par;
 use terrane_core::ops::pyramid::downsample;
 use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::params::{ParamKind, ParamSpec};
@@ -143,12 +145,35 @@ fn bspline(t: f64) -> [f64; 4] {
     ]
 }
 
+/// The cancel flag of a request, readable inside parallel bands.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(pub Option<Arc<AtomicBool>>);
+
+impl Cancel {
+    /// The flag of `ctx`'s request.
+    pub fn of(ctx: &EvalCtx) -> Cancel {
+        Cancel(ctx.cancel_handle())
+    }
+
+    /// True once the request is cancelled.
+    #[inline]
+    pub fn is_set(&self) -> bool {
+        self.0.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+}
+
 /// Like [`onto`] but a cubic B-spline when finer: smooth (no facets of a bilinear, no
 /// crosses or overshoot of Catmull-Rom around one-pixel features) at a large refinement.
 /// World-anchored per pixel (the same value in every tile); edges extend the source.
-pub fn onto_smooth(f: &Field, r: Region) -> Field {
+///
+/// Bands of rows run in parallel (the same bits for every thread count); every band checks
+/// `cancel` first, so a cancelled request stops within one band (`NodeError::Cancelled`).
+pub fn onto_smooth(f: &Field, r: Region, cancel: &Cancel) -> Result<Field, NodeError> {
+    if cancel.is_set() {
+        return Err(NodeError::Cancelled);
+    }
     if same_px(f.region.px, r.px) || r.px > f.region.px {
-        return onto(f, r);
+        return Ok(onto(f, r));
     }
     let mut out = Field::with_channels(f.kind, r, f.channels);
     let (fo, ro) = (f.region.origin, r.origin);
@@ -161,23 +186,34 @@ pub fn onto_smooth(f: &Field, r: Region) -> Field {
         .map(|x| tap((ro.x - fo.x) / f.region.px + (x as f64 + 0.5) * s - 0.5))
         .collect();
     let ch = f.channels as usize;
-    for y in 0..r.h {
-        let (j0, wy) = tap((ro.y - fo.y) / f.region.px + (y as f64 + 0.5) * s - 0.5);
-        for (x, (i0, wx)) in xs.iter().enumerate() {
-            for c in 0..ch {
-                let mut v = 0.0f64;
-                for (b, wyb) in wy.iter().enumerate() {
-                    for (a, wxa) in wx.iter().enumerate() {
-                        let g = f.get_clamped(i0 - 1 + a as i64, j0 - 1 + b as i64, c as u8) as f64;
-                        v += wyb * wxa * g;
+    let w = r.w as usize;
+    let stopped = AtomicBool::new(false);
+    par::for_rows_mut(&mut out, |rows, band| {
+        if cancel.is_set() {
+            stopped.store(true, Ordering::Relaxed);
+            return;
+        }
+        for (k, y) in rows.enumerate() {
+            let (j0, wy) = tap((ro.y - fo.y) / f.region.px + (y as f64 + 0.5) * s - 0.5);
+            for (x, (i0, wx)) in xs.iter().enumerate() {
+                for c in 0..ch {
+                    let mut v = 0.0f64;
+                    for (b, wyb) in wy.iter().enumerate() {
+                        for (a, wxa) in wx.iter().enumerate() {
+                            let g =
+                                f.get_clamped(i0 - 1 + a as i64, j0 - 1 + b as i64, c as u8) as f64;
+                            v += wyb * wxa * g;
+                        }
                     }
+                    band[(k * w + x) * ch + c] = v as f32;
                 }
-                let o = (y as usize * r.w as usize + x) * ch + c;
-                out.data_mut()[o] = v as f32;
             }
         }
+    });
+    if stopped.load(Ordering::Relaxed) || cancel.is_set() {
+        return Err(NodeError::Cancelled);
     }
-    out
+    Ok(out)
 }
 
 /// Like [`onto`] but bilinear when finer (no overshoot: masks, directions, depths).
@@ -353,6 +389,77 @@ pub fn local_levels(px: f64, px_s: f64, factors: &[u32]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The B-spline copy of the reference: one pixel at a time, in row order.
+    fn smooth_reference(f: &Field, r: Region) -> Vec<f32> {
+        let (fo, ro) = (f.region.origin, r.origin);
+        let s = r.px / f.region.px;
+        let tap = |p: f64| {
+            let i = p.floor();
+            (i as i64, bspline(p - i))
+        };
+        let ch = f.channels as usize;
+        let mut out = vec![0.0f32; r.pixel_count() as usize * ch];
+        for y in 0..r.h {
+            let (j0, wy) = tap((ro.y - fo.y) / f.region.px + (y as f64 + 0.5) * s - 0.5);
+            for x in 0..r.w {
+                let (i0, wx) = tap((ro.x - fo.x) / f.region.px + (x as f64 + 0.5) * s - 0.5);
+                for c in 0..ch {
+                    let mut v = 0.0f64;
+                    for (b, wyb) in wy.iter().enumerate() {
+                        for (a, wxa) in wx.iter().enumerate() {
+                            let g = f.get_clamped(i0 - 1 + a as i64, j0 - 1 + b as i64, c as u8);
+                            v += wyb * wxa * g as f64;
+                        }
+                    }
+                    out[(y as usize * r.w as usize + x as usize) * ch + c] = v as f32;
+                }
+            }
+        }
+        out
+    }
+
+    /// The banded B-spline copy gives the reference bits for 1 and 4 threads (one and two
+    /// channels), and stops with `Cancelled` once the request's flag is set.
+    #[test]
+    fn onto_smooth_is_banded_exact_and_cancellable() {
+        use terrane_core::eval::threads::EvalPool;
+        let src = Region::on_grid(32.0, -3, 5, 23, 19);
+        let dst = Region::on_grid(4.0, -20, 44, 150, 101);
+        for ch in [1u8, 2] {
+            let f = Field::from_fn(FieldKind::Scalar, src, |x, y, c| {
+                fmath::sin(x as f32 * 0.7 + c as f32) * 10.0 + fmath::cos(y as f32 * 0.4) * 3.0
+            });
+            let f = if ch == 1 {
+                f
+            } else {
+                let mut g = Field::with_channels(FieldKind::Vector2, src, 2);
+                for (i, v) in f.data().iter().enumerate() {
+                    g.data_mut()[2 * i] = *v;
+                    g.data_mut()[2 * i + 1] = -0.5 * *v + 1.0;
+                }
+                g
+            };
+            let want: Vec<u32> = smooth_reference(&f, dst)
+                .iter()
+                .map(|v| v.to_bits())
+                .collect();
+            for t in [1, 4] {
+                let pool = EvalPool::new("smooth-test", t, 0).unwrap();
+                let got = pool
+                    .install(|| onto_smooth(&f, dst, &Cancel::default()))
+                    .unwrap();
+                let bits: Vec<u32> = got.data().iter().map(|v| v.to_bits()).collect();
+                assert_eq!(bits, want, "{ch} channels, {t} threads");
+            }
+        }
+        let f = Field::from_fn(FieldKind::Scalar, src, |x, _, _| x as f32);
+        let flag = Arc::new(AtomicBool::new(true));
+        assert!(matches!(
+            onto_smooth(&f, dst, &Cancel(Some(flag))),
+            Err(NodeError::Cancelled)
+        ));
+    }
 
     #[test]
     fn param_builders_and_angles() {

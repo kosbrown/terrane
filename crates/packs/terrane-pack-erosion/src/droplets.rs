@@ -26,6 +26,7 @@
 //! depends on droplets up to `rounds * 2 * (2 * steps + 4 + 2 * brush) + 2` pixels away
 //! ([`halo_px`]). The droplet speed is capped at twice the start speed.
 
+use crate::common::Cancel;
 use terrane_core::error::NodeError;
 use terrane_core::ops::{hash, par};
 use terrane_core::region::Region;
@@ -374,11 +375,16 @@ fn droplet_pass(
     round: u32,
     p_spawn: f32,
     surf: &Surf,
+    stop: &Cancel,
 ) -> Vec<Contrib> {
     let [ox, oy] = r.world_px();
     let px = r.px as f32;
     par::for_blocks_collect(band, BLOCK, |_, part| {
         let mut c = Contrib::default();
+        // a cancelled request skips the rest (the caller then returns `Cancelled`)
+        if stop.is_set() {
+            return c;
+        }
         let [px0, py0] = part.world_px();
         for wy in py0..py0 + part.h as i64 {
             for wx in px0..px0 + part.w as i64 {
@@ -458,14 +464,34 @@ const MAX_SPEED: f32 = 2.0;
 const DEPOSIT_SLACK: f32 = 0.03;
 
 /// Run the droplets on the work region `r` (heights `h`, optional loose depth). `cancel(round)`
-/// is called before every round.
+/// is called before every round and between the bands of its passes.
 pub fn run(
     r: Region,
     h: &[f32],
     loose: Option<&[f32]>,
     cfg: &DropCfg,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<DropOut, NodeError> {
+    run_with(r, h, loose, cfg, &Cancel::default(), cancel)
+}
+
+/// [`run`] that also reads the request's cancel flag `stop` in every block of droplets, so a
+/// cancel stops within one block (the nodes pass `Cancel::of(ctx)`). A cancelled run returns
+/// `NodeError::Cancelled`, never a partial result.
+pub fn run_with(
+    r: Region,
+    h: &[f32],
+    loose: Option<&[f32]>,
+    cfg: &DropCfg,
+    stop: &Cancel,
     mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
 ) -> Result<DropOut, NodeError> {
+    let stopped = |cancel: &mut dyn FnMut(u32) -> Result<(), NodeError>, round: u32| {
+        if stop.is_set() {
+            return Err(NodeError::Cancelled);
+        }
+        cancel(round)
+    };
     let n = r.pixel_count() as usize;
     if h.len() != n || loose.is_some_and(|l| l.len() != n) {
         return Err(NodeError::Contract("droplets: input sizes differ".into()));
@@ -488,6 +514,7 @@ pub fn run(
         // in block order, so only one band's lists are alive at a time)
         let (mut gain, mut loss) = (vec![0.0f32; n], vec![0.0f32; n]);
         for band in bands(r) {
+            stopped(&mut cancel, round)?;
             let first = droplet_pass(
                 r,
                 band,
@@ -502,6 +529,7 @@ pub fn run(
                     dep_s: None,
                     cut_s: None,
                 },
+                stop,
             );
             for c in &first {
                 for &(i, v) in &c.dh {
@@ -513,12 +541,14 @@ pub fn run(
                 }
             }
         }
+        stopped(&mut cancel, round)?;
         // factors: a pixel fills at most to its lowest neighbour (plus a slack) and is cut at
         // most half way down to it, whatever the number of droplets of the round
         let (dep_s, cut_s) = limits(r, &cur, lo, &gain, &loss, px);
         // pass 2: the same paths (they do not depend on the load) with the factors
         let mut acc = vec![0.0f32; n];
         for band in bands(r) {
+            stopped(&mut cancel, round)?;
             let parts = droplet_pass(
                 r,
                 band,
@@ -533,6 +563,7 @@ pub fn run(
                     dep_s: Some(&dep_s),
                     cut_s: Some(&cut_s),
                 },
+                stop,
             );
             for c in parts {
                 for (i, v) in c.dh {
@@ -547,6 +578,7 @@ pub fn run(
                 deposited += c.deposited;
             }
         }
+        stopped(&mut cancel, round)?;
         if cfg.loose_only && loose.is_some() {
             for i in 0..n {
                 let l0 = cur_loose[i];
@@ -634,6 +666,33 @@ mod tests {
                     + terrane_core::ops::fmath::cos(y * 0.29) * 2.0
             })
             .collect()
+    }
+
+    /// `run_with` and an unset flag give the bits of `run`; a set flag stops with `Cancelled`
+    /// (no partial result), and `cancel` is asked between the bands of a round, not only once.
+    #[test]
+    fn run_with_reads_the_cancel_flag() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        let r = Region::on_grid(1.0, 0, 0, 80, 300);
+        let h = hill(r);
+        let a = run(r, &h, None, &cfg(), |_| Ok(())).unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        let b = run_with(r, &h, None, &cfg(), &Cancel(Some(flag.clone())), |_| Ok(())).unwrap();
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.h), bits(&b.h));
+        assert_eq!(bits(&a.density), bits(&b.density));
+        let mut calls = 0;
+        run(r, &h, None, &cfg(), |_| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        let per_round = 1 + 2 * bands(r).len() + 2;
+        assert_eq!(calls, cfg().rounds as usize * per_round);
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        let c = run_with(r, &h, None, &cfg(), &Cancel(Some(flag)), |_| Ok(()));
+        assert!(matches!(c, Err(NodeError::Cancelled)));
     }
 
     #[test]

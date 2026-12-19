@@ -154,7 +154,8 @@ struct Level {
     soil: Vec<f32>,
 }
 
-/// Run the solve. `cancel(progress)` is called before every iteration.
+/// Run the solve. `cancel(progress)` is called before every iteration and between its steps
+/// (route, drainage area, stream power, deposition, collapse), so a cancel stops within one step.
 pub fn solve(
     inp: &StreamIn,
     cfg: &StreamCfg,
@@ -254,9 +255,11 @@ pub fn solve(
             if it >= iters {
                 break;
             }
+            cancel(done as f32 / total)?;
             // 2. drainage area
             let stack = recv.stack()?;
             let acc = recv.accumulate(&stack, Some(&weight))?;
+            cancel(done as f32 / total)?;
             // 3. implicit stream power, receivers first
             let mut hn = h.clone();
             for &c in &stack {
@@ -282,6 +285,7 @@ pub fn solve(
                 let fk = kdt[c] * am / d;
                 hn[c] = ((hc + fk * hr) / (1.0 + fk)) as f32;
             }
+            cancel(done as f32 / total)?;
             // 4. deposition, donors first
             let mut qs_in = vec![0.0f64; n];
             let mut sed = vec![0.0f64; n];
@@ -337,6 +341,7 @@ pub fn solve(
             }
             h = hn;
             if cfg.collapse {
+                cancel(done as f32 / total)?;
                 h = talus::relax(
                     tg,
                     &h,
@@ -345,7 +350,7 @@ pub fn solve(
                     Some(&area),
                     2,
                     Some(&mut soil),
-                    |_| Ok(()),
+                    |_| cancel(done as f32 / total),
                 )?;
             }
             sediment = sed;
@@ -507,6 +512,42 @@ mod tests {
             o2.height.iter().zip(h.data()).all(|(a, b)| *a <= *b + 1e-3),
             "no deposit without deposition"
         );
+    }
+
+    /// The solve asks `cancel` between the steps of every iteration (route, drainage area,
+    /// stream power, deposition, collapse), not only once per iteration.
+    #[test]
+    fn cancel_is_asked_between_the_steps_of_an_iteration() {
+        let p = Region::on_grid(8.0, 0, 0, 66, 66);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let count = |c: &StreamCfg| {
+            let mut n = 0u32;
+            solve(&inp, c, &mut |_| {
+                n += 1;
+                Ok(())
+            })
+            .unwrap();
+            n
+        };
+        let plain = StreamCfg {
+            thermal_iterations: 0,
+            ..cfg(64)
+        };
+        let collapse = StreamCfg {
+            collapse: true,
+            ..plain
+        };
+        let iters = plain.iterations.max(1);
+        // 4 checks per plain iteration, 5 (+ one per collapse step) with the collapse
+        assert!(count(&plain) >= 4 * iters, "{}", count(&plain));
+        assert!(count(&collapse) >= 7 * iters, "{}", count(&collapse));
     }
 
     #[test]

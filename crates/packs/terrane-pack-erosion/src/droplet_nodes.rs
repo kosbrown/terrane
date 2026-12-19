@@ -13,7 +13,7 @@
 //!   (path density) and `flow_dir` (the mean droplet direction).
 
 use crate::common::{
-    crop_vec, depth_on, field_of, finite_copy, input, int, metres, number, soft_mask,
+    Cancel, crop_vec, depth_on, field_of, finite_copy, input, int, metres, number, soft_mask,
 };
 use crate::droplets::{self, DropCfg};
 use terrane_core::ctx::EvalCtx;
@@ -242,7 +242,9 @@ impl Node for DebrisSettle {
                 ..Default::default()
             }
         } else {
-            droplets::run(w, &h, Some(&loose), &cfg, |_| ctx.cancelled())?
+            droplets::run_with(w, &h, Some(&loose), &cfg, &Cancel::of(ctx), |_| {
+                ctx.cancelled()
+            })?
         };
         let soil: Vec<f32> = out.density.iter().map(|d| soft_mask(*d, 4.0)).collect();
         let height = crop_vec(&out.h, w, r)?;
@@ -289,7 +291,7 @@ impl Node for RillLines {
                 ..Default::default()
             }
         } else {
-            droplets::run(w, &h, None, &cfg, |_| ctx.cancelled())?
+            droplets::run_with(w, &h, None, &cfg, &Cancel::of(ctx), |_| ctx.cancelled())?
         };
         let mask: Vec<f32> = out.density.iter().map(|d| soft_mask(*d, 3.0)).collect();
         let height = crop_vec(&out.h, w, r)?;
