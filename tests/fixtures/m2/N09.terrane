@@ -1,0 +1,280 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Heightmap PNG",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/heightmap16.png"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1200.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Heightmap WebP",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/heightmap8.webp"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1200.0
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Heightmap WebP Terraced",
+        "override_res": null,
+        "params": {
+          "deband": {
+            "t": "Enum",
+            "v": "off"
+          },
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/heightmap8.webp"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1200.0
+          }
+        },
+        "pos": [
+          0.0,
+          320.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Drawing SVG",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/drawing.svg"
+          },
+          "fit": {
+            "t": "Enum",
+            "v": "contain"
+          },
+          "high": {
+            "t": "Float",
+            "v": 600.0
+          }
+        },
+        "pos": [
+          0.0,
+          480.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Drawing Soft",
+        "override_res": null,
+        "params": {
+          "radius": {
+            "t": "Float",
+            "v": 60.0
+          }
+        },
+        "pos": [
+          240.0,
+          480.0
+        ],
+        "type": "basic.blur"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Volcano OBJ",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/volcano.obj"
+          },
+          "fit": {
+            "t": "Enum",
+            "v": "contain"
+          },
+          "mesh_transform": {
+            "t": "Transform3D",
+            "v": {
+              "rotate_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                0.6
+              ],
+              "translate": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "transform": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 20.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          640.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Pyramid OBJ",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/pyramid.obj"
+          },
+          "fit": {
+            "t": "Enum",
+            "v": "size"
+          },
+          "low": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "transform": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 30.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "width": {
+            "t": "Float",
+            "v": 4000.0
+          }
+        },
+        "pos": [
+          0.0,
+          800.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Pyramid Y-up",
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "tests/fixtures/m2/N09-files/pyramid.obj"
+          },
+          "fit": {
+            "t": "Enum",
+            "v": "stretch"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "up_axis": {
+            "t": "Enum",
+            "v": "y"
+          }
+        },
+        "pos": [
+          0.0,
+          960.0
+        ],
+        "type": "import.import"
+      }
+    ]
+  },
+  "name": "N09 import nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      3000.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
