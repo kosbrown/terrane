@@ -106,6 +106,12 @@ impl KittestHost {
             .renderer(WgpuTestRenderer::from_render_state(rs))
             .build_ui_state(|ui, s: &mut HostState| s.frame(ui), state);
         let mut host = Self { harness };
+        // egui_kittest makes a glyph no font has a panic (for its own snapshot tests); the
+        // offscreen host is the app, so a CJK or emoji character in a name, a path or typed text
+        // draws a box as in the window.
+        host.harness
+            .ctx
+            .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
         if accesskit {
             // kittest builds the AccessKit tree anyway; this adds the label capture for dumps.
             let ctx = host.harness.ctx.clone();
@@ -316,6 +322,21 @@ mod tests {
             dump["accesskit"]
                 .as_array()
                 .is_some_and(|a| a.iter().any(|n| n["label"] == "Build"))
+        );
+    }
+
+    #[test]
+    fn text_without_a_glyph_draws_a_box_instead_of_panicking() {
+        let Some(mut h) = host(None) else { return };
+        h.step(1);
+        h.state_mut()
+            .core
+            .toasts()
+            .push(terrane_ui_kit::tokens::Status::Info, "漢字 🙂 ✓");
+        h.step(3);
+        assert_eq!(
+            h.ctx().missing_glyph_policy(),
+            egui::MissingGlyphPolicy::Tofu
         );
     }
 
