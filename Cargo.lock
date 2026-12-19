@@ -4231,11 +4231,14 @@ name = "terrane-pack-water"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-path",
  "terrane-testkit",
 ]
 
