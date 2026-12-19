@@ -347,6 +347,10 @@ fn a_lost_device_falls_back_and_never_hangs() {
     let r = exec.run(0, &mut |_gx: &mut dyn GpuCtx| Ok(()));
     assert_eq!(r, Err(GpuError::DeviceLost));
     assert!(t0.elapsed() < Duration::from_secs(5));
+    // GP1b (M1): that job made the runtime create the device again once; lose the new one too,
+    // so the engine below sees a loss during its attempt (the runtime turns off after it).
+    assert_eq!(exec.recovery().recreations, 1);
+    exec.device().device().destroy();
 
     // Through the engine: CPU bits, one notice, kernel off.
     let s = setup(exec.clone(), false);

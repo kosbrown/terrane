@@ -133,6 +133,7 @@ pub struct GpuDevice {
     device: wgpu::Device,
     queue: wgpu::Queue,
     caps: GpuCaps,
+    heap: crate::heap::HeapQuery,
     errors: ErrorSlot,
     caches: Mutex<Caches>,
 }
@@ -156,7 +157,10 @@ impl GpuDevice {
         let Some((adapter, entry)) = list.into_iter().nth(i) else {
             return Err(OpenError::NoAdapter(NoAdapter::NoVulkan));
         };
-        let caps = caps::caps_of(&adapter, choice.allow_software);
+        let mut caps = caps::caps_of(&adapter, choice.allow_software);
+        // GP1b: the device-local heap sizes through the raw Vulkan handle.
+        let heap = crate::heap::query(&adapter);
+        crate::heap::fill_caps(&mut caps, &heap);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("terrane-compute"),
             required_features: caps::required_features(adapter.features()),
@@ -180,6 +184,7 @@ impl GpuDevice {
             device,
             queue,
             caps,
+            heap,
             errors,
             caches: Mutex::new(Caches::default()),
         })
@@ -187,6 +192,11 @@ impl GpuDevice {
 
     pub fn caps(&self) -> &GpuCaps {
         &self.caps
+    }
+
+    /// The device-local heap query (GP1b; its largest heap is `caps().device_local_heap_bytes`).
+    pub fn heap(&self) -> &crate::heap::HeapQuery {
+        &self.heap
     }
 
     /// The chosen adapter.
@@ -234,9 +244,18 @@ impl GpuDevice {
     /// Wait for `index` (or the last submission) to finish, then report a lost device or an
     /// uncaptured error.
     pub fn wait(&self, index: Option<wgpu::SubmissionIndex>) -> Result<(), GpuError> {
+        self.wait_at_most(index, self.wait_limit())
+    }
+
+    /// [`GpuDevice::wait`] with its own timeout (GP1b: the watchdog's time left).
+    pub fn wait_at_most(
+        &self,
+        index: Option<wgpu::SubmissionIndex>,
+        timeout: Duration,
+    ) -> Result<(), GpuError> {
         let r = self.device.poll(wgpu::PollType::Wait {
             submission_index: index,
-            timeout: Some(self.wait_limit()),
+            timeout: Some(timeout),
         });
         if self.is_lost() {
             return Err(GpuError::DeviceLost);

@@ -5,17 +5,27 @@
 //! reserves bytes of the GPU memory budget ([`GpuBudget`]) and waits while they do not fit.
 //! `dispatch_rows` cuts every grid into row strips (64 rows until a calibration sets a strip
 //! height) and runs a checkpoint (submit, wait, error check, cancel check) after every strip.
-//! Buffers live for one job (no pool; GP1b adds the LRU pool and the watchdog).
+//! GP1b added (hooks marked "GP1b"): storage buffers come from the size-class pool
+//! (`pool.rs`, allocations only, bound with their exact size), staging memory and host-memory
+//! pools are charged to the RAM `Budget`, every wait is bounded by the watchdog (`watchdog.rs`),
+//! a lost device is created again once and the second loss turns the executor off
+//! (`recover.rs`), and device-level faults can be injected (`fault.rs`).
 
 use crate::adapter::AdapterChoice;
 use crate::device::{GpuDevice, LayoutKey, OpenError};
 use crate::error::{scoped, worse};
+use crate::fault::{FaultInjector, FaultKind, FaultSite};
+use crate::pool::{GpuPool, Lease};
 use crate::readback::{read_words, words_to_field};
+use crate::recover::{Action, LostCallback, LostEvent, Recovery};
+use crate::watchdog::Watchdog;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
+use terrane_core::eval::budget::{Budget, BudgetGuard as RamGuard};
 use terrane_core::eval::sched::CancelFlag;
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
@@ -229,21 +239,28 @@ struct Counters {
 
 /// The GPU runtime on one wgpu device (Vulkan).
 pub struct WgpuExecutor {
-    dev: GpuDevice,
+    // GP1b: the device is replaced once after a loss; the caps of the first open are kept.
+    dev: RwLock<Arc<GpuDevice>>,
+    caps: GpuCaps,
+    choice: AdapterChoice,
     budget: GpuBudget,
+    pool: GpuPool,
+    watchdog: Watchdog,
+    faults: FaultInjector,
+    recovery: Mutex<Recovery>,
+    lost_callback: Mutex<Option<LostCallback>>,
     strip_rows: AtomicU64,
     eval_pool: Option<Arc<EvalPool>>,
     lane: Mutex<()>,
     cancel_requested: AtomicBool,
     selftests: Mutex<BTreeMap<(String, u32), SelfTest>>,
-    shrunk_to: AtomicU64,
     c: Counters,
 }
 
 impl std::fmt::Debug for WgpuExecutor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WgpuExecutor")
-            .field("adapter", &self.dev.caps().adapter_name)
+            .field("adapter", &self.caps.adapter_name)
             .field("budget", &self.budget.limit())
             .finish()
     }
@@ -281,9 +298,18 @@ impl WgpuExecutor {
         let limit = opts
             .budget
             .unwrap_or_else(|| auto_budget(dev.caps().device_local_heap_bytes));
+        let caps = dev.caps().clone();
+        let budget = GpuBudget::new(limit);
         Ok(Self {
-            dev,
-            budget: GpuBudget::new(limit),
+            pool: GpuPool::new(budget.clone(), caps.kind, caps.max_buffer_size),
+            watchdog: Watchdog::new(dev.wait_limit()),
+            faults: FaultInjector::new(),
+            recovery: Mutex::new(Recovery::default()),
+            lost_callback: Mutex::new(None),
+            dev: RwLock::new(Arc::new(dev)),
+            caps,
+            choice: opts.choice,
+            budget,
             strip_rows: AtomicU64::new(u64::from(
                 opts.strip_rows.unwrap_or(DEFAULT_STRIP_ROWS).max(1),
             )),
@@ -291,14 +317,99 @@ impl WgpuExecutor {
             lane: Mutex::new(()),
             cancel_requested: AtomicBool::new(false),
             selftests: Mutex::new(BTreeMap::new()),
-            shrunk_to: AtomicU64::new(u64::MAX),
             c: Counters::default(),
         })
     }
 
-    /// The device (caps, caches, adapter list).
-    pub fn device(&self) -> &GpuDevice {
-        &self.dev
+    /// The device in use (caps, caches, adapter list). GP1b: a handle, because the device is
+    /// replaced once after a loss.
+    pub fn device(&self) -> Arc<GpuDevice> {
+        self.dev.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// The buffer pool (GP1b).
+    pub fn pool(&self) -> &GpuPool {
+        &self.pool
+    }
+
+    /// The watchdog (GP1b); its limit is the device's wait limit (10 s, 100 s on software)
+    /// until changed with `set_limit`.
+    pub fn watchdog(&self) -> &Watchdog {
+        &self.watchdog
+    }
+
+    /// Device-level fault injection for tests (GP1b).
+    pub fn faults(&self) -> &FaultInjector {
+        &self.faults
+    }
+
+    /// The RAM budget that staging memory (every adapter) and the pool (integrated and software
+    /// adapters) are charged to (GP1b). Without one nothing is charged.
+    pub fn set_ram_budget(&self, ram: Budget) {
+        self.pool.set_ram_budget(Some(ram));
+    }
+
+    /// The RAM budget set with [`WgpuExecutor::set_ram_budget`].
+    pub fn ram_budget(&self) -> Option<Budget> {
+        self.pool.ram_budget()
+    }
+
+    /// Called on every device loss, after the runtime acted on it (GP1b).
+    pub fn set_lost_callback(&self, f: LostCallback) {
+        *self.lost_callback.lock().unwrap_or_else(|p| p.into_inner()) = Some(f);
+    }
+
+    /// Losses, re-creations and the off state (GP1b).
+    pub fn recovery(&self) -> Recovery {
+        self.recovery
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// GPU compute is off after the second device loss: every job ends with `DeviceLost`.
+    pub fn is_off(&self) -> bool {
+        self.recovery().off
+    }
+
+    /// Act on a lost device (GP1b): count it, open a new device once, else turn off; then tell
+    /// the lost callback. Called on the lane with the lane lock held.
+    fn handle_loss(&self) {
+        let old = self.device();
+        let message = old.errors().lost().unwrap_or_else(|| "device lost".into());
+        self.pool.reset();
+        let mut rec = self.recovery.lock().unwrap_or_else(|p| p.into_inner());
+        let mut ev = LostEvent {
+            message,
+            losses: 0,
+            recreated: false,
+            off: false,
+            reopen_error: None,
+        };
+        if rec.on_loss() == Action::Recreate {
+            match crate::recover::reopen(&self.choice, old.adapter_entry()) {
+                Ok(new) => {
+                    *self.dev.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(new);
+                    rec.recreated();
+                    ev.recreated = true;
+                }
+                Err(e) => {
+                    rec.failed();
+                    ev.reopen_error = Some(e.to_string());
+                }
+            }
+        }
+        ev.losses = rec.losses;
+        ev.off = rec.off;
+        drop(rec);
+        let cb = self
+            .lost_callback
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if let Some(cb) = cb {
+            cb(&ev);
+        }
     }
 
     /// The GPU memory budget.
@@ -355,18 +466,39 @@ impl WgpuExecutor {
         cancel: &dyn CancelFlag,
         job: &mut GpuJob<'_>,
     ) -> Result<(), GpuError> {
-        if self.dev.is_lost() {
+        if self.is_off() {
             return Err(GpuError::DeviceLost);
         }
         let _reservation = self.budget.reserve(reserve_bytes, cancel)?;
         let _lane = self.lane.lock().unwrap_or_else(|p| p.into_inner());
+        // GP1b: a loss between jobs is handled here: the device is created again (or the
+        // executor turns off) and this job reports the loss, so the engine counts every loss
+        // exactly once; the next job runs on the new device.
+        if self.device().is_lost() {
+            self.handle_loss();
+            self.c.jobs_failed.fetch_add(1, Ordering::Relaxed);
+            return Err(GpuError::DeviceLost);
+        }
+        if self.is_off() {
+            self.c.jobs_failed.fetch_add(1, Ordering::Relaxed);
+            return Err(GpuError::DeviceLost);
+        }
         self.cancel_requested.store(false, Ordering::Relaxed);
         self.c.jobs_run.fetch_add(1, Ordering::Relaxed);
         let flag = EitherCancel {
             ext: cancel,
             own: &self.cancel_requested,
         };
-        let r = self.run_locked(&flag, job);
+        let mut r = self.run_locked(&flag, job);
+        // GP1b: a loss during the job fails it; the next job gets the new device.
+        if self.device().is_lost() {
+            self.handle_loss();
+            r = Err(GpuError::DeviceLost);
+        }
+        // GP1b: out of memory empties the pool (best effort; allocations already retried once).
+        if r == Err(GpuError::OutOfMemory) {
+            self.pool.empty_idle();
+        }
         if r.is_err() {
             self.c.jobs_failed.fetch_add(1, Ordering::Relaxed);
         }
@@ -377,7 +509,8 @@ impl WgpuExecutor {
     }
 
     fn run_locked(&self, cancel: &dyn CancelFlag, job: &mut GpuJob<'_>) -> Result<(), GpuError> {
-        let device = self.dev.device();
+        let dev = self.device();
+        let device = dev.device();
         let strip_buf = scoped(device, || {
             Ok(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("terrane-strip"),
@@ -386,15 +519,24 @@ impl WgpuExecutor {
                 mapped_at_creation: false,
             }))
         })?;
+        self.watchdog.arm();
         let mut gx = LaneCtx {
             exec: self,
+            dev: dev.clone(),
             cancel,
             bufs: Vec::new(),
             progs: Vec::new(),
             strip_buf,
             last: None,
+            staging: Vec::new(),
         };
-        let r = catch_unwind(AssertUnwindSafe(|| job(&mut gx))).unwrap_or_else(|p| {
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            gx.fault(FaultSite::JobStart)?;
+            job(&mut gx)?;
+            // GP1b: a job that went past the watchdog limit since its last checkpoint fails.
+            gx.exec.watchdog.check()
+        }))
+        .unwrap_or_else(|p| {
             let msg = p
                 .downcast_ref::<&str>()
                 .map(|s| (*s).to_string())
@@ -405,7 +547,8 @@ impl WgpuExecutor {
             )))
         });
         // Finish the queue so no work of this job outlives it.
-        let fin = self.dev.wait(None);
+        let fin = dev.wait(None);
+        self.watchdog.disarm();
         drop(gx);
         match (r, fin) {
             (Ok(()), Ok(())) => Ok(()),
@@ -418,7 +561,7 @@ impl WgpuExecutor {
 
 impl GpuExecutor for WgpuExecutor {
     fn caps(&self) -> &GpuCaps {
-        self.dev.caps()
+        &self.caps
     }
 
     fn selftest(&self, type_id: &str, kernel_version: u32) -> SelfTest {
@@ -444,16 +587,19 @@ impl GpuExecutor for WgpuExecutor {
     }
 
     fn shrink(&self, bytes: u64) {
-        // No pool in GP1a (buffers live for one job); GP1b shrinks its pool here.
-        self.shrunk_to.store(bytes, Ordering::Relaxed);
+        self.pool.shrink(bytes);
     }
 
     fn status(&self) -> GpuStatus {
         GpuStatus {
-            adapter: self.dev.caps().adapter_name.clone(),
+            adapter: self.caps.adapter_name.clone(),
             jobs_run: self.c.jobs_run.load(Ordering::Relaxed),
-            device_losses: u32::from(self.dev.is_lost()),
-            pool_bytes: 0,
+            // losses acted on, plus a loss seen by the callback and not yet acted on
+            device_losses: {
+                let r = self.recovery();
+                r.losses + u32::from(!r.off && self.device().is_lost())
+            },
+            pool_bytes: self.pool.bytes(),
             budget_bytes: self.budget.limit(),
             bench_report: false,
         }
@@ -463,6 +609,38 @@ impl GpuExecutor for WgpuExecutor {
 struct LaneBuf {
     buf: wgpu::Buffer,
     words: u64,
+    /// GP1b: the pool lease, given back when the job ends.
+    lease: Option<Lease<wgpu::Buffer>>,
+}
+
+impl LaneBuf {
+    /// Bytes bound and read (the pooled buffer can be larger).
+    fn bytes(&self) -> u64 {
+        (self.words * 4).max(4)
+    }
+}
+
+/// Do an injected fault on the device path (GP1b; see `fault.rs`). `Corrupt` is handled at
+/// the readback site only.
+fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<(), GpuError> {
+    match kind {
+        FaultKind::OutOfMemory => Err(GpuError::OutOfMemory),
+        FaultKind::Unsupported => Err(GpuError::Unsupported),
+        FaultKind::Validation => crate::fault::provoke_validation(dev.device()),
+        FaultKind::DeviceLost => {
+            crate::fault::lose_device(dev.device());
+            Ok(())
+        }
+        FaultKind::Stall(d) => {
+            std::thread::sleep(d);
+            Ok(())
+        }
+        FaultKind::Cancel => {
+            exec.cancel_current();
+            Ok(())
+        }
+        FaultKind::Corrupt => Ok(()),
+    }
 }
 
 struct LaneProg {
@@ -475,47 +653,89 @@ struct LaneProg {
 /// The [`GpuCtx`] of one job of a [`WgpuExecutor`].
 struct LaneCtx<'e> {
     exec: &'e WgpuExecutor,
+    dev: Arc<GpuDevice>,
     cancel: &'e dyn CancelFlag,
     bufs: Vec<LaneBuf>,
     progs: Vec<LaneProg>,
     strip_buf: wgpu::Buffer,
     last: Option<wgpu::SubmissionIndex>,
+    /// GP1b: RAM charges of upload staging, released when the next wait finished.
+    staging: Vec<RamGuard>,
+}
+
+impl Drop for LaneCtx<'_> {
+    fn drop(&mut self) {
+        for b in self.bufs.drain(..) {
+            if let Some(l) = b.lease {
+                self.exec.pool.release(l);
+            }
+        }
+    }
 }
 
 impl LaneCtx<'_> {
     fn dev(&self) -> &GpuDevice {
-        &self.exec.dev
+        &self.dev
     }
 
-    /// A storage buffer of `words` values; refused when over the binding or buffer limit.
+    /// Count a fault site and do the fault that fires there, if any (GP1b).
+    fn fault(&mut self, site: FaultSite) -> Result<(), GpuError> {
+        match self.exec.faults.hit(site) {
+            None => Ok(()),
+            Some(k) => apply_fault(self.exec, &self.dev, k),
+        }
+    }
+
+    /// A storage buffer of `words` values from the pool; refused when over the binding or
+    /// buffer limit. A reused buffer is cleared (no `init`) or overwritten (`init`).
     fn new_buf(&mut self, words: u64, init: Option<&[u8]>) -> Result<GpuBuf, GpuError> {
+        self.exec.watchdog.check()?;
         let bytes = words.checked_mul(4).ok_or(GpuError::Unsupported)?;
         if !self.dev().caps().fits_buffer(bytes) {
             return Err(GpuError::Unsupported);
         }
+        let size = bytes.max(4);
         let id = u32::try_from(self.bufs.len()).map_err(|_| GpuError::OutOfMemory)?;
-        let device = self.exec.dev.device();
-        let queue = self.exec.dev.queue();
-        let buf = scoped(device, || {
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: bytes.max(4),
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_SRC
-                    | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            if let Some(data) = init
-                && !data.is_empty()
-            {
-                queue.write_buffer(&b, 0, data);
+        let exec = self.exec;
+        let dev = self.dev.clone();
+        let mut alloc = |class: u64| -> Result<wgpu::Buffer, GpuError> {
+            if let Some(k) = exec.faults.hit(FaultSite::Alloc) {
+                apply_fault(exec, &dev, k)?;
             }
-            Ok(b)
-        })?;
+            crate::pool::create_storage(dev.device(), class)
+        };
+        let lease = exec.pool.acquire(size, &mut alloc)?;
+        let buf = lease.buffer().clone();
+        let device = self.dev.device();
+        let queue = self.dev.queue();
+        let data = init.filter(|d| !d.is_empty());
+        let staged = data.and_then(|d| exec.pool.staging(d.len() as u64));
+        let written = scoped(device, || {
+            match data {
+                Some(d) => queue.write_buffer(&buf, 0, d),
+                None if lease.reused() => {
+                    let mut enc =
+                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                    enc.clear_buffer(&buf, 0, Some(size));
+                    queue.submit([enc.finish()]);
+                }
+                None => {} // wgpu zero-initialises new buffers
+            }
+            Ok(())
+        });
+        if let Err(e) = written {
+            exec.pool.release(lease);
+            return Err(e);
+        }
+        self.staging.extend(staged);
         if let Some(d) = init {
             self.exec.c.up.fetch_add(d.len() as u64, Ordering::Relaxed);
         }
-        self.bufs.push(LaneBuf { buf, words });
+        self.bufs.push(LaneBuf {
+            buf,
+            words,
+            lease: Some(lease),
+        });
         Ok(GpuBuf::from_raw(id))
     }
 
@@ -526,6 +746,8 @@ impl LaneCtx<'_> {
     }
 
     fn check_cancel(&self) -> Result<(), GpuError> {
+        // GP1b: the watchdog first (a stalled job is a timeout, not a cancel).
+        self.exec.watchdog.check()?;
         if self.cancel.is_cancelled() {
             Err(GpuError::Cancelled)
         } else {
@@ -536,15 +758,17 @@ impl LaneCtx<'_> {
 
 impl GpuCtx for LaneCtx<'_> {
     fn caps(&self) -> &GpuCaps {
-        self.exec.dev.caps()
+        &self.exec.caps
     }
 
     fn upload(&mut self, f: &Field) -> Result<GpuBuf, GpuError> {
+        self.fault(FaultSite::Upload)?;
         let data: &[u8] = bytemuck::cast_slice(f.data());
         self.new_buf(f.data().len() as u64, Some(data))
     }
 
     fn upload_raw(&mut self, words: &[u32]) -> Result<GpuBuf, GpuError> {
+        self.fault(FaultSite::Upload)?;
         self.new_buf(words.len() as u64, Some(bytemuck::cast_slice(words)))
     }
 
@@ -565,7 +789,7 @@ impl GpuCtx for LaneCtx<'_> {
                 "program `{id}` has no source"
             )));
         }
-        let (hash, module) = self.exec.dev.module(wgsl).map_err(|e| match e {
+        let (hash, module) = self.dev.module(wgsl).map_err(|e| match e {
             GpuError::Validation(m) => GpuError::Validation(format!("program `{id}`: {m}")),
             other => other,
         })?;
@@ -594,7 +818,7 @@ impl GpuCtx for LaneCtx<'_> {
         grid: [u32; 2],
     ) -> Result<(), GpuError> {
         self.check_cancel()?;
-        let caps = self.exec.dev.caps();
+        let caps = self.dev.caps();
         let max_bufs = GpuCaps::MAX_KERNEL_BUFFERS.min(caps.max_storage_buffers_per_shader_stage);
         if binds.len() as u64 > u64::from(max_bufs) {
             return Err(GpuError::Validation(format!(
@@ -609,7 +833,8 @@ impl GpuCtx for LaneCtx<'_> {
         let (id, hash, module, entry) = (prog.id, prog.hash, prog.module.clone(), prog.entry);
         let mut buffers = Vec::with_capacity(binds.len());
         for b in binds {
-            buffers.push(self.buf(b.buf)?.buf.clone());
+            let lb = self.buf(b.buf)?;
+            buffers.push((lb.buf.clone(), lb.bytes()));
         }
         if grid[0] == 0 || grid[1] == 0 {
             return Ok(());
@@ -619,20 +844,14 @@ impl GpuCtx for LaneCtx<'_> {
             return Err(GpuError::Unsupported);
         }
         let ubytes = (uniforms.len().max(16)).next_multiple_of(16) as u64;
-        if ubytes
-            > self
-                .exec
-                .dev
-                .device()
-                .limits()
-                .max_uniform_buffer_binding_size
-        {
+        if ubytes > self.dev.device().limits().max_uniform_buffer_binding_size {
             return Err(GpuError::Unsupported);
         }
         let writable: Vec<bool> = binds.iter().map(|b| b.writable).collect();
         let layout = LayoutKey::of(&writable)
             .ok_or_else(|| GpuError::Validation("more than 8 buffers bound".into()))?;
-        let dev = &self.exec.dev;
+        let dev = self.dev.clone();
+        let pipelines_before = dev.cached_pipelines();
         let (pipeline, bgl) = dev
             .pipeline(hash, &module, entry, layout)
             .map_err(|e| match e {
@@ -641,6 +860,11 @@ impl GpuCtx for LaneCtx<'_> {
                 }
                 other => other,
             })?;
+        // GP1b: the first dispatch of a new pipeline on a software adapter (LLVM compile) does
+        // not count for the watchdog.
+        if dev.caps().is_software() && dev.cached_pipelines() > pipelines_before {
+            self.exec.watchdog.exempt_next();
+        }
         let device = dev.device();
         let queue = dev.queue();
         let bind_group = scoped(device, || {
@@ -665,10 +889,15 @@ impl GpuCtx for LaneCtx<'_> {
                     resource: ubuf.as_entire_binding(),
                 },
             ];
-            for (i, b) in buffers.iter().enumerate() {
+            for (i, (b, bytes)) in buffers.iter().enumerate() {
+                // GP1b: bind only the requested bytes of a pooled buffer
                 entries.push(wgpu::BindGroupEntry {
                     binding: terrane_core::gpu::wgsl::BIND_FIRST_BUFFER + i as u32,
-                    resource: b.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: b,
+                        offset: 0,
+                        size: NonZeroU64::new(*bytes),
+                    }),
                 });
             }
             Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -680,6 +909,7 @@ impl GpuCtx for LaneCtx<'_> {
         let rows = self.exec.strip_rows();
         for s in strips(grid, rows) {
             self.check_cancel()?;
+            self.fault(FaultSite::Dispatch)?;
             let t = Instant::now();
             let index = scoped(device, || {
                 queue.write_buffer(&self.strip_buf, 0, bytemuck::bytes_of(&s));
@@ -711,7 +941,21 @@ impl GpuCtx for LaneCtx<'_> {
 
     fn checkpoint(&mut self) -> Result<(), GpuError> {
         self.exec.c.checkpoints.fetch_add(1, Ordering::Relaxed);
-        self.exec.dev.wait(self.last.take())?;
+        // GP1b: the wait is bounded by the watchdog's time left; a finished wait pets it.
+        self.fault(FaultSite::Checkpoint)?;
+        let wd = &self.exec.watchdog;
+        wd.check()?;
+        let budget = wd.wait_budget(self.dev.wait_limit());
+        match self.dev.wait_at_most(self.last.take(), budget) {
+            Ok(()) => {}
+            Err(GpuError::Timeout) => {
+                wd.fire();
+                return Err(GpuError::Timeout);
+            }
+            Err(e) => return Err(e),
+        }
+        self.staging.clear();
+        wd.pet();
         self.check_cancel()
     }
 
@@ -725,6 +969,15 @@ impl GpuCtx for LaneCtx<'_> {
 
     fn readback(&mut self, b: GpuBuf, kind: FieldKind, core: Region) -> Result<Field, GpuError> {
         self.check_cancel()?;
+        let corrupt = match self.exec.faults.hit(FaultSite::Readback) {
+            Some(FaultKind::Corrupt) => true,
+            Some(k) => {
+                apply_fault(self.exec, &self.dev, k)?;
+                self.check_cancel()?;
+                false
+            }
+            None => false,
+        };
         let lb = self.buf(b)?;
         let want = crate::readback::expected_words(kind, &core);
         if lb.words != want {
@@ -733,8 +986,17 @@ impl GpuCtx for LaneCtx<'_> {
                 lb.words, core.w, core.h
             )));
         }
-        let words = read_words(&self.exec.dev, &lb.buf, lb.words)?;
+        if corrupt {
+            let nan = crate::fault::nan_bytes(lb.words);
+            if !nan.is_empty() {
+                self.dev.queue().write_buffer(&lb.buf, 0, &nan);
+            }
+        }
+        // GP1b: the MAP_READ staging buffer is host memory, charged while it exists.
+        let _staging = self.exec.pool.staging(lb.words * 4);
+        let words = read_words(&self.dev, &lb.buf, lb.words)?;
         self.exec.c.down.fetch_add(lb.words * 4, Ordering::Relaxed);
+        self.exec.watchdog.pet();
         words_to_field(&words, kind, core)
     }
 }
