@@ -196,12 +196,51 @@ pub fn probe_backend(
         b = b.fetch_source(i.id, f).declare(i.id, r);
     }
     if matches!(spec.locality, Locality::Global { .. }) {
-        let g = b
-            .run_prepare(node)
-            .map_err(|e| format!("prepare failed on the probe: {e}"))?;
-        b = b.global(g);
+        b = b.global(probe_prepare(node, region, &world)?);
     }
     Ok(b)
+}
+
+/// Pixel size ratio of the `prepare` grid of a Global node's probe to the probe's own.
+pub const PROBE_PREPARE_RATIO: i64 = 4;
+
+/// The `prepare` state of a Global node for a probe on `region`: `prepare` runs on inputs over
+/// a grid [`PROBE_PREPARE_RATIO`] times coarser that covers the region with a margin, so the
+/// probe is a refine level above S, where a Global kernel does its work (GP4b; at S its tile
+/// phase is a sum with no GPU work and the probe would test nothing).
+fn probe_prepare(
+    node: &dyn Node,
+    region: Region,
+    world: &WorldInfo,
+) -> Result<terrane_core::node::GlobalState, String> {
+    let spec = node.spec();
+    let c = PROBE_PREPARE_RATIO;
+    let margin = 8;
+    let [x0, y0] = region.world_px();
+    let (x1, y1) = (x0 + i64::from(region.w), y0 + i64::from(region.h));
+    let (cx0, cy0) = (x0.div_euclid(c) - margin, y0.div_euclid(c) - margin);
+    let (cx1, cy1) = (
+        (x1 + c - 1).div_euclid(c) + margin,
+        (y1 + c - 1).div_euclid(c) + margin,
+    );
+    let coarse = Region::on_grid(
+        region.px * c as f64,
+        cx0,
+        cy0,
+        u32::try_from(cx1 - cx0).map_err(|e| e.to_string())?,
+        u32::try_from(cy1 - cy0).map_err(|e| e.to_string())?,
+    );
+    let mut p = MemBackend::new(spec, coarse)
+        .with_world(world.clone())
+        .with_seed(PROBE_SEED);
+    for (n, i) in spec.inputs.iter().enumerate() {
+        if let Some(kind) = i.kind.field_kind() {
+            let f = probe_field(kind, coarse, world, n as u32 + 1);
+            p = p.input(i.id, Data::Field(Arc::new(f)));
+        }
+    }
+    p.run_prepare(node)
+        .map_err(|e| format!("prepare failed on the probe: {e}"))
 }
 
 fn record(outcome: Outcome, probe_px: u32, detail: String) -> SelfTestRecord {
@@ -331,6 +370,10 @@ pub fn probe(
     let mut rec = record(Outcome::Passed, side, "within tolerance".into());
     let mut problems = Vec::new();
     for o in ks.outputs.iter().filter(|o| wanted.contains(&o.id)) {
+        // a mask set (Thermal Erosion's `masks`) is compared by the kernel's own tests (GP4b)
+        if let (Some(Data::Masks(_)), Some(Data::Masks(_))) = (cpu.output(o.id), gpu.output(o.id)) {
+            continue;
+        }
         let (Some(Data::Field(c)), Some(Data::Field(g))) = (cpu.output(o.id), gpu.output(o.id))
         else {
             problems.push(format!("output `{}` missing", o.id));

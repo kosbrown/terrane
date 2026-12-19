@@ -5,10 +5,13 @@
 //! metre, `i64`), split into `bed` (the bedrock surface) and `deb` (the loose debris depth on
 //! top). One step is two Jacobi passes over the old state:
 //!
-//! 1. *Weathering* (when `erode_bedrock`): where the surface drops from a cell to a neighbour
-//!    by more than `cliff * distance`, part of the excess bedrock becomes debris
-//!    (`weather * excess / 2` in Talus mode, the whole `excess / 2` in Collapse mode). The
-//!    surface does not move; only the split between the layers changes.
+//! 1. *Weathering* (when `erode_bedrock`): where the bedrock of a cell stands above a
+//!    neighbour's surface by more than `cliff * distance`, part of the excess bedrock becomes
+//!    debris (`weather * excess / 2` in Talus mode, the whole `excess / 2` in Collapse mode).
+//!    The surface does not move; only the split between the layers changes. The excess is
+//!    measured on the bedrock, so rock buried under its own debris stops weathering (impl
+//!    version 2; version 1 measured it on the surface, and the debris layer then grew without
+//!    limit, so a removal mask could sink the terrain by millions of metres).
 //! 2. *Debris flux* over the 8 neighbours: from cell `i` to neighbour `j` the flux is
 //!    `min(rate * w_k * area_i * (h_i - h_j - talus * d) / 2, deb_i / 8)` quanta, where `w_k`
 //!    is the anisotropy weight of the direction. Every edge flux is a pure function of the
@@ -238,7 +241,8 @@ pub fn step(
                 for x in 0..w {
                     let i = y * w + x;
                     let ai = a_of(i);
-                    let hc = cur.surface(i);
+                    // the exposed bedrock above the neighbour's surface
+                    let hc = cur.bed[i];
                     let mut ex = 0.0f64;
                     if ai > 0.0 {
                         for k in 0..8 {
@@ -609,6 +613,59 @@ mod tests {
         let before = cx(&|i| s0.surface(i));
         let after = cx(&|i| r.layers.surface(i));
         assert!(after > before + 0.1, "centre {before} -> {after}");
+    }
+
+    #[test]
+    fn weathering_stops_under_debris() {
+        // GP4b: Collapse with a removal mask once sank the terrain without limit (the excess was
+        // measured on the surface, so buried rock kept weathering every step).
+        let n = 31;
+        let g = Grid {
+            w: n,
+            h: n,
+            px: 1.0,
+        };
+        let h = cone(n, 1.0, 3.0);
+        let init = Layers::from_surface(&h, &vec![0.0; n * n]);
+        let lo = init.bed.iter().min().copied().unwrap();
+        let hi = init.bed.iter().max().copied().unwrap();
+        let rem = vec![0.5f32; n * n];
+        for mode in [Mode::Collapse, Mode::Talus] {
+            let cfg = ThermalCfg {
+                mode,
+                removal_rate: 0.2,
+                anisotropy: 0.7,
+                weather: 1.0,
+                ..ThermalCfg::talus(0.7, 0.2)
+            };
+            let r = run(g, &cfg, None, Some(&rem), init.clone(), 1500, never).unwrap();
+            for i in 0..n * n {
+                let s = r.layers.surface(i);
+                assert!(
+                    s >= lo && s <= hi,
+                    "{mode:?}: surface {s} outside {lo}..{hi}"
+                );
+                assert!(r.layers.deb[i] >= 0 && r.layers.deb[i] <= hi - lo);
+            }
+            // without removal the debris never gets thicker than the relief
+            let r = run(
+                g,
+                &ThermalCfg {
+                    removal_rate: 0.0,
+                    ..cfg
+                },
+                None,
+                None,
+                init.clone(),
+                1500,
+                never,
+            )
+            .unwrap();
+            assert!(
+                r.layers.deb.iter().all(|d| *d >= 0 && *d <= hi - lo),
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]

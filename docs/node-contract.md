@@ -141,8 +141,9 @@ pub trait Node: Send + Sync + 'static {
   for every input, `out.expand_px(halo_px(halo_m, px)).align_to(align_px)`
   (`node::default_input_requests`, `node::plan_inputs`; `halo_px` is a ceil that ignores float
   noise below 1e-9 px).
-- `GlobalState(Arc<dyn SimState>)`; `SimState: Any + Send + Sync { fn bytes(&self) -> u64 }`;
-  read in the tile phase with `ctx.global::<T>()`.
+- `GlobalState(Arc<dyn SimState>)`; `SimState: Any + Send + Sync { fn bytes(&self) -> u64;
+  fn field(&self, id: &str) -> Option<&Field> { None } }`; read in the tile phase with
+  `ctx.global::<T>()`, or by name with `ctx.global_field(id)` (row 12).
 - `ActionResult::{ParamEdits(Vec<ParamEdit{param, value}>), GraphEdits(GraphPatch),
   FileWritten(PathBuf), Paths(PathSet), Palette(terrane_color::Palette),
   ResourceEdit(ResourceId, Resource), Image(Field)}`; the app applies one result as one undo step.
@@ -326,6 +327,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 9 | The planner calls `halo_m`, `align_px` and `input_regions` inside `catch_unwind`: a panic there fails the node's step with `NodeError::Panic` (it used to unwind through `evaluate`). An infinite halo, or an input region above `eval::engine::MAX_INPUT_SIDE_PX` (2^22) px a side, fails the step with `Contract`. `GraphDoc::topo_order` no longer reports an edge from a missing node as a loop; `Field::get_clamped` of an empty field gives 0; `Params::normalize` also rejects non-finite `Region` and `Paths` values (section 3) | `eval/engine.rs`, `graph.rs`, `field.rs`, `params.rs` | M0 verification (engine) |
 | 10 | `Engine::with_pool(self, Arc<EvalPool>) -> Self` (the engine uses a process's own evaluation pool for requests of its size) and `Engine::pool_for(&self, threads) -> Result<Arc<EvalPool>, EvalError>` (public form of the internal pool lookup; 0 threads counts as 1). Additive; the CLI keeps one pool per process and hands it to the GPU executor (`ExecutorOptions::eval_pool`) | `eval/engine.rs` | M0 gaps round 2 (E9, GP1a) |
 | 11 | `EvalCtx`, `PrepareCtx` and `ActionCtx` get `cancel_handle() -> Option<Arc<AtomicBool>>` (reads `CtxBackend::cancel_handle`), so a node can hand the request's cancel flag to the terrane-light kernels (`horizon_scan`, `sun_shadow`, `CoarseShadow::compute`), which check it inside their parallel loops. Additive | `ctx.rs` | N16 |
+| 12 | `SimState::field(&self, id) -> Option<&Field>` (default `None`), `GlobalState::field(id)` and `EvalCtx::global_field(id)`: named fields of the `prepare` state, for the node's GPU kernel, which lives in another crate and cannot name the state type. Additive | `node.rs`, `ctx.rs` | GP4b |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

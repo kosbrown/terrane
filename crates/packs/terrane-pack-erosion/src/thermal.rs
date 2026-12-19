@@ -145,6 +145,8 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 1_400.0,
         mem_layers: 10,
     },
+    // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)
+    impl_version: 2,
     ..NodeSpec::new("erosion.thermal_erosion", "Thermal Erosion", "erosion")
 };
 
@@ -168,6 +170,8 @@ pub static APRON_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 1_200.0,
         mem_layers: 8,
     },
+    // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)
+    impl_version: 2,
     ..NodeSpec::new("erosion.talus_apron", "Talus Apron", "erosion")
 };
 
@@ -201,6 +205,19 @@ impl SimState for ThermalState {
         .iter()
         .map(|f| f.bytes())
         .sum()
+    }
+
+    /// The state fields by name, for the GPU kernel of the tile phase (GP4b): `in_s`,
+    /// `delta`, `debris`, `wear`, `soil`.
+    fn field(&self, id: &str) -> Option<&Field> {
+        match id {
+            "in_s" => Some(&self.in_s),
+            "delta" => Some(&self.delta),
+            "debris" => Some(&self.debris),
+            "wear" => Some(&self.wear),
+            "soil" => Some(&self.soil),
+            _ => None,
+        }
     }
 }
 

@@ -249,6 +249,12 @@ impl<'a> EvalCtx<'a> {
         self.backend.global_state().and_then(|g| g.get::<T>())
     }
 
+    /// A named field of the `prepare` result ([`SimState::field`]), for code that cannot name
+    /// its type (the node's GPU kernel).
+    pub fn global_field(&self, id: &str) -> Option<&Field> {
+        self.backend.global_state().and_then(|g| g.field(id))
+    }
+
     /// Global nodes: this node's output one refine level below, upsampled onto the region (at most
     /// 4x).
     pub fn parent(&self, output: &str) -> Option<&Field> {
@@ -1009,6 +1015,7 @@ mod tests {
         assert_eq!(ctx.coarse("height").map(|f| f.w()), Some(16));
         assert!(ctx.parent("height").is_some());
         assert_eq!(ctx.global::<St>().map(|s| s.0), Some(9));
+        assert!(ctx.global_field("delta").is_none());
         assert!(ctx.resource(ResourceId(1)).is_some());
         assert!(ctx.resource(ResourceId(2)).is_none());
         assert_eq!(ctx.level().ratio_to_parent, 4);

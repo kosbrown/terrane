@@ -6,7 +6,8 @@ scree and debris aprons below steep rock, deep cuts, droplet rills, and washed d
 **Where it runs.** The `prepare` step of Hydraulic Erosion, Cut Deepen, Thermal Erosion and
 Talus Apron, and every droplet step (Hydraulic Erosion's tile phase, Debris Settle, Rill
 Lines) run on the CPU only. GP4b attaches a GPU kernel to the tile phase of Thermal Erosion
-only; the CPU result is the reference. Results do not depend on the thread count (bit-equal for
+only; the CPU result is the reference. The GPU kernel only helps on preview rungs and builds
+finer than S: rungs at or below S do not use it (there is no detail step to run there). Results do not depend on the thread count (bit-equal for
 1 and 4 threads) or on the tiling.
 
 | Node | Type id | Locality | Outputs |
@@ -78,7 +79,8 @@ debris are kept as two layers in integer quanta of 1/65536 m, so no material is 
 - **Detail steps** (Detail): steps at each finer level above S (pyramid 1/4, 1/2, 1 of the
   request, `align_px` 4). 0 adds no detail.
 - **Mode** (Solve): Talus: steep rock weathers slowly into debris. Collapse: the whole excess
-  falls at once.
+  falls at once. Only rock that stands out of its own debris weathers: rock buried under
+  debris is protected.
 - **Erode bedrock** (Solve): off: only the debris input moves.
 - **Weathering**, **Rate** (Solve): how fast steep rock turns into debris (Talus mode) and the
   share of the extra slope that moves per step.
