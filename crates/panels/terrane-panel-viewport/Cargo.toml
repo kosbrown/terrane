@@ -17,3 +17,8 @@ terrane-ui-kit.workspace = true
 egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+glam.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+terrane-pack-trial.workspace = true

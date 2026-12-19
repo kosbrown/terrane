@@ -1,0 +1,43 @@
+# A8 Paint tool on the landscape fixture: "Paint..." on the Blur mask adds a paint-mask node,
+# selects it and enters the Paint tool. With the downstream Stack pinned, strokes go into the
+# selected paint-mask layer (not the pinned node). Each stroke and each dab is one undo step.
+{"caption": "Open the landscape fixture and select the Blur node", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.select", "args": {"nodes": [5]}}
+{"action": "graph.pin"}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"assert": {"all": [{"state": "/panels/viewport/pinned", "eq": "Stack"}, {"state": "/history/len", "eq": 0}]}}
+{"caption": "Paint... on the mask input adds a paint-mask node and enters the Paint tool", "seconds": 2}
+{"click": {"label": "Paint Mask"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "paint"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 11}, {"state": "/selection/primary", "eq": 10}, {"state": "/history/len", "eq": 1}, {"state": "/panels/viewport/tool/name", "eq": "Paint"}, {"state": "/panels/viewport/tool/detail/node", "eq": 10}, {"state": "/panels/viewport/tool/detail/strokes", "eq": 0}, {"state": "/panels/viewport/tool/detail/mask", "eq": true}, {"state": "/panels/viewport/pinned", "eq": "Stack"}]}}
+{"caption": "One stroke is one undo step; the pinned Stack stays pinned", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.3, 0.45]}, "to": {"pane": "viewport", "uv": [0.7, 0.55]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 1}, {"state": "/history/len", "eq": 2}, {"state": "/history/undo_label", "eq": "Paint stroke"}, {"state": "/panels/viewport/pinned", "eq": "Stack"}, {"state": "/selection/primary", "eq": 10}]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.3]}, "to": {"pane": "viewport", "uv": [0.45, 0.7]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 2}, {"state": "/history/len", "eq": 3}]}}
+{"caption": "A click is a dab", "seconds": 1}
+{"click": {"pane": "viewport", "uv": [0.6, 0.3]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 3}, {"state": "/history/len", "eq": 4}]}}
+{"screenshot": "paint_strokes.png"}
+{"caption": "Erase mode: an erase stroke is one more step", "seconds": 2}
+{"click": {"label": "Erase"}}
+{"assert": {"state": "/panels/viewport/tool/detail/mode", "eq": "Erase"}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.3, 0.5]}, "to": {"pane": "viewport", "uv": [0.7, 0.5]}, "steps": 12}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 4}, {"state": "/history/len", "eq": 5}]}}
+{"screenshot": "paint_erase.png"}
+{"caption": "Undo takes back one stroke at a time", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 3}, {"state": "/history/len", "eq": 4}, {"state": "/history/can_redo", "eq": true}]}}
+{"key": "Escape"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "navigate"}, {"state": "/selection/primary", "eq": 10}]}}
+{"dump_ui": "paint_mask.json"}

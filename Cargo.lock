@@ -4386,10 +4386,13 @@ name = "terrane-panel-viewport"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
+ "image",
  "serde",
  "serde_json",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
 ]
 
