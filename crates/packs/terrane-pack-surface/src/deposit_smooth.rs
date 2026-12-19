@@ -44,6 +44,9 @@ pub const FINE_STEPS: u32 = 3;
 pub const TOP_STEPS: u32 = 10;
 /// Most pyramid levels above the request.
 pub const MAX_LEVELS: u32 = 12;
+/// Largest margin of the working area around the request, in request pixels (see
+/// [`Levels::new`]). 4096 keeps a 1024 px tile's working area below about 9,300 px a side.
+pub const MAX_MARGIN_PX: u32 = 4096;
 
 static PARAMS: &[ParamSpec] = &[
     metres_log("radius", "Radius", (0.5, 5000.0), (5.0, 500.0), 40.0)
@@ -77,6 +80,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("height", "height")),
     cost: cost(60.0),
+    // 2: the working area is bounded (MAX_MARGIN_PX); the M2 contract verifier.
+    impl_version: 2,
     ..NodeSpec::new("surface.deposit_smooth", "Deposit Smooth", "surface")
 };
 
@@ -112,7 +117,18 @@ impl Levels {
         };
         let mut steps = vec![FINE_STEPS; top as usize + 1];
         steps[top as usize] = n_top;
-        Self { top, steps }
+        let mut l = Self { top, steps };
+        // Bound the working area: a large radius at a fine pixel size would read (and copy)
+        // a margin of about seven radii in request pixels, gigabytes per tile at a 256K grid
+        // or with a radius of kilometres at a 4K build. Above MAX_MARGIN_PX the pyramid gets
+        // fewer levels, with the most steps on its top: the spread is then shorter than the
+        // radius (about MAX_MARGIN_PX / 7 pixels), but the node keeps working.
+        while l.top > 0 && l.margin() > MAX_MARGIN_PX {
+            l.top -= 1;
+            l.steps.truncate(l.top as usize + 1);
+            l.steps[l.top as usize] = TOP_STEPS;
+        }
+        l
     }
 
     /// Pixels (at level 0) the working area must reach beyond the request so that the edge of
@@ -340,6 +356,26 @@ mod tests {
         let l = Levels::new(10.0, 16.0);
         assert_eq!((l.top, l.steps[0]), (0, 1));
         assert_eq!(Levels::new(1.0, 100.0).steps[0], 0);
+    }
+
+    #[test]
+    fn working_area_is_bounded_at_fine_pixel_sizes() {
+        // radius 40 m at the far corner of a 256K grid of a 5 km world (0.02 m pixels) asked
+        // for a margin of about 16,000 px (a 4.3 GB working area) and aborted the process
+        // (found by the M2 contract verifier).
+        for (radius, px) in [(40.0, 5120.0 / 262_144.0), (5000.0, 4.0), (5000.0, 1e-3)] {
+            let l = Levels::new(radius, px);
+            assert!(
+                l.margin() <= MAX_MARGIN_PX,
+                "{radius} m at {px} m: {}",
+                l.margin()
+            );
+            assert_eq!(l.steps.len(), l.top as usize + 1);
+            assert!(l.top >= 6, "{radius} m at {px} m: top {}", l.top);
+        }
+        // below the bound nothing changes
+        let l = Levels::new(40.0, 1.0);
+        assert_eq!((l.top, l.steps.len()), (5, 6));
     }
 
     #[test]

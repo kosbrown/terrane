@@ -102,6 +102,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("height", "height")),
     cost: cost(800.0),
+    // 2: its Deposit Smooth stage has a bounded working area; the M2 contract verifier.
+    impl_version: 2,
     ..NodeSpec::new("surface.surface_style", "Surface Style", "surface")
 };
 
