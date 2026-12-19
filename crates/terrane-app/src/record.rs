@@ -198,7 +198,8 @@ pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
 ///
 /// The prefs are read from `--config-dir`, else `$XDG_CONFIG_HOME/terrane` (A1's
 /// `with_config_dir`; before M1 gaps r1 b2 the app never read or wrote them), and
-/// `--preview-res` is the preview resolution cap of this run.
+/// `--preview-res` is the preview resolution cap of this run. `--theme` and `--ui-scale` are the
+/// appearance prefs of this run (as `--compute`, they are written back if the prefs are saved).
 pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
     let mut state = AppState::new(registry).with_config_dir(args.config_dir.clone());
     state
@@ -209,6 +210,15 @@ pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
     }
     if let Some(r) = args.preview_res {
         state.prefs.preview.res_cap = r.clamp(256, 8192);
+    }
+    // `--theme` and `--ui-scale` are the appearance of this run: in the prefs, so the core shows
+    // them and Ctrl+Shift+D / Ctrl+= step from them (the prefs' Reduce motion and Increase
+    // contrast stay; `--no-animations` forces Reduce motion through the host info)
+    if let Some(m) = args.theme {
+        state.prefs.ui.set_theme_mode(m);
+    }
+    if let Some(u) = args.ui_scale {
+        state.prefs.ui.scale = terrane_app_core::state::prefs::clamp_scale(u);
     }
     if args.compute.is_some() || args.preview_res.is_some() {
         state
@@ -629,6 +639,53 @@ mod tests {
             ]),
         );
         assert_eq!(s.prefs.preview.res_cap, 512);
+    }
+
+    /// M1 gaps r2 b2: the saved appearance prefs reach the state, `--theme` and `--ui-scale` go
+    /// over them for this run, and the core shows the result from the first frame.
+    #[test]
+    fn appearance_prefs_and_flags_reach_the_core() {
+        use terrane_app_core::core::AppCore;
+        use terrane_app_core::ctx::{GpuHandles, HostInfo};
+        use terrane_ui_kit::theme::ThemeMode;
+        let reg = Arc::new(Registry::new());
+        let cfg = tempfile::tempdir().unwrap();
+        let mut p = terrane_app_core::state::prefs::Prefs::default();
+        p.ui.theme = "light".into();
+        p.ui.scale = 1.1;
+        p.ui.reduce_motion = true;
+        p.ui.increase_contrast = true;
+        p.save(cfg.path()).unwrap();
+        let cfg_s = cfg.path().to_string_lossy().into_owned();
+        let run = |args: &Args| {
+            let mut core = AppCore::new(Vec::new(), HostInfo::default());
+            core.set_theme(crate::eframe_host::theme_settings(args));
+            let mut core = core.with_state(app_state(reg.clone(), args));
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                core.ui(ui, &GpuHandles::none())
+            });
+            out.textures_delta.clear();
+            core
+        };
+        let core = run(&Args::parse_from(["terrane-app", "--config-dir", &cfg_s]));
+        let t = core.theme();
+        assert_eq!((t.mode, t.ui_scale), (ThemeMode::Light, 1.1));
+        assert!(t.reduce_motion && t.increase_contrast);
+        let core = run(&Args::parse_from([
+            "terrane-app",
+            "--config-dir",
+            &cfg_s,
+            "--theme",
+            "dark",
+            "--ui-scale",
+            "1.5",
+        ]));
+        let t = core.theme();
+        assert_eq!((t.mode, t.ui_scale), (ThemeMode::Dark, 1.5));
+        assert!(t.reduce_motion && t.increase_contrast);
+        assert_eq!(core.app().prefs.ui.theme, "dark");
+        assert_eq!(core.app().prefs.ui.scale, 1.5);
     }
 
     /// Tier A: the sample scripts of `tests/ui/_harness` on the kittest host (own lavapipe

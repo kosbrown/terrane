@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
 use terrane_core::project::resources::write_atomic;
+use terrane_ui_kit::theme::{ThemeMode, ThemeSettings};
 
 /// File name inside the config folder.
 pub const PREFS_FILE: &str = "prefs.json";
@@ -71,6 +72,39 @@ impl Default for UiPrefs {
             scale: 1.0,
             reduce_motion: false,
             increase_contrast: false,
+        }
+    }
+}
+
+impl UiPrefs {
+    /// The theme mode of `theme`; an unknown name is Dark.
+    pub fn theme_mode(&self) -> ThemeMode {
+        match self.theme.as_str() {
+            "light" => ThemeMode::Light,
+            "system" => ThemeMode::MatchSystem,
+            _ => ThemeMode::Dark,
+        }
+    }
+
+    /// Store `mode` as its name (`dark`, `light`, `system`).
+    pub fn set_theme_mode(&mut self, mode: ThemeMode) {
+        self.theme = match mode {
+            ThemeMode::Dark => "dark",
+            ThemeMode::Light => "light",
+            ThemeMode::MatchSystem => "system",
+        }
+        .into();
+    }
+
+    /// `base` with the appearance of these prefs (mode, scale, Reduce motion, Increase
+    /// contrast); the accent stays that of `base`.
+    pub fn apply_to(&self, base: ThemeSettings) -> ThemeSettings {
+        ThemeSettings {
+            mode: self.theme_mode(),
+            ui_scale: clamp_scale(self.scale),
+            reduce_motion: self.reduce_motion,
+            increase_contrast: self.increase_contrast,
+            ..base
         }
     }
 }
@@ -255,6 +289,38 @@ mod compute_policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_prefs_map_to_theme_settings() {
+        let mut u = UiPrefs::default();
+        assert_eq!(u.theme_mode(), ThemeMode::Dark);
+        for m in ThemeMode::ALL {
+            u.set_theme_mode(m);
+            assert_eq!(u.theme_mode(), m);
+        }
+        u.theme = "purple".into();
+        assert_eq!(u.theme_mode(), ThemeMode::Dark);
+        let u = UiPrefs {
+            theme: "light".into(),
+            scale: 1.1,
+            reduce_motion: true,
+            increase_contrast: true,
+        };
+        let base = ThemeSettings {
+            ui_scale: 1.7,
+            ..ThemeSettings::default()
+        };
+        let s = u.apply_to(base);
+        assert_eq!(s.mode, ThemeMode::Light);
+        assert_eq!(s.ui_scale, 1.1);
+        assert!(s.reduce_motion && s.increase_contrast);
+        assert_eq!(s.accent, base.accent);
+        let wild = UiPrefs {
+            scale: f32::NAN,
+            ..UiPrefs::default()
+        };
+        assert_eq!(wild.apply_to(base).ui_scale, 1.0);
+    }
 
     #[test]
     fn defaults_round_trip_and_unknown_keys_are_kept() {

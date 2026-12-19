@@ -41,8 +41,8 @@ use crate::ctx::{DEVICE_LOST_MESSAGE, GpuHandles, HostInfo, HostRequests};
 use crate::file_browser::{BrowserOutcome, FileBrowser, FileChoice};
 use crate::keymap::{KeyContext, Keymap};
 use crate::panel::{AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot};
+use crate::state::prefs::UiPrefs;
 use crate::state::{AppState, FileRequest};
-use terrane_ui_kit::theme::ThemeMode;
 
 /// Product name in the window title.
 pub const APP_NAME: &str = "Terrane";
@@ -156,7 +156,10 @@ pub struct AppCore {
     app: AppState,
     keymap: Keymap,
     custom_autosave: bool,
-    synced_ui: Option<(String, f32, &'static str)>,
+    /// The editor tab of the state last selected (`None` before the first frame).
+    synced_tab: Option<&'static str>,
+    /// The appearance prefs last copied into `theme` (`None`: copy them at the next frame).
+    synced_look: Option<UiPrefs>,
     /// A2: the automation's virtual clock (seconds) for the next frame, instead of the wall
     /// clock.
     virtual_clock: Option<f64>,
@@ -200,7 +203,8 @@ impl AppCore {
             app: AppState::default(),
             keymap: Keymap::new(),
             custom_autosave: false,
-            synced_ui: None,
+            synced_tab: None,
+            synced_look: None,
             virtual_clock: None,
             typing_last_frame: false,
         }
@@ -220,9 +224,11 @@ impl AppCore {
         self
     }
 
-    /// Theme settings (applied at the start of the next frame).
+    /// Theme settings (applied at the start of the next frame). They stay until the appearance
+    /// prefs change or [`AppCore::with_state`] brings new prefs.
     pub fn set_theme(&mut self, settings: ThemeSettings) {
         self.theme = settings;
+        self.synced_look = Some(self.app.prefs.ui.clone());
     }
 
     pub fn theme(&self) -> ThemeSettings {
@@ -569,8 +575,12 @@ impl AppCore {
     }
 
     /// Replace the app state (document, prefs, registry and bridge), keeping the panel list.
+    /// Its appearance prefs (theme, UI scale, Reduce motion, Increase contrast) apply at the next
+    /// frame, over earlier [`AppCore::set_theme`] settings; the hosts put the command line's
+    /// `--theme` and `--ui-scale` into these prefs.
     pub fn with_state(mut self, app: AppState) -> Self {
         self.app = app;
+        self.synced_look = None;
         self.with_panel_list()
     }
 
@@ -604,32 +614,17 @@ impl AppCore {
             Some(t) => self.app.frame_at(t),
             None => self.app.frame(),
         }
-        let ui_now = (
-            self.app.prefs.ui.theme.clone(),
-            self.app.prefs.ui.scale,
-            self.app.ui.editor_tab,
-        );
-        match &self.synced_ui {
-            // first frame: the command line (`--theme`, `--ui-scale`) wins over the prefs
-            None => {}
-            Some(old) if *old == ui_now => {}
-            Some(old) => {
-                if old.0 != ui_now.0 {
-                    self.theme.mode = match ui_now.0.as_str() {
-                        "light" => ThemeMode::Light,
-                        "system" => ThemeMode::MatchSystem,
-                        _ => ThemeMode::Dark,
-                    };
-                }
-                if old.1 != ui_now.1 {
-                    self.theme.ui_scale = ui_now.1;
-                }
-                if old.2 != ui_now.2 {
-                    self.select_tab(PanelId(ui_now.2));
-                }
-            }
+        // the appearance prefs (loaded at start-up, with the command line's `--theme` and
+        // `--ui-scale` put in by the host, then changed by the keys and Settings) drive the theme
+        if self.synced_look.as_ref() != Some(&self.app.prefs.ui) {
+            self.theme = self.app.prefs.ui.apply_to(self.theme);
+            self.synced_look = Some(self.app.prefs.ui.clone());
         }
-        self.synced_ui = Some(ui_now);
+        let tab = self.app.ui.editor_tab;
+        if self.synced_tab.is_some_and(|old| old != tab) {
+            self.select_tab(PanelId(tab));
+        }
+        self.synced_tab = Some(tab);
         // keyboard shortcuts (not while a modal of A1 is open: it handles its own keys)
         if self.app.ui.palette_open || self.app.ui.confirm.is_some() || self.files.is_open() {
             return;
@@ -1267,6 +1262,66 @@ mod tests {
         }];
         let _ = step(&ctx, i, &mut core, &gpu);
         assert_eq!(core.selected_tab(Slot::Editor), Some(PanelId("graph")));
+    }
+
+    /// M1 gaps r2 b2: the saved appearance prefs apply at start-up (theme, UI scale, Reduce
+    /// motion, Increase contrast), and Ctrl+= / Ctrl+Shift+D step from what is shown.
+    #[test]
+    fn saved_appearance_prefs_apply_at_start_up() {
+        use terrane_ui_kit::theme::{ThemeMode, current};
+        let ctx = egui::Context::default();
+        let mut app = AppState::default();
+        app.prefs.ui = UiPrefs {
+            theme: "light".into(),
+            scale: 1.1,
+            reduce_motion: true,
+            increase_contrast: true,
+        };
+        // as the hosts: the command line's settings (none given), then the state with the prefs
+        let mut core = AppCore::new(Vec::new(), HostInfo::default());
+        core.set_theme(ThemeSettings::default());
+        let mut core = core.with_state(app);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        let t = core.theme();
+        assert_eq!(t.mode, ThemeMode::Light);
+        assert_eq!(t.ui_scale, 1.1);
+        assert!(t.reduce_motion && t.increase_contrast);
+        let shown = current(&ctx);
+        assert_eq!(shown.settings, t);
+        assert!(!ctx.global_style().visuals.dark_mode);
+        assert_eq!(ctx.global_style().animation_time, 0.0);
+        // egui takes a new zoom factor at the start of the next frame
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert!((ctx.zoom_factor() - 1.1).abs() < 1e-4);
+        // Ctrl+= steps from the saved 1.1, Ctrl+Shift+D leaves the shown Light
+        core.app_mut().queue_id("view.zoom_in");
+        core.app_mut().queue_id("view.theme");
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.app().prefs.ui.scale, 1.2);
+        assert_eq!(core.theme().ui_scale, 1.2);
+        assert_eq!(core.theme().mode, ThemeMode::Dark);
+        assert!(ctx.global_style().visuals.dark_mode);
+        // turning the accessibility prefs off applies too
+        let mut p = core.app().prefs.clone();
+        p.ui.reduce_motion = false;
+        p.ui.increase_contrast = false;
+        core.app_mut().prefs = p;
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert!(!core.theme().reduce_motion && !core.theme().increase_contrast);
+        assert!(ctx.global_style().animation_time > 0.0);
+        // set_theme after the state wins until the prefs change
+        core.set_theme(ThemeSettings {
+            mode: ThemeMode::Light,
+            ..ThemeSettings::default()
+        });
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.theme().mode, ThemeMode::Light);
+        // a state without saved prefs shows the defaults
+        let mut core =
+            AppCore::new(Vec::new(), HostInfo::default()).with_state(AppState::default());
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.theme(), ThemeSettings::default());
     }
 
     #[test]
