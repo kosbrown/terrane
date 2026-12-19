@@ -4016,6 +4016,8 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-erosion",
  "terrane-testkit",
 ]
 
