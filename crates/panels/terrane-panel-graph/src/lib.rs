@@ -1,3 +1,22 @@
 //! Panel `graph`: graph canvas panel.
 //!
 //! Owner: A3 (the whole crate). egui only, no wgpu.
+//!
+//! - [`GraphPanel`] (in [`canvas`]): the canvas, registered in the editor slot as `graph`.
+//! - [`model`]: ports, kinds, shapes and card geometry.
+//! - [`ops`]: graph edits as pure functions (connect with Convert insertion and loop refusal,
+//!   delete with auto-bridge, insert on a wire, quick-add).
+//! - [`tidy`], [`frames`], [`view`], [`quick_add`], [`perf`].
+
+pub mod canvas;
+pub mod frames;
+pub mod model;
+pub mod ops;
+pub mod perf;
+pub mod quick_add;
+#[cfg(test)]
+mod test_nodes;
+pub mod tidy;
+pub mod view;
+
+pub use canvas::{GraphPanel, PANEL_ID};

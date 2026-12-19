@@ -1,0 +1,173 @@
+//! Performance of the canvas (plan 4): a 300-node graph must take under 3 ms of UI time per frame
+//! in a release build; in debug builds the number is reported, not gated.
+//!
+//! `cargo test --release -p terrane-panel-graph --test perf -- --nocapture`
+//!
+//! UI time = the panel's `canvas_ui` (layout, hit testing, culling, painting into egui shapes),
+//! measured by the panel's own timer over 60 frames with the pointer moving over the canvas. The
+//! whole egui pass and egui's tessellation of the canvas are reported beside it (they are egui's
+//! cost, shared with every other panel, and not part of the gate).
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use egui::{Context, Event, RawInput, Rect, pos2, vec2};
+use terrane_app_core::state::AppState;
+use terrane_app_core::state::document::Document;
+use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
+use terrane_core::project::format::Project;
+use terrane_panel_graph::GraphPanel;
+use terrane_panel_graph::perf::{BUDGET_MS, gated, percentile};
+use terrane_panel_graph::view::View;
+
+const TYPES: [&str; 4] = ["t.chain", "trial.blur", "trial.place", "t.chain"];
+
+/// 300 nodes in 20 columns: chains along each row and a wire from every 3rd node to the next row.
+fn graph() -> Project {
+    let mut p = Project::new("Perf");
+    let g = &mut p.graph;
+    let mut ids = Vec::new();
+    for i in 0..300 {
+        let mut n = NodeDoc::new(TYPES[i % TYPES.len()]);
+        n.pos = [(i % 20) as f32 * 224.0, (i / 20) as f32 * 144.0];
+        ids.push(g.add_node(n));
+    }
+    let src = g.add_node(NodeDoc::new("t.source"));
+    let link = |g: &mut terrane_core::graph::GraphDoc, a: NodeId, b: NodeId, port: &str| {
+        let _ = g.connect(Edge {
+            from: PortRef::new(a, "height"),
+            to: PortRef::new(b, port),
+            slot: 0,
+        });
+    };
+    for (i, id) in ids.iter().enumerate() {
+        if i % 20 == 0 {
+            link(g, src, *id, "height");
+        } else {
+            link(g, ids[i - 1], *id, "height");
+        }
+        if i % 3 == 0 && i + 21 < ids.len() {
+            link(g, *id, ids[i + 21], "fx.mask");
+        }
+    }
+    p
+}
+
+struct Run {
+    name: &'static str,
+    panel_ms: f64,
+    panel_p90: f64,
+    pass_ms: f64,
+    tess_ms: f64,
+    nodes: usize,
+    wires: usize,
+    text: bool,
+}
+
+fn measure(name: &'static str, view: Option<View>) -> Run {
+    let mut reg = common::registry(true);
+    terrane_pack_trial::register(&mut reg);
+    let mut app = AppState::new(Arc::new(reg));
+    app.doc = Document::from_project(graph(), None);
+    assert_eq!(app.doc.project.graph.nodes.len(), 301);
+    let ctx = Context::default();
+    terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+    let mut panel = GraphPanel::new();
+    // a large editor pane (the Main layout at 1920 x 1200 with the editor pulled up), so that the
+    // framed view shows all 300 cards at 25 %
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0));
+    let mut pass = Vec::new();
+    let mut tess = Vec::new();
+    let mut panel_ms = Vec::new();
+    for f in 0..90 {
+        if f == 2
+            && let Some(v) = view
+        {
+            panel.set_view(v);
+        }
+        let mut raw = RawInput {
+            screen_rect: Some(screen),
+            time: Some(f as f64 / 60.0),
+            ..Default::default()
+        };
+        raw.events.push(Event::PointerMoved(pos2(
+            100.0 + (f * 9 % 900) as f32,
+            60.0 + (f * 7 % 300) as f32,
+        )));
+        let t0 = Instant::now();
+        let out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
+        let t1 = Instant::now();
+        let mut out = out;
+        let shapes = std::mem::take(&mut out.shapes);
+        let _ = ctx.tessellate(shapes, out.pixels_per_point);
+        let t2 = Instant::now();
+        out.textures_delta.clear();
+        if f >= 30 {
+            pass.push((t1 - t0).as_secs_f64() * 1000.0);
+            tess.push((t2 - t1).as_secs_f64() * 1000.0);
+            if let Some(ms) = panel.timer().last() {
+                panel_ms.push(ms);
+            }
+        }
+    }
+    let s = panel.stats();
+    Run {
+        name,
+        panel_ms: percentile(&panel_ms, 0.5).unwrap_or(f64::NAN),
+        panel_p90: percentile(&panel_ms, 0.9).unwrap_or(f64::NAN),
+        pass_ms: percentile(&pass, 0.5).unwrap_or(f64::NAN),
+        tess_ms: percentile(&tess, 0.5).unwrap_or(f64::NAN),
+        nodes: s.nodes,
+        wires: s.wires,
+        text: s.text,
+    }
+}
+
+#[test]
+fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
+    let runs = [
+        measure("framed (25 %)", None),
+        measure(
+            "zoom 50 %",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 0.5,
+            }),
+        ),
+        measure(
+            "zoom 100 %",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 1.0,
+            }),
+        ),
+    ];
+    let build = if gated() { "release" } else { "debug" };
+    println!(
+        "graph canvas, 301 nodes, {build} build (budget {BUDGET_MS} ms, gated in release only)"
+    );
+    println!(
+        "view            drawn nodes  wires  text  canvas median  p90     egui pass  tessellate"
+    );
+    for r in &runs {
+        println!(
+            "{:<15} {:>11}  {:>5}  {:<5} {:>9.3} ms  {:>6.3}  {:>6.3} ms  {:>7.3} ms",
+            r.name, r.nodes, r.wires, r.text, r.panel_ms, r.panel_p90, r.pass_ms, r.tess_ms
+        );
+    }
+    assert!(runs[0].nodes >= 300, "framed view draws every card");
+    assert!(!runs[0].text, "text hidden at 25 %");
+    assert!(runs[2].nodes < 80, "culling at 100 %");
+    if gated() {
+        for r in &runs {
+            assert!(
+                r.panel_ms < BUDGET_MS,
+                "{}: {:.3} ms >= {BUDGET_MS} ms",
+                r.name,
+                r.panel_ms
+            );
+        }
+    }
+}

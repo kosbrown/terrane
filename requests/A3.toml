@@ -1,0 +1,14 @@
+package = "A3"
+contact = "handoff note docs/dev/handoff/A3.md"
+
+[[request]]
+kind = "module"
+crate = "terrane-app"
+what = "register `terrane_panel_graph::GraphPanel::new()` in `crates/terrane-app/src/panels.rs` in place of the shell's graph placeholder (PanelId \"graph\", Slot::Editor), add `terrane-panel-graph` to terrane-app's dependencies, and have both hosts build the core with these panels (today they use `AppCore::shell`)"
+why = "the graph canvas exists but is not in the binary yet; tests/ui/graph_edit_undo.jsonl then runs in tiers A and B (today it passes headless in crates/panels/terrane-panel-graph/tests/graph_panel.rs)"
+
+[[request]]
+kind = "dev-dependency"
+crate = "terrane-panel-graph"
+what = "record (already applied surgically by A3): dependency serde_json; dev-dependencies terrane-pack-trial, tempfile, image (workspace) and egui_kittest 0.38.1 without default features, feature snapshot; the matching terrane-panel-graph entry in Cargo.lock"
+why = "probes publish JSON; integration tests load the trial pack and fixtures; the screenshot test renders through K1's CPU renderer without wgpu"
