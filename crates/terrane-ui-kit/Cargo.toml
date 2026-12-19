@@ -10,9 +10,28 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# The kit gallery window (examples/gallery.rs, K1). Pulls eframe; build it in target-app only.
+gallery = ["dep:eframe", "dep:wgpu"]
+
 [dependencies]
 terrane-color.workspace = true
 egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+resvg.workspace = true
+eframe = { workspace = true, optional = true }
+# Only to turn on the Vulkan backend of the gallery window (eframe has no wgpu backend by default).
+wgpu = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Snapshots through kittest with the CPU test renderer of tests/common (no wgpu in this crate).
+egui_kittest = { version = "0.38.1", default-features = false, features = ["snapshot"] }
+image.workspace = true
+proptest.workspace = true
+
+[[example]]
+name = "gallery"
+required-features = ["gallery"]

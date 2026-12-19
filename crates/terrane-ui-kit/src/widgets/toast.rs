@@ -1,4 +1,244 @@
-//! widget toast
-//!
-//! Stub module written by E0a. Owner: K1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Toasts (K1): short notices stacked at the bottom right above the status bar. Each has a
+//! status icon and word, a message, an optional action and a close button, and disappears
+//! after its time (6 s by default; errors stay until closed).
+
+use egui::{Align2, Area, Context, CornerRadius, Frame, Id, Margin, Order, Stroke};
+
+use crate::fonts::{self, TextRole, Weight};
+use crate::hit::{HitEntry, HitRegistry, HitRole};
+use crate::icons::{self, Icon};
+use crate::theme::controls::{Button, IconButton};
+use crate::theme::tokens;
+use crate::tokens::{Status, metrics};
+use crate::widgets::banner::status_icon;
+
+/// Default life of a toast, seconds.
+pub const DEFAULT_SECONDS: f64 = 6.0;
+
+/// One toast.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Toast {
+    /// Id, unique within its [`Toasts`].
+    pub id: u64,
+    /// Status.
+    pub status: Status,
+    /// Message.
+    pub text: String,
+    /// Optional action label.
+    pub action: Option<String>,
+    /// Life in seconds; `None` stays until closed.
+    pub seconds: Option<f64>,
+    created: Option<f64>,
+}
+
+/// What the user did with toasts this pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastEvent {
+    /// The action of a toast was clicked (the toast closes).
+    Action(u64),
+    /// A toast was closed by its button.
+    Closed(u64),
+    /// A toast timed out.
+    Expired(u64),
+}
+
+/// The toast queue of a window.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Toasts {
+    items: Vec<Toast>,
+    next: u64,
+}
+
+impl Toasts {
+    /// An empty queue.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a toast; errors stay until closed, others last [`DEFAULT_SECONDS`].
+    pub fn push(&mut self, status: Status, text: impl Into<String>) -> u64 {
+        let seconds = if status == Status::Error {
+            None
+        } else {
+            Some(DEFAULT_SECONDS)
+        };
+        self.push_full(status, text, None, seconds)
+    }
+
+    /// Add a toast with every option.
+    pub fn push_full(
+        &mut self,
+        status: Status,
+        text: impl Into<String>,
+        action: Option<String>,
+        seconds: Option<f64>,
+    ) -> u64 {
+        self.next += 1;
+        self.items.push(Toast {
+            id: self.next,
+            status,
+            text: text.into(),
+            action,
+            seconds,
+            created: None,
+        });
+        self.next
+    }
+
+    /// Remove a toast.
+    pub fn dismiss(&mut self, id: u64) -> bool {
+        let n = self.items.len();
+        self.items.retain(|t| t.id != id);
+        n != self.items.len()
+    }
+
+    /// The toasts, oldest first.
+    pub fn items(&self) -> &[Toast] {
+        &self.items
+    }
+
+    /// Number of toasts.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// No toasts.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Drop toasts older than their life at time `now` (seconds); stamps new ones with `now`.
+    pub fn expire(&mut self, now: f64) -> Vec<ToastEvent> {
+        let mut events = Vec::new();
+        for t in &mut self.items {
+            if t.created.is_none() {
+                t.created = Some(now);
+            }
+        }
+        self.items.retain(|t| {
+            let keep = match (t.seconds, t.created) {
+                (Some(s), Some(c)) => now - c < s,
+                _ => true,
+            };
+            if !keep {
+                events.push(ToastEvent::Expired(t.id));
+            }
+            keep
+        });
+        events
+    }
+
+    /// Show the toasts (bottom right of the screen, `bottom_inset` above the bottom edge) and
+    /// return what happened.
+    pub fn show(&mut self, ctx: &Context, bottom_inset: f32) -> Vec<ToastEvent> {
+        let now = ctx.input(|i| i.time);
+        let mut events = self.expire(now);
+        if self.items.is_empty() {
+            return events;
+        }
+        let t = tokens(ctx);
+        let mut remove = Vec::new();
+        Area::new(Id::unique("terrane-ui-kit::toasts"))
+            .order(Order::Foreground)
+            .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -bottom_inset))
+            .show(ctx, |ui| {
+                ui.set_max_width(340.0);
+                for toast in self.items.iter().rev() {
+                    let frame = Frame::new()
+                        .fill(t.card)
+                        .stroke(Stroke::new(metrics::BORDER, t.control_border))
+                        .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .shadow(ui.visuals().popup_shadow);
+                    let r = frame
+                        .show(ui, |ui| {
+                            ui.set_width(316.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                icons::show(
+                                    ui,
+                                    status_icon(toast.status),
+                                    metrics::ICON,
+                                    t.status_color(toast.status),
+                                );
+                                ui.label(
+                                    egui::RichText::new(toast.status.word())
+                                        .font(fonts::inter(metrics::TEXT_LABEL, Weight::SemiBold))
+                                        .color(t.text),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let close = format!("Close {}", toast.text);
+                                        if ui
+                                            .add(
+                                                IconButton::new(Icon::Close, close.as_str())
+                                                    .tooltip(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            remove.push(ToastEvent::Closed(toast.id));
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add(
+                                egui::Label::new(TextRole::Label.rich(&toast.text).color(t.text))
+                                    .wrap(),
+                            );
+                            if let Some(a) = &toast.action
+                                && ui.add(Button::new(a.as_str()).dense(true)).clicked()
+                            {
+                                remove.push(ToastEvent::Action(toast.id));
+                            }
+                        })
+                        .response;
+                    HitRegistry::register(
+                        ui.ctx(),
+                        HitEntry::new(toast.text.as_str(), HitRole::Toast, r.rect)
+                            .with_value(toast.status.word()),
+                    );
+                    ui.add_space(8.0);
+                }
+            });
+        for e in &remove {
+            if let ToastEvent::Action(id) | ToastEvent::Closed(id) = e {
+                self.dismiss(*id);
+            }
+        }
+        events.extend(remove);
+        // Wake up for the next expiry.
+        if let Some(next) = self
+            .items
+            .iter()
+            .filter_map(|t| Some(t.created? + t.seconds? - now))
+            .reduce(f64::min)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(next.max(0.0)));
+        }
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_and_expiry() {
+        let mut q = Toasts::new();
+        assert!(q.is_empty());
+        let a = q.push(Status::Ok, "Saved");
+        let b = q.push(Status::Error, "Could not write the file");
+        let c = q.push_full(Status::Info, "Build done", Some("Show".into()), Some(1.0));
+        assert_eq!(q.len(), 3);
+        assert!(q.expire(10.0).is_empty());
+        assert_eq!(q.expire(11.5), vec![ToastEvent::Expired(c)]);
+        assert_eq!(q.expire(16.0), vec![ToastEvent::Expired(a)]);
+        assert_eq!(q.items().len(), 1);
+        assert_eq!(q.items()[0].id, b);
+        assert!(q.expire(1e6).is_empty());
+        assert!(q.dismiss(b));
+        assert!(!q.dismiss(b));
+    }
+}

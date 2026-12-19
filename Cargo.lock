@@ -4364,11 +4364,17 @@ dependencies = [
 name = "terrane-ui-kit"
 version = "0.1.0"
 dependencies = [
+ "eframe",
  "egui",
+ "egui_kittest",
+ "image",
+ "proptest",
+ "resvg",
  "serde",
  "serde_json",
  "terrane-color",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

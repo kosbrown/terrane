@@ -1,4 +1,317 @@
-//! widget popup_menu
+//! Pop-up menu (K1): a drop-down button that picks one of several options (`select.tl-input`
+//! in the mockup, e.g. "No override", "Draft 4K"), and [`MenuItem`], the 26 px menu row shared
+//! by pop-up menus, context menus and the toolbar overflow.
 //!
-//! Stub module written by E0a. Owner: K1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Keyboard: Tab focuses the button, Enter or Space opens the list with focus on the current
+//! option, Up and Down move, Enter picks, Escape closes.
+
+use egui::{
+    Align2, Color32, CornerRadius, Id, Key, Popup, PopupCloseBehavior, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+};
+
+use crate::fonts::TextRole;
+use crate::hit::{HitEntry, HitRegistry, HitRole};
+use crate::icons::{self, Icon};
+use crate::theme::controls::focus_ring;
+use crate::theme::tokens;
+use crate::tokens::metrics;
+
+/// A 26 px menu row: optional check mark or icon, label, trailing key cap text.
+#[derive(Clone, Debug)]
+pub struct MenuItem {
+    label: String,
+    shortcut: Option<String>,
+    icon: Option<Icon>,
+    checked: Option<bool>,
+    destructive: bool,
+}
+
+impl MenuItem {
+    /// A plain item.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            shortcut: None,
+            icon: None,
+            checked: None,
+            destructive: false,
+        }
+    }
+
+    /// Trailing shortcut text (e.g. `"Ctrl Z"`).
+    pub fn shortcut(mut self, keys: impl Into<String>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+
+    /// Optional shortcut.
+    pub fn shortcut_opt(mut self, keys: Option<&str>) -> Self {
+        self.shortcut = keys.map(str::to_owned);
+        self
+    }
+
+    /// Leading icon.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Check-mark item (radio or toggle); `true` shows the mark and the accent tint.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
+    /// Error-coloured label (delete and similar).
+    pub fn destructive(mut self, destructive: bool) -> Self {
+        self.destructive = destructive;
+        self
+    }
+}
+
+impl Widget for MenuItem {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = tokens(ui.ctx());
+        let color = if self.destructive { t.error } else { t.text };
+        let label_g = ui
+            .painter()
+            .layout_no_wrap(self.label.clone(), TextRole::Body.font(), color);
+        let key_g = self.shortcut.as_ref().map(|k| {
+            ui.painter()
+                .layout_no_wrap(k.clone(), TextRole::Key.font(), t.text_secondary)
+        });
+        let lead = if self.icon.is_some() || self.checked.is_some() {
+            metrics::ICON + 8.0
+        } else {
+            0.0
+        };
+        let natural =
+            8.0 + lead + label_g.size().x + key_g.as_ref().map_or(0.0, |k| 24.0 + k.size().x) + 8.0;
+        let width = natural.max(ui.available_width()).max(metrics::MIN_TARGET);
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(width, metrics::CONTROL_HEIGHT_DENSE),
+            Sense::click(),
+        );
+        response.widget_info(|| match self.checked {
+            Some(c) => {
+                WidgetInfo::selected(Role::MenuItemCheckBox, ui.is_enabled(), c, &self.label)
+            }
+            None => WidgetInfo::labeled(Role::MenuItem, ui.is_enabled(), &self.label),
+        });
+        if ui.is_rect_visible(rect) {
+            let hot = response.hovered() || response.has_focus();
+            let fill = if hot {
+                t.row_hover
+            } else if self.checked == Some(true) {
+                t.tint_over(t.card)
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(metrics::RADIUS_CONTROL), fill);
+            let mut x = rect.left() + 8.0;
+            let icon_rect = Rect::from_min_size(
+                egui::pos2(x, rect.center().y - metrics::ICON * 0.5),
+                Vec2::splat(metrics::ICON),
+            );
+            if self.checked == Some(true) {
+                icons::paint(ui, icon_rect, Icon::Check, metrics::ICON, t.accent_text);
+            } else if let Some(icon) = self.icon {
+                icons::paint(ui, icon_rect, icon, metrics::ICON, t.text_secondary);
+            }
+            x += lead;
+            ui.painter().galley(
+                egui::pos2(x, rect.center().y - label_g.size().y * 0.5),
+                label_g,
+                color,
+            );
+            if let Some(k) = key_g {
+                let pos = Align2::RIGHT_CENTER
+                    .align_size_within_rect(k.size(), rect.shrink2(egui::vec2(8.0, 0.0)))
+                    .min;
+                ui.painter().galley(pos, k, t.text_secondary);
+            }
+            if response.has_focus() {
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(metrics::RADIUS_CONTROL),
+                    Stroke::new(metrics::FOCUS_RING, t.focus),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+        let mut entry = HitEntry::from_response(self.label.as_str(), HitRole::MenuItem, &response);
+        if let Some(c) = self.checked {
+            entry = entry.with_selected(c);
+        }
+        HitRegistry::register(ui.ctx(), entry);
+        response
+    }
+}
+
+/// A drop-down that picks one of `options` into `selected`.
+pub struct PopupMenu<'a> {
+    label: String,
+    selected: &'a mut usize,
+    options: &'a [&'a str],
+    width: Option<f32>,
+}
+
+impl<'a> PopupMenu<'a> {
+    /// `label` is the accessible name and HitRegistry label of the button (e.g. "Resolution");
+    /// the button shows the current option.
+    pub fn new(label: impl Into<String>, selected: &'a mut usize, options: &'a [&'a str]) -> Self {
+        Self {
+            label: label.into(),
+            selected,
+            options,
+            width: None,
+        }
+    }
+
+    /// Fixed button width.
+    pub fn width(mut self, w: f32) -> Self {
+        self.width = Some(w.max(metrics::MIN_TARGET));
+        self
+    }
+}
+
+impl Widget for PopupMenu<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = tokens(ui.ctx());
+        let current = self
+            .options
+            .get(*self.selected)
+            .copied()
+            .unwrap_or_default()
+            .to_owned();
+        let g = ui
+            .painter()
+            .layout_no_wrap(current.clone(), TextRole::Button.font(), t.text);
+        let width = self
+            .width
+            .unwrap_or(8.0 + g.size().x + 6.0 + metrics::ICON_SMALL + 6.0);
+        let (rect, mut response) = ui.allocate_exact_size(
+            egui::vec2(width, metrics::CONTROL_HEIGHT_DENSE),
+            Sense::click(),
+        );
+        let popup_id = Popup::default_response_id(&response);
+        let open_before = Popup::is_id_open(ui.ctx(), popup_id);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), &self.label);
+            info.current_text_value = Some(current.clone());
+            info
+        });
+        if ui.is_rect_visible(rect) {
+            let hot = response.hovered() || response.has_focus() || open_before;
+            let (fill, border) = if open_before {
+                (t.tint_over(t.card), t.accent)
+            } else if hot {
+                (t.row_hover, t.control_border_hover)
+            } else {
+                (t.card, t.control_border)
+            };
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                fill,
+                Stroke::new(metrics::BORDER, border),
+                StrokeKind::Inside,
+            );
+            let clip = rect.shrink2(egui::vec2(8.0, 0.0));
+            ui.painter().with_clip_rect(clip).galley(
+                egui::pos2(clip.left(), rect.center().y - g.size().y * 0.5),
+                g,
+                t.text,
+            );
+            let chev = Rect::from_center_size(
+                egui::pos2(
+                    rect.right() - 6.0 - metrics::ICON_SMALL * 0.5,
+                    rect.center().y,
+                ),
+                Vec2::splat(metrics::ICON_SMALL),
+            );
+            icons::paint(
+                ui,
+                chev,
+                Icon::ChevronDown,
+                metrics::ICON_SMALL,
+                t.text_secondary,
+            );
+            focus_ring(ui, rect, &response);
+        }
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(self.label.as_str(), HitRole::MenuButton, &response)
+                .with_value(current)
+                .with_selected(open_before),
+        );
+
+        let focus_key = Id::unique(("terrane-ui-kit::popup-focus", popup_id));
+        if response.clicked() && !open_before {
+            ui.data_mut(|d| d.insert_temp(focus_key, true));
+        }
+        let mut picked = None;
+        let escape = ui.input(|i| i.key_pressed(Key::Escape));
+        let popup = Popup::menu(&response)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .width(width.max(120.0));
+        let shown = popup.show(|ui| {
+            ui.set_min_width(width.max(120.0));
+            let focus_first = ui
+                .data_mut(|d| d.remove_temp::<bool>(focus_key))
+                .unwrap_or(false);
+            for (i, opt) in self.options.iter().enumerate() {
+                let r = ui.add(MenuItem::new(*opt).checked(i == *self.selected));
+                if focus_first && i == *self.selected {
+                    r.request_focus();
+                }
+                if r.clicked() {
+                    picked = Some(i);
+                }
+            }
+        });
+        if shown.is_some() && (picked.is_some() || escape) {
+            Popup::close_id(ui.ctx(), popup_id);
+            response.request_focus();
+        }
+        if let Some(i) = picked
+            && i != *self.selected
+        {
+            *self.selected = i;
+            response.mark_changed();
+        }
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_item_registers_and_sizes() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let r = ui.add(MenuItem::new("Copy").shortcut("Ctrl C").icon(Icon::Copy));
+            assert!(r.rect.height() >= metrics::MIN_TARGET);
+            let _ = ui.add(MenuItem::new("Delete").destructive(true));
+            let _ = ui.add(MenuItem::new("Grid").checked(true).shortcut_opt(None));
+            let mut sel = 1;
+            let opts = ["A", "B"];
+            let r = ui.add(PopupMenu::new("Choice", &mut sel, &opts).width(90.0));
+            assert_eq!(r.rect.width(), 90.0);
+        });
+        out.textures_delta.clear();
+        let reg = HitRegistry::frame(&ctx);
+        assert_eq!(reg.by_label("Grid").and_then(|e| e.selected), Some(true));
+        assert_eq!(
+            reg.by_label("Choice")
+                .and_then(|e| e.value.clone())
+                .as_deref(),
+            Some("B")
+        );
+        assert!(reg.undersized_targets().is_empty());
+    }
+}
