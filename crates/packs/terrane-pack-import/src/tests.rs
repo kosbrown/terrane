@@ -722,3 +722,77 @@ fn deband_helps_gentle_ground_and_spares_rough_ground() {
         assert!(on < gain * off, "{name}: deband {on} vs plain {off}");
     }
 }
+
+/// M2 verification: with Cut, an image stretched over the world continues into the margin
+/// outside the world (where Global nodes such as Hydraulic Erosion read their inputs) with the
+/// world border values, not with Low. A Low cliff there made Hydraulic Erosion lower every
+/// world border of an imported heightmap by hundreds of metres. Inside the world nothing
+/// changes, and an image placed away from the world border still reads Low around it.
+#[test]
+fn cut_image_continues_into_the_margin_outside_the_world() {
+    let d = tmp();
+    let png = d.path().join("h16.png");
+    write_png16(&png, 64);
+    let w = world(1024.0);
+    let p = params(&png, &[("low", f(100.0)), ("high", f(900.0))]);
+    let n = 64u32;
+    let px = 1024.0 / f64::from(n);
+    let m = 8u32;
+    let inner = run(&p, &w, Region::on_grid(px, 0, 0, n, n)).unwrap();
+    let outer = run(
+        &p,
+        &w,
+        Region::on_grid(px, -i64::from(m), -i64::from(m), n + 2 * m, n + 2 * m),
+    )
+    .unwrap();
+    for j in 0..n + 2 * m {
+        for i in 0..n + 2 * m {
+            // The nearest world pixel of this margin pixel.
+            let ci = i.saturating_sub(m).min(n - 1);
+            let cj = j.saturating_sub(m).min(n - 1);
+            let want = inner.height.get(ci, cj, 0).unwrap();
+            let got = outer.height.get(i, j, 0).unwrap();
+            let inside = (m..m + n).contains(&i) && (m..m + n).contains(&j);
+            if inside {
+                assert_eq!(got, want, "({i}, {j}) inside the world changed");
+            } else {
+                // Bicubic reads across the border pixel: the margin value is the value at the
+                // border point, within the image's local variation.
+                assert!(got > 150.0, "({i}, {j}) margin dropped to Low: {got}");
+                assert!((got - want).abs() < 60.0, "({i}, {j}): {got} vs {want}");
+            }
+        }
+    }
+    // All four sides alike (the margin is a continuation on every side).
+    let side = |f: &dyn Fn(u32) -> (u32, u32)| {
+        (0..n)
+            .map(f)
+            .map(|(i, j)| outer.height.get(i, j, 0).unwrap())
+            .sum::<f32>()
+    };
+    assert!(side(&|k| (m + k, 0)) > 150.0 * n as f32);
+    assert!(side(&|k| (m + k, n + 2 * m - 1)) > 150.0 * n as f32);
+    assert!(side(&|k| (0, m + k)) > 150.0 * n as f32);
+    assert!(side(&|k| (n + 2 * m - 1, m + k)) > 150.0 * n as f32);
+
+    // An image placed in the middle of the world: Low around it, also in the margin.
+    let p = params(
+        &png,
+        &[("low", f(100.0)), ("fit", e("size")), ("width", f(400.0))],
+    );
+    let outer = run(
+        &p,
+        &w,
+        Region::on_grid(px, -i64::from(m), -i64::from(m), n + 2 * m, n + 2 * m),
+    )
+    .unwrap();
+    for (i, j) in [
+        (0, 0),
+        (n + 2 * m - 1, 0),
+        (0, n + 2 * m - 1),
+        (m + 2, m + 2),
+    ] {
+        assert_eq!(outer.height.get(i, j, 0).unwrap(), 100.0);
+        assert_eq!(outer.mask.get(i, j, 0).unwrap(), 0.0);
+    }
+}

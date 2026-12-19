@@ -32,6 +32,9 @@ this node with the file set.
   Cut. **Color** output: linear RGBA (sRGB files are decoded).
 - **Edge**: what is outside the image. **Cut** (default) gives Low, an empty mask and a clear
   colour. **Clamp** repeats the edge pixels, **Mirror** reflects the image, **Wrap** repeats it.
+  Outside the world (the margin that simulations such as Hydraulic Erosion read around the
+  world), Cut reads the nearest point on the world border, so an image that fills the world
+  continues into the margin instead of ending in a cliff down to Low.
 - **Filter**: Bicubic (default, smooth), Bilinear, Nearest (hard pixel steps).
 - **Coarse views**: when one output pixel covers two or more image pixels, the image is read from
   a box-averaged level (`2^n` pixels per level pixel), so a small preview of a large image does

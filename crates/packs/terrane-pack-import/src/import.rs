@@ -296,6 +296,8 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("color", "Color", PortKind::Color),
     ],
     locality: Locality::Pointwise,
+    // 2: Cut continues the image into the margin outside the world (`margin_point`).
+    impl_version: 2,
     cost: NodeCost {
         ns_per_px: 60.0,
         mem_layers: 6,
@@ -529,6 +531,28 @@ fn eval_empty(ctx: &mut EvalCtx, s: &Settings) -> Result<(), NodeError> {
     Ok(())
 }
 
+/// The point an image pixel at world point `p` reads. With Cut, a point outside the world
+/// (the margin a simulation such as Hydraulic Erosion reads around the world) reads the nearest
+/// point on the world border, so the image continues into the margin instead of dropping to
+/// Low there: a cliff at the world border would be eroded into the terrain. Inside the world,
+/// and with the other edges, `p` is returned unchanged.
+pub fn margin_point(p: DVec2, world: &WorldInfo, edge: Edge) -> DVec2 {
+    if edge != Edge::Cut {
+        return p;
+    }
+    let (lo, hi) = (world.rect.min, world.rect.max);
+    // Just inside the border: a source coordinate equal to the image size is outside the image
+    // for the Cut coverage, and the y axis is flipped (north is row 0).
+    let inner = |v: f64, a: f64, b: f64| {
+        if v >= a && v < b {
+            return v;
+        }
+        let eps = (b - a).abs().max(1.0) * 1e-9;
+        v.clamp(a + eps, (b - eps).max(a + eps))
+    };
+    DVec2::new(inner(p.x, lo.x, hi.x), inner(p.y, lo.y, hi.y))
+}
+
 /// The image branch.
 fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeError> {
     let cancel = Cancel(ctx.cancel_handle());
@@ -593,7 +617,7 @@ fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeEr
             for (j, y) in rows.enumerate() {
                 for x in 0..w {
                     let p = pixel_centre(ox + x as i64, oy + i64::from(y), r.px);
-                    let uv = pl.source_uv(p);
+                    let uv = pl.source_uv(margin_point(p, &world, s.edge));
                     let k = j * w + x;
                     if csampler.coverage(uv.x, uv.y) == 0.0 {
                         out[0][k] = low as f32;
@@ -626,7 +650,7 @@ fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeEr
             for (j, y) in rows.enumerate() {
                 for x in 0..w {
                     let p = pixel_centre(ox + x as i64, oy + i64::from(y), r.px);
-                    let uv = pl.source_uv(p);
+                    let uv = pl.source_uv(margin_point(p, &world, s.edge));
                     let k = (j * w + x) * 4;
                     if rs.coverage(uv.x, uv.y) == 0.0 {
                         continue;
