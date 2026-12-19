@@ -11,6 +11,7 @@
 use crate::data::{Data, Resource, ResourceId};
 use crate::error::NodeError;
 use crate::field::{Field, FieldKind};
+use crate::graph::{GraphDoc, NodeId};
 use crate::maskset::MaskSet;
 use crate::node::{ActionResult, GlobalState, Node, SimState, plan_inputs};
 use crate::ops::resample::upsample;
@@ -306,6 +307,16 @@ pub struct ActionCtx<'a> {
     backend: &'a mut dyn CtxBackend,
     pub view: ViewInfo,
     pub out_dir: Option<PathBuf>,
+    /// The node the action runs on and the graph it lives in, when the caller knows them (the
+    /// app does). Lets an action return a patch that edits its own node (change log row 13).
+    pub target: Option<ActionTarget>,
+}
+
+/// The node an action runs on and a read-only copy of its graph (see [`ActionCtx::target`]).
+#[derive(Clone, Debug)]
+pub struct ActionTarget {
+    pub node: NodeId,
+    pub graph: Arc<GraphDoc>,
 }
 
 impl<'a> ActionCtx<'a> {
@@ -314,7 +325,18 @@ impl<'a> ActionCtx<'a> {
             backend,
             view: ViewInfo::default(),
             out_dir: None,
+            target: None,
         }
+    }
+
+    /// The id of the node the action runs on, if the caller gave it.
+    pub fn node(&self) -> Option<NodeId> {
+        self.target.as_ref().map(|t| t.node)
+    }
+
+    /// The graph the node lives in, if the caller gave it.
+    pub fn graph(&self) -> Option<&GraphDoc> {
+        self.target.as_ref().map(|t| t.graph.as_ref())
     }
 
     read_api!();
@@ -346,6 +368,7 @@ pub struct MemBackend {
     cancel: Arc<AtomicBool>,
     progress: AtomicU32,
     eval_thread: Option<ThreadId>,
+    action_target: Option<ActionTarget>,
 }
 
 impl MemBackend {
@@ -377,6 +400,7 @@ impl MemBackend {
             cancel: Arc::new(AtomicBool::new(false)),
             progress: AtomicU32::new(0),
             eval_thread: None,
+            action_target: None,
         }
     }
 
@@ -402,6 +426,13 @@ impl MemBackend {
 
     pub fn with_seed(mut self, s: u64) -> Self {
         self.seed = s;
+        self
+    }
+
+    /// The node and graph [`MemBackend::run_action`] hands to the action as
+    /// [`ActionCtx::target`].
+    pub fn with_action_target(mut self, node: NodeId, graph: Arc<GraphDoc>) -> Self {
+        self.action_target = Some(ActionTarget { node, graph });
         self
     }
 
@@ -586,10 +617,12 @@ impl MemBackend {
         if self.spec.action(id).is_none() {
             return Err(NodeError::Contract(format!("unknown action `{id}`")));
         }
+        let target = self.action_target.clone();
         catch_unwind(AssertUnwindSafe(|| {
             let mut ctx = ActionCtx::new(self);
             ctx.view = view;
             ctx.out_dir = out_dir;
+            ctx.target = target;
             node.run_action(id, &mut ctx)
         }))
         .unwrap_or_else(|p| Err(NodeError::Panic(panic_message(p.as_ref()))))
@@ -1076,6 +1109,54 @@ mod tests {
         let idf = b.output_field("ids").unwrap();
         assert_eq!(idf.get(5, 9, 0), Some((1 + 4 * 2) as f32));
         assert!(b.validate_outputs().is_ok());
+    }
+
+    #[test]
+    fn action_target_reaches_the_action() {
+        struct Who;
+        impl Node for Who {
+            fn spec(&self) -> &'static NodeSpec {
+                &J_SPEC
+            }
+            fn eval(&self, _: &mut EvalCtx) -> Result<(), NodeError> {
+                Ok(())
+            }
+            fn run_action(&self, _: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError> {
+                let n = ctx.node().map_or(-1.0, |n| n.0 as f64);
+                let g = ctx.graph().map_or(-1.0, |g| g.nodes.len() as f64);
+                Ok(ActionResult::ParamEdits(vec![
+                    ParamEdit {
+                        param: "node".into(),
+                        value: ParamValue::Float(n),
+                    },
+                    ParamEdit {
+                        param: "graph".into(),
+                        value: ParamValue::Float(g),
+                    },
+                ]))
+            }
+        }
+        let vals = |res: ActionResult| match res {
+            ActionResult::ParamEdits(e) => e.into_iter().map(|e| e.value).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        let r = Region::on_grid(1.0, 0, 0, 2, 2);
+        let mut b = MemBackend::new(&J_SPEC, r);
+        let res = b.run_action(&Who, "double", ViewInfo::default(), None);
+        assert_eq!(
+            vals(res.unwrap()),
+            vec![ParamValue::Float(-1.0), ParamValue::Float(-1.0)]
+        );
+        let mut g = GraphDoc::new();
+        let a = g.add_node(crate::graph::NodeDoc::new("x.a"));
+        let me = g.add_node(crate::graph::NodeDoc::new("x.b"));
+        assert_ne!(a, me);
+        let mut b = MemBackend::new(&J_SPEC, r).with_action_target(me, Arc::new(g));
+        let res = b.run_action(&Who, "double", ViewInfo::default(), None);
+        assert_eq!(
+            vals(res.unwrap()),
+            vec![ParamValue::Float(me.0 as f64), ParamValue::Float(2.0)]
+        );
     }
 
     #[test]

@@ -17,8 +17,9 @@
 //! Strength, Keep scale and the limits of Surface Style are given to every stage; each stage
 //! gets its own seed from the style's seed. [`stages`] makes the stage parameters (normalised
 //! by the stage's own spec), and the node evaluates them as one chain ([`crate::rule`]), which
-//! gives the same bits as the stages wired as separate nodes. [`expand_patch`] (the action) and
-//! [`expand_replacement`] (for a document) build that graph.
+//! gives the same bits as the stages wired as separate nodes. The Expand action returns
+//! [`expand_replacement`] (the node replaced by the chain, rewired) when the app gives it its
+//! node and graph (`ActionCtx::target`), else [`expand_patch`] (the unwired chain).
 
 use terrane_core::ctx::{ActionCtx, EvalCtx};
 use terrane_core::data::PortKind;
@@ -299,7 +300,8 @@ pub fn chain(p: &Params, world_seed: u64) -> Result<Chain, NodeError> {
 }
 
 /// The chain as new nodes with local ids `0..n`, each node's `height` wired into the next.
-/// (An action does not know its own node id; [`expand_replacement`] also rewires the graph.)
+/// The Expand action returns this only when it does not know its node (no `ActionCtx::target`);
+/// [`expand_replacement`] also rewires the graph.
 pub fn expand_patch(p: &Params) -> Result<GraphPatch, NodeError> {
     let st = stages(p)?;
     let mut ops = Vec::new();
@@ -413,7 +415,14 @@ impl Node for SurfaceStyle {
 
     fn run_action(&self, id: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError> {
         match id {
-            EXPAND => Ok(ActionResult::GraphEdits(expand_patch(ctx.p())?)),
+            // With its node and graph (the app gives them) Expand replaces the node by the
+            // chain and rewires it; without them it returns the unwired chain.
+            EXPAND => match (ctx.node(), ctx.graph()) {
+                (Some(node), Some(graph)) => {
+                    Ok(ActionResult::GraphEdits(expand_replacement(graph, node)?))
+                }
+                _ => Ok(ActionResult::GraphEdits(expand_patch(ctx.p())?)),
+            },
             other => Err(NodeError::Contract(format!("no action `{other}`"))),
         }
     }
@@ -489,5 +498,43 @@ mod tests {
         inverse.apply(&mut d).unwrap();
         assert_eq!(d.nodes, g.nodes);
         assert!(expand_replacement(&g, src).is_err());
+    }
+
+    #[test]
+    fn expand_action_replaces_its_node_when_it_knows_it() {
+        use std::sync::Arc;
+        use terrane_core::ctx::{MemBackend, ViewInfo};
+        use terrane_core::region::Region;
+        let mut g = GraphDoc::new();
+        let src = g.add_node(NodeDoc::new("x.src"));
+        let ss = g.add_node(NodeDoc::new(SPEC.type_id));
+        g.connect(Edge {
+            from: PortRef::new(src, "out"),
+            to: PortRef::new(ss, "height"),
+            slot: 0,
+        })
+        .unwrap();
+        let r = Region::on_grid(1.0, 0, 0, 4, 4);
+        let edits = |b: &mut MemBackend| match b
+            .run_action(&SurfaceStyle, EXPAND, ViewInfo::default(), None)
+            .unwrap()
+        {
+            ActionResult::GraphEdits(p) => p,
+            other => panic!("{other:?}"),
+        };
+        let mut plain = MemBackend::new(&SPEC, r);
+        assert_eq!(
+            edits(&mut plain),
+            expand_patch(&Params::defaults(PARAMS)).unwrap()
+        );
+        let mut aimed = MemBackend::new(&SPEC, r).with_action_target(ss, Arc::new(g.clone()));
+        assert_eq!(edits(&mut aimed), expand_replacement(&g, ss).unwrap());
+        // aimed at a node that is not a Surface Style node: an error, not a wrong patch
+        let mut wrong = MemBackend::new(&SPEC, r).with_action_target(src, Arc::new(g));
+        assert!(
+            wrong
+                .run_action(&SurfaceStyle, EXPAND, ViewInfo::default(), None)
+                .is_err()
+        );
     }
 }

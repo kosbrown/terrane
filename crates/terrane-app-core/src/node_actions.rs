@@ -140,7 +140,8 @@ pub fn start(
                 .with_seed(world.seed)
                 .with_quality(Quality::Final)
                 .with_params(&params)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
+                .with_action_target(id, Arc::new(snap.doc().clone()));
             for (_, v) in params.iter() {
                 if let ParamValue::Paint(Some(rid)) = v
                     && let Some(r) = opts.resources.get(*rid)
@@ -310,6 +311,7 @@ pub fn paths_source(registry: &Registry) -> Option<(&'static str, &'static str)>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edits::apply_all;
     use std::time::Duration;
     use terrane_core::eval::budget::Budget;
     use terrane_core::node::ParamEdit;
@@ -428,5 +430,58 @@ mod tests {
         assert!(apply_result(&d, &empty, a, "T", ActionResult::Paths(PathSet::default())).is_err());
         assert_eq!(paths_source(&reg), Some(("trial.path", "paths")));
         assert_eq!(paths_source(&empty), None);
+    }
+
+    #[test]
+    fn expand_replaces_the_node_and_rewires_it() {
+        use terrane_core::graph::{Edge, PortRef};
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        terrane_pack_surface::register(&mut r);
+        let reg = Arc::new(r);
+        let engine = Arc::new(Engine::new(reg.clone(), Budget::default()));
+        let mut d = Document::new("t");
+        let g = &mut d.project.graph;
+        let src = g.add_node(NodeDoc::new("trial.noise"));
+        let mut n = NodeDoc::new("surface.surface_style");
+        n.pos = [100.0, 50.0];
+        let ss = g.add_node(n);
+        let sink = g.add_node(NodeDoc::new("trial.blur"));
+        let e = |a: NodeId, b: NodeId| Edge {
+            from: PortRef::new(a, "height"),
+            to: PortRef::new(b, "height"),
+            slot: 0,
+        };
+        g.connect(e(src, ss)).expect("wire in");
+        g.connect(e(ss, sink)).expect("wire out");
+        let before = d.project.graph.clone();
+        let job = start(&d, &reg, &engine, EvalOpts::default(), req(ss, "expand")).expect("start");
+        let res = job
+            .wait(Duration::from_secs(60))
+            .expect("done")
+            .expect("expand");
+        let Applied::Edits { tx, select } =
+            apply_result(&d, &reg, ss, "Expand", res).expect("apply")
+        else {
+            panic!("not edits");
+        };
+        assert_eq!(tx.edits.len(), 1, "one undo step");
+        let mut after = d.clone();
+        let inverse = apply_all(&tx.edits, &mut after).expect("commit");
+        let g = &after.project.graph;
+        assert!(!g.nodes.contains_key(&ss), "the node is replaced");
+        assert_eq!(select.len(), g.nodes.len() - 2);
+        assert!(select.len() >= 2);
+        let first = select[0];
+        let last = *select.last().expect("stages");
+        assert!(g.nodes[&first].type_id.starts_with("surface."));
+        assert!(g.edges.contains(&e(src, first)), "input rewired");
+        assert!(g.edges.contains(&e(last, sink)), "output rewired");
+        for w in select.windows(2) {
+            assert!(g.edges.contains(&e(w[0], w[1])), "stages chained");
+        }
+        assert!(g.check(&reg).is_empty(), "{:?}", g.check(&reg));
+        apply_all(&inverse, &mut after).expect("undo");
+        assert_eq!(after.project.graph.nodes, before.nodes);
     }
 }

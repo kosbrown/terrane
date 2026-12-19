@@ -970,7 +970,8 @@ fn run_action(
         .with_seed(project.world.seed)
         .with_quality(terrane_core::ctx::Quality::Final)
         .with_params(&doc.params)
-        .map_err(|e| CliError::Failed(format!("node {}: {e}", id.0)))?;
+        .map_err(|e| CliError::Failed(format!("node {}: {e}", id.0)))?
+        .with_action_target(id, Arc::new(project.graph.clone()));
     let table = project.resource_table();
     for (_, v) in doc.params.iter() {
         if let ParamValue::Paint(Some(rid)) = v
