@@ -1,5 +1,5 @@
 //! Bench `kernels` (L1): max pyramid, horizon scan (half and full resolution), sun sweep, sky
-//! table and picking, at 1 and 4 threads.
+//! table and picking, at 1, 2 and 4 threads.
 //!
 //! Run: `cargo bench -p terrane-light --bench kernels` (add `-- --quick` for a short run).
 //! Divide the time by the pixel count in the group name for ns per pixel.
@@ -19,7 +19,7 @@ use terrane_light::sky::{Atmosphere, SkyTable};
 use terrane_light::sun_pos::SunDir;
 use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 
-const THREADS: [u32; 2] = [1, 4];
+const THREADS: [u32; 3] = [1, 2, 4];
 
 fn terrain(r: Region) -> Field {
     Field::from_fn(FieldKind::Height, r, |x, y, _| {

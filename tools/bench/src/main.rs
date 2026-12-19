@@ -1,4 +1,5 @@
-//! `terrane-bench` (Q1a): times the M0 kernels of terrane-core at 1, 2 and 4 threads and writes
+//! `terrane-bench` (Q1a): times the M0 kernels of terrane-core and the light kernels of
+//! terrane-light (L1) at 1, 2 and 4 threads and writes
 //! `baseline.json` and `baseline.md` (the table against plan section 2.9).
 //!
 //! ```sh
@@ -19,10 +20,12 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use glam::DVec3;
 use terrane_bench::{
-    Class, CpuProbe, KernelResult, Machine, Missing, Report, THREADS, ThreadRun, TimeCfg,
-    load_1min, measure, parse_cpu_model, parse_mem_gb,
+    Class, CpuProbe, KernelResult, Machine, Report, THREADS, ThreadRun, TimeCfg, load_1min,
+    measure, parse_cpu_model, parse_mem_gb,
 };
+use terrane_core::ctx::Quality;
 use terrane_core::eval::threads::{EvalPool, available_cores};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::noise::cellular::cellular2;
@@ -36,6 +39,12 @@ use terrane_core::ops::{blur, fmath, gradient, hash::hash_unit, par, pyramid};
 use terrane_core::region::Region;
 use terrane_core::tile::codec::{self, Codec};
 use terrane_core::tile::store::{LayerSpec, StoreManifest, StoreOptions, TileKey, TileStore};
+use terrane_light::horizon::{CoarseHeights, HorizonParams, horizon_scan};
+use terrane_light::pick::Picker;
+use terrane_light::pyramid::MaxPyramid;
+use terrane_light::sky::{Atmosphere, SkyTable};
+use terrane_light::sun_pos::SunDir;
+use terrane_light::sun_sweep::{CoarseShadow, SUN_DISC_RADIUS_DEG, SunShadowParams, sun_shadow};
 
 /// Side of the square fields most kernels run on.
 const SIZE: u32 = 1024;
@@ -662,26 +671,219 @@ fn kernels<'a>(
     Ok(v)
 }
 
-fn missing() -> Vec<Missing> {
-    // Plan 2.6: horizon scan at 8K full resolution is 1-3 minutes on 4 cores (estimate):
-    // 60..180 s * 4 threads / 8192^2 px = 3576..10729 ns per pixel per thread.
-    let px8k = 8192.0 * 8192.0;
-    vec![
-        Missing {
-            group: "light".into(),
-            name: "horizon_scan".into(),
+/// Plan 2.6: horizon scan at 8K full resolution in 1-3 minutes on 4 cores (estimate):
+/// 60..180 s * 4 threads / 8192^2 px = 3576..10729 ns per pixel per thread.
+const HORIZON_TARGET: Option<[f64; 2]> = Some([
+    60e9 * 4.0 / (8192.0 * 8192.0),
+    180e9 * 4.0 / (8192.0 * 8192.0),
+]);
+/// Output side of the horizon scan runs (the input carries a 256 px halo).
+const HSIZE: u32 = 512;
+/// Rays per picking run.
+const RAYS: u64 = 1000;
+
+/// Inputs of the light kernels (L1), built once.
+struct LightInputs {
+    /// HSIZE^2 output plus a 256 px halo (the tile input of the horizon scan).
+    padded: Field,
+    /// SIZE^2 plus a 256 px halo (the tile input of the windowed sun sweep).
+    padded_big: Field,
+    /// SIZE^2 without halo.
+    big: Field,
+    /// Context field at 4 m/px around the padded SIZE^2 area (the `ctx.coarse` of a node).
+    coarse: Field,
+    coarse_heights: CoarseHeights,
+    coarse_shadow: CoarseShadow,
+    picker: Picker,
+    sun: SunDir,
+}
+
+fn light_inputs() -> Result<LightInputs, String> {
+    let big_r = Region::on_grid(1.0, 0, 0, SIZE, SIZE);
+    let padded_big = terrain(big_r.expand_px(256));
+    // The context field: a fine terrain over the padded area plus 1024 px on every side
+    // (aligned to 4), downsampled by 4, so a 1000 m scan radius stays inside it.
+    let wide = terrain(big_r.expand_px(256 + 1024));
+    let coarse = pyramid::downsample(&wide, 4).map_err(e2s)?;
+    drop(wide);
+    let sun = SunDir::new(237.0, 18.0);
+    Ok(LightInputs {
+        padded: terrain(Region::on_grid(1.0, 0, 0, HSIZE, HSIZE).expand_px(256)),
+        big: terrain(big_r),
+        coarse_heights: CoarseHeights::new(&coarse).map_err(e2s)?,
+        coarse_shadow: CoarseShadow::compute(&coarse, sun, SUN_DISC_RADIUS_DEG, None)
+            .map_err(e2s)?,
+        picker: Picker::new(&padded_big).map_err(e2s)?,
+        padded_big,
+        coarse,
+        sun,
+    })
+}
+
+fn light_kernels(li: &LightInputs) -> Vec<Kernel<'_>> {
+    let px = SIZE as u64 * SIZE as u64;
+    let hpx = HSIZE as u64 * HSIZE as u64;
+    let big_r = Region::on_grid(1.0, 0, 0, SIZE, SIZE);
+    let hout = Region::on_grid(1.0, 0, 0, HSIZE, HSIZE);
+    let mut v: Vec<Kernel<'_>> = Vec::new();
+    v.push(Kernel {
+        group: "light",
+        name: "light_max_pyramid",
+        what: format!("terrane_light::pyramid::MaxPyramid::build of {SIZE}^2 (all levels)"),
+        class: Class::Pointwise,
+        pixels: px,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; per-level row bands through ops::par; memory bound, no ns/px target in the plan",
+        run: Box::new(move || {
+            black_box(MaxPyramid::build(&li.big, 0).map_err(e2s)?);
+            Ok(())
+        }),
+    });
+    for (name, q, est, what) in [
+        (
+            "horizon_scan_final",
+            Quality::Final,
+            HORIZON_TARGET,
+            "Final: full resolution, 16 near directions",
+        ),
+        (
+            "horizon_scan_preview",
+            Quality::Preview,
+            None,
+            "Preview: half resolution, 16 near directions",
+        ),
+        (
+            "horizon_scan_draft",
+            Quality::Draft,
+            None,
+            "Draft: half resolution, 8 near directions",
+        ),
+    ] {
+        let p = HorizonParams::for_quality(q, 1000.0).with_halo(256);
+        v.push(Kernel {
+            group: "light",
+            name,
+            what: format!(
+                "terrane_light::horizon::horizon_scan, {what}, radius 1000 m at 1 m/px, \
+                 halo 256 px + coarse far field at 4 m/px, {HSIZE}^2 out"
+            ),
             class: Class::HorizonScan,
-            ns_px_estimate: Some([60e9 * 4.0 / px8k, 180e9 * 4.0 / px8k]),
-            note: "L1 (milestone M1); target per thread from plan 2.6: 8K full resolution in 1-3 min on 4 cores".into(),
-        },
-        Missing {
-            group: "light".into(),
-            name: "sun_sweep".into(),
-            class: Class::None,
-            ns_px_estimate: None,
-            note: "L1 (milestone M1); the plan gives no time or scaling estimate for the sweep".into(),
-        },
-    ]
+            pixels: hpx,
+            bytes: 0,
+            ns_px_estimate: est,
+            note: if est.is_some() {
+                "L1; the plan's ns/px target is for 8K full resolution (1-3 min on 4 cores)"
+            } else {
+                "L1; half resolution: no ns/px target in the plan (the 1-3 min target is for full resolution)"
+            },
+            run: Box::new(move || {
+                black_box(
+                    horizon_scan(&li.padded, hout, Some(&li.coarse_heights), &p, None)
+                        .map_err(e2s)?,
+                );
+                Ok(())
+            }),
+        });
+    }
+    let sp = SunShadowParams::new(li.sun);
+    v.push(Kernel {
+        group: "light",
+        name: "sun_sweep_direct",
+        what: format!(
+            "terrane_light::sun_sweep::sun_shadow, unlimited window (whole-image reference), \
+             sun az 237 el 18, {SIZE}^2"
+        ),
+        class: Class::None,
+        pixels: px,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; sweep rows in chunks of 8 through ops::par; the plan gives no time or scaling estimate for the sweep",
+        run: Box::new(move || {
+            black_box(sun_shadow(&li.big, big_r, None, &sp, None).map_err(e2s)?);
+            Ok(())
+        }),
+    });
+    let spw = SunShadowParams::new(li.sun).with_halo(256);
+    v.push(Kernel {
+        group: "light",
+        name: "sun_sweep_tile",
+        what: format!(
+            "terrane_light::sun_sweep::sun_shadow, tile path: halo 256 px window + coarse sweep \
+             seeds, {SIZE}^2 out"
+        ),
+        class: Class::None,
+        pixels: px,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; the plan gives no time or scaling estimate for the sweep",
+        run: Box::new(move || {
+            black_box(
+                sun_shadow(&li.padded_big, big_r, Some(&li.coarse_shadow), &spw, None)
+                    .map_err(e2s)?,
+            );
+            Ok(())
+        }),
+    });
+    let cpx = li.coarse.region.pixel_count();
+    v.push(Kernel {
+        group: "light",
+        name: "sun_sweep_coarse",
+        what: format!(
+            "terrane_light::sun_sweep::CoarseShadow::compute (prepare), {}x{} context at 4 m/px \
+             (px = context pixels)",
+            li.coarse.region.w, li.coarse.region.h
+        ),
+        class: Class::None,
+        pixels: cpx,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; the plan gives no time or scaling estimate for the sweep",
+        run: Box::new(move || {
+            black_box(
+                CoarseShadow::compute(&li.coarse, li.sun, SUN_DISC_RADIUS_DEG, None)
+                    .map_err(e2s)?,
+            );
+            Ok(())
+        }),
+    });
+    v.push(Kernel {
+        group: "light",
+        name: "sky_table",
+        what: "terrane_light::sky::SkyTable::new, 64 x 32 entries, Earth-like atmosphere (px = entries)"
+            .into(),
+        class: Class::None,
+        pixels: 64 * 32,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; rows through ops::par::map_chunks; once per sun change",
+        run: Box::new(move || {
+            black_box(SkyTable::new(SunDir::new(120.0, 20.0), &Atmosphere::default()));
+            Ok(())
+        }),
+    });
+    v.push(Kernel {
+        group: "light",
+        name: "pick_rays",
+        what: format!("terrane_light::pick::Picker::pick, {RAYS} oblique rays on {SIZE}^2 + halo (px = rays)"),
+        class: Class::None,
+        pixels: RAYS,
+        bytes: 0,
+        ns_px_estimate: None,
+        note: "L1; one ray at a time on the calling thread (no ops::par): thread count has no effect",
+        run: Box::new(move || {
+            for i in 0..RAYS {
+                let x = (i % 40) as f64 * 25.0 + 3.0;
+                let y = (i / 40) as f64 * 40.0 + 7.0;
+                black_box(
+                    li.picker
+                        .pick(DVec3::new(x, y, 1000.0), DVec3::new(0.3, 0.2, -1.0)),
+                );
+            }
+            Ok(())
+        }),
+    });
+    v
 }
 
 fn cmd_out(cmd: &str, args: &[&str]) -> String {
@@ -832,7 +1034,9 @@ fn real_main() -> Result<(), String> {
             .map_err(e2s)?;
     }
 
+    let light = light_inputs()?;
     let mut list = kernels(&height, &flow_t, &tiles, &store, &keys)?;
+    list.extend(light_kernels(&light));
     if let Some(only) = &args.only {
         list.retain(|k| k.name.contains(only.as_str()) || k.group.contains(only.as_str()));
     }
@@ -1005,7 +1209,7 @@ fn real_main() -> Result<(), String> {
         milestone: "M0".into(),
         machine: machine(&args),
         kernels: results,
-        missing: missing(),
+        missing: Vec::new(),
         cost_inputs,
     };
     std::fs::create_dir_all(&args.out).map_err(e2s)?;

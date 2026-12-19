@@ -19,6 +19,8 @@ path = "src/main.rs"
 
 [dependencies]
 terrane-core = { path = "../../crates/terrane-core" }
+terrane-light = { path = "../../crates/terrane-light" }
+glam = "0.34"
 serde_json = "1"
 tempfile = "3.27"
 
