@@ -230,6 +230,23 @@ fn missing_and_disabled_targets_fail_after_retrying() {
 }
 
 #[test]
+fn a_click_waits_for_a_new_dialog_to_be_enabled() {
+    // The file dialog's first frame is egui's invisible sizing pass, where its buttons register
+    // as disabled; a click right after the dialog appeared must wait for the real frame.
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = core(d.path());
+    let script = r##"{"key": "Ctrl+O"}
+{"wait": {"until": {"label": "Cancel", "role": "button"}}, "timeout": 5}
+{"click": {"label": "Cancel", "role": "button"}}
+{"wait": {"frames": 2}}
+{"assert": {"not": {"label": "Parent folder"}}}"##;
+    let mut r = runner(script, d.path());
+    let (code, h) = drive(&ctx, &mut c, &mut r, Color32::BLACK, 200);
+    assert_eq!(code, 0, "{:?} {:?}", r.failure(), h.log);
+}
+
+#[test]
 fn waits_time_out_on_the_wall_clock_and_actions_report_refusals() {
     let d = tempfile::tempdir().unwrap();
     let ctx = Context::default();

@@ -516,6 +516,13 @@ impl ScriptRunner {
                     && let Ok(Some(e)) = find_entry(&snap.reg, &target)
                     && !e.enabled
                 {
+                    // A new pop-up or dialog is laid out once invisible (and disabled) before it
+                    // is shown: give it the same frames as a target that is not there yet.
+                    if self.step_frames < TARGET_RETRY_FRAMES {
+                        self.step_frames += 1;
+                        self.phase = Phase::Start;
+                        return Begin::Wait;
+                    }
                     return Begin::Fail(format!(
                         "{:?} is disabled (add \"force\": true to click it anyway)",
                         e.label
