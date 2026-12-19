@@ -1388,7 +1388,9 @@ mod tests {
             let _ = frame(&ctx, &mut core, &gpu);
         }
         assert!(ctx.egui_wants_keyboard_input());
-        core.app_mut().selection.select(terrane_core::graph::NodeId(7));
+        core.app_mut()
+            .selection
+            .select(terrane_core::graph::NodeId(7));
         let escape = || {
             let key = |pressed| egui::Event::Key {
                 key: egui::Key::Escape,
