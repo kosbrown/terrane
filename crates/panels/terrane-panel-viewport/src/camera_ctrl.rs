@@ -197,8 +197,10 @@ impl CameraState {
     }
 
     /// Moves the pivot to the centre of `bounds` and sets the distance and ortho height so the
-    /// whole box is in view with a 5 % margin (the same rule as the renderer's `frame`). Keeps
-    /// the angles and the projection.
+    /// whole box is in view with a 5 % margin. Keeps the angles and the projection. The ortho
+    /// height is the renderer's rule (`terrane_view::camera::Camera::frame`); the perspective
+    /// distance is the smallest that keeps all eight corners inside the margin (the renderer's
+    /// bounding-sphere rule left a terrain on about 55 % of the view width).
     pub fn frame(&mut self, bounds: Bounds, aspect: f64) {
         let aspect = if aspect.is_finite() && aspect > 0.0 {
             aspect
@@ -219,11 +221,27 @@ impl CameraState {
         self.ortho_height = 2.0 * hy.max(hx / aspect).max(1e-3) * 1.05;
         let radius = (bounds.diagonal() * 0.5).max(1e-3);
         let t = (self.fov_y_rad() * 0.5).tan();
-        let half = t.min(t * aspect).atan();
-        let persp = radius / half.sin().max(1e-6) * 1.05;
         self.distance = match self.projection {
-            Projection::Perspective => persp,
-            Projection::Orthographic => persp.max(radius * 2.0),
+            Projection::Perspective => {
+                // corner d (relative to the pivot) at view depth D + d.f must satisfy
+                // |d.r| <= (D + d.f) tan_h and |d.u| <= (D + d.f) tan_v, both with the margin
+                let (right, up, fwd) = self.basis();
+                let tv = t / 1.05;
+                let th = tv * aspect;
+                let mut need = 0.0f64;
+                for c in bounds.corners() {
+                    let d = sub(c, self.pivot);
+                    let z = dot(d, fwd);
+                    let fit = (dot(d, right).abs() / th).max(dot(d, up).abs() / tv) - z;
+                    // and every corner in front of the eye
+                    need = need.max(fit).max(-z + radius * 0.05);
+                }
+                need.max(1e-3)
+            }
+            Projection::Orthographic => {
+                let half = t.min(t * aspect).atan();
+                (radius / half.sin().max(1e-6) * 1.05).max(radius * 2.0)
+            }
         };
     }
 
@@ -637,6 +655,51 @@ mod tests {
         assert!(p.distance > b.diagonal() * 0.5);
         p.frame(b, f64::NAN);
         assert!(p.is_valid());
+    }
+
+    /// Largest |x| / half-width and |y| / half-height of the projected corners (perspective).
+    fn perspective_extent(c: &CameraState, b: Bounds, aspect: f64) -> (f64, f64) {
+        let (r, u, f) = c.basis();
+        let t = (c.fov_y_rad() * 0.5).tan();
+        let eye = c.eye();
+        let (mut mx, mut my) = (0.0f64, 0.0f64);
+        for p in b.corners() {
+            let d = sub(p, eye);
+            let z = dot(d, f);
+            assert!(z > 0.0, "a corner behind the eye");
+            mx = mx.max(dot(d, r).abs() / z / (t * aspect));
+            my = my.max(dot(d, u).abs() / z / t);
+        }
+        (mx, my)
+    }
+
+    #[test]
+    fn perspective_frame_fills_the_view() {
+        // M1 verify viewport: the Perspective preset and Frame put the terrain on most of the
+        // view (the bounding-sphere distance left it on about 55 % of the width).
+        for (b, aspect) in [
+            (Bounds::default_world(), 1.6),
+            (Bounds::new([0.0; 3], [16_384.0, 16_384.0, 1_100.0]), 1.6),
+            (
+                Bounds::new([-500.0, 200.0, 10.0], [1500.0, 900.0, 400.0]),
+                0.7,
+            ),
+        ] {
+            for (az, el) in [(45.0, 25.0), (200.0, 55.0), (0.0, 90.0), (300.0, 2.0)] {
+                for fov in [20.0, 45.0, 90.0] {
+                    let mut c = Preset::Perspective.camera(b, aspect, fov);
+                    c.set_angles(az, el);
+                    c.frame(b, aspect);
+                    let (mx, my) = perspective_extent(&c, b, aspect);
+                    let m = mx.max(my);
+                    assert!(
+                        m <= 1.0 / 1.05 + 1e-9,
+                        "{az} {el} {fov}: outside ({mx}, {my})"
+                    );
+                    assert!(m >= 0.9, "{az} {el} {fov}: only {m} of the view");
+                }
+            }
+        }
     }
 
     #[test]
