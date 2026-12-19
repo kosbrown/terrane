@@ -4334,6 +4334,7 @@ dependencies = [
  "terrane-app-core",
  "terrane-color",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-trial",
  "terrane-ui-kit",
 ]

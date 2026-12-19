@@ -432,7 +432,9 @@ fn widget_ui(
             let mut nv = None;
             let r = ui
                 .horizontal(|ui| {
-                    let w = (ui.available_width() - 86.0).max(80.0);
+                    // room for the "Choose…" button (icon, text, padding: ~94 px) and the gap;
+                    // 86 let the button end 15 px past the inspector (Import, Photo Gradient)
+                    let w = (ui.available_width() - 104.0).max(80.0);
                     let (r, t) = buffered_text(ui, label, p, "No file chosen", false, w);
                     if let Some(t) = t.filter(|t| t != p) {
                         nv = Some(ParamValue::FilePath(t));
@@ -641,9 +643,16 @@ fn widget_ui(
         (ParamKind::Table { columns, max_rows }, ParamValue::List(rows)) => {
             let cols: Vec<_> = columns.iter().map(table_column).collect();
             let mut cells = table_cells(columns, rows);
-            let out = TableEditor::new(label, &cols, &mut cells)
-                .max_rows(*max_rows as usize)
-                .show(ui);
+            // a table with many columns (Habitat Layers has 10) is wider than the inspector:
+            // it scrolls sideways instead of widening the panel past the window
+            let out = egui::ScrollArea::horizontal()
+                .id_salt(("inspector-table", spec.id))
+                .show(ui, |ui| {
+                    TableEditor::new(label, &cols, &mut cells)
+                        .max_rows(*max_rows as usize)
+                        .show(ui)
+                })
+                .inner;
             let nv = (!out.events.is_empty())
                 .then(|| ParamValue::List(table_rows(columns, &cells, rows)));
             plain(nv.filter(|v| v != value), out.response)
