@@ -1,4 +1,5 @@
-// Terrain pass of the viewport (plan 2.7). Owner: V1.
+// Terrain pass of the viewport (plan 2.7). Owner: V1. V2 composes this file with
+// overlay.wgsl, water.wgsl, points.wgsl and lines.wgsl into one module (src/modes.rs).
 //
 // CDLOD: one shared 65 x 65 grid (plus a skirt ring) drawn instanced; per instance the node's
 // level, position and edge flags (see src/cdlod.rs). Heights are R32Float array-texture pages
@@ -159,10 +160,13 @@ struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
     @location(1) @interpolate(flat) level: u32,
+    // Grid coordinates of the vertex in its node (0 ... 64; the LOD wireframe of V2).
+    @location(2) cell: vec2<f32>,
 };
 
-@vertex
-fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
+// Morphed surface position (local xy, height z, before the skirt drop) of grid vertex v of
+// node `node` (shared by the terrain pass and V2's water pass).
+fn cdlod_surface(v: vec4<u32>, node: vec4<u32>) -> vec3<f32> {
     let l = node.x;
     let k = vec2<u32>(node.y * GRID + v.x, node.z * GRID + v.y);
     let p_l = mesh_pos(k, l);
@@ -182,14 +186,22 @@ fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
     // Odd vertices move onto the next coarser grid.
     let p_c = mesh_pos(k & vec2<u32>(~1u), l);
     let xy = mix(p_l, p_c, m);
-    var z = height_lod(xy, lod_value(xy));
+    return vec3<f32>(xy, height_lod(xy, lod_value(xy)));
+}
+
+@vertex
+fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
+    let l = node.x;
+    let s = cdlod_surface(v, node);
+    var z = s.z;
     if (v.z == 1u) {
         z = z - 4.0 * level_px(l);
     }
     var out: VsOut;
-    out.pos = vec3<f32>(xy, z);
-    out.clip = g.view_proj * vec4<f32>(xy, z, 1.0);
+    out.pos = vec3<f32>(s.xy, z);
+    out.clip = g.view_proj * vec4<f32>(s.xy, z, 1.0);
     out.level = l;
+    out.cell = vec2<f32>(v.xy);
     return out;
 }
 
@@ -357,5 +369,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let fog_col = sky(vec3<f32>(view.xy, 0.0)) * g.output.z;
         col = mix(col, fog_col, 1.0 - exp(-max(amount, 0.0)));
     }
-    return vec4<f32>(tone(col), 1.0);
+    // Display modes, overlays and the draped reference image (V2, shaders/overlay.wgsl).
+    return v2_finish(pos, n, albedo, ao, lit, col, in.level, in.cell);
 }
