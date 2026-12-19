@@ -212,14 +212,14 @@ pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 
     let mut h = match KittestHost::for_args(args, host, compute) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("terrane-app: {e}");
+            crate::log::error(&e);
             return 1;
         }
     };
     let session = match crate::record::ScriptSession::from_args(args) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("terrane-app: {e}");
+            crate::log::error(&e);
             return 1;
         }
     };
@@ -229,7 +229,7 @@ pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 
         match h.measure(60) {
             Ok(s) => println!("{}", serde_json::to_string(&s).unwrap_or_default()),
             Err(e) => {
-                eprintln!("terrane-app: frame time: {e}");
+                crate::log::error(&format!("frame time: {e}"));
                 code = 1;
             }
         }
@@ -237,14 +237,14 @@ pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 
     if let Some(target) = &args.dump_ui {
         let text = serde_json::to_string_pretty(&h.dump_ui()).unwrap_or_default();
         if let Err(e) = crate::eframe_host::write_dump(target, &text) {
-            eprintln!("terrane-app: {e}");
+            crate::log::error(&e.to_string());
             code = 1;
         }
     }
     if let Some(p) = &args.screenshot
         && let Err(e) = h.screenshot(p)
     {
-        eprintln!("terrane-app: screenshot: {e}");
+        crate::log::error(&format!("screenshot: {e}"));
         code = 1;
     }
     if let Some(s) = session {

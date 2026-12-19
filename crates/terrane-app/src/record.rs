@@ -21,7 +21,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::ColorImage;
 use serde_json::{Value, json};
-use terrane_app_core::action::Action;
 use terrane_app_core::automation::{
     HostCommand, RunnerOptions, ScriptRunner, Vars, clock::DEFAULT_DT, load_script,
 };
@@ -170,29 +169,48 @@ pub fn script_out_dir(script: &Path) -> PathBuf {
     std::env::temp_dir().join("terrane-scripts").join(stem)
 }
 
-/// The app state of a host: the registry of every pack (and the trial pack with `trial-nodes`)
-/// and the `FILE` of the command line, opened on the IO threads.
+/// The app state of a host: the registry of every pack (and the trial pack with `trial-nodes`),
+/// the inspector's View tab, and the start-up choices of the command line (`crate::startup`:
+/// the `FILE`, opened on the IO threads, `--template`, `--fixtures`, the splash). `main` checked
+/// the choices before; an error here (tests) is logged and the choices are dropped.
 pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
-    let mut core = core.with_state(app_state(Arc::new(r), args));
-    if let Some(f) = &args.file {
-        core.app_mut().queue(Action::Open(f.clone()));
+    let st = crate::startup::plan(args).unwrap_or_else(|e| {
+        crate::log::error(&e);
+        crate::startup::Startup {
+            splash_min_s: crate::startup::splash_min_s(args),
+            ..Default::default()
+        }
+    });
+    if let Some(w) = crate::startup::trial_warning(&st, &r) {
+        crate::log::warn(&w);
     }
-    core
+    let mut core = core.with_state(app_state(Arc::new(r), args));
+    crate::panels::install_tabs(core.extensions());
+    crate::startup::apply(core, &st)
 }
 
 /// The app state for the command line (M1 verify threads-gpu): `--threads` and
 /// `TERRANE_THREADS` are the engine bridge's overrides (they win over the setting, plan 2.9), and
 /// `--compute` is the compute setting of this run. Without this the preview ignored both and ran
 /// on the default Auto threads and backend while the status bar showed the flag's values.
+///
+/// The prefs are read from `--config-dir`, else `$XDG_CONFIG_HOME/terrane` (A1's
+/// `with_config_dir`; before M1 gaps r1 b2 the app never read or wrote them), and
+/// `--preview-res` is the preview resolution cap of this run.
 pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
-    let mut state = AppState::new(registry);
+    let mut state = AppState::new(registry).with_config_dir(args.config_dir.clone());
     state
         .bridge
         .set_overrides(ThreadOverrides::from_process(args.threads));
     if let Some(c) = args.compute {
         state.prefs.perf.compute = c;
+    }
+    if let Some(r) = args.preview_res {
+        state.prefs.preview.res_cap = r.clamp(256, 8192);
+    }
+    if args.compute.is_some() || args.preview_res.is_some() {
         state
             .bridge
             .set_prefs(&state.prefs.perf, &state.prefs.preview);
@@ -240,12 +258,12 @@ impl ScriptSession {
                     .map_err(|e| format!("cannot create {}: {e}", out.display()))?;
                 let steps = load_script(path, &Vars::for_script(path, &out))
                     .map_err(|e| format!("{}: {e}", path.display()))?;
-                eprintln!(
-                    "terrane-app: script {} ({} steps), artefacts in {}",
+                crate::log::info(&format!(
+                    "script {} ({} steps), artefacts in {}",
                     path.display(),
                     steps.len(),
                     out.display()
-                );
+                ));
                 Some(ScriptRunner::new(
                     steps,
                     RunnerOptions {
@@ -276,7 +294,7 @@ impl ScriptSession {
     pub fn print_log(&mut self) {
         if let Some(r) = &mut self.runner {
             for l in r.take_log() {
-                eprintln!("terrane-app: script: {l}");
+                crate::log::info(&format!("script: {l}"));
             }
         }
     }
@@ -286,7 +304,7 @@ impl ScriptSession {
         if let Some(rec) = &mut self.recorder
             && let Err(e) = rec.write(img)
         {
-            eprintln!("terrane-app: --record-frames: {e}; recording stopped");
+            crate::log::error(&format!("--record-frames: {e}; recording stopped"));
             self.errors += 1;
             self.recorder = None;
         }
@@ -296,8 +314,8 @@ impl ScriptSession {
     pub fn finish(&mut self) {
         if let Some(rec) = &mut self.recorder {
             match rec.finish() {
-                Ok(()) => eprintln!("terrane-app: recorded {} frames", rec.frames()),
-                Err(e) => eprintln!("terrane-app: --record-frames: {e}"),
+                Ok(()) => crate::log::info(&format!("recorded {} frames", rec.frames())),
+                Err(e) => crate::log::error(&format!("--record-frames: {e}")),
             }
         }
         self.recorder = None;
@@ -366,7 +384,7 @@ pub fn run_kittest(
             match h.render() {
                 Ok(img) => s.record(&color_image(&img)),
                 Err(e) => {
-                    eprintln!("terrane-app: --record-frames: render: {e}");
+                    crate::log::error(&format!("--record-frames: render: {e}"));
                     s.recorder = None;
                 }
             }
@@ -546,7 +564,18 @@ mod tests {
     fn the_command_line_threads_and_compute_reach_the_engine_bridge() {
         use terrane_core::gpu::types::ComputePolicy;
         let reg = Arc::new(Registry::new());
-        let a = Args::parse_from(["terrane-app", "--threads", "1", "--compute", "cpu"]);
+        // prefs from an empty folder, not the user's
+        let cfg = tempfile::tempdir().unwrap();
+        let cfg_s = cfg.path().to_string_lossy().into_owned();
+        let a = Args::parse_from([
+            "terrane-app",
+            "--threads",
+            "1",
+            "--compute",
+            "cpu",
+            "--config-dir",
+            &cfg_s,
+        ]);
         let mut s = app_state(reg.clone(), &a);
         s.bridge.set_cores(4);
         assert_eq!(s.bridge.configured_threads(), 1);
@@ -560,12 +589,46 @@ mod tests {
         s.bridge.set_prefs(&perf, &s.prefs.preview);
         assert_eq!(s.bridge.configured_threads(), 1);
         // without flags: the setting (Auto = cores - 1, unless TERRANE_THREADS is set)
-        let mut s = app_state(reg, &Args::parse_from(["terrane-app"]));
+        let mut s = app_state(
+            reg,
+            &Args::parse_from(["terrane-app", "--config-dir", &cfg_s]),
+        );
         s.bridge.set_cores(4);
         if std::env::var(terrane_core::eval::threads::ENV_THREADS).is_err() {
             assert_eq!(s.bridge.configured_threads(), 3);
         }
         assert_eq!(s.prefs.perf.compute, ComputePolicy::Auto);
+    }
+
+    /// M1 gaps r1 b2: `--config-dir` is where the prefs are read (and later written), and
+    /// `--preview-res` is the preview resolution cap of the run (over the prefs).
+    #[test]
+    fn config_dir_and_preview_res_reach_the_state() {
+        let reg = Arc::new(Registry::new());
+        let cfg = tempfile::tempdir().unwrap();
+        let mut p = terrane_app_core::state::prefs::Prefs::default();
+        p.preview.res_cap = 2048;
+        p.recents.push(PathBuf::from("/x/remembered.terrane"));
+        p.save(cfg.path()).unwrap();
+        let cfg_s = cfg.path().to_string_lossy().into_owned();
+        let s = app_state(
+            reg.clone(),
+            &Args::parse_from(["terrane-app", "--config-dir", &cfg_s]),
+        );
+        assert_eq!(s.config_dir.as_deref(), Some(cfg.path()));
+        assert_eq!(s.prefs.preview.res_cap, 2048);
+        assert_eq!(s.prefs.recents, [PathBuf::from("/x/remembered.terrane")]);
+        let s = app_state(
+            reg,
+            &Args::parse_from([
+                "terrane-app",
+                "--config-dir",
+                &cfg_s,
+                "--preview-res",
+                "512",
+            ]),
+        );
+        assert_eq!(s.prefs.preview.res_cap, 512);
     }
 
     /// Tier A: the sample scripts of `tests/ui/_harness` on the kittest host (own lavapipe

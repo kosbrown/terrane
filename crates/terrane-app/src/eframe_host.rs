@@ -83,7 +83,7 @@ struct WindowApp {
 
 impl WindowApp {
     fn fail(&self, msg: String) {
-        eprintln!("terrane-app: {msg}");
+        crate::log::error(&msg);
         self.exit.store(1, Ordering::SeqCst);
     }
 

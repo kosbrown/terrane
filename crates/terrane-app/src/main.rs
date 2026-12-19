@@ -8,9 +8,11 @@ mod cli;
 mod eframe_host;
 mod gpu;
 mod kittest_host;
+mod log;
 mod panels;
 mod record;
 mod render_bridge;
+mod startup;
 
 use std::process::ExitCode;
 
@@ -34,24 +36,37 @@ fn main() -> ExitCode {
     // sky light in `terrane-view`) started an unnamed global pool of C threads.
     terrane_core::eval::threads::init_global_pool();
     let args = Args::parse();
+    log::set_json(args.log_json);
     for f in args.not_available() {
-        eprintln!("terrane-app: {f}: not available yet; ignored");
+        log::warn(&format!("{f}: not available yet; ignored"));
     }
     let plan = match thread_plan(&args) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("terrane-app: {e}");
+            log::error(&e);
             return ExitCode::from(2);
         }
     };
+    // --template, --fixtures and FILE are checked before a window opens.
+    match startup::plan(&args) {
+        Ok(st) => {
+            for w in &st.warnings {
+                log::warn(w);
+            }
+        }
+        Err(e) => {
+            log::error(&e);
+            return ExitCode::from(2);
+        }
+    }
     let compute = args.compute.unwrap_or(ComputePolicy::Auto);
-    eprintln!(
-        "terrane-app: threads {} of {} cores ({:?}); compute {}",
+    log::info(&format!(
+        "threads {} of {} cores ({:?}); compute {}",
         plan.threads,
         plan.cores,
         plan.source,
         policy_name(compute)
-    );
+    ));
     let host = HostInfo {
         kind: if args.offscreen {
             HostKind::Kittest
@@ -72,14 +87,14 @@ fn main() -> ExitCode {
             eval_pool: None,
         });
         for n in &open.notes {
-            eprintln!("terrane-app: {n}");
+            log::info(n);
         }
         kittest_host::run(&args, host, open.handles)
     } else {
         let mut notes = Vec::new();
         let code = eframe_host::run(args, host, &mut notes);
         for n in &notes {
-            eprintln!("terrane-app: {n}");
+            log::info(n);
         }
         code
     };

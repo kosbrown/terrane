@@ -3,8 +3,10 @@
 //! Every flag of the plan is parsed here so later packages only fill in behaviour. A0 implements
 //! `--screenshot`, `--window-size`, `--ui-scale`, `--theme`, `--no-animations`, `--threads`,
 //! `--compute`, `--gpu-adapter`, `--gpu-allow-software`, `--dump-ui` and `--offscreen`, plus the
-//! hidden test flags `--frames`, `--simulate-device-loss` and `--measure-frame-time`. The others
-//! are accepted and reported as not available yet.
+//! hidden test flags `--frames`, `--simulate-device-loss` and `--measure-frame-time`. A2 added
+//! FILE, `--script`, `--exit-after-script`, `--fixed-dt` and `--record-frames`. M1 gaps r1 b2
+//! added `--template`, `--fixtures`, `--preview-res` (`crate::startup`), `--config-dir`
+//! (`record::app_state`) and `--log-json` (`crate::log`).
 
 use std::path::PathBuf;
 
@@ -61,8 +63,8 @@ pub struct Args {
     /// Settings folder instead of $XDG_CONFIG_HOME/terrane.
     #[arg(long, value_name = "DIR")]
     pub config_dir: Option<PathBuf>,
-    /// Preview resolution.
-    #[arg(long, value_name = "PX")]
+    /// Preview resolution cap: a power of two from 256 to 8192.
+    #[arg(long, value_name = "PX", value_parser = parse_preview_res)]
     pub preview_res: Option<u32>,
     /// Evaluation threads: a number or auto.
     #[arg(long, value_name = "N|auto", value_parser = parse_threads)]
@@ -127,12 +129,7 @@ impl Args {
                 v.push(name);
             }
         };
-        // A2: FILE, --script, --exit-after-script, --fixed-dt and --record-frames work.
-        add(self.template.is_some(), "--template");
-        add(self.fixtures, "--fixtures");
-        add(self.config_dir.is_some(), "--config-dir");
-        add(self.preview_res.is_some(), "--preview-res");
-        add(self.log_json, "--log-json");
+        // Every flag works; --fixed-dt only steers a script's virtual clock.
         add(
             self.fixed_dt.is_some() && self.script.is_none(),
             "--fixed-dt without --script",
@@ -153,6 +150,21 @@ pub fn parse_size(s: &str) -> Result<[u32; 2], String> {
         return Err(format!("{s:?}: the size must be 1 to 16384 per side"));
     }
     Ok([w, h])
+}
+
+/// Preview resolution cap: a power of two in 256 ..= 8192 (the toolbar's ladder and the prefs'
+/// range).
+pub fn parse_preview_res(s: &str) -> Result<u32, String> {
+    let v: u32 = s
+        .trim()
+        .parse()
+        .map_err(|_| format!("{s:?}: not a whole number"))?;
+    if !(256..=8192).contains(&v) || !v.is_power_of_two() {
+        return Err(format!(
+            "{s:?}: the preview resolution must be 256, 512, 1024, 2048, 4096 or 8192"
+        ));
+    }
+    Ok(v)
 }
 
 /// UI scale in 0.8 ..= 2.0.
@@ -244,7 +256,16 @@ mod tests {
         assert!(a.gpu_allow_software && a.offscreen && a.no_animations);
         assert_eq!(a.dump_ui.as_deref(), Some("-"));
         assert!(!a.one_shot(), "a script runs");
-        assert_eq!(a.not_available().len(), 5);
+        assert_eq!(a.preview_res, Some(1024));
+        assert!(a.fixtures && a.log_json);
+        assert_eq!(a.template.as_deref(), Some("Blank"));
+        assert_eq!(
+            a.config_dir.as_deref(),
+            Some(std::path::Path::new("/tmp/c"))
+        );
+        assert!(a.not_available().is_empty(), "{:?}", a.not_available());
+        let a = parse(&["--fixed-dt", "0.1"]).unwrap();
+        assert_eq!(a.not_available(), ["--fixed-dt without --script"]);
     }
 
     #[test]
@@ -279,6 +300,12 @@ mod tests {
         assert!(parse(&["--compute", "tpu"]).is_err());
         assert!(parse(&["--threads", "many"]).is_err());
         assert!(parse(&["--threads", "inherit"]).is_err());
+        assert!(parse(&["--preview-res", "1000"]).is_err());
+        assert!(parse(&["--preview-res", "128"]).is_err());
+        assert!(parse(&["--preview-res", "16384"]).is_err());
+        assert!(parse(&["--preview-res", "x"]).is_err());
+        assert_eq!(parse_preview_res(" 8192 "), Ok(8192));
+        assert_eq!(parse_preview_res("256"), Ok(256));
         assert_eq!(parse_threads("auto"), Ok(ThreadSetting::Auto));
         assert_eq!(parse_size(" 10X20 "), Ok([10, 20]));
         assert_eq!(parse_theme("system"), Ok(ThemeMode::MatchSystem));

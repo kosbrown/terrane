@@ -9,6 +9,7 @@
 
 use egui::Ui;
 use serde::{Deserialize, Serialize};
+use terrane_app_core::panel::Extensions;
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::slider_field::SliderField;
@@ -245,6 +246,26 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
     *v != before
 }
 
+/// The inspector's View tab (plan 4 "Inspector tabs"): [`view_tab_ui`] on the viewport's shared
+/// [`crate::ViewState`] in `ext`. A change is written back, and the viewport takes it on its next
+/// frame (it compares the shared value with what it last wrote). Before the viewport has drawn
+/// once there is nothing to edit, and the tab says so. Returns true when a value changed.
+///
+/// The app installs this as `InspectorTabs::view` (terrane-app `panels::install_tabs`).
+pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
+    let Some(mut s) = ext.get::<crate::ViewState>().copied() else {
+        controls::label(ui, "The viewport is not open.");
+        return false;
+    };
+    let mut v = s.view;
+    if !view_tab_ui(ui, &mut v) {
+        return false;
+    }
+    s.view = v;
+    ext.insert(s);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +330,57 @@ mod tests {
         let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
         assert!(reg.by_label("Display mode").is_some());
         assert!(reg.by_label("Sun azimuth").is_some());
+    }
+
+    #[test]
+    fn the_shared_view_tab_edits_the_viewport_state() {
+        use egui::{Event, PointerButton, Pos2, RawInput};
+        let ctx = egui::Context::default();
+        let mut ext = Extensions::new();
+        // nothing to edit before the viewport drew once
+        let mut changed = true;
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            changed = shared_view_tab_ui(ui, &mut ext);
+        });
+        assert!(!changed);
+        assert!(ext.get::<crate::ViewState>().is_none());
+        let before = crate::ViewState::default();
+        ext.insert(before);
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            changed = shared_view_tab_ui(ui, &mut ext);
+        });
+        assert!(!changed);
+        assert_eq!(ext.get::<crate::ViewState>().copied(), Some(before));
+        // click the Shadows checkbox
+        let at: Pos2 = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+            .by_label("Shadows")
+            .expect("Shadows")
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut any = false;
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+            vec![],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                any |= shared_view_tab_ui(ui, &mut ext);
+            });
+        }
+        assert!(any);
+        let after = ext.get::<crate::ViewState>().copied().expect("state");
+        assert_eq!(after.view.shadows, !before.view.shadows);
+        assert_eq!(after.camera, before.camera);
     }
 }

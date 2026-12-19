@@ -1,0 +1,180 @@
+//! M1 gaps r1 b2: the start-up flags of plan 4 "Automation" on the real binary (offscreen host,
+//! lavapipe): `--fixtures` with a FILE from the fixtures folder, `--config-dir` (the prefs are
+//! written there), `--preview-res` (saved with them), `--log-json` (every line of ours is JSON),
+//! `--template` (a template document opens, the Welcome sheet does not), and the errors of a
+//! bad `--template` (exit 2).
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn app(args: &[&str], cfg: &Path, assets: Option<&Path>) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_terrane-app"));
+    c.current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(args)
+        .env_remove("TERRANE_FIXTURES")
+        .env("XDG_STATE_HOME", cfg.join("state"))
+        .env("XDG_CONFIG_HOME", cfg.join("xdg-config"));
+    match assets {
+        Some(a) => c.env("TERRANE_ASSETS", a),
+        None => c.env_remove("TERRANE_ASSETS"),
+    };
+    c.output().expect("run terrane-app")
+}
+
+/// The JSON lines of ours on stderr (driver lines are not ours and not JSON).
+fn json_lines(stderr: &[u8]) -> Vec<Value> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .filter(|l| l.starts_with('{'))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["target"] == "terrane-app")
+        .collect()
+}
+
+fn labels(dump: &Value) -> Vec<String> {
+    dump["hit"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| e["label"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn fixtures_config_dir_preview_res_and_json_logs() {
+    let d = tempfile::tempdir().unwrap();
+    let cfg = d.path().join("cfg");
+    let cfg_s = cfg.to_string_lossy().into_owned();
+    let out = app(
+        &[
+            "trial-landscape.terrane",
+            "--fixtures",
+            "--offscreen",
+            "--log-json",
+            "--config-dir",
+            &cfg_s,
+            "--preview-res",
+            "512",
+            "--dump-ui",
+            "-",
+            "--frames",
+            "60",
+            "--window-size",
+            "1100x700",
+        ],
+        d.path(),
+        None,
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("not available yet"), "{err}");
+    assert!(
+        !err.lines().any(|l| l.starts_with("terrane-app:")),
+        "plain lines with --log-json: {err}"
+    );
+    let lines = json_lines(&out.stderr);
+    assert!(
+        lines.iter().any(|l| l["level"] == "info"
+            && l["msg"].as_str().is_some_and(|m| m.starts_with("threads "))),
+        "{err}"
+    );
+    let dump: Value = serde_json::from_slice(&out.stdout).expect("UI dump on stdout");
+    let title = dump["title"].as_str().unwrap_or_default();
+    assert!(
+        title.contains("Trial landscape"),
+        "FILE from the fixtures folder: {title}"
+    );
+    // the prefs went to --config-dir (opening a file saves the recent list), not to XDG
+    let mut prefs = None;
+    for _ in 0..50 {
+        if let Ok(t) = std::fs::read_to_string(cfg.join("prefs.json")) {
+            prefs = serde_json::from_str::<Value>(&t).ok();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let prefs = prefs.expect("prefs.json in --config-dir");
+    assert!(!d.path().join("xdg-config/terrane/prefs.json").exists());
+    assert_eq!(prefs["preview"]["res_cap"], 512, "{prefs}");
+    let recents: Vec<&str> = prefs["recents"]
+        .as_array()
+        .expect("recents")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for f in [
+        "trial-empty.terrane",
+        "trial-landscape.terrane",
+        "trial-params.terrane",
+    ] {
+        assert!(recents.iter().any(|r| r.ends_with(f)), "{f} in {recents:?}");
+    }
+}
+
+#[test]
+fn a_template_opens_without_the_welcome_sheet() {
+    let d = tempfile::tempdir().unwrap();
+    let assets = d.path().join("assets");
+    std::fs::create_dir_all(assets.join("templates")).unwrap();
+    let doc =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/trial-empty.terrane");
+    std::fs::copy(&doc, assets.join("templates/canyon.terrane")).unwrap();
+    let cfg_s = d.path().join("cfg").to_string_lossy().into_owned();
+    let common = [
+        "--offscreen",
+        "--config-dir",
+        &cfg_s,
+        "--dump-ui",
+        "-",
+        "--frames",
+        "60",
+        "--window-size",
+        "1100x700",
+    ];
+    let mut a = vec!["--template", "canyon"];
+    a.extend(common);
+    let out = app(&a, d.path(), Some(&assets));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let dump: Value = serde_json::from_slice(&out.stdout).expect("UI dump");
+    let title = dump["title"].as_str().unwrap_or_default();
+    assert!(title.contains("Canyon"), "{title}");
+    assert!(
+        !labels(&dump).iter().any(|l| l == "New terrain"),
+        "no Welcome sheet: {:?}",
+        labels(&dump)
+    );
+    // without a template the Welcome sheet opens on the empty document
+    let out = app(&common, d.path(), Some(&assets));
+    let dump: Value = serde_json::from_slice(&out.stdout).expect("UI dump");
+    assert!(
+        labels(&dump).iter().any(|l| l == "New terrain"),
+        "Welcome sheet: {:?}",
+        labels(&dump)
+    );
+    // a missing or not installed template is an error before any window opens
+    for (name, want) in [
+        ("Volcano", "no such template"),
+        ("Mountain Range", "not installed"),
+    ] {
+        let out = app(
+            &["--template", name, "--offscreen", "--log-json"],
+            d.path(),
+            Some(&assets),
+        );
+        assert_eq!(out.status.code(), Some(2), "{name}");
+        let lines = json_lines(&out.stderr);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l["level"] == "error"
+                    && l["msg"].as_str().is_some_and(|m| m.contains(want))),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

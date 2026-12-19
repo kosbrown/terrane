@@ -1393,13 +1393,13 @@ pub fn bridge_for(rs: &egui_wgpu::RenderState) -> RenderBridge {
     if b.caps().software {
         static NOTED: std::sync::Once = std::sync::Once::new();
         NOTED.call_once(|| {
-            eprintln!(
-                "terrane-app: software viewport on {}: {} per 150k triangles, budget {} triangles",
+            crate::log::info(&format!(
+                "software viewport on {}: {} per 150k triangles, budget {} triangles",
                 info.name,
                 b.measured_ms()
                     .map_or("not measured".to_string(), |ms| format!("{ms:.1} ms")),
                 b.caps().triangle_budget
-            );
+            ));
         });
     }
     b
@@ -1458,7 +1458,9 @@ pub fn software_frame_ms(rs: &egui_wgpu::RenderState) -> Option<f64> {
         ) {
             Ok(st) => frame_ms_150k(&st),
             Err(e) => {
-                eprintln!("terrane-app: frame-time measurement failed ({e}); starting budget");
+                crate::log::warn(&format!(
+                    "frame-time measurement failed ({e}); starting budget"
+                ));
                 None
             }
         }
