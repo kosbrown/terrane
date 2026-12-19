@@ -1,0 +1,80 @@
+//! A picture of the inspector on the actions node of a small document, drawn with K1's CPU
+//! renderer (no GPU), and pixel checks against the dark tokens: the panel background and the
+//! text of the header.
+//!
+//! Set `TERRANE_INSPECTOR_SHOT=<file.png>` to keep the picture.
+
+mod common;
+
+#[path = "../../../terrane-ui-kit/tests/common/soft_render.rs"]
+mod soft_render;
+
+use common::*;
+use egui::Context;
+use egui_kittest::TestRenderer;
+use terrane_app_core::action::Action;
+use terrane_app_core::ctx::GpuHandles;
+use terrane_app_core::state::document::Document;
+use terrane_core::graph::NodeId;
+use terrane_core::project::format::Project;
+use terrane_ui_kit::hit::HitRegistry;
+use terrane_ui_kit::tokens::Tokens;
+
+#[test]
+fn the_node_tab_draws_in_the_dark_tokens() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut c = core(d.path(), registry());
+    let path = repo_tests().join("fixtures/trial-landscape.terrane");
+    let loaded = Project::load(&path).expect("fixture loads");
+    c.app_mut()
+        .replace_document(Document::from_project(loaded.project, Some(path)));
+    c.app_mut().queue(Action::Select(vec![NodeId(0)]));
+    settle(&ctx, &mut c);
+    let gpu = GpuHandles::none();
+    let mut r = soft_render::SoftRenderer::new();
+    let mut last = None;
+    for _ in 0..4 {
+        let mut out = ctx.run_ui(window(), |ui| c.ui(ui, &gpu));
+        r.handle_delta(&mut out.textures_delta.clone());
+        out.textures_delta.clear();
+        last = Some(out);
+    }
+    let out = last.expect("a frame");
+    let img = r.render(&ctx, &out).expect("renders");
+    if let Ok(p) = std::env::var("TERRANE_INSPECTOR_SHOT") {
+        img.save(&p).expect("png written");
+    }
+    let t = Tokens::dark();
+    let px = |p: egui::Pos2| {
+        let p = img.get_pixel(p.x.round() as u32, p.y.round() as u32).0;
+        egui::Color32::from_rgb(p[0], p[1], p[2])
+    };
+    let reg = HitRegistry::frame(&ctx);
+    let pane = reg.pane("inspector").expect("inspector pane").rect;
+    // the bottom of the pane is empty panel background
+    let bg = px(egui::pos2(pane.center().x, pane.bottom() - 8.0));
+    assert!(near(bg, t.panel) || near(bg, t.window), "panel {bg:?}");
+    // the node name is drawn in the text colour somewhere on its line
+    let name = reg
+        .entries()
+        .iter()
+        .find(|e| e.label == "Node name")
+        .expect("header")
+        .rect;
+    let mut brightest = 0;
+    let mut x = name.left();
+    while x < name.right() {
+        let c = px(egui::pos2(x, name.center().y));
+        brightest = brightest.max(i32::from(c.r()) + i32::from(c.g()) + i32::from(c.b()));
+        x += 1.0;
+    }
+    assert!(brightest > 450, "the header text is drawn ({brightest})");
+}
+
+fn near(a: egui::Color32, b: egui::Color32) -> bool {
+    (i32::from(a.r()) - i32::from(b.r())).abs()
+        + (i32::from(a.g()) - i32::from(b.g())).abs()
+        + (i32::from(a.b()) - i32::from(b.b())).abs()
+        <= 6
+}

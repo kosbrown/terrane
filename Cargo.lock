@@ -4283,8 +4283,15 @@ name = "terrane-panel-inspector"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "glam",
+ "image",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
+ "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
 ]
 

@@ -1,0 +1,795 @@
+//! The Node tab: header (name, kind, status, backend), Resolution and Preview simulation
+//! pop-ups, error banner with a fix button, parameter groups, mask inputs with "Paint...",
+//! action buttons from `NodeSpec.actions`, outputs with thumbnails and an eye button. Several
+//! selected nodes of one type edit together; nodes of different types get a short list; with
+//! nothing selected the tab shows the document's properties. Owner: A5.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use egui::{Align, Layout, Ui, vec2};
+use serde_json::{Value, json};
+use terrane_app_core::action::{Action, Tool};
+use terrane_app_core::edits::Transaction;
+use terrane_app_core::file_browser::{FileBrowser, home_dir};
+use terrane_app_core::panel::AppCtx;
+use terrane_core::data::{Data, ResourceId};
+use terrane_core::graph::{NodeDoc, NodeId, PortRef};
+use terrane_core::paint::PaintLayer;
+use terrane_core::params::{ParamSpec, ParamValue};
+use terrane_core::registry::Registry;
+use terrane_core::spec::{NodeSpec, framework};
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
+use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton};
+use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::tokens::{Category, Status};
+use terrane_ui_kit::widgets::banner::Banner;
+use terrane_ui_kit::widgets::disclosure::Disclosure;
+use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::thumbnail::Thumbnail;
+
+use crate::convert::copy_value;
+use crate::model::{
+    Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value, groups,
+    is_changed, is_visible, mask_inputs, mask_strength, mixed_params, paint_mask_plan,
+    preview_sim_res, res_choices, res_label, rows, set_on_all, set_preview_sim_res, sim_choices,
+    sim_label, state_tag, wires_into,
+};
+use crate::panel::{ACTION_TAG, InspectorPanel};
+use crate::param_ui::{Change, Env, PaintInfo, PaletteChoice, param_row};
+use crate::thumbs::{THUMB_PX, thumb_image};
+
+/// The spec of the mask strength row of a maskable node (`fx.strength`).
+pub static MASK_STRENGTH: ParamSpec =
+    ParamSpec::float(framework::FX_STRENGTH, "Mask strength", 0.0, 1.0, 1.0);
+
+/// Width of the label column of "Resolution" and "Preview sim." rows.
+const ROW_LABEL_W: f32 = 110.0;
+
+impl InspectorPanel {
+    /// The Node tab; returns what it showed for the script probes.
+    pub(crate) fn node_tab(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) -> Value {
+        let sel: Vec<NodeId> = cx.app.selection.nodes().iter().copied().collect();
+        let g = &cx.app.doc.project.graph;
+        let sel: Vec<NodeId> = sel
+            .into_iter()
+            .filter(|n| g.nodes.contains_key(n))
+            .collect();
+        match sel.len() {
+            0 => self.document_ui(ui, cx),
+            1 => self.single_ui(ui, cx, sel[0]),
+            _ => self.multi_ui(ui, cx, &sel),
+        }
+    }
+
+    fn palettes(&mut self, cx: &AppCtx<'_>) -> Vec<PaletteChoice> {
+        let builtin = self.builtin_palettes.get_or_insert_with(|| {
+            terrane_color::library::Library::builtin()
+                .map(|l| {
+                    l.palettes()
+                        .iter()
+                        .map(|p| PaletteChoice {
+                            id: p.id.clone(),
+                            name: p.name.clone(),
+                            gradient: p.gradient.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        let mut v: Vec<PaletteChoice> = cx
+            .app
+            .doc
+            .palettes
+            .palettes()
+            .iter()
+            .map(|p| PaletteChoice {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                gradient: p.gradient.clone(),
+            })
+            .collect();
+        v.extend(
+            builtin
+                .iter()
+                .filter(|b| !v.iter().any(|p| p.id == b.id))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        v
+    }
+
+    /// Paint layer summaries for the document's current revision.
+    fn paint_lookup(&mut self, cx: &AppCtx<'_>, params: &[(ResourceId, ())]) {
+        let rev = cx.app.doc.revision();
+        for (rid, _) in params {
+            let fresh = self.paint_cache.get(rid).is_some_and(|(r, _)| *r == rev);
+            if fresh {
+                continue;
+            }
+            let info = cx.app.doc.project.resources.get(*rid).map(|res| {
+                match PaintLayer::from_resource(&res) {
+                    Ok(l) => PaintInfo {
+                        strokes: l
+                            .strokes()
+                            .iter()
+                            .map(|s| (s.points.clone(), s.radius))
+                            .collect(),
+                        damaged: false,
+                    },
+                    Err(_) => PaintInfo {
+                        strokes: Vec::new(),
+                        damaged: true,
+                    },
+                }
+            });
+            self.paint_cache.insert(*rid, (rev, info));
+        }
+    }
+
+    /// Turn a row change of a single node into an action.
+    fn apply_change(&mut self, cx: &mut AppCtx<'_>, ids: &[NodeId], label: &str, c: Change) {
+        let key = format!("inspector/{}/{}", ids.first().map_or(0, |n| n.0), c.param);
+        if c.drag {
+            self.gesture = true;
+        }
+        if ids.len() == 1 && c.extra.is_empty() {
+            cx.app.queue(Action::SetParam {
+                node: ids[0],
+                param: c.param,
+                value: c.value,
+                drag: c.drag.then_some(key),
+            });
+            return;
+        }
+        let mut tx = set_on_all(ids, &format!("Set {label}"), &c.param, c.value);
+        for e in c.extra {
+            tx.push(e);
+        }
+        if c.drag {
+            tx = tx.coalescing(key);
+        }
+        cx.app.queue(Action::Apply(tx));
+    }
+
+    /// The rows of `spec` for the nodes `ids` (`raw` = the primary node's params).
+    fn param_groups(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut AppCtx<'_>,
+        spec: &'static NodeSpec,
+        ids: &[NodeId],
+        nodes: &[NodeDoc],
+        mixed: &std::collections::BTreeSet<&'static str>,
+    ) {
+        let Some(primary) = nodes.first() else { return };
+        let raw = &primary.params;
+        let eff = effective_params(spec.params, raw);
+        let palettes = self.palettes(cx);
+        let rids: Vec<(ResourceId, ())> = spec
+            .params
+            .iter()
+            .filter_map(|p| match eff.get(p.id) {
+                Some(ParamValue::Paint(Some(r))) => Some((*r, ())),
+                _ => None,
+            })
+            .collect();
+        self.paint_lookup(cx, &rids);
+        let paint_cache = self.paint_cache.clone();
+        let paint = move |r: ResourceId| paint_cache.get(&r).and_then(|(_, i)| i.clone());
+        let graph = cx.app.doc.project.graph.clone();
+        let world = cx.app.doc.project.world.rect;
+        let clipboard = self.clipboard.clone();
+        let now = ui.input(|i| (i.time * 1000.0) as u64);
+        let mut changes: Vec<(String, Change)> = Vec::new();
+        let mut env = Env {
+            node: ids[0],
+            world,
+            graph: &graph,
+            palettes: &palettes,
+            paint: &paint,
+            clipboard: clipboard.as_deref(),
+            memory: &mut self.memory,
+            requests: Vec::new(),
+            now,
+        };
+        for grp in groups(spec.params) {
+            let visible: Vec<&ParamSpec> = grp
+                .params
+                .iter()
+                .copied()
+                .filter(|p| is_visible(p, &eff))
+                .collect();
+            if visible.is_empty() {
+                continue;
+            }
+            let mut body = |ui: &mut Ui, env: &mut Env| {
+                for p in &visible {
+                    let v = effective_value(p, raw);
+                    if let Some(c) =
+                        param_row(ui, p, &v, is_changed(p, raw), mixed.contains(p.id), env)
+                    {
+                        changes.push((p.label.to_string(), c));
+                    }
+                    ui.add_space(6.0);
+                }
+            };
+            if grp.name.is_empty() {
+                body(ui, &mut env);
+            } else {
+                Disclosure::new(grp.name)
+                    .id_salt(("inspector-group", spec.type_id, grp.name))
+                    .default_open(true)
+                    .show(ui, |ui| body(ui, &mut env));
+            }
+        }
+        let reqs = std::mem::take(&mut env.requests);
+        drop(env);
+        self.handle_requests(ui, cx, Some(ids[0]), reqs);
+        for (label, c) in changes {
+            self.apply_change(cx, ids, &label, c);
+        }
+    }
+
+    fn single_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId) -> Value {
+        let Some(nd) = cx.app.doc.project.graph.nodes.get(&id).cloned() else {
+            return json!({"mode": "missing"});
+        };
+        let reg: Arc<Registry> = cx.app.registry().clone();
+        let spec = reg.spec(&nd.type_id);
+        let status = cx.app.bridge.node_status(id).cloned();
+        let issues: Vec<String> = cx
+            .app
+            .bridge
+            .issues()
+            .into_iter()
+            .filter(|i| i.node == Some(id))
+            .map(|i| i.text)
+            .collect();
+        let t = tokens(ui.ctx());
+        let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
+
+        // ---- header
+        let title = nd
+            .label
+            .clone()
+            .unwrap_or_else(|| spec.map_or(nd.type_id.clone(), |s| s.label.to_string()));
+        let (word, st) = status
+            .as_ref()
+            .map(|s| state_tag(&s.state))
+            .unwrap_or_else(|| ("Idle".to_string(), None));
+        ui.horizontal(|ui| {
+            controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
+                ui,
+                "Node name",
+                HitRole::Label,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                controls::tag(ui, &word, st);
+            });
+        });
+        let kind = spec.map_or_else(
+            || "Unknown node type".to_string(),
+            |s| {
+                let cat = category_label(s.category);
+                if nd.label.is_some() {
+                    format!("{} · {cat}", s.label)
+                } else {
+                    cat
+                }
+            },
+        );
+        ui.horizontal(|ui| {
+            controls::label(ui, TextRole::Caption.rich(&kind).color(t.text_secondary));
+            if let Some(s) = &status {
+                let has_kernel = cx
+                    .gpu
+                    .compute
+                    .as_ref()
+                    .is_some_and(|c| c.kernels.lookup(&nd.type_id).is_some());
+                let tip = backend_tooltip(s, has_kernel);
+                let r = controls::tag(ui, s.backend.label(), None).on_hover_text(&tip);
+                HitRegistry::register(
+                    ui.ctx(),
+                    HitEntry::from_response("Backend", HitRole::Label, &r)
+                        .with_value(s.backend.label()),
+                );
+                if let Some(ms) = s.time_ms {
+                    controls::label(
+                        ui,
+                        TextRole::Value
+                            .rich(&crate::convert::time_text(ms))
+                            .color(t.text_secondary),
+                    );
+                }
+                probe["backend"] = json!(s.backend.label());
+                probe["backend_tooltip"] = json!(tip);
+            }
+        });
+        ui.add_space(6.0);
+
+        let Some(spec) = spec else {
+            if let Some(b) = banner_for(None, &nd, status.as_ref(), &issues, |n| n.0.to_string()) {
+                let _ = Banner::new(b.status, &b.text).show(ui);
+                probe["banner"] = json!(b.text);
+            }
+            return probe;
+        };
+
+        // ---- resolution
+        let choices = res_choices(nd.override_res);
+        let labels: Vec<String> = choices.iter().map(|c| res_label(*c)).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let cur = choices
+            .iter()
+            .position(|c| *c == nd.override_res)
+            .unwrap_or(0);
+        let mut idx = cur;
+        labelled(ui, "Resolution", |ui| {
+            ui.add(PopupMenu::new("Resolution", &mut idx, &refs).width(120.0));
+        });
+        if idx != cur {
+            cx.app.queue(Action::SetResolution {
+                node: id,
+                res: choices[idx],
+            });
+        }
+        probe["resolution"] = json!(labels[cur]);
+        if let Some(sims) = sim_choices(&spec.locality) {
+            let cur_sim = preview_sim_res(&nd.params);
+            let labels: Vec<String> = sims.iter().map(|c| sim_label(*c)).collect();
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let cur = sims.iter().position(|c| *c == cur_sim).unwrap_or(0);
+            let mut idx = cur;
+            labelled(ui, "Preview sim.", |ui| {
+                ui.add(PopupMenu::new("Preview simulation", &mut idx, &refs).width(120.0));
+            });
+            if idx != cur {
+                cx.app
+                    .queue(Action::Apply(Transaction::single(set_preview_sim_res(
+                        id, sims[idx],
+                    ))));
+            }
+            probe["sim"] = json!(labels[cur]);
+        }
+        ui.add_space(6.0);
+
+        // ---- banner
+        let graph = &cx.app.doc.project.graph;
+        let label_of = |n: NodeId| {
+            graph
+                .nodes
+                .get(&n)
+                .map(|d| {
+                    d.label.clone().unwrap_or_else(|| {
+                        reg.spec(&d.type_id)
+                            .map_or(d.type_id.clone(), |s| s.label.to_string())
+                    })
+                })
+                .unwrap_or_else(|| format!("Node {}", n.0))
+        };
+        if let Some(b) = banner_for(Some(spec), &nd, status.as_ref(), &issues, label_of) {
+            let mut banner = Banner::new(b.status, &b.text);
+            if let Some((l, _)) = &b.fix {
+                banner = banner.action(l, ButtonKind::Secondary);
+            }
+            let r = banner.show(ui);
+            if r.action
+                && let Some((_, fix)) = &b.fix
+            {
+                match fix {
+                    Fix::ResetParams => {
+                        cx.app.queue(Action::Select(vec![id]));
+                        cx.app.queue(Action::ResetParams);
+                    }
+                    Fix::Select(n) => cx.app.queue(Action::Select(vec![*n])),
+                    Fix::Retry => cx.app.schedule_preview(false),
+                }
+            }
+            probe["banner"] = json!(b.text);
+            probe["fix"] = json!(b.fix.as_ref().map(|f| f.0.clone()));
+            ui.add_space(6.0);
+        }
+
+        // ---- parameters
+        let none = std::collections::BTreeSet::new();
+        self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
+        probe["rows"] = rows_probe(spec, &nd);
+        probe["values"] = values_probe(spec, &nd);
+
+        // ---- mask inputs
+        let masks = mask_inputs(spec);
+        if !masks.is_empty() {
+            controls::section_header(ui, "Mask");
+            let mut mprobe = Vec::new();
+            for (port, label) in &masks {
+                let wires = wires_into(&cx.app.doc.project.graph, id, port);
+                labelled(ui, label, |ui| match wires.first() {
+                    Some(e) => {
+                        let src = label_of_node(cx, &reg, e.from.node);
+                        controls::label(ui, TextRole::Body.rich(&src).color(t.text));
+                    }
+                    None => {
+                        let b = ui
+                            .add(Button::new("Paint…").icon(Icon::Paintbrush).dense(true))
+                            .on_hover_text("Paint this mask in the viewport");
+                        HitRegistry::register(
+                            ui.ctx(),
+                            HitEntry::from_response(format!("Paint {label}"), HitRole::Button, &b),
+                        );
+                        if b.clicked() {
+                            match paint_mask_plan(&cx.app.doc.project.graph, &reg, id, port) {
+                                Ok((tx, new)) => {
+                                    cx.app.queue(Action::Apply(tx));
+                                    cx.app.queue(Action::Select(vec![new]));
+                                    cx.app.queue(Action::Tool(Tool::Paint));
+                                }
+                                Err(e) => cx.app.toast(Status::Warning, e),
+                            }
+                        }
+                    }
+                });
+                mprobe.push(json!({"port": port, "connected": !wires.is_empty()}));
+            }
+            if spec.maskable {
+                let v = ParamValue::Float(mask_strength(&nd.params));
+                let changed = v != MASK_STRENGTH.default_value();
+                let palettes: Vec<PaletteChoice> = Vec::new();
+                let none_paint = |_: ResourceId| None;
+                let graph = cx.app.doc.project.graph.clone();
+                let mut env = Env {
+                    node: id,
+                    world: cx.app.doc.project.world.rect,
+                    graph: &graph,
+                    palettes: &palettes,
+                    paint: &none_paint,
+                    clipboard: self.clipboard.as_deref(),
+                    memory: &mut self.memory,
+                    requests: Vec::new(),
+                    now: 0,
+                };
+                let c = param_row(ui, &MASK_STRENGTH, &v, changed, false, &mut env);
+                let reqs = std::mem::take(&mut env.requests);
+                drop(env);
+                self.handle_requests(ui, cx, Some(id), reqs);
+                if let Some(c) = c {
+                    self.apply_change(cx, &[id], "Mask strength", c);
+                }
+            }
+            probe["mask_inputs"] = json!(mprobe);
+            ui.add_space(6.0);
+        }
+
+        // ---- actions
+        if !spec.actions.is_empty() {
+            controls::section_header(ui, "Actions");
+            ui.horizontal_wrapped(|ui| {
+                for a in spec.actions {
+                    let mut r = ui.add(Button::new(a.label).dense(true));
+                    if !a.help.is_empty() {
+                        r = r.on_hover_text(a.help);
+                    }
+                    if r.clicked() {
+                        if a.needs.out_dir {
+                            let start = self
+                                .last_folder
+                                .clone()
+                                .filter(|p| p.is_dir())
+                                .or_else(|| self.doc_dir(cx))
+                                .or_else(home_dir)
+                                .unwrap_or_else(|| PathBuf::from("/"));
+                            cx.open_file_browser(
+                                ACTION_TAG,
+                                FileBrowser::choose_folder(start)
+                                    .with_title(format!("{}: choose a folder", a.label)),
+                            );
+                            self.pending_action = Some((id, a.id.to_string()));
+                        } else {
+                            cx.app.queue(Action::RunNodeAction {
+                                node: id,
+                                action: a.id.to_string(),
+                                out_dir: None,
+                            });
+                        }
+                    }
+                }
+            });
+            probe["actions"] = json!(spec.actions.iter().map(|a| a.id).collect::<Vec<_>>());
+            if let Some(p) = &cx.app.last_written {
+                controls::label(
+                    ui,
+                    TextRole::Caption
+                        .rich(&format!("Last file: {}", p.display()))
+                        .color(t.text_secondary),
+                );
+                probe["last_written"] = json!(p.display().to_string());
+            }
+            ui.add_space(6.0);
+        }
+
+        // ---- outputs
+        self.outputs_ui(ui, cx, spec, id, &mut probe);
+
+        if !spec.help.is_empty() {
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(TextRole::Caption.rich(spec.help).color(t.text_secondary)).wrap(),
+            );
+        }
+        probe
+    }
+
+    fn outputs_ui(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut AppCtx<'_>,
+        spec: &NodeSpec,
+        id: NodeId,
+        probe: &mut Value,
+    ) {
+        let action_img = cx
+            .app
+            .action_image
+            .as_ref()
+            .filter(|(n, _)| *n == id)
+            .map(|(_, f)| f.clone());
+        if spec.outputs.is_empty() && action_img.is_none() {
+            return;
+        }
+        controls::section_header(ui, "Outputs");
+        let latest = cx.app.bridge.latest().cloned();
+        let viewed = cx.app.viewed.clone();
+        let mut outs = Vec::new();
+        let mut view: Option<PortRef> = None;
+        ui.horizontal_wrapped(|ui| {
+            for o in spec.outputs {
+                let port = PortRef::new(id, o.id);
+                let key = format!("{}/{}", id.0, o.id);
+                let tex =
+                    latest
+                        .as_ref()
+                        .filter(|l| l.target == port)
+                        .and_then(|l| match &l.data {
+                            Data::Field(f) => {
+                                let f = f.clone();
+                                self.thumbs.get(ui.ctx(), &key, l.generation, move || {
+                                    Some(thumb_image(&f, THUMB_PX))
+                                })
+                            }
+                            _ => None,
+                        });
+                let is_viewed = viewed.as_ref() == Some(&port);
+                ui.vertical(|ui| {
+                    ui.set_width(60.0);
+                    let r = ui.add(
+                        Thumbnail::new(tex, o.label)
+                            .size(vec2(56.0, 56.0))
+                            .selected(is_viewed),
+                    );
+                    let eye = ui.add(
+                        IconButton::new(Icon::Eye, format!("View {}", o.label)).selected(is_viewed),
+                    );
+                    if r.clicked() || eye.clicked() {
+                        view = Some(port.clone());
+                    }
+                });
+                outs.push(json!({"id": o.id, "thumbnail": tex.is_some(), "viewed": is_viewed}));
+            }
+            if let Some(f) = &action_img {
+                let d = f.data();
+                let version = d.len() as u64
+                    ^ u64::from(d.first().map_or(0, |x| x.to_bits()))
+                    ^ (u64::from(d.get(d.len() / 2).map_or(0, |x| x.to_bits())) << 32);
+                let key = format!("{}/action-image", id.0);
+                let f2 = f.clone();
+                let tex = self.thumbs.get(ui.ctx(), &key, version, move || {
+                    Some(thumb_image(&f2, THUMB_PX))
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(60.0);
+                    ui.add(Thumbnail::new(tex, "Action image").size(vec2(56.0, 56.0)));
+                });
+                outs.push(
+                    json!({"id": "action_image", "thumbnail": tex.is_some(), "viewed": false}),
+                );
+            }
+        });
+        if let Some(p) = view {
+            cx.app.viewed = Some(p);
+            cx.app.schedule_preview(false);
+        }
+        let live: std::collections::BTreeSet<String> = cx
+            .app
+            .doc
+            .project
+            .graph
+            .nodes
+            .keys()
+            .map(|n| format!("{}/", n.0))
+            .collect();
+        self.thumbs
+            .retain(|k| live.iter().any(|p| k.starts_with(p.as_str())));
+        probe["outputs"] = json!(outs);
+    }
+
+    fn multi_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, ids: &[NodeId]) -> Value {
+        let t = tokens(ui.ctx());
+        let reg = cx.app.registry().clone();
+        let common = common_type(&cx.app.doc.project.graph, ids).map(str::to_string);
+        let mut probe =
+            json!({"mode": "multi", "nodes": ids.iter().map(|n| n.0).collect::<Vec<_>>()});
+        controls::label(
+            ui,
+            TextRole::Title
+                .rich(&format!("{} nodes selected", ids.len()))
+                .color(t.text),
+        )
+        .hit(ui, "Node name", HitRole::Label);
+        ui.horizontal_wrapped(|ui| {
+            if ui.add(Button::new("Bypass").dense(true)).clicked() {
+                cx.app.queue(Action::ToggleBypass);
+            }
+            if ui
+                .add(Button::new("Reset parameters").dense(true))
+                .clicked()
+            {
+                cx.app.queue(Action::ResetParams);
+            }
+        });
+        ui.add_space(6.0);
+        match common.as_deref().and_then(|c| reg.spec(c)) {
+            Some(spec) => {
+                controls::label(
+                    ui,
+                    TextRole::Caption
+                        .rich(&format!(
+                            "{} · changes apply to all {}",
+                            spec.label,
+                            ids.len()
+                        ))
+                        .color(t.text_secondary),
+                );
+                ui.add_space(6.0);
+                let nodes: Vec<NodeDoc> = ids
+                    .iter()
+                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n).cloned())
+                    .collect();
+                let refs: Vec<&NodeDoc> = nodes.iter().collect();
+                let mixed = mixed_params(spec, &refs);
+                // the primary node first, so its values are shown
+                let primary = cx
+                    .app
+                    .selection
+                    .primary()
+                    .filter(|p| ids.contains(p))
+                    .unwrap_or(ids[0]);
+                let mut ordered: Vec<NodeId> = vec![primary];
+                ordered.extend(ids.iter().copied().filter(|n| *n != primary));
+                let ordered_nodes: Vec<NodeDoc> = ordered
+                    .iter()
+                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n).cloned())
+                    .collect();
+                self.param_groups(ui, cx, spec, &ordered, &ordered_nodes, &mixed);
+                probe["type"] = json!(spec.type_id);
+                probe["mixed"] = json!(mixed.iter().collect::<Vec<_>>());
+                if let Some(first) = ordered_nodes.first() {
+                    probe["rows"] = rows_probe(spec, first);
+                    probe["values"] = values_probe(spec, first);
+                }
+            }
+            None => {
+                controls::label(
+                    ui,
+                    TextRole::Caption
+                        .rich("The nodes are of different types; select nodes of one type to edit them together.")
+                        .color(t.text_secondary),
+                );
+                ui.add_space(4.0);
+                for n in ids {
+                    let name = label_of_node(cx, &reg, *n);
+                    let r = ui.add(Button::new(&name).kind(ButtonKind::Plain).dense(true));
+                    if r.clicked() {
+                        cx.app.queue(Action::Select(vec![*n]));
+                    }
+                }
+            }
+        }
+        probe
+    }
+
+    fn document_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) -> Value {
+        crate::doc_props::document_ui(self, ui, cx)
+    }
+}
+
+/// A row with a label on the left and a control on the right (mockup "Resolution").
+pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+    let t = tokens(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(
+                ROW_LABEL_W,
+                terrane_ui_kit::tokens::metrics::CONTROL_HEIGHT_DENSE,
+            ),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                controls::label(ui, TextRole::Label.rich(label).color(t.text_secondary));
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+
+fn label_of_node(cx: &AppCtx<'_>, reg: &Registry, n: NodeId) -> String {
+    cx.app
+        .doc
+        .project
+        .graph
+        .nodes
+        .get(&n)
+        .map(|d| {
+            d.label.clone().unwrap_or_else(|| {
+                reg.spec(&d.type_id)
+                    .map_or(d.type_id.clone(), |s| s.label.to_string())
+            })
+        })
+        .unwrap_or_else(|| format!("Node {}", n.0))
+}
+
+fn rows_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
+    json!(
+        rows(spec, &nd.params)
+            .iter()
+            .map(|r| json!({
+                "id": r.id,
+                "label": r.label,
+                "group": r.group,
+                "kind": r.kind,
+                "widget": r.widget.map(|w| w.name()),
+                "visible": r.visible,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn values_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
+    let mut m = serde_json::Map::new();
+    for p in spec.params {
+        let v = effective_value(p, &nd.params);
+        m.insert(
+            p.id.to_string(),
+            serde_json::from_str(&copy_value(&v)).unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(m)
+}
+
+/// The category's label from names.md when it is one of the kit's categories, else the
+/// category id with a capital first letter.
+pub fn category_label(cat: &str) -> String {
+    let norm = |x: &str| x.to_ascii_lowercase().replace([' ', '_', '-'], "");
+    if let Some(c) = Category::ALL
+        .iter()
+        .find(|c| norm(c.label()) == norm(cat) || norm(&format!("{c:?}")) == norm(cat))
+    {
+        return c.label().to_string();
+    }
+    crate::model::sentence(cat)
+        .trim_end_matches('.')
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn categories_use_the_kit_labels() {
+        let c = Category::ALL[0];
+        assert_eq!(category_label(c.label()), c.label());
+        assert_eq!(category_label(&format!("{c:?}").to_lowercase()), c.label());
+        assert_eq!(category_label("trial"), "Trial");
+    }
+}
