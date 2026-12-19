@@ -82,3 +82,32 @@ Times are the median wall time of several runs inside an evaluation pool of 1, 2
 | parallel efficiency at 4T, flow | 0.39 | speed-up / threads | median over 3 kernels; the formula divides by threads, so multiply its threads by this |
 | parallel efficiency at 4T, one tile per job | 0.96 | speed-up / threads | median over 8 kernels; the formula divides by threads, so multiply its threads by this |
 | threads (C on this machine) | 4.00 | threads | available_parallelism |
+
+## After M0 close: parallel resample and pyramid
+
+Measured 2026-12-18 on the same machine, release profile, base commit d9f0a42, `terrane-bench --only resample` and `--only low_pass` with `--attempts 8` (median of 40 runs per point; every resample and pyramid point at or below 0.24 foreign cores; the six `low_pass_sigma64` points ran while another agent's benchmark used 0.87-1.13 cores, before and after alike, so read that row as indicative). "Before" is the single-threaded code (the same bench binary built before the change, with the two new kernels `pyramid_build4` and `residual_transfer_4x` added to the bench first); "after" runs both resample passes, the box downsample and the residual-transfer passes in 32-row bands through `ops::par`. Outputs are bit-identical (test `resample_and_pyramid` in `crates/terrane-core/tests/kernel_threads.rs`). Raw data: `baseline.json`, key `after_m0_close`.
+
+| Kernel | ns/px 1T before | ns/px 4T before | 4T vs 1T before | ns/px 1T after M0 close | ns/px 2T after M0 close | ns/px 4T after M0 close | 4T vs 1T after M0 close | 4T after vs 4T before |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| resample_catmull_rom_up2 | 5.2 | 5.37 | 0.97x | 2.92 | 1.91 | 1.74 | 1.68x | 3.09x |
+| resample_area_down2 | 9.32 | 9.34 | 1.00x | 7.96 | 3.93 | 3.65 | 2.18x | 2.56x |
+| pyramid_downsample2 | 1.33 | 1.34 | 0.99x | 1.42 | 0.73 | 0.542 | 2.61x | 2.47x |
+| pyramid_build4 | 2.44 | 2.47 | 0.99x | 2.42 | 1.54 | 1.71 | 1.41x | 1.44x |
+| residual_transfer_4x | 8.34 | 8.19 | 1.02x | 5.31 | 2.69 | 2.26 | 2.34x | 3.62x |
+| low_pass_sigma64 | 29.9 | 19.2 | 1.56x | 20.6 | 11.4 | 8.51 | 2.42x | 2.26x |
+
+Notes: the 1T gain of the Catmull-Rom and residual-transfer rows comes from the vertical pass, which now accumulates a whole row tap by tap (the same additions in the same order per value, so the same bits). `pyramid_build4` scales least: `Pyramid::build` copies level 0 (4 MB) on the calling thread before the parallel levels, and its smallest levels (64 rows) are only two bands. `low_pass_sigma64` (blur, LOD path) gains from the parallel downsample and upsample; at 2.42x it is now "within estimate" (plan 2.9 halo row 2.5-3.5x, the bench allows 5 %), before it was 1.56x. Speed-ups at 4T are probably limited by memory bandwidth on this shared 4-core VM (a guess, not measured). Verifier re-run under load (load average 4.5, 2026-12-18): `resample_area_down2` 9.10 / 5.07 / 4.43 ns/px at 1T / 2T / 4T (2.05x); `pyramid_downsample2` 1.68 / 1.00 / 0.98 and `pyramid_build4` 2.51 / 1.88 / 1.90 at load average 7-8: same direction, 4T points noisier than the table. Note: `terrane-bench` without `--out` rewrites this file and `baseline.json` from scratch, which drops this section and the `after_m0_close` key.
+
+## After M0 close: noise speed
+
+Measured 2026-12-18 on the same machine, release profile, base commit d9f0a42, with the criterion bench `cargo bench -p terrane-core --bench noise` (512^2 field, 10 samples per point, pools of 1 and 4 threads). Not load-controlled: another agent built and benchmarked at the same time (load average about 3 in every run), so read the numbers as about +-5 %. Each side ran twice, interleaved; the table shows the quieter run of each side (all four runs: `baseline.json`, key `after_m0_close_noise`). "Before" is the bench binary of d9f0a42 (one position per call, `render(|w| plan.eval(w))`). "After, one position" is the same call on the new code; "after, many positions" is the new row path (`render_many` with `FbmPlan::eval_many`, `cellular2_many`, `Warp::apply_many`). All paths give the same bits as before (tests in `noise::fbm::bit_identity`). The Q1a rows above are 1024^2 from `terrane-bench` (pointwise path) and stay as they were.
+
+| Kernel | ns/px 1T before | ns/px 1T after, one position | ns/px 1T after, many positions | ns/px 4T before | ns/px 4T after, one position | ns/px 4T after, many positions | many vs before, 1T | many vs before, 4T |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fbm8_value | 182 | 179 | 38 | 46.7 | 46 | 12.0 | 4.8x | 3.9x |
+| fbm8_gradient | 195 | 190 | 48 | 53.8 | 51 | 13.1 | 4.1x | 4.1x |
+| fbm8_simplex | 245 | 231 | 75 | 61.6 | 63 | 20.5 | 3.3x | 3.0x |
+| cellular_f1 | 239 | 183 | 58 | 60.9 | 51 | 16.0 | 4.2x | 3.8x |
+| warp1_fbm4_gradient | 306 | 316 | 66 | 78.9 | 83 | 18.2 | 4.6x | 4.3x |
+
+Against the plan's guideline of 100 ns per pixel per core (rule 11): the many-positions path meets it for every kernel above (per core at 4T: 48, 52, 82, 64 and 73 ns). The one-position path stays at 180-320 ns per pixel; `noise::fbm` documents both costs and how the cost grows with the octave count. What changed: corner hashes of a lattice cell computed once per cell (with the key, column and row parts of the hash precomputed), the y lattice axis reused along a row, the float part of each basis as a branch-free loop over chunks of 64 positions that the compiler vectorises, the simplex skew in i64 words for cells within +-2^29, and no derivative work in `FbmPlan::eval`. The one-position warp row is within the noise of before (306 and 328 ns before, 326 and 316 ns after, in the two runs of each side). `terrane-bench` (Q1a) still times the one-position path only.

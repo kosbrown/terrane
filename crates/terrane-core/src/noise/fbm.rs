@@ -18,12 +18,58 @@
 //!
 //! Field rendering goes through `ops::par` bands: every pixel is computed by itself, so the result
 //! does not depend on the thread count or the tile split.
+//!
+//! # Speed (plan 2.3 rule 11: pointwise work at most 100 ns per pixel per core)
+//!
+//! Two paths give the same bits (tests in `bit_identity` compare both with the scalar code of
+//! M0 E3 on random regions):
+//!
+//! - **Many positions** ([`FbmPlan::eval_many`], with [`render_many`];
+//!   `cellular::cellular2_many`, `warp::Warp::apply_many`): octave by octave over chunks of 64
+//!   positions; the corners of a lattice cell are hashed once while the positions stay in it
+//!   (`value::QuadCache`), the y lattice axis is reused along a row, and the float part runs as
+//!   a loop without branches that the compiler vectorises. **Nodes should use this path.**
+//! - **One position** ([`FbmPlan::eval`] inside [`render`]): every call computes every corner.
+//!
+//! Measured with `cargo bench -p terrane-core --bench noise` (criterion, release, 512 x 512,
+//! period 128 m at 1 m pixels, 4-core shared VM, 2026-12-18), ns per pixel at 1 thread / 4
+//! threads:
+//!
+//! | Kernel | many positions | one position |
+//! |---|---:|---:|
+//! | fBm 8 octaves, value | 38 / 12 | 179 / 46 |
+//! | fBm 8 octaves, gradient | 48 / 13 | 190 / 51 |
+//! | fBm 8 octaves, simplex | 75 / 21 | 231 / 63 |
+//! | cellular F1 (period 16 m) | 58 / 16 | 183 / 51 |
+//! | warp (4-octave gradient) + fBm 4 | 66 / 18 | 316 / 83 |
+//!
+//! At this setting (base period 128 pixels) the many-positions path meets the guideline for 8
+//! octaves of every basis. The cost grows about linearly with the octave count (about 5 ns per
+//! octave and pixel for value noise, 6 for gradient and 9 for simplex noise at 1 thread), so
+//! sums of about 12 or more simplex octaves, about 17 or more gradient octaves, or several warp
+//! iterations exceed 100 ns per pixel per core: their node docs must say so. The
+//! one-position path costs 180-320 ns per pixel (above the guideline); it is meant for scattered
+//! single lookups, not for filling fields. Positions far apart (scattered points) gain less from
+//! the cache than pixel rows.
+//!
+//! The gain also depends on the pixel size: it comes from pixels that share a lattice cell, so
+//! every octave whose period is shorter than about two pixels gains little. Measured with the
+//! same 8-octave sums at 1 thread on the same machine under load (verifier, 2026-12-18; base
+//! period 128 pixels took 48 / 60 / 96 ns per pixel then, value / gradient / simplex): base
+//! period 16 pixels (8 m pixels at 128 m) 93 / 94 / 142, base period 8 pixels 105 / 105 / 154,
+//! base period 4 pixels 119 / 116 / 166, one-position path 225-310 in every case. So at coarse
+//! pixel sizes (zoomed-out views, small low-resolution previews) or short periods, 8-octave sums
+//! stay above 100 ns per pixel per core, simplex sums clearly: node docs must say so too.
 
-use super::gradient::gradient2;
-use super::simplex::simplex2;
-use super::value::{Freq, Grid, LOff, LPos2, Lac, NoiseKey, Sample2, WPos, lattice2, value2};
+use super::gradient::{dir2, gradient2_dirs, gradient2_h};
+use super::simplex::{simplex2_cell, simplex2_corners, simplex2_h, simplex2_kernel_f};
+use super::value::{
+    Freq, Grid, KeyHash, LOff, LPos2, Lac, NoiseKey, QuadCache, Sample2, WPos, lattice_axis,
+    lattice2, value2_h, value2_values,
+};
 use crate::error::NodeError;
 use crate::field::Field;
+use crate::ops::hash;
 use crate::ops::par;
 
 /// The most octaves a sum may have.
@@ -41,10 +87,16 @@ impl Basis {
     /// The basis noise at a lattice position.
     #[inline]
     pub fn sample(self, key: NoiseKey, p: &LPos2) -> Sample2 {
+        self.sample_h(&KeyHash::new(key), p)
+    }
+
+    /// [`Basis::sample`] with a precomputed key state.
+    #[inline]
+    pub fn sample_h(self, kh: &KeyHash, p: &LPos2) -> Sample2 {
         match self {
-            Basis::Value => value2(key, p),
-            Basis::Gradient => gradient2(key, p),
-            Basis::Simplex => simplex2(key, p),
+            Basis::Value => value2_h(kh, p),
+            Basis::Gradient => gradient2_h(kh, p),
+            Basis::Simplex => simplex2_h(kh, p),
         }
     }
 }
@@ -122,6 +174,7 @@ impl Fbm {
         for k in 0..self.octaves {
             octaves.push(Octave {
                 key: self.key.octave(k),
+                kh: KeyHash::new(self.key.octave(k)),
                 freq: f,
                 freq_f32: f.to_f32(),
                 off: LOff::for_octave(self.key, k),
@@ -144,6 +197,8 @@ impl Fbm {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Octave {
     pub key: NoiseKey,
+    /// The hash state of `key` (speed only).
+    pub kh: KeyHash,
     pub freq: Freq,
     pub freq_f32: f32,
     pub off: LOff<2>,
@@ -155,6 +210,18 @@ impl Octave {
     #[inline]
     pub fn lattice(&self, w: WPos) -> LPos2 {
         lattice2(w, self.freq).offset(&self.off)
+    }
+
+    /// Axis `a` (0: x, 1: y) of [`Octave::lattice`] at the coordinate `q` (Q32.32): the cell
+    /// and fraction word of step 5 plus the octave offset of step 6, as `LPos::offset` adds it.
+    #[inline]
+    pub fn axis(&self, a: usize, q: i64) -> (i64, u32) {
+        let (c, f) = lattice_axis(q, self.freq);
+        let (f, carry) = f.overflowing_add(self.off.frac[a]);
+        (
+            c.wrapping_add(self.off.cell[a]).wrapping_add(carry as i64),
+            f,
+        )
     }
 }
 
@@ -171,51 +238,122 @@ pub struct FbmPlan {
 impl FbmPlan {
     /// The value at `w`.
     pub fn eval(&self, w: WPos) -> f32 {
-        self.sum(w).v
+        self.sum::<false>(w).v
+    }
+
+    /// The values at many positions: `out[i] = self.eval(ps[i])`, the same bits, filled up to the
+    /// shorter length. Several times faster than [`FbmPlan::eval`] for nearby positions in order
+    /// (a row of pixels, or a warped row); see "Speed" in the module docs. The sum keeps the
+    /// octave order of `eval`, and every float operation is the same.
+    pub fn eval_many(&self, ps: &[WPos], out: &mut [f32]) {
+        let n = ps.len().min(out.len());
+        let (ps, out) = (&ps[..n], &mut out[..n]);
+        out.fill(0.0);
+        let damped = self.mode == FbmMode::Damped;
+        let mut damp = if damped {
+            vec![[0.0f32; 2]; n]
+        } else {
+            Vec::new()
+        };
+        let mut buf = Chunk::default();
+        for o in &self.octaves {
+            let mut st = OctaveState::default();
+            for (c, (pc, oc)) in ps.chunks(CHUNK).zip(out.chunks_mut(CHUNK)).enumerate() {
+                let m = pc.len();
+                match (self.basis, damped) {
+                    (Basis::Value, false) => buf.value::<false>(o, &mut st, pc),
+                    (Basis::Value, true) => buf.value::<true>(o, &mut st, pc),
+                    (Basis::Gradient, false) => buf.gradient::<false>(o, &mut st, pc),
+                    (Basis::Gradient, true) => buf.gradient::<true>(o, &mut st, pc),
+                    (Basis::Simplex, false) => buf.simplex::<false>(o, &mut st, pc),
+                    (Basis::Simplex, true) => buf.simplex::<true>(o, &mut st, pc),
+                }
+                let sv = &buf.sv[..m];
+                let a = o.amp;
+                match self.mode {
+                    FbmMode::Standard => {
+                        for (v, s) in oc.iter_mut().zip(sv) {
+                            *v += a * s;
+                        }
+                    }
+                    FbmMode::Ridged => {
+                        for (v, s) in oc.iter_mut().zip(sv) {
+                            let r = 1.0 - s.abs();
+                            *v += a * (2.0 * r * r - 1.0);
+                        }
+                    }
+                    FbmMode::Billow => {
+                        for (v, s) in oc.iter_mut().zip(sv) {
+                            *v += a * (2.0 * s.abs() - 1.0);
+                        }
+                    }
+                    FbmMode::Damped => {
+                        let dc = &mut damp[c * CHUNK..c * CHUNK + m];
+                        for (k, (v, dm)) in oc.iter_mut().zip(dc).enumerate() {
+                            dm[0] += buf.sd[0][k];
+                            dm[1] += buf.sd[1][k];
+                            *v += a * sv[k] / (1.0 + dm[0] * dm[0] + dm[1] * dm[1]);
+                        }
+                    }
+                }
+            }
+        }
+        for v in out.iter_mut() {
+            *v *= self.norm;
+        }
     }
 
     /// Value and derivative per metre at `w`.
     pub fn eval_d(&self, w: WPos) -> Sample2 {
         if self.mode != FbmMode::Damped {
-            return self.sum(w);
+            return self.sum::<true>(w);
         }
-        let v = self.sum(w).v;
+        let v = self.sum::<false>(w).v;
         let last = self.octaves.last().map(|o| o.freq.0).unwrap_or(1).max(1);
         // Step: 1/256 of the finest period, in Q32.32 metres (at least one unit).
         let step = (((1u128 << 64) / last as u128) >> 8).clamp(1, 1 << 40) as i64;
         let step_m = step as f32 * super::value::INV_2_32;
-        let dx = (self.sum(w.offset(step, 0)).v - self.sum(w.offset(-step, 0)).v) / (2.0 * step_m);
-        let dy = (self.sum(w.offset(0, step)).v - self.sum(w.offset(0, -step)).v) / (2.0 * step_m);
+        let sv = |q: WPos| self.sum::<false>(q).v;
+        let dx = (sv(w.offset(step, 0)) - sv(w.offset(-step, 0))) / (2.0 * step_m);
+        let dy = (sv(w.offset(0, step)) - sv(w.offset(0, -step))) / (2.0 * step_m);
         Sample2 { v, d: [dx, dy] }
     }
 
-    fn sum(&self, w: WPos) -> Sample2 {
+    /// The sum at `w`; the derivative only when `D` (the value is the same either way: the
+    /// derivative terms never feed into it).
+    fn sum<const D: bool>(&self, w: WPos) -> Sample2 {
         let mut v = 0.0f32;
         let mut d = [0.0f32; 2];
         let mut damp = [0.0f32; 2];
         for o in &self.octaves {
-            let s = self.basis.sample(o.key, &o.lattice(w));
+            let s = self.basis.sample_h(&o.kh, &o.lattice(w));
             let fk = o.freq_f32;
             match self.mode {
                 FbmMode::Standard => {
                     v += o.amp * s.v;
-                    d[0] += o.amp * s.d[0] * fk;
-                    d[1] += o.amp * s.d[1] * fk;
+                    if D {
+                        d[0] += o.amp * s.d[0] * fk;
+                        d[1] += o.amp * s.d[1] * fk;
+                    }
                 }
                 FbmMode::Ridged => {
                     let r = 1.0 - s.v.abs();
                     let sg = if s.v < 0.0 { -1.0 } else { 1.0 };
                     v += o.amp * (2.0 * r * r - 1.0);
-                    let k = o.amp * -4.0 * r * sg * fk;
-                    d[0] += k * s.d[0];
-                    d[1] += k * s.d[1];
+                    if D {
+                        let k = o.amp * -4.0 * r * sg * fk;
+                        d[0] += k * s.d[0];
+                        d[1] += k * s.d[1];
+                    }
                 }
                 FbmMode::Billow => {
                     let sg = if s.v < 0.0 { -1.0 } else { 1.0 };
                     v += o.amp * (2.0 * s.v.abs() - 1.0);
-                    let k = o.amp * 2.0 * sg * fk;
-                    d[0] += k * s.d[0];
-                    d[1] += k * s.d[1];
+                    if D {
+                        let k = o.amp * 2.0 * sg * fk;
+                        d[0] += k * s.d[0];
+                        d[1] += k * s.d[1];
+                    }
                 }
                 FbmMode::Damped => {
                     damp[0] += s.d[0];
@@ -227,6 +365,138 @@ impl FbmPlan {
         Sample2 {
             v: v * self.norm,
             d: [d[0] * self.norm, d[1] * self.norm],
+        }
+    }
+}
+
+/// Positions per chunk of [`FbmPlan::eval_many`]: the chunk buffers stay in the L1 cache.
+const CHUNK: usize = 64;
+
+/// The per-octave state of [`FbmPlan::eval_many`]: the corner caches and the lattice row of the
+/// last position (positions of a pixel row share their y).
+#[derive(Default)]
+struct OctaveState {
+    values: QuadCache<f32>,
+    dirs: QuadCache<[f32; 2]>,
+    y: Option<(i64, i64, u32)>,
+}
+
+impl OctaveState {
+    /// The lattice axis y of `w` in octave `o` (steps 5 and 6), reused while `w.y` repeats.
+    #[inline]
+    fn y(&mut self, o: &Octave, wy: i64) -> (i64, u32) {
+        match self.y {
+            Some((y, c, f)) if y == wy => (c, f),
+            _ => {
+                let (c, f) = o.axis(1, wy);
+                self.y = Some((wy, c, f));
+                (c, f)
+            }
+        }
+    }
+}
+
+/// The f32 fraction of a fraction word (step 7).
+#[inline]
+fn frac_t(f: u32) -> f32 {
+    (f >> 8) as f32 * super::value::INV_2_24
+}
+
+/// Chunk buffers of [`FbmPlan::eval_many`], structure of arrays. Each basis fills them in two
+/// passes: an integer pass per position (lattice position, cached corners) and a float pass
+/// without branches over the whole chunk, which the compiler can run in vector lanes. The float
+/// pass calls the same functions as the pointwise basis, so the bits are the same.
+struct Chunk {
+    t: [[f32; CHUNK]; 2],
+    /// Corner data: 4 values (value noise), 8 direction components (gradient: corner `c`,
+    /// axis `a` at `2 c + a`), or 6 components of 3 directions plus the triangle in `lower`
+    /// (1 for the lower triangle, 0 for the upper one).
+    g: [[f32; CHUNK]; 8],
+    lower: [f32; CHUNK],
+    sv: [f32; CHUNK],
+    sd: [[f32; CHUNK]; 2],
+}
+
+impl Default for Chunk {
+    fn default() -> Self {
+        Self {
+            t: [[0.0; CHUNK]; 2],
+            g: [[0.0; CHUNK]; 8],
+            lower: [0.0; CHUNK],
+            sv: [0.0; CHUNK],
+            sd: [[0.0; CHUNK]; 2],
+        }
+    }
+}
+
+impl Chunk {
+    #[inline]
+    fn put(&mut self, k: usize, s: Sample2, deriv: bool) {
+        self.sv[k] = s.v;
+        if deriv {
+            self.sd[0][k] = s.d[0];
+            self.sd[1][k] = s.d[1];
+        }
+    }
+
+    fn value<const D: bool>(&mut self, o: &Octave, st: &mut OctaveState, ps: &[WPos]) {
+        for (k, w) in ps.iter().take(CHUNK).enumerate() {
+            let (cx, fx) = o.axis(0, w.x);
+            let (cy, fy) = st.y(o, w.y);
+            let c = st.values.get(&o.kh, cx, cy, hash::to_signed);
+            self.t[0][k] = frac_t(fx);
+            self.t[1][k] = frac_t(fy);
+            for (a, v) in c.into_iter().enumerate() {
+                self.g[a][k] = v;
+            }
+        }
+        for k in 0..ps.len().min(CHUNK) {
+            let c = [self.g[0][k], self.g[1][k], self.g[2][k], self.g[3][k]];
+            let s = value2_values(c, [self.t[0][k], self.t[1][k]]);
+            self.put(k, s, D);
+        }
+    }
+
+    fn gradient<const D: bool>(&mut self, o: &Octave, st: &mut OctaveState, ps: &[WPos]) {
+        for (k, w) in ps.iter().take(CHUNK).enumerate() {
+            let (cx, fx) = o.axis(0, w.x);
+            let (cy, fy) = st.y(o, w.y);
+            let c = st.dirs.get(&o.kh, cx, cy, dir2);
+            self.t[0][k] = frac_t(fx);
+            self.t[1][k] = frac_t(fy);
+            for (a, d) in c.into_iter().enumerate() {
+                self.g[2 * a][k] = d[0];
+                self.g[2 * a + 1][k] = d[1];
+            }
+        }
+        for k in 0..ps.len().min(CHUNK) {
+            let g = [0, 1, 2, 3].map(|a| [self.g[2 * a][k], self.g[2 * a + 1][k]]);
+            let s = gradient2_dirs(g, [self.t[0][k], self.t[1][k]]);
+            self.put(k, s, D);
+        }
+    }
+
+    fn simplex<const D: bool>(&mut self, o: &Octave, st: &mut OctaveState, ps: &[WPos]) {
+        for (k, w) in ps.iter().take(CHUNK).enumerate() {
+            let (cx, fx) = o.axis(0, w.x);
+            let (cy, fy) = st.y(o, w.y);
+            let p = LPos2 {
+                cell: [cx, cy],
+                frac: [fx, fy],
+            };
+            let (g, lower, x0) = simplex2_corners(&o.kh, &mut st.dirs, &simplex2_cell(&p));
+            self.t[0][k] = x0[0];
+            self.t[1][k] = x0[1];
+            self.lower[k] = if lower { 1.0 } else { 0.0 };
+            for (a, d) in g.into_iter().enumerate() {
+                self.g[2 * a][k] = d[0];
+                self.g[2 * a + 1][k] = d[1];
+            }
+        }
+        for k in 0..ps.len().min(CHUNK) {
+            let g = [0, 1, 2].map(|a| [self.g[2 * a][k], self.g[2 * a + 1][k]]);
+            let s = simplex2_kernel_f(g, self.lower[k], [self.t[0][k], self.t[1][k]]);
+            self.put(k, s, D);
         }
     }
 }
@@ -248,6 +518,35 @@ pub fn render(out: &mut Field, f: impl Fn(WPos) -> f32 + Sync) -> Result<(), Nod
             for (x, v) in row.iter_mut().enumerate() {
                 *v = f(WPos::new(g.center_of(g.ix0 + x as i64), y));
             }
+        }
+    });
+    Ok(())
+}
+
+/// Fills the single-channel field `out` row by row: `f(ps, row)` receives the pixel centres of
+/// one row of its region and writes their values (through `ops::par` bands). With
+/// `|ps, row| plan.eval_many(ps, row)` it gives the bits of `render(out, |w| plan.eval(w))`,
+/// faster. Errors as [`render`].
+pub fn render_many(
+    out: &mut Field,
+    f: impl Fn(&[WPos], &mut [f32]) + Sync,
+) -> Result<(), NodeError> {
+    if out.channels != 1 {
+        return Err(NodeError::Contract(
+            "noise::render_many needs a 1-channel field".into(),
+        ));
+    }
+    let g = Grid::from_region(&out.region)?;
+    let w = g.w as usize;
+    let xs: Vec<i64> = (0..g.w).map(|x| g.center_of(g.ix0 + x as i64)).collect();
+    par::for_rows_mut(out, |rows, band| {
+        let mut ps = vec![WPos::default(); w];
+        for (ry, row) in rows.zip(band.chunks_mut(w.max(1))) {
+            let y = g.center_of(g.iy0 + ry as i64);
+            for (p, &x) in ps.iter_mut().zip(&xs) {
+                *p = WPos::new(x, y);
+            }
+            f(&ps, row);
         }
     });
     Ok(())
@@ -285,6 +584,7 @@ pub fn render_d(
 
 #[cfg(test)]
 mod tests {
+    use super::super::value::value2;
     use super::*;
     use crate::eval::threads::EvalPool;
     use crate::field::FieldKind;
@@ -665,5 +965,482 @@ mod tests {
                     .center_of(x / 1024)
             );
         }
+    }
+}
+
+/// Bit identity of the fast paths (precomputed hash state, cached corners, `eval_many`,
+/// `render_many`, `cellular2_many`, `apply_many`) against the scalar code as it was before
+/// (copied here verbatim, hashing every lattice point with `NoiseKey::hash2`).
+#[cfg(test)]
+mod bit_identity {
+    use super::super::cellular::{CellSample, SALT_Y as CELL_SALT_Y, cellular2, cellular2_many};
+    use super::super::gradient::{dir2, gradient2};
+    use super::super::simplex::{G2, SCALE2 as S_SCALE2, simplex2, skew2};
+    use super::super::value::{KeyHash, LPos, QuadCache, quintic, value2};
+    use super::super::warp::Warp;
+    use super::*;
+    use crate::eval::threads::EvalPool;
+    use crate::field::FieldKind;
+    use crate::ops::hash;
+    use crate::region::Region;
+
+    // ---- the old scalar code ----
+
+    fn value2_ref(key: NoiseKey, p: &LPos2) -> Sample2 {
+        let [cx, cy] = p.cell;
+        let [tx, ty] = p.t();
+        let cx1 = cx.wrapping_add(1);
+        let cy1 = cy.wrapping_add(1);
+        let a = hash::to_signed(key.hash2(cx, cy));
+        let b = hash::to_signed(key.hash2(cx1, cy));
+        let c = hash::to_signed(key.hash2(cx, cy1));
+        let d = hash::to_signed(key.hash2(cx1, cy1));
+        let (ux, dux) = quintic(tx);
+        let (uy, duy) = quintic(ty);
+        let k1 = b - a;
+        let k2 = c - a;
+        let k3 = a - b - c + d;
+        Sample2 {
+            v: a + k1 * ux + k2 * uy + k3 * ux * uy,
+            d: [dux * (k1 + k3 * uy), duy * (k2 + k3 * ux)],
+        }
+    }
+
+    fn gradient2_ref(key: NoiseKey, p: &LPos2) -> Sample2 {
+        let [cx, cy] = p.cell;
+        let [tx, ty] = p.t();
+        let cx1 = cx.wrapping_add(1);
+        let cy1 = cy.wrapping_add(1);
+        let g00 = dir2(key.hash2(cx, cy));
+        let g10 = dir2(key.hash2(cx1, cy));
+        let g01 = dir2(key.hash2(cx, cy1));
+        let g11 = dir2(key.hash2(cx1, cy1));
+        let n00 = g00[0] * tx + g00[1] * ty;
+        let n10 = g10[0] * (tx - 1.0) + g10[1] * ty;
+        let n01 = g01[0] * tx + g01[1] * (ty - 1.0);
+        let n11 = g11[0] * (tx - 1.0) + g11[1] * (ty - 1.0);
+        let (ux, dux) = quintic(tx);
+        let (uy, duy) = quintic(ty);
+        let k1 = n10 - n00;
+        let k2 = n01 - n00;
+        let k3 = n00 - n10 - n01 + n11;
+        let v = n00 + k1 * ux + k2 * uy + k3 * ux * uy;
+        let mut d = [0.0f32; 2];
+        for a in 0..2 {
+            let ga = g00[a]
+                + ux * (g10[a] - g00[a])
+                + uy * (g01[a] - g00[a])
+                + ux * uy * (g00[a] - g10[a] - g01[a] + g11[a]);
+            d[a] = ga;
+        }
+        d[0] += dux * (k1 + k3 * uy);
+        d[1] += duy * (k2 + k3 * ux);
+        let sc = super::super::gradient::SCALE2;
+        Sample2 {
+            v: v * sc,
+            d: [d[0] * sc, d[1] * sc],
+        }
+    }
+
+    fn corner2_ref(g: [f32; 2], x: f32, y: f32) -> (f32, [f32; 2]) {
+        let t = 0.5 - x * x - y * y;
+        if t <= 0.0 {
+            return (0.0, [0.0, 0.0]);
+        }
+        let t2 = t * t;
+        let t4 = t2 * t2;
+        let gd = g[0] * x + g[1] * y;
+        let k = -8.0 * t2 * t * gd;
+        (t4 * gd, [k * x + t4 * g[0], k * y + t4 * g[1]])
+    }
+
+    fn small_to_f32_ref(q: i128) -> f32 {
+        let s = (q >> 9).clamp(i32::MIN as i128, i32::MAX as i128) as i32;
+        s as f32 * (1.0 / 8_388_608.0)
+    }
+
+    fn simplex2_ref(key: NoiseKey, p: &LPos2) -> Sample2 {
+        let ([i, j], [qx, qy]) = skew2(p);
+        let x0 = small_to_f32_ref(qx);
+        let y0 = small_to_f32_ref(qy);
+        let (i1, j1) = if qx > qy { (1i64, 0i64) } else { (0, 1) };
+        let x1 = x0 - i1 as f32 + G2;
+        let y1 = y0 - j1 as f32 + G2;
+        let x2 = x0 - 1.0 + 2.0 * G2;
+        let y2 = y0 - 1.0 + 2.0 * G2;
+        let g0 = dir2(key.hash2(i, j));
+        let g1 = dir2(key.hash2(i.wrapping_add(i1), j.wrapping_add(j1)));
+        let g2 = dir2(key.hash2(i.wrapping_add(1), j.wrapping_add(1)));
+        let (n0, d0) = corner2_ref(g0, x0, y0);
+        let (n1, d1) = corner2_ref(g1, x1, y1);
+        let (n2, d2) = corner2_ref(g2, x2, y2);
+        Sample2 {
+            v: S_SCALE2 * (n0 + n1 + n2),
+            d: [
+                S_SCALE2 * (d0[0] + d1[0] + d2[0]),
+                S_SCALE2 * (d0[1] + d1[1] + d2[1]),
+            ],
+        }
+    }
+
+    fn feature_point_ref(key: NoiseKey, cx: i64, cy: i64, jitter: f32) -> ([f32; 2], u32) {
+        let j = if jitter.is_finite() {
+            jitter.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let h = key.hash2(cx, cy);
+        let ux = hash::to_unit(h);
+        let uy = hash::to_unit(hash::fmix(h ^ CELL_SALT_Y));
+        ([0.5 + j * (ux - 0.5), 0.5 + j * (uy - 0.5)], h)
+    }
+
+    fn cellular2_ref(key: NoiseKey, p: &LPos2, jitter: f32) -> CellSample {
+        let [cx, cy] = p.cell;
+        let [tx, ty] = p.t();
+        let mut best = (f32::INFINITY, [0.0f32; 2], 0u32, [cx, cy]);
+        let mut second = (f32::INFINITY, [0.0f32; 2]);
+        for j in -2i64..=2 {
+            for i in -2i64..=2 {
+                let c = [cx.wrapping_add(i), cy.wrapping_add(j)];
+                let (fp, h) = feature_point_ref(key, c[0], c[1], jitter);
+                let dv = [i as f32 + fp[0] - tx, j as f32 + fp[1] - ty];
+                let d2 = dv[0] * dv[0] + dv[1] * dv[1];
+                if d2 < best.0 {
+                    second = (best.0, best.1);
+                    best = (d2, dv, h, c);
+                } else if d2 < second.0 {
+                    second = (d2, dv);
+                }
+            }
+        }
+        let grad = |d2: f32, dv: [f32; 2]| {
+            let d = d2.sqrt();
+            if d > 0.0 {
+                (d, [-dv[0] / d, -dv[1] / d])
+            } else {
+                (0.0, [0.0, 0.0])
+            }
+        };
+        let (f1, d1) = grad(best.0, best.1);
+        let (f2, d2) = grad(second.0, second.1);
+        CellSample {
+            f1,
+            f2,
+            d1,
+            d2,
+            id: best.2,
+            cell: best.3,
+        }
+    }
+
+    fn basis_ref(b: Basis, key: NoiseKey, p: &LPos2) -> Sample2 {
+        match b {
+            Basis::Value => value2_ref(key, p),
+            Basis::Gradient => gradient2_ref(key, p),
+            Basis::Simplex => simplex2_ref(key, p),
+        }
+    }
+
+    /// The old `FbmPlan::sum` (value and derivative).
+    fn sum_ref(p: &FbmPlan, w: WPos) -> Sample2 {
+        let mut v = 0.0f32;
+        let mut d = [0.0f32; 2];
+        let mut damp = [0.0f32; 2];
+        for o in &p.octaves {
+            let s = basis_ref(p.basis, o.key, &lattice2(w, o.freq).offset(&o.off));
+            let fk = o.freq_f32;
+            match p.mode {
+                FbmMode::Standard => {
+                    v += o.amp * s.v;
+                    d[0] += o.amp * s.d[0] * fk;
+                    d[1] += o.amp * s.d[1] * fk;
+                }
+                FbmMode::Ridged => {
+                    let r = 1.0 - s.v.abs();
+                    let sg = if s.v < 0.0 { -1.0 } else { 1.0 };
+                    v += o.amp * (2.0 * r * r - 1.0);
+                    let k = o.amp * -4.0 * r * sg * fk;
+                    d[0] += k * s.d[0];
+                    d[1] += k * s.d[1];
+                }
+                FbmMode::Billow => {
+                    let sg = if s.v < 0.0 { -1.0 } else { 1.0 };
+                    v += o.amp * (2.0 * s.v.abs() - 1.0);
+                    let k = o.amp * 2.0 * sg * fk;
+                    d[0] += k * s.d[0];
+                    d[1] += k * s.d[1];
+                }
+                FbmMode::Damped => {
+                    damp[0] += s.d[0];
+                    damp[1] += s.d[1];
+                    v += o.amp * s.v / (1.0 + damp[0] * damp[0] + damp[1] * damp[1]);
+                }
+            }
+        }
+        Sample2 {
+            v: v * p.norm,
+            d: [d[0] * p.norm, d[1] * p.norm],
+        }
+    }
+
+    // ---- inputs ----
+
+    const BASES: [Basis; 3] = [Basis::Value, Basis::Gradient, Basis::Simplex];
+    const MODES: [FbmMode; 4] = [
+        FbmMode::Standard,
+        FbmMode::Ridged,
+        FbmMode::Billow,
+        FbmMode::Damped,
+    ];
+
+    fn rnd(i: u32, salt: u32) -> u32 {
+        hash::hash(0x5EED, salt, i as i64, 0, 0)
+    }
+
+    /// A random lattice position: cells up to +-2^40 (and near the i64 ends), any fraction.
+    fn rnd_lpos(i: u32) -> LPos2 {
+        let wide = |a: u32, b: u32| ((a as i64) << 32 | b as i64) >> 23;
+        let mut cell = [wide(rnd(i, 1), rnd(i, 2)), wide(rnd(i, 3), rnd(i, 4))];
+        if i.is_multiple_of(16) {
+            cell[0] = i64::MAX - (rnd(i, 5) % 3) as i64;
+        }
+        if i % 16 == 1 {
+            cell[1] = i64::MIN + (rnd(i, 6) % 3) as i64;
+        }
+        LPos {
+            cell,
+            frac: [rnd(i, 7), rnd(i, 8)],
+        }
+    }
+
+    /// Random regions: pixel sizes 1/16 m to 8 m, corners up to about +-2^29 m (and the 256K far
+    /// corner), odd sizes.
+    fn rnd_regions() -> Vec<Region> {
+        let mut v = vec![
+            Region::on_grid(1.0, 0, 0, 67, 5),
+            Region::on_grid(0.0625, 262_144 - 70, 262_143 - 4, 70, 4),
+        ];
+        for i in 0..10u32 {
+            let px = [0.0625, 0.25, 0.5, 1.0, 2.0, 3.0, 8.0][(rnd(i, 20) % 7) as usize];
+            let lim = (1i64 << 29) / (px as i64).max(1);
+            let ix = (rnd(i, 21) as i64 % lim) - lim / 2;
+            let iy = (rnd(i, 22) as i64 % lim) - lim / 2;
+            v.push(Region::on_grid(
+                px,
+                ix,
+                iy,
+                1 + rnd(i, 23) % 90,
+                1 + rnd(i, 24) % 6,
+            ));
+        }
+        v
+    }
+
+    fn rnd_plan(i: u32, basis: Basis, mode: FbmMode) -> FbmPlan {
+        let period = [0.3f32, 1.0, 7.5, 64.0, 128.0, 1000.0][(rnd(i, 30) % 6) as usize];
+        let oct = 1 + rnd(i, 31) % 9;
+        let lac = [2.0f32, 1.5, 3.25][(rnd(i, 32) % 3) as usize];
+        let key = NoiseKey::new(rnd(i, 33) as u64 * 0x1_0001, rnd(i, 34));
+        Fbm::new(key, basis, mode, period, oct, lac, 0.55)
+            .expect("fbm")
+            .plan()
+            .expect("plan")
+    }
+
+    fn render_ref(p: &FbmPlan, r: Region) -> Field {
+        let g = Grid::from_region(&r).expect("grid");
+        let mut f = Field::new(FieldKind::Height, r);
+        for y in 0..r.h {
+            for x in 0..r.w {
+                let v = sum_ref(p, g.center(x, y)).v;
+                assert!(f.set(x, y, 0, v));
+            }
+        }
+        f
+    }
+
+    // ---- the tests ----
+
+    #[test]
+    fn key_hash_equals_hash2() {
+        for i in 0..20_000u32 {
+            let key = NoiseKey {
+                seed: (rnd(i, 40) as u64) << 32 | rnd(i, 41) as u64,
+                salt: rnd(i, 42),
+                round: rnd(i, 43),
+            };
+            let p = rnd_lpos(i);
+            let [cx, cy] = p.cell;
+            let kh = KeyHash::new(key);
+            assert_eq!(kh.hash2(cx, cy), key.hash2(cx, cy));
+            let q = kh.quad(cx, cy);
+            assert_eq!(q[0], key.hash2(cx, cy));
+            assert_eq!(q[1], key.hash2(cx.wrapping_add(1), cy));
+            assert_eq!(q[2], key.hash2(cx, cy.wrapping_add(1)));
+            assert_eq!(q[3], key.hash2(cx.wrapping_add(1), cy.wrapping_add(1)));
+        }
+    }
+
+    #[test]
+    fn quad_cache_equals_quad_on_walks() {
+        let kh = KeyHash::new(NoiseKey::new(9, 4));
+        let mut c = QuadCache::default();
+        let (mut cx, mut cy) = (i64::MAX - 40, -3i64);
+        for i in 0..20_000u32 {
+            // Stay, step east, step anywhere, or jump.
+            match rnd(i, 50) % 5 {
+                0 => {}
+                1 | 2 => cx = cx.wrapping_add(1),
+                3 => {
+                    cx = cx.wrapping_add((rnd(i, 51) % 5) as i64 - 2);
+                    cy = cy.wrapping_add((rnd(i, 52) % 3) as i64 - 1);
+                }
+                _ => {
+                    cx = rnd_lpos(i).cell[0];
+                    cy = rnd_lpos(i).cell[1];
+                }
+            }
+            assert_eq!(c.get(&kh, cx, cy, |h| h), kh.quad(cx, cy), "step {i}");
+        }
+    }
+
+    #[test]
+    fn bases_equal_the_old_scalar_code() {
+        let bits = |s: Sample2| [s.v.to_bits(), s.d[0].to_bits(), s.d[1].to_bits()];
+        for i in 0..20_000u32 {
+            let key = NoiseKey::new(rnd(i, 60) as u64, rnd(i, 61)).octave(i % 9);
+            let p = rnd_lpos(i);
+            assert_eq!(bits(value2(key, &p)), bits(value2_ref(key, &p)));
+            assert_eq!(bits(gradient2(key, &p)), bits(gradient2_ref(key, &p)));
+            assert_eq!(bits(simplex2(key, &p)), bits(simplex2_ref(key, &p)));
+            let jitter = [1.0f32, 0.0, 0.37, f32::NAN, 7.0][(i % 5) as usize];
+            let a = cellular2(key, &p, jitter);
+            let b = cellular2_ref(key, &p, jitter);
+            assert_eq!(a.f1.to_bits(), b.f1.to_bits());
+            assert_eq!(a.f2.to_bits(), b.f2.to_bits());
+            assert_eq!(a.d1.map(f32::to_bits), b.d1.map(f32::to_bits));
+            assert_eq!(a.d2.map(f32::to_bits), b.d2.map(f32::to_bits));
+            assert_eq!((a.id, a.cell), (b.id, b.cell));
+        }
+    }
+
+    #[test]
+    fn fbm_paths_equal_the_old_scalar_code_on_random_regions() {
+        let mut n = 0u32;
+        for basis in BASES {
+            for mode in MODES {
+                for r in rnd_regions() {
+                    n += 1;
+                    let p = rnd_plan(n, basis, mode);
+                    let want = render_ref(&p, r);
+                    let mut a = Field::new(FieldKind::Height, r);
+                    render(&mut a, |w| p.eval(w)).expect("render");
+                    assert!(a.bits_eq(&want), "eval {basis:?} {mode:?} {r:?}");
+                    let mut b = Field::new(FieldKind::Height, r);
+                    render_many(&mut b, |ps, row| p.eval_many(ps, row)).expect("render_many");
+                    assert!(b.bits_eq(&want), "eval_many {basis:?} {mode:?} {r:?}");
+                    // eval_d keeps its bits too (value and derivatives).
+                    let g = Grid::from_region(&r).expect("grid");
+                    let w = g.center(r.w / 2, r.h / 2);
+                    if mode != FbmMode::Damped {
+                        let (s, t) = (p.eval_d(w), sum_ref(&p, w));
+                        assert_eq!(s.v.to_bits(), t.v.to_bits());
+                        assert_eq!(s.d.map(f32::to_bits), t.d.map(f32::to_bits));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn eval_many_on_scattered_points_and_short_outputs() {
+        let p = rnd_plan(3, Basis::Simplex, FbmMode::Damped);
+        let ps: Vec<WPos> = (0..3000u32)
+            .map(|i| {
+                let l = rnd_lpos(i);
+                WPos::new(l.cell[0] >> 20, l.cell[1] >> 20)
+            })
+            .collect();
+        let mut out = vec![f32::NAN; ps.len()];
+        p.eval_many(&ps, &mut out);
+        for (w, v) in ps.iter().zip(&out) {
+            assert_eq!(v.to_bits(), sum_ref(&p, *w).v.to_bits());
+        }
+        // A shorter output: only its length is written.
+        let mut short = vec![9.0f32; 10];
+        p.eval_many(&ps[..20], &mut short);
+        assert_eq!(short[..], out[..10]);
+        p.eval_many(&[], &mut short);
+    }
+
+    #[test]
+    fn cellular_many_equals_the_old_scalar_code() {
+        let key = NoiseKey::new(77, 5);
+        for (k, r) in rnd_regions().into_iter().enumerate() {
+            let freq = Freq::from_period_m([16.0f32, 1.0, 0.5, 300.0][k % 4]).expect("freq");
+            let jitter = [1.0f32, 0.5, 0.0][k % 3];
+            let g = Grid::from_region(&r).expect("grid");
+            for y in 0..r.h {
+                let ps: Vec<WPos> = (0..r.w).map(|x| g.center(x, y)).collect();
+                let mut out = vec![CellSample::default(); ps.len()];
+                cellular2_many(key, freq, jitter, &ps, &mut out);
+                for (w, a) in ps.iter().zip(&out) {
+                    let b = cellular2_ref(key, &lattice2(*w, freq), jitter);
+                    assert_eq!(a.f1.to_bits(), b.f1.to_bits());
+                    assert_eq!(a.f2.to_bits(), b.f2.to_bits());
+                    assert_eq!(a.d1.map(f32::to_bits), b.d1.map(f32::to_bits));
+                    assert_eq!(a.d2.map(f32::to_bits), b.d2.map(f32::to_bits));
+                    assert_eq!((a.id, a.cell), (b.id, b.cell));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn warp_many_equals_apply() {
+        let base = Fbm::new(
+            NoiseKey::new(4, 1),
+            Basis::Gradient,
+            FbmMode::Standard,
+            64.0,
+            4,
+            2.0,
+            0.5,
+        )
+        .expect("fbm");
+        for it in 1..=3 {
+            let warp = Warp::new(&base, 25.0, it).expect("warp");
+            for r in rnd_regions() {
+                let g = Grid::from_region(&r).expect("grid");
+                let ps: Vec<WPos> = (0..r.w).map(|x| g.center(x, r.h - 1)).collect();
+                let mut out = vec![WPos::default(); ps.len()];
+                warp.apply_many(&ps, &mut out);
+                for (w, q) in ps.iter().zip(&out) {
+                    assert_eq!(*q, warp.apply(*w));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn render_many_is_thread_independent() {
+        let p = rnd_plan(11, Basis::Value, FbmMode::Ridged);
+        let r = Region::on_grid(0.5, -333, 71, 211, 97);
+        let run = |threads: u32| {
+            let pool = EvalPool::new("e3-bits", threads, 0).expect("pool");
+            pool.install(|| {
+                let mut f = Field::new(FieldKind::Height, r);
+                render_many(&mut f, |ps, row| p.eval_many(ps, row)).expect("render");
+                f
+            })
+        };
+        let a = run(1);
+        for t in [2, 3, 4, 7] {
+            assert!(a.bits_eq(&run(t)), "{t} threads");
+        }
+        assert!(a.bits_eq(&render_ref(&p, r)));
+        let mut bad = Field::new(FieldKind::Color, r);
+        assert!(render_many(&mut bad, |_, _| ()).is_err());
     }
 }

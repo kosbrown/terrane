@@ -38,6 +38,8 @@ terrane-pack-trial = { workspace = true, optional = true }
 terrane-testkit.workspace = true
 terrane-pack-trial.workspace = true
 tempfile.workspace = true
+# Reads the channel names of mask-set EXR files in tests.
+exr.workspace = true
 
 [[test]]
 name = "cli"

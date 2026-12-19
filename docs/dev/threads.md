@@ -15,6 +15,10 @@ code lives.
   bits at 1, 2, 3, 4 and 7 threads; `crates/packs/terrane-pack-trial/tests/threads.rs`: every
   trial node through the job scheduler and the tiled mode at the same counts. A new kernel that
   uses `ops::par` gets a case in `kernel_threads.rs`.
+- `kernel_threads.rs::resample_and_pyramid` (M0 close): `ops::resample` (all four filters, one and
+  two channels, a one-band call), `ops::pyramid::{downsample, Pyramid::build, residual_transfer}`,
+  `upsample` with `DeltaOf`, and `eval::resample_adapter::{adapt_field, box_down}` at 1, 2, 3, 4
+  and 7 threads, plus FNV checksums taken from the single-threaded code before the change.
 - `crates/terrane-core/benches/par.rs`: the helpers at 1, 2 and 4 threads.
 
 ## Rules for kernels and nodes

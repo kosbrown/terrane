@@ -472,6 +472,157 @@ impl NoiseKey {
     }
 }
 
+/// The word transform of a MurmurHash3 round (`k * c1`, rotate 15, `* c2`): the part of
+/// [`hash::mix`] that depends on the word alone, so it can be done once per word.
+#[inline]
+const fn kword(k: u32) -> u32 {
+    k.wrapping_mul(0xcc9e_2d51)
+        .rotate_left(15)
+        .wrapping_mul(0x1b87_3593)
+}
+
+/// [`hash::mix`] of state `h` with a word already transformed by [`kword`]:
+/// `mix(h, k) == mix_k(h, kword(k))`.
+#[inline]
+const fn mix_k(h: u32, kk: u32) -> u32 {
+    (h ^ kk)
+        .rotate_left(13)
+        .wrapping_mul(5)
+        .wrapping_add(0xe654_6b64)
+}
+
+/// The words of a lattice row `cy`, transformed once ([`KeyHash::row`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RowWords([u32; 2]);
+
+/// [`NoiseKey::hash2`] split into its parts, for speed only; the integers are the same, bit for
+/// bit (test `key_hash_equals_hash2`).
+///
+/// The hash mixes the words `seed_lo, seed_hi, salt, x_lo, x_hi, y_lo, y_hi, round` in this order
+/// (`ops::hash`). The state after the first three words is the same for every lattice point of
+/// a key, the state after the x words is the same for a lattice column, and the transformed
+/// y words and round word are the same for a lattice row. This struct keeps the first and the
+/// last of them; [`KeyHash::col`] and [`KeyHash::row`] give the other two. The WGSL port does
+/// not need this: it is the same function, computed in fewer steps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct KeyHash {
+    /// State after `seed_lo, seed_hi, salt`.
+    pre: u32,
+    /// The transformed round word.
+    kr: u32,
+}
+
+impl KeyHash {
+    /// The precomputed state of `key`.
+    #[inline]
+    pub const fn new(key: NoiseKey) -> Self {
+        let [s0, s1] = hash::u64_words(key.seed);
+        let pre = hash::mix(hash::mix(hash::mix(hash::HASH_INIT, s0), s1), key.salt);
+        Self {
+            pre,
+            kr: kword(key.round),
+        }
+    }
+
+    /// The state after the words of lattice column `cx`.
+    #[inline]
+    pub const fn col(&self, cx: i64) -> u32 {
+        let [x0, x1] = hash::cell_words(cx);
+        mix_k(mix_k(self.pre, kword(x0)), kword(x1))
+    }
+
+    /// The transformed words of lattice row `cy`.
+    #[inline]
+    pub const fn row(cy: i64) -> RowWords {
+        let [y0, y1] = hash::cell_words(cy);
+        RowWords([kword(y0), kword(y1)])
+    }
+
+    /// The hash of the lattice point of column state `col` and row words `row`.
+    #[inline]
+    pub const fn at(&self, col: u32, row: RowWords) -> u32 {
+        hash::fmix(mix_k(mix_k(mix_k(col, row.0[0]), row.0[1]), self.kr) ^ 32)
+    }
+
+    /// The hash of lattice point `(cx, cy)`, equal to [`NoiseKey::hash2`].
+    #[inline]
+    pub const fn hash2(&self, cx: i64, cy: i64) -> u32 {
+        self.at(self.col(cx), Self::row(cy))
+    }
+
+    /// The hashes of the four corners `(cx, cy), (cx + 1, cy), (cx, cy + 1), (cx + 1, cy + 1)`.
+    #[inline]
+    pub fn quad(&self, cx: i64, cy: i64) -> [u32; 4] {
+        let c0 = self.col(cx);
+        let c1 = self.col(cx.wrapping_add(1));
+        let r0 = Self::row(cy);
+        let r1 = Self::row(cy.wrapping_add(1));
+        [
+            self.at(c0, r0),
+            self.at(c1, r0),
+            self.at(c0, r1),
+            self.at(c1, r1),
+        ]
+    }
+}
+
+/// A one-entry cache of the four corners of the last lattice cell, for evaluating many nearby
+/// positions (rows of pixels): neighbouring positions mostly fall into the same cell, and a step
+/// of one cell to the east reuses two of the four corners. A corner is kept as `T`, made from its
+/// hash by the `conv` function of [`QuadCache::get`] (the hash itself, a corner value, a
+/// gradient direction), which must be the same function at every call. Only the speed changes;
+/// the corners are those of [`KeyHash::quad`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QuadCache<T = u32> {
+    valid: bool,
+    cx: i64,
+    cy: i64,
+    /// Row words of `cy` and `cy + 1`.
+    rows: [RowWords; 2],
+    v: [T; 4],
+}
+
+impl<T: Copy> QuadCache<T> {
+    /// The corners of cell `(cx, cy)`, in the order of [`KeyHash::quad`], each as `conv(hash)`.
+    #[inline(always)]
+    pub fn get(&mut self, kh: &KeyHash, cx: i64, cy: i64, conv: impl Fn(u32) -> T) -> [T; 4] {
+        if self.valid && cx == self.cx && cy == self.cy {
+            return self.v;
+        }
+        self.refill(kh, cx, cy, conv)
+    }
+
+    /// The miss path of [`QuadCache::get`], out of line so that the hit path stays small.
+    #[inline(never)]
+    fn refill(&mut self, kh: &KeyHash, cx: i64, cy: i64, conv: impl Fn(u32) -> T) -> [T; 4] {
+        if !(self.valid && cy == self.cy) {
+            self.rows = [KeyHash::row(cy), KeyHash::row(cy.wrapping_add(1))];
+        }
+        let c1 = kh.col(cx.wrapping_add(1));
+        let [r0, r1] = self.rows;
+        if self.valid && cy == self.cy && cx == self.cx.wrapping_add(1) {
+            self.v = [
+                self.v[1],
+                conv(kh.at(c1, r0)),
+                self.v[3],
+                conv(kh.at(c1, r1)),
+            ];
+        } else {
+            let c0 = kh.col(cx);
+            self.v = [
+                conv(kh.at(c0, r0)),
+                conv(kh.at(c1, r0)),
+                conv(kh.at(c0, r1)),
+                conv(kh.at(c1, r1)),
+            ];
+        }
+        self.valid = true;
+        self.cx = cx;
+        self.cy = cy;
+        self.v
+    }
+}
+
 /// A 2D noise sample: value and derivative (per lattice unit unless stated).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample2 {
@@ -497,14 +648,27 @@ pub fn quintic(t: f32) -> (f32, f32) {
 /// Value noise in 2D: hashed corner values in `[-1, 1)`, quintic interpolation.
 /// Value in `[-1, 1]`; derivative per lattice unit.
 pub fn value2(key: NoiseKey, p: &LPos2) -> Sample2 {
-    let [cx, cy] = p.cell;
-    let [tx, ty] = p.t();
-    let cx1 = cx.wrapping_add(1);
-    let cy1 = cy.wrapping_add(1);
-    let a = hash::to_signed(key.hash2(cx, cy));
-    let b = hash::to_signed(key.hash2(cx1, cy));
-    let c = hash::to_signed(key.hash2(cx, cy1));
-    let d = hash::to_signed(key.hash2(cx1, cy1));
+    value2_h(&KeyHash::new(key), p)
+}
+
+/// [`value2`] with a precomputed key state.
+#[inline]
+pub fn value2_h(kh: &KeyHash, p: &LPos2) -> Sample2 {
+    value2_corners(kh.quad(p.cell[0], p.cell[1]), p.t())
+}
+
+/// [`value2`] from the four corner hashes (order of [`KeyHash::quad`]) and the fractions `t`.
+#[inline]
+pub fn value2_corners(h: [u32; 4], t: [f32; 2]) -> Sample2 {
+    value2_values(h.map(hash::to_signed), t)
+}
+
+/// [`value2`] from the four corner values `to_signed(hash)` (order of [`KeyHash::quad`]) and the
+/// fractions `t`.
+#[inline]
+pub fn value2_values(c: [f32; 4], t: [f32; 2]) -> Sample2 {
+    let [tx, ty] = t;
+    let [a, b, c, d] = c;
     let (ux, dux) = quintic(tx);
     let (uy, duy) = quintic(ty);
     let k1 = b - a;

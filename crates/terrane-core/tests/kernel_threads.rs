@@ -422,3 +422,152 @@ fn paint_render_and_bake() {
         |b| format!("{b:?}"),
     );
 }
+
+/// FNV-1a 64 of the bits of a field (with its region and channel count).
+fn fnv(f: &Field) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |b: u64| {
+        for i in 0..8 {
+            h ^= (b >> (8 * i)) & 0xff;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    let [x, y] = f.region.world_px();
+    eat(x as u64);
+    eat(y as u64);
+    eat(f.region.px.to_bits());
+    eat(u64::from(f.region.w));
+    eat(u64::from(f.region.h));
+    eat(u64::from(f.channels));
+    for v in f.data() {
+        eat(u64::from(v.to_bits()));
+    }
+    h
+}
+
+/// A two-channel version of [`terrain`] (the second channel is a remapped copy).
+fn terrain2(r: Region, seed: u64) -> Field {
+    let t = terrain(r, seed);
+    let mut f = Field::with_channels(FieldKind::Height, r, 2);
+    for y in 0..r.h {
+        for x in 0..r.w {
+            let v = t.get(x, y, 0).unwrap();
+            f.set(x, y, 0, v);
+            f.set(x, y, 1, v * 0.37 - 4.0);
+        }
+    }
+    f
+}
+
+/// Every resample and pyramid path that runs through `ops::par` (M0 close): the resample filters
+/// (`ops::resample`), the box downsample and pyramid (`ops::pyramid`), the residual transfer
+/// (`DeltaOf`) and the resample adapter of the evaluator (the tile store's off-grid read calls the
+/// same `resample` but has no case here; `read_region_resamples_like_the_whole_field` covers it in
+/// `tile::store`). Equal bits at 1, 2, 3, 4 and 7 threads, and equal to checksums taken from the single-threaded code
+/// before the change (commit d9f0a42), so the parallel loops did not change one bit.
+#[test]
+fn resample_and_pyramid() {
+    use terrane_core::eval::resample_adapter::{adapt_field, box_down};
+    use terrane_core::ops::pyramid::{Pyramid, downsample, residual_transfer};
+    use terrane_core::ops::resample::{Filter, resample, upsample};
+    use terrane_core::spec::Upsample;
+
+    // Sources with several bands and a short last band (and a one-band case below).
+    let coarse = terrain(Region::on_grid(4.0, -5, 3, 37, 45), 21);
+    let fine = terrain2(Region::on_grid(1.0, -40, 8, 203, 171), 22);
+    let up = Region::on_grid(1.0, -17, 13, 131, 141);
+    let down = Region::on_grid(1.5, -20, 10, 97, 77);
+    let small = Region::on_grid(1.0, -3, 20, 19, 9);
+    let aligned = terrain2(Region::on_grid(1.0, -64, 32, 192, 160), 23);
+
+    type Case<'a> = (&'static str, Box<dyn Fn() -> Field + Send + Sync + 'a>);
+    let cases: Vec<Case> = vec![
+        (
+            "catmull_rom_up",
+            Box::new(|| resample(&coarse, up, Filter::CatmullRom)),
+        ),
+        (
+            "bilinear_up",
+            Box::new(|| resample(&coarse, up, Filter::Bilinear)),
+        ),
+        (
+            "nearest_up",
+            Box::new(|| resample(&coarse, up, Filter::Nearest)),
+        ),
+        (
+            "area_down_2ch",
+            Box::new(|| resample(&fine, down, Filter::Area)),
+        ),
+        (
+            "catmull_rom_down_2ch",
+            Box::new(|| resample(&fine, down, Filter::CatmullRom)),
+        ),
+        (
+            "one_band",
+            Box::new(|| resample(&coarse, small, Filter::CatmullRom)),
+        ),
+        ("downsample2", Box::new(|| downsample(&aligned, 2).unwrap())),
+        ("downsample4", Box::new(|| downsample(&aligned, 4).unwrap())),
+        (
+            "box_down_unaligned",
+            Box::new(|| box_down(&fine, 4).unwrap()),
+        ),
+        (
+            "pyramid_top",
+            Box::new(|| Pyramid::build(&aligned, 5).unwrap().levels[5].clone()),
+        ),
+        (
+            "pyramid_level2",
+            Box::new(|| Pyramid::build(&aligned, 5).unwrap().levels[2].clone()),
+        ),
+        (
+            "residual_transfer",
+            Box::new(|| {
+                let lo = resample(&aligned, Region::on_grid(4.0, -16, 8, 48, 40), Filter::Area);
+                let mut lo = lo;
+                lo.data_mut().iter_mut().for_each(|v| *v = *v * 1.5 + 2.0);
+                residual_transfer(&aligned, &lo).unwrap()
+            }),
+        ),
+        (
+            "upsample_delta_of",
+            Box::new(|| {
+                let lo = terrain2(Region::on_grid(4.0, -16, 8, 48, 40), 24);
+                let dst = Region::on_grid(1.0, -40, 50, 120, 100);
+                upsample(&lo, dst, Upsample::DeltaOf("h"), Some(&aligned)).unwrap()
+            }),
+        ),
+        (
+            "adapt_smooth_down",
+            Box::new(|| adapt_field(&fine, down, Upsample::Smooth, None).unwrap()),
+        ),
+    ];
+    let mut sums = Vec::new();
+    for (name, f) in &cases {
+        same_for_all_threads(name, f, bits);
+        let pool = EvalPool::new("verify-kt", 1, 0).unwrap();
+        sums.push((*name, fnv(&pool.install(f))));
+    }
+    // Taken from the single-threaded code at commit d9f0a42 (before the ops::par loops).
+    let want: &[(&str, u64)] = &[
+        ("catmull_rom_up", 0xf5d7_33f0_c5b5_d43c),
+        ("bilinear_up", 0xccec_99a1_9fa0_5d6d),
+        ("nearest_up", 0x8cc6_b79e_9671_dc7c),
+        ("area_down_2ch", 0x91b5_74e3_cc9f_530b),
+        ("catmull_rom_down_2ch", 0x3e0b_5b54_df63_4dde),
+        ("one_band", 0xb9d9_a55f_d42c_9d6e),
+        ("downsample2", 0x871c_3cd4_7de6_6713),
+        ("downsample4", 0xa37c_c79b_f132_2f6a),
+        ("box_down_unaligned", 0x3d10_95a1_01b4_0e4d),
+        ("pyramid_top", 0x8542_7a12_d4d3_6157),
+        ("pyramid_level2", 0x6d3c_d457_65e1_09b4),
+        ("residual_transfer", 0x071b_0a50_a2d3_c154),
+        ("upsample_delta_of", 0x7707_8d1d_6ca5_b2aa),
+        ("adapt_smooth_down", 0x91b5_74e3_cc9f_530b),
+    ];
+    assert_eq!(want.len(), sums.len());
+    for (name, s) in want {
+        let got = sums.iter().find(|(n, _)| n == name).unwrap().1;
+        assert_eq!(got, *s, "{name}: bits differ from the single-threaded code");
+    }
+}

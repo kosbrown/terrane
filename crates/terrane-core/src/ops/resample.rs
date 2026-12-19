@@ -5,10 +5,14 @@
 //! All functions work in world coordinates: a destination pixel takes the source values at the
 //! same world position, so results do not depend on how a request is cut into tiles. Outside the
 //! source the edge value is repeated. Separable two-pass filters with f64 accumulation in a fixed
-//! order; single-threaded (deterministic by construction).
+//! order. Both passes run in bands of [`par::BAND_ROWS`] rows through `ops::par` (M0 close): every
+//! value is computed by the same code from the same inputs whatever the band or thread, so the
+//! result has the same bits for every thread count (and as the single-threaded code before). A
+//! call of at most 32 rows is one band and runs as one job.
 
 use crate::error::NodeError;
 use crate::field::Field;
+use crate::ops::par;
 use crate::region::Region;
 use crate::spec::Upsample;
 use glam::DVec2;
@@ -103,36 +107,52 @@ pub fn resample(src: &Field, dst: Region, filter: Filter) -> Field {
     let tx = axis_taps(filter, sx, ps, src.region.w, dx, dst.px, dst.w);
     let ty = axis_taps(filter, sy, ps, src.region.h, dy, dst.px, dst.h);
     let ch = src.channels as usize;
-    // Horizontal pass: every source row onto the destination columns.
-    let sw = src.region.w as usize;
-    let mut tmp = vec![0.0f64; src.region.h as usize * dst.w as usize * ch];
-    let sd = src.data();
-    for y in 0..src.region.h as usize {
-        let row = &sd[y * sw * ch..(y + 1) * sw * ch];
-        for (x, taps) in tx.iter().enumerate() {
-            for c in 0..ch {
-                let mut acc = 0.0f64;
-                for &(i, w) in taps {
-                    acc += w * row[i as usize * ch + c] as f64;
-                }
-                tmp[(y * dst.w as usize + x) * ch + c] = acc;
-            }
-        }
-    }
-    // Vertical pass.
     let dw = dst.w as usize;
-    let od = out.data_mut();
-    for (y, taps) in ty.iter().enumerate() {
-        for x in 0..dw {
-            for c in 0..ch {
-                let mut acc = 0.0f64;
-                for &(j, w) in taps {
-                    acc += w * tmp[(j as usize * dw + x) * ch + c];
+    let drow = dw * ch;
+    // Horizontal pass: every source row onto the destination columns, one f64 buffer per band of
+    // source rows (band `b` holds rows `32 b ..`).
+    let srow = src.region.w as usize * ch;
+    let sd = src.data();
+    let tmp: Vec<Vec<f64>> =
+        par::map_chunks(src.region.h as usize, par::BAND_ROWS as usize, |rows| {
+            let mut band = vec![0.0f64; rows.len() * drow];
+            for (k, y) in rows.enumerate() {
+                let row = &sd[y * srow..(y + 1) * srow];
+                let o = &mut band[k * drow..(k + 1) * drow];
+                for (x, taps) in tx.iter().enumerate() {
+                    for c in 0..ch {
+                        let mut acc = 0.0f64;
+                        for &(i, w) in taps {
+                            acc += w * row[i as usize * ch + c] as f64;
+                        }
+                        o[x * ch + c] = acc;
+                    }
                 }
-                od[(y * dw + x) * ch + c] = acc as f32;
+            }
+            band
+        });
+    let band = par::BAND_ROWS as usize;
+    let tmp_row = |j: u32| {
+        let j = j as usize;
+        let b = &tmp[j / band];
+        &b[(j % band) * drow..(j % band + 1) * drow]
+    };
+    // Vertical pass, in bands of destination rows. Each value sums its taps in tap order starting
+    // from 0.0 (the row accumulator only changes the loop nest, not the order of the additions).
+    par::for_rows_mut(&mut out, |rows, od| {
+        let mut acc = vec![0.0f64; drow];
+        for (k, y) in rows.enumerate() {
+            acc.fill(0.0);
+            for &(j, w) in &ty[y as usize] {
+                for (a, &t) in acc.iter_mut().zip(tmp_row(j)) {
+                    *a += w * t;
+                }
+            }
+            for (v, &a) in od[k * drow..(k + 1) * drow].iter_mut().zip(&acc) {
+                *v = a as f32;
             }
         }
-    }
+    });
     out
 }
 

@@ -389,3 +389,228 @@ fn bad_inputs_and_stdout_errors_exit_1() {
         assert!(err.contains("stdout"), "{err}");
     }
 }
+
+/// Writes a copy of the landscape fixture into `dir` as `<name>.terrane` (with its assets
+/// folder), after `edit` changed the document.
+fn edited_fixture(dir: &Path, name: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let land = std::fs::read_to_string(fixture("trial-landscape.terrane")).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&land).unwrap();
+    edit(&mut v);
+    let assets = dir.join(format!("{name}.assets"));
+    std::fs::create_dir_all(&assets).unwrap();
+    let src = PathBuf::from(fixture("trial-landscape.assets"));
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), assets.join(e.file_name())).unwrap();
+    }
+    let p = dir.join(format!("{name}.terrane"));
+    std::fs::write(&p, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    p.display().to_string()
+}
+
+/// The landscape fixture with three bands on the Table node (`user.low`, `user.mid`,
+/// `user.species.pine`), which the Masks node passes through as one mask set.
+fn bands_fixture(dir: &Path) -> String {
+    edited_fixture(dir, "bands", |v| {
+        let row = |k: &str, lo: f64, hi: f64| {
+            serde_json::json!({
+                "key": {"t": "Text", "v": k},
+                "low": {"t": "Float", "v": lo},
+                "high": {"t": "Float", "v": hi},
+                "soft": {"t": "Float", "v": 50.0},
+            })
+        };
+        let nodes = v["graph"]["nodes"].as_array_mut().unwrap();
+        let table = nodes.iter_mut().find(|n| n["label"] == "Table").unwrap();
+        table["params"]["bands"] = serde_json::json!({"t": "List", "v": [
+            row("low", 0.0, 400.0),
+            row("mid", 400.0, 800.0),
+            row("species.pine", 800.0, 2000.0),
+        ]});
+    })
+}
+
+/// Channel names and values of an EXR, in file order.
+fn exr_channels(bytes: &[u8]) -> (usize, usize, Vec<(String, Vec<f32>)>) {
+    use exr::prelude::*;
+    let img = read()
+        .no_deep_data()
+        .largest_resolution_level()
+        .all_channels()
+        .first_valid_layer()
+        .all_attributes()
+        .non_parallel()
+        .from_buffered(std::io::Cursor::new(bytes))
+        .unwrap();
+    let l = &img.layer_data;
+    let chans = l
+        .channel_data
+        .list
+        .iter()
+        .map(|c| (c.name.to_string(), c.sample_data.values_as_f32().collect()))
+        .collect();
+    (l.size.width(), l.size.height(), chans)
+}
+
+/// M0 close (E9 limit): a mask set is written as one multi-channel EXR, one named f32 channel
+/// per key, the same bytes for 1 and 4 threads, and equal to the single mask outputs.
+#[test]
+fn eval_writes_a_mask_set_as_one_multichannel_exr() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = bands_fixture(dir.path());
+    let mut files = Vec::new();
+    for t in ["1", "4"] {
+        let out = dir.path().join(format!("masks-{t}.exr"));
+        let o = out.display().to_string();
+        let r = run(&[
+            "eval",
+            &proj,
+            "--node",
+            "Masks",
+            "--res",
+            "128",
+            "--out",
+            &o,
+            "--threads",
+            t,
+            "--compute",
+            "cpu",
+        ]);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+        assert_eq!(v["kind"], "masks");
+        assert_eq!(v["size"], serde_json::json!([128, 128]));
+        let names: Vec<&str> = v["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["user.low", "user.mid", "user.species.pine"]);
+        files.push(std::fs::read(&out).unwrap());
+    }
+    assert_eq!(
+        files[0], files[1],
+        "mask set EXR differs between 1 and 4 threads"
+    );
+    let (w, h, chans) = exr_channels(&files[0]);
+    assert_eq!((w, h), (128, 128));
+    let names: Vec<&str> = chans.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["user.low", "user.mid", "user.species.pine"]);
+    for (n, vals) in &chans {
+        assert_eq!(vals.len(), 128 * 128, "{n}");
+        assert!(vals.iter().all(|v| (0.0..=1.0).contains(v)), "{n}");
+        assert!(vals.iter().any(|&v| v > 0.5), "{n} is empty");
+    }
+    // the same mask set from the Table node directly gives the same file
+    let direct = dir.path().join("table.exr");
+    let d = direct.display().to_string();
+    let r = run(&[
+        "eval",
+        &proj,
+        "--node",
+        "Table:masks",
+        "--res",
+        "128",
+        "--out",
+        &d,
+        "--compute",
+        "cpu",
+    ]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert_eq!(std::fs::read(&direct).unwrap(), files[0]);
+    // a mask set cannot be a PNG: exit 1, and the message names .exr; no file
+    let png = dir.path().join("masks.png");
+    let p = png.display().to_string();
+    let r = run(&[
+        "eval",
+        &proj,
+        "--node",
+        "Masks",
+        "--res",
+        "64",
+        "--out",
+        &p,
+        "--compute",
+        "cpu",
+    ]);
+    assert_eq!(r.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&r.stderr).contains(".exr"));
+    assert!(!png.exists());
+}
+
+/// M0 close (E9 limit): PNG heights outside the world height range are clipped with a warning
+/// on stderr that gives the count; `--norm measured` and `.exr` do not clip; `--help`
+/// documents `--norm`.
+#[test]
+fn eval_warns_when_png_heights_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    // The landscape fixture with a world height range of 0..500 m: the Stack heights reach
+    // more than 1000 m.
+    let proj = edited_fixture(dir.path(), "low", |v| {
+        v["world"]["height_range"] = serde_json::json!([0.0, 500.0]);
+    });
+    let eval = |name: &str, extra: &[&str]| {
+        let o = dir.path().join(name).display().to_string();
+        let mut a = vec![
+            "eval",
+            &proj,
+            "--node",
+            "Stack",
+            "--res",
+            "128",
+            "--out",
+            &o,
+            "--compute",
+            "cpu",
+            "--no-hillshade",
+        ];
+        a.extend_from_slice(extra);
+        let r = run(&a);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+        (String::from_utf8_lossy(&r.stderr).to_string(), v)
+    };
+    let (err, v) = eval("world.png", &[]);
+    let count = v["clipped"]["count"].as_u64().unwrap();
+    let total = v["clipped"]["total"].as_u64().unwrap();
+    assert_eq!(total, 128 * 128);
+    assert!(count > 0 && count < total, "{count}");
+    // the count agrees with the PNG: every clipped pixel is 0 or 65535
+    let (_, _, vals) = png_values(&std::fs::read(dir.path().join("world.png")).unwrap());
+    let at_ends = vals.iter().filter(|&&u| u == 0.0 || u == 1.0).count() as u64;
+    assert!(at_ends >= count, "{at_ends} < {count}");
+    let hi = v["range"][1].as_f64().unwrap();
+    assert!(hi > 500.0, "{hi}");
+    let warning = err
+        .lines()
+        .find(|l| l.contains("warning"))
+        .unwrap_or_else(|| panic!("no warning: {err}"));
+    assert!(
+        warning.contains(&format!("{count} of {total} pixels")),
+        "{warning}"
+    );
+    assert!(warning.contains("0..500 m"), "{warning}");
+    assert!(warning.contains("--norm measured"), "{warning}");
+    // --norm measured and EXR do not clip and do not warn
+    for (name, extra) in [
+        ("measured.png", &["--norm", "measured"][..]),
+        ("h.exr", &[][..]),
+    ] {
+        let (err, v) = eval(name, extra);
+        assert!(!err.contains("warning"), "{name}: {err}");
+        assert!(v.get("clipped").is_none(), "{name}");
+    }
+    // the default world range of the fixture (0..4096 m) does not clip either
+    let (r, _) = eval_png(dir.path(), "ok.png", &["--compute", "cpu"]);
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert!(v.get("clipped").is_none());
+    // --help documents --norm and the warning
+    let r = run(&["eval", "--help"]);
+    let help = String::from_utf8_lossy(&r.stdout);
+    assert!(help.contains("--norm"), "{help}");
+    assert!(
+        help.contains("measured") && help.contains("clipped"),
+        "{help}"
+    );
+}
