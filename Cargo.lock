@@ -3903,6 +3903,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "terrane-core",
+ "terrane-pack-trial",
  "thiserror 2.0.21",
  "wgpu",
 ]
