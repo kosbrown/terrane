@@ -1,3 +1,84 @@
 //! Panel `sidebar`: sidebar, toolbar, status bar and welcome.
 //!
 //! Owner: A6 (the whole crate). egui only, no wgpu.
+//!
+//! - [`SidebarPanel`]: the sidebar host with its tab registry ([`SidebarTab`]): Nodes (node
+//!   library with search, favourites, recents and a help card), Templates, Colors (placeholder
+//!   until the colour library registers its tab) and Outline.
+//! - [`ToolbarPanel`]: the toolbar with labels and the overflow menu.
+//! - [`StatusBarPanel`]: the status bar with the compute chip and the keys of the focused pane;
+//!   it hosts the window overlays: the Welcome sheet, coach marks and file drop.
+//! - [`WelcomeInbox`]: the panel id `welcome` that Help > Welcome is forwarded to.
+//!
+//! Hosts put these panels in place of the A0 shell's toolbar, sidebar and status bar with
+//! [`with_shell`] (or take them all from [`panels`]).
+
+pub mod coach;
+pub mod drop;
+pub mod library;
+pub mod nodes_tab;
+pub mod outline;
+pub mod overlays;
+pub mod sidebar;
+pub mod statusbar;
+pub mod templates;
+pub mod templates_ui;
+pub mod toolbar;
+pub mod util;
+pub mod welcome;
+
+use terrane_app_core::panel::Panel;
+
+pub use sidebar::{SidebarPanel, SidebarTab};
+pub use statusbar::{StatusBarPanel, WelcomeInbox};
+pub use toolbar::ToolbarPanel;
+
+/// The panels of this crate: toolbar, sidebar, status bar and the Welcome inbox.
+pub fn panels() -> Vec<Box<dyn Panel>> {
+    vec![
+        Box::new(ToolbarPanel::new()),
+        Box::new(SidebarPanel::new()),
+        Box::new(StatusBarPanel::new()),
+        Box::new(WelcomeInbox),
+    ]
+}
+
+/// `panels` with this crate's toolbar, sidebar and status bar in place of the panels with the
+/// same ids (the A0 shell's look-alikes), keeping the order; the Welcome inbox is added after
+/// the status bar. Panels this crate does not provide are kept as they are.
+pub fn with_shell(panels: Vec<Box<dyn Panel>>) -> Vec<Box<dyn Panel>> {
+    let mut mine = self::panels();
+    let mut out: Vec<Box<dyn Panel>> = Vec::with_capacity(panels.len() + 1);
+    for p in panels {
+        match mine.iter().position(|m| m.id() == p.id()) {
+            Some(i) => out.push(mine.remove(i)),
+            None => out.push(p),
+        }
+    }
+    out.extend(mine);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_app_core::core::shell_panels;
+    use terrane_app_core::panel::PanelId;
+
+    #[test]
+    fn the_shell_panels_are_replaced_in_place() {
+        let ids = |v: &[Box<dyn Panel>]| v.iter().map(|p| p.id()).collect::<Vec<_>>();
+        let shell = shell_panels();
+        let before = ids(&shell);
+        let v = with_shell(shell);
+        let after = ids(&v);
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(&after[..before.len()], &before[..]);
+        assert_eq!(after.last(), Some(&PanelId("welcome")));
+        let side = v.iter().find(|p| p.id() == PanelId("sidebar")).unwrap();
+        assert_eq!(side.title(), "Library");
+        assert_eq!(ids(&panels()).len(), 4);
+        // no shell: everything of this crate is added
+        assert_eq!(ids(&with_shell(Vec::new())).len(), 4);
+    }
+}

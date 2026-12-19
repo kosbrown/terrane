@@ -1,0 +1,93 @@
+# A6 keyboard only: Welcome sheet, then a three-node chain built from the node library with keys
+# alone, undo and redo, the Outline list, panes and the sidebar toggle. The fixture is opened by
+# an action (the setup); every later step is a key or typed text.
+# Headless tier A: cargo test -p terrane-panel-sidebar --test sidebar_ui. In terrane-app (tiers A
+# and B) through tests/ui/_harness/run.sh.
+{"caption": "The Welcome sheet opens when there is no document", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/welcome/open", "eq": true}, {"label": "New terrain"}, {"label": "Blank", "role": "thumbnail"}]}}
+{"caption": "Enter starts a new terrain from the selected template (Blank)", "seconds": 2}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/welcome/opened", "eq": "Blank"}, {"state": "/title", "eq": "Untitled - Terrane"}]}}
+{"caption": "Three tips follow the first Welcome; Escape ends them", "seconds": 2}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"assert": {"label": "Find a node", "role": "popover"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-empty.terrane"}}
+{"wait": {"until": {"state": "/title", "eq": "Trial empty - Terrane"}}, "timeout": 30}
+{"caption": "Ctrl+F focuses the library search", "seconds": 2}
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"assert": {"state": "/ui/sidebar_tab", "eq": "nodes"}}
+{"type": "trial noise"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.noise"}}, "timeout": 5}
+{"caption": "Enter inserts the node and keeps the search focused", "seconds": 2}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/selection/primary", "eq": 0}, {"state": "/panels/sidebar/nodes/query", "eq": ""}]}}
+{"type": "blur"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 1}, {"state": "/selection/primary", "eq": 1}]}}
+{"caption": "Arrow keys move the highlight in the results", "seconds": 2}
+{"type": "trial"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/shown", "gt": 3}}, "timeout": 5}
+{"key": "Down"}
+{"key": "Down"}
+{"assert": {"state": "/panels/sidebar/nodes/cursor", "eq": 2}}
+{"key": "Up"}
+{"key": "Up"}
+{"assert": {"state": "/panels/sidebar/nodes/cursor", "eq": 0}}
+{"key": "Backspace"}
+{"key": "Backspace"}
+{"key": "Backspace"}
+{"key": "Backspace"}
+{"key": "Backspace"}
+{"type": "place"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.place"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"caption": "A chain of three nodes, each one undo step", "seconds": 2}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 2}, {"state": "/doc/types/0", "eq": "trial.noise"}, {"state": "/doc/types/1", "eq": "trial.blur"}, {"state": "/doc/types/2", "eq": "trial.place"}, {"state": "/history/len", "eq": 3}, {"state": "/history/undo_label", "eq": "Add Trial Place"}, {"state": "/doc/dirty", "eq": true}, {"state": "/title", "eq": "\u2022 Trial empty - Terrane"}]}}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": false}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}]}}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 2}]}}
+{"caption": "The Outline lists the chain; arrows select, Enter views", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "outline"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/sidebar/outline/shown", "eq": 3}, {"label": "Outline", "role": "row"}]}}
+{"key": "Home"}
+{"assert": {"state": "/selection/primary", "eq": 0}}
+{"key": "Down"}
+{"assert": {"state": "/selection/primary", "eq": 1}}
+{"key": "End"}
+{"assert": {"state": "/selection/primary", "eq": 2}}
+{"key": "Up"}
+{"assert": {"state": "/selection/primary", "eq": 1}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/preview/target", "contains": "NodeId(1)"}}, "timeout": 10}
+{"caption": "Panes, tools and the sidebar toggle", "seconds": 2}
+{"key": "F6"}
+{"assert": {"state": "/ui/pane", "eq": "editor"}}
+{"key": "V"}
+{"assert": {"state": "/ui/tool", "eq": "navigate"}}
+{"key": "Ctrl+Alt+S"}
+{"assert": {"state": "/ui/sidebar_visible", "eq": false}}
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/sidebar_visible", "eq": true}, {"state": "/ui/sidebar_tab", "eq": "nodes"}]}}
+{"key": "Escape"}
+{"screenshot": "keyboard_only.png"}
+{"dump_ui": "keyboard_only.json"}

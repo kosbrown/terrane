@@ -4310,8 +4310,16 @@ name = "terrane-panel-sidebar"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
+ "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
  "terrane-ui-kit",
 ]
 
