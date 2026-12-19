@@ -1,0 +1,7 @@
+# expect-exit: 1
+# A2 sample of a failing step: the assert on line 6 fails, the host writes failure.png and
+# failure.json (the UI dump with the failure) and exits 1.
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "gt": 0}}, "timeout": 30}
+{"assert": {"state": "/doc/nodes", "eq": 999}}
+{"caption": "never reached"}

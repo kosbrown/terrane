@@ -1,0 +1,52 @@
+# A4 stack panel: on the landscape fixture, show the Stack view, reorder by drag, see a refused
+# reorder, bypass, the row menu, add a step, delete with bridge, move with the keyboard, and undo
+# every step back to the opened graph.
+# Stacks are listed base first: [1, 5] is Blur feeding the Stack node's base.
+# Headless tier A: cargo test -p terrane-panel-stack --test stack_panel. In terrane-app once the
+# stack panel is in the panel registration list (I0, crates/terrane-app/src/panels.rs).
+{"caption": "Open the landscape fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"key": "Ctrl+2"}
+{"wait": {"until": {"target": {"node": 9}}}, "timeout": 5}
+{"assert": {"all": [{"state": "/tabs/editor", "eq": "stack"}, {"state": "/panels/stack/count", "eq": 8}, {"state": "/panels/stack/stacks", "contains": [1, 5]}, {"state": "/panels/stack/stacks", "contains": [6, 7]}, {"state": "/panels/stack/stacks", "contains": [0]}]}}
+{"assert": {"all": [{"label": "Bypass Blur"}, {"label": "Base"}, {"label": "Add layer to Masks"}, {"label": "Layers from Place"}]}}
+{"caption": "Drag Blur above the Stack node", "seconds": 2}
+{"drag": {"from": {"node": 1}, "to": {"node": 5}, "steps": 10}}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [5, 1]}, {"state": "/history/undo_label", "eq": "Move Blur up"}, {"state": "/history/len", "eq": 1}, {"state": "/doc/edges", "eq": 12}, {"state": "/selection/nodes", "eq": [1]}]}}
+{"caption": "A reorder that does not fit is refused", "seconds": 2}
+{"drag": {"from": {"node": 7}, "to": {"node": 6}, "steps": 10}}
+{"assert": {"all": [{"state": "/panels/stack/message", "contains": "stays at the bottom"}, {"state": "/panels/stack/stacks", "contains": [6, 7]}, {"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Move Blur up"}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [1, 5]}, {"state": "/history/can_undo", "eq": false}, {"state": "/history/can_redo", "eq": true}]}}
+{"caption": "Bypass a step", "seconds": 2}
+{"click": {"label": "Bypass Blur"}}
+{"assert": {"all": [{"state": "/panels/stack/bypassed", "eq": [1]}, {"state": "/history/undo_label", "eq": "Bypass"}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"state": "/panels/stack/bypassed", "eq": []}}
+{"caption": "Move Up from the row menu", "seconds": 2}
+{"click": {"node": 1}, "button": "secondary"}
+{"click": {"label": "Move Up", "role": "menu_item"}}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [5, 1]}, {"state": "/history/undo_label", "eq": "Move Blur up"}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"state": "/panels/stack/stacks", "contains": [1, 5]}}
+{"caption": "Add a step on top of a stack", "seconds": 2}
+{"click": {"label": "Add layer to Masks"}}
+{"wait": {"until": {"label": "Trial Masks", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Trial Masks", "role": "menu_item"}}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [6, 7, 10]}, {"state": "/doc/nodes", "eq": 11}, {"state": "/history/undo_label", "eq": "Add Trial Masks"}, {"state": "/selection/nodes", "eq": [10]}]}}
+{"caption": "Delete the middle step: the stack closes the gap", "seconds": 2}
+{"click": {"node": 7}, "button": "secondary"}
+{"click": {"label": "Delete", "role": "menu_item"}}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [6, 10]}, {"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/undo_label", "eq": "Delete"}]}}
+{"caption": "Move with the keyboard", "seconds": 2}
+{"click": {"node": 1}}
+{"key": "Alt+Up"}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "contains": [5, 1]}, {"state": "/history/len", "eq": 3}]}}
+{"caption": "Undo every step", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/panels/stack/stacks", "eq": [[0], [1, 5], [2], [3], [4], [6, 7], [8], [9]]}, {"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/can_undo", "eq": false}]}}
+{"screenshot": "stack_reorder.png"}
+{"dump_ui": "stack_reorder.json"}

@@ -1,7 +1,8 @@
 # Output of the criterion benches of terrane-core and terrane-light (Q1a, 2026-12-18T17:16:33Z, commit 9fca84e)
 # cargo bench -p terrane-core --bench par --bench tile --bench ops_filters --bench noise --bench flow -- --quick; cargo bench -p terrane-light --bench kernels
 # Quick mode, no control of other load on the machine (other agents were building): use baseline.json for numbers.
-# terrane-light's bench is an empty stub until L1 (M1).
+# The terrane-light section at the end was replaced by Q1a-light (M1, 2026-12-19T01:53:04Z) with a run of L1's bench at 1, 2 and 4 threads:
+# cargo bench -p terrane-light --bench kernels -- --quick (release, not load-controlled; another agent was building, the 2T and 4T rows are disturbed).
      Running benches/flow.rs (target/release/deps/flow-a475fd7d61748c9b)
 Gnuplot not found, using plotters backend
 Benchmarking flow/priority_flood/512
@@ -415,4 +416,92 @@ tile_store_2048_f32lz4/read_tile_from_file
                         thrpt:  [+215.13% +217.50% +219.90%]
                         No change in performance detected.
 
-     Running benches/kernels.rs (target/release/deps/kernels-12a8b9a614cf3318)
+     Running benches/kernels.rs (target/release/deps/kernels-b998b084d9569e40)
+Gnuplot not found, using plotters backend
+Benchmarking light_kernels/max_pyramid_1024x1024/1
+Benchmarking light_kernels/max_pyramid_1024x1024/1: Analyzing
+light_kernels/max_pyramid_1024x1024/1
+                        time:   [3.7119 ms 3.7301 ms 3.8029 ms]
+                        change: [−35.900% −33.995% −32.023%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/1
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/1: Analyzing
+light_kernels/horizon_preview_half_512x512_r200/1
+                        time:   [482.15 ms 483.29 ms 483.58 ms]
+                        change: [−3.8833% −1.6435% +0.6961%] (p = 0.67 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/horizon_final_full_512x512_r200/1
+Benchmarking light_kernels/horizon_final_full_512x512_r200/1: Analyzing
+light_kernels/horizon_final_full_512x512_r200/1
+                        time:   [1.8321 s 1.8339 s 1.8410 s]
+                        change: [−1.3582% −0.9050% −0.4499%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/sun_sweep_1024x1024/1
+Benchmarking light_kernels/sun_sweep_1024x1024/1: Analyzing
+light_kernels/sun_sweep_1024x1024/1
+                        time:   [92.621 ms 93.540 ms 97.216 ms]
+                        change: [−8.3540% −5.9937% −3.6290%] (p = 0.08 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/sky_table_64x32/1
+Benchmarking light_kernels/sky_table_64x32/1: Analyzing
+light_kernels/sky_table_64x32/1
+                        time:   [18.530 ms 18.540 ms 18.583 ms]
+                        change: [−0.6595% −0.4265% −0.1931%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/max_pyramid_1024x1024/2
+Benchmarking light_kernels/max_pyramid_1024x1024/2: Analyzing
+light_kernels/max_pyramid_1024x1024/2
+                        time:   [2.8650 ms 2.8937 ms 2.9008 ms]
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/2
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/2: Analyzing
+light_kernels/horizon_preview_half_512x512_r200/2
+                        time:   [318.50 ms 321.13 ms 331.68 ms]
+Benchmarking light_kernels/horizon_final_full_512x512_r200/2
+Benchmarking light_kernels/horizon_final_full_512x512_r200/2: Analyzing
+light_kernels/horizon_final_full_512x512_r200/2
+                        time:   [1.0376 s 1.0653 s 1.0722 s]
+Benchmarking light_kernels/sun_sweep_1024x1024/2
+Benchmarking light_kernels/sun_sweep_1024x1024/2: Analyzing
+light_kernels/sun_sweep_1024x1024/2
+                        time:   [82.622 ms 83.883 ms 84.198 ms]
+Benchmarking light_kernels/sky_table_64x32/2
+Benchmarking light_kernels/sky_table_64x32/2: Analyzing
+light_kernels/sky_table_64x32/2
+                        time:   [14.273 ms 14.635 ms 14.726 ms]
+Benchmarking light_kernels/max_pyramid_1024x1024/4
+Benchmarking light_kernels/max_pyramid_1024x1024/4: Analyzing
+light_kernels/max_pyramid_1024x1024/4
+                        time:   [3.1368 ms 3.1556 ms 3.2308 ms]
+                        change: [+19.994% +25.067% +30.421%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/4
+Benchmarking light_kernels/horizon_preview_half_512x512_r200/4: Analyzing
+light_kernels/horizon_preview_half_512x512_r200/4
+                        time:   [246.54 ms 248.11 ms 254.38 ms]
+                        change: [+84.552% +90.762% +97.192%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/horizon_final_full_512x512_r200/4
+Benchmarking light_kernels/horizon_final_full_512x512_r200/4: Analyzing
+light_kernels/horizon_final_full_512x512_r200/4
+                        time:   [987.10 ms 991.22 ms 1.0077 s]
+                        change: [+98.444% +104.08% +109.92%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/sun_sweep_1024x1024/4
+Benchmarking light_kernels/sun_sweep_1024x1024/4: Analyzing
+light_kernels/sun_sweep_1024x1024/4
+                        time:   [53.569 ms 55.339 ms 55.781 ms]
+                        change: [+100.21% +106.42% +112.77%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/sky_table_64x32/4
+Benchmarking light_kernels/sky_table_64x32/4: Analyzing
+light_kernels/sky_table_64x32/4
+                        time:   [15.666 ms 16.311 ms 16.472 ms]
+                        change: [+225.32% +235.90% +246.61%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Benchmarking light_kernels/pick_1000_rays_1024x1024
+Benchmarking light_kernels/pick_1000_rays_1024x1024: Analyzing
+light_kernels/pick_1000_rays_1024x1024
+                        time:   [712.56 µs 714.63 µs 722.93 µs]
+                        change: [+3.5036% +5.5584% +7.6652%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+

@@ -1,4 +1,138 @@
-//! panel registration list
+//! Panel registration list (owner: I0).
 //!
-//! Stub module written by E0a. Owner: I0. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! The M1 panels in place of the A0 shell's look-alikes: graph, stack, inspector, viewport
+//! (render bridge), toolbar, sidebar, status bar and the Welcome inbox. Both hosts build their
+//! core from [`all`] (through `render_bridge::panels`).
+
+use terrane_app_core::core::shell_panels;
+use terrane_app_core::panel::{Extensions, Panel};
+use terrane_panel_inspector::InspectorTabs;
+
+/// Replace the panel with `p`'s id by `p`, keeping its place (appended when absent).
+fn put(v: &mut Vec<Box<dyn Panel>>, p: Box<dyn Panel>) {
+    match v.iter().position(|q| q.id() == p.id()) {
+        Some(i) => v[i] = p,
+        None => v.push(p),
+    }
+}
+
+/// Every panel of the app, viewport excluded (the render bridge puts its own in).
+pub fn all() -> Vec<Box<dyn Panel>> {
+    let mut v = shell_panels();
+    put(&mut v, Box::new(terrane_panel_graph::GraphPanel::new()));
+    put(&mut v, Box::new(terrane_panel_stack::StackPanel::new()));
+    put(
+        &mut v,
+        Box::new(terrane_panel_inspector::InspectorPanel::new()),
+    );
+    terrane_panel_sidebar::with_shell(v)
+}
+
+/// Fill the inspector's tabs that other panels draw: View is the viewport's view options
+/// (`terrane_panel_viewport::view_tab::shared_view_tab_ui` on the shared `ViewState`). Build
+/// stays with the build package. Both hosts call this through `record::prepare_core`.
+pub fn install_tabs(ext: &mut Extensions) {
+    ext.get_or_default::<InspectorTabs>().view = Some(Box::new(|ui, cx| {
+        let _ = terrane_panel_viewport::view_tab::shared_view_tab_ui(ui, cx.ext);
+    }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_m1_panels_replace_the_shell_look_alikes() {
+        let v = all();
+        let ids: Vec<&str> = v.iter().map(|p| p.id().0).collect();
+        for id in [
+            "graph",
+            "stack",
+            "inspector",
+            "toolbar",
+            "sidebar",
+            "statusbar",
+            "welcome",
+        ] {
+            assert_eq!(
+                ids.iter().filter(|i| **i == id).count(),
+                1,
+                "{id} in {ids:?}"
+            );
+        }
+        // the shell's order is kept: the editor tabs stay Graph then Stack
+        let g = ids.iter().position(|i| *i == "graph");
+        let s = ids.iter().position(|i| *i == "stack");
+        assert!(g < s, "{ids:?}");
+    }
+
+    #[test]
+    fn the_inspector_view_tab_edits_the_viewport() {
+        use egui::{Context, Event, PointerButton, RawInput, Rect, pos2, vec2};
+        use terrane_app_core::automation::probes::ScriptProbes;
+        use terrane_app_core::core::AppCore;
+        use terrane_app_core::ctx::{GpuHandles, HostInfo};
+        use terrane_ui_kit::hit::HitRegistry;
+
+        let mut core = AppCore::new(crate::render_bridge::panels(), HostInfo::default());
+        install_tabs(core.extensions());
+        core.app_mut().ui.inspector_tab = "view";
+        // no Welcome sheet over the window
+        core.app_mut().prefs.extra.insert(
+            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+            serde_json::Value::Bool(false),
+        );
+        let ctx = Context::default();
+        let run = |core: &mut AppCore, events: Vec<Event>| {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+            out.textures_delta.clear();
+        };
+        let shadows = |core: &mut AppCore| {
+            core.extensions()
+                .get::<ScriptProbes>()
+                .and_then(|p| p.get("viewport").cloned())
+                .map(|v| v["view"]["shadows"].clone())
+        };
+        run(&mut core, vec![]);
+        run(&mut core, vec![]);
+        let reg = HitRegistry::frame(&ctx);
+        let inspector = reg.pane("inspector").expect("inspector pane").rect;
+        for l in [
+            "Display mode",
+            "Sun azimuth",
+            "Softness",
+            "Fog",
+            "Exaggeration",
+        ] {
+            let e = reg
+                .by_label(l)
+                .unwrap_or_else(|| panic!("{l} in the View tab"));
+            assert!(inspector.contains(e.rect.center()), "{l} in the inspector");
+        }
+        assert!(
+            reg.by_label("View options are not available yet.")
+                .is_none(),
+            "the empty state is gone"
+        );
+        let before = shadows(&mut core).expect("viewport probe");
+        assert_eq!(before, serde_json::json!(true));
+        let at = reg.by_label("Shadows").expect("Shadows").rect.center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut core, vec![Event::PointerMoved(at)]);
+        run(&mut core, vec![click(true)]);
+        run(&mut core, vec![click(false)]);
+        run(&mut core, vec![]);
+        run(&mut core, vec![]);
+        assert_eq!(shadows(&mut core), Some(serde_json::json!(false)));
+    }
+}

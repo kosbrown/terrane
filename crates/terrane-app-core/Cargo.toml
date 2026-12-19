@@ -19,7 +19,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 crossbeam-channel.workspace = true
+png.workspace = true
 
 [dev-dependencies]
+terrane-pack-trial.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

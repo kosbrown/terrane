@@ -1,0 +1,62 @@
+# A5 inspector: the parameter fixture, one node of each kind; edit with the pointer and undo.
+# Nodes are selected with the graph.select action (the graph panel is not needed).
+# Probes: /panels/inspector/{tab, mode, node, type, rows, values, ...} (see the crate docs).
+# Headless tier A: cargo test -p terrane-panel-inspector --test script. In terrane-app once the
+# inspector is in the panel registration list (I0, crates/terrane-app/src/panels.rs; requests/A5.toml).
+{"caption": "Open the parameter fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/tab", "eq": "node"}, {"state": "/panels/inspector/name", "exists": true}]}}
+{"caption": "An integer: the stepper, then undo", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "trial.param_int"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/rows/0/widget", "eq": "stepper"}, {"state": "/panels/inspector/values/value/v", "eq": 3}]}}
+{"click": {"label": "Increase Value"}}
+{"wait": {"until": {"state": "/panels/inspector/values/value/v", "eq": 4}}, "timeout": 5}
+{"assert": {"state": "/history/can_undo", "eq": true}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/inspector/values/value/v", "eq": 3}}, "timeout": 5}
+{"caption": "A choice: the segmented control", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "trial.param_enum"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/rows/0/widget", "eq": "segmented"}, {"state": "/panels/inspector/values/value/v", "eq": "mid"}]}}
+{"click": {"label": "High"}}
+{"wait": {"until": {"state": "/panels/inspector/values/value/v", "eq": "high"}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/inspector/values/value/v", "eq": "mid"}}, "timeout": 5}
+{"caption": "A switch", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "trial.param_bool"}}, "timeout": 5}
+{"assert": {"state": "/panels/inspector/rows/0/widget", "eq": "checkbox"}}
+{"click": {"label": "Value", "role": "toggle"}}
+{"wait": {"until": {"state": "/history/can_undo", "eq": true}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 5}
+{"caption": "The other kinds have their widgets", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [10]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "gradient"}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [11]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "curve"}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [17]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "paths"}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [18]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "paint"}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [20]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "layer_list"}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [21]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "table"}}, "timeout": 5}
+{"caption": "A missing input names the problem", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [22]}}
+{"wait": {"until": {"state": "/panels/inspector/banner", "contains": "Missing input"}}, "timeout": 10}
+{"caption": "Two nodes of different kinds", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": [1, 2]}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "multi"}}, "timeout": 5}
+{"assert": {"state": "/panels/inspector/nodes", "eq": [1, 2]}}
+{"caption": "The Build tab", "seconds": 1}
+{"click": {"label": "Build", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/inspector/tab", "eq": "build"}}, "timeout": 5}
+{"click": {"label": "Node", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/inspector/tab", "eq": "node"}}, "timeout": 5}
+{"action": "edit.escape"}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 5}

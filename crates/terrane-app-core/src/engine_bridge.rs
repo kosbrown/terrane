@@ -1,4 +1,1340 @@
-//! the only file that talks to the evaluator
+//! The only file that talks to the evaluator (plan 2.8). Owner: A1.
 //!
-//! Stub module written by E0a. Owner: A1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! [`EngineBridge`] owns the [`Engine`] (registry, cache, budget, evaluation pools) and the
+//! [`PreviewSession`] with its coordinator thread. The UI thread calls
+//! [`EngineBridge::request_preview`] after a graph edit and [`EngineBridge::poll`] once per
+//! frame; neither evaluates nor waits (plan 2.9). The bridge:
+//!
+//! - builds [`EvalOpts`] from the prefs (`perf.threads`, `perf.compute`, preview simulation
+//!   resolution) and the document (world, resources);
+//! - applies a changed thread or compute setting at the next request without a restart: a new
+//!   thread count builds a new engine with a pool of that size and retires the old engine and
+//!   session on a background thread, which drops the old pool once its work has stopped (the
+//!   cache starts empty again; results are the same for every thread count); a new compute
+//!   policy only changes `EvalOpts::compute`;
+//! - while a build child runs ([`EngineBridge::set_build_running`]): shrinks the cache to 1 GiB,
+//!   evaluates the preview with one thread, and shrinks the GPU pool to 256 MiB (plan 2.9, 2.10);
+//! - keeps a [`NodeStatusInfo`] per node: state, the backend (CPU or GPU) and, for the CPU, the
+//!   reason (plan 2.10 "Backend choice"), and the last GPU fallback;
+//! - turns GPU fallback notices into toasts and Issues entries.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use terrane_core::data::{Data, ResourceId};
+use terrane_core::eval::backend::{BackendSnapshot, JobSize, NodeQuery};
+use terrane_core::eval::budget::{Budget, default_limit};
+use terrane_core::eval::engine::Engine;
+use terrane_core::eval::preview::{
+    DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession,
+};
+use terrane_core::eval::request::{EvalOpts, EvalReport, NodeStatus, ResourceTable};
+use terrane_core::eval::threads::{
+    APP_EVAL_NICE, EVAL_PREFIX, EvalPool, Role, SOLO_PREFIX, ThreadPlan, ThreadRequest,
+    ThreadSetting, available_cores,
+};
+use terrane_core::gpu::types::{ComputePolicy, GpuSetup};
+use terrane_core::graph::{GraphDoc, NodeId, PortRef};
+use terrane_core::params::Params;
+use terrane_core::project::resources::ResourceStore;
+use terrane_core::registry::Registry;
+use terrane_ui_kit::tokens::Status;
+
+use crate::ctx::ComputeHandles;
+use crate::state::document::Document;
+use crate::state::prefs::{PerfPrefs, PreviewPrefs};
+
+/// The app's cache while a build child runs (plan 2.9: the build gets the rest of the budget).
+pub const BUILD_CACHE_BYTES: u64 = 1 << 30;
+/// The app's GPU pool while a build child runs (plan 2.10).
+pub const BUILD_GPU_BYTES: u64 = 256 << 20;
+/// Name of the thread that stops a retired preview session and engine.
+pub const RETIRE_THREAD: &str = "terrane-retire";
+
+/// The state of a node card (plan 4 "header states").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum NodeState {
+    /// Not evaluated yet.
+    #[default]
+    Idle,
+    /// Changed since the last result.
+    Stale,
+    /// Part of the running request.
+    Computing,
+    Done,
+    Cached,
+    Error(String),
+    /// An upstream node failed.
+    Blocked(NodeId),
+    Cancelled,
+}
+
+impl NodeState {
+    /// The word shown with the colour (colour is never the only signal).
+    pub fn word(&self) -> &'static str {
+        match self {
+            NodeState::Idle => "idle",
+            NodeState::Stale => "stale",
+            NodeState::Computing => "computing",
+            NodeState::Done => "done",
+            NodeState::Cached => "cached",
+            NodeState::Error(_) => "error",
+            NodeState::Blocked(_) => "blocked",
+            NodeState::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Which backend computes a node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backend {
+    #[default]
+    Cpu,
+    Gpu,
+}
+
+impl Backend {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Backend::Cpu => "CPU",
+            Backend::Gpu => "GPU",
+        }
+    }
+}
+
+/// Status of one node for the graph card and the inspector (A3, A5).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NodeStatusInfo {
+    pub state: NodeState,
+    /// The backend of the last plan (CPU after a fallback in this request).
+    pub backend: Backend,
+    /// Why the CPU (for the inspector's tooltip), e.g. "only a software adapter is present".
+    pub cpu_reason: Option<String>,
+    /// The last GPU fallback of this node's type in this session.
+    pub fallback: Option<String>,
+    /// Time of the node's steps in the last result, milliseconds.
+    pub time_ms: Option<f64>,
+}
+
+/// An entry of the Issues popover.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub node: Option<NodeId>,
+    pub status: Status,
+    pub text: String,
+}
+
+/// The latest preview image data.
+#[derive(Clone, Debug)]
+pub struct PreviewResult {
+    pub generation: u64,
+    pub res: u32,
+    pub target: PortRef,
+    pub data: Data,
+    /// Edit counter of the document the request was made from.
+    pub revision: u64,
+}
+
+/// A finished tile of a tiled rung (above 4096), for the viewport's pages (A7).
+#[derive(Clone, Debug)]
+pub struct PreviewTile {
+    pub generation: u64,
+    pub res: u32,
+    pub target: PortRef,
+    pub region: terrane_core::region::Region,
+    pub data: Data,
+    pub done: usize,
+    pub total: usize,
+    pub attempt: u32,
+}
+
+/// Thread overrides from the command line and the environment (they win over the setting).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadOverrides {
+    /// `--threads`.
+    pub cli: Option<ThreadSetting>,
+    /// `TERRANE_THREADS` (raw).
+    pub env: Option<String>,
+}
+
+impl ThreadOverrides {
+    /// The overrides of this process (`TERRANE_THREADS`) plus a `--threads` value.
+    pub fn from_process(cli: Option<ThreadSetting>) -> Self {
+        Self {
+            cli,
+            env: std::env::var(terrane_core::eval::threads::ENV_THREADS).ok(),
+        }
+    }
+}
+
+/// Cache revisions of resources by content: the same content always gets the same revision, so
+/// an undo of a stroke finds the cached result, and a removed and re-added resource can never
+/// meet a stale cache entry.
+#[derive(Clone, Debug, Default)]
+pub struct ResourceRevisions {
+    next: u64,
+    map: HashMap<(ResourceId, String), u64>,
+}
+
+impl ResourceRevisions {
+    /// The table for `EvalOpts::resources`.
+    pub fn table(&mut self, store: &ResourceStore) -> ResourceTable {
+        let mut t = ResourceTable::new();
+        for m in store.metas() {
+            let Some(r) = store.get(m.id) else { continue };
+            let next = &mut self.next;
+            let rev = *self.map.entry((m.id, m.hash.clone())).or_insert_with(|| {
+                *next += 1;
+                *next
+            });
+            t.insert(m.id, rev, (*r).clone());
+        }
+        t
+    }
+}
+
+/// The node and output to preview when nothing is viewed or pinned: the last sink (a node whose
+/// outputs feed nothing) in dependency order, preferring nodes tagged `output`, then sinks that
+/// show a height field (so a document opens on terrain, not on a path or a points set).
+pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
+    let order = g.topo_order().ok()?;
+    let sinks: Vec<NodeId> = order
+        .iter()
+        .copied()
+        .filter(|n| g.outgoing(*n).is_empty())
+        .filter(|n| output_of(g, reg, *n).is_some())
+        .collect();
+    let tagged = sinks.iter().rev().copied().find(|n| {
+        g.nodes
+            .get(n)
+            .and_then(|d| reg.spec(&d.type_id))
+            .is_some_and(|s| s.has_tag("output"))
+    });
+    let height = || {
+        sinks.iter().rev().copied().find(|n| {
+            let kind = g
+                .nodes
+                .get(n)
+                .and_then(|d| reg.spec(&d.type_id))
+                .and_then(|s| {
+                    let o = output_of(g, reg, *n)?;
+                    s.outputs.iter().find(|p| p.id == o).map(|p| p.kind)
+                });
+            kind == Some(terrane_core::data::PortKind::Height)
+        })
+    };
+    let n = tagged.or_else(height).or_else(|| sinks.last().copied())?;
+    output_of(g, reg, n).map(|p| PortRef::new(n, p))
+}
+
+/// The output shown for a node: its primary output, else its first output.
+pub fn output_of(g: &GraphDoc, reg: &Registry, n: NodeId) -> Option<&'static str> {
+    let spec = reg.spec(&g.nodes.get(&n)?.type_id)?;
+    spec.primary
+        .map(|(_, o)| o)
+        .or_else(|| spec.outputs.first().map(|o| o.id))
+}
+
+/// The bridge between the UI thread and the evaluator.
+pub struct EngineBridge {
+    registry: Arc<Registry>,
+    budget: Budget,
+    engine: Arc<Engine>,
+    engine_threads: u32,
+    session: Option<PreviewSession>,
+    session_cap: u32,
+    perf: PerfPrefs,
+    preview: PreviewPrefs,
+    overrides: ThreadOverrides,
+    cores: u32,
+    compute: Option<ComputeHandles>,
+    setup: Option<GpuSetup>,
+    setup_policy: Option<ComputePolicy>,
+    build_running: bool,
+    /// The running request's generation in the session's own count.
+    in_flight: Option<u64>,
+    /// Added to the session's generations: a new session (another resolution cap, new
+    /// threads) counts from 1 again, but the generations the bridge hands out
+    /// ([`PreviewResult::generation`], [`PreviewTile::generation`]) only grow.
+    gen_base: u64,
+    /// The highest generation handed out.
+    gen_issued: u64,
+    started: Option<Instant>,
+    last_target: Option<PortRef>,
+    request_revision: u64,
+    status: BTreeMap<NodeId, NodeStatusInfo>,
+    types: BTreeMap<NodeId, String>,
+    latest: Option<PreviewResult>,
+    tiles: Vec<PreviewTile>,
+    toasts: Vec<(Status, String)>,
+    issues: Vec<Issue>,
+    gpu_issues: Vec<Issue>,
+    revisions: ResourceRevisions,
+    engine_builds: u32,
+    preview_ms: Option<f64>,
+}
+
+impl std::fmt::Debug for EngineBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngineBridge")
+            .field("threads", &self.effective_threads())
+            .field("engine_threads", &self.engine_threads)
+            .field("compute", &self.perf.compute)
+            .field("build_running", &self.build_running)
+            .field("in_flight", &self.in_flight)
+            .finish()
+    }
+}
+
+impl EngineBridge {
+    /// A bridge for `registry` with the default budget (50 % of RAM) and default prefs. No
+    /// thread starts until the first preview request.
+    pub fn new(registry: Arc<Registry>) -> Self {
+        Self::with_budget(registry, Budget::new(default_limit()))
+    }
+
+    /// A bridge with a given memory budget.
+    pub fn with_budget(registry: Arc<Registry>, budget: Budget) -> Self {
+        Self {
+            engine: Arc::new(Engine::new(registry.clone(), budget.clone())),
+            registry,
+            budget,
+            engine_threads: 0,
+            session: None,
+            session_cap: 0,
+            perf: PerfPrefs::default(),
+            preview: PreviewPrefs::default(),
+            overrides: ThreadOverrides::default(),
+            cores: available_cores(),
+            compute: None,
+            setup: None,
+            setup_policy: None,
+            build_running: false,
+            in_flight: None,
+            gen_base: 0,
+            gen_issued: 0,
+            started: None,
+            last_target: None,
+            request_revision: 0,
+            status: BTreeMap::new(),
+            types: BTreeMap::new(),
+            latest: None,
+            tiles: Vec::new(),
+            toasts: Vec::new(),
+            issues: Vec::new(),
+            gpu_issues: Vec::new(),
+            revisions: ResourceRevisions::default(),
+            engine_builds: 0,
+            preview_ms: None,
+        }
+    }
+
+    /// Use these thread overrides (`--threads`, `TERRANE_THREADS`).
+    pub fn set_overrides(&mut self, o: ThreadOverrides) {
+        self.overrides = o;
+    }
+
+    /// Pretend the machine has `cores` cores (tests).
+    pub fn set_cores(&mut self, cores: u32) {
+        self.cores = cores.max(1);
+    }
+
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
+
+    /// The engine (node actions evaluate their inputs with it, on a worker).
+    pub fn engine(&self) -> &Arc<Engine> {
+        &self.engine
+    }
+
+    /// New prefs. They take effect at the next request (`perf.*`) or session start (the cap).
+    pub fn set_prefs(&mut self, perf: &PerfPrefs, preview: &PreviewPrefs) {
+        self.perf = perf.clone();
+        self.preview = preview.clone();
+    }
+
+    /// The prefs in use.
+    pub fn perf(&self) -> &PerfPrefs {
+        &self.perf
+    }
+
+    /// The compute runtime of the host (`GpuHandles::compute`); cheap to call every frame.
+    pub fn set_compute(&mut self, c: Option<&ComputeHandles>) {
+        let same = match (&self.compute, c) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.executor, &b.executor),
+            _ => false,
+        };
+        if !same {
+            self.compute = c.cloned();
+            self.setup = None;
+            self.setup_policy = None;
+        }
+    }
+
+    /// The thread count of the setting (`--threads` > `TERRANE_THREADS` > setting), 1 ... C.
+    pub fn configured_threads(&self) -> u32 {
+        let req = ThreadRequest {
+            role: Role::AppPreview,
+            setting: self.perf.threads,
+            cli: self.overrides.cli,
+            env: self.overrides.env.clone(),
+            low_priority: Some(false),
+        };
+        match ThreadPlan::resolve(&req, self.cores) {
+            Ok(p) => p.threads,
+            Err(_) => {
+                let r = ThreadRequest { env: None, ..req };
+                ThreadPlan::resolve(&r, self.cores).map_or(1, |p| p.threads)
+            }
+        }
+    }
+
+    /// The thread count of the next preview request: 1 while a build child runs.
+    pub fn effective_threads(&self) -> u32 {
+        if self.build_running {
+            1
+        } else {
+            self.configured_threads()
+        }
+    }
+
+    /// Threads of the engine's main pool (0 before the first request).
+    pub fn engine_threads(&self) -> u32 {
+        self.engine_threads
+    }
+
+    /// The evaluation pool that other preview work (the viewport's jobs) should run on: the
+    /// engine's own pool, or its 1-thread solo pool while a build child runs. Builds the engine
+    /// the first time (so no extra pool is ever created); after a thread change it keeps the
+    /// current engine's pool until the next preview request rebuilds the engine. Call it every
+    /// frame and drop older pools, so the process never holds more than the planned threads.
+    pub fn eval_pool(&mut self) -> Option<Arc<EvalPool>> {
+        if self.engine_threads == 0 {
+            self.ensure_engine();
+        }
+        let t = if self.build_running {
+            1
+        } else {
+            self.engine_threads.max(1)
+        };
+        self.engine.pool_for(t).ok()
+    }
+
+    /// Whether the preview may use the GPU now: a usable compute executor, a compute setting
+    /// other than CPU only, and GPU compute not switched off for the session (two device losses).
+    /// The status bar shows "GPU <adapter>" only while this holds (M1 verify threads-gpu).
+    pub fn gpu_in_use(&self) -> bool {
+        let Some(c) = &self.compute else {
+            return false;
+        };
+        c.usable()
+            && self.perf.compute != ComputePolicy::CpuOnly
+            && !self
+                .setup
+                .as_ref()
+                .is_some_and(|s| s.session.is_session_off())
+    }
+
+    /// How many engines were built (1 after the first request; +1 per thread change).
+    pub fn engine_builds(&self) -> u32 {
+        self.engine_builds
+    }
+
+    /// The GPU setup for the compute setting, kept across requests (its session holds the
+    /// switch-off state).
+    fn gpu_setup(&mut self) -> Option<GpuSetup> {
+        let handles = self.compute.as_ref()?;
+        if self.setup_policy != Some(self.perf.compute) {
+            self.setup = Some(handles.setup(self.perf.compute));
+            self.setup_policy = Some(self.perf.compute);
+        }
+        self.setup.clone()
+    }
+
+    /// The options of a preview request for `doc` (plan 2.9: threads from the setting, 1 while a
+    /// build child runs; compute from the setting; resources by content revision).
+    pub fn opts(&mut self, doc: &Document) -> EvalOpts {
+        let resources = Arc::new(self.revisions.table(&doc.project.resources));
+        EvalOpts {
+            world: doc.project.world.clone(),
+            preview_sim_res: self.preview.sim_res,
+            threads: Some(self.effective_threads()),
+            compute: self.gpu_setup(),
+            resources,
+            ..EvalOpts::default()
+        }
+    }
+
+    /// Rebuild the engine when the thread setting changed (or build it the first time). The old
+    /// session and engine stop on a background thread.
+    fn ensure_engine(&mut self) {
+        let t = self.configured_threads();
+        if self.engine_threads == t {
+            return;
+        }
+        let mut e = Engine::new(self.registry.clone(), self.budget.clone());
+        match EvalPool::new(EVAL_PREFIX, t, APP_EVAL_NICE) {
+            Ok(p) => e = e.with_pool(Arc::new(p)),
+            Err(err) => self
+                .toasts
+                .push((Status::Warning, format!("Evaluation threads: {err}"))),
+        }
+        if t > 1
+            && let Ok(p) = EvalPool::new(SOLO_PREFIX, 1, APP_EVAL_NICE)
+        {
+            e = e.with_pool(Arc::new(p));
+        }
+        let old_session = self.session.take();
+        let old_engine = std::mem::replace(&mut self.engine, Arc::new(e));
+        retire(old_session, Some(old_engine));
+        self.engine_threads = t;
+        self.engine_builds += 1;
+        self.in_flight = None;
+    }
+
+    fn ensure_session(&mut self) -> bool {
+        let cap = self.preview.res_cap;
+        if self.session.is_some() && self.session_cap == cap {
+            return true;
+        }
+        retire(self.session.take(), None);
+        match PreviewSession::start(
+            self.engine.clone(),
+            PreviewConfig {
+                cap,
+                debounce: DEBOUNCE,
+            },
+        ) {
+            Ok(s) => {
+                self.session = Some(s);
+                self.session_cap = cap;
+                self.gen_base = self.gen_issued;
+                true
+            }
+            Err(e) => {
+                self.toasts
+                    .push((Status::Error, format!("The preview could not start: {e}")));
+                false
+            }
+        }
+    }
+
+    /// Ask for a preview of `target` (or [`default_target`]); returns the generation, or `None`
+    /// when there is nothing to show. Never waits: the old request is cancelled. Generations
+    /// only grow, also across a new session (another resolution cap or thread count), so the
+    /// viewport can tell an edit's rungs from an older request's.
+    pub fn request_preview(
+        &mut self,
+        doc: &Document,
+        target: Option<PortRef>,
+        dragging: bool,
+    ) -> Option<u64> {
+        let g = &doc.project.graph;
+        self.refresh_issues(g);
+        let target = target
+            .filter(|t| g.nodes.contains_key(&t.node))
+            .or_else(|| default_target(g, &self.registry))?;
+        self.ensure_engine();
+        if !self.ensure_session() {
+            return None;
+        }
+        let opts = self.opts(doc);
+        self.plan_backends(doc, &opts);
+        let mut up = g.upstream(target.node);
+        up.insert(target.node);
+        for (id, s) in self.status.iter_mut() {
+            if up.contains(id) {
+                s.state = NodeState::Computing;
+            } else if matches!(
+                s.state,
+                NodeState::Done | NodeState::Cached | NodeState::Computing
+            ) {
+                // Computing: a node of the request this one cancels (its results never come).
+                s.state = NodeState::Stale;
+            }
+        }
+        for id in up {
+            self.status.entry(id).or_default().state = NodeState::Computing;
+        }
+        let session = self.session.as_ref()?;
+        let generation = session.request(PreviewRequest {
+            graph: doc.snapshot(),
+            target: target.clone(),
+            opts,
+            dragging,
+        });
+        self.in_flight = Some(generation);
+        let generation = self.gen_base + generation;
+        self.gen_issued = self.gen_issued.max(generation);
+        self.started = Some(Instant::now());
+        self.last_target = Some(target);
+        self.request_revision = doc.revision();
+        Some(generation)
+    }
+
+    /// The planned backend and the CPU reason of every node (pure: no node code runs except a
+    /// kernel's parameter check).
+    fn plan_backends(&mut self, doc: &Document, opts: &EvalOpts) {
+        let region = opts.world.grid_region(self.preview.res_cap);
+        let snap = BackendSnapshot::take(opts.compute.as_ref(), JobSize::new(region.w, region.h));
+        let g = &doc.project.graph;
+        self.status.retain(|id, _| g.nodes.contains_key(id));
+        self.types = g
+            .nodes
+            .iter()
+            .map(|(id, n)| (*id, n.type_id.clone()))
+            .collect();
+        for (id, n) in &g.nodes {
+            let Some(spec) = self.registry.spec(&n.type_id) else {
+                let s = self.status.entry(*id).or_default();
+                s.backend = Backend::Cpu;
+                s.cpu_reason = Some("unknown node type".into());
+                continue;
+            };
+            let params =
+                Params::normalize(spec.params, &n.params).unwrap_or_else(|_| n.params.clone());
+            let wanted: Vec<&str> = spec.outputs.iter().map(|o| o.id).collect();
+            let d = snap.plan(&NodeQuery::eval(spec, &params, &wanted));
+            let s = self.status.entry(*id).or_default();
+            s.backend = if d.is_gpu() {
+                Backend::Gpu
+            } else {
+                Backend::Cpu
+            };
+            s.cpu_reason = d.cpu_reason.map(|r| r.to_string());
+        }
+    }
+
+    fn refresh_issues(&mut self, g: &GraphDoc) {
+        self.issues = g
+            .check(&self.registry)
+            .into_iter()
+            .map(|i| Issue {
+                node: g.nodes.contains_key(&i.node).then_some(i.node),
+                status: Status::Warning,
+                text: i.msg,
+            })
+            .collect();
+    }
+
+    /// Handle every event that arrived; never waits. Returns how many events of the current
+    /// request were handled.
+    pub fn poll(&mut self) -> usize {
+        let Some(session) = &self.session else {
+            return 0;
+        };
+        let events: Vec<PreviewEvent> = session.events().try_iter().collect();
+        let mut n = 0;
+        for ev in events {
+            if Some(ev.generation()) != self.in_flight {
+                continue;
+            }
+            n += 1;
+            self.handle(ev);
+        }
+        n
+    }
+
+    /// Wait until the current request finished or failed, or `timeout` passed (tests, the
+    /// automation's `wait idle` outside the UI thread). Returns true when idle.
+    pub fn wait_idle(&mut self, timeout: Duration) -> bool {
+        let end = Instant::now() + timeout;
+        while self.in_flight.is_some() {
+            let now = Instant::now();
+            if now >= end {
+                return false;
+            }
+            let Some(session) = &self.session else {
+                self.in_flight = None;
+                break;
+            };
+            if let Some(ev) = session.recv_timeout((end - now).min(Duration::from_millis(50)))
+                && Some(ev.generation()) == self.in_flight
+            {
+                self.handle(ev);
+            }
+        }
+        true
+    }
+
+    fn handle(&mut self, ev: PreviewEvent) {
+        let base = self.gen_base;
+        match ev {
+            PreviewEvent::Rung {
+                generation,
+                res,
+                target,
+                data,
+                report,
+            } => {
+                self.apply_report(&report);
+                self.preview_ms = self.started.map(|s| s.elapsed().as_secs_f64() * 1e3);
+                self.latest = Some(PreviewResult {
+                    generation: base + generation,
+                    res,
+                    target,
+                    data,
+                    revision: self.request_revision,
+                });
+            }
+            PreviewEvent::Tile {
+                generation,
+                res,
+                target,
+                region,
+                data,
+                done,
+                total,
+                attempt,
+            } => {
+                // A7: kept until the viewport takes them (only the current request's).
+                let generation = base + generation;
+                self.tiles.retain(|t| t.generation == generation);
+                self.tiles.push(PreviewTile {
+                    generation,
+                    res,
+                    target,
+                    region,
+                    data,
+                    done,
+                    total,
+                    attempt,
+                });
+            }
+            PreviewEvent::Failed { error, report, .. } => {
+                self.apply_report(&report);
+                if report.status.values().all(NodeStatus::is_ok) {
+                    self.toasts
+                        .push((Status::Warning, format!("The preview failed: {error}")));
+                }
+                self.in_flight = None;
+            }
+            PreviewEvent::Notice { text, .. } => self.toasts.push((Status::Info, text)),
+            PreviewEvent::Finished { .. } => self.in_flight = None,
+        }
+    }
+
+    fn apply_report(&mut self, r: &EvalReport) {
+        for (id, st) in &r.status {
+            let s = self.status.entry(*id).or_default();
+            s.state = match st {
+                NodeStatus::Done => NodeState::Done,
+                NodeStatus::Cached => NodeState::Cached,
+                NodeStatus::Error(m) => NodeState::Error(m.clone()),
+                NodeStatus::Blocked(b) => NodeState::Blocked(*b),
+                NodeStatus::Cancelled => NodeState::Cancelled,
+            };
+        }
+        let mut times: BTreeMap<NodeId, f64> = BTreeMap::new();
+        for t in &r.timings {
+            *times.entry(t.node).or_default() += t.time.as_secs_f64() * 1e3;
+        }
+        for (id, ms) in times {
+            self.status.entry(id).or_default().time_ms = Some(ms);
+        }
+        for (id, st) in &r.status {
+            if let NodeStatus::Error(m) = st {
+                self.push_issue(Some(*id), Status::Error, m.clone(), false);
+            }
+        }
+        for (id, w) in &r.warnings {
+            self.push_issue(Some(*id), Status::Warning, w.clone(), false);
+        }
+        for notice in &r.gpu_notices {
+            let ids: Vec<NodeId> = self
+                .status
+                .keys()
+                .copied()
+                .filter(|id| {
+                    self.last_type(*id)
+                        .is_some_and(|t| t == notice.type_id.as_str())
+                })
+                .collect();
+            for id in &ids {
+                if let Some(s) = self.status.get_mut(id) {
+                    s.fallback = Some(notice.text.clone());
+                    s.backend = Backend::Cpu;
+                }
+            }
+            let text = format!("{}: {}", notice.label, notice.text);
+            if !self.gpu_issues.iter().any(|i| i.text == text) {
+                self.toasts.push((Status::Warning, text.clone()));
+                self.push_issue(ids.first().copied(), Status::Warning, text, true);
+            }
+        }
+    }
+
+    fn last_type(&self, id: NodeId) -> Option<&str> {
+        self.types.get(&id).map(String::as_str)
+    }
+
+    fn push_issue(&mut self, node: Option<NodeId>, status: Status, text: String, sticky: bool) {
+        let list = if sticky {
+            &mut self.gpu_issues
+        } else {
+            &mut self.issues
+        };
+        if !list.iter().any(|i| i.node == node && i.text == text) {
+            list.push(Issue { node, status, text });
+        }
+    }
+
+    /// The app starts (`true`) or ends (`false`) a build child: cache to 1 GiB, preview on one
+    /// thread, GPU pool to 256 MiB while it runs; the GPU budget of the prefs afterwards.
+    pub fn set_build_running(&mut self, running: bool) {
+        if running == self.build_running {
+            return;
+        }
+        self.build_running = running;
+        if running {
+            self.engine.shrink(BUILD_CACHE_BYTES);
+        }
+        if let Some(c) = &self.compute {
+            let bytes = if running {
+                BUILD_GPU_BYTES
+            } else {
+                self.perf.gpu_mem_budget.map_or(u64::MAX, |m| m << 20)
+            };
+            c.executor.shrink(bytes);
+        }
+    }
+
+    pub fn build_running(&self) -> bool {
+        self.build_running
+    }
+
+    /// The status of a node, if known.
+    pub fn node_status(&self, id: NodeId) -> Option<&NodeStatusInfo> {
+        self.status.get(&id)
+    }
+
+    /// Every node status.
+    pub fn statuses(&self) -> &BTreeMap<NodeId, NodeStatusInfo> {
+        &self.status
+    }
+
+    /// The latest preview result.
+    pub fn latest(&self) -> Option<&PreviewResult> {
+        self.latest.as_ref()
+    }
+
+    /// Takes the tiles of tiled rungs that arrived since the last call (A7: the viewport's
+    /// render bridge uploads them page by page).
+    pub fn take_tiles(&mut self) -> Vec<PreviewTile> {
+        std::mem::take(&mut self.tiles)
+    }
+
+    /// The output the last request showed.
+    pub fn last_target(&self) -> Option<&PortRef> {
+        self.last_target.as_ref()
+    }
+
+    /// No request is running.
+    pub fn is_idle(&self) -> bool {
+        self.in_flight.is_none()
+    }
+
+    /// Milliseconds from the request to its latest rung (the status bar's preview time).
+    pub fn preview_ms(&self) -> Option<f64> {
+        self.preview_ms
+    }
+
+    /// Bytes held by the cache (status bar).
+    pub fn cache_bytes(&self) -> u64 {
+        self.engine.cache().bytes()
+    }
+
+    /// Toasts to show, taken once.
+    pub fn take_toasts(&mut self) -> Vec<(Status, String)> {
+        std::mem::take(&mut self.toasts)
+    }
+
+    /// The Issues entries: graph problems, node errors and warnings of the last request, and
+    /// every GPU fallback of the session.
+    pub fn issues(&self) -> Vec<Issue> {
+        let mut v = self.issues.clone();
+        v.extend(self.gpu_issues.iter().cloned());
+        v
+    }
+
+    /// Cancel the running request.
+    pub fn cancel(&mut self) {
+        if let Some(s) = &self.session {
+            s.cancel();
+        }
+        self.in_flight = None;
+        // The cancelled request's nodes will not report: they are no longer computing.
+        for s in self.status.values_mut() {
+            if s.state == NodeState::Computing {
+                s.state = NodeState::Stale;
+            }
+        }
+    }
+}
+
+impl Drop for EngineBridge {
+    fn drop(&mut self) {
+        if let Some(s) = self.session.take() {
+            s.cancel();
+            retire(Some(s), None);
+        }
+    }
+}
+
+/// Stop a session and drop an engine on a background thread (never on the UI thread: stopping
+/// waits for the coordinator, up to the cancel latency).
+fn retire(session: Option<PreviewSession>, engine: Option<Arc<Engine>>) {
+    if session.is_none() && engine.is_none() {
+        return;
+    }
+    if let Some(s) = &session {
+        s.cancel();
+    }
+    let job = move || {
+        drop(session);
+        drop(engine);
+    };
+    // If no thread can be made, the closure (and with it the session) is dropped right here,
+    // which waits for at most the cancel latency.
+    let _ = std::thread::Builder::new()
+        .name(RETIRE_THREAD.into())
+        .spawn(job);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::eval::backend::MockExecutor;
+    use terrane_core::eval::threads::ThreadSetting;
+    use terrane_core::gpu::registry::GpuRegistry;
+    use terrane_core::gpu::types::{GpuError, GpuExecutor};
+    use terrane_core::graph::{Edge, NodeDoc};
+    use terrane_core::paint::PaintLayer;
+
+    const WAIT: Duration = Duration::from_secs(120);
+
+    fn registry() -> Arc<Registry> {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        Arc::new(r)
+    }
+
+    fn bridge() -> EngineBridge {
+        let mut b = EngineBridge::new(registry());
+        b.set_overrides(ThreadOverrides::default());
+        b.set_cores(4);
+        let preview = PreviewPrefs {
+            res_cap: 64,
+            sim_res: Some(64),
+        };
+        b.set_prefs(&PerfPrefs::default(), &preview);
+        b
+    }
+
+    fn noise_doc() -> (Document, NodeId) {
+        let mut d = Document::new("t");
+        let id = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        d.project
+            .graph
+            .nodes
+            .insert(id, NodeDoc::new("trial.noise"));
+        (d, id)
+    }
+
+    fn mock() -> (Arc<MockExecutor>, ComputeHandles) {
+        let exec = Arc::new(MockExecutor::discrete());
+        let mut k = GpuRegistry::new();
+        terrane_pack_trial::gpu::attach_gpu(&mut k);
+        let h = ComputeHandles {
+            executor: exec.clone(),
+            kernels: Arc::new(k),
+        };
+        (exec, h)
+    }
+
+    #[test]
+    fn words_labels_and_targets() {
+        assert_eq!(NodeState::Done.word(), "done");
+        assert_eq!(Backend::Gpu.label(), "GPU");
+        let reg = registry();
+        let (mut d, n) = noise_doc();
+        assert_eq!(
+            default_target(&d.project.graph, &reg),
+            Some(PortRef::new(n, "height"))
+        );
+        assert_eq!(output_of(&d.project.graph, &reg, n), Some("height"));
+        let b = d.project.graph.next_id;
+        d.project.graph.next_id += 1;
+        d.project
+            .graph
+            .nodes
+            .insert(NodeId(b), NodeDoc::new("trial.blur"));
+        d.project.graph.edges.push(Edge {
+            from: PortRef::new(n, "height"),
+            to: PortRef::new(NodeId(b), "height"),
+            slot: 0,
+        });
+        assert_eq!(
+            default_target(&d.project.graph, &reg),
+            Some(PortRef::new(NodeId(b), "height")),
+            "the sink is the target"
+        );
+        assert_eq!(default_target(&GraphDoc::default(), &reg), None);
+        // a later sink that is not a height field (a path) does not win over a height sink
+        let p = d.project.graph.next_id;
+        d.project.graph.next_id += 1;
+        d.project
+            .graph
+            .nodes
+            .insert(NodeId(p), NodeDoc::new("trial.path"));
+        assert_eq!(
+            default_target(&d.project.graph, &reg),
+            Some(PortRef::new(NodeId(b), "height")),
+            "a height sink is preferred to a path sink"
+        );
+        let o = ThreadOverrides::from_process(Some(ThreadSetting::Count(2)));
+        assert_eq!(o.cli, Some(ThreadSetting::Count(2)));
+    }
+
+    #[test]
+    fn resource_revisions_follow_the_content() {
+        let mut store = ResourceStore::default();
+        let id = store
+            .insert("strokes", PaintLayer::new().to_resource().expect("layer"))
+            .expect("insert");
+        let mut rv = ResourceRevisions::default();
+        let r1 = rv.table(&store).revision(id);
+        assert_eq!(
+            rv.table(&store).revision(id),
+            r1,
+            "same content, same revision"
+        );
+        let mut l = PaintLayer::new();
+        l.push(terrane_core::paint::Stroke::dab(
+            terrane_core::paint::PaintOp::Paint,
+            [0.0, 0.0],
+            10.0,
+        ))
+        .expect("dab");
+        store.set(id, l.to_resource().expect("res")).expect("set");
+        let r2 = rv.table(&store).revision(id);
+        assert_ne!(r1, r2);
+    }
+
+    #[test]
+    fn tiles_of_the_current_request_wait_for_the_viewport() {
+        use terrane_core::field::{Field, FieldKind};
+        use terrane_core::region::Region;
+        let mut b = bridge();
+        let tile = |generation, done| {
+            let region = Region::on_grid(1.0, 0, 0, 4, 4);
+            PreviewEvent::Tile {
+                generation,
+                res: 8192,
+                target: PortRef::new(NodeId(1), "height"),
+                region,
+                data: Data::Field(Arc::new(Field::new(FieldKind::Height, region))),
+                done,
+                total: 16,
+                attempt: 0,
+            }
+        };
+        b.handle(tile(1, 1));
+        b.handle(tile(1, 2));
+        b.handle(tile(2, 1)); // a newer request drops the older tiles
+        let t = b.take_tiles();
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].generation, t[0].done, t[0].total), (2, 1, 16));
+        assert!(b.take_tiles().is_empty());
+    }
+
+    #[test]
+    fn generations_keep_growing_across_sessions() {
+        // A new resolution cap starts a new session, whose own count starts at 1 again; the
+        // viewport compares (generation, res) to drop older rungs, so the bridge's generations
+        // must keep growing (M1 gaps r2: an edit after a lower cap was taken as older than the
+        // 8K fill it cancelled, and the viewport stayed busy).
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        let cap = |b: &mut EngineBridge, res_cap| {
+            let p = PreviewPrefs {
+                res_cap,
+                sim_res: Some(64),
+            };
+            b.set_prefs(&PerfPrefs::default(), &p);
+        };
+        cap(&mut b, 512);
+        let g1 = b.request_preview(&d, None, false).expect("g1");
+        let g2 = b.request_preview(&d, None, false).expect("g2");
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.latest().expect("rung").generation, g2);
+        cap(&mut b, 256);
+        let g3 = b.request_preview(&d, None, false).expect("g3");
+        assert!(g1 < g2 && g2 < g3, "{g1} {g2} {g3}");
+        assert!(b.wait_idle(WAIT));
+        let r = b.latest().expect("rung");
+        assert_eq!((r.generation, r.res), (g3, 256));
+        cap(&mut b, 512);
+        let g4 = b.request_preview(&d, None, false).expect("g4");
+        assert!(g4 > g3);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.latest().expect("rung").generation, g4);
+    }
+
+    #[test]
+    fn preview_status_and_thread_rebuild_when_idle() {
+        let mut b = bridge();
+        let (d, n) = noise_doc();
+        assert_eq!(
+            b.engine_builds(),
+            0,
+            "no engine work before the first request"
+        );
+        assert!(b.request_preview(&d, None, false).is_some());
+        assert!(!b.is_idle());
+        assert!(b.wait_idle(WAIT));
+        assert!(b.is_idle());
+        let r = b.latest().expect("result");
+        assert_eq!(r.target, PortRef::new(n, "height"));
+        assert_eq!(b.last_target(), Some(&PortRef::new(n, "height")));
+        assert!(b.preview_ms().is_some());
+        assert!(b.cache_bytes() > 0);
+        assert_eq!(b.engine_threads(), b.configured_threads());
+        let st = b.node_status(n).expect("status");
+        assert!(st.time_ms.is_some());
+        assert_eq!(b.statuses().len(), 1);
+        // a changed thread setting rebuilds at the next request, not before
+        let builds = b.engine_builds();
+        let perf = PerfPrefs {
+            threads: ThreadSetting::Count(2),
+            ..PerfPrefs::default()
+        };
+        let preview = PreviewPrefs {
+            res_cap: 64,
+            sim_res: Some(64),
+        };
+        b.set_prefs(&perf, &preview);
+        assert_eq!(b.configured_threads(), 2);
+        assert_eq!(b.engine_builds(), builds);
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.engine_threads(), 2);
+        assert_eq!(b.engine_builds(), builds + 1);
+        assert_eq!(b.opts(&d).threads, Some(2));
+        // the command line wins over the setting
+        b.set_overrides(ThreadOverrides {
+            cli: Some(ThreadSetting::Count(1)),
+            env: None,
+        });
+        assert_eq!(b.configured_threads(), 1);
+        b.cancel();
+        assert!(b.issues().is_empty());
+        assert!(b.take_toasts().is_empty());
+    }
+
+    /// M1 verify viewport: a request that replaces (cancels) another, and `cancel`, leave no
+    /// node of the old request "Computing" (its results are dropped, so it never reports).
+    #[test]
+    fn a_cancelled_request_leaves_no_node_computing() {
+        let mut b = bridge();
+        let (mut d, a) = noise_doc();
+        let c = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        d.project.graph.nodes.insert(c, NodeDoc::new("trial.noise"));
+        b.request_preview(&d, Some(PortRef::new(a, "height")), false);
+        assert_eq!(
+            b.node_status(a).map(|s| s.state.clone()),
+            Some(NodeState::Computing)
+        );
+        b.request_preview(&d, Some(PortRef::new(c, "height")), false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(
+            b.node_status(a).map(|s| s.state.clone()),
+            Some(NodeState::Stale)
+        );
+        assert_ne!(
+            b.node_status(c).map(|s| s.state.clone()),
+            Some(NodeState::Computing)
+        );
+        b.request_preview(&d, Some(PortRef::new(a, "height")), false);
+        b.cancel();
+        assert!(
+            b.statuses()
+                .values()
+                .all(|s| s.state != NodeState::Computing),
+            "{:?}",
+            b.statuses()
+        );
+    }
+
+    /// M1 verify threads-gpu: the viewport's jobs share the engine's pool. Before the fix the
+    /// render bridge asked the bare engine for a pool before the first request, which made a
+    /// second `terrane-eval` pool (nice 0) that lived for the whole run next to the engine's.
+    #[test]
+    fn the_eval_pool_is_the_engines_own_pool() {
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        let p = b.eval_pool().expect("pool");
+        assert_eq!(
+            b.engine_builds(),
+            1,
+            "the first call builds the engine once"
+        );
+        assert_eq!(p.threads(), b.configured_threads());
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.engine_builds(), 1, "the request keeps that engine");
+        let q = b.eval_pool().expect("pool");
+        assert!(Arc::ptr_eq(&p, &q));
+        assert!(Arc::ptr_eq(
+            &q,
+            &b.engine().pool_for(b.engine_threads()).expect("pool")
+        ));
+        // a build child: the 1-thread solo pool of the same engine
+        b.set_build_running(true);
+        let solo = b.eval_pool().expect("solo");
+        assert_eq!(solo.threads(), 1);
+        assert!(!Arc::ptr_eq(&solo, &q));
+        assert!(Arc::ptr_eq(&solo, &b.eval_pool().expect("solo")));
+        b.set_build_running(false);
+        // a thread change: the old engine's pool until the next request rebuilds the engine
+        let perf = PerfPrefs {
+            threads: ThreadSetting::Count(2),
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(
+            &perf,
+            &PreviewPrefs {
+                res_cap: 64,
+                sim_res: Some(64),
+            },
+        );
+        assert!(Arc::ptr_eq(&q, &b.eval_pool().expect("pool")));
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let r = b.eval_pool().expect("pool");
+        assert_eq!(r.threads(), 2);
+        assert!(Arc::ptr_eq(&r, &b.engine().pool_for(2).expect("pool")));
+    }
+
+    /// M1 verify threads-gpu: "GPU in use" follows the compute setting and the session's
+    /// switch-off after device losses, not only the adapter's caps.
+    #[test]
+    fn gpu_in_use_follows_the_setting_and_the_session() {
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        assert!(!b.gpu_in_use(), "no executor");
+        let (_exec, h) = mock();
+        b.set_compute(Some(&h));
+        assert!(b.gpu_in_use());
+        let preview = PreviewPrefs {
+            res_cap: 64,
+            sim_res: Some(64),
+        };
+        let cpu = PerfPrefs {
+            compute: ComputePolicy::CpuOnly,
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(&cpu, &preview);
+        assert!(!b.gpu_in_use(), "CPU only");
+        b.set_prefs(&PerfPrefs::default(), &preview);
+        assert!(b.gpu_in_use());
+        let setup = b.opts(&d).compute.expect("setup");
+        setup.session.switch_off_session();
+        assert!(!b.gpu_in_use(), "switched off for the session");
+    }
+
+    #[test]
+    fn a_build_child_shrinks_the_cache_threads_and_gpu_pool() {
+        let mut b = bridge();
+        let (exec, h) = mock();
+        b.set_compute(Some(&h));
+        b.set_compute(Some(&h)); // the same handles keep the setup
+        let (d, _) = noise_doc();
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        assert!(b.configured_threads() > 1);
+        b.set_build_running(true);
+        assert!(b.build_running());
+        assert_eq!(b.effective_threads(), 1);
+        assert_eq!(b.opts(&d).threads, Some(1));
+        assert!(b.cache_bytes() <= BUILD_CACHE_BYTES);
+        assert_eq!(exec.status().budget_bytes, BUILD_GPU_BYTES);
+        b.set_build_running(false);
+        assert_eq!(
+            exec.status().budget_bytes,
+            u64::MAX,
+            "no budget in the prefs"
+        );
+        assert_eq!(b.effective_threads(), b.configured_threads());
+        let perf = PerfPrefs {
+            gpu_mem_budget: Some(512),
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(&perf, &PreviewPrefs::default());
+        b.set_build_running(true);
+        b.set_build_running(false);
+        assert_eq!(exec.status().budget_bytes, 512 << 20);
+    }
+
+    #[test]
+    fn the_compute_setting_and_gpu_fallbacks_show_per_node() {
+        let mut b = bridge();
+        let (exec, h) = mock();
+        b.set_compute(Some(&h));
+        let (d, n) = noise_doc();
+        // CPU only: every node is planned on the CPU, with the reason
+        let cpu = PerfPrefs {
+            compute: ComputePolicy::CpuOnly,
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(
+            &cpu,
+            &PreviewPrefs {
+                res_cap: 64,
+                sim_res: Some(64),
+            },
+        );
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let st = b.node_status(n).expect("status").clone();
+        assert_eq!(st.backend, Backend::Cpu);
+        assert!(st.cpu_reason.is_some());
+        assert_eq!(exec.runs(), 0);
+        // GPU preferred: the setting takes effect at the next request; a failing job falls back
+        // to the CPU with a toast and an Issues entry
+        let gpu = PerfPrefs {
+            compute: ComputePolicy::GpuPreferred,
+            ..PerfPrefs::default()
+        };
+        b.set_prefs(
+            &gpu,
+            &PreviewPrefs {
+                res_cap: 64,
+                sim_res: Some(64),
+            },
+        );
+        exec.fail_next_run(GpuError::Validation("injected".into()));
+        b.request_preview(&d, None, false);
+        assert_eq!(b.node_status(n).expect("planned").backend, Backend::Gpu);
+        assert!(b.wait_idle(WAIT));
+        assert!(exec.runs() > 0, "the GPU was tried");
+        assert!(b.latest().is_some(), "the CPU result is shown");
+        let st = b.node_status(n).expect("status");
+        assert_eq!(st.backend, Backend::Cpu);
+        assert!(st.fallback.is_some(), "{st:?}");
+        let toasts = b.take_toasts();
+        assert!(
+            toasts.iter().any(|(s, _)| *s == Status::Warning),
+            "{toasts:?}"
+        );
+        assert!(b.issues().iter().any(|i| i.node == Some(n)));
+        // dropping the compute runtime clears the setup
+        b.set_compute(None);
+        assert!(b.opts(&d).compute.is_none());
+    }
+}

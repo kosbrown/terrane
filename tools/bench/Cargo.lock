@@ -884,9 +884,11 @@ dependencies = [
 name = "terrane-bench"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde_json",
  "tempfile",
  "terrane-core",
+ "terrane-light",
 ]
 
 [[package]]
@@ -927,6 +929,17 @@ dependencies = [
  "tiff",
  "tobj",
  "zstd",
+]
+
+[[package]]
+name = "terrane-light"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "libm",
+ "terrane-color",
+ "terrane-core",
+ "thiserror",
 ]
 
 [[package]]

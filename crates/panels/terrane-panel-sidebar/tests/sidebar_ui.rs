@@ -1,0 +1,292 @@
+//! Tier-A tests of the sidebar crate on the real `AppCore` (headless egui, no wgpu): the UI
+//! scripts `tests/ui/{open_fixture,keyboard_only}.jsonl`, the toolbar at 1100 px, file drop and
+//! the window title.
+
+mod common;
+
+use common::*;
+
+fn run_script(name: &str, size: (f32, f32)) -> HostLog {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = egui::Context::default();
+    let mut c = core(d.path(), registry());
+    let script = repo_tests().join("ui").join(name);
+    let mut r = runner_file(&script, d.path());
+    let (code, h) = drive_at(&ctx, &mut c, &mut r, 20_000, size);
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+    assert!(
+        h.log.iter().any(|l| l.contains("steps passed")),
+        "{:?}",
+        h.log
+    );
+    h
+}
+
+#[test]
+fn the_keyboard_only_script_builds_a_chain() {
+    let h = run_script("keyboard_only.jsonl", (1600.0, 1000.0));
+    assert_eq!(h.captures, 1);
+}
+
+#[test]
+fn the_open_fixture_script_passes_on_the_landscape_fixture() {
+    let h = run_script("open_fixture.jsonl", (1600.0, 1000.0));
+    let (_, dump) = &h.dumps[0];
+    let hit = dump["hit"].as_array().expect("hit entries");
+    for (label, role) in [
+        ("Nodes", "tab"),
+        ("Find a node", "search"),
+        ("Compute", "button"),
+        ("Build", "button"),
+        ("Navigate", "toggle"),
+    ] {
+        assert!(
+            hit.iter().any(|e| e["label"] == label && e["role"] == role),
+            "{label} {role}"
+        );
+    }
+}
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use egui::{Context, RawInput};
+use terrane_app_core::state::document::Document;
+use terrane_core::project::format::Project;
+use terrane_panel_sidebar::toolbar::BuildProfileChoice;
+use terrane_ui_kit::hit::{HitRegistry, HitRole};
+
+/// A core showing the landscape fixture with node 1 selected, after a few frames at `size`.
+fn landscape(dir: &Path, ctx: &Context, size: (f32, f32)) -> terrane_app_core::core::AppCore {
+    let mut c = core(dir, registry());
+    let path = repo_tests().join("fixtures/trial-landscape.terrane");
+    let loaded = Project::load(&path).expect("fixture loads");
+    c.app_mut()
+        .replace_document(Document::from_project(loaded.project, Some(path)));
+    c.app_mut().selection.select(terrane_core::graph::NodeId(1));
+    for _ in 0..4 {
+        frame(ctx, &mut c, window_of(size.0, size.1));
+    }
+    c
+}
+
+#[test]
+fn the_toolbar_overflows_at_1100_points_and_every_item_stays_reachable() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1100.0, 700.0));
+    let reg = HitRegistry::frame(&ctx);
+    let bar = reg.pane("toolbar").expect("toolbar pane").rect;
+    assert!(bar.width() <= 1100.0);
+    // the items of the bar: inside it, not overlapping, at least 24 x 24
+    let items: Vec<_> = reg
+        .entries()
+        .iter()
+        .filter(|e| e.role.is_interactive() && bar.contains(e.rect.center()))
+        .collect();
+    let labels: Vec<&str> = items.iter().map(|e| e.label.as_str()).collect();
+    for want in [
+        "Sidebar",
+        "Node",
+        "Navigate",
+        "Move",
+        "Path",
+        "Paint",
+        "Region",
+        "Build",
+        "Inspector",
+        "More toolbar items",
+    ] {
+        assert!(labels.contains(&want), "{want} in {labels:?}");
+    }
+    for gone in ["Preview resolution", "Pin preview", "Profile"] {
+        assert!(!labels.contains(&gone), "{gone} moved to the overflow menu");
+    }
+    for (i, a) in items.iter().enumerate() {
+        assert!(
+            a.rect.left() >= bar.left() - 0.5 && a.rect.right() <= bar.right() + 0.5,
+            "{} inside the bar",
+            a.label
+        );
+        assert!(
+            a.rect.width() >= 24.0 && a.rect.height() >= 24.0,
+            "{}",
+            a.label
+        );
+        for b in &items[i + 1..] {
+            if a.rect != b.rect {
+                assert!(
+                    !a.rect.shrink(0.5).intersects(b.rect.shrink(0.5)),
+                    "{} overlaps {}",
+                    a.label,
+                    b.label
+                );
+            }
+        }
+    }
+    // the overflow menu works
+    let text = r#"
+{"assert": {"all": [{"state": "/panels/toolbar/labels", "eq": false}, {"state": "/panels/toolbar/overflow", "eq": ["Preview resolution", "Pin preview", "Profile"]}]}}
+{"click": {"label": "More toolbar items"}}
+{"wait": {"until": {"label": "Pin preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Pin preview", "role": "menu_item"}}
+{"click": {"label": "More toolbar items"}}
+{"wait": {"until": {"label": "2048 px", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "2048 px", "role": "menu_item"}}
+{"click": {"label": "More toolbar items"}}
+{"wait": {"until": {"label": "Final 8K", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Final 8K", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/toolbar/profile", "eq": "Final 8K"}}, "timeout": 5}
+"#;
+    let mut r = runner(text, d.path());
+    let (code, h) = drive_at(&ctx, &mut c, &mut r, 2000, (1100.0, 700.0));
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+    assert!(
+        c.app().pinned.is_some(),
+        "Pin preview from the overflow menu"
+    );
+    assert_eq!(c.app().prefs.preview.res_cap, 2048);
+    assert_eq!(
+        c.extensions().get::<BuildProfileChoice>().map(|p| p.name()),
+        Some("Final 8K")
+    );
+    // between 1150 and 1300 the labels hide but nothing overflows
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window_of(1250.0, 800.0));
+    }
+    let reg = HitRegistry::frame(&ctx);
+    assert!(reg.by_label("More toolbar items").is_none());
+    assert!(reg.by_label("Preview resolution").is_some());
+    assert!(
+        reg.undersized_targets().is_empty(),
+        "{:?}",
+        reg.undersized_targets()
+    );
+}
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn a_dropped_document_opens_and_the_title_marks_unsaved_changes() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = core(d.path(), registry());
+    frame(&ctx, &mut c, window());
+    assert_eq!(c.window_title(), "Untitled - Terrane");
+    // files over the window: the overlay says what a drop does
+    let path = repo_tests().join("fixtures/trial-landscape.terrane");
+    let mut raw = window();
+    raw.hovered_files.push(egui::HoveredFile {
+        path: Some(path.clone()),
+        mime: String::new(),
+    });
+    frame(&ctx, &mut c, raw);
+    let mut raw: RawInput = window();
+    raw.dropped_files.push(Arc::new(Dropped(path)));
+    frame(&ctx, &mut c, raw);
+    let t0 = std::time::Instant::now();
+    while c.app().doc.project.graph.nodes.len() != 10 {
+        assert!(t0.elapsed().as_secs() < 30, "the dropped document opens");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        frame(&ctx, &mut c, window());
+    }
+    assert_eq!(c.window_title(), "Trial landscape - Terrane");
+    c.app_mut().doc.mark_dirty();
+    assert_eq!(c.window_title(), "\u{2022} Trial landscape - Terrane");
+    // the Welcome sheet that was open at start has closed by itself
+    frame(&ctx, &mut c, window());
+    assert!(
+        HitRegistry::frame(&ctx)
+            .by_label("Welcome to Terrane")
+            .is_none()
+    );
+    let reg = HitRegistry::frame(&ctx);
+    assert!(reg.by_role(HitRole::Tab).len() >= 4);
+}
+
+/// Plan 4: "The app opens with a plain splash screen (name, load steps, progress line), then the
+/// Welcome sheet." The app puts a `Splash` into the extensions; the overlay host draws it and
+/// holds the Welcome sheet back until it closes.
+#[test]
+fn the_splash_comes_before_the_welcome_sheet() {
+    use terrane_panel_sidebar::splash::Splash;
+    use terrane_ui_kit::hit::HitRegistry;
+    let welcome = |c: &mut terrane_app_core::core::AppCore| {
+        c.extensions()
+            .get::<terrane_app_core::automation::probes::ScriptProbes>()
+            .and_then(|p| p.get("welcome").cloned())
+            .expect("welcome probe")
+    };
+    for (splash, want_welcome) in [
+        (Splash::new(0.8), true),
+        (Splash::new(0.8).without_welcome(), false),
+    ] {
+        let d = tempfile::tempdir().expect("temp dir");
+        let ctx = egui::Context::default();
+        let mut c = core(d.path(), registry());
+        c.extensions().insert(splash);
+        let mut t = 0.0;
+        let mut step = |c: &mut terrane_app_core::core::AppCore, dt: f64| {
+            t += dt;
+            c.set_virtual_clock(Some(t));
+            frame(&ctx, c, window());
+        };
+        step(&mut c, 0.0);
+        step(&mut c, 0.1);
+        let p = welcome(&mut c);
+        assert_eq!(p["splash"], true, "{p}");
+        assert_eq!(p["open"], false, "{p}");
+        let reg = HitRegistry::frame(&ctx);
+        assert!(reg.by_label("Splash").is_some());
+        for _ in 0..10 {
+            step(&mut c, 0.1);
+        }
+        let p = welcome(&mut c);
+        assert_eq!(p["splash"], false, "{p}");
+        assert_eq!(p["open"], want_welcome, "{p}");
+        assert!(HitRegistry::frame(&ctx).by_label("Splash").is_none());
+        let s = c.extensions().get::<Splash>().cloned().expect("splash");
+        assert!(s.is_done());
+        assert_eq!(
+            s.steps()[1].detail,
+            format!("{} node types", registry().len())
+        );
+    }
+}
+
+#[test]
+fn the_library_list_keeps_its_height_over_many_frames() {
+    // The list leaves room for the help card below it. That room was measured from the
+    // panel's whole height (a side panel fills its height), so the list lost a few points every
+    // frame until it showed about one row.
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1600.0, 1000.0));
+    let rows = |ctx: &Context| {
+        HitRegistry::frame(ctx)
+            .entries()
+            .iter()
+            .filter(|e| {
+                e.role == HitRole::Row
+                    && e.value.as_deref().is_some_and(|v| v.starts_with("trial."))
+            })
+            .count()
+    };
+    let early = rows(&ctx);
+    for _ in 0..300 {
+        frame(&ctx, &mut c, window_of(1600.0, 1000.0));
+    }
+    let late = rows(&ctx);
+    assert!(early >= 12, "rows at the start: {early}");
+    assert_eq!(late, early, "rows after 300 frames");
+}

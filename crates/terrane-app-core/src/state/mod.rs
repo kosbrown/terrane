@@ -1,1 +1,524 @@
 //! AppState (A1 owns state/**, including this module list).
+//!
+//! [`AppState`] is everything the app knows besides panel-private state: the document with its
+//! undo history, the selection, the prefs, the engine bridge, the autosave timer, UI flags that
+//! actions change, the action queue and the toasts and inbox of panels. Panels get it through
+//! `AppCtx::app` and change the document only through actions ([`AppState::queue`]), which the
+//! dispatcher (`dispatch.rs`) runs after the panels of a frame.
+
+pub mod autosave;
+pub mod document;
+pub mod history;
+pub mod prefs;
+pub mod selection;
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use terrane_core::eval::threads::{IoThreads, IoTicket};
+use terrane_core::field::Field;
+use terrane_core::graph::{NodeId, PortRef};
+use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
+use terrane_core::registry::Registry;
+use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::toast::Toasts;
+
+use crate::action::{Action, MoveMode, PanelAction, Tool};
+use crate::edits::{EditError, Transaction};
+use crate::engine_bridge::{EngineBridge, default_target, output_of};
+use crate::node_actions::NodeActionJob;
+use crate::panel::PanelId;
+
+use autosave::{AutosaveEvent, Autosaver};
+use document::Document;
+use history::History;
+use prefs::Prefs;
+use selection::Selection;
+
+/// Panes for F6 / Shift+F6, in order.
+pub const PANES: [&str; 4] = ["sidebar", "viewport", "editor", "inspector"];
+
+/// UI flags that actions change and the core and panels read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiState {
+    pub sidebar_visible: bool,
+    pub inspector_visible: bool,
+    /// `"graph"` or `"stack"`.
+    pub editor_tab: &'static str,
+    /// `"nodes"`, `"templates"`, `"colors"` or `"outline"`.
+    pub sidebar_tab: &'static str,
+    /// `"node"`, `"build"` or `"view"`.
+    pub inspector_tab: &'static str,
+    pub tool: Tool,
+    pub move_mode: MoveMode,
+    /// The command palette is open.
+    pub palette_open: bool,
+    /// Index into [`PANES`] of the focused pane.
+    pub pane: usize,
+    /// The window should close (Quit, Close).
+    pub quit: bool,
+    /// A question that blocks an action ("Discard unsaved changes?").
+    pub confirm: Option<Confirm>,
+    /// A file dialog the core should open.
+    pub file_request: Option<FileRequest>,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            sidebar_visible: true,
+            inspector_visible: true,
+            editor_tab: "graph",
+            sidebar_tab: "nodes",
+            inspector_tab: "node",
+            tool: Tool::Navigate,
+            move_mode: MoveMode::Translate,
+            palette_open: false,
+            pane: 1,
+            quit: false,
+            confirm: None,
+            file_request: None,
+        }
+    }
+}
+
+impl UiState {
+    /// The focused pane's name.
+    pub fn pane_name(&self) -> &'static str {
+        PANES[self.pane % PANES.len()]
+    }
+}
+
+/// A file dialog asked for by an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileRequest {
+    Open,
+    SaveAs,
+}
+
+/// A blocking question (a sheet with a destructive button that is never the default).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Confirm {
+    pub title: String,
+    pub message: String,
+    /// Label of the destructive button.
+    pub confirm: String,
+    /// The action id that runs when confirmed (it runs without asking again).
+    pub then: ConfirmThen,
+}
+
+/// What runs after a confirmation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConfirmThen {
+    New,
+    Open(PathBuf),
+    OpenDialog,
+    Revert,
+    Recover(PathBuf),
+    Quit,
+}
+
+/// A file read or write in flight on the IO threads.
+pub(crate) enum IoJob {
+    Open(PathBuf, IoTicket<Result<Loaded, ProjectError>>),
+    Save(PathBuf, u64, IoTicket<Result<SaveReport, ProjectError>>),
+    Prefs(IoTicket<std::io::Result<PathBuf>>),
+}
+
+/// The app state (plan 2.8).
+pub struct AppState {
+    pub doc: Document,
+    pub history: History,
+    pub selection: Selection,
+    pub prefs: Prefs,
+    /// Where prefs are read and written (`--config-dir`, else `$XDG_CONFIG_HOME/terrane`).
+    pub config_dir: Option<PathBuf>,
+    pub bridge: EngineBridge,
+    pub autosave: Autosaver,
+    pub ui: UiState,
+    /// "Lock preview to node" (Ctrl+P).
+    pub pinned: Option<PortRef>,
+    /// The output shown in the viewport (double-click a node).
+    pub viewed: Option<PortRef>,
+    /// The in-app clipboard of nodes (JSON); the core mirrors it to the system clipboard.
+    pub clipboard: Option<String>,
+    /// The latest image of a node action (`ActionResult::Image`).
+    pub action_image: Option<(NodeId, Field)>,
+    /// The latest file a node action wrote.
+    pub last_written: Option<PathBuf>,
+    registry: Arc<Registry>,
+    queue: Vec<Action>,
+    toasts: Vec<(Status, String)>,
+    inbox: HashMap<PanelId, Vec<Box<dyn PanelAction>>>,
+    panels: BTreeSet<PanelId>,
+    pub(crate) jobs: Vec<NodeActionJob>,
+    pub(crate) io_jobs: Vec<IoJob>,
+    io: Option<IoThreads>,
+    preview_pending: Option<bool>,
+    pub(crate) dragging: bool,
+    pub(crate) discard_ok: bool,
+    clock: f64,
+    epoch: Instant,
+}
+
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("doc", &self.doc.name())
+            .field("revision", &self.doc.revision())
+            .field("undo", &self.history.len())
+            .field("selection", &self.selection.len())
+            .field("queue", &self.queue.len())
+            .finish()
+    }
+}
+
+impl Default for AppState {
+    /// A state with an empty registry and default prefs (no file is read).
+    fn default() -> Self {
+        Self::new(Arc::new(Registry::new()))
+    }
+}
+
+impl AppState {
+    /// A state for `registry` with default prefs and an empty document. No thread starts until
+    /// the first preview, file operation or node action.
+    pub fn new(registry: Arc<Registry>) -> Self {
+        let prefs = Prefs::default();
+        let mut bridge = EngineBridge::new(registry.clone());
+        bridge.set_prefs(&prefs.perf, &prefs.preview);
+        let autosave = Autosaver::new(None, prefs.autosave.interval_s);
+        Self {
+            doc: Document::default(),
+            history: History::new(),
+            selection: Selection::new(),
+            prefs,
+            config_dir: None,
+            bridge,
+            autosave,
+            ui: UiState::default(),
+            pinned: None,
+            viewed: None,
+            clipboard: None,
+            action_image: None,
+            last_written: None,
+            registry,
+            queue: Vec::new(),
+            toasts: Vec::new(),
+            inbox: HashMap::new(),
+            panels: BTreeSet::new(),
+            jobs: Vec::new(),
+            io_jobs: Vec::new(),
+            io: None,
+            preview_pending: None,
+            dragging: false,
+            discard_ok: false,
+            clock: 0.0,
+            epoch: Instant::now(),
+        }
+    }
+
+    /// Load prefs from `dir` (`None` = [`prefs::config_dir`]); a warning becomes a toast.
+    pub fn with_config_dir(mut self, dir: Option<PathBuf>) -> Self {
+        let dir = dir.or_else(prefs::config_dir);
+        if let Some(d) = &dir {
+            let (p, warning) = Prefs::load(d);
+            if let Some(w) = warning {
+                self.toast(Status::Warning, w);
+            }
+            self.set_prefs_inner(p);
+        }
+        self.config_dir = dir;
+        self
+    }
+
+    /// Use this autosave folder instead of `$XDG_STATE_HOME/terrane/autosave`.
+    pub fn with_autosave_dir(mut self, dir: PathBuf) -> Self {
+        let i = self.prefs.autosave.interval_s;
+        self.autosave = Autosaver::new(Some(dir), i);
+        self.autosave
+            .configure(self.prefs.autosave.enabled, self.prefs.autosave.interval_s);
+        self
+    }
+
+    /// Open `doc` as the document (clears undo and selection).
+    pub fn with_document(mut self, doc: Document) -> Self {
+        self.replace_document(doc);
+        self
+    }
+
+    pub(crate) fn set_prefs_inner(&mut self, mut p: Prefs) {
+        p.clamp();
+        self.bridge.set_prefs(&p.perf, &p.preview);
+        self.autosave
+            .configure(p.autosave.enabled, p.autosave.interval_s);
+        self.prefs = p;
+    }
+
+    /// The node registry.
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
+
+    /// Queue an action; it runs after the panels of this frame.
+    pub fn queue(&mut self, a: Action) {
+        self.queue.push(a);
+    }
+
+    /// Queue an action by id (no arguments); unknown ids give a toast.
+    pub fn queue_id(&mut self, id: &str) {
+        match Action::from_id(id, &serde_json::Value::Null) {
+            Ok(a) => self.queue(a),
+            Err(e) => self.toast(Status::Error, e),
+        }
+    }
+
+    /// Take the queued actions.
+    pub fn take_queue(&mut self) -> Vec<Action> {
+        std::mem::take(&mut self.queue)
+    }
+
+    /// Queued actions.
+    pub fn queued(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Show a toast.
+    pub fn toast(&mut self, status: Status, text: impl Into<String>) {
+        self.toasts.push((status, text.into()));
+    }
+
+    /// Toasts waiting to be shown.
+    pub fn pending_toasts(&self) -> &[(Status, String)] {
+        &self.toasts
+    }
+
+    /// Move waiting toasts (and the bridge's) into the window's toast queue.
+    pub fn drain_toasts_into(&mut self, t: &mut Toasts) {
+        let mut all = std::mem::take(&mut self.toasts);
+        all.extend(self.bridge.take_toasts());
+        for (s, text) in all {
+            t.push(s, text);
+        }
+    }
+
+    /// The core tells which panels exist (actions for missing panels answer "not available").
+    pub fn set_panels(&mut self, ids: impl IntoIterator<Item = PanelId>) {
+        self.panels = ids.into_iter().collect();
+    }
+
+    /// True if a panel with this id is registered.
+    pub fn has_panel(&self, id: PanelId) -> bool {
+        self.panels.contains(&id)
+    }
+
+    /// Deliver a panel action to the panel's inbox.
+    pub fn post_to_panel(&mut self, id: PanelId, a: Box<dyn PanelAction>) {
+        self.inbox.entry(id).or_default().push(a);
+    }
+
+    /// The panel's actions since its last frame.
+    pub fn take_panel_actions(&mut self, id: PanelId) -> Vec<Box<dyn PanelAction>> {
+        self.inbox.remove(&id).unwrap_or_default()
+    }
+
+    /// The IO threads (started on first use).
+    pub fn io(&mut self) -> Option<&IoThreads> {
+        if self.io.is_none() {
+            match IoThreads::start() {
+                Ok(io) => self.io = Some(io),
+                Err(e) => {
+                    self.toast(Status::Error, format!("File threads could not start: {e}"));
+                    return None;
+                }
+            }
+        }
+        self.io.as_ref()
+    }
+
+    /// Commit a transaction as one undo step and schedule a preview when it changes the graph.
+    pub fn commit(&mut self, tx: Transaction) -> Result<(), EditError> {
+        let preview = tx.affects_preview();
+        let drag = tx.coalesce.is_some();
+        self.history.commit(&mut self.doc, tx)?;
+        self.selection.retain_existing(&self.doc.project.graph);
+        if preview {
+            self.dragging = drag;
+            self.schedule_preview(drag);
+        }
+        Ok(())
+    }
+
+    /// Ask for a preview at the end of this frame.
+    pub fn schedule_preview(&mut self, dragging: bool) {
+        self.preview_pending = Some(self.preview_pending.unwrap_or(false) || dragging);
+    }
+
+    /// The output the preview shows: pinned, else viewed, else the default sink.
+    pub fn preview_target(&self) -> Option<PortRef> {
+        let g = &self.doc.project.graph;
+        let alive = |p: &&PortRef| g.nodes.contains_key(&p.node);
+        self.pinned
+            .as_ref()
+            .filter(alive)
+            .or(self.viewed.as_ref().filter(alive))
+            .cloned()
+            .or_else(|| default_target(g, &self.registry))
+    }
+
+    /// The output port shown for a node.
+    pub fn output_port(&self, node: NodeId) -> Option<PortRef> {
+        output_of(&self.doc.project.graph, &self.registry, node).map(|o| PortRef::new(node, o))
+    }
+
+    /// Replace the document: clears undo, selection, pin and view; schedules a preview.
+    pub fn replace_document(&mut self, doc: Document) {
+        self.doc = doc;
+        self.history.clear();
+        self.selection.clear();
+        self.pinned = None;
+        self.viewed = None;
+        self.action_image = None;
+        self.schedule_preview(false);
+    }
+
+    /// The app clock in seconds (wall clock, or the virtual clock set by [`AppState::frame_at`]).
+    pub fn clock(&self) -> f64 {
+        self.clock
+    }
+
+    /// Once per frame with the wall clock: see [`AppState::frame_at`].
+    pub fn frame(&mut self) {
+        let now = self.epoch.elapsed().as_secs_f64();
+        self.frame_at(now);
+    }
+
+    /// Once per frame, before the panels: preview events, finished node actions and file jobs,
+    /// the autosave timer. `now` is the app clock in seconds (the automation's virtual clock).
+    pub fn frame_at(&mut self, now: f64) {
+        self.clock = now;
+        self.bridge.poll();
+        crate::dispatch::poll_jobs(self);
+        if self.io.is_some() || self.doc.is_dirty() {
+            let ev = match self.io() {
+                Some(_) => {
+                    let io = self.io.take();
+                    let ev = io
+                        .as_ref()
+                        .and_then(|io| self.autosave.tick(now, &self.doc, io));
+                    self.io = io;
+                    ev
+                }
+                None => None,
+            };
+            if let Some(AutosaveEvent::Failed(m)) = ev {
+                self.toast(Status::Warning, m);
+            }
+        }
+    }
+
+    /// After the panels: run the queued actions, then send a pending preview request.
+    pub fn end_frame(&mut self) {
+        crate::dispatch::run_queue(self);
+        if let Some(dragging) = self.preview_pending.take() {
+            let target = self.preview_target();
+            self.bridge.request_preview(&self.doc, target, dragging);
+        }
+    }
+
+    /// Run frames until no preview, node action or file job is running, or `timeout` passed
+    /// (tests and the automation outside the UI thread). Returns true when idle.
+    pub fn run_until_idle(&mut self, timeout: Duration) -> bool {
+        let end = Instant::now() + timeout;
+        loop {
+            self.frame();
+            self.end_frame();
+            let idle = self.bridge.is_idle()
+                && self.jobs.is_empty()
+                && self.io_jobs.is_empty()
+                && self.queue.is_empty()
+                && self.preview_pending.is_none();
+            if idle {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            if !self.bridge.is_idle() {
+                self.bridge.wait_idle(Duration::from_millis(20));
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edits::Edit;
+    use terrane_core::graph::NodeDoc;
+
+    #[test]
+    fn queue_toasts_inbox_and_panes() {
+        let mut s = AppState::default();
+        s.queue_id("edit.undo");
+        s.queue_id("nope");
+        assert_eq!(s.queued(), 1);
+        assert_eq!(s.take_queue().len(), 1);
+        assert_eq!(s.pending_toasts().len(), 1);
+        let mut t = Toasts::new();
+        s.drain_toasts_into(&mut t);
+        assert_eq!(t.len(), 1);
+        assert!(s.pending_toasts().is_empty());
+        s.set_panels([PanelId("graph")]);
+        assert!(s.has_panel(PanelId("graph")) && !s.has_panel(PanelId("x")));
+        assert!(s.take_panel_actions(PanelId("graph")).is_empty());
+        assert_eq!(s.ui.pane_name(), "viewport");
+        assert!(format!("{s:?}").contains("AppState"));
+        assert!(s.io().is_some());
+        assert_eq!(s.clock(), 0.0);
+    }
+
+    #[test]
+    fn commit_marks_preview_and_replace_document_clears() {
+        let mut s = AppState::default();
+        let id = NodeId(s.doc.project.graph.next_id);
+        s.commit(Transaction::single(Edit::AddNode {
+            id,
+            node: NodeDoc::new("x"),
+        }))
+        .expect("commit");
+        assert!(s.preview_pending.is_some());
+        s.selection.select(id);
+        s.pinned = Some(PortRef::new(id, "o"));
+        // the pin of an existing node is the target
+        assert_eq!(s.preview_target(), Some(PortRef::new(id, "o")));
+        assert_eq!(s.output_port(id), None, "unknown type has no outputs");
+        s.replace_document(Document::new("B"));
+        assert!(s.selection.is_empty() && s.pinned.is_none() && !s.history.can_undo());
+        assert_eq!(s.preview_target(), None);
+        let s2 = AppState::default().with_document(Document::new("C"));
+        assert_eq!(s2.doc.name(), "C");
+    }
+
+    #[test]
+    fn prefs_from_a_config_dir() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(
+            dir.path().join(prefs::PREFS_FILE),
+            r#"{"perf":{"threads":"2"}}"#,
+        )
+        .expect("write");
+        let s = AppState::default().with_config_dir(Some(dir.path().to_path_buf()));
+        assert_eq!(
+            s.prefs.perf.threads,
+            terrane_core::eval::threads::ThreadSetting::Count(2)
+        );
+        assert_eq!(s.config_dir.as_deref(), Some(dir.path()));
+        let s = AppState::default().with_autosave_dir(dir.path().to_path_buf());
+        assert_eq!(s.autosave.dir().as_deref(), Some(dir.path()));
+    }
+}

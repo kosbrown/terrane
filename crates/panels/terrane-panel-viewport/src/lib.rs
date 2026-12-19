@@ -1,4 +1,14 @@
 //! Panel `viewport`: viewport panel (draws through the ViewportBackend trait, no wgpu). Module list by E0a; owner A7 (A8: tools, variations).
+//!
+//! [`ViewportPanel`] is the viewport slot of the main window (plan 2.7, 4). Each frame it
+//! takes the host's [`backend::ViewportBackend`] out of the core's extensions, lets it pick up
+//! new preview results, handles the forwarded view actions (Frame, Top view, Perspective,
+//! camera presets), the Navigate gestures, the number keys and the context menu, renders
+//! through the backend and paints the image with the overlays: the header chips (pinned or
+//! viewed node, display mode, projection, computing badge), the view compass, the captions and
+//! the tool options bar. The camera and the view options are saved in the project settings
+//! (`viewport.camera`, `viewport.view`); a new project opens in the Isometric view. The panel
+//! publishes its state for scripts under `/panels/viewport/...`.
 
 pub mod backend;
 pub mod camera_ctrl;
@@ -8,3 +18,1111 @@ pub mod picking;
 pub mod tools;
 pub mod variations;
 pub mod view_tab;
+
+use std::path::PathBuf;
+
+use egui::{Color32, Key, Pos2, Rect, Sense, Ui, vec2};
+use serde_json::{Value, json};
+use terrane_app_core::action::{Action, Tool};
+use terrane_app_core::automation::probes::ScriptProbes;
+use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::state::{AppState, PANES};
+use terrane_core::graph::PortRef;
+use terrane_core::spec::Locality;
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::context_menu::context_menu;
+use terrane_ui_kit::widgets::empty_state::EmptyState;
+use terrane_ui_kit::widgets::popover::popover;
+
+use crate::backend::{BackendSlot, BackendStatus, FrameRequest, LightMapState, ViewportImage};
+use crate::camera_ctrl::{Bounds, CameraCtrl, CameraState, PRESET_ANIM_S, Preset, Projection};
+use crate::overlay::{Chip, CompassAction};
+use crate::view_tab::{DisplayMode, ViewOptions};
+
+/// Id of the panel (and the target of forwarded view actions).
+pub const PANEL_ID: PanelId = PanelId("viewport");
+/// Project setting that holds the view options.
+pub const VIEW_SETTINGS_KEY: &str = "viewport.view";
+
+/// The viewport's camera and look, shared through `AppCtx::ext` (the inspector's View tab edits
+/// `view`; other panels may read the camera).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ViewState {
+    pub camera: CameraState,
+    pub view: ViewOptions,
+}
+
+/// The viewport panel.
+pub struct ViewportPanel {
+    ctrl: CameraCtrl,
+    view: ViewOptions,
+    /// What this panel last wrote into the shared [`ViewState`].
+    shared: Option<ViewState>,
+    /// Identity of the document the camera belongs to: path, name.
+    doc_key: Option<(Option<PathBuf>, String)>,
+    doc_revision: u64,
+    /// The view options last saved into the project.
+    saved_view: Option<ViewOptions>,
+    image: Option<ViewportImage>,
+    status: BackendStatus,
+    interacting: bool,
+    /// The bounds the camera was framed with.
+    bounds: Option<Bounds>,
+}
+
+impl Default for ViewportPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ViewportPanel {
+    /// A panel with the Isometric view of the default world.
+    pub fn new() -> Self {
+        Self {
+            ctrl: CameraCtrl::default(),
+            view: ViewOptions::default(),
+            shared: None,
+            doc_key: None,
+            doc_revision: 0,
+            saved_view: None,
+            image: None,
+            status: BackendStatus::default(),
+            interacting: false,
+            bounds: None,
+        }
+    }
+
+    /// The current camera.
+    pub fn camera(&self) -> &CameraState {
+        &self.ctrl.camera
+    }
+
+    /// The current view options.
+    pub fn view(&self) -> &ViewOptions {
+        &self.view
+    }
+
+    /// Set the display mode (unavailable modes are refused).
+    pub fn set_mode(&mut self, m: DisplayMode) -> bool {
+        if m.available() {
+            self.view.mode = m;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Apply a camera preset now (no animation), framing `bounds`.
+    pub fn apply_preset(&mut self, p: Preset, bounds: Bounds, aspect: f64) {
+        self.ctrl.preset(p, bounds, aspect, 0.0, 0.0);
+        self.ctrl.framed = true;
+    }
+
+    /// Pick up a new document: its saved camera and view, else the Isometric view framed when
+    /// the terrain arrives.
+    fn sync_document(&mut self, app: &AppState) {
+        let key = (app.doc.path.clone(), app.doc.name().to_string());
+        let rev = app.doc.revision();
+        if self.doc_key.as_ref() == Some(&key) && rev >= self.doc_revision {
+            self.doc_revision = rev;
+            return;
+        }
+        self.doc_key = Some(key);
+        self.doc_revision = rev;
+        let s = &app.doc.project.settings;
+        self.ctrl = CameraCtrl::default();
+        match s
+            .get(camera_ctrl::SETTINGS_KEY)
+            .and_then(CameraState::from_json)
+        {
+            Some(c) => {
+                self.ctrl.camera = c;
+                self.ctrl.framed = true;
+            }
+            None => {
+                self.ctrl.camera = CameraState::isometric(world_bounds(app), 1.6);
+                self.ctrl.framed = false;
+            }
+        }
+        if let Some(v) = s
+            .get(VIEW_SETTINGS_KEY)
+            .and_then(|v| serde_json::from_value::<ViewOptions>(v.clone()).ok())
+        {
+            self.view = v.clamped();
+        }
+        self.saved_view = Some(self.view);
+        self.bounds = None;
+    }
+
+    /// Write the camera and the view into the project settings when they settled (no undo
+    /// step; the document does not become dirty for a camera move).
+    fn save_to_document(&mut self, app: &mut AppState) {
+        let settings = &mut app.doc.project.settings;
+        if self.ctrl.unsaved && self.ctrl.anim.is_none() && !self.interacting {
+            settings.insert(camera_ctrl::SETTINGS_KEY.into(), self.ctrl.camera.to_json());
+            self.ctrl.unsaved = false;
+        }
+        if self.saved_view != Some(self.view) {
+            settings.insert(
+                VIEW_SETTINGS_KEY.into(),
+                serde_json::to_value(self.view).unwrap_or(Value::Null),
+            );
+            self.saved_view = Some(self.view);
+        }
+    }
+
+    fn current_bounds(&self, app: &AppState, backend: Option<&BackendSlot>) -> Bounds {
+        backend
+            .and_then(|b| b.0.scene_bounds())
+            .unwrap_or_else(|| world_bounds(app))
+    }
+
+    /// Handle one view action (forwarded by the dispatcher or from the panel's own controls).
+    fn handle_action(
+        &mut self,
+        a: &Action,
+        bounds: Bounds,
+        aspect: f64,
+        now: f64,
+        dur: f64,
+        app: &mut AppState,
+    ) {
+        match a {
+            Action::Frame => {
+                let mut to = self.ctrl.target();
+                to.frame(bounds, aspect);
+                self.ctrl.go_to(to, now, dur);
+            }
+            Action::TopView => self.ctrl.preset(Preset::Top, bounds, aspect, now, dur),
+            Action::ToggleProjection => {
+                let mut to = self.ctrl.target();
+                to.toggle_projection();
+                self.ctrl.go_to(to, now, 0.0);
+            }
+            Action::CameraPreset(n) => match Preset::from_number(*n) {
+                Some(p) => self.ctrl.preset(p, bounds, aspect, now, dur),
+                None => app.toast(Status::Warning, format!("There is no camera preset {n}.")),
+            },
+            other => app.toast(
+                Status::Info,
+                format!("{}: Not available yet.", other.label()),
+            ),
+        }
+        self.ctrl.framed = true;
+    }
+
+    fn header_chips(&self, app: &AppState) -> Vec<Chip> {
+        let mut v = Vec::new();
+        let target = app.preview_target();
+        if let Some(p) = app.pinned.as_ref().filter(|p| app.doc.has_node(p.node)) {
+            v.push(Chip {
+                text: format!("Pinned: {}", node_label(app, p)),
+                accent: true,
+                warn: false,
+                button: true,
+            });
+        } else if let Some(t) = &target {
+            v.push(Chip {
+                text: format!("Viewing: {}", node_label(app, t)),
+                accent: false,
+                warn: false,
+                button: false,
+            });
+        }
+        v.push(Chip::button(self.view.mode.label()));
+        v.push(Chip::button(self.ctrl.camera.projection.label()));
+        if let Some(text) = computing_text(app) {
+            v.push(Chip {
+                text,
+                accent: false,
+                warn: true,
+                button: false,
+            });
+        }
+        if self.status.tiles_total > 0 && self.status.tiles_done < self.status.tiles_total {
+            v.push(Chip {
+                text: format!(
+                    "Tiles {} of {}",
+                    self.status.tiles_done, self.status.tiles_total
+                ),
+                accent: false,
+                warn: false,
+                button: false,
+            });
+        }
+        v
+    }
+
+    fn probes(&self, app: &AppState) -> Value {
+        let c = &self.ctrl.camera;
+        let s = &self.status;
+        json!({
+            "camera": {
+                "azimuth": c.azimuth_deg,
+                "elevation": c.elevation_deg,
+                "projection": c.projection.label(),
+                "preset": Preset::matching(c).map(|p| p.label()),
+                "pivot": c.pivot,
+                "distance": c.distance,
+                "ortho_height": c.ortho_height,
+                "fov": c.fov_y_deg,
+                "animating": self.ctrl.anim.is_some(),
+            },
+            "mode": self.view.mode.label(),
+            "view": serde_json::to_value(self.view).unwrap_or(Value::Null),
+            "pinned": app.pinned.as_ref().map(|p| node_label(app, p)),
+            "target": app.preview_target().map(|p| json!({"node": p.node.0, "port": p.port})),
+            "interacting": self.interacting,
+            "image": self.image.map(|i| i.size),
+            "backend": serde_json::to_value(s).unwrap_or(Value::Null),
+            "busy": s.busy() || self.ctrl.anim.is_some(),
+        })
+    }
+}
+
+/// The world box of the document (before any terrain is shown).
+pub fn world_bounds(app: &AppState) -> Bounds {
+    let w = &app.doc.project.world;
+    let (lo, hi) = w.height_range;
+    Bounds::new(
+        [w.rect.min.x, w.rect.min.y, f64::from(lo)],
+        [w.rect.max.x, w.rect.max.y, f64::from(hi.max(lo + 1.0))],
+    )
+}
+
+/// The label of a node output: the node's own label, else its type's label (with the port
+/// when the node has several outputs).
+pub fn node_label(app: &AppState, p: &PortRef) -> String {
+    let Some(n) = app.doc.project.graph.nodes.get(&p.node) else {
+        return format!("node {}", p.node.0);
+    };
+    let spec = app.registry().spec(&n.type_id);
+    let base = n
+        .label
+        .clone()
+        .or_else(|| spec.map(|s| s.label.to_string()))
+        .unwrap_or_else(|| n.type_id.clone());
+    match spec {
+        Some(s) if s.outputs.len() > 1 => {
+            let out = s
+                .outputs
+                .iter()
+                .find(|o| o.id == p.port)
+                .map_or(p.port.clone(), |o| o.label.to_string());
+            format!("{base} \u{b7} {out}")
+        }
+        _ => base,
+    }
+}
+
+/// The computing badge: "Computing <node>" while a Global node upstream of the preview solves,
+/// "Computing" while the preview runs otherwise; `None` when idle.
+pub fn computing_text(app: &AppState) -> Option<String> {
+    if app.bridge.is_idle() {
+        return None;
+    }
+    let g = &app.doc.project.graph;
+    let global = app
+        .bridge
+        .statuses()
+        .iter()
+        .filter(|(_, s)| s.state == NodeState::Computing)
+        .filter_map(|(id, _)| {
+            let n = g.nodes.get(id)?;
+            let spec = app.registry().spec(&n.type_id)?;
+            matches!(spec.locality, Locality::Global { .. })
+                .then(|| n.label.clone().unwrap_or_else(|| spec.label.to_string()))
+        })
+        .next();
+    Some(match global {
+        Some(l) => format!("Computing {l}\u{2026}"),
+        None => "Computing\u{2026}".into(),
+    })
+}
+
+/// A press of `key` without modifiers, judged by the modifiers of the key event itself: a quick
+/// Ctrl+2 can press and release Ctrl within one frame, so the frame's modifier state would read
+/// as none and the Stack shortcut would also turn the camera.
+fn plain_key_pressed(i: &egui::InputState, key: Key) -> bool {
+    i.events.iter().any(|e| {
+        matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. }
+            if *k == key && !modifiers.any())
+    })
+}
+
+/// Whether the viewport takes single-key input this frame: the pointer is over it or it is the
+/// focused pane, and no text field has the keyboard.
+fn keys_active(ui: &Ui, hovered: bool, app: &AppState) -> bool {
+    let focused = PANES.get(app.ui.pane) == Some(&"viewport");
+    (hovered || focused) && !ui.ctx().egui_wants_keyboard_input()
+}
+
+const DIGITS: [(Key, u8); 10] = [
+    (Key::Num0, 0),
+    (Key::Num1, 1),
+    (Key::Num2, 2),
+    (Key::Num3, 3),
+    (Key::Num4, 4),
+    (Key::Num5, 5),
+    (Key::Num6, 6),
+    (Key::Num7, 7),
+    (Key::Num8, 8),
+    (Key::Num9, 9),
+];
+
+impl Panel for ViewportPanel {
+    fn id(&self) -> PanelId {
+        PANEL_ID
+    }
+    fn title(&self) -> &str {
+        "Viewport"
+    }
+    fn slot(&self) -> Slot {
+        Slot::Viewport
+    }
+
+    fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
+        let t = tokens(ui.ctx());
+        let rect = ui.available_rect_before_wrap();
+        let ppp = ui.ctx().pixels_per_point();
+        let size = picking::pixel_size(rect, ppp);
+        let aspect = f64::from(size[0]) / f64::from(size[1]);
+        let now = cx.app.clock();
+        let dur = if cx.host.no_animations || ui.style().animation_time <= 0.0 {
+            0.0
+        } else {
+            PRESET_ANIM_S
+        };
+        let response = ui.allocate_rect(rect, Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Viewport"));
+        ui.painter().rect_filled(rect, 0.0, t.canvas);
+
+        let mut slot = cx.ext.remove::<BackendSlot>();
+        self.sync_document(cx.app);
+        // The inspector's View tab may have changed the shared state.
+        if let Some(s) = cx.ext.get::<ViewState>().copied()
+            && Some(s) != self.shared
+        {
+            self.view = s.view.clamped();
+            if s.camera != self.ctrl.camera && s.camera.is_valid() {
+                self.ctrl.go_to(s.camera, now, 0.0);
+            }
+        }
+        if let Some(b) = slot.as_mut() {
+            b.0.update(cx.app, &self.view);
+            self.status = b.0.status();
+        } else {
+            self.status = BackendStatus {
+                error: Some("No graphics device.".into()),
+                ..BackendStatus::default()
+            };
+        }
+        let bounds = self.current_bounds(cx.app, slot.as_ref());
+        // First terrain of a document without a saved camera: the Isometric view framing it.
+        if !self.ctrl.framed && slot.as_ref().and_then(|b| b.0.scene_bounds()).is_some() {
+            let mut c = self.ctrl.camera;
+            c.frame(bounds, aspect);
+            self.ctrl.camera = c;
+            self.ctrl.framed = true;
+            self.ctrl.unsaved = true;
+        }
+        self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
+
+        // Forwarded actions (Frame, Top view, Perspective, presets; tools of A8).
+        for a in cx.app.take_panel_actions(PANEL_ID) {
+            if let Ok(f) = a.into_any().downcast::<Forwarded>() {
+                self.handle_action(&f.action, bounds, aspect, now, dur, cx.app);
+            }
+        }
+        // Keys: 0-9 presets, O projection.
+        if keys_active(ui, response.hovered(), cx.app) {
+            let (digit, o) = ui.input(|i| {
+                (
+                    DIGITS
+                        .iter()
+                        .find(|(k, _)| plain_key_pressed(i, *k))
+                        .map(|(_, n)| *n),
+                    plain_key_pressed(i, Key::O),
+                )
+            });
+            if let Some(n) = digit {
+                self.handle_action(&Action::CameraPreset(n), bounds, aspect, now, dur, cx.app);
+            }
+            if o {
+                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
+            }
+        }
+
+        // Navigate gestures (A8's tools will claim the primary button for their own work).
+        let mut cam = self.ctrl.camera;
+        let nav = tools::navigate::navigate(ui, &response, &mut cam);
+        if nav.changed {
+            self.ctrl.stop();
+            self.ctrl.camera = cam;
+            self.ctrl.unsaved = true;
+            self.ctrl.framed = true;
+        }
+        self.interacting = nav.interacting;
+        if let (Some(p), Some(b)) = (nav.pivot_at, slot.as_ref())
+            && let Some(hit) = picking::pick_at(b.0.as_ref(), &self.ctrl.camera, rect, p, ppp)
+        {
+            let mut to = self.ctrl.camera;
+            to.set_pivot(hit);
+            self.ctrl.go_to(to, now, dur);
+        }
+        if self.ctrl.tick(now) {
+            ui.ctx().request_repaint();
+            cx.requests.repaint = true;
+        }
+
+        // Render and paint.
+        let lost = cx.gpu.device_lost.is_some();
+        self.image = slot.as_mut().filter(|_| !lost).and_then(|b| {
+            b.0.render(&FrameRequest {
+                size,
+                camera: self.ctrl.camera,
+                view: self.view,
+                interacting: self.interacting,
+            })
+        });
+        if let Some(b) = slot.as_ref() {
+            self.status = b.0.status();
+        }
+        match (self.image, &cx.gpu.device_lost) {
+            (Some(img), None) => {
+                ui.painter().image(
+                    img.texture,
+                    rect,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            (_, Some(_)) => empty(
+                ui,
+                rect,
+                Icon::Warning,
+                "Viewport stopped",
+                terrane_app_core::ctx::DEVICE_LOST_MESSAGE,
+            ),
+            (None, None) => {
+                let msg = self
+                    .status
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "The viewport has no image yet.".into());
+                empty(ui, rect, Icon::Monitor, "No viewport image", &msg);
+            }
+        }
+        if let Some(m) = &self.status.message {
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                m,
+                TextRole::Body.font(),
+                t.text_secondary,
+            );
+        }
+
+        // Header chips.
+        let chips = self.header_chips(cx.app);
+        let rs = overlay::chips(
+            ui,
+            rect.min + vec2(overlay::MARGIN, overlay::MARGIN),
+            &chips,
+        );
+        for (c, r) in chips.iter().zip(rs.iter()) {
+            if c.accent && r.clicked() {
+                cx.app.pinned = None;
+                cx.app.schedule_preview(false);
+            } else if c.text == self.view.mode.label() {
+                let _ = popover(r, "View", 280.0, |ui| {
+                    let mut v = self.view;
+                    if view_tab::view_tab_ui(ui, &mut v) {
+                        self.view = v;
+                    }
+                });
+            } else if c.button && r.clicked() && c.text == self.ctrl.camera.projection.label() {
+                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
+            }
+        }
+        // Compass.
+        match overlay::compass(ui, rect, &self.ctrl.camera) {
+            Some(CompassAction::Preset(p)) => {
+                self.handle_action(
+                    &Action::CameraPreset(p.number()),
+                    bounds,
+                    aspect,
+                    now,
+                    dur,
+                    cx.app,
+                );
+            }
+            Some(CompassAction::Projection(p)) if p != self.ctrl.camera.projection => {
+                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
+            }
+            Some(CompassAction::Projection(_)) => {}
+            None => {}
+        }
+        // Captions.
+        overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
+        overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
+        // Tool options bar (Navigate: hints while hovered).
+        let tool = cx.app.ui.tool;
+        let bar = options_bar::options_bar(
+            ui,
+            rect,
+            tool,
+            None,
+            response.hovered() && !self.interacting && tool == Tool::Navigate,
+        );
+        if bar.done {
+            cx.app.queue(Action::Tool(Tool::Navigate));
+        }
+        // Context menu.
+        let mut picked = None;
+        let modes = DisplayMode::available_modes();
+        let clicked = context_menu(ui, &response, |m| {
+            m.item("Frame", Some("F"));
+            m.item("Top view", Some("5"));
+            m.item("Isometric", Some("1"));
+            m.item(
+                if self.ctrl.camera.projection == Projection::Orthographic {
+                    "Perspective"
+                } else {
+                    "Orthographic"
+                },
+                Some("O"),
+            );
+            m.separator();
+            for md in &modes {
+                let mut on = self.view.mode == *md;
+                if m.toggle(md.label(), &mut on).clicked() {
+                    picked = Some(*md);
+                }
+            }
+        });
+        if let Some(md) = picked {
+            self.view.mode = md;
+        }
+        match clicked.as_deref() {
+            Some("Frame") => self.handle_action(&Action::Frame, bounds, aspect, now, dur, cx.app),
+            Some("Top view") => {
+                self.handle_action(&Action::TopView, bounds, aspect, now, dur, cx.app)
+            }
+            Some("Isometric") => {
+                self.handle_action(&Action::CameraPreset(1), bounds, aspect, now, dur, cx.app)
+            }
+            Some("Perspective") | Some("Orthographic") => {
+                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app)
+            }
+            _ => {}
+        }
+
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::new("Viewport image", HitRole::Label, rect)
+                .with_value(self.view.mode.label())
+                .with_pane("viewport"),
+        );
+        if self.status.busy() || self.ctrl.anim.is_some() || computing_text(cx.app).is_some() {
+            ui.ctx().request_repaint();
+            cx.requests.repaint = true;
+        }
+        self.save_to_document(cx.app);
+        let shared = ViewState {
+            camera: self.ctrl.camera,
+            view: self.view,
+        };
+        cx.ext.insert(shared);
+        self.shared = Some(shared);
+        let probe = self.probes(cx.app);
+        cx.ext
+            .get_or_default::<ScriptProbes>()
+            .set("viewport", probe);
+        if let Some(s) = slot {
+            cx.ext.insert(s);
+        }
+    }
+}
+
+impl ViewportPanel {
+    fn terrain_caption(&self, app: &AppState) -> String {
+        let w = &app.doc.project.world;
+        let size = (w.rect.max.x - w.rect.min.x).max(w.rect.max.y - w.rect.min.y);
+        let mut s = format!("World {} m", overlay::thousands(size));
+        if let Some(b) = &self.bounds {
+            s.push_str(&format!(
+                " \u{b7} Height {} to {} m",
+                overlay::thousands(b.min[2]),
+                overlay::thousands(b.max[2])
+            ));
+        }
+        if let Some(r) = self.status.res {
+            s.push_str(&format!(" \u{b7} {r} px"));
+        }
+        if self.status.pages_total > 0 && self.status.pages_resident < self.status.pages_total {
+            s.push_str(&format!(
+                " \u{b7} pages {} of {}",
+                self.status.pages_resident, self.status.pages_total
+            ));
+        }
+        match self.status.light_maps {
+            LightMapState::Computing => s.push_str(" \u{b7} light maps\u{2026}"),
+            LightMapState::Ready | LightMapState::None => {}
+        }
+        if self.status.software {
+            s.push_str(" \u{b7} software");
+        }
+        s
+    }
+}
+
+fn empty(ui: &mut Ui, rect: Rect, icon: Icon, title: &str, text: &str) {
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let h = rect.height();
+    child.vertical_centered(|ui| {
+        ui.add_space((h / 2.0 - 40.0).max(0.0));
+        let _ = EmptyState::new(icon, title, text).show(ui);
+    });
+}
+
+/// One headless egui frame for the unit tests (textures dropped).
+#[cfg(test)]
+pub(crate) fn test_frame(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut(&mut Ui)) {
+    let mut out = ctx.run_ui(raw, f);
+    out.textures_delta.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::{NullBackend, ViewportBackend, install};
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, TextureId, pos2};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use terrane_app_core::core::AppCore;
+    use terrane_app_core::ctx::{GpuHandles, HostInfo};
+    use terrane_core::graph::NodeDoc;
+
+    /// A backend with a fixed terrain box that records the frames it was asked for.
+    struct Mock {
+        bounds: Option<Bounds>,
+        frames: Rc<RefCell<Vec<FrameRequest>>>,
+    }
+
+    impl ViewportBackend for Mock {
+        fn update(&mut self, _a: &mut AppState, _v: &ViewOptions) {}
+        fn render(&mut self, r: &FrameRequest) -> Option<ViewportImage> {
+            self.frames.borrow_mut().push(*r);
+            Some(ViewportImage {
+                texture: TextureId::User(7),
+                size: r.size,
+            })
+        }
+        fn scene_bounds(&self) -> Option<Bounds> {
+            self.bounds
+        }
+        fn pick(&self, _c: &CameraState, _s: [u32; 2], _px: [f32; 2]) -> Option<[f64; 3]> {
+            Some([100.0, 200.0, 300.0])
+        }
+        fn status(&self) -> BackendStatus {
+            BackendStatus {
+                res: self.bounds.map(|_| 1024),
+                ..BackendStatus::default()
+            }
+        }
+    }
+
+    type Frames = Rc<RefCell<Vec<FrameRequest>>>;
+
+    fn core_with(bounds: Option<Bounds>) -> (AppCore, Frames) {
+        let mut core = AppCore::new(vec![Box::new(ViewportPanel::new())], HostInfo::default());
+        let frames = Rc::new(RefCell::new(Vec::new()));
+        install(
+            core.extensions(),
+            Box::new(Mock {
+                bounds,
+                frames: frames.clone(),
+            }),
+        );
+        (core, frames)
+    }
+
+    fn run(ctx: &Context, core: &mut AppCore, events: Vec<Event>) {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            events,
+            ..RawInput::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+    }
+
+    fn probe(core: &mut AppCore) -> Value {
+        core.extensions()
+            .get::<ScriptProbes>()
+            .and_then(|p| p.get("viewport").cloned())
+            .expect("viewport probe")
+    }
+
+    fn viewport_rect(ctx: &Context) -> Rect {
+        HitRegistry::frame(ctx).pane("viewport").expect("pane").rect
+    }
+
+    #[test]
+    fn a_new_project_opens_in_the_isometric_view() {
+        let ctx = Context::default();
+        let (mut core, frames) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let p = probe(&mut core);
+        assert_eq!(p["camera"]["preset"], "Isometric SW");
+        assert_eq!(p["camera"]["projection"], "Orthographic");
+        assert_eq!(p["mode"], "Lit");
+        let f = frames.borrow();
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].camera.azimuth_deg, 45.0);
+        assert!(!f[0].interacting);
+        // the image fills the pane
+        let reg = HitRegistry::frame(&ctx);
+        for l in ["Lit", "Orthographic", "Top", "SW", "Viewport image"] {
+            assert!(reg.by_label(l).is_some(), "{l}");
+        }
+        let _ = NullBackend::default();
+    }
+
+    #[test]
+    fn the_first_terrain_is_framed_and_the_camera_is_saved_in_the_project() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 10.0], [1000.0, 1000.0, 200.0]);
+        let (mut core, _) = core_with(Some(b));
+        run(&ctx, &mut core, vec![]);
+        let p = probe(&mut core);
+        assert_eq!(p["camera"]["preset"], "Isometric SW");
+        assert_eq!(p["camera"]["pivot"], json!([500.0, 500.0, 105.0]));
+        let saved = core
+            .app()
+            .doc
+            .project
+            .settings
+            .get(camera_ctrl::SETTINGS_KEY)
+            .cloned();
+        let saved = saved
+            .and_then(|v| CameraState::from_json(&v))
+            .expect("saved");
+        assert_eq!(saved.pivot, [500.0, 500.0, 105.0]);
+        assert!(
+            !core.app().doc.is_dirty(),
+            "a camera move does not dirty the document"
+        );
+        // A document with a saved camera opens with it.
+        let mut doc = core.app().doc.clone();
+        let mut c = saved;
+        c.set_angles(200.0, 60.0);
+        doc.project
+            .settings
+            .insert(camera_ctrl::SETTINGS_KEY.into(), c.to_json());
+        doc.project.name = "Other".into();
+        core.app_mut().replace_document(doc);
+        run(&ctx, &mut core, vec![]);
+        let p = probe(&mut core);
+        assert_eq!(p["camera"]["azimuth"], 200.0);
+        assert_eq!(p["camera"]["elevation"], 60.0);
+    }
+
+    #[test]
+    fn forwarded_actions_set_presets_and_the_projection() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 0.0], [1000.0, 1000.0, 100.0]);
+        let (mut core, _) = core_with(Some(b));
+        run(&ctx, &mut core, vec![]);
+        let cases = [
+            (Action::CameraPreset(5), "Top"),
+            (Action::CameraPreset(6), "North"),
+            (Action::CameraPreset(3), "Isometric NE"),
+            (Action::TopView, "Top"),
+            (Action::CameraPreset(0), "Perspective"),
+        ];
+        for (a, want) in cases {
+            core.app_mut().queue(a);
+            // the action runs at the end of this frame; the panel takes it in the next one,
+            // and the animation needs 0.2 s of clock
+            for _ in 0..3 {
+                run(&ctx, &mut core, vec![]);
+            }
+            core.set_virtual_clock(Some(core.app().clock() + 1.0));
+            run(&ctx, &mut core, vec![]);
+            core.set_virtual_clock(None);
+            assert_eq!(probe(&mut core)["camera"]["preset"], want);
+        }
+        core.app_mut().queue(Action::ToggleProjection);
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Orthographic");
+        core.app_mut().queue(Action::CameraPreset(42));
+        core.app_mut().queue(Action::Frame);
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Orthographic");
+    }
+
+    fn key(k: Key) -> Vec<Event> {
+        vec![
+            Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+            Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    }
+
+    #[test]
+    fn number_keys_and_o_over_the_viewport() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        run(&ctx, &mut core, key(Key::Num5));
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(probe(&mut core)["camera"]["preset"], "Top");
+        run(&ctx, &mut core, key(Key::O));
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Perspective");
+    }
+
+    #[test]
+    fn a_quick_ctrl_digit_does_not_turn_the_camera() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        let before = probe(&mut core)["camera"].clone();
+        // Ctrl pressed and released within one frame (a quick tap on a slow software frame):
+        // the frame's modifier state ends as none, the key event still carries Ctrl.
+        let ctrl = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Modifiers::NONE
+        };
+        let mut ev = vec![Event::ModifiersChanged(ctrl)];
+        ev.extend(key(Key::Num2).into_iter().map(|e| match e {
+            Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                ..
+            } => Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                modifiers: ctrl,
+            },
+            e => e,
+        }));
+        ev.push(Event::ModifiersChanged(Modifiers::NONE));
+        run(&ctx, &mut core, ev);
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        let after = probe(&mut core)["camera"].clone();
+        assert_eq!(after["azimuth"], before["azimuth"]);
+        assert_eq!(after["preset"], before["preset"]);
+    }
+
+    #[test]
+    fn a_drag_orbits_and_renders_at_half_scale_meanwhile() {
+        let ctx = Context::default();
+        let (mut core, frames) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        let press = |pressed| Event::PointerButton {
+            pos: c,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        run(&ctx, &mut core, vec![press(true)]);
+        for i in 1..=6 {
+            run(
+                &ctx,
+                &mut core,
+                vec![Event::PointerMoved(
+                    c + vec2(10.0 * i as f32, 5.0 * i as f32),
+                )],
+            );
+        }
+        assert!(frames.borrow().iter().any(|f| f.interacting));
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::PointerButton {
+                pos: c + vec2(60.0, 30.0),
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let p = probe(&mut core);
+        assert!(p["camera"]["azimuth"].as_f64().unwrap() < 45.0);
+        assert!(p["camera"]["elevation"].as_f64().unwrap() > 35.3);
+        assert_eq!(p["camera"]["preset"], Value::Null);
+        assert_eq!(p["interacting"], false);
+    }
+
+    #[test]
+    fn the_pinned_chip_shows_and_unpins() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        let id = core
+            .app_mut()
+            .doc
+            .project
+            .graph
+            .add_node(NodeDoc::new("demo.node"));
+        core.app_mut().pinned = Some(PortRef::new(id, "out"));
+        run(&ctx, &mut core, vec![]);
+        run(&ctx, &mut core, vec![]);
+        let chip = HitRegistry::frame(&ctx)
+            .by_label("Pinned: demo.node")
+            .cloned()
+            .expect("chip");
+        assert_eq!(probe(&mut core)["pinned"], "demo.node");
+        let at = chip.rect.center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        assert!(core.app().pinned.is_none());
+        run(&ctx, &mut core, vec![]);
+        assert!(
+            HitRegistry::frame(&ctx)
+                .by_label("Pinned: demo.node")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn compass_clicks_choose_presets() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        for (label, want) in [("Top", "Top"), ("NE", "Isometric NE"), ("W", "West")] {
+            let at = HitRegistry::frame(&ctx)
+                .by_label(label)
+                .expect(label)
+                .rect
+                .center();
+            run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+            run(
+                &ctx,
+                &mut core,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+            run(
+                &ctx,
+                &mut core,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+            let t = core.app().clock() + 1.0;
+            core.set_virtual_clock(Some(t));
+            run(&ctx, &mut core, vec![]);
+            assert_eq!(probe(&mut core)["camera"]["preset"], want);
+        }
+        let at = HitRegistry::frame(&ctx)
+            .by_label("Persp")
+            .expect("persp")
+            .rect
+            .center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Perspective");
+    }
+
+    #[test]
+    fn modes_labels_and_badges() {
+        let mut p = ViewportPanel::new();
+        assert!(p.set_mode(DisplayMode::Slope));
+        assert!(!p.set_mode(DisplayMode::Flat2d));
+        assert_eq!(p.view().mode, DisplayMode::Slope);
+        p.apply_preset(Preset::Top, Bounds::default_world(), 1.0);
+        assert_eq!(Preset::matching(p.camera()), Some(Preset::Top));
+        let app = AppState::default();
+        assert_eq!(computing_text(&app), None);
+        assert_eq!(
+            node_label(&app, &PortRef::new(terrane_core::graph::NodeId(9), "x")),
+            "node 9"
+        );
+        let w = world_bounds(&app);
+        assert_eq!(w.max, [16_384.0, 16_384.0, 4_096.0]);
+    }
+}

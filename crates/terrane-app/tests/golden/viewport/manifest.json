@@ -1,0 +1,33 @@
+{
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+  "images": [
+    "orthographic_isometric_sw",
+    "orthographic_isometric_nw",
+    "orthographic_isometric_ne",
+    "orthographic_isometric_se",
+    "orthographic_top",
+    "orthographic_north",
+    "orthographic_east",
+    "orthographic_south",
+    "orthographic_west",
+    "orthographic_perspective",
+    "orthographic_free_200_55",
+    "perspective_isometric_sw",
+    "perspective_isometric_nw",
+    "perspective_isometric_ne",
+    "perspective_isometric_se",
+    "perspective_top",
+    "perspective_north",
+    "perspective_east",
+    "perspective_south",
+    "perspective_west",
+    "perspective_perspective",
+    "perspective_free_200_55"
+  ],
+  "size": [
+    160,
+    100
+  ],
+  "terrain": "render_bridge::tests::terrain(256)",
+  "tolerance": "at most 1% of the pixels differ by more than 12 in a channel"
+}

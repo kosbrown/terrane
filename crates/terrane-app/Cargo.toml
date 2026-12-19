@@ -17,7 +17,7 @@ path = "src/main.rs"
 [features]
 default = []
 native-dialogs = ["dep:rfd"]
-trial-nodes = ["terrane-nodes/trial-nodes"]
+trial-nodes = ["terrane-nodes/trial-nodes", "dep:terrane-pack-trial"]
 
 [dependencies]
 terrane-core.workspace = true
@@ -44,9 +44,15 @@ egui_extras.workspace = true
 wgpu.workspace = true
 clap.workspace = true
 pollster.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+egui_kittest.workspace = true
+image.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+crossbeam-channel.workspace = true
+terrane-pack-trial = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 
 [dev-dependencies]
-egui_kittest.workspace = true
 tempfile.workspace = true

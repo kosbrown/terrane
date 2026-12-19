@@ -1,4 +1,144 @@
-//! widget context_menu
+//! Context menu helper (K1; HIG checklist "context menus").
 //!
-//! Stub module written by E0a. Owner: K1. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! [`context_menu`] opens on a secondary click at the pointer, and from the keyboard (Menu key
+//! or Shift+F10 on the focused widget) below the widget with focus on the first item. Items are
+//! [`MenuItem`] rows; Escape closes.
+
+use egui::{Id, Key, Popup, PopupAnchor, PopupKind, Response, SetOpenCommand, Ui};
+
+use crate::widgets::popup_menu::MenuItem;
+
+/// The content builder passed to [`context_menu`].
+pub struct MenuUi<'a> {
+    ui: &'a mut Ui,
+    focus_first: bool,
+    clicked: Option<String>,
+}
+
+impl MenuUi<'_> {
+    /// An item; returns its response (clicked closes the menu).
+    pub fn item(&mut self, label: &str, shortcut: Option<&str>) -> Response {
+        self.add(MenuItem::new(label).shortcut_opt(shortcut), label)
+    }
+
+    /// A destructive item (error colour).
+    pub fn destructive(&mut self, label: &str, shortcut: Option<&str>) -> Response {
+        self.add(
+            MenuItem::new(label)
+                .shortcut_opt(shortcut)
+                .destructive(true),
+            label,
+        )
+    }
+
+    /// A check-mark item that toggles `value`.
+    pub fn toggle(&mut self, label: &str, value: &mut bool) -> Response {
+        let r = self.add(MenuItem::new(label).checked(*value), label);
+        if r.clicked() {
+            *value = !*value;
+        }
+        r
+    }
+
+    /// An item that is shown but cannot be used (45 % opacity).
+    pub fn disabled(&mut self, label: &str, shortcut: Option<&str>) -> Response {
+        self.ui
+            .add_enabled(false, MenuItem::new(label).shortcut_opt(shortcut))
+    }
+
+    /// Any menu item.
+    pub fn add(&mut self, item: MenuItem, label: &str) -> Response {
+        let r = self.ui.add(item);
+        if self.focus_first {
+            r.request_focus();
+            self.focus_first = false;
+        }
+        if r.clicked() {
+            self.clicked = Some(label.to_owned());
+        }
+        r
+    }
+
+    /// A separator line.
+    pub fn separator(&mut self) {
+        crate::theme::controls::separator(self.ui);
+    }
+
+    /// The underlying `Ui`.
+    pub fn ui(&mut self) -> &mut Ui {
+        self.ui
+    }
+}
+
+/// Whether `response` should open its context menu from the keyboard this pass.
+pub fn keyboard_requested(ui: &Ui, response: &Response) -> bool {
+    response.has_focus()
+        && ui.input(|i| i.key_pressed(Key::Menu) || (i.modifiers.shift && i.key_pressed(Key::F10)))
+}
+
+/// Attach a context menu to `response`. Returns the label of the item clicked this pass.
+pub fn context_menu(
+    ui: &Ui,
+    response: &Response,
+    add: impl FnOnce(&mut MenuUi<'_>),
+) -> Option<String> {
+    let mut add = Some(add);
+    let mut clicked = None;
+    let escape = ui.input(|i| i.key_pressed(Key::Escape));
+    // Pointer: egui's context menu at the pointer.
+    let pointer_popup = Popup::context_menu(response);
+    let pointer_id = pointer_popup.get_id();
+    let pointer_shown = pointer_popup.show(|ui| {
+        if let Some(f) = add.take() {
+            let mut m = MenuUi {
+                ui,
+                focus_first: false,
+                clicked: None,
+            };
+            f(&mut m);
+            clicked = m.clicked;
+        }
+    });
+    if pointer_shown.is_some() && escape {
+        Popup::close_id(ui.ctx(), pointer_id);
+    }
+    // Keyboard: a menu below the widget.
+    let kb_id = Id::unique(("terrane-ui-kit::kb-context-menu", response.id));
+    let open_kb = keyboard_requested(ui, response);
+    let focus_key = kb_id.with("focus");
+    if open_kb {
+        Popup::close_id(ui.ctx(), pointer_id);
+        ui.data_mut(|d| d.insert_temp(focus_key, true));
+    }
+    let kb_popup = Popup::from_response(response)
+        .id(kb_id)
+        .kind(PopupKind::Menu)
+        .anchor(PopupAnchor::from(response))
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(open_kb.then_some(SetOpenCommand::Bool(true)));
+    let kb_shown = kb_popup.show(|ui| {
+        if let Some(f) = add.take() {
+            let focus_first = ui
+                .data_mut(|d| d.remove_temp::<bool>(focus_key))
+                .unwrap_or(false);
+            let mut m = MenuUi {
+                ui,
+                focus_first,
+                clicked: None,
+            };
+            f(&mut m);
+            clicked = m.clicked;
+        }
+    });
+    if kb_shown.is_some() && (escape || clicked.is_some()) {
+        Popup::close_id(ui.ctx(), kb_id);
+        response.request_focus();
+    }
+    clicked
+}
+
+/// Whether a context menu of `response` is open (pointer or keyboard).
+pub fn is_open(ui: &Ui, response: &Response) -> bool {
+    let kb_id = Id::unique(("terrane-ui-kit::kb-context-menu", response.id));
+    response.context_menu_opened() || Popup::is_id_open(ui.ctx(), kb_id)
+}

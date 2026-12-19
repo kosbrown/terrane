@@ -1,0 +1,14 @@
+package = "A4"
+contact = "handoff note docs/dev/handoff/A4.md"
+
+[[request]]
+kind = "module"
+crate = "terrane-app"
+what = "register `terrane_panel_stack::StackPanel::new()` in the panel list of both hosts (I0's `crates/terrane-app/src/panels.rs`; today the hosts use `render_bridge::panels()` / `AppCore::shell`) in place of the shell's stack placeholder (PanelId \"stack\", Slot::Editor, shortcut \"Ctrl 2\"); terrane-app already depends on terrane-panel-stack"
+why = "the stack view exists but is not in the binary yet; tests/ui/stack_reorder.jsonl then runs in tiers A and B (today it passes headless in crates/panels/terrane-panel-stack/tests/stack_panel.rs)"
+
+[[request]]
+kind = "dependency"
+crate = "terrane-panel-stack"
+what = "record (already applied surgically by A4): dependencies terrane-panel-graph and serde_json (workspace); dev-dependencies terrane-pack-trial, tempfile, image, proptest (workspace) and egui_kittest 0.38.1 without default features, feature snapshot; the matching terrane-panel-stack entry in Cargo.lock"
+why = "the stack's add and delete are the graph panel's own edits (plan 4 \"Stack view\"), so the crate reuses terrane_panel_graph::{ops, model, frames, quick_add}; probes publish JSON; tests load the trial pack and fixtures and render through K1's CPU renderer without wgpu"

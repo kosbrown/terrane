@@ -1,3 +1,30 @@
-//! Panel `inspector`: inspector panel.
+//! Panel `inspector`: inspector panel (plan 4 "Inspector tabs").
 //!
 //! Owner: A5 (the whole crate). egui only, no wgpu.
+//!
+//! - [`panel`]: [`InspectorPanel`] (the `Panel` in the inspector slot), the tab strip, and
+//!   [`InspectorTabs`] through which the build package and the viewport fill the Build and View
+//!   tabs.
+//! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
+//! - [`doc_props`]: document properties when nothing is selected.
+//! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
+//!   Paste value.
+//! - [`model`]: what is shown, without egui (widget per kind, groups, visibility, resolution
+//!   choices, multi-selection, "Paint...", banner, layer/table/knot mappings).
+//! - [`convert`]: value conversions for the K2 editors, formats, the value clipboard.
+//! - [`thumbs`]: output thumbnails.
+//!
+//! Scripts read `/panels/inspector/...`: `tab`, `mode` (`node`, `multi`, `document`), `node`,
+//! `type`, `rows` (id, label, group, kind, widget, visible), `values` (param id to the value's
+//! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
+//! `mask_inputs`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`.
+
+pub mod convert;
+pub mod doc_props;
+pub mod model;
+pub mod node_tab;
+pub mod panel;
+pub mod param_ui;
+pub mod thumbs;
+
+pub use panel::{InspectorPanel, InspectorTabs, PANEL_ID, TabUi};

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 terrane-core.workspace = true
+terrane-light.workspace = true
 wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
@@ -19,3 +20,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
+terrane-testkit.workspace = true
+png.workspace = true

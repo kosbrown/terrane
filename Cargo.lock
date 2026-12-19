@@ -3768,14 +3768,19 @@ dependencies = [
 name = "terrane-app"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "clap",
+ "crossbeam-channel",
  "eframe",
  "egui",
  "egui-wgpu",
  "egui_extras",
  "egui_kittest",
+ "glam",
+ "image",
  "pollster",
  "rfd",
+ "serde",
  "serde_json",
  "tempfile",
  "terrane-app-core",
@@ -3785,6 +3790,7 @@ dependencies = [
  "terrane-gpu-kernels",
  "terrane-light",
  "terrane-nodes",
+ "terrane-pack-trial",
  "terrane-panel-build",
  "terrane-panel-colors",
  "terrane-panel-graph",
@@ -3804,12 +3810,14 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "egui",
+ "png",
  "proptest",
  "serde",
  "serde_json",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
  "thiserror 2.0.21",
 ]
@@ -4261,8 +4269,13 @@ name = "terrane-panel-graph"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
 ]
 
@@ -4271,8 +4284,15 @@ name = "terrane-panel-inspector"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "glam",
+ "image",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
+ "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
 ]
 
@@ -4291,8 +4311,16 @@ name = "terrane-panel-sidebar"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
+ "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
  "terrane-ui-kit",
 ]
 
@@ -4301,8 +4329,15 @@ name = "terrane-panel-stack"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
+ "proptest",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
  "terrane-ui-kit",
 ]
 
@@ -4311,6 +4346,8 @@ name = "terrane-panel-viewport"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde",
+ "serde_json",
  "terrane-app-core",
  "terrane-core",
  "terrane-ui-kit",
@@ -4364,11 +4401,17 @@ dependencies = [
 name = "terrane-ui-kit"
 version = "0.1.0"
 dependencies = [
+ "eframe",
  "egui",
+ "egui_kittest",
+ "image",
+ "proptest",
+ "resvg",
  "serde",
  "serde_json",
  "terrane-color",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
@@ -4377,8 +4420,11 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "png",
  "pollster",
  "terrane-core",
+ "terrane-light",
+ "terrane-testkit",
  "thiserror 2.0.21",
  "wgpu",
 ]

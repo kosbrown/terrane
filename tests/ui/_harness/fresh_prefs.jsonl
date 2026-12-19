@@ -1,0 +1,11 @@
+# Harness check (M1 gaps r2): every run starts from fresh prefs. The Welcome sheet and its coach
+# marks show (a first start), and ending them records "coach_marks_done" in this run's own
+# prefs.json. run.sh --self-test runs this twice in a row per tier; with prefs shared between
+# runs the second run would find no coach marks.
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"wait": {"frames": 5}}

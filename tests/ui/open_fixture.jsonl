@@ -1,0 +1,82 @@
+# A6 open a fixture: the Welcome sheet closes when a document opens; sidebar tabs (Nodes,
+# Templates, Colors, Outline); node library search, insert by double-click and by dragging a row
+# onto the graph; favourites and recents; toolbar tools, preview resolution and pin; the compute
+# chip; Help > Welcome and the coach marks. Every edit is undone at the end.
+# Headless tier A: cargo test -p terrane-panel-sidebar --test sidebar_ui. In terrane-app (tiers A
+# and B) through tests/ui/_harness/run.sh.
+{"caption": "Welcome: recent files, templates, Open file, Import heightmap, New terrain", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"label": "Open file"}, {"label": "Import heightmap"}, {"label": "New terrain"}, {"label": "Blank", "role": "thumbnail"}, {"label": "Planet / Material Tile", "role": "thumbnail"}]}}
+{"assert": {"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true, "selected": true}}
+{"caption": "Opening a document closes the sheet", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/welcome/coach", "eq": null}, {"state": "/title", "eq": "Trial landscape - Terrane"}, {"not": {"label": "Welcome to Terrane", "role": "sheet"}}]}}
+{"caption": "Sidebar tabs", "seconds": 2}
+{"assert": {"state": "/panels/sidebar/tabs", "eq": ["Nodes", "Templates", "Colors", "Outline"]}}
+{"click": {"label": "Templates", "role": "tab"}}
+{"assert": {"all": [{"state": "/ui/sidebar_tab", "eq": "templates"}, {"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true}]}}
+{"click": {"label": "Colors", "role": "tab"}}
+{"assert": {"state": "/ui/sidebar_tab", "eq": "colors"}}
+{"click": {"label": "Outline", "role": "tab"}}
+{"assert": {"all": [{"state": "/ui/sidebar_tab", "eq": "outline"}, {"state": "/panels/sidebar/outline/shown", "eq": 10}]}}
+{"click": {"label": "Noise", "role": "row"}}
+{"assert": {"state": "/selection/nodes", "eq": [0]}}
+{"click": {"label": "Nodes", "role": "tab"}}
+{"caption": "Search the library and insert with a double-click", "seconds": 2}
+{"click": {"label": "Find a node", "role": "search"}}
+{"type": "blur"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
+{"wait": {"seconds": 0.5}}
+{"click": {"label": "Trial Blur", "role": "row"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 13}, {"state": "/selection/primary", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Trial Blur"}, {"state": "/title", "eq": "\u2022 Trial landscape - Terrane"}]}}
+{"caption": "Mark a favourite; favourites and recents head the list", "seconds": 2}
+{"click": {"label": "Add to favourites"}}
+{"click": {"label": "Clear search"}}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/query", "eq": ""}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Trial Blur", "role": "row", "index": 1}}}, "timeout": 5}
+{"assert": {"label": "Remove from favourites"}}
+{"caption": "Drag a node from the library onto the graph", "seconds": 2}
+{"click": {"label": "Find a node", "role": "search"}}
+{"type": "noise"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.noise"}}, "timeout": 5}
+{"drag": {"from": {"label": "Trial Noise", "role": "row"}, "to": {"pane": "editor", "uv": [0.85, 0.8]}, "steps": 10}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 12}}, "timeout": 5}
+{"assert": {"state": "/history/undo_label", "eq": "Add Trial Noise"}}
+{"caption": "Toolbar: tools, preview resolution, pin", "seconds": 2}
+{"assert": {"all": [{"target": {"label": "Navigate"}, "enabled": true}, {"target": {"label": "Paint", "role": "button"}, "enabled": false}, {"target": {"label": "Path", "role": "button"}, "enabled": false}, {"state": "/panels/toolbar/labels", "eq": true}, {"state": "/panels/toolbar/overflow", "eq": []}]}}
+{"click": {"label": "Navigate"}}
+{"assert": {"state": "/ui/tool", "eq": "navigate"}}
+{"click": {"label": "Preview resolution", "role": "menu_button"}}
+{"wait": {"until": {"label": "1024", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "1024", "role": "menu_item"}}
+{"wait": {"until": {"target": {"label": "Preview resolution", "role": "menu_button"}, "value": "1024"}}, "timeout": 5}
+{"click": {"label": "Pin"}}
+{"wait": {"until": {"target": {"label": "Pin", "role": "toggle"}, "selected": true}}, "timeout": 5}
+{"click": {"label": "Pin", "role": "toggle"}}
+{"wait": {"until": {"target": {"label": "Pin", "role": "button"}}}, "timeout": 5}
+{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/statusbar/compute", "contains": "thread"}, {"state": "/panels/statusbar/fallback", "eq": false}, {"label": "Compute", "role": "button"}]}}
+{"click": {"label": "Compute", "role": "button"}}
+{"wait": {"until": {"state": "/toasts", "contains": "Settings...: Not available yet."}}, "timeout": 5}
+{"caption": "Help > Welcome, then the three tips", "seconds": 2}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Welcome", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Welcome", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": true}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Next"}, "enabled": true}}, "timeout": 5}
+{"click": {"label": "Next"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 1}}, "timeout": 5}
+{"assert": {"label": "Your graph", "role": "popover"}}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"caption": "Undo both inserts", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}
+{"screenshot": "open_fixture.png"}
+{"dump_ui": "open_fixture.json"}

@@ -1,0 +1,48 @@
+# A7 viewport: orbit, pan, zoom, presets, projection, display modes and pinning on the
+# landscape fixture. Runs in tier A (terrane-app --offscreen) and tier B (xvfb-run).
+{"caption": "Open the landscape fixture and show the Stack node", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": "Isometric SW"}, {"state": "/panels/viewport/backend/light_maps", "eq": "ready"}, {"state": "/panels/viewport/image", "exists": true}]}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"caption": "Orbit with the left button", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.6]}, "to": {"pane": "viewport", "uv": [0.6, 0.5]}, "steps": 8}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/azimuth", "ne": 45}, {"state": "/panels/viewport/camera/preset", "eq": null}]}}
+{"screenshot": "orbit.png"}
+{"caption": "Pan with the middle button", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.5]}, "to": {"pane": "viewport", "uv": [0.3, 0.4]}, "button": "middle", "steps": 8}}
+{"assert": {"state": "/panels/viewport/camera/pivot/0", "ne": 8192}}
+{"caption": "Zoom with the wheel", "seconds": 2}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 120]}}
+{"assert": {"state": "/panels/viewport/camera/ortho_height", "lt": 20000}}
+{"screenshot": "pan_zoom.png"}
+{"caption": "Presets on the number keys and the menu", "seconds": 2}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"state": "/panels/viewport/camera/animating", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": "Top"}, {"state": "/panels/viewport/camera/elevation", "eq": 90}]}}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"wait": {"until": {"state": "/panels/viewport/camera/animating", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": "Perspective"}, {"state": "/panels/viewport/camera/projection", "eq": "Perspective"}]}}
+{"screenshot": "perspective.png"}
+{"action": "view.projection"}
+{"assert": {"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"state": "/panels/viewport/camera/animating", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/viewport/camera/preset", "eq": "Isometric SW"}}
+{"caption": "Display modes from the View popover", "seconds": 2}
+{"click": {"label": "Lit", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"label": "Display mode"}}, "timeout": 5}
+{"key": "Escape"}
+{"caption": "Pin the Stack node, then view another node", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [5]}}
+{"action": "graph.pin"}
+{"assert": {"state": "/panels/viewport/pinned", "eq": "Stack"}}
+{"action": "graph.view_node", "args": {"node": 1}}
+{"assert": {"state": "/panels/viewport/target/node", "eq": 5}}
+{"screenshot": "pinned.png"}
+{"click": {"label": "Pinned: Stack", "role": "button", "pane": "viewport"}}
+{"assert": {"all": [{"state": "/panels/viewport/pinned", "eq": null}, {"state": "/panels/viewport/target/node", "eq": 1}]}}
+{"dump_ui": "viewport_navigate.json"}

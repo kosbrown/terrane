@@ -1,0 +1,14 @@
+package = "A5"
+contact = "handoff note docs/dev/handoff/A5.md"
+
+[[request]]
+kind = "module"
+crate = "terrane-app"
+what = "register `terrane_panel_inspector::InspectorPanel::new()` in `crates/terrane-app/src/panels.rs` in place of the shell's inspector (PanelId \"inspector\", Slot::Inspector) and add `terrane-panel-inspector` to terrane-app's dependencies; optionally put `terrane_panel_inspector::InspectorTabs { build, view }` into the core's extensions so the Build and View tabs show the build panel's and the viewport's sections"
+why = "the inspector exists but is not in the binary yet; tests/ui/inspector_params.jsonl then runs in tiers A and B (today it passes headless in crates/panels/terrane-panel-inspector/tests/script.rs)"
+
+[[request]]
+kind = "dependency"
+crate = "terrane-panel-inspector"
+what = "record (already applied surgically by A5): dependencies terrane-color, glam, serde_json (workspace); dev-dependencies terrane-pack-trial, tempfile, image (workspace) and egui_kittest 0.38.1 without default features, feature snapshot; the matching terrane-panel-inspector entry in Cargo.lock"
+why = "gradients and palettes are terrane-color types; vectors and transforms are glam; probes publish JSON; integration tests load the trial pack and fixtures; the screenshot test renders through K1's CPU renderer without wgpu"

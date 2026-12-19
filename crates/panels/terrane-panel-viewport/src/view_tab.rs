@@ -1,4 +1,386 @@
-//! View tab
+//! View tab (plan 4 "Inspector tabs": View = display mode, sun, softness, AO, fog, exaggeration,
+//! water, grid, reference overlay). Owner: A7.
 //!
-//! Stub module written by E0a. Owner: A7. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! [`ViewOptions`] is the viewport's look; the panel keeps it in [`crate::ViewState`] (shared
+//! through `AppCtx::ext`, so the inspector's View tab and the viewport's own View popover edit
+//! the same value). [`view_tab_ui`] draws the controls. Water, grid and the reference overlay
+//! belong to the renderer features of V2 and the tools of A8; their controls are shown disabled
+//! with "Not available yet." until then.
+
+use egui::Ui;
+use serde::{Deserialize, Serialize};
+use terrane_app_core::panel::Extensions;
+use terrane_ui_kit::theme::controls;
+use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::slider_field::SliderField;
+
+/// How the viewport shades the terrain (plan 2.7 "Display modes").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayMode {
+    /// Sun, sky, AO and shadow maps, the output's colour.
+    #[default]
+    Lit,
+    /// The colour without the light maps.
+    Albedo,
+    /// Height as a colour ramp.
+    HeightRamp,
+    /// Slope as a colour ramp.
+    Slope,
+    /// Sky visibility only.
+    Ao,
+    /// Sun shadows only.
+    Shadow,
+    /// Surface normal as a colour.
+    Normal,
+    /// CDLOD levels tinted.
+    LodLevels,
+    /// The viewed mask over the terrain (V2).
+    MaskOverlay,
+    /// Contour lines (V2).
+    ContourOverlay,
+    /// Flat 2D map with tiling preview (V2).
+    Flat2d,
+}
+
+impl DisplayMode {
+    /// Every mode in menu order.
+    pub const ALL: [DisplayMode; 11] = [
+        DisplayMode::Lit,
+        DisplayMode::Albedo,
+        DisplayMode::HeightRamp,
+        DisplayMode::Slope,
+        DisplayMode::Ao,
+        DisplayMode::Shadow,
+        DisplayMode::Normal,
+        DisplayMode::LodLevels,
+        DisplayMode::MaskOverlay,
+        DisplayMode::ContourOverlay,
+        DisplayMode::Flat2d,
+    ];
+
+    /// The label in menus.
+    pub const fn label(self) -> &'static str {
+        match self {
+            DisplayMode::Lit => "Lit",
+            DisplayMode::Albedo => "Albedo",
+            DisplayMode::HeightRamp => "Height ramp",
+            DisplayMode::Slope => "Slope",
+            DisplayMode::Ao => "AO",
+            DisplayMode::Shadow => "Shadow",
+            DisplayMode::Normal => "Normal",
+            DisplayMode::LodLevels => "LOD levels",
+            DisplayMode::MaskOverlay => "Mask overlay",
+            DisplayMode::ContourOverlay => "Contour overlay",
+            DisplayMode::Flat2d => "Flat 2D",
+        }
+    }
+
+    /// Whether this build draws the mode (the overlays and Flat 2D come with V2).
+    pub const fn available(self) -> bool {
+        !matches!(
+            self,
+            DisplayMode::MaskOverlay | DisplayMode::ContourOverlay | DisplayMode::Flat2d
+        )
+    }
+
+    /// The modes that can be picked now.
+    pub fn available_modes() -> Vec<DisplayMode> {
+        Self::ALL.into_iter().filter(|m| m.available()).collect()
+    }
+
+    /// The mode with this label.
+    pub fn from_label(s: &str) -> Option<DisplayMode> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.label().eq_ignore_ascii_case(s))
+    }
+}
+
+/// The look of the viewport.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewOptions {
+    pub mode: DisplayMode,
+    /// Bearing towards the sun, degrees (0 north, 90 east).
+    pub sun_azimuth_deg: f64,
+    /// Sun elevation above the horizon, degrees (1 ... 90).
+    pub sun_elevation_deg: f64,
+    /// Angular radius of the sun disc (shadow softness), degrees.
+    pub softness_deg: f64,
+    /// Use the AO (sky visibility) map.
+    pub ao: bool,
+    /// Use the sun shadow map.
+    pub shadows: bool,
+    /// Height fog strength 0 ... 1.
+    pub fog: f64,
+    /// Vertical exaggeration of the displayed heights.
+    pub exaggeration: f64,
+    /// Water surface (V2).
+    pub water: bool,
+    /// Grid overlay (V2).
+    pub grid: bool,
+    /// Reference overlay (A8).
+    pub reference: bool,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self {
+            mode: DisplayMode::Lit,
+            sun_azimuth_deg: 315.0,
+            sun_elevation_deg: 35.0,
+            softness_deg: 0.267,
+            ao: true,
+            shadows: true,
+            fog: 0.0,
+            exaggeration: 1.0,
+            water: false,
+            grid: false,
+            reference: false,
+        }
+    }
+}
+
+/// Range of the exaggeration slider.
+pub const EXAGGERATION_RANGE: (f64, f64) = (0.25, 4.0);
+/// Range of the softness slider (degrees).
+pub const SOFTNESS_RANGE: (f64, f64) = (0.1, 5.0);
+
+impl ViewOptions {
+    /// Values clamped to their ranges (non-finite values take the default).
+    pub fn clamped(mut self) -> Self {
+        let d = ViewOptions::default();
+        let fix = |v: f64, lo: f64, hi: f64, def: f64| {
+            if v.is_finite() { v.clamp(lo, hi) } else { def }
+        };
+        self.sun_azimuth_deg =
+            crate::camera_ctrl::wrap_deg(fix(self.sun_azimuth_deg, -1e6, 1e6, d.sun_azimuth_deg));
+        self.sun_elevation_deg = fix(self.sun_elevation_deg, 1.0, 90.0, d.sun_elevation_deg);
+        self.softness_deg = fix(
+            self.softness_deg,
+            SOFTNESS_RANGE.0,
+            SOFTNESS_RANGE.1,
+            d.softness_deg,
+        );
+        self.fog = fix(self.fog, 0.0, 1.0, d.fog);
+        self.exaggeration = fix(
+            self.exaggeration,
+            EXAGGERATION_RANGE.0,
+            EXAGGERATION_RANGE.1,
+            d.exaggeration,
+        );
+        if !self.mode.available() {
+            self.mode = DisplayMode::Lit;
+        }
+        self
+    }
+
+    /// Whether `other` needs new light maps (sun, softness or exaggeration changed).
+    pub fn light_maps_differ(&self, other: &ViewOptions) -> bool {
+        self.sun_azimuth_deg != other.sun_azimuth_deg
+            || self.sun_elevation_deg != other.sun_elevation_deg
+            || self.softness_deg != other.softness_deg
+            || self.exaggeration != other.exaggeration
+    }
+}
+
+/// Draw the View tab; returns true when a value changed.
+pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
+    let before = *v;
+    controls::section_header(ui, "Display");
+    let modes = DisplayMode::available_modes();
+    let labels: Vec<&str> = modes.iter().map(|m| m.label()).collect();
+    let mut idx = modes.iter().position(|m| *m == v.mode).unwrap_or(0);
+    ui.horizontal(|ui| {
+        controls::label(ui, "Display mode");
+        ui.add(PopupMenu::new("Display mode", &mut idx, &labels).width(150.0));
+    });
+    if let Some(m) = modes.get(idx) {
+        v.mode = *m;
+    }
+    ui.add_space(8.0);
+    controls::section_header(ui, "Sun");
+    ui.add(
+        SliderField::new("Sun azimuth", &mut v.sun_azimuth_deg, 0.0..=360.0)
+            .decimals(0)
+            .suffix("\u{b0}"),
+    );
+    ui.add(
+        SliderField::new("Sun elevation", &mut v.sun_elevation_deg, 1.0..=90.0)
+            .decimals(0)
+            .suffix("\u{b0}"),
+    );
+    ui.add(
+        SliderField::new(
+            "Softness",
+            &mut v.softness_deg,
+            SOFTNESS_RANGE.0..=SOFTNESS_RANGE.1,
+        )
+        .decimals(2)
+        .suffix("\u{b0}"),
+    );
+    controls::checkbox(ui, &mut v.shadows, "Shadows");
+    controls::checkbox(ui, &mut v.ao, "AO");
+    ui.add_space(8.0);
+    controls::section_header(ui, "Scene");
+    ui.add(SliderField::new("Fog", &mut v.fog, 0.0..=1.0).decimals(2));
+    ui.add(
+        SliderField::new(
+            "Exaggeration",
+            &mut v.exaggeration,
+            EXAGGERATION_RANGE.0..=EXAGGERATION_RANGE.1,
+        )
+        .decimals(2)
+        .suffix("\u{d7}"),
+    );
+    ui.add_enabled_ui(false, |ui| {
+        controls::checkbox(ui, &mut v.water, "Water")
+            .on_disabled_hover_text("Water: Not available yet.");
+        controls::checkbox(ui, &mut v.grid, "Grid")
+            .on_disabled_hover_text("Grid: Not available yet.");
+        controls::checkbox(ui, &mut v.reference, "Reference overlay")
+            .on_disabled_hover_text("Reference overlay: Not available yet.");
+    });
+    *v = v.clamped();
+    *v != before
+}
+
+/// The inspector's View tab (plan 4 "Inspector tabs"): [`view_tab_ui`] on the viewport's shared
+/// [`crate::ViewState`] in `ext`. A change is written back, and the viewport takes it on its next
+/// frame (it compares the shared value with what it last wrote). Before the viewport has drawn
+/// once there is nothing to edit, and the tab says so. Returns true when a value changed.
+///
+/// The app installs this as `InspectorTabs::view` (terrane-app `panels::install_tabs`).
+pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
+    let Some(mut s) = ext.get::<crate::ViewState>().copied() else {
+        controls::label(ui, "The viewport is not open.");
+        return false;
+    };
+    let mut v = s.view;
+    if !view_tab_ui(ui, &mut v) {
+        return false;
+    }
+    s.view = v;
+    ext.insert(s);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modes_have_labels_and_availability() {
+        assert_eq!(DisplayMode::default(), DisplayMode::Lit);
+        assert_eq!(DisplayMode::ALL.len(), 11);
+        assert_eq!(DisplayMode::available_modes().len(), 8);
+        for m in DisplayMode::ALL {
+            assert_eq!(DisplayMode::from_label(m.label()), Some(m));
+        }
+        assert_eq!(
+            DisplayMode::from_label("height RAMP"),
+            Some(DisplayMode::HeightRamp)
+        );
+        assert_eq!(DisplayMode::from_label("x"), None);
+        assert!(!DisplayMode::Flat2d.available());
+    }
+
+    #[test]
+    fn options_clamp_and_compare() {
+        let v = ViewOptions {
+            sun_azimuth_deg: -45.0,
+            sun_elevation_deg: 0.0,
+            softness_deg: f64::NAN,
+            fog: 3.0,
+            exaggeration: 100.0,
+            mode: DisplayMode::Flat2d,
+            ..ViewOptions::default()
+        }
+        .clamped();
+        assert_eq!(v.sun_azimuth_deg, 315.0);
+        assert_eq!(v.sun_elevation_deg, 1.0);
+        assert_eq!(v.softness_deg, 0.267);
+        assert_eq!(v.fog, 1.0);
+        assert_eq!(v.exaggeration, 4.0);
+        assert_eq!(v.mode, DisplayMode::Lit);
+        let d = ViewOptions::default();
+        assert!(!d.light_maps_differ(&ViewOptions { fog: 0.5, ..d }));
+        assert!(d.light_maps_differ(&ViewOptions {
+            sun_elevation_deg: 10.0,
+            ..d
+        }));
+        let j = serde_json::to_value(d).unwrap();
+        assert_eq!(j["mode"], "lit");
+        let back: ViewOptions =
+            serde_json::from_value(serde_json::json!({"mode": "slope"})).unwrap();
+        assert_eq!(back.mode, DisplayMode::Slope);
+        assert_eq!(back.exaggeration, 1.0);
+    }
+
+    #[test]
+    fn view_tab_draws_and_reports_no_change_without_input() {
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions::default();
+        let mut changed = true;
+        crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            changed = view_tab_ui(ui, &mut v);
+        });
+        assert!(!changed);
+        let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        assert!(reg.by_label("Display mode").is_some());
+        assert!(reg.by_label("Sun azimuth").is_some());
+    }
+
+    #[test]
+    fn the_shared_view_tab_edits_the_viewport_state() {
+        use egui::{Event, PointerButton, Pos2, RawInput};
+        let ctx = egui::Context::default();
+        let mut ext = Extensions::new();
+        // nothing to edit before the viewport drew once
+        let mut changed = true;
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            changed = shared_view_tab_ui(ui, &mut ext);
+        });
+        assert!(!changed);
+        assert!(ext.get::<crate::ViewState>().is_none());
+        let before = crate::ViewState::default();
+        ext.insert(before);
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            changed = shared_view_tab_ui(ui, &mut ext);
+        });
+        assert!(!changed);
+        assert_eq!(ext.get::<crate::ViewState>().copied(), Some(before));
+        // click the Shadows checkbox
+        let at: Pos2 = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+            .by_label("Shadows")
+            .expect("Shadows")
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut any = false;
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+            vec![],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                any |= shared_view_tab_ui(ui, &mut ext);
+            });
+        }
+        assert!(any);
+        let after = ext.get::<crate::ViewState>().copied().expect("state");
+        assert_eq!(after.view.shadows, !before.view.shadows);
+        assert_eq!(after.camera, before.camera);
+    }
+}

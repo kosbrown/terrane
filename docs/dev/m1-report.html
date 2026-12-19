@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrane M1 report: the app shell is complete</title>
+<style>
+  :root {
+    --bg: #17181b; --panel: #1f2024; --card: #26282d; --hover: #2b2d33; --field: #141518;
+    --canvas: #121316; --line: #2e3036; --line-strong: #3d4048;
+    --ink: #e7e8eb; --dim: #9a9ea7; --accent: #3d8bfd; --accent-tint: #3d8bfd26; --primary: #2f6fd0;
+    --ok: #58c27d; --warn: #e5a73b; --err: #f0685f;
+    --k-height: #c9ccd3; --k-mask: #58c27d; --k-water: #4aa8e8; --k-color: #e58a5a; --k-path: #c78bf0; --k-points: #e5a73b;
+    --mono: "JetBrains Mono", ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+  }
+  .page { max-width: 1280px; margin: 0 auto; padding: 32px 32px 48px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 12px; }
+  h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 0 0 8px; }
+  a { color: var(--accent); }
+  .dim { color: var(--dim); }
+  .mono, code { font-family: var(--mono); font-size: 12.5px; }
+  code { background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px 22px; margin-top: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+  .hero { display: grid; grid-template-columns: 1.1fr 2fr; gap: 24px; align-items: start; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 4px;
+         font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .tag.ok { color: var(--ok); border-color: #58c27d66; background: #58c27d1a; }
+  .tag.warn { color: var(--warn); border-color: #e5a73b66; background: #e5a73b1a; }
+  .tag.acc { color: var(--accent); border-color: #3d8bfd66; background: var(--accent-tint); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi .v { font-family: var(--mono); font-size: 24px; font-weight: 500; line-height: 1.2; }
+  .kpi .l { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .kpi .v.ok { color: var(--ok); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid2 > * { min-width: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--dim); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.n, th.n { text-align: right; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+  td.c { font-family: var(--mono); font-size: 12.5px; color: var(--accent); white-space: nowrap; }
+  td.id { font-family: var(--mono); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+  tr.total td { font-weight: 600; border-top: 1px solid var(--line-strong); }
+  .good { color: var(--ok); }
+  .diagram { width: 100%; height: auto; display: block; }
+  ul.plain { margin: 0; padding-left: 18px; }
+  ul.plain li { margin: 3px 0; }
+  .owner { font-family: var(--mono); font-size: 12px; color: var(--accent); white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12px; color: var(--dim); margin-top: 10px; }
+  .sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; border: 1px solid; }
+  figure { margin: 0; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--canvas); }
+  figcaption { font-size: 12.5px; color: var(--dim); margin-top: 8px; }
+  .shots { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
+  .shots .side { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  .inspector-shot img { max-width: 300px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<section class="hero" style="margin-top:0">
+  <div>
+    <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap"><span class="tag ok">M1 complete</span><span class="tag acc">App shell</span></div>
+    <h1>Terrane M1 report</h1>
+    <p class="dim">The app shell: UI kit, hosts and panels, state and undo, engine bridge, automation,
+      graph, stack, inspector and sidebar, light kernels, viewport renderer, GPU robustness.</p>
+    <p class="dim mono" style="font-size:12px">2026-12-19 · branch claude/terrane-app-shell · 4 cores, no GPU (lavapipe, Xvfb) · Rust 1.97.0</p>
+  </div>
+  <div>
+    <div class="kpis">
+      <div class="card kpi"><div class="v ok">1465</div><div class="l">tests passed in <code>cargo xtask ci --all</code> (0 failed, 0 ignored)</div></div>
+      <div class="card kpi"><div class="v">806 s</div><div class="l">quick tier, 44 crates, 122 test binaries</div></div>
+      <div class="card kpi"><div class="v ok">28 / 28</div><div class="l">UI script runs passed (tier A offscreen + tier B window)</div></div>
+      <div class="card kpi"><div class="v">+564</div><div class="l">tests since the M0 exit check (901)</div></div>
+      <div class="card kpi"><div class="v">13</div><div class="l">M1 work packages, plus 4 verifier lenses and 2 gap rounds</div></div>
+      <div class="card kpi"><div class="v ok">1</div><div class="l">defect found by the final check, fixed with a test</div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>App architecture</h2>
+  <p class="dim">One <code>AppCore</code> runs in two hosts. Panels read and write <code>AppState</code> only through edits and actions.
+    The UI thread never waits: evaluation, page cutting and light maps run on worker threads.</p>
+  <svg class="diagram" viewBox="0 0 1200 560" role="img" aria-label="Architecture of the Terrane app shell">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#9a9ea7"/>
+      </marker>
+      <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#3d8bfd"/>
+      </marker>
+    </defs>
+    <style>
+      .bx { fill: #26282d; stroke: #3d4048; stroke-width: 1; }
+      .grp { fill: none; stroke: #2e3036; stroke-width: 1; stroke-dasharray: 4 4; }
+      .t { fill: #e7e8eb; font: 600 14px Inter, system-ui, sans-serif; }
+      .s { fill: #9a9ea7; font: 12px Inter, system-ui, sans-serif; }
+      .m { fill: #9a9ea7; font: 11px "JetBrains Mono", ui-monospace, monospace; }
+      .gl { fill: #9a9ea7; font: 600 11px Inter, system-ui, sans-serif; letter-spacing: .06em; }
+      .ln { stroke: #9a9ea7; stroke-width: 1.4; fill: none; }
+      .la { stroke: #3d8bfd; stroke-width: 1.6; fill: none; }
+    </style>
+
+    <!-- UI thread group -->
+    <rect class="grp" x="10" y="10" width="760" height="330" rx="8"/>
+    <text class="gl" x="24" y="30">UI THREAD (egui)</text>
+
+    <!-- Hosts -->
+    <rect class="bx" x="24" y="44" width="220" height="92" rx="6"/>
+    <text class="t" x="38" y="68">Hosts</text>
+    <text class="s" x="38" y="88">eframe window (tier B)</text>
+    <text class="s" x="38" y="106">kittest --offscreen (tier A)</text>
+    <text class="m" x="38" y="126">terrane-app · A0</text>
+
+    <!-- AppCore -->
+    <rect class="bx" x="24" y="156" width="220" height="80" rx="6" style="stroke:#3d8bfd"/>
+    <text class="t" x="38" y="180">AppCore</text>
+    <text class="s" x="38" y="200">layout, keymap, menus, palette</text>
+    <text class="m" x="38" y="222">terrane-app-core · A0 A1</text>
+
+    <!-- Automation -->
+    <rect class="bx" x="24" y="256" width="220" height="70" rx="6"/>
+    <text class="t" x="38" y="280">Automation</text>
+    <text class="s" x="38" y="298">scripts, probes, goldens</text>
+    <text class="m" x="38" y="316">A2</text>
+
+    <!-- Panels -->
+    <rect class="bx" x="284" y="44" width="230" height="282" rx="6"/>
+    <text class="t" x="298" y="68">Panels (Panel trait)</text>
+    <g class="s">
+      <text x="298" y="94">Graph · A3</text>
+      <text x="298" y="116">Stack · A4</text>
+      <text x="298" y="138">Inspector · A5</text>
+      <text x="298" y="160">Sidebar, toolbar, status · A6</text>
+      <text x="298" y="182">Welcome, coach marks · A6</text>
+      <text x="298" y="204">Viewport panel · A7</text>
+    </g>
+    <text class="s" x="298" y="236">UI kit: tokens, widgets,</text>
+    <text class="s" x="298" y="254">editors, hit registry</text>
+    <text class="m" x="298" y="276">terrane-ui-kit · K1 K2</text>
+    <rect x="298" y="292" width="10" height="10" rx="2" fill="#c9ccd3"/><rect x="312" y="292" width="10" height="10" rx="2" fill="#58c27d"/>
+    <rect x="326" y="292" width="10" height="10" rx="2" fill="#4aa8e8"/><rect x="340" y="292" width="10" height="10" rx="2" fill="#e58a5a"/>
+    <rect x="354" y="292" width="10" height="10" rx="2" fill="#c78bf0"/><rect x="368" y="292" width="10" height="10" rx="2" fill="#e5a73b"/>
+    <text class="m" x="386" y="301">data kinds</text>
+
+    <!-- State / undo -->
+    <rect class="bx" x="554" y="44" width="200" height="120" rx="6"/>
+    <text class="t" x="568" y="68">AppState</text>
+    <text class="s" x="568" y="90">Document, Selection, Prefs</text>
+    <text class="s" x="568" y="110">Edit → undo History</text>
+    <text class="s" x="568" y="130">Action dispatch</text>
+    <text class="m" x="568" y="152">A1</text>
+
+    <!-- Render bridge -->
+    <rect class="bx" x="554" y="186" width="200" height="140" rx="6"/>
+    <text class="t" x="568" y="210">Render bridge</text>
+    <text class="s" x="568" y="232">rungs → pages (jobs)</text>
+    <text class="s" x="568" y="252">texel budget per frame</text>
+    <text class="s" x="568" y="272">camera, picking</text>
+    <text class="m" x="568" y="314">terrane-app · A7</text>
+
+    <!-- Worker group -->
+    <rect class="grp" x="800" y="10" width="390" height="330" rx="8"/>
+    <text class="gl" x="814" y="30">WORKER THREADS (named, ops::par)</text>
+
+    <!-- Engine bridge -->
+    <rect class="bx" x="814" y="44" width="362" height="92" rx="6" style="stroke:#3d8bfd"/>
+    <text class="t" x="828" y="68">Engine bridge → PreviewSession</text>
+    <text class="s" x="828" y="88">preview ladder, tiles, cancel on edit, generations only grow</text>
+    <text class="m" x="828" y="122">A1 · terrane-core Engine, EvalPool (M0)</text>
+
+    <!-- Light kernels -->
+    <rect class="bx" x="814" y="156" width="174" height="170" rx="6"/>
+    <text class="t" x="828" y="180">Light kernels</text>
+    <text class="s" x="828" y="202">max pyramid</text>
+    <text class="s" x="828" y="220">horizon scan (AO)</text>
+    <text class="s" x="828" y="238">sun sweep, soft shadow</text>
+    <text class="s" x="828" y="256">sky table, sun position</text>
+    <text class="s" x="828" y="274">pick rays</text>
+    <text class="m" x="828" y="314">terrane-light · L1</text>
+
+    <!-- Nodes -->
+    <rect class="bx" x="1002" y="156" width="174" height="170" rx="6"/>
+    <text class="t" x="1016" y="180">Node registry</text>
+    <text class="s" x="1016" y="202">trial pack (32 nodes)</text>
+    <text class="s" x="1016" y="220">behind trial-nodes</text>
+    <text class="s" x="1016" y="250">M2: 19 real packs</text>
+    <text class="m" x="1016" y="314">terrane-nodes</text>
+
+    <!-- GPU group -->
+    <rect class="grp" x="10" y="370" width="1180" height="180" rx="8"/>
+    <text class="gl" x="24" y="390">GPU (wgpu 30 on Vulkan · lavapipe / llvmpipe here)</text>
+
+    <rect class="bx" x="24" y="404" width="420" height="132" rx="6"/>
+    <text class="t" x="38" y="428">Viewport renderer</text>
+    <text class="s" x="38" y="450">CDLOD terrain on page levels, sky, lighting</text>
+    <text class="s" x="38" y="470">Isometric default: ortho, az 45°, el 35.264°</text>
+    <text class="s" x="38" y="490">orbit, perspective, 10 presets; software triangle budget</text>
+    <text class="m" x="38" y="522">terrane-view · V1</text>
+
+    <rect class="bx" x="484" y="404" width="300" height="132" rx="6"/>
+    <text class="t" x="498" y="428">egui-wgpu</text>
+    <text class="s" x="498" y="450">window surface, UI drawing</text>
+    <text class="s" x="498" y="470">viewport texture in the panel</text>
+    <text class="m" x="498" y="522">eframe · A0</text>
+
+    <rect class="bx" x="824" y="404" width="352" height="132" rx="6"/>
+    <text class="t" x="838" y="428">GPU compute lane</text>
+    <text class="s" x="838" y="450">pool, bounded waits (watchdog), device-loss</text>
+    <text class="s" x="838" y="470">recovery, fault injection, heap budget;</text>
+    <text class="s" x="838" y="490">CPU fallback (the CPU is the reference)</text>
+    <text class="m" x="838" y="522">terrane-gpu · GP1a (M0) GP1b</text>
+
+    <!-- arrows -->
+    <path class="ln" d="M134 136 V156" marker-end="url(#ar)"/>
+    <path class="ln" d="M134 256 V236" marker-end="url(#ar)"/>
+    <path class="ln" d="M244 196 H284" marker-end="url(#ar)"/>
+    <path class="ln" d="M514 104 H554" marker-end="url(#ar)"/>
+    <text class="m" x="516" y="96">Edit</text>
+    <path class="la" d="M754 90 H814" marker-end="url(#arA)"/>
+    <text class="m" x="760" y="82" fill="#3d8bfd">request</text>
+    <path class="la" d="M814 116 H774 V230 H754" marker-end="url(#arA)"/>
+    <text class="m" x="776" y="150" fill="#3d8bfd">rungs</text>
+    <path class="ln" d="M900 326 V346 H660 V326" marker-end="url(#ar)"/>
+    <text class="m" x="700" y="360">light maps</text>
+    <path class="ln" d="M1089 156 V136" marker-end="url(#ar)"/>
+    <path class="ln" d="M600 326 V356 H400 V404" marker-end="url(#ar)"/>
+    <text class="m" x="408" y="352">pages, camera</text>
+    <path class="ln" d="M514 300 H534 V404" marker-end="url(#ar)" style="stroke-dasharray:4 3"/>
+    <text class="m" x="540" y="396">UI drawing</text>
+    <path class="ln" d="M1000 136 V146 H1196 V470 H1176" marker-end="url(#ar)" style="stroke-dasharray:4 3"/>
+    <text class="m" x="1110" y="362">GPU kernels</text>
+    <text class="m" x="1110" y="376">(M2)</text>
+  </svg>
+  <div class="legend">
+    <span><span class="sw" style="border-color:#3d8bfd;background:#26282d"></span>main data path</span>
+    <span><span class="sw" style="border-color:#3d4048;background:#26282d"></span>component (crate · package)</span>
+    <span><span class="sw" style="border-color:#2e3036;border-style:dashed;background:transparent"></span>thread or device group</span>
+  </div>
+</section>
+
+<section>
+  <h2>Screenshots (real window under Xvfb, llvmpipe + lavapipe)</h2>
+  <div class="shots">
+    <figure>
+      <img src="m1/m1-final-main.png" alt="Main window with the landscape fixture in the Isometric view">
+      <figcaption>Main window. <code>trial-landscape.terrane</code> is open; the viewport shows the Stack node in the default
+        Isometric view (orthographic, azimuth 45°, elevation 35.3°). Window 1600 x 1000.</figcaption>
+    </figure>
+    <div class="side">
+      <figure class="inspector-shot">
+        <img src="m1/m1-final-inspector-pane.png" alt="Inspector pane with the Noise node">
+        <figcaption>Inspector, Noise node: seed with Dice, sliders with units, stepper, output, help.
+          <a href="m1/m1-final-inspector.png">Full window</a>.</figcaption>
+      </figure>
+    </div>
+  </div>
+  <figure style="margin-top:20px">
+    <img src="m1/m1-final-welcome.png" alt="Welcome sheet at the first start">
+    <figcaption>Welcome sheet at the first start. Blank is the only installed template (1 of 13).</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>The 13 M1 work packages</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Title</th><th>Crate</th><th class="n">Lines</th><th class="n">Tests</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td class="id">K1</td><td>UI kit base: tokens, theme, fonts, icons, hit registry, 16 widgets</td><td class="c">terrane-ui-kit</td><td class="n" rowspan="1">9,992</td><td class="n">103</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">K2</td><td>UI kit editors: colour, curve, gradient, dial, layer list, table</td><td class="c">terrane-ui-kit</td><td class="n dim">(above)</td><td class="n dim">(above)</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A0</td><td>App hosts and panel trait</td><td class="c">terrane-app, -app-core</td><td class="n">5,949</td><td class="n">54</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A1</td><td>State, actions, undo and engine bridge</td><td class="c">terrane-app-core</td><td class="n">14,315</td><td class="n">103</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A2</td><td>Automation: scripts, probes, goldens, recording</td><td class="c">terrane-app-core</td><td class="n dim">(above)</td><td class="n dim">(above)</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A3</td><td>Graph panel</td><td class="c">terrane-panel-graph</td><td class="n">4,145</td><td class="n">45</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A4</td><td>Stack panel</td><td class="c">terrane-panel-stack</td><td class="n">2,612</td><td class="n">32</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A5</td><td>Inspector panel</td><td class="c">terrane-panel-inspector</td><td class="n">4,595</td><td class="n">37</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A6</td><td>Sidebar, toolbar, status bar, welcome</td><td class="c">terrane-panel-sidebar</td><td class="n">4,690</td><td class="n">42</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">L1</td><td>Light kernels</td><td class="c">terrane-light</td><td class="n">3,304</td><td class="n">35</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">V1</td><td>Viewport renderer core</td><td class="c">terrane-view</td><td class="n">3,939</td><td class="n">45</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">A7</td><td>Viewport panel and render bridge</td><td class="c">terrane-panel-viewport</td><td class="n">3,585</td><td class="n">38</td><td><span class="tag ok">done</span></td></tr>
+      <tr><td class="id">GP1b</td><td>GPU runtime, robustness part</td><td class="c">terrane-gpu</td><td class="n">4,423</td><td class="n">78</td><td><span class="tag ok">done</span></td></tr>
+    </tbody>
+  </table>
+  <p class="dim" style="margin-top:10px">Lines: <code>src/</code> of the whole crate. Tests: from the CI run (A6: 41 in CI plus the test added by the final check).
+    Also in M1: Q1a-light (light kernels in the bench baseline), verifiers for app, viewport, threads and GPU, and look, and two gap rounds (57 commits).</p>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>Test results</h2>
+    <table>
+      <thead><tr><th>Step of <code>cargo xtask ci --all</code></th><th>Result</th><th class="n">Time</th></tr></thead>
+      <tbody>
+        <tr><td>fmt, names, one wgpu (30.0.2), no wgpu in headless crates</td><td class="good">ok</td><td class="n">7 s</td></tr>
+        <tr><td>clippy <code>-D warnings</code>, every crate group</td><td class="good">ok</td><td class="n">32 s</td></tr>
+        <tr><td>tests, 38 headless crates</td><td class="good">ok</td><td class="n">480 s</td></tr>
+        <tr><td>tests, terrane-app and terrane-view</td><td class="good">ok</td><td class="n">16 s</td></tr>
+        <tr><td>tests, GPU crates on lavapipe</td><td class="good">ok</td><td class="n">175 s</td></tr>
+        <tr><td>trial GPU kernels (rule 12)</td><td class="good">ok</td><td class="n">57 s</td></tr>
+        <tr><td>CLI binary tests</td><td class="good">ok</td><td class="n">39 s</td></tr>
+        <tr class="total"><td>1465 passed · 0 failed · 0 ignored</td><td class="good">ok</td><td class="n">806 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h2>Outside the CI command</h2>
+    <table>
+      <thead><tr><th>Check</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td><code>terrane-app</code> tests with <code>trial-nodes</code>, GPU tests on lavapipe (22 camera goldens)</td><td class="good">54 / 54</td></tr>
+        <tr><td>UI scripts, tiers A and B (<code>tests/ui/_harness/run.sh</code>, 14 scripts)</td><td class="good" style="white-space:nowrap">28 / 28 ok (175 s)</td></tr>
+        <tr><td>Sidebar crate after the final fix</td><td class="good">42 / 42</td></tr>
+        <tr><td>App under <code>xvfb-run</code>: open fixture, Isometric view, Welcome, inspector</td><td class="good" style="white-space:nowrap">screenshots ok</td></tr>
+      </tbody>
+    </table>
+    <h3 style="margin-top:16px">Fixed by the final check</h3>
+    <p>The node library list lost height every frame until it showed about one row. It measured from the
+      side panel's <code>min_rect</code>, which fills the panel. Now it measures from the cursor, with a test.
+      <span class="owner">A6</span></p>
+  </div>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>Frozen</h2>
+    <ul class="plain">
+      <li>Node contract and GPU contract part A: frozen since M0. No change in M1.</li>
+      <li>Thread rules: frozen since M0. The UI thread never waits for evaluation; every app thread has a name.</li>
+      <li>Approved names (<code>docs/names.md</code>).</li>
+      <li>Additive only: <code>PreviewEvent::Tile</code>, <code>ViewRenderer::set_terrain_page_texels</code>.</li>
+    </ul>
+    <h3 style="margin-top:14px">Not frozen</h3>
+    <ul class="plain">
+      <li><code>Panel</code> trait and <code>AppCtx</code>, the script language (additive changes allowed).</li>
+      <li>GPU contract part B (kernel side): draft until GP4b and GP5.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Stubbed for M2 and M3</h2>
+    <table>
+      <tbody>
+        <tr><td>19 real node packs</td><td class="owner">N01-N19 · M2</td></tr>
+        <tr><td>GPU self-test and kernels (no node runs on the GPU in the app)</td><td class="owner">GP2-GP4b · M2</td></tr>
+        <tr><td>Viewport water, points, overlays, Flat 2D</td><td class="owner">V2 · M2</td></tr>
+        <tr><td>Move, Path, Paint, Region tools</td><td class="owner">A8 · M2</td></tr>
+        <tr><td>Colour library panel</td><td class="owner">A10 · M2</td></tr>
+        <tr><td>Build pipeline, export, build panel, CLI build</td><td class="owner">B2-B4, A9 · M3</td></tr>
+        <tr><td>Settings window, shell polish</td><td class="owner">A11 · M3</td></tr>
+        <tr><td>Templates (12 of 13)</td><td class="owner">D3 · M4</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>Known issues</h2>
+  <table>
+    <thead><tr><th>Issue</th><th>Owner</th></tr></thead>
+    <tbody>
+      <tr><td>App compute executor has no RAM budget, loss callback or evaluation pool (no node uses the GPU yet).</td><td class="owner">A0 + GP2</td></tr>
+      <tr><td>A0 test scene still rendered once at start-up with a blocking wait.</td><td class="owner">A0</td></tr>
+      <tr><td>Light maps converted to R8 on the UI thread (38-57 ms once per sun change at 4096).</td><td class="owner">V1 / A7</td></tr>
+      <tr><td>No pixel test of CDLOD seams without skirts.</td><td class="owner">V1</td></tr>
+      <tr><td><code>wait idle</code> does not include the viewport's busy flag.</td><td class="owner">A2</td></tr>
+      <tr><td>A failed save names the assets folder instead of the file.</td><td class="owner">A1</td></tr>
+      <tr><td>Command-line theme, scale and compute can be saved to prefs.</td><td class="owner">A1</td></tr>
+      <tr><td>No CJK or emoji font (boxes, no crash).</td><td class="owner">K1</td></tr>
+      <tr><td>Linear float sliders; no keyboard navigation in the graph; no cross-stack drag.</td><td class="owner">A5 · A3 · A4</td></tr>
+      <tr><td>Goldens are lavapipe images; hardware needs its own.</td><td class="owner">A7</td></tr>
+      <tr><td>CI does not run the UI scripts or the <code>trial-nodes</code> app tests; run them by hand.</td><td class="owner">E0a</td></tr>
+      <tr><td>Real device loss on hardware not tested (no GPU here).</td><td class="owner">A0, GP1b</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>What is next: M2, the node packs</h2>
+  <div class="grid2">
+    <div>
+      <p>M2 writes the 19 real node packs (N01-N19: basic, landform, path, route, paint, surface, rock, compose,
+        import, form3d, erosion, water, aeolian, ice, life, datamaps, color, weather, carto) against the frozen
+        node contract, in parallel.</p>
+      <p>The app needs no change to show them: the library, graph, stack and inspector read the registry and the
+        node specs.</p>
+    </div>
+    <div>
+      <ul class="plain">
+        <li>GP2: GPU self-test, calibration, measured cost model. GP3, GP4a, GP4b: noise, blur and thermal kernels.</li>
+        <li>V2: water pass, points, overlays, Flat 2D in the viewport.</li>
+        <li>A8: viewport tools (Move, Path, Paint, Region). A10: colour library panel.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>Terrane M1 report · source: <code>docs/dev/m1-report.md</code> · All rights reserved.</footer>
+</div>
+</body>
+</html>

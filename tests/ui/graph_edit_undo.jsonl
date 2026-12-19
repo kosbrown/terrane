@@ -1,0 +1,75 @@
+# A3 graph panel: edit the landscape fixture with the pointer and the keyboard, undo every step.
+# Port targets are "in:<id>" / "out:<id>" (a node may have an input and an output with one id).
+# Headless tier A: cargo test -p terrane-panel-graph --test graph_panel. In terrane-app once the
+# graph panel is in the panel registration list (I0, crates/terrane-app/src/panels.rs).
+{"caption": "Open the landscape fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"target": {"node": 9}}}, "timeout": 5}
+{"assert": {"all": [{"state": "/tabs/editor", "eq": "graph"}, {"state": "/panels/graph/drawn/nodes", "eq": 10}, {"state": "/panels/graph/drawn/wires", "eq": 12}, {"state": "/panels/graph/drawn/text", "eq": true}]}}
+{"caption": "A loop is refused", "seconds": 2}
+{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 1, "port": "in:height"}, "steps": 8}}
+{"assert": {"all": [{"state": "/panels/graph/message", "eq": "This would create a loop"}, {"state": "/toasts", "contains": "This would create a loop"}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "A new wire into a variadic input, then undo", "seconds": 2}
+{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"node": 5, "port": "in:layers"}, "steps": 8}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Connect"}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 12}, {"state": "/history/can_redo", "eq": true}]}}
+{"caption": "Move a node: the whole drag is one undo step", "seconds": 2}
+{"drag": {"from": {"node": 9}, "to": {"pane": "editor", "uv": [0.2, 0.75]}, "steps": 10}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Move nodes"}, {"state": "/history/len", "eq": 1}, {"state": "/selection/nodes", "eq": [9]}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"state": "/history/can_undo", "eq": false}}
+{"caption": "Delete bridges the gap; undo and redo", "seconds": 2}
+{"click": {"node": 1}}
+{"key": "Delete"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/doc/edges", "eq": 11}, {"state": "/history/undo_label", "eq": "Delete"}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/doc/edges", "eq": 11}]}}
+{"key": "Ctrl+Z"}
+{"caption": "Drop a wire on the canvas and pick a node", "seconds": 2}
+{"drag": {"from": {"node": 7, "port": "out:masks"}, "to": {"pane": "editor", "uv": [0.9, 0.8]}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"type": "masks"}
+{"wait": {"frames": 1}}
+{"key": "Enter"}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 11}, {"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Add Trial Masks"}, {"state": "/panels/graph/quick_add", "eq": null}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}
+{"caption": "Tab opens quick-add, Escape closes it", "seconds": 2}
+{"click": {"pane": "editor", "uv": [0.9, 0.8]}}
+{"key": "Tab"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"key": "Escape"}
+{"wait": {"frames": 1}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": null}}
+{"caption": "Tidy layout and a frame, both undo", "seconds": 2}
+{"key": "Ctrl+L"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/history/undo_label", "eq": "Tidy layout"}}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+A"}
+{"action": "graph.add_frame"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/frames", "eq": 1}, {"state": "/history/undo_label", "eq": "Add frame"}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 1}}
+{"assert": {"state": "/panels/graph/frames", "eq": 0}}
+{"caption": "Context menu: bypass a node", "seconds": 2}
+{"click": {"node": 2}, "button": "secondary"}
+{"wait": {"until": {"label": "Bypass", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Bypass", "role": "menu_item"}}
+{"assert": {"state": "/history/undo_label", "eq": "Bypass"}}
+{"key": "Ctrl+Z"}
+{"caption": "Double-click a node to view it", "seconds": 2}
+{"wait": {"seconds": 0.5}, "comment": "no earlier click may count as the first of the double-click"}
+{"click": {"node": 3}, "count": 2}
+{"wait": {"until": {"state": "/panels/graph/viewed", "eq": 3}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/can_undo", "eq": false}]}}
+{"screenshot": "graph_edit_undo.png"}
+{"dump_ui": "graph_edit_undo.json"}

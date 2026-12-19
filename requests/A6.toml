@@ -1,0 +1,20 @@
+package = "A6"
+contact = "handoff note docs/dev/handoff/A6.md"
+
+[[request]]
+kind = "module"
+crate = "terrane-app"
+what = "build the app's panel list through `terrane_panel_sidebar::with_shell(..)` (e.g. in `render_bridge::panels()` / `crates/terrane-app/src/panels.rs`: `terrane_panel_sidebar::with_shell(v)` as the last step). It replaces the shell's `toolbar`, `sidebar` and `statusbar` panels in place and appends the `welcome` inbox panel (Slot::StatusBar, draws nothing; A1 forwards Action::Welcome to it). terrane-app already depends on terrane-panel-sidebar."
+why = "the toolbar, sidebar (Nodes / Templates / Colors / Outline), status bar, Welcome sheet, coach marks and file drop exist but are not in the binary yet; tests/ui/open_fixture.jsonl and tests/ui/keyboard_only.jsonl then run in tiers A and B (today they pass headless in crates/panels/terrane-panel-sidebar/tests/sidebar_ui.rs)"
+
+[[request]]
+kind = "module"
+crate = "terrane-app"
+what = "when A10's colour library exists: `SidebarPanel::new().with_tab(Box::new(<its SidebarTab>))` with tab id \"colors\" replaces the Colors placeholder (or A10 does it in its own registration)"
+why = "the Colors tab shows a placeholder until then"
+
+[[request]]
+kind = "dev-dependency"
+crate = "terrane-panel-sidebar"
+what = "record (already applied surgically by A6): dependencies terrane-color, serde, serde_json (workspace); dev-dependencies terrane-pack-trial, terrane-panel-graph, tempfile, image (workspace) and egui_kittest 0.38.1 without default features, feature snapshot; the matching terrane-panel-sidebar entry in Cargo.lock"
+why = "palette drops build terrane-color palettes; probes publish JSON; integration tests load the trial pack, fixtures and the real graph panel (drag to the editor); the screenshot test renders through K1's CPU renderer without wgpu"
