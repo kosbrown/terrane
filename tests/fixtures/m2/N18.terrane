@@ -1,0 +1,446 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "flow"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "wear"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "wear"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "deposit"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "deposit"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "wear"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "wear"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "deposit"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "deposit"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1600.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 23
+          },
+          "warp": {
+            "t": "Float",
+            "v": 400.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Erosion",
+        "override_res": null,
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 512
+          }
+        },
+        "pos": [
+          240.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Rock Colors",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          }
+        },
+        "pos": [
+          480.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Pigment Transport",
+        "override_res": null,
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          720.0,
+          0.0
+        ],
+        "type": "weather.pigment_transport"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Pigment Detail",
+        "override_res": null,
+        "params": {
+          "pickup": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          720.0,
+          160.0
+        ],
+        "type": "weather.pigment_transport"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Mineral Staining",
+        "override_res": null,
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          960.0,
+          0.0
+        ],
+        "type": "weather.mineral_staining"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Copper Streaks",
+        "override_res": null,
+        "params": {
+          "coverage": {
+            "t": "Float",
+            "v": 0.3
+          },
+          "patch_size": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "preset": {
+            "t": "Enum",
+            "v": "copper"
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          },
+          "streak_length": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "streak_spacing": {
+            "t": "Float",
+            "v": 30.0
+          }
+        },
+        "pos": [
+          960.0,
+          160.0
+        ],
+        "type": "weather.mineral_staining"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Lowland",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          }
+        },
+        "pos": [
+          0.0,
+          320.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Salt Flats",
+        "override_res": null,
+        "params": {
+          "amount": {
+            "t": "Float",
+            "v": 0.3
+          },
+          "crust_slope": {
+            "t": "Angle",
+            "v": 1.0
+          },
+          "min_depth": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "preset": {
+            "t": "Enum",
+            "v": "carbonate"
+          },
+          "ring_spacing": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "rings": {
+            "t": "Int",
+            "v": 5
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          240.0,
+          320.0
+        ],
+        "type": "weather.mineral_staining"
+      }
+    ]
+  },
+  "name": "N18 weather nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      3000.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -1,0 +1,150 @@
+# Pack weather (N18)
+
+Weathering colour: colour washed downhill by running water, mineral streaks on steep rock, and
+salt rings and crusts in closed basins. Both nodes work on any colour map or imported image.
+
+**Where it runs.** Both nodes run on the CPU only. Results do not depend on the thread count
+(bit-equal for 1 and 4 threads) or on the tiling.
+
+| Node | Type id | Locality | Inputs | Outputs |
+|---|---|---|---|---|
+| Pigment Transport | `weather.pigment_transport` | Global {512, 1024, 8192} | color, height, opt wear, deposit (masks) | color, pigment (mask) |
+| Mineral Staining | `weather.mineral_staining` | Global {512, 1024, 8192} | height, opt color, source (mask) | color, stain (mask), salt (mask) |
+
+Both nodes simulate at the simulation resolution S (`sim_res`, default 1024 pixels across the
+world, at most the context resolution) over the world plus a 5 % margin. Both are steady state:
+no time steps. Finer requests bring the result at S onto the request by joint bilateral
+upsampling guided by the full-resolution height (Kopf et al. 2007): each fine pixel takes the
+4 x 4 nearest S cells with cubic B-spline weights, times `1 / (1 + (dh / guide)^2)^2` where `dh`
+is the height difference between the fine pixel and the S cell. So trails and streaks stay in
+their valleys and do not bleed over ridges. "Height guide" (default 15 m) sets `guide`. Both
+nodes are maskable (the framework blends the colour with the input colour by the mask).
+
+## Pigment Transport
+
+Running water picks up colour where the ground wears away and lays it down downstream: on
+flats, in lakes and where sediment settles. Red rock washes into a grey plain as red trails and
+red lake floors. Use it after erosion with the `wear` and `deposit` masks of Hydraulic Erosion,
+or alone on any colour map.
+
+- **Pick-up** (Transport): share of the surface colour that water takes along where the wear
+  is full (default 0.35).
+- **Travel distance** (Transport): mean distance moved pigment travels on steep ground before
+  it settles (default 800 m). Ten times shorter on full deposit and in lakes.
+- **Settling slope** (Transport): without a `deposit` input, ground flatter than this counts as
+  deposit; without a `wear` input, ground steeper than this picks up (default 8°).
+- **Flow focus** (Transport): MFD exponent (default 1.1). Higher values give narrow trails.
+- **Strength** (Look): how much the moved pigment covers the colour (default 1). 0 keeps the
+  input colour.
+- **Height guide**, **Simulation resolution** (Simulation).
+
+Outputs: `color` (the input colour with the moved pigment on top; alpha is kept) and `pigment`
+(the share of moved material at each pixel, 0..1). Statistic `pigment_lost_share`: the share
+of picked-up material that left over the edge of the simulated area.
+
+How it is computed (plan 3.18):
+
+1. `prepare` at S: priority flood from the edges, D8 routing with integer flat routing, MFD
+   weights (`ops::flow`), cells in topological order (every cell before the cells it feeds).
+2. Every cell holds one unit of surface material with its colour. Water picks up the share
+   `p = pickup * w` (w = wear, or steepness from the settling slope). The load arriving at a
+   cell settles with the share `d = 1 - exp(-px (1 + 9 s) / travel)` (s = deposit, or flatness,
+   and 1 in lakes). The rest and the cell's own pick-up flow on, split by the MFD weights.
+3. Loads carry mass and colour mass in f64; the last receiver of a cell takes the remainder of
+   the split, so colour mass is conserved exactly: `sum((1 - p) C + D) + lost = sum(C)`
+   (relative error below 1e-12 in the tests).
+4. A lake spreads what settles in it over its floor in proportion to the water depth (the flat
+   routing inside a lake runs in parallel lines, which would show as hatching).
+5. The visible colour is the mass-weighted mean of what lies there. The state keeps the share
+   of moved material `a` and its mean colour `Cd`.
+6. Every request: `a` and `Cd` are upsampled to the request, then `out = C (1 - k a) + k a Cd`
+   (`k` = Strength). The input colour keeps all its own detail.
+
+## Mineral Staining
+
+Minerals seep out of steep rock and run down in streaks that fade with distance: rusty iron,
+dark manganese, green copper, pale carbonate. Closed basins get salt: shoreline rings on their
+slopes and a crust on flat floors.
+
+- **Mineral** (Stain): Iron, Manganese, Copper, Carbonate or Custom.
+- **Stain color** (Stain): colour of the stain when Mineral is Custom.
+- **Amount** (Stain): how strongly the stain tints the colour (default 0.7).
+- **Streak length** (Stain): distance down the slope over which a streak fades (default 250 m).
+- **Streak spacing** (Stain): distance between streaks (default 40 m). A streak is about half as
+  wide.
+- **Coverage** (Sources): share of steep ground where minerals seep out (default 0.25).
+- **Patch size** (Sources): size of the seeping patches (default 60 m).
+- **Source slope** (Sources): minerals seep out only on slopes steeper than this (default 30°,
+  soft by 5°).
+- **Seed** (Sources): changes where the patches are.
+- **Base color** (Look): ground colour when no colour is connected.
+- **Salt** (Salt): how strongly salt shows (default 0.8). 0 turns salt off.
+- **Salt color** (Salt): colour of rings and crust.
+- **Ring spacing** (Salt): depth between two shoreline rings (default 2 m).
+- **Rings** (Salt): rings below the shoreline before they fade (default 4).
+- **Min basin depth** (Salt): shallower basins get no salt (default 2 m).
+- **Min basin size** (Salt): basins smaller than a square of this side get no salt (default
+  100 m).
+- **Crust slope** (Salt): basin floors flatter than this get a crust (default 3°).
+- **Height guide**, **Simulation resolution** (Simulation).
+
+Inputs: height; optional color (else Base color) and source (a mask that limits where minerals
+seep out). Outputs: `color`, `stain` (0..1) and `salt` (0..1).
+
+How it is computed (plan 3.18):
+
+1. Sources at S: value noise of period Patch size (3 octaves, octaves finer than two pixels
+   left out) cut at the Coverage share, only on slopes steeper than Source slope, times the
+   `source` mask.
+2. Streaks at S: one line starts in every cell of a world lattice of Streak spacing (at a
+   hashed point of the cell) where there is a source. It walks down the steepest descent
+   (bilinear gradient, half-cell steps) and stamps `source * exp(-distance / length)` with a
+   small tent; every cell keeps the largest value. Lines are straight on a plane at any angle,
+   spread on ridges and gather in gullies. The lattice is in world metres, so the lines sit in
+   the same place at every S.
+3. Salt basins at S: priority flood from the edges; basins at least Min basin depth deep and Min
+   basin size wide keep their spill level.
+4. Every request: stain, spill level, basin flag and slope are upsampled to the request. The
+   water depth `level - height` uses the full-resolution height, so the rings (bands every Ring
+   spacing of depth) stay sharp at any resolution; where one pixel spans more than about half a
+   ring they fade to their mean (no moiré). Flats and the floor below the last ring get crust.
+   The colour is the input colour tinted by the stain colour (`Amount * stain`), then by the
+   salt colour (`salt`).
+
+## Speed
+
+One thread, release build, ridged noise source coloured by Palette Map, measured on the 4-core
+development machine (`cargo test -p terrane-pack-weather --release --test speed -- --ignored
+--nocapture`). The Global nodes have no per-pixel guideline (rule 11 does not apply to them).
+
+| Node | prepare + result at S = 512 | at S = 1024 | tile phase 4x above S = 256 |
+|---|---:|---:|---:|
+| Pigment Transport | 0.98 µs/px | 1.08 µs/px | 146 ns/px |
+| Mineral Staining | 1.69 µs/px | 0.96 µs/px | 187 ns/px |
+
+At S = 1024 one evaluation takes about 1.1 s on one thread for Pigment Transport and 1.0 s for
+Mineral Staining (defaults). The streak pass of Mineral Staining grows with the number of lines
+(world size / Streak spacing, squared) and their length.
+
+"prepare + result at S" is per pixel of S and includes the request on the S grid. The tile
+phase is per requested pixel of a 256 x 256 request 4x finer than S = 256 with the state
+cached; it is the joint bilateral upsampling plus the per-pixel colour. Several threads divide
+the tile phase nearly by the thread count; `prepare` of Pigment Transport is serial (routing
+order), the streak lines of Mineral Staining are serial.
+
+Criterion benches of the kernels: `cargo bench -p terrane-pack-weather --bench weather`.
+
+## Limits
+
+- Pigment travels along the routing at S. Trails finer than one S cell come only from the
+  upsampling, which follows the fine height but adds no new channels.
+- Lakes take what reaches them and spread it by water depth; a lake floor shows the mean colour
+  of its catchment.
+- Mineral Staining marks every closed basin deeper than Min basin depth: on eroded terrain with
+  large filled lakes the whole lake floor turns into crust. Raise Min basin depth or Min basin
+  size, or lower Salt, to keep salt to small basins.
+- Streak lines are serial in `prepare`; at S = 8192 with a short Streak spacing this takes long.
+- Refine levels use the state at S, not the engine's parent level (the parent covers only its
+  own region).
+- The `pigment` and `stain` masks change their fine values between simulation resolutions (thin
+  lines get thinner); the colour output keeps its place (see `tests/nodes.rs`).
