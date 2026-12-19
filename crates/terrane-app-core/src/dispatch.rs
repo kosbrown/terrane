@@ -504,20 +504,23 @@ fn selected(state: &AppState) -> Vec<NodeId> {
     state.selection.nodes().iter().copied().collect()
 }
 
+/// The document name a save to `path` gives: the file's stem, else the current name.
+fn name_for_path(path: &std::path::Path, current: &str) -> String {
+    match path.file_stem().map(|s| s.to_string_lossy().into_owned()) {
+        Some(n) if !n.is_empty() => n,
+        _ => current.to_string(),
+    }
+}
+
 fn save_to(state: &mut AppState, path: PathBuf) -> Outcome {
-    let mut doc_name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if doc_name.is_empty() {
-        doc_name = state.doc.name().to_string();
-    }
-    // The document takes the file's name (one name everywhere: title bar, autosave).
-    if doc_name != state.doc.project.name {
-        state.doc.project.name = doc_name;
-    }
-    let rev = state.doc.revision();
+    // The document takes the file's name (one name everywhere: title bar, autosave). The file
+    // is written with that name; the open document takes it only once the save succeeded, so a
+    // failed Save As leaves the name as it was.
+    let doc_name = name_for_path(&path, state.doc.name());
+    let old_name = std::mem::replace(&mut state.doc.project.name, doc_name);
     let job = state.doc.project.save_job(path.clone());
+    state.doc.project.name = old_name;
+    let rev = state.doc.revision();
     let Some(io) = state.io() else {
         return Outcome::Failed("File threads are not running.".into());
     };
@@ -596,6 +599,10 @@ pub fn poll_jobs(state: &mut AppState) {
             IoJob::Save(path, rev, t) => match t.try_take() {
                 None => state.io_jobs.push(IoJob::Save(path, rev, t)),
                 Some(Ok(Ok(_))) => {
+                    let name = name_for_path(&path, state.doc.name());
+                    if name != state.doc.project.name {
+                        state.doc.project.name = name;
+                    }
                     if state.doc.revision() == rev {
                         state.doc.mark_saved(Some(&path));
                     } else {
@@ -1161,5 +1168,28 @@ mod tests {
         assert!(s.run_until_idle(WAIT));
         assert_eq!(s.doc.fingerprint(), fp);
         assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    #[test]
+    fn a_failed_save_as_keeps_the_name_and_path() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        let before = s.doc.name().to_string();
+        let bad = dir.path().join("no-such-folder").join("x.terrane");
+        s.queue(Action::SaveTo(bad.clone()));
+        assert!(s.run_until_idle(WAIT));
+        assert!(!bad.exists());
+        assert_eq!(s.doc.name(), before);
+        assert_eq!(s.doc.path, None);
+        assert!(s.doc.is_dirty());
+        // a save that works takes the file's name
+        let good = dir.path().join("valley.terrane");
+        s.queue(Action::SaveTo(good.clone()));
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.name(), "valley");
+        assert!(!s.doc.is_dirty());
+        let text = std::fs::read_to_string(&good).expect("saved");
+        assert!(text.contains("\"valley\""), "{text}");
     }
 }
