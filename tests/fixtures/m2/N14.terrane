@@ -1,0 +1,218 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 6,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Ice Flow",
+        "override_res": null,
+        "params": {
+          "ela": {
+            "t": "Float",
+            "v": 2000.0
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "ice.ice_flow"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Valley Glacier",
+        "override_res": null,
+        "params": {
+          "crevasse_spacing": {
+            "t": "Float",
+            "v": 40.0
+          },
+          "ela": {
+            "t": "Float",
+            "v": 1900.0
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 128
+          }
+        },
+        "pos": [
+          260.0,
+          160.0
+        ],
+        "type": "ice.ice_flow"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Ice Carve",
+        "override_res": null,
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          260.0,
+          320.0
+        ],
+        "type": "ice.ice_carve"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Coast",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 160.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -80.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          }
+        },
+        "pos": [
+          0.0,
+          480.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Pack Ice",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          260.0,
+          480.0
+        ],
+        "type": "ice.pack_ice"
+      }
+    ]
+  },
+  "name": "N14 ice nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      -200.0,
+      4000.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
