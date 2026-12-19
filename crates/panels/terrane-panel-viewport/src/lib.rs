@@ -349,6 +349,16 @@ pub fn computing_text(app: &AppState) -> Option<String> {
 
 /// Whether the viewport takes single-key input this frame: the pointer is over it or it is the
 /// focused pane, and no text field has the keyboard.
+/// A press of `key` without modifiers, judged by the modifiers of the key event itself: a quick
+/// Ctrl+2 can press and release Ctrl within one frame, so the frame's modifier state would read
+/// as none and the Stack shortcut would also turn the camera.
+fn plain_key_pressed(i: &egui::InputState, key: Key) -> bool {
+    i.events.iter().any(|e| {
+        matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. }
+            if *k == key && !modifiers.any())
+    })
+}
+
 fn keys_active(ui: &Ui, hovered: bool, app: &AppState) -> bool {
     let focused = PANES.get(app.ui.pane) == Some(&"viewport");
     (hovered || focused) && !ui.ctx().egui_wants_keyboard_input()
@@ -434,13 +444,12 @@ impl Panel for ViewportPanel {
         // Keys: 0-9 presets, O projection.
         if keys_active(ui, response.hovered(), cx.app) {
             let (digit, o) = ui.input(|i| {
-                let plain = !i.modifiers.any();
                 (
                     DIGITS
                         .iter()
-                        .find(|(k, _)| plain && i.key_pressed(*k))
+                        .find(|(k, _)| plain_key_pressed(i, *k))
                         .map(|(_, n)| *n),
-                    plain && i.key_pressed(Key::O),
+                    plain_key_pressed(i, Key::O),
                 )
             });
             if let Some(n) = digit {
@@ -898,6 +907,48 @@ mod tests {
         assert_eq!(probe(&mut core)["camera"]["preset"], "Top");
         run(&ctx, &mut core, key(Key::O));
         assert_eq!(probe(&mut core)["camera"]["projection"], "Perspective");
+    }
+
+    #[test]
+    fn a_quick_ctrl_digit_does_not_turn_the_camera() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        let before = probe(&mut core)["camera"].clone();
+        // Ctrl pressed and released within one frame (a quick tap on a slow software frame):
+        // the frame's modifier state ends as none, the key event still carries Ctrl.
+        let ctrl = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Modifiers::NONE
+        };
+        let mut ev = vec![Event::ModifiersChanged(ctrl)];
+        ev.extend(key(Key::Num2).into_iter().map(|e| match e {
+            Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                ..
+            } => Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                modifiers: ctrl,
+            },
+            e => e,
+        }));
+        ev.push(Event::ModifiersChanged(Modifiers::NONE));
+        run(&ctx, &mut core, ev);
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        let after = probe(&mut core)["camera"].clone();
+        assert_eq!(after["azimuth"], before["azimuth"]);
+        assert_eq!(after["preset"], before["preset"]);
     }
 
     #[test]
