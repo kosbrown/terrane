@@ -252,7 +252,14 @@ pub struct EngineBridge {
     setup: Option<GpuSetup>,
     setup_policy: Option<ComputePolicy>,
     build_running: bool,
+    /// The running request's generation in the session's own count.
     in_flight: Option<u64>,
+    /// Added to the session's generations: a new session (another resolution cap, new
+    /// threads) counts from 1 again, but the generations the bridge hands out
+    /// ([`PreviewResult::generation`], [`PreviewTile::generation`]) only grow.
+    gen_base: u64,
+    /// The highest generation handed out.
+    gen_issued: u64,
     started: Option<Instant>,
     last_target: Option<PortRef>,
     request_revision: u64,
@@ -305,6 +312,8 @@ impl EngineBridge {
             setup_policy: None,
             build_running: false,
             in_flight: None,
+            gen_base: 0,
+            gen_issued: 0,
             started: None,
             last_target: None,
             request_revision: 0,
@@ -502,6 +511,7 @@ impl EngineBridge {
             Ok(s) => {
                 self.session = Some(s);
                 self.session_cap = cap;
+                self.gen_base = self.gen_issued;
                 true
             }
             Err(e) => {
@@ -513,7 +523,9 @@ impl EngineBridge {
     }
 
     /// Ask for a preview of `target` (or [`default_target`]); returns the generation, or `None`
-    /// when there is nothing to show. Never waits: the old request is cancelled.
+    /// when there is nothing to show. Never waits: the old request is cancelled. Generations
+    /// only grow, also across a new session (another resolution cap or thread count), so the
+    /// viewport can tell an edit's rungs from an older request's.
     pub fn request_preview(
         &mut self,
         doc: &Document,
@@ -555,6 +567,8 @@ impl EngineBridge {
             dragging,
         });
         self.in_flight = Some(generation);
+        let generation = self.gen_base + generation;
+        self.gen_issued = self.gen_issued.max(generation);
         self.started = Some(Instant::now());
         self.last_target = Some(target);
         self.request_revision = doc.revision();
@@ -647,6 +661,7 @@ impl EngineBridge {
     }
 
     fn handle(&mut self, ev: PreviewEvent) {
+        let base = self.gen_base;
         match ev {
             PreviewEvent::Rung {
                 generation,
@@ -658,7 +673,7 @@ impl EngineBridge {
                 self.apply_report(&report);
                 self.preview_ms = self.started.map(|s| s.elapsed().as_secs_f64() * 1e3);
                 self.latest = Some(PreviewResult {
-                    generation,
+                    generation: base + generation,
                     res,
                     target,
                     data,
@@ -676,6 +691,7 @@ impl EngineBridge {
                 attempt,
             } => {
                 // A7: kept until the viewport takes them (only the current request's).
+                let generation = base + generation;
                 self.tiles.retain(|t| t.generation == generation);
                 self.tiles.push(PreviewTile {
                     generation,
@@ -1034,6 +1050,39 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!((t[0].generation, t[0].done, t[0].total), (2, 1, 16));
         assert!(b.take_tiles().is_empty());
+    }
+
+    #[test]
+    fn generations_keep_growing_across_sessions() {
+        // A new resolution cap starts a new session, whose own count starts at 1 again; the
+        // viewport compares (generation, res) to drop older rungs, so the bridge's generations
+        // must keep growing (M1 gaps r2: an edit after a lower cap was taken as older than the
+        // 8K fill it cancelled, and the viewport stayed busy).
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        let cap = |b: &mut EngineBridge, res_cap| {
+            let p = PreviewPrefs {
+                res_cap,
+                sim_res: Some(64),
+            };
+            b.set_prefs(&PerfPrefs::default(), &p);
+        };
+        cap(&mut b, 512);
+        let g1 = b.request_preview(&d, None, false).expect("g1");
+        let g2 = b.request_preview(&d, None, false).expect("g2");
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.latest().expect("rung").generation, g2);
+        cap(&mut b, 256);
+        let g3 = b.request_preview(&d, None, false).expect("g3");
+        assert!(g1 < g2 && g2 < g3, "{g1} {g2} {g3}");
+        assert!(b.wait_idle(WAIT));
+        let r = b.latest().expect("rung");
+        assert_eq!((r.generation, r.res), (g3, 256));
+        cap(&mut b, 512);
+        let g4 = b.request_preview(&d, None, false).expect("g4");
+        assert!(g4 > g3);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(b.latest().expect("rung").generation, g4);
     }
 
     #[test]
