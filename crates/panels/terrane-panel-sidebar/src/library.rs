@@ -1,14 +1,17 @@
 //! The node library model (Nodes tab): entries from the registry, ranked search, category
 //! groups, favourites and recents, and the insert plan ("Enter to insert": the new node is wired
-//! after the selected node when their kinds fit, as one undo step).
+//! after the selected node when their kinds fit, as one undo step), and the node presets (short
+//! chains of nodes with set parameters, such as the rock presets of plan 3.7, which the host
+//! installs as [`NodePresets`]).
 //!
 //! Everything here is pure (no egui), so it is tested without a frame.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_core::data::{Connect, PortKind};
-use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
+use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::tokens::Category;
@@ -219,19 +222,12 @@ pub struct InsertPlan {
 /// Distance between an inserted node and the node it follows, in canvas units.
 pub const INSERT_STEP: [f32; 2] = [240.0, 0.0];
 
-/// Plan inserting a node of `spec` after `after` (the selected node): the new node is placed
-/// right of it (or at `pos`) and its fitting input is wired from `after`'s output.
-pub fn plan_insert(
-    graph: &GraphDoc,
-    registry: &Registry,
-    spec: &'static NodeSpec,
-    after: Option<NodeId>,
-    pos: Option<[f32; 2]>,
-) -> InsertPlan {
-    let id = NodeId(graph.next_id);
-    let prev = after.and_then(|a| graph.nodes.get(&a).map(|n| (a, n)));
+/// Where an inserted node goes: `pos`, else right of `after`, else below every node; moved
+/// on while another node sits exactly there.
+fn insert_pos(graph: &GraphDoc, after: Option<NodeId>, pos: Option<[f32; 2]>) -> [f32; 2] {
+    let prev = after.and_then(|a| graph.nodes.get(&a));
     let mut p = pos.unwrap_or_else(|| match prev {
-        Some((_, n)) => [n.pos[0] + INSERT_STEP[0], n.pos[1] + INSERT_STEP[1]],
+        Some(n) => [n.pos[0] + INSERT_STEP[0], n.pos[1] + INSERT_STEP[1]],
         None => graph
             .nodes
             .values()
@@ -245,6 +241,21 @@ pub fn plan_insert(
     while graph.nodes.values().any(|n| n.pos == p) {
         p = [p[0] + 24.0, p[1] + 24.0];
     }
+    p
+}
+
+/// Plan inserting a node of `spec` after `after` (the selected node): the new node is placed
+/// right of it (or at `pos`) and its fitting input is wired from `after`'s output.
+pub fn plan_insert(
+    graph: &GraphDoc,
+    registry: &Registry,
+    spec: &'static NodeSpec,
+    after: Option<NodeId>,
+    pos: Option<[f32; 2]>,
+) -> InsertPlan {
+    let id = NodeId(graph.next_id);
+    let prev = after.and_then(|a| graph.nodes.get(&a).map(|n| (a, n)));
+    let p = insert_pos(graph, after, pos);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = p;
     let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
@@ -262,6 +273,140 @@ pub fn plan_insert(
         wired = Some(e);
     }
     InsertPlan { tx, id, wired }
+}
+
+/// Builds a preset's chain for a document: nodes with ids from `doc.next_id`, stages wired in
+/// order, node positions relative to the first node at (0, 0).
+pub type PresetBuild = Arc<dyn Fn(&GraphDoc) -> Result<GraphPatch, String> + Send + Sync>;
+
+/// A node preset: a short chain of nodes with set parameter values, inserted as one undo step.
+#[derive(Clone)]
+pub struct NodePreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    /// Category string as in `NodeSpec` (the colour of the square).
+    pub category: &'static str,
+    /// Type ids of the nodes the preset adds, in order (the help card lists them).
+    pub nodes: Vec<&'static str>,
+    pub build: PresetBuild,
+}
+
+impl std::fmt::Debug for NodePreset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodePreset")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish()
+    }
+}
+
+/// The presets the Nodes tab lists (the host puts them into the extensions).
+#[derive(Clone, Debug, Default)]
+pub struct NodePresets(pub Vec<NodePreset>);
+
+/// Heading of the presets group.
+pub const PRESETS_GROUP: &str = "Presets";
+
+/// How well `query` matches a preset, on the scale of [`score`]: label 1000 / 800 / 600 / 400,
+/// the word "preset" or the group 200, help text 100, letters in order 50.
+pub fn preset_score(p: &NodePreset, query: &str) -> Option<u32> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let label = p.label.to_lowercase();
+    let base = if label == q {
+        1000
+    } else if label.starts_with(&q) {
+        800
+    } else if label.split_whitespace().any(|w| w.starts_with(&q)) {
+        600
+    } else if label.contains(&q) {
+        400
+    } else if "preset".contains(&q)
+        || q.contains("preset")
+        || group_label(p.category).to_lowercase().contains(&q)
+    {
+        200
+    } else if p.help.to_lowercase().contains(&q) {
+        100
+    } else if subsequence(&q, &label) {
+        50
+    } else {
+        return None;
+    };
+    let short = 64u32.saturating_sub(label.chars().count().min(64) as u32);
+    Some(base + short)
+}
+
+/// The presets matching `query`, best first (indices into `presets`).
+pub fn search_presets(presets: &[NodePreset], query: &str) -> Vec<usize> {
+    let mut v: Vec<(u32, usize)> = presets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| preset_score(p, query).map(|s| (s, i)))
+        .collect();
+    v.sort_by(|(sa, a), (sb, b)| {
+        sb.cmp(sa)
+            .then(presets[*a].label.cmp(presets[*b].label))
+            .then(a.cmp(b))
+    });
+    v.into_iter().map(|(_, i)| i).collect()
+}
+
+/// Plan inserting `preset` after `after` (the selected node), like [`plan_insert`]: its chain is
+/// placed right of the selection (or at `pos`), the first node's fitting input is wired from
+/// `after`, and the plan's id is the last node of the chain.
+pub fn plan_preset(
+    graph: &GraphDoc,
+    registry: &Registry,
+    preset: &NodePreset,
+    after: Option<NodeId>,
+    pos: Option<[f32; 2]>,
+) -> Result<InsertPlan, String> {
+    let mut patch = (preset.build)(graph)?;
+    let origin = insert_pos(graph, after, pos);
+    let mut added: Vec<(NodeId, String)> = Vec::new();
+    for op in &mut patch.ops {
+        if let GraphOp::AddNode { id, node } = op {
+            if graph.nodes.contains_key(id) || added.iter().any(|(a, _)| a == id) {
+                return Err(format!("The preset {} uses a node id twice.", preset.label));
+            }
+            if registry.spec(&node.type_id).is_none() {
+                return Err(format!(
+                    "The preset {} needs the node type `{}`, which is not installed.",
+                    preset.label, node.type_id
+                ));
+            }
+            node.pos = [origin[0] + node.pos[0], origin[1] + node.pos[1]];
+            added.push((*id, node.type_id.clone()));
+        }
+    }
+    let (Some((first, first_type)), Some((last, _))) = (added.first().cloned(), added.last())
+    else {
+        return Err(format!("The preset {} adds no node.", preset.label));
+    };
+    let mut tx = Transaction::new(format!("Add {}", preset.label)).with(Edit::Graph(patch));
+    let mut wired = None;
+    if let Some(a) = after
+        && let Some(n) = graph.nodes.get(&a)
+        && let (Some(from), Some(to)) = (registry.spec(&n.type_id), registry.spec(&first_type))
+        && let Some((o, i)) = auto_link(from, to)
+    {
+        let e = Edge {
+            from: PortRef::new(a, o),
+            to: PortRef::new(first, i),
+            slot: 0,
+        };
+        tx.push(Edit::Connect(e.clone()));
+        wired = Some(e);
+    }
+    Ok(InsertPlan {
+        tx,
+        id: *last,
+        wired,
+    })
 }
 
 #[cfg(test)]
@@ -282,6 +427,88 @@ mod tests {
         assert_eq!(group_rank("Weather"), group_rank("aeolian"));
         assert_eq!(category("LANDFORM"), Some(Category::Landform));
         assert_eq!(group_label("Compose"), "Compose");
+    }
+
+    /// A preset of two trial nodes (noise, then blur), built like the rock presets.
+    fn trial_preset() -> NodePreset {
+        NodePreset {
+            id: "smooth_twice",
+            label: "Smooth twice",
+            help: "Two blurs in a row.",
+            category: "trial",
+            nodes: vec!["trial.blur", "trial.blur"],
+            build: Arc::new(|g: &GraphDoc| {
+                let a = NodeId(g.next_id);
+                let b = NodeId(g.next_id + 1);
+                let mut na = NodeDoc::new("trial.blur");
+                na.label = Some("Base".into());
+                let mut nb = NodeDoc::new("trial.blur");
+                nb.pos = [240.0, 0.0];
+                Ok(GraphPatch {
+                    ops: vec![
+                        GraphOp::AddNode { id: a, node: na },
+                        GraphOp::AddNode { id: b, node: nb },
+                        GraphOp::Connect(Edge {
+                            from: PortRef::new(a, "height"),
+                            to: PortRef::new(b, "height"),
+                            slot: 0,
+                        }),
+                    ],
+                })
+            }),
+        }
+    }
+
+    #[test]
+    fn presets_are_searched_and_planned() {
+        let r = reg();
+        let p = trial_preset();
+        let presets = vec![p.clone()];
+        assert_eq!(search_presets(&presets, "smooth"), vec![0]);
+        assert_eq!(search_presets(&presets, "presets"), vec![0]);
+        assert_eq!(search_presets(&presets, "in a row"), vec![0], "help text");
+        assert!(search_presets(&presets, "zzzz").is_empty());
+        assert!(preset_score(&p, "Smooth twice") > preset_score(&p, "smo"));
+        // into an empty graph: both nodes at the origin row, wired, nothing before them
+        let mut doc = terrane_app_core::state::document::Document::default();
+        let plan = plan_preset(&doc.project.graph, &r, &p, None, None).unwrap();
+        assert!(plan.wired.is_none());
+        assert_eq!(plan.id, NodeId(doc.project.graph.next_id + 1));
+        plan.tx.apply(&mut doc).unwrap();
+        let g = &doc.project.graph;
+        assert_eq!(g.nodes.len(), 2);
+        assert_eq!(g.edges.len(), 1);
+        let first = g.nodes.values().next().unwrap();
+        assert_eq!(first.label.as_deref(), Some("Base"));
+        // after the selected last blur: right of it, its height wired into the chain
+        let sel = g.nodes.keys().last().copied();
+        let before = g.nodes[&sel.unwrap()].pos;
+        let plan = plan_preset(g, &r, &p, sel, None).unwrap();
+        let wire = plan.wired.clone().expect("wired");
+        assert_eq!(wire.from.node, sel.unwrap());
+        plan.tx.apply(&mut doc).unwrap();
+        let g = &doc.project.graph;
+        assert_eq!(g.nodes.len(), 4);
+        assert_eq!(g.edges.len(), 3);
+        assert_eq!(g.nodes[&wire.to.node].pos[0], before[0] + INSERT_STEP[0]);
+        // a preset that needs an uninstalled node type is refused
+        let bad = NodePreset {
+            build: Arc::new(|g: &GraphDoc| {
+                Ok(GraphPatch {
+                    ops: vec![GraphOp::AddNode {
+                        id: NodeId(g.next_id),
+                        node: NodeDoc::new("no.such"),
+                    }],
+                })
+            }),
+            ..p.clone()
+        };
+        assert!(plan_preset(&doc.project.graph, &r, &bad, None, None).is_err());
+        let empty = NodePreset {
+            build: Arc::new(|_: &GraphDoc| Ok(GraphPatch { ops: vec![] })),
+            ..p
+        };
+        assert!(plan_preset(&doc.project.graph, &r, &empty, None, None).is_err());
     }
 
     #[test]

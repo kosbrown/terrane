@@ -1,7 +1,9 @@
 //! The Nodes tab (plan 4): search, favourites, recents, category groups, a help card, and insert
 //! by Enter, double-click or drag onto the graph. An insert is one undo step that adds the node
 //! right of the selected node and wires it when the kinds fit, then selects it, so pressing
-//! Enter three times builds a chain without the pointer.
+//! Enter three times builds a chain without the pointer. Node presets (a short chain with set
+//! parameters, such as the rock presets) are listed under "Presets" and found by the search;
+//! they insert the same way, as one undo step.
 //!
 //! Keyboard (search field focused): typing filters, Up/Down move the highlight, Enter inserts
 //! the highlighted node and keeps the focus in the field (the text is cleared), Escape clears.
@@ -20,7 +22,7 @@ use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::search_field::SearchField;
 
-use crate::library::{self, LibraryEntry};
+use crate::library::{self, LibraryEntry, NodePreset, NodePresets};
 use crate::sidebar::SidebarTab;
 use crate::util::{RowSpec, caption, note, row};
 
@@ -62,6 +64,45 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
     true
 }
 
+/// Insert `preset`'s chain after the selected node (one undo step) and select its last node.
+pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 2]>) -> bool {
+    let reg = app.registry().clone();
+    let plan = match library::plan_preset(
+        &app.doc.project.graph,
+        &reg,
+        preset,
+        app.selection.primary(),
+        pos,
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            app.toast(Status::Warning, e);
+            return false;
+        }
+    };
+    app.history.seal();
+    app.queue(Action::Apply(plan.tx));
+    app.queue(Action::Select(vec![plan.id]));
+    true
+}
+
+/// One row of the list: a node type or a preset (index into the presets).
+#[derive(Clone, Copy, Debug)]
+enum Item {
+    Node(LibraryEntry),
+    Preset(usize),
+}
+
+impl Item {
+    /// What the probe reports: the type id, or `preset:<id>`.
+    fn key(&self, presets: &[NodePreset]) -> Option<String> {
+        match self {
+            Item::Node(e) => Some(e.type_id().to_string()),
+            Item::Preset(i) => presets.get(*i).map(|p| format!("preset:{}", p.id)),
+        }
+    }
+}
+
 /// The Nodes tab.
 pub struct NodesTab {
     query: String,
@@ -69,8 +110,8 @@ pub struct NodesTab {
     focus: bool,
     search_focused: bool,
     dragging: Option<&'static str>,
-    /// The type id under the cursor last frame (help card).
-    current: Option<&'static str>,
+    /// The type id (or `preset:<id>`) under the cursor last frame (help card).
+    current: Option<String>,
     shown: usize,
     /// Height of the help card and hint below the list, measured last frame.
     footer_h: f32,
@@ -96,13 +137,22 @@ impl NodesTab {
         }
     }
 
-    /// The flat list the keyboard cursor walks, in drawing order.
-    fn visible(&self, reg: &Registry, app: &AppState, ui: &Ui) -> Vec<Section> {
+    /// The sections of the list, in drawing order.
+    fn visible(
+        &self,
+        reg: &Registry,
+        presets: &[NodePreset],
+        app: &AppState,
+        ui: &Ui,
+    ) -> Vec<Section> {
         let all = library::entries(reg);
         if !self.query.trim().is_empty() {
+            let entries = library::search(&all, &self.query);
+            let found = library::search_presets(presets, &self.query);
             return vec![Section {
-                title: format!("{} results", library::search(&all, &self.query).len()),
-                entries: library::search(&all, &self.query),
+                title: format!("{} results", entries.len() + found.len()),
+                entries,
+                presets: found,
                 group: false,
             }];
         }
@@ -112,6 +162,7 @@ impl NodesTab {
             out.push(Section {
                 title: "Favourites".into(),
                 entries: fav,
+                presets: Vec::new(),
                 group: false,
             });
         }
@@ -123,6 +174,7 @@ impl NodesTab {
             out.push(Section {
                 title: "Recent".into(),
                 entries: rec,
+                presets: Vec::new(),
                 group: false,
             });
         }
@@ -134,6 +186,21 @@ impl NodesTab {
             out.push(Section {
                 title: h,
                 entries: if open { v } else { Vec::new() },
+                presets: Vec::new(),
+                group: true,
+            });
+        }
+        if !presets.is_empty() {
+            let open = Disclosure::new(library::PRESETS_GROUP)
+                .id_salt(("library-group", library::PRESETS_GROUP))
+                .default_open(true)
+                .is_open(ui);
+            let mut idx: Vec<usize> = (0..presets.len()).collect();
+            idx.sort_by(|a, b| presets[*a].label.cmp(presets[*b].label));
+            out.push(Section {
+                title: library::PRESETS_GROUP.into(),
+                entries: Vec::new(),
+                presets: if open { idx } else { Vec::new() },
                 group: true,
             });
         }
@@ -144,6 +211,8 @@ impl NodesTab {
 struct Section {
     title: String,
     entries: Vec<LibraryEntry>,
+    /// Presets after the entries (indices into the presets).
+    presets: Vec<usize>,
     /// A category group (a disclosure) rather than a plain caption.
     group: bool,
 }
@@ -176,10 +245,20 @@ impl SidebarTab for NodesTab {
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         let t = tokens(ui.ctx());
         let reg = cx.app.registry().clone();
-        let sections = self.visible(&reg, cx.app, ui);
-        let flat: Vec<LibraryEntry> = sections
+        let presets = cx
+            .ext
+            .get::<NodePresets>()
+            .map(|p| p.0.clone())
+            .unwrap_or_default();
+        let sections = self.visible(&reg, &presets, cx.app, ui);
+        let flat: Vec<Item> = sections
             .iter()
-            .flat_map(|s| s.entries.iter().copied())
+            .flat_map(|s| {
+                s.entries
+                    .iter()
+                    .map(|e| Item::Node(*e))
+                    .chain(s.presets.iter().map(|i| Item::Preset(*i)))
+            })
             .collect();
         self.shown = flat.len();
         // keys while the search field has focus (consumed before the field sees them)
@@ -209,8 +288,17 @@ impl SidebarTab for NodesTab {
         }
         // a single-line field gives up focus on Enter: insert and take the focus back
         if enter && (r.lost_focus() || r.has_focus()) {
-            if let Some(e) = flat.get(self.cursor.min(flat.len().saturating_sub(1))) {
-                insert(cx.app, e.type_id(), None);
+            if let Some(item) = flat.get(self.cursor.min(flat.len().saturating_sub(1))) {
+                match item {
+                    Item::Node(e) => {
+                        insert(cx.app, e.type_id(), None);
+                    }
+                    Item::Preset(i) => {
+                        if let Some(p) = presets.get(*i) {
+                            insert_preset(cx.app, p, None);
+                        }
+                    }
+                }
                 self.query.clear();
                 self.cursor = 0;
             }
@@ -222,13 +310,14 @@ impl SidebarTab for NodesTab {
         } else {
             self.cursor = self.cursor.min(flat.len() - 1);
         }
-        self.current = flat.get(self.cursor).map(|e| e.type_id());
+        self.current = flat.get(self.cursor).and_then(|e| e.key(&presets));
         ui.add_space(6.0);
 
         let list_h = (ui.available_height() - self.footer_h).max(60.0);
         let favs = cx.app.prefs.favourites.clone();
         let mut picked: Option<usize> = None;
         let mut insert_now: Option<&'static str> = None;
+        let mut insert_preset_now: Option<usize> = None;
         let mut toggle_fav: Option<&'static str> = None;
         egui::ScrollArea::vertical()
             .id_salt("library-list")
@@ -238,8 +327,8 @@ impl SidebarTab for NodesTab {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let mut k = 0usize;
                 for s in &sections {
-                    let mut draw = |ui: &mut Ui, entries: &[LibraryEntry], k: &mut usize| {
-                        for e in entries {
+                    let mut draw = |ui: &mut Ui, s: &Section, k: &mut usize| {
+                        for e in &s.entries {
                             let selected = *k == self.cursor;
                             let fav = favs.iter().any(|f| f == e.type_id());
                             let resp = row(
@@ -294,23 +383,55 @@ impl SidebarTab for NodesTab {
                             let _ = resp;
                             *k += 1;
                         }
+                        for i in &s.presets {
+                            let Some(p) = presets.get(*i) else {
+                                continue;
+                            };
+                            let selected = *k == self.cursor;
+                            let resp = row(
+                                ui,
+                                egui::Id::unique(("library-preset", s.title.as_str(), p.id)),
+                                &RowSpec {
+                                    label: p.label,
+                                    square: Some(square_color(&t, p.category)),
+                                    selected,
+                                    value: Some(format!("preset:{}", p.id)),
+                                    indent: if s.group { 4.0 } else { 0.0 },
+                                    trailing: Some("Preset"),
+                                    ..Default::default()
+                                },
+                            );
+                            if selected && self.search_focused {
+                                resp.scroll_to_me(None);
+                            }
+                            if resp.clicked() {
+                                picked = Some(*k);
+                            }
+                            if resp.double_clicked() {
+                                insert_preset_now = Some(*i);
+                            }
+                            let _ = resp.on_hover_text(p.help);
+                            *k += 1;
+                        }
                     };
                     if s.group {
                         let title = s.title.clone();
+                        let count = if title == library::PRESETS_GROUP {
+                            presets.len()
+                        } else {
+                            reg.iter()
+                                .filter(|n| library::group_label(n.spec().category) == title)
+                                .count()
+                        };
                         let _ = Disclosure::new(title.as_str())
                             .id_salt(("library-group", title.as_str()))
                             .default_open(true)
-                            .trailing(format!(
-                                "{}",
-                                reg.iter()
-                                    .filter(|n| library::group_label(n.spec().category) == title)
-                                    .count()
-                            ))
-                            .show(ui, |ui| draw(ui, &s.entries, &mut k));
+                            .trailing(format!("{count}"))
+                            .show(ui, |ui| draw(ui, s, &mut k));
                     } else {
                         ui.add_space(4.0);
                         caption(ui, &s.title);
-                        draw(ui, &s.entries, &mut k);
+                        draw(ui, s, &mut k);
                         ui.add_space(4.0);
                     }
                 }
@@ -321,7 +442,7 @@ impl SidebarTab for NodesTab {
             });
         if let Some(k) = picked {
             self.cursor = k;
-            self.current = flat.get(k).map(|e| e.type_id());
+            self.current = flat.get(k).and_then(|e| e.key(&presets));
         }
         if let Some(id) = toggle_fav {
             let mut prefs = cx.app.prefs.clone();
@@ -331,6 +452,9 @@ impl SidebarTab for NodesTab {
         }
         if let Some(id) = insert_now {
             insert(cx.app, id, None);
+        }
+        if let Some(p) = insert_preset_now.and_then(|i| presets.get(i)) {
+            insert_preset(cx.app, p, None);
         }
         // drag a row onto the graph (the editor pane)
         if let Some(id) = self.dragging {
@@ -369,7 +493,12 @@ impl SidebarTab for NodesTab {
         }
         let top = ui.cursor().top();
         ui.add_space(6.0);
-        help_card(ui, &t, self.current.and_then(|id| reg.spec(id)));
+        match flat.get(self.cursor) {
+            Some(Item::Preset(i)) if presets.get(*i).is_some() => {
+                preset_card(ui, &t, &reg, &presets[*i]);
+            }
+            _ => help_card(ui, &t, self.current.as_deref().and_then(|id| reg.spec(id))),
+        }
         note(ui, "Drag a node to the graph, or press Enter");
         // the list leaves room for the footer and the panel's bottom margin; measured from the
         // cursor, not `min_rect`: a side panel's ui fills its height, so `min_rect` would count
@@ -418,6 +547,41 @@ fn help_card(ui: &mut Ui, t: &Tokens, spec: Option<&'static terrane_core::spec::
             ui.add(egui::Label::new(TextRole::Caption.rich(help).color(t.text)).wrap());
             note(ui, &ports_line(s));
         });
+}
+
+/// The help card of a highlighted preset: name, "Preset", help text and the nodes it adds.
+fn preset_card(ui: &mut Ui, t: &Tokens, reg: &Registry, p: &NodePreset) {
+    Frame::new()
+        .fill(t.card)
+        .stroke(Stroke::new(metrics::BORDER, t.separator))
+        .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(92.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(
+                    egui::vec2(metrics::CATEGORY_SQUARE, metrics::CATEGORY_SQUARE),
+                    egui::Sense::hover(),
+                );
+                ui.painter()
+                    .rect_filled(r, CornerRadius::same(2), square_color(t, p.category));
+                ui.label(TextRole::Label.rich(p.label).color(t.text));
+                ui.label(TextRole::Caption.rich("Preset").color(t.text_secondary));
+            });
+            ui.add(egui::Label::new(TextRole::Caption.rich(p.help).color(t.text)).wrap());
+            note(ui, &preset_line(reg, p));
+        });
+}
+
+/// "Adds: Rock Layers, Rock Joints".
+pub fn preset_line(reg: &Registry, p: &NodePreset) -> String {
+    let names: Vec<&str> = p
+        .nodes
+        .iter()
+        .map(|id| reg.spec(id).map_or(*id, |s| s.label))
+        .collect();
+    format!("Adds: {}", names.join(", "))
 }
 
 /// "In: Height · Out: Height, Density".
