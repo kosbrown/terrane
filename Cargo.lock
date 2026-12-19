@@ -4103,6 +4103,7 @@ name = "terrane-pack-landform"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
