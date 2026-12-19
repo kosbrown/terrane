@@ -347,8 +347,6 @@ pub fn computing_text(app: &AppState) -> Option<String> {
     })
 }
 
-/// Whether the viewport takes single-key input this frame: the pointer is over it or it is the
-/// focused pane, and no text field has the keyboard.
 /// A press of `key` without modifiers, judged by the modifiers of the key event itself: a quick
 /// Ctrl+2 can press and release Ctrl within one frame, so the frame's modifier state would read
 /// as none and the Stack shortcut would also turn the camera.
@@ -359,6 +357,8 @@ fn plain_key_pressed(i: &egui::InputState, key: Key) -> bool {
     })
 }
 
+/// Whether the viewport takes single-key input this frame: the pointer is over it or it is the
+/// focused pane, and no text field has the keyboard.
 fn keys_active(ui: &Ui, hovered: bool, app: &AppState) -> bool {
     let focused = PANES.get(app.ui.pane) == Some(&"viewport");
     (hovered || focused) && !ui.ctx().egui_wants_keyboard_input()
