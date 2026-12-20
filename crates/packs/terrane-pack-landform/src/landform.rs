@@ -1,4 +1,5 @@
-//! `landform.landform`: the parametric base shape with 13 kinds (plan 3.2).
+//! `landform.landform`: the parametric base shape with 18 kinds (plan 3.2; Cirque, Valley Head,
+//! Badlands, Plate Field and Basalt Columns added by HR14).
 //!
 //! Per pixel (world pixel centre `p`, all geometry in f64):
 //!
@@ -10,7 +11,8 @@
 //! 5. Signed distance to the footprint, normalised to -1 at the centre (asymmetry moves the
 //!    summit, not the edges); `irregularity` adds a noise to it.
 //! 6. `u = clamp(-d, 0, 1)`; `s = sign * height * character(kind, profile(u), noises)`, scaled by
-//!    `profile_mask`.
+//!    `profile_mask`. Plate Field and Basalt Columns also read a cell lattice
+//!    ([`shape::cells`]) at the footprint-frame position.
 //! 7. Blend weight `m` from the metric distance: 1 at `inner_feather` inside the edge, 0 at
 //!    `skirt` outside it.
 //! 8. `b_ref = lerp(base_level, lowpass(base), conform)`; the surface `L = b_ref + s` is combined
@@ -30,8 +32,8 @@
 
 use crate::common::{centre, num};
 use crate::shape::{
-    self, DetailMode, FOOTPRINT_OPTIONS, Footprint, KIND_OPTIONS, Kind, MODE_OPTIONS, Mode, Noises,
-    PROFILE_OPTIONS, Profile,
+    self, CellGrid, CellSample, DetailMode, FOOTPRINT_OPTIONS, Footprint, KIND_OPTIONS, Kind,
+    MODE_OPTIONS, Mode, Noises, PROFILE_OPTIONS, Profile,
 };
 use glam::DVec2;
 use std::sync::Arc;
@@ -86,7 +88,11 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .group("Geometry")
-    .help("The kind of landform. Each kind has its own shape and surface character."),
+    .help(
+        "The kind of landform. Each kind has its own shape and surface character. Cirque and \
+         Valley Head open towards the footprint's +x side (turn them with Rotate). Plate Field \
+         and Basalt Columns size their plates and columns from Detail scale.",
+    ),
     ParamSpec::new("placement", "Placement", ParamKind::Transform2D)
         .group("Geometry")
         .help(
@@ -319,7 +325,10 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .group("Character")
-    .help("Size of the largest detail, in metres.")
+    .help(
+        "Size of the largest detail, in metres. Plate Field: plates half this size. Basalt \
+         Columns: columns a tenth of this size.",
+    )
     .mutation(0.2),
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .group("Character")
@@ -328,9 +337,10 @@ static PARAMS: &[ParamSpec] = &[
 
 pub static SPEC: NodeSpec = NodeSpec {
     help: "A parametric landform: peak, range, cone, tableland, gorge, basin, impact, rolling \
-           hills, isle, scarp, dome, spire or a custom profile. Place it, shape its outline and \
-           side view, and blend it onto a base. Outputs the height, the footprint mask and the \
-           distance to the footprint edge.",
+           hills, isle, scarp, dome, spire, cirque, valley head, badlands, plate field, basalt \
+           columns or a custom profile. Place it, shape its outline and side view, and blend it \
+           onto a base. Outputs the height, the footprint mask and the distance to the \
+           footprint edge.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("base", "Base", PortKind::Height).optional(),
@@ -346,7 +356,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("base", "height")),
     // Measured (benches/landform.rs, one thread, 12 m pixels inside the footprint): 160-300 ns
-    // per pixel by kind, Peak 300; see docs/nodes/landform.md.
+    // per pixel by kind, Peak 300 (HR14: Plate Field 630, Basalt Columns 420); see
+    // docs/nodes/landform.md.
     cost: NodeCost {
         ns_per_px: 240.0,
         mem_layers: 3,
@@ -599,6 +610,8 @@ struct Renderer<'a> {
     detail: FbmPlan,
     radial: Option<FbmPlan>,
     fine: Option<FbmPlan>,
+    /// The cell lattice (Plate Field, Basalt Columns).
+    cells: Option<CellGrid>,
     /// Base input and the offset of the output region in it.
     base: Option<(&'a Field, [u32; 2])>,
     pmask: Option<(&'a Field, [u32; 2])>,
@@ -617,7 +630,7 @@ struct Scratch {
     b: Vec<f32>,
     dn: Vec<f64>,
     dm: Vec<f64>,
-    nx: Vec<f32>,
+    n: Vec<[f32; 2]>,
     rn: Vec<f64>,
     idx: Vec<usize>,
     det: Vec<f32>,
@@ -713,7 +726,7 @@ impl Renderer<'_> {
             // 5. signed distance
             sc.dn.clear();
             sc.dm.clear();
-            sc.nx.clear();
+            sc.n.clear();
             sc.rn.clear();
             for &l in &sc.l {
                 match &self.path {
@@ -721,7 +734,7 @@ impl Renderer<'_> {
                         let sd = pf.grid.signed_distance(s.to_world(l));
                         sc.dn.push(sd / pf.norm);
                         sc.dm.push(sd);
-                        sc.nx.push((l.x / s.rx) as f32);
+                        sc.n.push([(l.x / s.rx) as f32, (l.y / s.ry) as f32]);
                         sc.rn.push((1.0 + sd / pf.norm).clamp(0.0, 1.0));
                     }
                     None => {
@@ -736,7 +749,7 @@ impl Renderer<'_> {
                         );
                         sc.dn.push(d);
                         sc.dm.push(d * self.mpu);
-                        sc.nx.push(n[0] as f32);
+                        sc.n.push([n[0] as f32, n[1] as f32]);
                         sc.rn.push((n[0] * n[0] + n[1] * n[1]).sqrt());
                     }
                 }
@@ -818,12 +831,15 @@ impl Renderer<'_> {
                     radial_w: shape::smooth01((sc.rn[x] / 0.3) as f32),
                     fine: sc.fin[k],
                     along: sc.along.get(x).copied().unwrap_or(0.0),
+                    cell: self.cells.as_ref().map_or(CellSample::default(), |g| {
+                        shape::cells(g, [sc.l[x].x, sc.l[x].y])
+                    }),
                 };
                 let ch = shape::character(
                     s.kind,
                     s.profile,
                     u,
-                    sc.nx[x],
+                    sc.n[x],
                     &nz,
                     s.roughness,
                     s.sharpness,
@@ -969,12 +985,13 @@ impl Node for Landform {
             DetailMode::Ridged => FbmMode::Ridged,
             DetailMode::Billow => FbmMode::Billow,
         };
+        let detail_period = s.detail_scale * s.kind.detail_period_factor();
         let detail = plan(
             s.seed,
             SALT_DETAIL,
             dmode,
-            s.detail_scale,
-            octaves_for(s.detail_scale, px, MAX_DETAIL_OCTAVES),
+            detail_period,
+            octaves_for(detail_period, px, MAX_DETAIL_OCTAVES),
         )?;
         let big_r = s.rx.max(s.ry);
         let radial = if s.kind.radial() {
@@ -1023,6 +1040,10 @@ impl Node for Landform {
             detail,
             radial,
             fine,
+            cells: s
+                .kind
+                .lattice()
+                .map(|l| CellGrid::new(l, s.detail_scale as f64, px, s.sharpness, s.seed)),
             base,
             pmask,
             low,
@@ -1197,7 +1218,17 @@ mod tests {
     #[test]
     fn tiles_equal_the_whole_bit_for_bit() {
         let whole = Region::on_grid(64.0, 61, 49, 80, 70);
-        for k in [Kind::Peak, Kind::Cone, Kind::Gorge, Kind::Scarp] {
+        for k in [
+            Kind::Peak,
+            Kind::Cone,
+            Kind::Gorge,
+            Kind::Scarp,
+            Kind::Cirque,
+            Kind::ValleyHead,
+            Kind::Badlands,
+            Kind::PlateField,
+            Kind::BasaltColumns,
+        ] {
             let mut p = params(k.id()).with("twist", ParamValue::Float(40.0));
             p.set("asymmetry", ParamValue::Float(0.3));
             let (a, am, ad) = run(&p, whole);

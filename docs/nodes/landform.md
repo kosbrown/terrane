@@ -1,11 +1,11 @@
 # Pack landform (N02)
 
-The base shapes of a terrain: the **Landform** node, with 13 kinds of landform, and the
+The base shapes of a terrain: the **Landform** node, with 18 kinds of landform, and the
 **Plane**. All nodes run on the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Speed (release, 1 core) | Notes |
 |---|---|---|---|---|
-| Landform | `landform.landform` | Pull | 160-300 ns/px inside the footprint, by kind (Peak 300) | maskable; slower than the 100 ns guideline, see below |
+| Landform | `landform.landform` | Pull | 160-630 ns/px inside the footprint, by kind (Peak 300, Plate Field 630) | maskable; slower than the 100 ns guideline, see below |
 | Plane | `landform.plane` | Pointwise | about 0.6 ns/px | |
 
 ## Landform
@@ -41,10 +41,21 @@ Inputs (all optional):
 | Scarp | a one-sided cliff with layered face; the top slopes gently away from it | Bell |
 | Dome | a smooth dome with very little detail | Dome |
 | Spire | a narrow, steep spike with ledges | Spire |
+| Cirque | a basin with a high, curved back wall and an open lip (opens towards +x) | Bell (outer flank of the wall) |
+| Valley Head | high ground cut by a valley with a closed, rounded head that opens downhill (towards +x) | Plateau |
+| Badlands | a mound of soft ground cut by dense small rills running down the slope | Dome |
+| Plate Field | flat-topped plates at random levels with steep steps between them | Plateau |
+| Basalt Columns | hexagonal column tops, each at its own level, with bevelled rims | Plateau |
 | Custom | your own profile curve with plain detail | Custom curve |
 
 Range and Gorge are always long: their footprint is stretched 2:1 and about 7:1 along the
-placement's x axis. Gorge and Basin use Height as a depth.
+placement's x axis. Gorge and Basin use Height as a depth. Cirque and Valley Head open towards
+the footprint's +x side: turn them with Placement Rotate. Plate Field makes plates half the
+Detail scale across; Basalt Columns makes columns a tenth of the Detail scale across (150 m at
+the default 1,500 m).
+
+Caldera, stump, rift and inselberg are not separate kinds: make them with Cone (a large summit
+crater through Profile), Tableland, Gorge and Dome.
 
 ### Parameters
 
@@ -64,8 +75,11 @@ placement's x axis. Gorge and Basin use Height as a depth.
   **Skirt** (soft fade outside the edge, metres); **Inner feather** (soft fade inside the edge,
   metres); **Conform** (how much the landform's foot follows the large shapes of the base; used
   by Max, Smooth max, Replace and Min).
-- **Character**: **Roughness** (strength of ridges, gullies and ledges); **Ridge sharpness**
-  (thin crests, sharp ledges); **Detail scale** (size of the largest detail, metres); **Seed**.
+- **Character**: **Roughness** (strength of ridges, gullies and ledges; Plate Field and Basalt
+  Columns: how far the levels of the plates or columns spread); **Ridge sharpness** (thin crests,
+  sharp ledges; Plate Field and Basalt Columns: steeper steps and narrower bevels); **Detail
+  scale** (size of the largest detail, metres; Badlands' rills start at 0.3 of it, Plate Field's
+  plates are 0.5 of it, Basalt Columns' columns 0.1 of it); **Seed**.
 
 ### How it is computed
 
@@ -89,6 +103,36 @@ Per pixel, from the world position of the pixel centre (all geometry in f64):
 7. `b_ref = Base level + Conform * (lowpass(base) - Base level)`, the surface `L = b_ref + s`,
    and the output `out = B + m * (target - B)` with `B` the base (or Base level) and the target
    `B + s` (Add), `max(B, L)`, `smax(B, L, 0.15 Height)`, `L` (Replace) or `min(B, L)`.
+
+**The new kinds (HR14).**
+
+- **Cirque** follows the cirque measures of Evans and Cox 1974 (Area 6(2)): a length to height
+  ratio of 2 to 3.5 and a headwall steeper than 30 degrees above a gentle floor. The back wall
+  has its crest at `u = 0.4` (0.6 radii from the centre on the default ellipse) and is full
+  height behind the centre, half height on the side arms and gone over the lip (within about 40
+  degrees of +x). Outside the crest it falls with the profile; inside, the headwall drops
+  concavely (`(1 - t)^(1.25 + 0.5 sharpness)`) over `0.38` in `u` to a floor at 6 % of Height.
+  At the defaults (Size 3 km, Height 1.5 km) the length lip to crest is 4.8 km, a ratio of 3.2;
+  measured on the output (`tests/kinds.rs`, 10 m pixels, warp and detail on): median back-wall
+  slope 55 degrees, 95 % of the floor within 400 m of the centre below 2 degrees. Ridged detail
+  cuts gullies into the wall and roughens the crest line.
+- **Valley Head**: the profile gives the high ground; a valley of half width 0.32 radii runs from
+  a round, closed head at `x = -0.35` (footprint units) out through the +x edge. Its floor starts
+  at 45 % of Height at the head and falls smoothly to 0 at the open end; the walls are a smooth
+  step (narrower with Ridge sharpness), slightly terraced and ragged with the detail noise.
+- **Badlands**: the profile mound times ridged rills (first octave at 0.3 Detail scale, a high
+  drainage density), blended with radial streaks of 4 octaves that turn them down the slope,
+  plus a fine derivative-damped layer.
+- **Plate Field**: a jittered square grid of sites (one per cell of 0.5 Detail scale, kept in
+  the middle 70 % of the cell) gives irregular plates; each plate has a hashed level. **Basalt
+  Columns** uses a hex lattice (centres `(c (i + (j mod 2)/2), c sqrt(3)/2 j)`, `c` = 0.1 Detail
+  scale; Terrane's own code, the method of the form3d Pattern's hex tiles) with a hashed level
+  per column and a bevel (a groove of 4 % of Height) at each rim. Levels blend with the
+  neighbours by the difference of squared distances (weight `(1 - t)^2`, `t = (d_i^2 - d_min^2)
+  / (2 c w)`, `w` the step width, at least one pixel), which is continuous also where three cells
+  meet: the steps are one steep ramp, with no crack or seam. Cells narrower than 3 pixels lose
+  their relief (fully back at 6 pixels), so coarse previews show the plain envelope instead of
+  aliasing: the 128 px golden of Basalt Columns is a plain plateau.
 
 All noise is the shared `terrane_core::noise` fBm (gradient basis) on fixed-point positions of
 the footprint frame, so the detail moves and turns with the landform. Octaves finer than two
@@ -124,8 +168,19 @@ release, 512 x 512 pixels, 4-core development machine shared with another build,
 | Dome | 208 | 64 |
 | Spire | 277 | 86 |
 | Custom | 222 | 67 |
+| Cirque (HR14) | 225 | 91 |
+| Valley Head (HR14) | 206 | 80 |
+| Badlands (HR14) | 310 | 127 |
+| Plate Field (HR14) | 631 | 174 |
+| Basalt Columns (HR14) | 424 | 94 |
 | Peak, whole world at 32 m pixels (mostly outside the footprint) | 110 | 41 |
 | Plane, whole world | 0.55 | 0.64 |
+
+The HR14 rows were measured the same way on 2026-12-20 (Peak measured 252 / 118 in that run,
+so the machine was a little slower than on 2026-12-19). Plate Field is the slowest kind: each
+pixel inside the footprint looks at 25 jittered sites (two hashes each) to find its plate and
+the neighbours it blends with; Basalt Columns looks at 9 hex centres. Badlands adds four radial
+octaves and the fine layer.
 
 **The Landform is slower than the 100 ns per pixel guideline of plan 2.3 rule 11** (the plan
 estimated 300-500 ns for Peak). Most of the time is the noise: the detail sum (up to 8 octaves),
@@ -148,6 +203,16 @@ bit-exact in tiles.
   (`check_pack`), the harness for every kind with the kind fixed and again on the conform path
   (`tests/kinds.rs`), and goldens plus hillshade PNGs per kind (`tests/golden.rs`,
   `tests/golden/`; bless with `TERRANE_BLESS=1`).
+- HR14: the Cirque wall and floor slopes, the Basalt Columns count per area against the hex
+  lattice (flat column tops found in the output, within 1 of the lattice count), tiles equal
+  to the whole with plates and columns resolved (`tests/kinds.rs`); the lattice lookups, the
+  continuity of the plate and column steps and the shapes of Cirque and Valley Head (unit
+  tests in `src/shape.rs`); a contact sheet of all 18 kinds written to
+  `$CARGO_TARGET_TMPDIR/landform-contact-sheet.png`
+  (`cargo test -p terrane-pack-landform --test golden contact -- --nocapture`).
+- Fixture project for the new kinds: `tests/fixtures/m25/HR14.terrane` (one node per new kind,
+  labels = kind labels, plus "Basalt Columns Fine" with Detail scale 700 m and "Cirque Turned"
+  rotated by 140 degrees).
 - Fixture project: `tests/fixtures/m2/N02.terrane` (one node per kind, the Plane, a peak
   conformed onto rolling hills, a tableland replacing a tilted plane, a hexagon dome, a twisted
   peak). `terrane eval tests/fixtures/m2/N02.terrane --node Peak --res 1024 --out peak.png`
