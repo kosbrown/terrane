@@ -43,7 +43,7 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   (within 1e-4 over the simulated area). Off: what leaves the map is lost; the change of volume
   is reported as the statistic `volume_delta` (m³).
 - **Creep** (Solve): soil creep between the channels, the coefficient `K` in m² per year
-  (0 = off, the default; slider 0 to 1, at most 100). One solve step stands for 10,000 years
+  (0 = off, the default; slider 0 to 0.05 in steps of 0.0005, typed values up to 100). One solve step stands for 10,000 years
   of creep. It rounds the hilltops and keeps the hillsides straight below the critical slope.
   See "Hillslope creep" below.
 - **Critical slope** (Solve): the angle `Sc` (default 35°, used between 1° and 85°) that

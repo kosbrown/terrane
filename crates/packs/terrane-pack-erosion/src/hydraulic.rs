@@ -51,7 +51,7 @@ use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{Field, FieldKind};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::{fmath, hash};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -97,6 +97,12 @@ static BEDROCK_MODES: &[(&str, &str)] = &[
     ("auto", "From elevation and slope"),
 ];
 
+/// Upper end of the Creep slider (m² per year); typed values go up to 100.
+pub const CREEP_SLIDER_MAX: f64 = 0.05;
+
+/// Step of the Creep slider (m² per year).
+pub const CREEP_STEP: f64 = 0.0005;
+
 const SEED: ParamSpec = ParamSpec::new("seed", "Seed", ParamKind::Seed)
     .help("Changes the random choices of the flow routing and the droplets.");
 
@@ -137,14 +143,30 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     flag("preserve_volume", "Preserve volume", false)
         .group("Solve")
         .help("Scales the deposits so they hold exactly the worn material."),
-    number("creep", "Creep", (0.0, 100.0), (0.0, 1.0), 0.0)
-        .group("Solve")
-        .help(
-            "Soil creep between the channels in square metres per year (one solve step is \
-             10,000 years). Rounds the hilltops and keeps the slopes straight below the \
-             critical slope. 0 is off.",
-        )
-        .mutation(0.3),
+    // Slider 0 to 0.05 in steps of 0.0005 (shown with 4 decimals): the useful values (0.002 to
+    // 0.01 on the default world, docs/nodes/erosion.md) must be visible and reachable by drag;
+    // with the generic 0..1 slider (2 decimals, step 0.01) 0.003 showed as "0.00".
+    ParamSpec::new(
+        "creep",
+        "Creep",
+        ParamKind::Float {
+            min: 0.0,
+            max: 100.0,
+            soft_min: 0.0,
+            soft_max: CREEP_SLIDER_MAX,
+            default: 0.0,
+            step: CREEP_STEP,
+            unit: Unit::None,
+            log: false,
+        },
+    )
+    .group("Solve")
+    .help(
+        "Soil creep between the channels in square metres per year (one solve step is \
+         10,000 years). Rounds the hilltops and keeps the slopes straight below the critical \
+         slope. 0 is off; 0.002 to 0.01 gives rounded hills on the default world.",
+    )
+    .mutation(0.3),
     angle("critical_slope", "Critical slope", 35.0)
         .group("Solve")
         .help(
@@ -987,5 +1009,45 @@ impl Node for CutDeepen {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         eval_impl(ctx, Variant::CutDeepen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Creep slider shows and reaches the useful values (found in the app: the HR4 fixture's
+    /// 0.003 showed as "0.00" on a 0..1 slider with step 0.01).
+    #[test]
+    fn creep_slider_covers_the_useful_values() {
+        let spec = HYDRO_PARAMS
+            .iter()
+            .find(|p| p.id == "creep")
+            .expect("creep parameter");
+        let ParamKind::Float {
+            min,
+            max,
+            soft_min,
+            soft_max,
+            default,
+            step,
+            ..
+        } = spec.kind
+        else {
+            panic!("creep is a float");
+        };
+        assert_eq!(
+            (min, max, default),
+            (0.0, 100.0, 0.0),
+            "range and default unchanged"
+        );
+        assert_eq!(soft_min, 0.0);
+        // the useful range 0.002 ... 0.01 is a fifth of the slider, at least 16 steps
+        assert!((0.01..=0.05).contains(&soft_max), "{soft_max}");
+        assert!((0.01 - 0.002) / step >= 16.0, "{step}");
+        // 0.003 is a slider step, and the step needs at least 3 decimals to show it
+        let n = 0.003 / step;
+        assert!((n - n.round()).abs() < 1e-9, "{n}");
+        assert!(step < 0.001);
     }
 }
