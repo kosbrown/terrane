@@ -250,7 +250,9 @@ fn fixture_project_loads_checks_and_evaluates() {
             checked += 1;
         }
     }
-    assert_eq!(types.len(), terrane_pack_datamaps::NODE_COUNT);
+    // The seven N16 nodes; nodes added later (M2.5 on) have their own fixtures in
+    // tests/fixtures/m25 (edit by HR5).
+    assert_eq!(types.len(), 7);
     assert!(checked >= 14, "{checked}");
 }
 
