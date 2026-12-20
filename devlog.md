@@ -51,13 +51,164 @@ What was built and when. This file is generated from the git history by `tools/d
 | A7 | Viewport panel and render bridge | Built | 2026-12-19 02:41 |
 | GP1b | GPU runtime, robustness part | Built | 2026-12-19 01:37 |
 
+## Milestone M2: node packs
+
+26 of 26 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| N01 | Pack basic | Built | 2026-12-19 06:14 |
+| N02 | Pack landform | Built | 2026-12-19 06:29 |
+| N03 | Pack path | Built | 2026-12-19 07:33 |
+| N04 | Pack route | Built | 2026-12-19 11:07 |
+| N05 | Pack paint | Built | 2026-12-19 10:10 |
+| N06 | Pack surface | Built | 2026-12-19 09:17 |
+| N07 | Pack rock | Built | 2026-12-19 10:59 |
+| N08 | Pack compose | Built | 2026-12-19 09:46 |
+| N09 | Pack import | Built | 2026-12-19 10:37 |
+| N10 | Pack form3d | Built | 2026-12-19 12:12 |
+| N11 | Pack erosion | Built | 2026-12-19 07:40 |
+| N12 | Pack water | Built | 2026-12-19 09:27 |
+| N13 | Pack aeolian | Built | 2026-12-19 11:38 |
+| N14 | Pack ice | Built | 2026-12-19 15:17 |
+| N15 | Pack life | Built | 2026-12-19 11:56 |
+| N16 | Pack datamaps | Built | 2026-12-19 08:08 |
+| N17 | Pack color | Built | 2026-12-19 08:17 |
+| N18 | Pack weather | Built | 2026-12-19 13:40 |
+| N19 | Pack carto | Built | 2026-12-19 13:44 |
+| V2 | Viewport renderer features | Built | 2026-12-19 06:52 |
+| A8 | Viewport tools | Built | 2026-12-19 14:22 |
+| A10 | Colour library panel | Built | 2026-12-19 14:08 |
+| GP2 | GPU self-test, calibration and measured cost model | Built | 2026-12-19 05:46 |
+| GP3 | GPU kernel: noise | Built | 2026-12-19 09:40 |
+| GP4a | GPU kernel: blur | Built | 2026-12-19 09:46 |
+| GP4b | GPU kernel: thermal erosion tile phase | Built | 2026-12-19 10:24 |
+
 ## Log
 
 
+### 2026-12-20
+
+- **04:27** `e3e774b` Research: clean-room review of Hesiod (ideas only, no code or text taken) (2 files)
+- **04:27** `3144204` River Channel: blend floodplain level and width over near axis segments (4 files)
+  - The floodplain level, the valley-floor half-width and the distance came from the single nearest axis segment. On the inner side of a bend the nearest segment jumps, so the values jumped and left dark blocky marks along the floodplain edge. A soft minimum over every segment nearly as close as the nearest one makes them continuous. New helper SegmentGrid::within in ops::sdf. River Channel impl_versi
+- **03:58** `fc371bc` M2 final: M2 report (26 files)
+  - Report (md and self-contained html), final screenshots of the app under Xvfb, and a gallery of one image per pack from the CLI. CI quick tier 2272 passed after one test fix; full-tier conformance 19 of 19 packs; rule 12 full tier 3 of 3 kernels.
+- **02:05** `8788327` M2 final: fix CLI nodes test count (trial nodes plus the real packs) (1 files)
+  - The CLI registers the 19 real packs since N01; the test still expected only the 32 trial nodes.
+
 ### 2026-12-19
 
+- **23:58** `e91656e` M2 gaps: handoff note round 2 batch 1 (erosion cancel latency) (1 files)
+- **23:50** `7146143` M2 gaps: erosion cancel checks between the long steps (cut_deepen flaky rule 5) (6 files)
+  - Cut Deepen's tile phase made four B-spline copies of the simulation state without a cancel check (about 15 ms on one loaded thread); Hydraulic Erosion's droplet detail ran a whole round (185 ms under load) without one. Under CPU load rule 5 (100 ms after the cancel) could fail. onto_smooth is now banded through ops::par with a cancel check per band (same bits), droplets check the request's flag pe
+- **21:42** `54627aa` M2 gaps: handoff note of round 1, batch 2 (1 files)
+- **21:42** `b8776b6` M2 gaps: install the measured cost model in the app and the CLI (8 files)
+  - calibrate::install loads the stored calibration (measured model, strip rows, bench report) or keeps the static rule; ComputeHandles carries the cost model; WgpuExecutor reports bench_report. Tests on lavapipe (policy) and in the app (a stored calibration turns the Auto plan to the CPU).
+- **21:42** `781ed90` M2 gaps: the viewport shows standard outputs with their default display (3 files)
+  - datamaps display_rgba (gradient or direction hue), re-exported by terrane-nodes as data_display; the render bridge colours a flat output by its port's default display. Tests in the pack and the app (lavapipe image differs from grey).
+- **21:34** `e8659e9` M2 gaps: Surface Style Expand replaces its node and rewires it (7 files)
+  - Additive contract change (row 13): ActionCtx::target with node() and graph(), MemBackend::with_action_target. The app and the CLI give the action its node and graph; Expand returns expand_replacement then. Tests in core, the surface pack and app-core (real action through start, applied and undone).
+- **21:30** `f6c9285` M2 gaps: handoff note of round 1, batch 1 (1 files)
+  - V2 wiring, N07 rock presets in the Nodes tab, N01 keyboard_only script.
+- **21:30** `c8ef91a` M2 gaps: V2 renderer features in the app (5 files)
+  - The viewport can now use the V2 renderer: the Mask overlay, Contour overlay and Flat 2D modes are available (Flat 2D with a Tiling preview box and straight-down picking); View > Water, Grid and Reference overlay are enabled. The render bridge maps them onto terrane-view and draws viewed outputs on the height terrain on screen: points as discs (set_prepared_points), paths as draped lines and the gr
+- **21:29** `bf04b8d` M2 gaps: rock presets in the Nodes tab (6 files)
+  - The sidebar library gets node presets (NodePreset, NodePresets in the extensions, preset search, plan_preset: one undo step, chain placed right of the selection and wired from it). The Nodes tab lists them under Presets, finds them by search and inserts them with Enter or a double-click; a help card names the nodes a preset adds. terrane-app installs the three rock presets of N07 (Sandstone-like, 
+- **21:29** `aa7dff1` M2 gaps: keyboard_only script searches the trial nodes by full name (1 files)
+  - With pack basic registered, the sidebar search for 'blur' picks basic.blur first (and 'place' can pick other packs' nodes). The A6 script now types 'trial blur' and 'trial place', which name the trial nodes it builds the chain from. Tier A and tier B pass.
+- **19:17** `29e4277` M2 verify contract: handoff note (1 files)
+- **18:10** `21f88e6` M2 verify terrain: chain fixtures and the chain render harness (5 files)
+  - Four realistic chains as fixture projects under tests/fixtures/m2/ (alpine range with erosion, river, water, snow and colour; dune field; canyon with rock layers, terraces and gullies; imported heightmap with erosion and water). crates/terrane-nodes/tests/m2_chains.rs loads, checks and evaluates every listed output at 64 px; an ignored test renders them (direct or forced tiled) for visual review.
+- **17:57** `b40c1f2` M2 verify contract: the contract probe is an ignored (long) test (1 files)
+- **17:57** `0615796` M2 verify contract: registry against the approved names, node docs, and a contract probe in another world (4 files)
+  - tests/names.rs: every registered label and type id is a row of docs/names.md, every approved row of a registered pack is registered, the approved option names (Landform kinds, Surface Style styles, Thermal Erosion modes, Map Sheet styles, Palette Map mode, rock presets, node actions) are used, and every node, parameter and action has help text. tests/contract_probe.rs: every node, in a smaller wor
+- **17:50** `5d475dd` M2 verify contract: Deposit Smooth bounds its working area (2 files)
+  - At fine pixel sizes the pyramid margin grew as about seven radii in request pixels (4.3 GB working area for the default radius at the far corner of a 256K grid of a 5 km world; GBs per tile for a radius of kilometres at a 4K build). Levels::new now drops pyramid levels until the margin is at most MAX_MARGIN_PX (4096). Results below the bound are unchanged (goldens equal); impl_version 2 for Deposi
+- **17:50** `d399c71` M2 verify contract: an input region beyond the memory budget fails its step instead of aborting (1 files)
+  - A Pull node that reads a fixed distance in metres at a very fine pixel size (Variant's detail shift, Deposit Smooth's radius at a 256K grid) planned input regions of several GB; the allocation aborted the whole process. The planner now fails such a step with NodeError::OutOfBudget when the region's one-channel field alone exceeds the budget limit. Test: an_input_region_beyond_the_budget_fails_the_
+- **17:23** `b82cc34` M2 verify terrain: Hydraulic Erosion flow mask keeps the streams above S (2 files)
+  - The tile phase upsampled ln(area) with a cubic B-spline, which does not pass through the samples and flattened the one-pixel channel peaks: in the import chain at 4096 px (S = 2048) the 99th percentile of the flow mask fell from 1.0 to 0.41 and the mask covered 0.08 % of the world against 1.5 % at S. The flow mask now uses the linear upsampling. impl_version 2 for Hydraulic Erosion and Cut Deepen.
+- **16:54** `c98925c` M2 verify terrain: droplet passes keep one band of contribution lists in memory (1 files)
+  - The droplet passes of Hydraulic Erosion (tile phase above S), Debris Settle and Rill Lines held the contribution lists of every block of the region, and of both passes at once: about 0.8 KB per pixel. A 4096 px request with S = 2048 peaked above 6.7 GB and was killed by the OOM killer (2048 px with S = 1024: 3.45 GB). The passes now run band by band (4 block rows), in the same block order, so the 
+- **16:10** `d7949b0` M2 verify terrain: Import Cut continues the image into the margin outside the world (3 files)
+  - With Edge = Cut, an imported heightmap dropped to Low in the 5 % margin that Global nodes read around the world. Hydraulic Erosion then eroded that cliff into the terrain and lowered every world border by 300-450 m (chain-import fixture at 1024 px). Cut now reads the nearest world-border point outside the world; inside the world nothing changes. impl_version 2. Test: cut_image_continues_into_the_m
+- **15:57** `d374f82` M2 verify app: handoff note (1 files)
+  - Findings of the app verifier with the real packs: four fixes with tests, the rest reported.
+- **15:53** `eb74bf0` M2 verify app: a cached result keeps its node's warnings (1 files)
+  - Run-time warnings (ctx.warn) reached the Issues list and the inspector banner only from a node that ran: when the same result came from the cache, the warning was gone (an Output with nothing connected lost "Output writes Height but nothing is connected there." as soon as it was viewed again; also Import's "No file chosen" notice). The bridge now keeps each node's warnings with a signature of what
+- **15:46** `f15aa3e` M2 verify gpu: app runs the kernel self-test (5 files)
+  - The app never self-tested the GPU kernels, so every node stayed on the CPU (SelfTestPending) even with --gpu-allow-software. open_compute now loads the stored results and probes the missing kernels on a background thread terrane-gpu-selftest when the executor may be used. Test: Noise, Blur and Thermal Erosion pass on lavapipe and then plan on the GPU; a second start reuses the store.
+- **15:44** `15d89e2` M2 verify app: a new table row starts from the column defaults (4 files)
+  - Add row in a Table parameter filled the new row with the widget's zeros (or the column minimum): a new Habitat Layers species got best temperature 0 °C, range 0.1 °C and weight 0, so it never grew. New rows now take each column's declared default. Tests: model::tests::tables_map_to_cells_and_back, tests/real_packs.rs add_row_in_the_habitat_table_starts_from_the_column_defaults.
+- **15:39** `85211fc` M2 verify app: inspector fits in the window with the real packs (5 files)
+  - With the real packs the inspector ran past the window's right edge and its left part was cut off: (1) the outputs row did not wrap (egui's horizontal_wrapped does not wrap child verticals), so Layer Stack (9 outputs), Hydraulic Erosion, River Channel, Water Bodies, Plant Cover and Mask Split (19) pushed the content up to 900 px wide; the row now ends by hand when a cell does not fit. (2) Habitat L
+- **15:33** `c64878a` M2 verify app: pack categories match without regard to case (2 files)
+  - The weather pack's category is "Weather" (also "Compose", "Import"): the library listed Mineral Staining and Pigment Transport in a separate grey "Weather" group instead of "Wind and snow", and the graph cards had no category colour. The library's and the graph's category mapping now lower-case the string first. Tests in library::tests and model::tests.
+- **15:17** `1bdfde3` M2 N14: Pack ice (15 files)
+  - Ice Flow (shallow ice solver, n=3 with sliding, local time steps, crevasses), Ice Carve (epochs of flow and erosion; V valleys become U troughs), Pack Ice (hashed Voronoi floes, denser near the shore). Halfar test within 0.06 %, conformance, fixture, docs, benches.
+- **14:22** `f3fa3a7` M2 A8: Viewport tools (13 files)
+  - Move gizmo (Transform 2D/3D), Path tool with knot attributes and terrain snap, Paint tool with ray-cast strokes and stroke overlay, Region tool, reference overlay, Variations sheet. Each gesture is one undo step. Scripts spline_edit, paint_mask, transform_gizmo pass in tier A and B.
+- **14:08** `a7d0176` M2 A10: Colour library panel (17 files)
+  - Colors tab of the sidebar: search, tag chips, Palettes/Gradients/Swatches views over a virtualised grid of the 2,534 built-in and the user's palettes, Find Similar, hex-list copy and paste, palette context menu, drag to nodes and Palette/Gradient settings, Palette Editor and New from Image sheets, user palettes kept in the document (undo) and under XDG_DATA_HOME. UI script tests/ui/color_library.j
+- **14:07** `d30437f` Viewport: show the terrain as a surface, without box side walls (39 files)
+  - Skirts hide cracks between CDLOD nodes of different levels. On the outer edge of the terrain there is no neighbour, so the skirt now stays on the surface (on_terrain_edge in terrain.wgsl) and the terrain shows as a heightmap-shaped surface instead of a box with side walls. Interior skirts are unchanged, so no cracks appear. The viewport goldens of terrane-view (v1, v2) and terrane-app (22 camera g
+- **13:44** `63bfa67` M2 N19: Pack carto (15 files)
+  - Map Sheet (carto.map_sheet) with five styles, multi-direction hillshade, tile-safe raster contours, labels on index contours from the context field, water and sea, grid, scale bar, north arrow; Export SVG action (marching squares, stitched, simplified). Fixture tests/fixtures/m2/N19.terrane, docs/nodes/carto.md, handoff note.
+- **13:40** `9ada978` M2 N18: Pack weather (14 files)
+  - Pigment Transport (exact colour-mass routing with MFD, lake spreading, joint bilateral upsampling) and Mineral Staining (Lagrangian streak lines, presets, salt rings and crust in closed basins). Conformance, node tests, fixture, speed test, benches, docs and handoff.
+- **13:21** `4f467d2` M2 N15: Pack life (1 files)
+  - Handoff: full conformance run passes.
+- **12:52** `4099349` M2 N15: Pack life (4 files)
+  - Conformance fixes: primary pairs for the plant nodes, Plant Cover density coherence test, cancel checks in Mask Split.
+- **12:12** `0aa5102` M2 N10: Pack form3d (16 files)
+  - Volume Displace (2.7D mesh displacement along smoothed normals by 3D noise or a triplanar pattern, max-z rasterisation, overhang mask), Pattern (8 tileable material patterns, exact repeat), Sphere Noise (equirectangular planet map, seamless wrap), Variant (warped layout, reseeded detail; Pull). Conformance quick and full tier, engine tests, fixture tests/fixtures/m2/N10.terrane, bench, docs/nodes/
+- **11:56** `d6c208e` M2 N15: Pack life (15 files)
+  - Fragment Scatter, Rock Scatter, Plant Cover, Habitat Layers, Mask Collector, Mask Split; tile-independent points and stamps, docs, fixture, tests.
+- **11:38** `488c983` M2 N13: Pack aeolian (15 files)
+  - Wind Sand (Werner slab model on a wind-aligned grid, exact sand volume, tile-phase avalanche and ripples) and Snow Cover (altitude/slope/concavity deposit, run-out, layered relaxation, degree-day melt with aspect, volume-preserving softness). Conformance, node tests, fixture, docs and handoff.
+- **11:07** `bfe32e8` M2 N04: Pack route (12 files)
+  - Route Grade (route.route_grade): road profile solve (Whittaker smoother + grade limiter, pins), cut and fill with banks and ditch, surface/shoulder/cut/fill masks, solved route_out; action Assist route (A* on 16 neighbours, simplified knots). Docs, bench, fixture tests/fixtures/m2/N04.terrane, handoff.
+- **10:59** `19348e7` M2 N07: Pack rock (22 files)
+  - Rock Masses (faceted convex bodies on a jittered grid, anchors from a declared coarse region, smooth-max join) and Gully Carve (noise stretched along the low-passed gradient, two angle samples, ops::volume with mask); three rock presets for Rock Layers / Rock Joints by type id; docs, conformance, volume, tile-split, coherence, preset, golden and fixture tests; bench; fixture tests/fixtures/m2/N07.
+- **10:37** `249d250` M2 N09: Pack import (19 files)
+  - Import node (import.import): image branch (PNG, TIFF, EXR, JPEG, WebP, SVG raster, r16/r32) with channel, levels, fit, transform, edge, filter and an interval-safe deband for 8-bit files; mesh branch (OBJ, glTF/GLB, STL) with up axis, 3D transform and top/bottom/thickness max-z rasterisation; action Make paths from SVG. Conformance with real PNG, WebP, SVG and OBJ files in both tiers, DoD tests, f
+- **10:24** `9f6e8de` M2 GP4b: GPU kernel thermal tile phase (13 files)
+  - Thermal Erosion tile phase on the GPU (two-layer integer Jacobi in WGSL, exact mass, all modes and masks, batches with checkpoints); rule 12 passes on lavapipe in both tiers. Additive node contract row 12 (SimState::field, EvalCtx::global_field). Fixes: unbounded weathering in the erosion CPU kernel (Thermal Erosion and Talus Apron impl_version 2), rule 12 and the GP2 self-test for Global kernels 
+- **10:10** `680d7d2` M2 N05: Pack paint (43 files)
+  - Paint Mask (tag paint-mask, feather, invert, action Flatten strokes as a ResourceEdit) and Sketch Height (Raise/Ridge/Carve/Flatten strokes on an optional height, Smooth/Sharp/Round profiles, naturalize ridged fBm) on the core stroke model. Conformance with empty and painted layers, cache invalidation by stroke revision, goldens per stroke op, flatten exact at the bake resolution, fixture project 
+- **09:46** `497d69a` M2 N08: Pack compose (15 files)
+  - Layer Stack (8 blend modes, per-layer transform, z, edge, masks, coverage_0..7), Placement (any field, Transform2D, z scale/offset, edge modes, filters) and Detail Transfer (twice high-passed modulated detail, volume kept in Add mode). Shared xform module declares exact source regions; tests run the harness on 45-degree placements and turned layer stacks; fixture project tests/fixtures/m2/N08.terr
+- **09:46** `65406f1` M2 GP4a: GPU kernel blur (4 files)
+  - Separable Gaussian in WGSL with the gauss_taps table and the CPU's summation order, two passes, edge clamp. Rule 12 passes on lavapipe (bit-equal to the CPU), E2 impulse test on the GPU path, 4096 tiled noise+blur GPU vs CPU written to tile stores.
+- **09:40** `e48be7e` M2 GP3: GPU kernel noise (5 files)
+  - WGSL port of basic.noise (value, gradient, simplex; fBm, ridged, billow; cellular F1/F2/edge; warp) on E3's fixed-point steps in u32 words, attached via terrane_gpu_kernels::attach. Rule 12 passes on lavapipe in both tiers at GpuTol::SMOOTH; far corner, GPU tiles vs whole, 4096 in 2048 tiles and stale-kernel tests. lib.rs attach_runs test updated for a non-stub kernel.
+- **09:27** `25a60ae` M2 N12: Pack water (14 files)
+  - River Channel (Howard-Knutson meander migration with soft belt and neck cutoffs, valley-axis floodplain levels, halo 0) and Water Bodies (priority-flood lake table, sea, dam overflow, streams, lake shapes, constrained local flood in the tile phase). Docs, handoff, fixture project, DoD tests.
+- **09:17** `8a78f06` M2 N06: Pack surface (31 files)
+  - Rock Layers, Rock Joints, Fine Detail, Deposit Smooth, Step Terraces and Surface Style (six styles, Expand action), all on ops::volume with their own mask input. Volume, conservation, Expand-equality, coherence tests; six goldens; fixture project N06.terrane; docs and handoff.
+- **08:17** `44bf475` M2 N17: Pack color (19 files)
+  - Palette Map (1024-entry Oklab LUT within 1/1024 of Gradient::sample, auto range from ctx.coarse, Natural mode, Make palette), Lookup Map, Color Layers (16 layers, 10 blend modes), Photo Gradient (k-means++/quantiles, Make palette, Make lookup), Water Tint (Beer-Lambert presets, turbidity, shore band). Conformance quick and full tier pass; fixture tests/fixtures/m2/N17.terrane; docs/nodes/color.md.
+- **08:08** `4d79382` M2 N16: Pack datamaps (21 files)
+  - Slope, Curvature, Occlusion, Sun Shadow (Use viewport sun), Sun Exposure, Soil Cover, Direction Hue and default display gradients. Far-field nodes use a halo plus the coarse context; additive ctx cancel_handle (contract row 11). Fixture, far-field accuracy test, speed table, docs.
+- **07:40** `c026f7f` M2 N11: Pack erosion (20 files)
+  - Six erosion nodes (Hydraulic Erosion, Thermal Erosion, Talus Apron, Debris Settle, Cut Deepen, Rill Lines) with stream power and deposition on hierarchical routing, the two-layer integer thermal kernel, guided incision and batched two-pass droplets; conformance per node, volume, mass, thread and stream-overlap tests, the 16x golden, benches, docs page and fixture project.
+- **07:33** `d2ec627` M2 N03: pack path (34 files)
+  - Path, Path Resample, Path Offset, Region Mask, Distance Field, Profile Sweep, Contour Surface (Laplace by cascadic multigrid in prepare, curves re-imposed per tile) and Flatten Area. Fixture project tests/fixtures/m2/N03.terrane with goldens, bench, docs page docs/nodes/path.md, handoff note.
+- **06:52** `21a0b2b` M2 V2: Viewport renderer features (34 files)
+  - Water pass (second CDLOD pass, Beer-Lambert, Fresnel, ripples), point discs with stable rank-prefix decimation and the 2M/200k limits, mask and contour overlays, display modes incl. LOD wireframe and Flat 2D with tiling preview, gizmo lines, mesh proxy, draped reference image. 19 lavapipe goldens; handoff docs/dev/handoff/V2.md.
+- **06:29** `ec077a7` M2 N02: pack landform (41 files)
+  - Landform (13 kinds, footprints, profiles, warp/twist/asymmetry, blend modes, conform low-pass on a declared LOD region) and Plane. Conformance per kind and on the conform path, goldens and hillshades per kind, bench, docs page with measured ns per pixel, fixture project tests/fixtures/m2/N02.terrane.
+- **06:14** `6dc145b` M2 N01: pack basic (42 files)
+  - Noise (fBm, ridged, billow, cellular, warp on the E3 kernels), Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert (tag convert), Blur (ops::blur Gaussian), Output (tag output, ExportSettings round trip). check_pack passes in the quick and full tiers; goldens and the fixture project tests/fixtures/m2/N01.terrane; docs/nodes/basic.md; CLI test registry_and_features updated 
+- **05:46** `bbaf592` M2 GP2: GPU self-test, calibration and measured cost model (8 files)
+  - Self-test of every attached kernel on the device against the CPU node (256 px probe), stored per adapter, driver and kernel version under XDG_CACHE_HOME/terrane/gpu; background run; calibration (rates, fixed cost, ns/px, strip height); MeasuredCost behind CostModel. Tested on lavapipe; no speed measurement.
+- **06:30** `6d5d571` Merge pull request #3: M1 app shell (0 files)
+  - M1: app shell (UI kit, panels, viewport, light kernels, GPU robustness)
 - **05:26** `025141e` M1 final: M1 report (6 files)
   - docs/dev/m1-report.md and m1-report.html (self-contained, architecture SVG, package table, test numbers, screenshots in docs/dev/m1/). CI --all quick tier: 1465 passed, 0 failed, 0 ignored, 806 s; UI scripts 28/28 (tiers A and B); terrane-app with trial-nodes 54/54.
+- **06:24** `e4dd54b` Merge pull request #2: Close M0 (0 files)
+  - Close M0: ThreadSanitizer, faster noise, parallel resampling, CLI mask sets
 - **05:20** `c06f750` M1 final: fix the node library list shrinking every frame (2 files)
   - The list left room for the help card measured from the side panel's min_rect, which fills the panel's height, so the list lost a few points per frame until it showed about one row. Measured from the cursor now. Test the_library_list_keeps_its_height_over_many_frames (24 rows before and after 300 frames; was 24 then 2). A6 file, small edit.
 - **04:57** `f14e400` M1 gaps: handoff note round 2 batch 1 (1 files)
@@ -186,6 +337,10 @@ What was built and when. This file is generated from the git history by `tools/d
   - Handoff note M0-close-tsan.md (0 reports, 0 suppressed over 577 tests; run time), agents.md section 4 documents target/tsan and the step, m0-report item 7 closed.
 - **21:49** `b674a52` M0 close: ThreadSanitizer step of cargo xtask ci --tsan (4 files)
   - rustup run nightly cargo test -Zbuild-std --target x86_64-unknown-linux-gnu with -Zsanitizer=thread in target/tsan on the terrane-core tests (sched_loom left out, only_named_threads_exist skipped, reasons printed) and the terrane-gpu unit tests. Reports go to target/tsan/reports; the step ends with 'tsan: N report(s), M suppressed' and never gates. Suppression file tools/tsan/suppressions.txt (no 
+- **22:22** `1cc5373` Merge pull request #1: Terrane plan, M0 foundation and README (0 files)
+  - Terrane plan, M0 foundation and README
+- **21:20** `dcb20dd` README: project description (1 files)
+  - Copy of README.md from claude/terrane-foundation (pull request #1), so the front page describes Terrane now. Links into docs/ work after #1 is merged.
 - **21:17** `18a4cde` README: project description, status, architecture and build steps (1 files)
   - Describes Terrane, its planned features, the milestone status (M0 built), a crate dependency diagram (Mermaid), build and run commands, the repository layout and the licence. Every claim was checked against the code, the plan and the M0 report.
 - **21:13** `0d8d3e9` Devlog: event-driven updates through a post-commit hook (2 files)
