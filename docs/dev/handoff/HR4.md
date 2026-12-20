@@ -91,6 +91,11 @@ target-gpu/release/terrane eval tests/fixtures/m25/HR4.terrane --node "With Cree
 
 ## Measured
 
+- Conformance: quick tier, all 6 nodes of the pack pass (`cargo test -p terrane-pack-erosion`,
+  about 7 min for the lib tests); full tier (`TERRANE_TIER=full`), all 6 nodes pass (31 min),
+  and the creep-on wrapper passes rules 2, 3a and 3b in both tiers (full: 24 min). The
+  existing goldens (`river_detail_16x`) are unchanged.
+
 - Analytic 1D test: relief 46.988 m vs 46.980 m analytic; worst profile error 0.02 % of the
   relief (limit 5 %); largest slope 0.723 with Sc 0.8.
 - Fixture at 1024: hillslope Laplacian roughness 0.64 m with creep vs 6.36 m without.
