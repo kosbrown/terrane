@@ -7,6 +7,7 @@ pub mod flow;
 pub mod fmath;
 pub mod gradient;
 pub mod hash;
+pub mod laplace;
 #[allow(clippy::disallowed_methods, clippy::disallowed_macros)]
 // plan 2.9: the one place that calls rayon
 pub mod par;

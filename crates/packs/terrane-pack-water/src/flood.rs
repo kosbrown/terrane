@@ -53,6 +53,9 @@ pub type Cands = [u32; CANDS];
 pub enum BodyKind {
     Sea,
     Lake,
+    /// Water below a fixed level (Water Bodies' Below level joined to the edge, HR10): fresh
+    /// water like a lake, but its level is never clamped to a fine pass.
+    Level,
 }
 
 /// One water body of the coarse table.

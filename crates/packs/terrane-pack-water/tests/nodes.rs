@@ -7,6 +7,10 @@
 //!   ridge, and is identical whether a region is evaluated whole or in four tiles;
 //! - a dam raises a lake and its overflow is traced as a stream;
 //! - a lake shape forces a lake on a slope;
+//! - HR10 flood options: the default keeps the old bits (goldens); From point fills only its
+//!   basin, to its spill level exactly, and a point on a slope gives no water and a warning;
+//!   Below level wets exactly the ground below the level (joined to the edge or not); Smooth
+//!   over mask spans a Laplace surface over the mask; tiles equal the whole region;
 //!
 //! The meander definition of done (sinuosity above 1.3 with a cutoff) is a unit test of
 //! `meander.rs`.
@@ -15,17 +19,21 @@
 
 use std::f64::consts::PI;
 use std::sync::Arc;
-use terrane_core::ctx::{LevelInfo, MemBackend};
+use terrane_core::ctx::{EvalCtx, LevelInfo, MemBackend, PrepareCtx};
 use terrane_core::data::Data;
+use terrane_core::error::NodeError;
 use terrane_core::eval::global::prepare_region;
 use terrane_core::field::{Field, FieldKind};
-use terrane_core::node::{GlobalState, Node};
+use terrane_core::node::{ConformanceCfg, GlobalState, Node};
 use terrane_core::ops::fmath;
-use terrane_core::params::{ParamValue, Params};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::region::Region;
+use terrane_core::spec::NodeSpec;
 use terrane_core::world::WorldInfo;
 use terrane_pack_water::bodies::{WaterBodies, WaterState};
+use terrane_testkit::cfg::Tier;
+use terrane_testkit::conformance::check_node;
 
 type Terrain = dyn Fn(f64, f64) -> f64 + Sync;
 
@@ -67,6 +75,7 @@ struct Run {
     terrain: Arc<Terrain>,
     dam: Option<Arc<Terrain>>,
     shapes: Option<PathSet>,
+    flood_mask: Option<Arc<Terrain>>,
     s: u32,
 }
 
@@ -78,6 +87,7 @@ impl Run {
             terrain: Arc::new(terrain),
             dam: None,
             shapes: None,
+            flood_mask: None,
             s,
         }
     }
@@ -101,12 +111,33 @@ impl Run {
         if let Some(p) = &self.shapes {
             b = b.input("lake_shapes", Data::Paths(Arc::new(p.clone())));
         }
+        if let Some(m) = &self.flood_mask {
+            let mask = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
+                let c = r.pixel_center(x as i64, y as i64);
+                m(c.x, c.y) as f32
+            });
+            b = b.input("flood_mask", mask);
+        }
         b
     }
 
     fn prepare(&self) -> GlobalState {
+        self.prepare_with_warnings().0
+    }
+
+    /// `prepare` and the warnings it gave.
+    fn prepare_with_warnings(&self) -> (GlobalState, Vec<String>) {
         let pr = prepare_region(&self.world, self.s);
-        self.backend(pr, false).run_prepare(&WaterBodies).unwrap()
+        let mut b = self.backend(pr, false);
+        let g = b.run_prepare(&WaterBodies).unwrap();
+        (g, b.warnings().to_vec())
+    }
+
+    fn with(mut self, set: &[(&str, ParamValue)]) -> Self {
+        for (k, v) in set {
+            self.params = self.params.clone().with(*k, v.clone());
+        }
+        self
     }
 
     /// The tile phase on `r` (final level), the input covering the node's halo.
@@ -426,4 +457,347 @@ fn default_flood_keeps_the_old_bits() {
             .check_field(&format!("bodies_default_{id}"), out(&e, id), 0.0)
             .unwrap_or_else(|err| panic!("{err}"));
     }
+}
+
+fn two_basins(x: f64, y: f64) -> f64 {
+    let a = basin((5000.0, 8000.0), 1500.0, 150.0);
+    let b = basin((11000.0, 8000.0), 1500.0, 170.0);
+    a(x, y).or_else(|| b(x, y)).unwrap_or_else(|| outside(x, y))
+}
+
+/// A 16 x 16 px region at 16 m centred on `c`.
+fn around(c: (f64, f64)) -> Region {
+    Region::on_grid(
+        16.0,
+        (c.0 / 16.0) as i64 - 8,
+        (c.1 / 16.0) as i64 - 8,
+        16,
+        16,
+    )
+}
+
+/// The outputs on `r` whole and in four tiles have the same bits.
+fn assert_tiles_equal_whole(run: &Run, g: &GlobalState, r: Region) {
+    let whole = run.eval(g, r);
+    let (hw, hh) = (r.w / 2, r.h / 2);
+    for (ox, oy) in [(0, 0), (hw, 0), (0, hh), (hw, hh)] {
+        let [wx, wy] = r.world_px();
+        let t = Region::on_grid(r.px, wx + ox as i64, wy + oy as i64, hw, hh);
+        let tile = run.eval(g, t);
+        for id in [
+            "water_depth",
+            "water_surface",
+            "lakes",
+            "lake_id",
+            "water_type",
+            "shore_distance",
+        ] {
+            let (a, b) = (out(&whole, id), out(&tile, id));
+            for y in 0..hh {
+                for x in 0..hw {
+                    let va = a.data()[((y + oy) * r.w + x + ox) as usize];
+                    let vb = b.data()[(y * hw + x) as usize];
+                    assert_eq!(
+                        va.to_bits(),
+                        vb.to_bits(),
+                        "`{id}` tile {ox},{oy} px {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn point(x: f64, y: f64) -> ParamValue {
+    ParamValue::Vec2([x, y])
+}
+
+#[test]
+fn flood_from_point_fills_only_its_basin_to_its_spill_level() {
+    let run = Run::new(256, two_basins).with(&[
+        ("flood", ParamValue::Enum("point".into())),
+        ("flood_point", point(11000.0, 8000.0)),
+    ]);
+    let (g, warnings) = run.prepare_with_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let st = g.get::<WaterState>().unwrap();
+    assert_eq!(st.lakes, 1);
+    assert_eq!(st.coarse.bodies[0].level, 170.0, "not the spill level");
+    // The chosen basin is water at exactly its spill level; the other basin stays dry.
+    let e = run.eval(&g, around((11000.0, 8000.0)));
+    let (depth, surface) = (out(&e, "water_depth"), out(&e, "water_surface"));
+    for (d, z) in depth.data().iter().zip(surface.data()) {
+        assert!(*d > 0.0);
+        assert_eq!(*z, 170.0);
+    }
+    let e = run.eval(&g, around((5000.0, 8000.0)));
+    assert!(out(&e, "lakes").data().iter().all(|v| *v == 0.0));
+    // The whole basin, tiled.
+    assert_tiles_equal_whole(&run, &g, Region::on_grid(32.0, 300, 200, 128, 128));
+}
+
+#[test]
+fn flood_from_a_point_on_a_slope_gives_no_water_and_a_warning() {
+    let run = Run::new(256, valley).with(&[
+        ("flood", ParamValue::Enum("point".into())),
+        ("flood_point", point(6000.0, 9000.0)),
+    ]);
+    let (g, warnings) = run.prepare_with_warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("no hollow"), "{}", warnings[0]);
+    let st = g.get::<WaterState>().unwrap();
+    assert_eq!(st.lakes, 0);
+    let e = run.eval(&g, around((6000.0, 9000.0)));
+    assert!(out(&e, "lakes").data().iter().all(|v| *v == 0.0));
+    // A point outside the world says so.
+    let run = run.with(&[("flood_point", point(-50.0, 9000.0))]);
+    let (_, warnings) = run.prepare_with_warnings();
+    assert!(warnings[0].contains("outside the world"), "{warnings:?}");
+}
+
+/// A plane rising from 50 m at x = 0 to about 300 m at the east edge, with a round pit at
+/// (10000, 8192) down to 20 m (radius 800 m).
+fn plane_with_pit(x: f64, y: f64) -> f64 {
+    let plane = 50.0 + x * (250.0 / 16384.0);
+    let r = fmath::hypot64(x - 10000.0, y - 8192.0);
+    if r < 800.0 {
+        plane.min(20.0 + (plane - 20.0) * r / 800.0)
+    } else {
+        plane
+    }
+}
+
+/// Wet (lake) pixels and pixels whose fine ground is below `level`, on `r`.
+fn wet_and_low(run: &Run, g: &GlobalState, r: Region, level: f64) -> (usize, usize) {
+    let e = run.eval(g, r);
+    let wet = out(&e, "lakes").data().iter().filter(|v| **v > 0.5).count();
+    let mut low = 0;
+    for y in 0..r.h as i64 {
+        for x in 0..r.w as i64 {
+            let p = r.pixel_center(x, y);
+            if plane_with_pit(p.x, p.y) < level {
+                low += 1;
+            }
+        }
+    }
+    (wet, low)
+}
+
+#[test]
+fn below_level_wets_exactly_the_ground_below_the_level() {
+    let level = 100.0;
+    let run = Run::new(256, plane_with_pit).with(&[
+        ("flood", ParamValue::Enum("level".into())),
+        ("flood_level", ParamValue::Float(level)),
+    ]);
+    let g = run.prepare();
+    // The low west part (x < 3277 m) and the pit.
+    let west = Region::on_grid(32.0, 0, 200, 160, 64);
+    let pit = Region::on_grid(32.0, (10000 - 1024) / 32, (8192 - 1024) / 32, 64, 64);
+    for r in [west, pit] {
+        let (wet, low) = wet_and_low(&run, &g, r, level);
+        assert!(low > 100);
+        assert_eq!(wet, low, "{r:?}");
+    }
+    let e = run.eval(&g, pit);
+    let z = out(&e, "water_surface");
+    let d = out(&e, "lakes");
+    assert!(
+        z.data()
+            .iter()
+            .zip(d.data())
+            .all(|(z, d)| *d == 0.0 || *z == 100.0)
+    );
+    assert_tiles_equal_whole(&run, &g, Region::on_grid(32.0, 60, 220, 96, 64));
+    // Joined to the edge: the pit is enclosed and stays dry; the west is still all water.
+    let run = run.with(&[("flood_edge", ParamValue::Bool(true))]);
+    let g = run.prepare();
+    let (wet, low) = wet_and_low(&run, &g, west, level);
+    assert_eq!(wet, low);
+    let (wet, _) = wet_and_low(&run, &g, pit, level);
+    assert_eq!(wet, 0, "the enclosed pit is wet");
+    assert_tiles_equal_whole(&run, &g, Region::on_grid(32.0, 60, 220, 96, 64));
+}
+
+/// A plane through 100 m at the centre with `slope` metres per metre eastwards, and a bumpy dip
+/// inside r < 1000 m around the centre.
+fn dip_in_plane(slope: f64) -> impl Fn(f64, f64) -> f64 + Sync + 'static {
+    move |x, y| {
+        let plane = 100.0 + slope * (x - 8192.0);
+        let r = fmath::hypot64(x - 8192.0, y - 8192.0);
+        if r < 1000.0 {
+            let bumps = 2.0 * fmath::sin64(x * 0.02) * fmath::cos64(y * 0.017);
+            plane - (25.0 - bumps) * (1.0 - r / 1000.0)
+        } else {
+            plane
+        }
+    }
+}
+
+fn disc_mask(x: f64, y: f64) -> f64 {
+    let r = fmath::hypot64(x - 8192.0, y - 8192.0);
+    if r < 1300.0 { 1.0 } else { 0.0 }
+}
+
+/// Runs Smooth over mask on the dip with the disc mask and checks the water on a 3.2 km square
+/// at 16 m: inside r < 900 m every pixel is wet and the surface is within `tolerance` of the
+/// plane; outside the mask there is no standing water. Then four tiles equal the whole.
+fn check_smooth_over_mask(slope: f64, tolerance: f64) {
+    let mut run =
+        Run::new(256, dip_in_plane(slope)).with(&[("flood", ParamValue::Enum("mask".into()))]);
+    run.flood_mask = Some(Arc::new(disc_mask));
+    let (g, warnings) = run.prepare_with_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let r = Region::on_grid(16.0, (8192 - 1600) / 16, (8192 - 1600) / 16, 200, 200);
+    let e = run.eval(&g, r);
+    let (depth, surface) = (out(&e, "water_depth"), out(&e, "water_surface"));
+    let lakes = out(&e, "lakes");
+    let mut wet = 0;
+    for y in 0..r.h as i64 {
+        for x in 0..r.w as i64 {
+            let p = r.pixel_center(x, y);
+            let i = (y * r.w as i64 + x) as usize;
+            let rr = fmath::hypot64(p.x - 8192.0, p.y - 8192.0);
+            let plane = 100.0 + slope * (p.x - 8192.0);
+            if rr < 900.0 {
+                wet += 1;
+                assert!(depth.data()[i] > 0.0, "dry at {p:?}");
+                let dz = (surface.data()[i] as f64 - plane).abs();
+                assert!(dz < tolerance, "surface off the plane by {dz} at {p:?}");
+            }
+            if rr > 1300.0 {
+                assert_eq!(
+                    lakes.data()[i],
+                    0.0,
+                    "standing water outside the mask at {p:?}"
+                );
+            }
+        }
+    }
+    assert!(wet > 9000);
+    assert_tiles_equal_whole(&run, &g, Region::on_grid(32.0, 220, 220, 64, 64));
+}
+
+#[test]
+fn smooth_over_mask_on_ground_of_constant_height_is_flat() {
+    // The mask border is a ring of constant height (100 m): the Laplace surface is constant.
+    check_smooth_over_mask(0.0, 1e-2);
+}
+
+#[test]
+fn smooth_over_mask_on_a_tilted_border_follows_the_tilt() {
+    // The border ground is a plane rising 10 m per km: the Laplace surface is that plane,
+    // lowered a little by the lowest-neighbour border values (at most one 64 m cell of slope).
+    check_smooth_over_mask(0.01, 0.7);
+}
+
+#[test]
+fn smooth_over_mask_without_a_mask_warns_and_adds_no_water() {
+    let run = Run::new(128, dip_in_plane(0.01)).with(&[("flood", ParamValue::Enum("mask".into()))]);
+    let (g, warnings) = run.prepare_with_warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("Flood mask")),
+        "{warnings:?}"
+    );
+    let e = run.eval(&g, around((8192.0, 8192.0)));
+    assert!(out(&e, "lakes").data().iter().all(|v| *v == 0.0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Conformance (plan 2.3, rules 1-11) with each flood option as the default parameter set, so
+// set 0 of the harness runs that option (the random sets draw the option at random).
+
+/// Water Bodies with other parameter defaults (a test copy of the spec, same type id).
+struct WithDefaults(&'static NodeSpec);
+
+impl WithDefaults {
+    fn new(set: &[(&str, ParamKind)]) -> Self {
+        let params: Vec<ParamSpec> = WaterBodies
+            .spec()
+            .params
+            .iter()
+            .map(|p| match set.iter().find(|(id, _)| *id == p.id) {
+                Some((_, kind)) => ParamSpec { kind: *kind, ..*p },
+                None => *p,
+            })
+            .collect();
+        let spec = NodeSpec {
+            params: Box::leak(params.into_boxed_slice()),
+            ..*WaterBodies.spec()
+        };
+        Self(Box::leak(Box::new(spec)))
+    }
+}
+
+impl Node for WithDefaults {
+    fn spec(&self) -> &'static NodeSpec {
+        self.0
+    }
+    fn halo_m(&self, p: &Params, px: f64, input: &str) -> f64 {
+        WaterBodies.halo_m(p, px, input)
+    }
+    fn conformance(&self) -> ConformanceCfg {
+        ConformanceCfg {
+            param_sets_quick: 2,
+            param_sets_full: 4,
+            ..WaterBodies.conformance()
+        }
+    }
+    fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+        WaterBodies.prepare(ctx)
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        WaterBodies.eval(ctx)
+    }
+}
+
+fn flood_default(mode: &'static str) -> (&'static str, ParamKind) {
+    let Some(ParamKind::Enum { options, .. }) = WaterBodies
+        .spec()
+        .params
+        .iter()
+        .find(|p| p.id == "flood")
+        .map(|p| p.kind)
+    else {
+        panic!("no flood parameter");
+    };
+    (
+        "flood",
+        ParamKind::Enum {
+            options,
+            default: mode,
+        },
+    )
+}
+
+fn conformance_with(set: &[(&str, ParamKind)]) {
+    let node = Arc::new(WithDefaults::new(set));
+    let t = std::time::Instant::now();
+    let r = check_node(node, Tier::from_env());
+    println!("{}  ({:.1} s)", r.summary(), t.elapsed().as_secs_f64());
+    assert!(r.is_ok(), "conformance failed:\n{}", r.summary());
+}
+
+#[test]
+fn conformance_flood_from_point() {
+    // The centre of the harness world: a point in a hollow or on a slope, both are valid.
+    conformance_with(&[flood_default("point")]);
+}
+
+#[test]
+fn conformance_flood_below_level() {
+    conformance_with(&[flood_default("level")]);
+}
+
+#[test]
+fn conformance_flood_below_level_joined_to_the_edge() {
+    conformance_with(&[
+        flood_default("level"),
+        ("flood_edge", ParamKind::Bool { default: true }),
+    ]);
+}
+
+#[test]
+fn conformance_flood_smooth_over_mask() {
+    conformance_with(&[flood_default("mask")]);
 }

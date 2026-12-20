@@ -14,6 +14,20 @@
 //!   polylines with a width that grows with the drainage area; the shore distance is a banded
 //!   signed distance to the standing water.
 //!
+//! **Flood** (HR10) chooses the standing water besides the sea and the lake shapes:
+//!
+//! - *Fill basins* (default): every hollow of the priority-flood fills to its spill level, as
+//!   above.
+//! - *From point*: only the hollow (priority-flood lake) under the flood point fills, to its
+//!   spill level, whatever its size; a point on no hollow gives no lake and a warning.
+//! - *Below level*: all ground below the flood level is water, pointwise; with *Only joined to
+//!   the edge* only the ground joined to the map edge below the level (a body of the
+//!   constrained local flood, like the sea).
+//! - *Smooth over mask*: inside the flood mask the water surface is the Laplace surface through
+//!   the ground heights on the mask border (solved at S by `ops::laplace`, a multigrid solve);
+//!   water where that surface is above the ground. This smooths lakes over rough ground, for
+//!   example a painted lake on a noisy plain.
+//!
 //! Reduced (plan): static fill, no time-stepped flow.
 
 use crate::common::{
@@ -30,16 +44,17 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::distance::{halo_px as band_halo_px, signed_edt_banded};
-use terrane_core::ops::flow::priority_flood::{Grid, NONE, Outlets, priority_flood};
+use terrane_core::ops::flow::priority_flood::{Flooded, Grid, NONE, Outlets, priority_flood};
 use terrane_core::ops::flow::routing::{HashKey, MFD_EXPONENT, Router, mfd, route};
 use terrane_core::ops::flow::streams::extract;
 use terrane_core::ops::fmath;
+use terrane_core::ops::laplace::{self, LaplaceCfg};
 use terrane_core::ops::par;
 use terrane_core::ops::resample::sample_bilinear;
 use terrane_core::ops::sdf::{Polyline, SegmentGrid};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{PathSet, draw_tolerance};
-use terrane_core::region::Region;
+use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Largest shore band in pixels (the halo pays for it).
@@ -54,12 +69,35 @@ pub const STREAM_Q_MAX: f64 = 256.0;
 pub const TYPE_RIVER: f32 = 1.0;
 pub const TYPE_LAKE: f32 = 2.0;
 pub const TYPE_SEA: f32 = 3.0;
+/// Default flood point: the centre of the default 16,384 m world.
+pub const DEFAULT_FLOOD_POINT_M: [f64; 2] = [8192.0, 8192.0];
+/// Largest error of the Laplace water surface (metres); finer than the f32 steps of heights of
+/// a few thousand metres is not useful.
+pub const SURFACE_TOLERANCE_M: f32 = 5e-3;
+/// Most V-cycles of the Laplace water surface (the error shrinks by about 0.4 per cycle).
+pub const SURFACE_MAX_CYCLES: u32 = 60;
+/// A flood mask value at or above this is inside the mask.
+pub const MASK_INSIDE: f32 = 0.5;
 
 static SEA_MODES: &[(&str, &str)] = &[
     ("world", "World sea level"),
     ("custom", "Custom level"),
     ("none", "No sea"),
 ];
+
+static FLOOD_OPTIONS: &[(&str, &str)] = &[
+    ("fill", "Fill basins"),
+    ("point", "From point"),
+    ("level", "Below level"),
+    ("mask", "Smooth over mask"),
+];
+
+const fn flood_is(id: &'static str) -> Cond {
+    Cond::Is {
+        param: "flood",
+        value: CondValue::Enum(id),
+    }
+}
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -81,6 +119,40 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Sea")
     .help("The sea level when Sea is set to Custom level."),
+    ParamSpec::new(
+        "flood",
+        "Flood",
+        ParamKind::Enum {
+            options: FLOOD_OPTIONS,
+            default: "fill",
+        },
+    )
+    .group("Lakes")
+    .help("Which ground holds standing water besides the sea and the lake shapes. Fill basins: every hollow fills up to its lowest pass. From point: only the hollow under the flood point fills, up to its pass. Below level: ground below the flood level is water. Smooth over mask: inside the flood mask the water surface is a smooth surface spanned by the ground on the mask's border."),
+    ParamSpec::new(
+        "flood_point",
+        "Flood point",
+        ParamKind::Vec2 {
+            default: DEFAULT_FLOOD_POINT_M,
+        },
+    )
+    .group("Lakes")
+    .visible_when(flood_is("point"))
+    .help("The point whose hollow fills, in world metres (x, y). A point on a slope or a pass fills nothing."),
+    metres(
+        "flood_level",
+        "Flood level",
+        (-20_000.0, 20_000.0),
+        (-200.0, 1000.0),
+        100.0,
+    )
+    .group("Lakes")
+    .visible_when(flood_is("level"))
+    .help("Ground below this height is water."),
+    ParamSpec::new("flood_edge", "Only joined to the edge", ParamKind::Bool { default: false })
+        .group("Lakes")
+        .visible_when(flood_is("level"))
+        .help("On: only low ground joined to the map edge below the flood level is water; enclosed hollows stay dry. Off: all ground below the level is water."),
     metres(
         "min_depth",
         "Smallest lake depth",
@@ -89,6 +161,7 @@ static PARAMS: &[ParamSpec] = &[
         0.5,
     )
     .group("Lakes")
+    .visible_when(flood_is("fill"))
     .help("Hollows shallower than this stay dry."),
     number(
         "min_area",
@@ -98,6 +171,7 @@ static PARAMS: &[ParamSpec] = &[
         0.02,
     )
     .group("Lakes")
+    .visible_when(flood_is("fill"))
     .help("Hollows smaller than this many square kilometres stay dry."),
     metres(
         "shape_depth",
@@ -145,13 +219,15 @@ pub static SPEC: NodeSpec = NodeSpec {
     help: "Fills hollows with lakes, low ground by the edge with sea, and draws streams where \
            water collects. Lakes end at their real shore and fill only up to their lowest \
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
-           force a lake inside each shape.",
+           force a lake inside each shape. Flood picks other ways to place water: the hollow \
+           under one point, all ground below a level, or a smooth surface over a painted mask.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("dam", "Dam", PortKind::Height).optional(),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
+        InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -182,9 +258,37 @@ pub static SPEC: NodeSpec = NodeSpec {
     ..NodeSpec::new("water.water_bodies", "Water Bodies", "water")
 };
 
+/// The `flood` option: which ground holds standing water besides the sea and the shapes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Flood {
+    /// Every priority-flood hollow that passes the limits (the behaviour before HR10).
+    FillBasins,
+    /// Only the hollow under this world point (metres).
+    FromPoint(DVec2),
+    /// Ground below `level`; with `joined_to_edge` only where joined to the map edge.
+    BelowLevel { level: f32, joined_to_edge: bool },
+    /// The Laplace surface over the `flood_mask` input.
+    SmoothOverMask,
+}
+
+impl Flood {
+    pub fn from_params(p: &Params) -> Result<Self, NodeError> {
+        Ok(match p.choice("flood")? {
+            "point" => Flood::FromPoint(p.vec2("flood_point")?),
+            "level" => Flood::BelowLevel {
+                level: p.float32("flood_level")?,
+                joined_to_edge: p.bool("flood_edge")?,
+            },
+            "mask" => Flood::SmoothOverMask,
+            _ => Flood::FillBasins,
+        })
+    }
+}
+
 /// Settings read from the params.
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
+    pub flood: Flood,
     /// `None` = no sea.
     pub sea_level: Option<f32>,
     pub min_depth: f32,
@@ -204,6 +308,7 @@ impl Settings {
             _ => Some(world_sea),
         };
         Ok(Self {
+            flood: Flood::from_params(p)?,
             sea_level,
             min_depth: p.float32("min_depth")?.max(0.0),
             min_area_m2: p.float("min_area")?.max(0.0) * 1e6,
@@ -250,12 +355,16 @@ pub struct WaterState {
     pub dam_lakes: usize,
     /// Overflow traces of dam lakes (world metres), for tests and statistics.
     pub overflows: Vec<Vec<DVec2>>,
+    /// Smooth over mask: the Laplace water surface at S (the ground outside the mask).
+    pub flood_surface: Option<Arc<Field>>,
 }
 
 impl SimState for WaterState {
     fn bytes(&self) -> u64 {
         let n = self.coarse.label.len() as u64;
-        n * (4 + 4 * flood::CANDS as u64 + 1 + 4) + self.flow.bytes()
+        n * (4 + 4 * flood::CANDS as u64 + 1 + 4)
+            + self.flow.bytes()
+            + self.flood_surface.as_ref().map_or(0, |f| f.bytes())
     }
 }
 
@@ -388,6 +497,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         *o |= *s;
     }
     let outlets = Outlets::edges_and_mask(&outlet_mask);
+    let flood_surface = flood_surface(ctx, &s, &h, pr)?;
     let fl = priority_flood(&h, grid, &outlets)?;
     ctx.progress(0.3);
     ctx.cancelled()?;
@@ -395,21 +505,10 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let cell_m2 = pr.px * pr.px;
     let mut bodies: Vec<Body> = Vec::new();
     let mut label = vec![0u32; n];
-    let bbox_of = |cells: &mut dyn Iterator<Item = usize>| {
-        let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-        for i in cells {
-            let (x, y) = grid.xy(i as u32);
-            b[0] = b[0].min(x as i64);
-            b[1] = b[1].min(y as i64);
-            b[2] = b[2].max(x as i64);
-            b[3] = b[3].max(y as i64);
-        }
-        b
-    };
     if let Some(level) = s.sea_level
         && sea.iter().any(|v| *v)
     {
-        let bbox = bbox_of(&mut (0..n).filter(|i| sea[*i]));
+        let bbox = cell_box(grid, (0..n).filter(|i| sea[*i]));
         bodies.push(Body {
             kind: BodyKind::Sea,
             level,
@@ -422,11 +521,14 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             }
         }
     }
-    // Lakes that pass the limits, in flood order.
+    add_level_body(&mut bodies, &mut label, &h, &sea, grid, s.flood);
+    // The lakes the flood option keeps, in flood order.
+    let world = ctx.world().rect;
+    let keep = kept_lakes(ctx, &fl, &s, (pr, world), &sea);
     let mut lake_body = vec![0u32; fl.lakes.len() + 1];
     let mut deepest = Vec::new();
     for lk in &fl.lakes {
-        if lk.max_depth() < s.min_depth || (lk.cells as f64) * cell_m2 < s.min_area_m2 {
+        if !keep[(lk.id - 1) as usize] {
             continue;
         }
         bodies.push(Body {
@@ -625,7 +727,192 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         lakes,
         dam_lakes,
         overflows,
+        flood_surface,
     }))
+}
+
+/// Cell box `[x0, y0, x1, y1]` (inclusive) of `cells`.
+fn cell_box(grid: Grid, cells: impl Iterator<Item = usize>) -> [i64; 4] {
+    let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    for i in cells {
+        let (x, y) = grid.xy(i as u32);
+        b[0] = b[0].min(x as i64);
+        b[1] = b[1].min(y as i64);
+        b[2] = b[2].max(x as i64);
+        b[3] = b[3].max(y as i64);
+    }
+    b
+}
+
+/// Below level joined to the edge: one body of the cells below the level that are joined to
+/// the map edge and are not sea (8-connected at S, like the sea). The other options add none.
+fn add_level_body(
+    bodies: &mut Vec<Body>,
+    label: &mut [u32],
+    h: &[f32],
+    sea: &[bool],
+    grid: Grid,
+    flood: Flood,
+) {
+    let Flood::BelowLevel {
+        level,
+        joined_to_edge: true,
+    } = flood
+    else {
+        return;
+    };
+    let joined = sea_cells(h, grid, level);
+    let cells: Vec<usize> = (0..h.len()).filter(|&i| joined[i] && !sea[i]).collect();
+    if cells.is_empty() {
+        return;
+    }
+    bodies.push(Body {
+        kind: BodyKind::Level,
+        level,
+        bbox: cell_box(grid, cells.iter().copied()),
+        dam: false,
+    });
+    let id = bodies.len() as u32;
+    for i in cells {
+        label[i] = id;
+    }
+}
+
+/// Which priority-flood lakes become water bodies, indexed by lake id - 1.
+fn kept_lakes(
+    ctx: &mut PrepareCtx,
+    fl: &Flooded,
+    s: &Settings,
+    (pr, world): (Region, DRect),
+    sea: &[bool],
+) -> Vec<bool> {
+    let cell_m2 = pr.px * pr.px;
+    match s.flood {
+        Flood::FillBasins => fl
+            .lakes
+            .iter()
+            .map(|lk| {
+                !(lk.max_depth() < s.min_depth || (lk.cells as f64) * cell_m2 < s.min_area_m2)
+            })
+            .collect(),
+        Flood::FromPoint(p) => {
+            let mut keep = vec![false; fl.lakes.len()];
+            match point_lake(fl, (pr, world), sea, p) {
+                Ok(id) => keep[(id - 1) as usize] = true,
+                Err(why) => ctx.warn(format!(
+                    "Water Bodies: the flood point ({:.0} m, {:.0} m) {why}, so no lake fills. \
+                     Move the point into a hollow.",
+                    p.x, p.y
+                )),
+            }
+            keep
+        }
+        Flood::BelowLevel { .. } | Flood::SmoothOverMask => vec![false; fl.lakes.len()],
+    }
+}
+
+/// The priority-flood lake id under world point `p` (on the flood grid `pr` that covers the
+/// world rectangle), or why there is none.
+fn point_lake(
+    fl: &Flooded,
+    (pr, world): (Region, DRect),
+    sea: &[bool],
+    p: DVec2,
+) -> Result<u32, &'static str> {
+    if !p.is_finite() || !world.contains(p) || !pr.rect().contains(p) {
+        return Err("is outside the world");
+    }
+    let [ix, iy] = pr.world_px();
+    let x = ((p.x / pr.px).floor() as i64 - ix).clamp(0, pr.w as i64 - 1);
+    let y = ((p.y / pr.px).floor() as i64 - iy).clamp(0, pr.h as i64 - 1);
+    let i = (y * pr.w as i64 + x) as usize;
+    if sea[i] {
+        return Err("is in the sea");
+    }
+    match fl.lake[i] {
+        0 => Err("lies on no hollow (the ground there drains away)"),
+        id => Ok(id),
+    }
+}
+
+/// The fixed values of the Laplace surface: the ground, except that a fixed cell next to the
+/// mask takes the lowest ground of its 3 x 3 cells. A simulation cell is coarse: on a sloping
+/// border the surface interpolated between the cell centres would stand up to a cell's slope
+/// above the fine ground at the mask edge and end there in a wall of water. Lowered border
+/// values put the shore where the surface meets the ground, inside the mask.
+fn border_heights(h: &[f32], fixed: &[bool], grid: Grid) -> Vec<f32> {
+    let lowest_around = |i: usize| -> Option<f32> {
+        let mut next_to_mask = false;
+        let mut lowest = h[i];
+        for k in 0..8 {
+            if let Some(j) = grid.neighbour(i as u32, k) {
+                next_to_mask |= !fixed[j as usize];
+                lowest = lowest.min(h[j as usize]);
+            }
+        }
+        next_to_mask.then_some(lowest)
+    };
+    par::map_chunks(h.len(), 4096, |range| {
+        range
+            .map(|i| {
+                if fixed[i] {
+                    lowest_around(i).unwrap_or(h[i])
+                } else {
+                    h[i]
+                }
+            })
+            .collect::<Vec<f32>>()
+    })
+    .concat()
+}
+
+/// Smooth over mask: the Laplace surface through the ground `h` on the border of the flood mask
+/// (at S; see [`border_heights`]), or `None` with a warning when there is no usable mask.
+fn flood_surface(
+    ctx: &mut PrepareCtx,
+    s: &Settings,
+    h: &[f32],
+    pr: Region,
+) -> Result<Option<Arc<Field>>, NodeError> {
+    if s.flood != Flood::SmoothOverMask {
+        return Ok(None);
+    }
+    let Some(mask) = mask_on(ctx.field("flood_mask"), pr, 0.0) else {
+        ctx.warn(
+            "Water Bodies: Flood is Smooth over mask, but nothing is connected to Flood mask, \
+             so no water is added. Connect a mask."
+                .into(),
+        );
+        return Ok(None);
+    };
+    let fixed: Vec<bool> = mask.iter().map(|m| *m < MASK_INSIDE).collect();
+    let why = if fixed.iter().all(|f| *f) {
+        Some("is empty")
+    } else if !fixed.iter().any(|f| *f) {
+        Some("covers the whole map and has no border")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        ctx.warn(format!(
+            "Water Bodies: the flood mask {why}, so no water is added."
+        ));
+        return Ok(None);
+    }
+    let mut surface = border_heights(h, &fixed, Grid::of(&pr)?);
+    let cfg = LaplaceCfg {
+        tolerance: SURFACE_TOLERANCE_M,
+        max_cycles: SURFACE_MAX_CYCLES,
+    };
+    let cancel = ctx.cancel_handle();
+    let report = laplace::solve(pr.w, pr.h, &mut surface, &fixed, &cfg, cancel.as_deref())?;
+    ctx.stat("flood_surface_cycles", report.cycles as f64);
+    Ok(Some(Arc::new(Field::from_vec(
+        FieldKind::Height,
+        pr,
+        1,
+        &surface,
+    )?)))
 }
 
 /// Halo in pixels of the tile phase: shore band, block and window of the flood.
@@ -736,10 +1023,13 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let [ox, oy] = area.offset_of(&r).map_or([0, 0], |o| o);
     let (ox, oy) = (ox as usize, oy as usize);
     let rw = r.w as usize;
+    let flood_a = flood_levels(ctx, st, &s, area, &bed_a)?;
+    let flood_at = |i: usize| flood_a.as_ref().map(|f| f[i]).filter(|z| !z.is_nan());
+    let flood_id = (n_bodies + 1 + st.shapes.len() as u32) as f32;
     // Standing water on the area (for the shore distance) and per pixel values on `r`.
     let standing: Vec<f32> = (0..bed_a.len())
         .map(|i| {
-            if shape_a[i] != 0 || fw.body[i] != 0 {
+            if shape_a[i] != 0 || fw.body[i] != 0 || flood_at(i).is_some() {
                 1.0
             } else {
                 0.0
@@ -781,6 +1071,12 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
                         v.kind = TYPE_LAKE;
                         v.id = l as f32;
                     }
+                } else if let Some(z) = flood_at(ai) {
+                    v.surface = z;
+                    v.depth = z - b;
+                    v.lake = 1.0;
+                    v.kind = TYPE_LAKE;
+                    v.id = flood_id;
                 } else if let Some(g) = &st.streams {
                     let p = r.pixel_center(x as i64, y as i64);
                     if let Some(nr) = g.nearest(p) {
@@ -858,6 +1154,46 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     Ok(())
 }
 
+/// The water surface of the flood options that place water per pixel (Below level not joined
+/// to the edge, Smooth over mask) on `area`, NaN where there is none; `None` for the others.
+fn flood_levels(
+    ctx: &EvalCtx,
+    st: &WaterState,
+    s: &Settings,
+    area: Region,
+    bed: &[f32],
+) -> Result<Option<Vec<f32>>, NodeError> {
+    let w = area.w as usize;
+    let per_pixel = |f: &(dyn Fn(usize) -> f32 + Sync)| -> Vec<f32> {
+        par::map_chunks(bed.len(), 4096, |range| range.map(f).collect::<Vec<f32>>()).concat()
+    };
+    match s.flood {
+        Flood::BelowLevel {
+            level,
+            joined_to_edge: false,
+        } => Ok(Some(per_pixel(&|i| {
+            if bed[i] < level { level } else { f32::NAN }
+        }))),
+        Flood::SmoothOverMask => {
+            let (Some(surface), Some(mask)) = (
+                st.flood_surface.as_deref(),
+                mask_on(ctx.field("flood_mask"), area, 0.0),
+            ) else {
+                return Ok(None);
+            };
+            Ok(Some(per_pixel(&|i| {
+                if mask[i] < MASK_INSIDE {
+                    return f32::NAN;
+                }
+                let p = area.pixel_center((i % w) as i64, (i / w) as i64);
+                let z = sample_bilinear(surface, p, 0);
+                if z > bed[i] { z } else { f32::NAN }
+            })))
+        }
+        Flood::FillBasins | Flood::FromPoint(_) | Flood::BelowLevel { .. } => Ok(None),
+    }
+}
+
 /// Water Bodies.
 pub struct WaterBodies;
 
@@ -867,7 +1203,7 @@ impl Node for WaterBodies {
     }
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
         match input {
-            "height" | "dam" => halo_px() as f64 * px,
+            "height" | "dam" | "flood_mask" => halo_px() as f64 * px,
             _ => 0.0,
         }
     }
