@@ -58,7 +58,12 @@ fn nodes_prints_json() {
     let r = run(&["nodes"]);
     assert!(r.status.success());
     let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
-    assert_eq!(v["count"], 32);
+    let nodes = v["nodes"].as_array().unwrap();
+    assert_eq!(v["count"].as_u64(), Some(nodes.len() as u64));
+    // the 32 trial nodes (feature `trial-nodes`) plus the real packs (always registered)
+    let trial = nodes.iter().filter(|n| n["pack"] == "trial").count();
+    assert_eq!(trial, 32);
+    assert!(nodes.len() > trial, "the real packs are registered too");
 }
 
 #[test]
