@@ -7,9 +7,9 @@ You colour it, light it and export it at sizes from 1K up to 256K.
 
 Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D viewport uses wgpu.
 
-> **Status: in development.** Milestone **M0 (the foundation)** is built. All 879 tests of the debug run pass.
-> The closing checks of M0 (release full tier, ThreadSanitizer) run now.
-> There is no app window yet, and there are no real terrain nodes yet.
+> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell) and **M2** (node packs) are built and merged.
+> The app opens a project, edits it with undo and shows it in the 3D viewport. It has 74 real nodes in 19 packs.
+> The next milestone is **M2.5** (refinements from approved ideas), then M3 (builds and export).
 > See [Status](#status) and [`devlog.md`](devlog.md).
 
 ## What Terrane will do
@@ -40,14 +40,16 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 
 | Milestone | Content | State |
 |---|---|---|
-| **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built** ([report](docs/dev/m0-report.md)) |
-| M1 | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | Next |
-| M2 | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | Planned |
+| **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built and merged** (PR #1, #2; [report](docs/dev/m0-report.md)) |
+| **M1** | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | **Built and merged** (PR #3; [report](docs/dev/m1-report.md)) |
+| **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** (PR #4; [report](docs/dev/m2-report.md)) |
+| M2.5 | Refinements: new nodes and options from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md), two app fixes | **Next** (active) |
 | M3 | Build pipeline: tiled builds up to 256K, export, render, GPU benchmark | Planned |
 | M4 | Delivery: packaging for Linux, Tempestarium export | Planned |
 | M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
 
-The node names are approved ([`docs/names.md`](docs/names.md)).
+The node names of M0-M2 are approved ([`docs/names.md`](docs/names.md)). The names of the new M2.5 nodes are proposed and wait for approval.
+The plan with the state of every work package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html).
 
 ## Architecture
 
@@ -100,7 +102,7 @@ This runs format, name and dependency checks, clippy with `-D warnings`, and the
 cargo build -p terrane-cli --features trial-nodes
 ```
 
-This builds the command-line tool with the test nodes. The real node packs are still empty.
+This builds the command-line tool with the real node packs and the test nodes.
 In a plain shell, the binary goes to `target/debug/terrane`. With the developer set-up
 (`source tools/agent-env.sh me gpu`, then `tcargo build ...`), it goes to `target-gpu/debug/terrane`.
 
