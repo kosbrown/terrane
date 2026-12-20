@@ -245,7 +245,7 @@
         },
         "pos": [
           480.0,
-          160.0
+          280.0
         ],
         "type": "erosion.hydraulic_erosion"
       },
@@ -266,7 +266,7 @@
         },
         "pos": [
           240.0,
-          320.0
+          560.0
         ],
         "type": "basic.field_math"
       },
@@ -295,7 +295,7 @@
         },
         "pos": [
           480.0,
-          320.0
+          560.0
         ],
         "type": "erosion.hydraulic_erosion"
       },
@@ -320,7 +320,7 @@
         },
         "pos": [
           240.0,
-          480.0
+          840.0
         ],
         "type": "basic.band_select"
       },
@@ -345,7 +345,7 @@
         },
         "pos": [
           480.0,
-          480.0
+          840.0
         ],
         "type": "erosion.hydraulic_erosion"
       }

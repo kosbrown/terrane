@@ -283,7 +283,7 @@
         },
         "pos": [
           800.0,
-          150.0
+          340.0
         ],
         "type": "water.water_bodies"
       },
@@ -295,7 +295,7 @@
         "params": {},
         "pos": [
           800.0,
-          300.0
+          680.0
         ],
         "type": "datamaps.slope"
       },
@@ -307,7 +307,7 @@
         "params": {},
         "pos": [
           1050.0,
-          300.0
+          680.0
         ],
         "type": "color.palette_map"
       },
@@ -324,7 +324,7 @@
         },
         "pos": [
           1300.0,
-          250.0
+          600.0
         ],
         "type": "weather.pigment_transport"
       },
@@ -341,7 +341,7 @@
         },
         "pos": [
           1300.0,
-          400.0
+          780.0
         ],
         "type": "weather.pigment_transport"
       },
@@ -358,7 +358,7 @@
         },
         "pos": [
           800.0,
-          500.0
+          840.0
         ],
         "type": "datamaps.drainage_metrics"
       },
@@ -375,7 +375,7 @@
         },
         "pos": [
           800.0,
-          650.0
+          980.0
         ],
         "type": "datamaps.drainage_metrics"
       }

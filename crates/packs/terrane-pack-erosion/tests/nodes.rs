@@ -439,7 +439,7 @@ pub fn creep_project() -> Project {
     let creep = add(
         "erosion.hydraulic_erosion",
         "With Creep",
-        [480.0, 160.0],
+        [480.0, 280.0],
         &[
             ("sim_res", ParamValue::Int(1024)),
             ("iterations", ParamValue::Int(80)),
@@ -1063,13 +1063,13 @@ pub fn bedrock_project() -> Project {
     let auto = add(
         "erosion.hydraulic_erosion",
         "With Bedrock",
-        [480.0, 160.0],
+        [480.0, 280.0],
         &with(("bedrock_mode", ParamValue::Enum("auto".into()))),
     );
     let bed = add(
         "basic.field_math",
         "Bedrock 10 m",
-        [240.0, 320.0],
+        [240.0, 560.0],
         &[
             ("operation", ParamValue::Enum("subtract".into())),
             ("b_value", ParamValue::Float(10.0)),
@@ -1078,13 +1078,13 @@ pub fn bedrock_project() -> Project {
     let floor = add(
         "erosion.hydraulic_erosion",
         "With Floor",
-        [480.0, 320.0],
+        [480.0, 560.0],
         &with(("bedrock_mode", ParamValue::Enum("input".into()))),
     );
     let low = add(
         "basic.band_select",
         "Low Ground",
-        [240.0, 480.0],
+        [240.0, 840.0],
         &[
             ("low", ParamValue::Float(-1000.0)),
             ("high", ParamValue::Float(FIXTURE_OUTLET_HIGH)),
@@ -1094,7 +1094,7 @@ pub fn bedrock_project() -> Project {
     let outlets = add(
         "erosion.hydraulic_erosion",
         "With Outlets",
-        [480.0, 480.0],
+        [480.0, 840.0],
         &solve,
     );
     wire(g, terrain, "height", auto, "height");
