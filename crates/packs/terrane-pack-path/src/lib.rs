@@ -9,6 +9,7 @@
 //! | `path.path` | Path: curves drawn in the viewport | Vector |
 //! | `path.path_resample` | Path Resample: even knot spacing | Vector |
 //! | `path.path_offset` | Path Offset: parallel curves | Vector |
+//! | `path.path_roughen` | Path Roughen: fractal detail or meander bends (HR11) | Vector |
 //! | `path.region_mask` | Region Mask: closed curves to a mask | Pointwise |
 //! | `path.distance_field` | Distance Field: metres to the nearest curve | Pointwise |
 //! | `path.profile_sweep` | Profile Sweep: a cross-section swept along curves | Pointwise |
@@ -27,12 +28,13 @@ pub mod offset;
 pub mod path;
 pub mod region_mask;
 pub mod resample;
+pub mod roughen;
 pub mod sweep;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 8;
+pub const NODE_COUNT: usize = 9;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -44,6 +46,7 @@ pub fn register(r: &mut Registry) {
     r.add(sweep::ProfileSweep);
     r.add(contour::ContourSurface);
     r.add(flatten::FlattenArea);
+    r.add(roughen::PathRoughen);
 }
 
 #[cfg(test)]
@@ -69,6 +72,7 @@ mod tests {
             "path.profile_sweep",
             "path.contour_surface",
             "path.flatten_area",
+            "path.path_roughen",
         ] {
             assert!(ids.contains(&id), "{id}");
         }

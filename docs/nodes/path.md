@@ -29,6 +29,7 @@ pixel per core for point-by-point nodes.
 | Path | `path.path` | Vector | - | the curves you draw |
 | Path Resample | `path.path_resample` | Vector | - | even knot spacing |
 | Path Offset | `path.path_offset` | Vector | - | parallel curves |
+| Path Roughen | `path.path_roughen` | Vector | 1.4 ms per 16 km curve (Fractal default) | no per-pixel cost; grows with the points made (about 2 us per point) |
 | Region Mask | `path.region_mask` | Pointwise | 15 ns/px (feather 100 m) | |
 | Distance Field | `path.distance_field` | Pointwise | 67 ns/px (max distance 1 km) | grows with the max distance and the curve length near each pixel |
 | Profile Sweep | `path.profile_sweep` | Pointwise | 55 ns/px (width 600 m) | maskable; grows with the width |
@@ -71,6 +72,54 @@ edges or rings around an area.
 Straight parts stay exactly the distance apart. At a corner the knot moves along the mean of
 the two side directions, at most four times the distance. Loops that form on tight inner bends
 are not removed.
+
+## Path Roughen
+
+Makes curves look natural. Fractal adds jagged detail at every scale (rocky shores, ridges,
+rough tracks). Meander adds smooth bends (rivers, trails). Use it on a drawn river, road or shore
+before Profile Sweep, Distance Field or Region Mask. Added in M2.5 (HR11).
+
+- **Mode**: Fractal or Meander.
+- **Roughness** (Fractal, 0 to 1): how far new points move sideways. Each level moves them
+  roughness times as far as the level before: 0.5 is equally rough at every scale, less is
+  smoother in the small, more is wilder. 0 gives the input unchanged.
+- **Levels** (Fractal, 1 to 8): how often every segment is split in two. Each level doubles the
+  points.
+- **Spacing** (Fractal, metres): the length of the segments before the first level; the largest
+  bumps are about this long.
+- **Wavelength** (Meander, metres): the length of one full left-and-right swing.
+- **Amplitude** (Meander, metres): how far a bend moves sideways. 0 gives the input unchanged.
+- **Variation** (Meander, 0 to 1): how much the length and the size of the bends change from bend
+  to bend.
+- **Seed**: another pattern.
+- Output: **Path**, the roughened curves (straight pieces).
+
+How it works. Fractal is the midpoint displacement of Fournier, Fussell and Carpenter (1982). The
+curve is first sampled at its knots and every Spacing metres along it (a sample closer than a
+quarter spacing to a knot is left out; the knots are always kept). At every level a new point goes
+into the middle of every segment: it starts on the input curve at the middle of the arc (so a
+smooth curve keeps its shape) plus the mean shift of the two segment ends, and moves across the
+segment by roughness^level x L x h, where L is the length of the first sample segment it comes
+from and h a random value between -1 and 1. Meander splits the curve into bends of about half a
+wavelength (lengths vary by up to 0.8 x Variation) and moves the points of each bend sideways
+along a half sine, left and right in turn, with an amplitude that varies by up to 0.8 x
+Variation. The bends fade in over the first and out over the last wavelength.
+
+Every random value is keyed on the distance along the curve from its start, the curve's number
+in the set and the seed. So when you edit the end of a curve, its start keeps exactly the same
+shape. The ends of open curves never move. Width, strength, elevation and the other knot values
+are interpolated along the curve to the new points.
+
+The curves never cross themselves: every new point or bend is tested against the rest of the
+curve, and one that would cross or touch it is halved, up to 4 times; if it still crosses, that
+piece stays as it was. A curve that already crosses itself stays smooth where its parts cross.
+Different curves of one set may still cross each other.
+
+Cost and limits: no per-pixel cost (it runs once per curve set). A 16 km curve takes about
+1.4 ms with the Fractal defaults (2,241 points) and 0.4 ms with the Meander defaults; 50 m
+spacing and 8 levels (84,225 points) about 0.2 s, one core. A curve gets at most 200,000 points:
+a longer curve gets fewer levels (Fractal) or longer bends (Meander). The meander is a sideways
+sine, not a river simulation: it does not make cut-off loops or ox-bows.
 
 ## Region Mask
 
