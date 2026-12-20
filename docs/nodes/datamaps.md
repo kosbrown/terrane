@@ -90,7 +90,14 @@ Shows how the ground bends. Hollows and valleys are concave. Crests and ridges a
 
 Outputs: **Mask** and **Curvature** (in 1/m, positive in hollows; with several scales in 1/m at
 the first scale). The value comes from the Zevenbergen and Thorne fit (`ops::gradient`).
-Halo: the blur of the largest scale (3 x Scale x 2^(Scales - 1)) plus one pixel. Cost: one blur
+**Stencil** (M2.5 terrain verification, `impl_version` 2): the fit samples the smoothed ground
+one pixel apart up to a smoothing of 16 pixels and Scale / 8 apart above (`stencil_px`). With
+a one-pixel stencil, the f32 rounding of a wide blur was as large as the curvature at fine
+pixels (a 150 m smoothing at 3.5 m pixels gave salt-and-pepper masks); the smoothed ground has
+no detail below the Scale, so the wider stencil loses nothing (within 2 % on a bowl, against
+33 % with one pixel). Results below 16 pixels of smoothing are unchanged, bit for bit.
+Halo: the blur of the largest scale (3 x Scale x 2^(Scales - 1)) plus the stencil of that
+scale (one pixel up to 16 pixels of smoothing). Cost: one blur
 and one 3 x 3 pass per scale (about 13, 50 and 80 ns/px for 1, 3 and 4 scales at Scale 50 m).
 
 ## Occlusion
@@ -398,7 +405,9 @@ Inputs: **Height**, **Height B** (optional, Seam only). Output: **Mask**. The sl
 factor and of Facing slope is measured on the ground smoothed by the Radius.
 
 Halo: 3 x the largest Gaussian sigma plus one pixel (Radius x 2^(Scales - 1) for Valley and Soil
-and rock, the Radius for Blob and Facing slope); none for Seam. Cost: one Gaussian blur and one
+and rock, the Radius for Blob and Facing slope); for Valley, Blob and Soil and rock the pixel
+becomes the curvature stencil of that sigma (sigma / 8 above 16 pixels; see Curvature, "Stencil":
+`impl_version` 2 removes the salt-and-pepper noise of these masks at fine pixels); none for Seam. Cost: one Gaussian blur and one
 3 x 3 pass per scale, plus one blur for the slope (110 ns/px for Valley at the defaults on 16 m
 pixels, 19 for Blob, 30 for Facing slope, Seam is pointwise; `NodeCost` 120).
 

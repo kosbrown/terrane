@@ -31,13 +31,17 @@
 //! `gentle(slope) = 1 - smoothstep(SLOPE_FADE_START * max_slope, max_slope, slope)`. The slope
 //! is measured on the ground smoothed by the Radius.
 //!
-//! Halo: three times the largest Gaussian sigma (the blur's halo) plus one pixel; none for Seam.
+//! Halo: three times the largest Gaussian sigma (the blur's halo) plus one pixel (Facing slope)
+//! or the curvature's stencil spacing (`curvature::stencil_px`, 1 up to a sigma of 16 pixels);
+//! none for Seam.
 //! CPU only.
 
 use crate::common::{
     channel0, input, map1, number, on_region, slope_deg, smoothed_surface, surface_halo_px, unit01,
 };
-use crate::curvature::{effective_scales, largest_scale, multi_scale_curvature, scales_param};
+use crate::curvature::{
+    curvature_halo_px, effective_scales, largest_scale, multi_scale_curvature, scales_param,
+};
 use glam::DVec2;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
@@ -182,6 +186,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 120.0,
         mem_layers: 4,
     },
+    impl_version: 2,
     ..NodeSpec::new("datamaps.feature_select", "Feature Select", "datamaps")
 };
 
@@ -280,11 +285,15 @@ impl Settings {
     }
 
     /// The halo in pixels at pixel size `px`: the blur's halo of the largest sigma plus the
-    /// pixel of the 3 x 3 operators; 0 for Seam.
+    /// pixel of the 3 x 3 operators (Facing slope) or the curvature's stencil spacing
+    /// (`curvature_halo_px`); 0 for Seam.
     pub fn halo_px(&self, px: f64) -> u32 {
         match self.mode {
             Mode::Seam => 0,
-            _ => surface_halo_px(self.largest_sigma_m(), px),
+            Mode::FacingSlope => surface_halo_px(self.largest_sigma_m(), px),
+            Mode::Valley | Mode::Blob | Mode::SoilAndRock => {
+                curvature_halo_px(self.largest_sigma_m(), px)
+            }
         }
     }
 
@@ -527,7 +536,8 @@ mod tests {
         let valley = settings("valley");
         assert_eq!(valley.scales, 3);
         assert_eq!(valley.largest_sigma_m(), 600.0);
-        assert_eq!(valley.halo_px(10.0), 180 + 1);
+        // sigma 60 px: the curvature samples 7 px apart (curvature::stencil_px)
+        assert_eq!(valley.halo_px(10.0), 180 + 7);
         assert_eq!(settings("blob").halo_px(10.0), 45 + 1);
         assert_eq!(settings("seam").halo_px(10.0), 0);
         let bad = Params::normalize(PARAMS, &Params::new())
@@ -540,7 +550,8 @@ mod tests {
     fn halo_of_the_second_input_is_zero() {
         let p = Params::normalize(PARAMS, &Params::new()).unwrap();
         assert_eq!(FeatureSelect.halo_m(&p, 10.0, "b"), 0.0);
-        assert_eq!(FeatureSelect.halo_m(&p, 10.0, "height"), 1810.0);
+        // Valley: blur halo 180 px of the 600 m scale plus its 7 px stencil
+        assert_eq!(FeatureSelect.halo_m(&p, 10.0, "height"), 1870.0);
     }
 
     #[test]
