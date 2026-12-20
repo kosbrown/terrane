@@ -8,7 +8,11 @@
 //!   shapes as outlets gives the lake table (each lake at its spill level); lakes shallower or
 //!   smaller than the limits are dropped. Receivers (Rho8) and drainage area (weighted by
 //!   `rain`) give the stream polylines; the overflow of every lake held by the dam is traced
-//!   downstream as a stream; MFD accumulation gives the `flow` map.
+//!   downstream as a stream; MFD accumulation gives the `flow` map. Its exponent law is the
+//!   parameter Flow spread (HR8): Adaptive (default) sets the exponent of each cell from its
+//!   steepest downslope gradient (Qin, Zhu, Pei, Li, Zhou and Yang 2007, IJGIS 21(4)), so the
+//!   flow keeps together on slopes and spreads on plains; Fixed uses exponent 1.1 everywhere
+//!   (Freeman 1991; the result before HR8). Only the `flow` output depends on it.
 //! - `eval` (tile phase): the constrained local flood of [`crate::flood`] decides, per fine
 //!   pixel, which body it belongs to; forced lakes are pointwise; streams are drawn from their
 //!   polylines with a width that grows with the drainage area; the shore distance is a banded
@@ -45,7 +49,9 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::distance::{halo_px as band_halo_px, signed_edt_banded};
 use terrane_core::ops::flow::priority_flood::{Flooded, Grid, NONE, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{HashKey, MFD_EXPONENT, Router, mfd, route};
+use terrane_core::ops::flow::routing::{
+    HashKey, MFD_EXPONENT, MfdExponent, Router, mfd_with, route,
+};
 use terrane_core::ops::flow::streams::extract;
 use terrane_core::ops::fmath;
 use terrane_core::ops::laplace::{self, LaplaceCfg};
@@ -203,6 +209,16 @@ static PARAMS: &[ParamSpec] = &[
     metres("stream_depth", "Stream depth", (0.0, 50.0), (0.1, 3.0), 0.8)
         .group("Streams")
         .help("Water depth of a stream where it starts."),
+    ParamSpec::new(
+        "flow_spread",
+        "Flow spread",
+        ParamKind::Enum {
+            options: FLOW_SPREADS,
+            default: "adaptive",
+        },
+    )
+    .group("Streams")
+    .help("How water divides among the lower neighbours in the Flow map. Adaptive: the steeper the ground, the more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: the same moderate spread everywhere (the result before this option existed)."),
     metres(
         "shore_band",
         "Shore band",
@@ -215,7 +231,12 @@ static PARAMS: &[ParamSpec] = &[
     sim_res_param(),
 ];
 
+/// Options of `flow_spread` (HR8; names in docs/names.md).
+static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
 pub static SPEC: NodeSpec = NodeSpec {
+    // 2: HR8, adaptive MFD exponent of the `flow` output by default.
+    impl_version: 2,
     help: "Fills hollows with lakes, low ground by the edge with sea, and draws streams where \
            water collects. Lakes end at their real shore and fill only up to their lowest \
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
@@ -298,6 +319,8 @@ pub struct Settings {
     pub stream_width: f64,
     pub stream_depth: f64,
     pub shore_band: f64,
+    /// MFD exponent law of the `flow` output.
+    pub flow_spread: MfdExponent,
 }
 
 impl Settings {
@@ -317,6 +340,10 @@ impl Settings {
             stream_width: p.float("stream_width")?.max(0.01),
             stream_depth: p.float("stream_depth")?.max(0.0),
             shore_band: p.float("shore_band")?.max(1e-3),
+            flow_spread: match p.choice("flow_spread")? {
+                "fixed" => MfdExponent::Fixed(MFD_EXPONENT),
+                _ => MfdExponent::ADAPTIVE,
+            },
         })
     }
 
@@ -694,7 +721,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         Some(SegmentGrid::new(&lines, reach)?)
     };
     // MFD flow map.
-    let m = mfd(&fl.filled, &recv, &outlets, MFD_EXPONENT)?;
+    let m = mfd_with(&fl.filled, &recv, &outlets, s.flow_spread, pr.px)?;
     let macc = m.accumulate(&m.order()?, rain.as_deref())?;
     let top = macc.iter().fold(1.0f32, |a, b| a.max(*b));
     let norm = fmath::ln(1.0 + top / thr).max(1e-6);
@@ -1218,5 +1245,24 @@ impl Node for WaterBodies {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         eval_impl(ctx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use terrane_core::params::ParamValue;
+
+    #[test]
+    fn flow_spread_is_read() {
+        let p = Params::normalize(PARAMS, &Params::new()).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert_eq!(s.flow_spread, MfdExponent::ADAPTIVE);
+        let raw = Params::new().with("flow_spread", ParamValue::Enum("fixed".into()));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert_eq!(s.flow_spread, MfdExponent::Fixed(MFD_EXPONENT));
+        assert_eq!(SPEC.impl_version, 2);
     }
 }

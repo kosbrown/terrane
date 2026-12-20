@@ -6,8 +6,10 @@
 //!   variable contributing area model of basin hydrology", Hydrological Sciences Bulletin
 //!   24(1)): `ln(a / tan b)`, with `a` the upslope area per unit contour width (m) and `b` the
 //!   local slope. `prepare` fills the depressions of the height at S (`ops::flow` priority
-//!   flood, outlets at the edges), routes the flow with multiple flow directions (Freeman 1991,
-//!   exponent 1.1) and accumulates it: `a = cells * px` (the area of the cells upstream, the
+//!   flood, outlets at the edges), routes the flow with multiple flow directions (Freeman 1991;
+//!   Flow spread Adaptive: exponent per cell from the steepest downslope gradient, Qin, Zhu,
+//!   Pei, Li, Zhou and Yang 2007, IJGIS 21(4), `ops::flow::routing::MfdExponent`; Fixed:
+//!   exponent 1.1, the result before HR8) and accumulates it: `a = cells * px` (the area of the cells upstream, the
 //!   cell itself included, over the cell width). A filled depression takes the largest area of
 //!   its cells everywhere (the flow across a filled flat is an artefact of the fill). `eval` samples `ln a` bilinearly at each pixel
 //!   and takes the slope from the full-resolution height (Horn gradient, halo 1 px), so slopes
@@ -31,7 +33,7 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::flow::priority_flood::{Flooded, Grid, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{MFD_EXPONENT, Router, mfd, route};
+use terrane_core::ops::flow::routing::{MFD_EXPONENT, MfdExponent, Router, mfd_with, route};
 use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::ops::{fmath, gradient, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -88,9 +90,23 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .help("Grid size across the world on which the flow and the widths are found. 0 uses the project setting. Valleys narrower than one pixel of this grid are not seen."),
+    ParamSpec::new(
+        "flow_spread",
+        "Flow spread",
+        ParamKind::Enum {
+            options: FLOW_SPREADS,
+            default: "adaptive",
+        },
+    )
+    .help("How water divides among the lower neighbours. Adaptive: the steeper the ground, the more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: the same moderate spread everywhere (the result before this option existed)."),
 ];
 
+/// Options of `flow_spread` (HR8; names in docs/names.md).
+static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
 pub static SPEC: NodeSpec = NodeSpec {
+    // 2: HR8, adaptive MFD exponent by default.
+    impl_version: 2,
     help: "Measures where water collects and how wide the valleys are. Wetness index: ln(upslope area / slope), high in valley floors and hollows where much water arrives on gentle ground, low on ridges and steep slopes. Valley width: twice the distance to ground higher by the Depth, in metres. The flow is found on the whole world at the simulation resolution.",
     params: PARAMS,
     inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
@@ -117,6 +133,8 @@ pub static SPEC: NodeSpec = NodeSpec {
 pub struct Settings {
     pub depth_m: f64,
     pub max_width_m: f64,
+    /// MFD exponent law of the upslope area.
+    pub spread: MfdExponent,
 }
 
 impl Settings {
@@ -132,9 +150,14 @@ impl Settings {
                 ));
             }
         }
+        let spread = match p.choice("flow_spread")? {
+            "fixed" => MfdExponent::Fixed(MFD_EXPONENT),
+            _ => MfdExponent::ADAPTIVE,
+        };
         Ok(Settings {
             depth_m,
             max_width_m,
+            spread,
         })
     }
 }
@@ -184,7 +207,7 @@ impl Node for DrainageMetrics {
             .field("height")
             .ok_or_else(|| NodeError::MissingInput("height".into()))?;
         let height = finite_heights(&channel0(height));
-        let ln_area = upslope_ln_area(&height)?;
+        let ln_area = upslope_ln_area(&height, settings.spread)?;
         ctx.cancelled()?;
         let valley_width = valley_width(&settings, &height, || ctx.cancelled())?;
         Ok(GlobalState::new(DrainageState {
@@ -227,17 +250,18 @@ fn finite_heights(height: &Field) -> Field {
     })
 }
 
-/// `ln a` on the grid of `height`: depressions filled, MFD flow (exponent
-/// [`MFD_EXPONENT`]) accumulated from one cell each, `a = cells * px`. Every cell of a filled
+/// `ln a` on the grid of `height`: depressions filled, MFD flow (exponent law `spread`:
+/// [`MfdExponent::ADAPTIVE`] by default, `Fixed(`[`MFD_EXPONENT`]`)` for the result before HR8)
+/// accumulated from one cell each, `a = cells * px`. Every cell of a filled
 /// depression (a lake of the flood) gets the largest area of its lake: the routing across the
 /// flat lake surface is an artefact of the fill (straight parallel lines), while the water of
 /// the whole lake is the water that reaches it.
-pub fn upslope_ln_area(height: &Field) -> Result<Field, NodeError> {
+pub fn upslope_ln_area(height: &Field, spread: MfdExponent) -> Result<Field, NodeError> {
     let region = height.region;
     let grid = Grid::of(&region)?;
     let flooded = priority_flood(height.data(), grid, &Outlets::EDGES)?;
     let (single, _) = route(&flooded.filled, grid, &Outlets::EDGES, &Router::D8)?;
-    let graph = mfd(&flooded.filled, &single, &Outlets::EDGES, MFD_EXPONENT)?;
+    let graph = mfd_with(&flooded.filled, &single, &Outlets::EDGES, spread, region.px)?;
     let order = graph.order()?;
     let mut cells = graph.accumulate(&order, None)?;
     spread_over_lakes(&flooded, &mut cells);
@@ -402,6 +426,7 @@ mod tests {
         Settings {
             depth_m,
             max_width_m,
+            spread: MfdExponent::ADAPTIVE,
         }
     }
 
@@ -434,14 +459,32 @@ mod tests {
         // A plane falling to the south: the flow runs to row 0.
         let r = Region::on_grid(10.0, 0, 0, 20, 20);
         let h = Field::from_fn(FieldKind::Height, r, |_, y, _| y as f32);
-        let a = upslope_ln_area(&h).unwrap();
-        let col = |y| a.get(10, y, 0).unwrap();
-        assert!(
-            col(2) > col(10) && col(10) > col(17),
-            "{} {} {}",
-            col(2),
-            col(10),
-            col(17)
+        for spread in [MfdExponent::ADAPTIVE, MfdExponent::Fixed(MFD_EXPONENT)] {
+            let a = upslope_ln_area(&h, spread).unwrap();
+            let col = |y| a.get(10, y, 0).unwrap();
+            assert!(
+                col(2) > col(10) && col(10) > col(17),
+                "{} {} {}",
+                col(2),
+                col(10),
+                col(17)
+            );
+        }
+    }
+
+    #[test]
+    fn flow_spread_is_read() {
+        use terrane_core::params::ParamValue;
+        let p = Params::normalize(PARAMS, &Params::new()).unwrap();
+        assert_eq!(
+            Settings::from_params(&p).unwrap().spread,
+            MfdExponent::ADAPTIVE
+        );
+        let raw = Params::new().with("flow_spread", ParamValue::Enum("fixed".into()));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        assert_eq!(
+            Settings::from_params(&p).unwrap().spread,
+            MfdExponent::Fixed(MFD_EXPONENT)
         );
     }
 

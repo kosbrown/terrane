@@ -291,6 +291,13 @@ resolution S (the project's context resolution, at most 2048 px across the world
   ground is found within half of it (peaks, plateaus, wide plains) the width is this value.
 - **Simulation resolution**: grid size across the world for the flow and the widths (0 = the
   project setting).
+- **Flow spread**: how water divides among the lower neighbours (it changes only the Wetness
+  index).
+  - *Adaptive* (default, HR8): the exponent of the multiple-flow split follows the steepest
+    downhill slope of each cell, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007). On steep
+    ground the flow keeps to the steepest way down, so wet lines in gullies are sharp; on flat
+    ground it spreads widely.
+  - *Fixed*: exponent 1.1 everywhere (Freeman 1991; the result of this node before HR8).
 
 Input: **Height**. Outputs:
 
@@ -304,8 +311,10 @@ Input: **Height**. Outputs:
   plains it is the Max Width.
 
 Method: at S the depressions of the height are filled (priority flood, water leaves at the
-world edges), the flow is routed with multiple flow directions (Freeman 1991, exponent 1.1) and
-accumulated. A filled depression takes the largest area of its cells everywhere: the routing
+world edges), the flow is routed with multiple flow directions (Freeman 1991; Flow spread
+Adaptive takes the exponent of each cell from its steepest downslope gradient, Qin, Zhu, Pei,
+Li, Zhou and Yang 2007, "An adaptive approach to selecting a flow-partition exponent for a
+multiple-flow-direction algorithm", IJGIS 21(4); Fixed uses 1.1) and accumulated. A filled depression takes the largest area of its cells everywhere: the routing
 across a filled flat is an artefact of the fill, and all the water of the basin reaches it. In
 each tile the node samples `ln a` and the width from S (bilinear) and takes the slope from the
 full-resolution height (Horn gradient), so slopes keep their detail; `tan b` is at least 0.001,
@@ -314,7 +323,7 @@ so flat ground and filled basins stay finite and wet.
 Limits: valleys and ridges narrower than one S pixel are not seen by the flow or the width. In
 terrain with large closed basins (ridged noise, for example) the filled basins are wide areas
 of high wetness. The width is a step of the search (S pixels, or longer steps beyond 256 steps).
-The flow uses the fixed MFD exponent 1.1 (HR8 adds the adaptive spread). CPU only.
+CPU only.
 
 ## Map Clusters
 

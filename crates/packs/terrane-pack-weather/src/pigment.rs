@@ -3,8 +3,11 @@
 //! `prepare` at the simulation resolution S (world plus 5 %), steady state, not time-stepped:
 //!
 //! 1. The height is flooded (`ops::flow::priority_flood`), routed (flats by the integer pass)
-//!    and split over all lower neighbours with MFD weights (`ops::flow::routing::mfd`, exponent
-//!    "Flow focus"). Cells are visited in Kahn's order, every cell before the cells it feeds.
+//!    and split over all lower neighbours with MFD weights (`ops::flow::routing::mfd_with`).
+//!    Flow spread Adaptive (default since HR8): the exponent of each cell follows its steepest
+//!    downslope gradient (Qin, Zhu, Pei, Li, Zhou and Yang 2007, IJGIS 21(4)); Fixed: the
+//!    exponent "Flow focus" everywhere (the result before HR8). Cells are visited in Kahn's
+//!    order, every cell before the cells it feeds.
 //! 2. Every cell holds one unit of surface material with its colour. Water picks up the share
 //!    `p = pickup * w` of it, where `w` is the `wear` input (or, without it, steepness).
 //! 3. The load arriving at a cell settles with the share `d = 1 - exp(-px (1 + 9 s) / travel)`,
@@ -30,10 +33,10 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{GlobalState, Node, SimState};
 use terrane_core::ops::flow::priority_flood::{Grid, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{Router, mfd, route};
+use terrane_core::ops::flow::routing::{MfdExponent, Router, mfd_with, route};
 use terrane_core::ops::gradient::slope;
 use terrane_core::ops::{fmath, par};
-use terrane_core::params::{ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
@@ -61,6 +64,20 @@ static PARAMS: &[ParamSpec] = &[
     angle("settle_slope", "Settling slope", 8.0)
         .group("Transport")
         .help("Pigment settles fast on ground flatter than this angle and in lakes."),
+    ParamSpec::new(
+        "flow_spread",
+        "Flow spread",
+        ParamKind::Enum {
+            options: FLOW_SPREADS,
+            default: "adaptive",
+        },
+    )
+    .group("Transport")
+    .help(
+        "How water divides among the lower neighbours. Adaptive: the steeper the ground, the \
+         more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: \
+         the same spread everywhere, set by Flow focus (the result before this option existed).",
+    ),
     float_unit(
         "focus",
         "Flow focus",
@@ -70,7 +87,14 @@ static PARAMS: &[ParamSpec] = &[
         Unit::None,
     )
     .group("Transport")
-    .help("How strongly water follows the steepest way down. Higher values give narrow trails."),
+    .visible_when(Cond::Is {
+        param: "flow_spread",
+        value: CondValue::Enum("fixed"),
+    })
+    .help(
+        "With Flow spread Fixed: how strongly water follows the steepest way down. Higher \
+         values give narrow trails.",
+    ),
     amount("strength", "Strength", 1.0)
         .group("Look")
         .help("How much the moved pigment covers the colour. 0 keeps the input colour."),
@@ -78,11 +102,15 @@ static PARAMS: &[ParamSpec] = &[
     sim_res_param(),
 ];
 
+/// Options of `flow_spread` (HR8; names in docs/names.md).
+static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Moves colour downhill the way running water moves sediment. Water picks up colour \
            where the ground wears away and lays it down on flats, in lakes and where sediment \
            settles. Works on any colour map or imported image.",
-    impl_version: 1,
+    // 2: HR8, adaptive MFD exponent by default.
+    impl_version: 2,
     inputs: &[
         InputSpec::new("color", "Color", PortKind::Color),
         InputSpec::new("height", "Height", PortKind::Height),
@@ -117,8 +145,16 @@ pub struct PigmentCfg {
     pub travel_m: f64,
     /// `tan` of the settling slope.
     pub settle_tan: f32,
-    /// MFD exponent.
+    /// MFD exponent of Flow spread Fixed.
     pub focus: f64,
+}
+
+/// The MFD exponent law of the parameters: [`MfdExponent::ADAPTIVE`], or `Fixed(focus)`.
+pub fn flow_spread(p: &Params) -> Result<MfdExponent, NodeError> {
+    Ok(match p.choice("flow_spread")? {
+        "fixed" => MfdExponent::Fixed(PigmentCfg::of(p)?.focus),
+        _ => MfdExponent::ADAPTIVE,
+    })
 }
 
 impl PigmentCfg {
@@ -172,8 +208,9 @@ pub fn check_len(what: &str, len: usize, n: usize) -> Result<(), NodeError> {
 }
 
 /// Mass-weighted colour routing on the grid `w` x `h` with pixel size `px` (see the module
-/// docs). `color` is linear RGBA per cell; `wear` and `deposit` are optional 0..1 weights.
-/// Checks `cancelled` between the stages and every 65,536 cells of the routing pass.
+/// docs) with the fixed MFD exponent `cfg.focus` (Flow spread Fixed). `color` is linear RGBA
+/// per cell; `wear` and `deposit` are optional 0..1 weights. Checks `cancelled` between the
+/// stages and every 65,536 cells of the routing pass.
 #[allow(clippy::too_many_arguments)]
 pub fn route_pigment(
     height: &[f32],
@@ -184,6 +221,26 @@ pub fn route_pigment(
     h: u32,
     px: f64,
     cfg: &PigmentCfg,
+    cancelled: impl FnMut() -> Result<(), NodeError>,
+) -> Result<PigmentRun, NodeError> {
+    let spread = MfdExponent::Fixed(cfg.focus);
+    route_pigment_with(
+        height, color, wear, deposit, w, h, px, cfg, spread, cancelled,
+    )
+}
+
+/// [`route_pigment`] with the MFD exponent law `spread` (`cfg.focus` is not used).
+#[allow(clippy::too_many_arguments)]
+pub fn route_pigment_with(
+    height: &[f32],
+    color: &[[f32; 4]],
+    wear: Option<&[f32]>,
+    deposit: Option<&[f32]>,
+    w: u32,
+    h: u32,
+    px: f64,
+    cfg: &PigmentCfg,
+    spread: MfdExponent,
     mut cancelled: impl FnMut() -> Result<(), NodeError>,
 ) -> Result<PigmentRun, NodeError> {
     let grid = Grid::new(w, h)?;
@@ -200,7 +257,7 @@ pub fn route_pigment(
     let flood = priority_flood(height, grid, &Outlets::EDGES)?;
     cancelled()?;
     let (recv, _) = route(&flood.filled, grid, &Outlets::EDGES, &Router::D8)?;
-    let graph = mfd(&flood.filled, &recv, &Outlets::EDGES, cfg.focus)?;
+    let graph = mfd_with(&flood.filled, &recv, &Outlets::EDGES, spread, px)?;
     let order = graph.order()?;
     cancelled()?;
     let region = Region::on_grid(px, 0, 0, w, h);
@@ -364,6 +421,7 @@ impl SimState for PigmentState {
 
 fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let cfg = PigmentCfg::of(ctx.p())?;
+    let spread = flow_spread(ctx.p())?;
     let hf = ctx
         .field("height")
         .ok_or_else(|| NodeError::MissingInput("height".into()))?;
@@ -376,7 +434,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     );
     let wear = mask_on(ctx.field("wear"), r);
     let dep = mask_on(ctx.field("deposit"), r);
-    let run = route_pigment(
+    let run = route_pigment_with(
         &h,
         &col,
         wear.as_deref(),
@@ -385,6 +443,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         r.h,
         r.px,
         &cfg,
+        spread,
         || ctx.cancelled(),
     )?;
     let mut moved = Field::with_channels(FieldKind::Color, r, 4);
@@ -487,6 +546,68 @@ mod tests {
         assert!(check_len("x", 3, 4).is_err());
         let c = PigmentCfg::of(&Params::defaults(PARAMS)).unwrap();
         assert_eq!(c.pickup, 0.35);
+    }
+
+    #[test]
+    fn flow_spread_is_read() {
+        use terrane_core::params::ParamValue;
+        let p = Params::defaults(PARAMS);
+        assert_eq!(flow_spread(&p).unwrap(), MfdExponent::ADAPTIVE);
+        let raw = Params::new()
+            .with("flow_spread", ParamValue::Enum("fixed".into()))
+            .with("focus", ParamValue::Float(3.0));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        assert_eq!(flow_spread(&p).unwrap(), MfdExponent::Fixed(3.0));
+    }
+
+    #[test]
+    fn fixed_spread_is_route_pigment_bit_for_bit_and_adaptive_differs() {
+        let (w, h) = (40u32, 36u32);
+        let n = (w * h) as usize;
+        let z: Vec<f32> = (0..n)
+            .map(|i| {
+                let (x, y) = ((i % w as usize) as f32, (i / w as usize) as f32);
+                300.0 - 4.0 * ((x - 20.0).abs() + 0.5 * (y - 18.0).abs())
+                    + ((x as u32 * 7 + y as u32) % 3) as f32 * 0.3
+            })
+            .collect();
+        let col: Vec<[f32; 4]> = (0..n)
+            .map(|i| [(i % 7) as f32 / 7.0, (i % 5) as f32 / 5.0, 0.3, 1.0])
+            .collect();
+        let bits = |r: &PigmentRun| -> Vec<u32> { r.share.iter().map(|v| v.to_bits()).collect() };
+        let old = route_pigment(&z, &col, None, None, w, h, 10.0, &cfg(), never).unwrap();
+        let fixed = route_pigment_with(
+            &z,
+            &col,
+            None,
+            None,
+            w,
+            h,
+            10.0,
+            &cfg(),
+            MfdExponent::Fixed(cfg().focus),
+            never,
+        )
+        .unwrap();
+        assert_eq!(bits(&old), bits(&fixed));
+        let adapt = route_pigment_with(
+            &z,
+            &col,
+            None,
+            None,
+            w,
+            h,
+            10.0,
+            &cfg(),
+            MfdExponent::ADAPTIVE,
+            never,
+        )
+        .unwrap();
+        assert_ne!(bits(&old), bits(&adapt));
+        for j in 0..4 {
+            let after = adapt.total_kept[j] + adapt.lost[j];
+            assert!((after - adapt.total_in[j]).abs() / adapt.total_in[j] < 1e-12);
+        }
     }
 
     #[test]

@@ -130,6 +130,13 @@ Settings:
 - **Stream area**: drainage area in square kilometres where a stream starts.
 - **Stream width**: width of a stream where it starts. Streams widen downstream.
 - **Stream depth**: water depth of a stream where it starts.
+- **Flow spread**: how water divides among the lower neighbours in the `flow` map (it changes
+  only that output).
+  - *Adaptive* (default since M2.5, HR8): the exponent of the multiple-flow split follows the
+    steepest downhill slope of each cell, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007).
+    On steep ground the flow keeps to the steepest way down and the flow lines are sharp; on
+    flat ground it spreads widely.
+  - *Fixed*: exponent 1.1 everywhere (Freeman 1991), the result before M2.5 bit for bit.
 - **Shore band**: shore distance is measured up to this far from the water line (at most
   63 pixels).
 - **Simulation resolution**.
@@ -154,7 +161,11 @@ How it works:
    millimetre-scale tolerance (5 mm). The fixed cells next to the mask take the lowest ground of
    their 3 x 3 cells, so on a sloping border the surface stays below the ground at the mask
    edge and the shore lies inside the mask. Rho8 routing and drainage area give the stream
-   lines.
+   lines. The `flow` map is a multiple-flow-direction accumulation (Freeman 1991, contour
+   lengths of Quinn et al. 1991; with Flow spread Adaptive the exponent per cell of Qin, Zhu,
+   Pei, Li, Zhou and Yang 2007, "An adaptive approach to selecting a flow-partition exponent
+   for a multiple-flow-direction algorithm", IJGIS 21(4)), shown as `ln(1 + a / threshold)`
+   normalised to 0..1.
 2. Tile phase: the coarse lakes are redrawn on the fine terrain by a constrained local flood.
    A fine pixel is lake water when it is near the coarse lake, below the lake level, does not
    lie where the ground drains away from the lake, and is joined to the lake's inner cells.

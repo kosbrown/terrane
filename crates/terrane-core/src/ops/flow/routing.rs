@@ -16,7 +16,10 @@
 //!   every level.
 //! - **MFD** (Freeman 1991, contour lengths of Quinn et al. 1991): flow is split over all
 //!   strictly lower neighbours with weights `tan(slope)^p * L` (`L` = 1/2 cardinal, sqrt 2 / 4
-//!   diagonal); flat cells send everything to their flat receiver.
+//!   diagonal); flat cells send everything to their flat receiver. The exponent `p` is either
+//!   fixed ([`MfdExponent::Fixed`]) or set per cell from the cell's steepest downslope gradient
+//!   ([`MfdExponent::Adaptive`], Qin, Zhu, Pei, Li, Zhou and Yang 2007): steep cells concentrate
+//!   their flow, flat cells spread it.
 //! - **Hierarchical routing** ([`inherit`]): a finer level inherits the receivers of its parent
 //!   level. A child cell may drain only to child cells of its own parent cell or of that parent
 //!   cell's receiver, so the drainage at the finer level follows the parent network and is
@@ -338,18 +341,91 @@ pub struct Mfd {
     pub weight: Vec<f32>,
 }
 
+/// Smallest exponent of [`MfdExponent::Adaptive`] (Qin et al. 2007), for flat ground.
+pub const MFD_P_MIN: f64 = 1.1;
+
+/// Largest exponent of [`MfdExponent::Adaptive`] (Qin et al. 2007), reached at 45 degrees.
+pub const MFD_P_MAX: f64 = 10.0;
+
+/// The exponent law of MFD routing (HR8).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MfdExponent {
+    /// One exponent `p` (> 0) for every cell (Freeman 1991). The result does not depend on the
+    /// pixel size and is the result of [`mfd`] bit for bit.
+    Fixed(f64),
+    /// An exponent per cell from its steepest downslope gradient `e` (true tangent, height over
+    /// horizontal distance): `p = p_min + (p_max - p_min) * min(e, 1)` (Qin, Zhu, Pei, Li, Zhou
+    /// and Yang 2007, Int. J. Geographical Information Science 21(4), with `p_min` 1.1 and
+    /// `p_max` 10). Steep cells send their flow to few neighbours, flat cells spread it.
+    /// Needs `0 < p_min <= p_max`, both finite.
+    Adaptive { p_min: f64, p_max: f64 },
+}
+
+impl MfdExponent {
+    /// The adaptive law with the values of the paper ([`MFD_P_MIN`], [`MFD_P_MAX`]).
+    pub const ADAPTIVE: Self = Self::Adaptive {
+        p_min: MFD_P_MIN,
+        p_max: MFD_P_MAX,
+    };
+
+    /// The exponent of a cell whose steepest downslope gradient is `tan_max` (true tangent).
+    /// `Fixed` ignores the slope; a non-finite or negative gradient counts as 0.
+    pub fn at(&self, tan_max: f64) -> f64 {
+        match *self {
+            Self::Fixed(p) => p,
+            Self::Adaptive { p_min, p_max } => {
+                let e = if tan_max.is_finite() && tan_max > 0.0 {
+                    tan_max.min(1.0)
+                } else {
+                    0.0
+                };
+                p_min + (p_max - p_min) * e
+            }
+        }
+    }
+
+    /// Checks the exponent values.
+    pub fn check(&self) -> Result<(), NodeError> {
+        let ok = |p: f64| p.is_finite() && p > 0.0;
+        let good = match *self {
+            Self::Fixed(p) => ok(p),
+            Self::Adaptive { p_min, p_max } => ok(p_min) && ok(p_max) && p_min <= p_max,
+        };
+        if good {
+            Ok(())
+        } else {
+            Err(NodeError::bad_param(
+                "exponent",
+                format!("MFD exponent must be positive (and p_min <= p_max), got {self:?}"),
+            ))
+        }
+    }
+}
+
 /// MFD graph of filled heights with exponent `p` (> 0; [`MFD_EXPONENT`] is the usual value).
 /// `flat` holds single receivers (from [`route`]); a cell without a strictly lower neighbour sends
-/// everything to its receiver there.
+/// everything to its receiver there. The same as [`mfd_with`] with [`MfdExponent::Fixed`].
 pub fn mfd(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Result<Mfd, NodeError> {
+    mfd_with(filled, flat, outlets, MfdExponent::Fixed(p), 1.0)
+}
+
+/// MFD graph of filled heights (metres) on pixels of `px` metres with the exponent law
+/// `exponent`. `flat` holds single receivers (from [`route`]); a cell without a strictly lower
+/// neighbour sends everything to its receiver there. `px` (> 0) only matters for
+/// [`MfdExponent::Adaptive`], whose exponent depends on the true slope.
+pub fn mfd_with(
+    filled: &[f32],
+    flat: &Receivers,
+    outlets: &Outlets,
+    exponent: MfdExponent,
+    px: f64,
+) -> Result<Mfd, NodeError> {
     let grid = flat.grid;
     check_heights(grid, filled)?;
     outlets.check(grid)?;
-    if !(p.is_finite() && p > 0.0) {
-        return Err(NodeError::bad_param(
-            "exponent",
-            format!("MFD exponent must be positive, got {p}"),
-        ));
+    exponent.check()?;
+    if !(px.is_finite() && px > 0.0) {
+        return Err(NodeError::Contract(format!("MFD: pixel size {px}")));
     }
     let len_card = 0.5f64;
     let len_diag = std::f64::consts::SQRT_2 / 4.0;
@@ -364,9 +440,10 @@ pub fn mfd(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Resul
                 continue;
             }
             let zi = filled[i] as f64;
-            let mut local: [(u32, f64); 8] = [(NONE, 0.0); 8];
+            // (neighbour, tan in height per pixel, contour length)
+            let mut local: [(u32, f64, f64); 8] = [(NONE, 0.0, 0.0); 8];
             let mut m = 0usize;
-            let mut sum = 0.0f64;
+            let mut tan_max = 0.0f64;
             #[allow(clippy::needless_range_loop)] // `k` is also the neighbour direction
             for k in 0..D8.len() {
                 let Some(nb) = grid.neighbour(c, k) else {
@@ -381,10 +458,28 @@ pub fn mfd(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Resul
                 } else {
                     (dz, len_card)
                 };
-                let w = fmath::powf64(tan, p) * l;
-                local[m] = (nb, w);
+                local[m] = (nb, tan, l);
                 m += 1;
-                sum += w;
+                tan_max = tan_max.max(tan);
+            }
+            let mut ws = [0.0f64; 8];
+            let mut sum = 0.0f64;
+            match exponent {
+                MfdExponent::Fixed(p) => {
+                    for (w, &(_, tan, l)) in ws.iter_mut().zip(&local[..m]) {
+                        *w = fmath::powf64(tan, p) * l;
+                        sum += *w;
+                    }
+                }
+                MfdExponent::Adaptive { .. } => {
+                    // Weights relative to the steepest neighbour (the scale cancels in the
+                    // normalisation) so that large exponents cannot overflow.
+                    let p = exponent.at(tan_max / px);
+                    for (w, &(_, tan, l)) in ws.iter_mut().zip(&local[..m]) {
+                        *w = fmath::powf64(tan / tan_max, p) * l;
+                        sum += *w;
+                    }
+                }
             }
             if m == 0 || !(sum > 0.0 && sum.is_finite()) {
                 let r = flat.recv[i];
@@ -398,7 +493,7 @@ pub fn mfd(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Resul
                 continue;
             }
             counts.push(m as u8);
-            for &(nb, w) in &local[..m] {
+            for (&(nb, _, _), &w) in local[..m].iter().zip(&ws) {
                 to.push(nb);
                 wt.push((w / sum) as f32);
             }
@@ -984,5 +1079,239 @@ mod tests {
             let total: f64 = (0..g.len() as u32).filter(|&i| r.is_outlet(i)).map(|i| acc[i as usize] as f64).sum();
             prop_assert_eq!(total, g.len() as f64);
         }
+    }
+
+    /// The MFD weight pass as it was before HR8 (E4), kept as the reference for Fixed.
+    fn mfd_before_hr8(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Mfd {
+        let grid = flat.grid;
+        let len_card = 0.5f64;
+        let len_diag = std::f64::consts::SQRT_2 / 4.0;
+        let mut offs = vec![0u32];
+        let mut to = Vec::new();
+        let mut weight = Vec::new();
+        for i in 0..grid.len() {
+            let c = i as u32;
+            let mut m = 0u32;
+            if !outlets.is_outlet(grid, c) {
+                let zi = filled[i] as f64;
+                let mut local: Vec<(u32, f64)> = Vec::new();
+                let mut sum = 0.0f64;
+                #[allow(clippy::needless_range_loop)] // `k` is also the neighbour direction
+                for k in 0..D8.len() {
+                    let Some(nb) = grid.neighbour(c, k) else {
+                        continue;
+                    };
+                    let dz = zi - filled[nb as usize] as f64;
+                    if dz <= 0.0 {
+                        continue;
+                    }
+                    let (tan, l) = if is_diagonal(k) {
+                        (dz / D8_DIST[k], len_diag)
+                    } else {
+                        (dz, len_card)
+                    };
+                    let w = fmath::powf64(tan, p) * l;
+                    local.push((nb, w));
+                    sum += w;
+                }
+                if local.is_empty() || !(sum > 0.0 && sum.is_finite()) {
+                    if flat.recv[i] != NONE {
+                        to.push(flat.recv[i]);
+                        weight.push(1.0f32);
+                        m = 1;
+                    }
+                } else {
+                    for &(nb, w) in &local {
+                        to.push(nb);
+                        weight.push((w / sum) as f32);
+                    }
+                    m = local.len() as u32;
+                }
+            }
+            let last = offs[offs.len() - 1];
+            offs.push(last + m);
+        }
+        Mfd {
+            grid,
+            offs,
+            to,
+            weight,
+        }
+    }
+
+    fn weight_bits(m: &Mfd) -> Vec<u32> {
+        m.weight.iter().map(|w| w.to_bits()).collect()
+    }
+
+    #[test]
+    fn mfd_fixed_is_the_old_result_bit_for_bit() {
+        let t = terrain(160, 4);
+        let g = Grid::of(&t.region).expect("grid");
+        let f = priority_flood(t.data(), g, &Outlets::EDGES).expect("flood");
+        let (r, _) = route(&f.filled, g, &Outlets::EDGES, &Router::D8).expect("route");
+        for p in [MFD_EXPONENT, 0.7, 4.0] {
+            let old = mfd_before_hr8(&f.filled, &r, &Outlets::EDGES, p);
+            for px in [1.0, 7.5] {
+                let new = mfd_with(&f.filled, &r, &Outlets::EDGES, MfdExponent::Fixed(p), px)
+                    .expect("mfd");
+                assert_eq!(new.offs, old.offs);
+                assert_eq!(new.to, old.to);
+                assert_eq!(weight_bits(&new), weight_bits(&old), "p {p}, px {px}");
+            }
+            let plain = mfd(&f.filled, &r, &Outlets::EDGES, p).expect("mfd");
+            assert_eq!(weight_bits(&plain), weight_bits(&old));
+        }
+    }
+
+    #[test]
+    fn mfd_exponent_law_of_qin_et_al() {
+        let a = MfdExponent::ADAPTIVE;
+        assert_eq!(a.at(0.0), MFD_P_MIN);
+        assert_eq!(a.at(1.0), MFD_P_MAX);
+        assert_eq!(a.at(5.0), MFD_P_MAX);
+        assert!((a.at(0.5) - (1.1 + 8.9 * 0.5)).abs() < 1e-12);
+        assert_eq!(a.at(f64::NAN), MFD_P_MIN);
+        assert_eq!(a.at(-1.0), MFD_P_MIN);
+        assert_eq!(MfdExponent::Fixed(2.0).at(0.7), 2.0);
+        assert!(a.check().is_ok());
+        assert!(MfdExponent::Fixed(0.0).check().is_err());
+        assert!(MfdExponent::Fixed(f64::NAN).check().is_err());
+        let bad = MfdExponent::Adaptive {
+            p_min: 3.0,
+            p_max: 2.0,
+        };
+        assert!(bad.check().is_err());
+        let (g, z) = plane(9, 9, 1.0, 0.0);
+        let (r, _) = route(&z, g, &Outlets::EDGES, &Router::D8).expect("route");
+        assert!(mfd_with(&z, &r, &Outlets::EDGES, bad, 1.0).is_err());
+        assert!(mfd_with(&z, &r, &Outlets::EDGES, a, 0.0).is_err());
+        assert!(mfd_with(&z, &r, &Outlets::EDGES, a, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn mfd_adaptive_weights_analytic() {
+        // 3x3: centre 10 m, cardinals 10 - d, diagonals 10 - d on pixels of `px` m. Cardinal tan
+        // d / px, diagonal tan d / (sqrt 2 px). The exponent is p = 1.1 + 8.9 min(d / px, 1).
+        let g = Grid::new(3, 3).expect("grid");
+        let r = Receivers::new(g, vec![NONE; 9]).expect("recv");
+        for (d, px) in [(0.2f32, 10.0f64), (5.0, 10.0), (30.0, 10.0)] {
+            let mut z = vec![10.0 - d; 9];
+            z[4] = 10.0;
+            let m = mfd_with(&z, &r, &Outlets::EDGES, MfdExponent::ADAPTIVE, px).expect("mfd");
+            let dz = 10.0f64 - (10.0f32 - d) as f64;
+            let p = 1.1 + 8.9 * (dz / px).min(1.0);
+            let wc = 0.5f64;
+            let wd = fmath::powf64(1.0 / 2f64.sqrt(), p) * 2f64.sqrt() / 4.0;
+            let sum = 4.0 * wc + 4.0 * wd;
+            let (to, wt) = m.of(4);
+            assert_eq!(to.len(), 8);
+            for (k, &w) in wt.iter().enumerate() {
+                let e = if is_diagonal(k) { wd } else { wc } / sum;
+                assert!((w as f64 - e).abs() < 1e-6, "d {d}: {w} vs {e}");
+            }
+        }
+    }
+
+    /// Mean largest weight (how concentrated the flow is) over the cells selected by `pick`.
+    fn mean_top_weight(m: &Mfd, pick: impl Fn(u32) -> bool) -> f64 {
+        let mut s = 0.0;
+        let mut n = 0;
+        for i in 0..m.grid.len() as u32 {
+            let (to, wt) = m.of(i);
+            if to.len() > 1 && pick(i) {
+                s += wt.iter().fold(0.0f32, |a, &b| a.max(b)) as f64;
+                n += 1;
+            }
+        }
+        assert!(n > 0);
+        s / n as f64
+    }
+
+    #[test]
+    fn mfd_adaptive_on_a_cone_concentrates_on_flanks_and_spreads_on_top() {
+        // A cone with a flat-ish rounded top: tan about 0.02 near the summit, 1.5 on the flanks
+        // (pixels of 10 m).
+        let n = 101u32;
+        let px = 10.0f64;
+        let g = Grid::new(n, n).expect("grid");
+        let c = (n as f64 - 1.0) / 2.0;
+        let z: Vec<f32> = (0..g.len() as u32)
+            .map(|i| {
+                let (x, y) = g.xy(i);
+                let rr =
+                    ((x as f64 - c) * (x as f64 - c) + (y as f64 - c) * (y as f64 - c)).sqrt() * px;
+                let h = if rr < 100.0 {
+                    1000.0 - 0.02 * rr
+                } else {
+                    998.0 - 1.5 * (rr - 100.0)
+                };
+                h as f32
+            })
+            .collect();
+        let (r, _) = route(&z, g, &Outlets::EDGES, &Router::D8).expect("route");
+        let fixed =
+            mfd_with(&z, &r, &Outlets::EDGES, MfdExponent::Fixed(MFD_P_MIN), px).expect("fixed");
+        let adapt = mfd_with(&z, &r, &Outlets::EDGES, MfdExponent::ADAPTIVE, px).expect("adapt");
+        let dist = |i: u32| {
+            let (x, y) = g.xy(i);
+            ((x as f64 - c) * (x as f64 - c) + (y as f64 - c) * (y as f64 - c)).sqrt() * px
+        };
+        let flank = |i: u32| (200.0..400.0).contains(&dist(i));
+        let top = |i: u32| (20.0..80.0).contains(&dist(i));
+        let (ff, af) = (
+            mean_top_weight(&fixed, flank),
+            mean_top_weight(&adapt, flank),
+        );
+        let (ft, at) = (mean_top_weight(&fixed, top), mean_top_weight(&adapt, top));
+        assert!(af > ff + 0.1, "flanks: adaptive {af} vs fixed {ff}");
+        // On the top (tan 0.02) p is 1.28, close to 1.1: the spread is about that of
+        // Fixed(1.1) (the adaptive exponent is never below p_min, so it cannot spread more than
+        // Fixed(1.1)), and far more than on the flanks.
+        assert!(
+            at + 0.2 < af,
+            "top more spread than the flanks: {at} vs {af}"
+        );
+        assert!(
+            at >= ft && at - ft < 0.02,
+            "top: adaptive {at} vs fixed {ft}"
+        );
+        // Against a steep fixed exponent the adaptive top is clearly more spread.
+        let steep =
+            mfd_with(&z, &r, &Outlets::EDGES, MfdExponent::Fixed(MFD_P_MAX), px).expect("p10");
+        let st = mean_top_weight(&steep, top);
+        assert!(at + 0.1 < st, "top: adaptive {at} vs Fixed(10) {st}");
+        // Mass is conserved.
+        let acc = adapt
+            .accumulate(&adapt.order().expect("order"), None)
+            .expect("acc");
+        let total: f64 = (0..g.len() as u32)
+            .filter(|&i| Outlets::EDGES.is_outlet(g, i))
+            .map(|i| acc[i as usize] as f64)
+            .sum();
+        assert!((total - g.len() as f64).abs() < 1e-2, "{total}");
+    }
+
+    #[test]
+    fn mfd_adaptive_same_bits_for_1_and_4_threads() {
+        let t = terrain(200, 6);
+        let g = Grid::of(&t.region).expect("grid");
+        let f = priority_flood(t.data(), g, &Outlets::EDGES).expect("flood");
+        let (r, _) = route(&f.filled, g, &Outlets::EDGES, &Router::D8).expect("route");
+        let run = |threads: u32| {
+            EvalPool::new("t-mfd", threads, 0)
+                .expect("pool")
+                .install(|| {
+                    let m = mfd_with(&f.filled, &r, &Outlets::EDGES, MfdExponent::ADAPTIVE, 3.0)
+                        .expect("mfd");
+                    let acc = m.accumulate(&m.order().expect("order"), None).expect("acc");
+                    (m, acc.iter().map(|v| v.to_bits()).collect::<Vec<_>>())
+                })
+        };
+        let (m1, a1) = run(1);
+        let (m4, a4) = run(4);
+        assert_eq!(m1.offs, m4.offs);
+        assert_eq!(m1.to, m4.to);
+        assert_eq!(weight_bits(&m1), weight_bits(&m4));
+        assert_eq!(a1, a4);
     }
 }
