@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect x="0" y="0" width="400" height="300" fill="#000000"/>
+  <path d="M 60 150 C 60 70 170 40 220 80 C 270 120 250 200 190 230 C 130 260 60 230 60 150 Z" fill="#7a7a7a"/>
+  <path d="M 100 150 C 120 110 170 100 200 130 C 215 150 190 190 150 190 C 115 190 90 170 100 150 Z" fill="#c8c8c8"/>
+  <circle cx="320" cy="80" r="35" fill="#9a9a9a"/>
+  <circle cx="320" cy="80" r="15" fill="#ffffff"/>
+  <circle cx="310" cy="220" r="40" fill="none" stroke="#8c8c8c" stroke-width="12"/>
+  <polyline points="120,120 160,145 185,175" fill="none" stroke="#ffffff" stroke-width="6"/>
+</svg>

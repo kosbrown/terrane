@@ -228,6 +228,36 @@ pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
     output_of(g, reg, n).map(|p| PortRef::new(n, p))
 }
 
+/// What `id` computes: a hash of its type, parameters, bypass and resolution override and those
+/// of every upstream node, and of the wires between them (not canvas positions or labels).
+/// Equal signatures give the same result, so a cached result has the warnings of the run that
+/// made it.
+pub fn node_signature(g: &GraphDoc, id: NodeId) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut set = g.upstream(id);
+    set.insert(id);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for n in &set {
+        n.0.hash(&mut h);
+        if let Some(d) = g.nodes.get(n) {
+            d.type_id.hash(&mut h);
+            serde_json::to_string(&d.params)
+                .unwrap_or_default()
+                .hash(&mut h);
+            d.bypass.hash(&mut h);
+            d.override_res.hash(&mut h);
+        }
+    }
+    for e in g.edges.iter().filter(|e| set.contains(&e.to.node)) {
+        e.from.node.0.hash(&mut h);
+        e.from.port.hash(&mut h);
+        e.to.node.0.hash(&mut h);
+        e.to.port.hash(&mut h);
+        e.slot.hash(&mut h);
+    }
+    h.finish()
+}
+
 /// The output shown for a node: its primary output, else its first output.
 pub fn output_of(g: &GraphDoc, reg: &Registry, n: NodeId) -> Option<&'static str> {
     let spec = reg.spec(&g.nodes.get(&n)?.type_id)?;
@@ -265,6 +295,11 @@ pub struct EngineBridge {
     request_revision: u64,
     status: BTreeMap<NodeId, NodeStatusInfo>,
     types: BTreeMap<NodeId, String>,
+    /// What each node of the current request computes: [`node_signature`].
+    signatures: BTreeMap<NodeId, u64>,
+    /// The run-time warnings (`ctx.warn`) of each node's last run, with the signature they
+    /// belong to: a cached result does not run the node again, so its warnings come from here.
+    node_warnings: BTreeMap<NodeId, (u64, Vec<String>)>,
     latest: Option<PreviewResult>,
     tiles: Vec<PreviewTile>,
     toasts: Vec<(Status, String)>,
@@ -319,6 +354,8 @@ impl EngineBridge {
             request_revision: 0,
             status: BTreeMap::new(),
             types: BTreeMap::new(),
+            signatures: BTreeMap::new(),
+            node_warnings: BTreeMap::new(),
             latest: None,
             tiles: Vec::new(),
             toasts: Vec::new(),
@@ -545,6 +582,7 @@ impl EngineBridge {
         self.plan_backends(doc, &opts);
         let mut up = g.upstream(target.node);
         up.insert(target.node);
+        self.signatures = up.iter().map(|n| (*n, node_signature(g, *n))).collect();
         for (id, s) in self.status.iter_mut() {
             if up.contains(id) {
                 s.state = NodeState::Computing;
@@ -742,6 +780,35 @@ impl EngineBridge {
         }
         for (id, w) in &r.warnings {
             self.push_issue(Some(*id), Status::Warning, w.clone(), false);
+        }
+        // A node that ran keeps its warnings for later cache hits; a cached node shows the
+        // warnings of the run that made its result (an Output with nothing connected keeps
+        // its warning when it is viewed again or the document is reopened in this session).
+        for (id, st) in &r.status {
+            let Some(sig) = self.signatures.get(id).copied() else {
+                continue;
+            };
+            match st {
+                NodeStatus::Done => {
+                    let ws = r
+                        .warnings
+                        .iter()
+                        .filter(|(n, _)| n == id)
+                        .map(|(_, w)| w.clone())
+                        .collect();
+                    self.node_warnings.insert(*id, (sig, ws));
+                }
+                NodeStatus::Cached => {
+                    let ws = match self.node_warnings.get(id) {
+                        Some((s, ws)) if *s == sig => ws.clone(),
+                        _ => Vec::new(),
+                    };
+                    for w in ws {
+                        self.push_issue(Some(*id), Status::Warning, w, false);
+                    }
+                }
+                _ => {}
+            }
         }
         for notice in &r.gpu_notices {
             let ids: Vec<NodeId> = self
@@ -949,10 +1016,7 @@ mod tests {
         let exec = Arc::new(MockExecutor::discrete());
         let mut k = GpuRegistry::new();
         terrane_pack_trial::gpu::attach_gpu(&mut k);
-        let h = ComputeHandles {
-            executor: exec.clone(),
-            kernels: Arc::new(k),
-        };
+        let h = ComputeHandles::new(exec.clone(), Arc::new(k));
         (exec, h)
     }
 
@@ -998,6 +1062,60 @@ mod tests {
         );
         let o = ThreadOverrides::from_process(Some(ThreadSetting::Count(2)));
         assert_eq!(o.cli, Some(ThreadSetting::Count(2)));
+    }
+
+    /// M2 verify app: a node's run-time warning (Output: "nothing is connected there") stays
+    /// when the same result comes from the cache, and goes when the node changes.
+    #[test]
+    fn warnings_of_a_cached_result_are_kept() {
+        use terrane_core::data::ResourceId;
+        use terrane_core::params::ParamValue;
+        let mut b = bridge();
+        let mut d = Document::new("t");
+        let n = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        let mut node = NodeDoc::new("trial.param_paint");
+        // a paint layer that is not in the store: the fixture warns and paints nothing
+        node.params
+            .set("value", ParamValue::Paint(Some(ResourceId(4242))));
+        d.project.graph.nodes.insert(n, node);
+        let target = Some(PortRef::new(n, "mask"));
+        let warned = |b: &EngineBridge| {
+            b.issues()
+                .iter()
+                .any(|i| i.node == Some(n) && i.text.contains("is missing"))
+        };
+        b.request_preview(&d, target.clone(), false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(
+            b.node_status(n).map(|s| s.state.clone()),
+            Some(NodeState::Done)
+        );
+        assert!(warned(&b), "the run warns: {:?}", b.issues());
+        b.request_preview(&d, target.clone(), false);
+        assert!(b.wait_idle(WAIT));
+        assert_eq!(
+            b.node_status(n).map(|s| s.state.clone()),
+            Some(NodeState::Cached)
+        );
+        assert!(warned(&b), "the cached result keeps it: {:?}", b.issues());
+        // a changed node is a new result: the old warning does not carry over
+        assert_ne!(node_signature(&d.project.graph, n), {
+            let mut e = d.clone();
+            if let Some(x) = e.project.graph.nodes.get_mut(&n) {
+                x.params.set("value", ParamValue::Paint(None));
+            }
+            node_signature(&e.project.graph, n)
+        });
+        let mut moved = d.clone();
+        if let Some(x) = moved.project.graph.nodes.get_mut(&n) {
+            x.pos = [500.0, 20.0];
+        }
+        assert_eq!(
+            node_signature(&d.project.graph, n),
+            node_signature(&moved.project.graph, n),
+            "moving a card is not a change"
+        );
     }
 
     #[test]

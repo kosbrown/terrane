@@ -263,6 +263,14 @@ pub trait GpuCtx {
   later from the calibration, about 20-50 ms per strip, estimate) and calls `checkpoint` between
   strips. Iteration kernels send iterations in batches and call `checkpoint`.
 - **Rule B2.2.** No buffer is reused between nodes in v1; every result is read back.
+- **State from `prepare` (Global nodes).** A kernel cannot name the state type of a pack, so it
+  reads the state by name: `ctx.global_field(id)` (`SimState::field`, node contract change log
+  row 12) and uploads what it needs (`upload`, `upload_raw`). The pack lists the names in its
+  `SimState` impl (Thermal Erosion: `in_s`, `delta`, `debris`, `wear`, `soil`).
+- **Every output of the node.** The engine plans a node's step with all its outputs wanted
+  (`NodeQuery::wanted` = every output), so a kernel that leaves an output out never runs.
+  A kernel lists all outputs, a `Masks` output included (with a `GpuOutput` entry; rule 12
+  compares field outputs only, the kernel's own tests compare the mask maps).
 
 ### B3. Errors
 
@@ -311,3 +319,12 @@ of each for tests.
   the attempt passes the request's cancel flag (asked by GP1a and GP1c). Part B stays DRAFT;
   the trial kernels (`trial.noise`, `trial.blur` in `crates/packs/terrane-pack-trial/tests/`)
   passed every rule-12 check on lavapipe with it as it is.
+- 2026-12-19 GP4b: the first kernel of a Global node (`erosion.thermal_erosion`, tile phase)
+  runs with part B as it is: no change to `GpuKernel`, `GpuCtx` or `GpuKernelSpec` was needed.
+  Additive, outside part B: `SimState::field` and `EvalCtx::global_field` (node contract row
+  12) so a kernel reads the `prepare` state by name; notes on that and on "every output" added
+  to B2. Rule 12 (`terrane-testkit-gpu`): for a Global node the CPU tag of `prepare` next to
+  the GPU tag of the tile phase is accepted, and only field outputs are compared. Targets of
+  plan 2.10 for thermal Jacobi confirmed on lavapipe (1e-3 max, 1e-4 RMS, outlier fraction
+  1e-4; measured max 6e-8 of the range, no outlier, mass exact in quanta). Part B stays
+  **DRAFT**: it freezes when GP5 (first far-field kernel, M3) has merged too (plan 2.10).

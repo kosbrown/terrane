@@ -28,7 +28,7 @@
 {"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
 {"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
 {"assert": {"all": [{"state": "/selection/primary", "eq": 0}, {"state": "/panels/sidebar/nodes/query", "eq": ""}]}}
-{"type": "blur"}
+{"type": "trial blur"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
@@ -47,7 +47,7 @@
 {"key": "Backspace"}
 {"key": "Backspace"}
 {"key": "Backspace"}
-{"type": "place"}
+{"type": "trial place"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.place"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}

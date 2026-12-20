@@ -1,0 +1,659 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 18,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 19,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 20,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "warp": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 120.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          240.0,
+          80.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Mesa Base",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 9000.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -4000.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 3
+          },
+          "period": {
+            "t": "Float",
+            "v": 1400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          320.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Mesas",
+        "override_res": null,
+        "params": {
+          "high": {
+            "t": "Float",
+            "v": 520.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 250.0
+          }
+        },
+        "pos": [
+          240.0,
+          320.0
+        ],
+        "type": "basic.clamp"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Volume Displace",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          0.0
+        ],
+        "type": "form3d.volume_displace"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Cliff Bulges",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 30.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          },
+          "scale": {
+            "t": "Float",
+            "v": 160.0
+          },
+          "smoothing": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "steep_only": {
+            "t": "Float",
+            "v": 0.8
+          }
+        },
+        "pos": [
+          480.0,
+          160.0
+        ],
+        "type": "form3d.volume_displace"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Rock Cells",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 14.0
+          },
+          "count": {
+            "t": "Int",
+            "v": 4
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "cells"
+          },
+          "pattern_size": {
+            "t": "Float",
+            "v": 240.0
+          },
+          "source": {
+            "t": "Enum",
+            "v": "pattern"
+          },
+          "steep_only": {
+            "t": "Float",
+            "v": 1.0
+          }
+        },
+        "pos": [
+          480.0,
+          320.0
+        ],
+        "type": "form3d.volume_displace"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Masonry",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 10
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "masonry"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          0.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Wood Planks",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "planks"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          160.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Wood Rings",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "rings"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          320.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Cracked Cells",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "cells"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          480.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "Hex Tiles",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "hex"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          640.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": "Stripes",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "stripes"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          800.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": "Studs",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "studs"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          960.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": "Weave",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "weave"
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          720.0,
+          1120.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": "Planet",
+        "override_res": null,
+        "params": {
+          "octaves": {
+            "t": "Int",
+            "v": 8
+          },
+          "period": {
+            "t": "Float",
+            "v": 900.0
+          }
+        },
+        "pos": [
+          960.0,
+          0.0
+        ],
+        "type": "form3d.sphere_noise"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": "Ridged Planet",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 8
+          },
+          "period": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "warp": {
+            "t": "Float",
+            "v": 250.0
+          }
+        },
+        "pos": [
+          960.0,
+          160.0
+        ],
+        "type": "form3d.sphere_noise"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": "Variant",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          480.0
+        ],
+        "type": "form3d.variant"
+      },
+      {
+        "bypass": false,
+        "id": 19,
+        "label": "Variant B",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "shift": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "warp": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          480.0,
+          640.0
+        ],
+        "type": "form3d.variant"
+      }
+    ]
+  },
+  "name": "N10 form3d nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        4096.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

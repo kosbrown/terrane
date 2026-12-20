@@ -23,5 +23,6 @@ png.workspace = true
 
 [dev-dependencies]
 terrane-pack-trial.workspace = true
+terrane-pack-surface.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

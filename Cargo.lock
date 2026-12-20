@@ -3790,6 +3790,7 @@ dependencies = [
  "terrane-gpu-kernels",
  "terrane-light",
  "terrane-nodes",
+ "terrane-pack-rock",
  "terrane-pack-trial",
  "terrane-panel-build",
  "terrane-panel-colors",
@@ -3817,6 +3818,7 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-surface",
  "terrane-pack-trial",
  "terrane-ui-kit",
  "thiserror 2.0.21",
@@ -3903,6 +3905,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "terrane-core",
+ "terrane-pack-trial",
  "thiserror 2.0.21",
  "wgpu",
 ]
@@ -3941,6 +3944,7 @@ dependencies = [
 name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "terrane-core",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
@@ -3963,6 +3967,7 @@ dependencies = [
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-pack-weather",
+ "terrane-testkit",
 ]
 
 [[package]]
@@ -3970,11 +3975,13 @@ name = "terrane-pack-aeolian"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -3996,12 +4003,14 @@ name = "terrane-pack-carto"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
  "terrane-light",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4015,6 +4024,8 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-erosion",
  "terrane-testkit",
 ]
 
@@ -4023,11 +4034,13 @@ name = "terrane-pack-compose"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4042,6 +4055,7 @@ dependencies = [
  "terrane-color",
  "terrane-core",
  "terrane-light",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4055,6 +4069,7 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4063,11 +4078,13 @@ name = "terrane-pack-form3d"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4076,11 +4093,13 @@ name = "terrane-pack-ice"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4089,11 +4108,13 @@ name = "terrane-pack-import"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4102,6 +4123,7 @@ name = "terrane-pack-landform"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
@@ -4115,11 +4137,13 @@ name = "terrane-pack-life"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4128,6 +4152,7 @@ name = "terrane-pack-paint"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
@@ -4141,6 +4166,7 @@ name = "terrane-pack-path"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
@@ -4168,11 +4194,14 @@ name = "terrane-pack-rock"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-surface",
  "terrane-testkit",
 ]
 
@@ -4181,11 +4210,14 @@ name = "terrane-pack-route"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-path",
  "terrane-testkit",
 ]
 
@@ -4194,11 +4226,13 @@ name = "terrane-pack-surface"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 
@@ -4222,11 +4256,14 @@ name = "terrane-pack-water"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-path",
  "terrane-testkit",
 ]
 
@@ -4235,11 +4272,15 @@ name = "terrane-pack-weather"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-pack-color",
+ "terrane-pack-erosion",
  "terrane-testkit",
 ]
 
@@ -4258,9 +4299,14 @@ name = "terrane-panel-colors"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-color",
  "terrane-core",
+ "terrane-pack-trial",
+ "terrane-panel-graph",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 
@@ -4292,6 +4338,7 @@ dependencies = [
  "terrane-app-core",
  "terrane-color",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-trial",
  "terrane-ui-kit",
 ]
@@ -4346,10 +4393,13 @@ name = "terrane-panel-viewport"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
+ "image",
  "serde",
  "serde_json",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-trial",
  "terrane-ui-kit",
 ]
 

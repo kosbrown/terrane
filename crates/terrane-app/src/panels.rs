@@ -4,9 +4,12 @@
 //! (render bridge), toolbar, sidebar, status bar and the Welcome inbox. Both hosts build their
 //! core from [`all`] (through `render_bridge::panels`).
 
+use std::sync::Arc;
 use terrane_app_core::core::shell_panels;
 use terrane_app_core::panel::{Extensions, Panel};
+
 use terrane_panel_inspector::InspectorTabs;
+use terrane_panel_sidebar::library::{NodePreset, NodePresets};
 
 /// Replace the panel with `p`'s id by `p`, keeping its place (appended when absent).
 fn put(v: &mut Vec<Box<dyn Panel>>, p: Box<dyn Panel>) {
@@ -25,16 +28,38 @@ pub fn all() -> Vec<Box<dyn Panel>> {
         &mut v,
         Box::new(terrane_panel_inspector::InspectorPanel::new()),
     );
-    terrane_panel_sidebar::with_shell(v)
+    // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
+    terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }
 
 /// Fill the inspector's tabs that other panels draw: View is the viewport's view options
 /// (`terrane_panel_viewport::view_tab::shared_view_tab_ui` on the shared `ViewState`). Build
 /// stays with the build package. Both hosts call this through `record::prepare_core`.
+///
+/// It also installs the node presets the sidebar's Nodes tab lists ([`node_presets`]).
 pub fn install_tabs(ext: &mut Extensions) {
     ext.get_or_default::<InspectorTabs>().view = Some(Box::new(|ui, cx| {
         let _ = terrane_panel_viewport::view_tab::shared_view_tab_ui(ui, cx.ext);
     }));
+    ext.insert(node_presets());
+}
+
+/// The node presets of the packs for the Nodes tab: the rock presets of plan 3.7
+/// (Sandstone-like, Limestone-like, Layered rock), each a Rock Layers and Rock Joints chain.
+pub fn node_presets() -> NodePresets {
+    NodePresets(
+        terrane_pack_rock::presets::PRESETS
+            .iter()
+            .map(|p| NodePreset {
+                id: p.id,
+                label: p.label,
+                help: p.help,
+                category: "rock",
+                nodes: p.stages.iter().map(|s| s.type_id).collect(),
+                build: Arc::new(move |g| p.patch_for(g).map_err(|e| e.to_string())),
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -64,6 +89,38 @@ mod tests {
         let g = ids.iter().position(|i| *i == "graph");
         let s = ids.iter().position(|i| *i == "stack");
         assert!(g < s, "{ids:?}");
+    }
+
+    #[test]
+    fn the_rock_presets_reach_the_nodes_tab_and_insert() {
+        use terrane_app_core::state::document::Document;
+        use terrane_core::registry::Registry;
+        let mut ext = Extensions::new();
+        install_tabs(&mut ext);
+        let presets = ext.get::<NodePresets>().expect("installed").0.clone();
+        let labels: Vec<&str> = presets.iter().map(|p| p.label).collect();
+        assert_eq!(labels, ["Sandstone-like", "Limestone-like", "Layered rock"]);
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        for p in &presets {
+            assert_eq!(p.category, "rock");
+            assert!(!p.help.is_empty());
+            let mut doc = Document::default();
+            let plan = terrane_panel_sidebar::library::plan_preset(
+                &doc.project.graph,
+                &reg,
+                p,
+                None,
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", p.label));
+            plan.tx.apply(&mut doc).expect("applies");
+            let g = &doc.project.graph;
+            let types: Vec<&str> = g.nodes.values().map(|n| n.type_id.as_str()).collect();
+            assert_eq!(types, p.nodes, "{}", p.label);
+            assert_eq!(g.edges.len(), p.nodes.len() - 1, "{}", p.label);
+            assert!(g.check(&reg).iter().all(|i| !i.msg.contains("unknown")));
+        }
     }
 
     #[test]

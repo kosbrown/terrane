@@ -15,17 +15,25 @@
 //!   shows without them meanwhile.
 //! - **Display modes** map onto the renderer's knobs: Lit (light maps, the output's colour),
 //!   Albedo (no light maps), Height ramp, Slope and Normal (colour pages made from the heights),
-//!   AO and Shadow (one light map on a white albedo), LOD levels (the renderer's level tint).
-//!   The overlays and Flat 2D come with V2.
+//!   AO and Shadow (one light map on a white albedo), LOD levels (the renderer's level tint);
+//!   Mask overlay, Contour overlay and Flat 2D (with the tiling preview) are the renderer's own
+//!   V2 modes.
+//! - **V2 overlays** ([`overlay_of`]): a viewed output that is not a terrain is drawn on the
+//!   height terrain on screen instead of replacing it: points as discs, paths as draped lines,
+//!   a water depth (`water_depth`, with View > Water) as the water surface, a mask (in the Mask
+//!   overlay mode) as the overlay mask. Water and the mask stay while the document does not
+//!   change; points and paths go when another output is shown. View > Grid drapes grid lines,
+//!   View > Reference overlay drapes A8's reference image in the renderer.
 //! - **Rendering** goes to an offscreen `Rgba8Unorm` target registered as an egui texture; a
 //!   frame is rendered only when the camera, the look, the size or the content changed (repaint
 //!   on change, plan 2.7); during a gesture at half the render scale.
 //!
-//! Non-height outputs: a mask, scalar or colour output is shown as a flat plane coloured by its
-//! values; paths and points show a message (V2 draws them).
+//! Non-height outputs without a terrain on screen: a mask, scalar or colour output is shown as a
+//! flat plane coloured by its values; paths and points show a message.
 
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -38,7 +46,9 @@ use terrane_core::data::Data;
 use terrane_core::eval::resample_adapter::box_down;
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
-use terrane_core::region::Region;
+use terrane_core::paths::PathSet;
+use terrane_core::points::PointSet;
+use terrane_core::region::{DRect, Region};
 use terrane_light::horizon::{HorizonParams, horizon_scan};
 use terrane_light::pick::Picker;
 use terrane_light::sky::Atmosphere;
@@ -49,11 +59,18 @@ use terrane_panel_viewport::backend::{
     BackendStatus, FrameRequest, LightMapState, ViewportBackend, ViewportImage,
 };
 use terrane_panel_viewport::camera_ctrl::{Bounds, CameraState};
+use terrane_panel_viewport::tools::reference::{MAX_FILE_BYTES, ReferenceSettings};
 use terrane_panel_viewport::view_tab::{DisplayMode, ViewOptions};
 use terrane_view::camera::{Aabb, Camera, Projection};
 use terrane_view::lighting::{LIGHT_MAP_CAP, SkyLighting};
+use terrane_view::lines::{LineVertex, drape_polyline};
+use terrane_view::modes::{DisplayMode as RenderMode, FlatView};
+use terrane_view::overlay::{DEFAULT_MASK_COLOR, MASK_CAP, MaskImage};
 use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
+use terrane_view::points::{PointLayer, PreparedPoints};
+use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+use terrane_view::water::{WATER_CAP, WaterMap};
 
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
 /// textures as gamma data, see A0's `Scene`).
@@ -97,7 +114,176 @@ pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
         DisplayMode::LodLevels => s.lod_tint = true,
         _ => {}
     }
+    s.display.mode = render_mode(v.mode);
+    s.display.water = v.water;
+    s.display.reference = v.reference;
+    let tiling = v.tiling && v.mode == DisplayMode::Flat2d;
+    s.display.tiling.repeat = tiling;
+    s.display.tiling.borders = tiling;
     s
+}
+
+/// The renderer's own mode for a display mode: the V2 modes map onto the renderer; the other
+/// modes are drawn as Lit with the knobs and colour pages of the bridge.
+pub fn render_mode(m: DisplayMode) -> RenderMode {
+    match m {
+        DisplayMode::MaskOverlay => RenderMode::MaskOverlay,
+        DisplayMode::ContourOverlay => RenderMode::ContourOverlay,
+        DisplayMode::Flat2d => RenderMode::Flat2d,
+        _ => RenderMode::Lit,
+    }
+}
+
+/// Port id of a water depth output (plan 2.2, standard output names).
+pub const WATER_DEPTH_PORT: &str = "water_depth";
+/// Colour of viewed points (sRGB RGBA8).
+pub const POINT_COLOR: [u8; 4] = [229, 167, 59, 255];
+/// Colour of viewed paths (linear RGBA).
+pub const PATH_COLOR: [f32; 4] = [0.80, 0.42, 0.95, 1.0];
+/// Colour of the grid lines (linear RGBA).
+pub const GRID_COLOR: [f32; 4] = [0.85, 0.85, 0.85, 0.6];
+/// Longest edge of the reference image the bridge uploads.
+pub const REFERENCE_CAP: u32 = 2048;
+
+/// What a viewed output adds on top of the height terrain on screen (V2).
+#[derive(Clone, Debug)]
+pub enum Overlay {
+    /// A water depth in metres (drawn as the water surface).
+    Water(Arc<Field>),
+    /// A mask 0 ... 1 (the Mask overlay mode).
+    Mask(Arc<Field>),
+    Points(Arc<PointSet>),
+    Paths(Arc<PathSet>),
+}
+
+/// The overlay of output `port` with `data` under the look `view`, if it is one: points and
+/// paths always; a water depth (port `water_depth`, or the `water_depth` map of a mask set)
+/// when View > Water is on; a mask in the Mask overlay mode.
+pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay> {
+    let mask_mode = view.mode == DisplayMode::MaskOverlay;
+    match data {
+        Data::Points(p) => Some(Overlay::Points(p.clone())),
+        Data::Paths(p) => Some(Overlay::Paths(p.clone())),
+        Data::Field(f) if view.water && port == WATER_DEPTH_PORT => Some(Overlay::Water(f.clone())),
+        Data::Field(f) if mask_mode && f.kind == FieldKind::Mask => Some(Overlay::Mask(f.clone())),
+        Data::Masks(m) => {
+            if view.water
+                && let Some(d) = m.maps.get(WATER_DEPTH_PORT)
+            {
+                return Some(Overlay::Water(d.clone()));
+            }
+            if mask_mode {
+                return m
+                    .maps
+                    .values()
+                    .find(|f| f.kind == FieldKind::Mask)
+                    .map(|f| Overlay::Mask(f.clone()));
+            }
+            None
+        }
+        Data::Field(_) => None,
+    }
+}
+
+/// Spacing of the grid lines over `extent` metres: a 1-2-5 step that gives about 8 lines.
+pub fn grid_step(extent: f64) -> f64 {
+    if !(extent.is_finite() && extent > 0.0) {
+        return 0.0;
+    }
+    let raw = extent / 8.0;
+    let p = 10f64.powf(raw.log10().floor());
+    let m = raw / p;
+    let k = if m < 1.5 {
+        1.0
+    } else if m < 3.5 {
+        2.0
+    } else if m < 7.5 {
+        5.0
+    } else {
+        10.0
+    };
+    k * p
+}
+
+/// Grid lines draped on the terrain over the rectangle `min` ... `max` (world metres), at
+/// [`grid_step`] of the longer side, on multiples of the step.
+pub fn grid_lines(min: DVec2, max: DVec2, color: [f32; 4]) -> Vec<LineVertex> {
+    let ext = (max - min).max_element();
+    let step = grid_step(ext);
+    let mut out = Vec::new();
+    if step <= 0.0 || !(min.is_finite() && max.is_finite()) {
+        return out;
+    }
+    let seg = ext / 128.0;
+    let (i0, i1) = ((min.x / step).ceil() as i64, (max.x / step).floor() as i64);
+    for i in i0..=i1 {
+        let x = i as f64 * step;
+        let pts = [DVec2::new(x, min.y), DVec2::new(x, max.y)];
+        out.extend(drape_polyline(&pts, false, seg, color));
+    }
+    let (j0, j1) = ((min.y / step).ceil() as i64, (max.y / step).floor() as i64);
+    for j in j0..=j1 {
+        let y = j as f64 * step;
+        let pts = [DVec2::new(min.x, y), DVec2::new(max.x, y)];
+        out.extend(drape_polyline(&pts, false, seg, color));
+    }
+    out
+}
+
+/// The paths of a set as lines draped on the terrain (`extent`: size of the terrain in metres,
+/// for the flattening tolerance and the segment length).
+pub fn path_lines(paths: &PathSet, extent: f64) -> Vec<LineVertex> {
+    let extent = if extent.is_finite() && extent > 0.0 {
+        extent
+    } else {
+        1.0
+    };
+    let tol = (extent / 4096.0).max(1e-3);
+    paths
+        .paths
+        .iter()
+        .flat_map(|p| drape_polyline(&p.flatten(tol), p.closed, extent / 256.0, PATH_COLOR))
+        .collect()
+}
+
+/// A water depth with the vertical exaggeration applied, prepared for the renderer.
+pub fn water_map(depth: &Field, exaggeration: f64, caps: &Caps) -> Option<WaterMap> {
+    let cap = WATER_CAP.min(caps.max_texture_px);
+    let min = ViewSettings::default().display.water_style.min_depth_m;
+    let k = exaggeration as f32;
+    if k == 1.0 {
+        return WaterMap::from_field(depth, cap, min);
+    }
+    let mut d = Field::new(FieldKind::Height, depth.region);
+    let ch = depth.channels.max(1) as usize;
+    for (o, i) in d.data_mut().iter_mut().zip(depth.data().chunks(ch)) {
+        *o = i[0] * k;
+    }
+    WaterMap::from_field(&d, cap, min)
+}
+
+/// Read a reference image file as sRGB RGBA8 rows (top row north), its longer side at most
+/// `cap` pixels.
+pub fn load_reference(path: &Path, cap: u32) -> Result<(Vec<u8>, [u32; 2]), String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(format!("{}: the file is too large.", path.display()));
+    }
+    let img = image::ImageReader::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .with_guessed_format()
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .decode()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let cap = cap.max(1);
+    let img = if img.width().max(img.height()) > cap {
+        img.thumbnail(cap, cap)
+    } else {
+        img
+    };
+    let rgba = img.to_rgba8();
+    let size = [rgba.width(), rgba.height()];
+    Ok((rgba.into_raw(), size))
 }
 
 /// The scene light of a display mode from the sun's light: Albedo and AO take an even light
@@ -282,6 +468,12 @@ pub fn output_colors(f: &Field) -> Vec<u8> {
     }
 }
 
+/// RGBA8 (sRGB) of output port `port`'s values: its default display (plan 3.16, the datamaps
+/// pack's gradient or direction hue) when it has one, else [`output_colors`].
+pub fn output_colors_for(port: &str, f: &Field) -> Vec<u8> {
+    terrane_nodes::data_display::display_rgba(port, f).unwrap_or_else(|| output_colors(f))
+}
+
 /// How an output is shown.
 #[derive(Clone, Debug)]
 pub enum Shown {
@@ -384,7 +576,20 @@ impl Scene {
 }
 
 /// Build the scene of a rung (in a job): exaggeration applied, levels, output colours, picker.
+/// (Port "": no default display; the app uses [`prepare_scene_for`].)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Scene, String> {
+    prepare_scene_for(shown, "", caps, exaggeration)
+}
+
+/// [`prepare_scene`] for output port `port`: a flat output takes the port's default display
+/// ([`output_colors_for`]).
+pub fn prepare_scene_for(
+    shown: &Shown,
+    port: &str,
+    caps: &Caps,
+    exaggeration: f64,
+) -> Result<Scene, String> {
     let (height, color) = match shown {
         Shown::Height(f) => {
             let mut h = Field::new(FieldKind::Height, f.region);
@@ -414,7 +619,7 @@ pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Sc
             } else {
                 box_down(&c, 1 << layout.min_level).map_err(|e| e.to_string())?
             };
-            (Some(Arc::new(output_colors(&c))), Some(c.region))
+            (Some(Arc::new(output_colors_for(port, &c))), Some(c.region))
         }
         None => (None, None),
     };
@@ -569,7 +774,46 @@ enum Done {
         mirror: Box<Mirror>,
         pages: Vec<(PageId, Vec<f32>)>,
     },
+    Overlay {
+        kind: OverlayKind,
+        serial: u64,
+        ready: OverlayReady,
+    },
+    Reference {
+        path: PathBuf,
+        result: Result<(Arc<Vec<u8>>, [u32; 2]), String>,
+    },
     Panicked(String),
+}
+
+/// The kinds of overlay, each with its own job serial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OverlayKind {
+    Water = 0,
+    Mask = 1,
+    Points = 2,
+    Paths = 3,
+}
+
+/// An overlay prepared in a job.
+enum OverlayReady {
+    Water(Option<WaterMap>),
+    Mask(Option<MaskImage>),
+    Points(PreparedPoints),
+    Paths(Vec<LineVertex>),
+}
+
+/// The reference image of the renderer (A8's overlay, drawn by V2).
+#[derive(Default)]
+struct RefState {
+    /// The file being read.
+    loading: Option<PathBuf>,
+    /// The last file read: path, RGBA8 and size.
+    image: Option<(PathBuf, Arc<Vec<u8>>, [u32; 2])>,
+    /// A file that could not be read (not tried again until the path changes).
+    failed: Option<PathBuf>,
+    /// What the renderer has: path, rect bits, opacity bits.
+    applied: Option<(PathBuf, [u64; 4], u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -654,6 +898,25 @@ pub struct RenderBridge {
     sky_applied: Option<((u64, u64), DisplayMode)>,
     /// See [`RenderBridge::measured_ms`].
     measured_ms: Option<f64>,
+    /// Whether the scene on screen is a height terrain overlays can be drawn on.
+    scene_base: bool,
+    /// `scene_base` of the rung being prepared.
+    preparing_base: bool,
+    /// The rung shown as an overlay last.
+    overlay_key: Option<RungKey>,
+    /// Document revision of the water and mask overlays.
+    overlay_revision: u64,
+    /// Job serial per [`OverlayKind`] (older results are dropped).
+    overlay_serial: [u64; 4],
+    /// The water depth on screen.
+    water_src: Option<Arc<Field>>,
+    mask_on: bool,
+    points_on: bool,
+    path_lines: Vec<LineVertex>,
+    grid_lines: Vec<LineVertex>,
+    /// Bounds the grid lines were made for (`None`: no grid).
+    grid_key: Option<[u64; 4]>,
+    reference: RefState,
 }
 
 impl RenderBridge {
@@ -721,6 +984,18 @@ impl RenderBridge {
             sky_base: None,
             sky_applied: None,
             measured_ms: None,
+            scene_base: false,
+            preparing_base: false,
+            overlay_key: None,
+            overlay_revision: 0,
+            overlay_serial: [0; 4],
+            water_src: None,
+            mask_on: false,
+            points_on: false,
+            path_lines: Vec::new(),
+            grid_lines: Vec::new(),
+            grid_key: None,
+            reference: RefState::default(),
         }
     }
 
@@ -782,6 +1057,7 @@ impl RenderBridge {
                         }
                         self.uploads = pages.into();
                         self.scene = Some(Arc::new(scene));
+                        self.scene_base = self.preparing_base;
                         self.scene_serial += 1;
                         self.shown_key = key;
                         self.message = None;
@@ -798,6 +1074,7 @@ impl RenderBridge {
                         self.message = Some(m);
                         self.shown_key = key;
                         self.scene = None;
+                        self.scene_base = false;
                         self.scene_serial += 1;
                         self.resident.clear();
                         self.uploads.clear();
@@ -879,13 +1156,265 @@ impl RenderBridge {
                     }
                 }
             }
+            Done::Overlay {
+                kind,
+                serial,
+                ready,
+            } => {
+                if serial != self.overlay_serial[kind as usize] {
+                    return;
+                }
+                let Some(rd) = self.renderer.as_mut() else {
+                    return;
+                };
+                match ready {
+                    OverlayReady::Water(m) => rd.set_water_map(m),
+                    OverlayReady::Mask(m) => rd.set_overlay_mask_image(m.as_ref()),
+                    OverlayReady::Points(p) => rd.set_prepared_points(p),
+                    OverlayReady::Paths(l) => {
+                        self.path_lines = l;
+                        self.push_lines();
+                    }
+                }
+            }
+            Done::Reference { path, result } => {
+                if self.reference.loading.as_ref() != Some(&path) {
+                    return;
+                }
+                self.reference.loading = None;
+                match result {
+                    Ok((rgba, size)) => {
+                        self.reference.image = Some((path, rgba, size));
+                        self.reference.failed = None;
+                    }
+                    Err(e) => {
+                        crate::log::warn(&format!("reference overlay: {e}"));
+                        self.reference.failed = Some(path);
+                    }
+                }
+            }
             Done::Panicked(m) => self.error = Some(m),
+        }
+    }
+
+    /// Lines to the renderer: the grid, then the viewed paths.
+    fn push_lines(&mut self) {
+        let mut all = self.grid_lines.clone();
+        all.extend_from_slice(&self.path_lines);
+        if let Some(rd) = self.renderer.as_mut() {
+            rd.draw_lines(&all);
+        }
+    }
+
+    /// Prepare `o` in a job and put it on the terrain (`revision`: the document's edit counter
+    /// of the output).
+    fn set_overlay(&mut self, o: Overlay, revision: u64) {
+        let caps = self.caps;
+        let k = self.view.exaggeration;
+        type Job = Box<dyn FnOnce() -> OverlayReady + Send>;
+        let (kind, job): (OverlayKind, Job) = match o {
+            Overlay::Water(f) => {
+                self.overlay_revision = revision;
+                self.water_src = Some(f.clone());
+                (
+                    OverlayKind::Water,
+                    Box::new(move || OverlayReady::Water(water_map(&f, k, &caps))),
+                )
+            }
+            Overlay::Mask(f) => {
+                self.overlay_revision = revision;
+                self.mask_on = true;
+                (
+                    OverlayKind::Mask,
+                    Box::new(move || {
+                        let cap = MASK_CAP.min(caps.max_texture_px);
+                        OverlayReady::Mask(MaskImage::from_field(&f, DEFAULT_MASK_COLOR, cap))
+                    }),
+                )
+            }
+            Overlay::Points(p) => {
+                self.points_on = true;
+                (
+                    OverlayKind::Points,
+                    Box::new(move || {
+                        OverlayReady::Points(PreparedPoints::build(&[PointLayer::new(
+                            p,
+                            POINT_COLOR,
+                        )]))
+                    }),
+                )
+            }
+            Overlay::Paths(p) => {
+                let extent = self.terrain_extent();
+                (
+                    OverlayKind::Paths,
+                    Box::new(move || OverlayReady::Paths(path_lines(&p, extent))),
+                )
+            }
+        };
+        self.overlay_serial[kind as usize] += 1;
+        let serial = self.overlay_serial[kind as usize];
+        self.spawn(move || Done::Overlay {
+            kind,
+            serial,
+            ready: job(),
+        });
+    }
+
+    /// The longer side of the terrain on screen in metres.
+    fn terrain_extent(&self) -> f64 {
+        self.renderer.as_ref().map_or(1.0, |rd| {
+            let b = rd.scene_bounds();
+            (b.max - b.min).truncate().max_element()
+        })
+    }
+
+    /// Remove the points and paths (they belong to the output shown).
+    fn clear_geometry_overlays(&mut self) {
+        // a job still preparing them is dropped
+        self.overlay_serial[OverlayKind::Points as usize] += 1;
+        self.overlay_serial[OverlayKind::Paths as usize] += 1;
+        if self.points_on {
+            self.points_on = false;
+            if let Some(rd) = self.renderer.as_mut() {
+                rd.set_prepared_points(PreparedPoints::default());
+            }
+        }
+        if !self.path_lines.is_empty() {
+            self.path_lines.clear();
+            self.push_lines();
+        }
+    }
+
+    /// Remove the water and the overlay mask.
+    fn clear_surface_overlays(&mut self) {
+        if self.water_src.take().is_some() {
+            self.overlay_serial[OverlayKind::Water as usize] += 1;
+            if let Some(rd) = self.renderer.as_mut() {
+                rd.set_water_map(None);
+            }
+        }
+        if self.mask_on {
+            self.mask_on = false;
+            self.overlay_serial[OverlayKind::Mask as usize] += 1;
+            if let Some(rd) = self.renderer.as_mut() {
+                rd.set_overlay_mask_image(None);
+            }
+        }
+    }
+
+    /// The grid lines for the look and the terrain on screen.
+    fn want_grid(&mut self) {
+        let bounds = self
+            .renderer
+            .as_ref()
+            .filter(|rd| rd.layout().is_some())
+            .map(|rd| rd.scene_bounds());
+        let key = match bounds {
+            Some(b) if self.view.grid => Some([
+                b.min.x.to_bits(),
+                b.min.y.to_bits(),
+                b.max.x.to_bits(),
+                b.max.y.to_bits(),
+            ]),
+            _ => None,
+        };
+        if key == self.grid_key {
+            return;
+        }
+        self.grid_key = key;
+        self.grid_lines = match bounds {
+            Some(b) if key.is_some() => grid_lines(b.min.truncate(), b.max.truncate(), GRID_COLOR),
+            _ => Vec::new(),
+        };
+        self.push_lines();
+    }
+
+    /// The reference image of the document (A8's settings) for the renderer: read in a job,
+    /// placed and faded as the settings say; removed when View > Reference overlay is off.
+    fn want_reference(&mut self, app: &AppState) {
+        let want = if self.view.reference {
+            ReferenceSettings::of(app).map(|s| (s.file(app.doc.path.as_deref()), s))
+        } else {
+            None
+        };
+        self.set_reference_from(want);
+    }
+
+    /// [`RenderBridge::want_reference`] for a file and its settings (`None`: no overlay).
+    pub fn set_reference_from(&mut self, want: Option<(PathBuf, ReferenceSettings)>) {
+        let Some((file, s)) = want else {
+            self.drop_reference();
+            return;
+        };
+        let loaded = self
+            .reference
+            .image
+            .as_ref()
+            .filter(|(p, _, _)| *p == file)
+            .map(|(_, rgba, size)| (rgba.clone(), *size));
+        let Some((rgba, size)) = loaded else {
+            self.drop_reference();
+            if self.reference.loading.as_ref() != Some(&file)
+                && self.reference.failed.as_ref() != Some(&file)
+            {
+                self.reference.loading = Some(file.clone());
+                self.spawn(move || Done::Reference {
+                    result: load_reference(&file, REFERENCE_CAP)
+                        .map(|(rgba, size)| (Arc::new(rgba), size)),
+                    path: file,
+                });
+            }
+            return;
+        };
+        let r = s.drect();
+        let key = (
+            file,
+            [
+                r.min.x.to_bits(),
+                r.min.y.to_bits(),
+                r.max.x.to_bits(),
+                r.max.y.to_bits(),
+            ],
+            s.opacity.to_bits(),
+        );
+        if self.reference.applied.as_ref() == Some(&key) {
+            return;
+        }
+        let Some(rd) = self.renderer.as_mut() else {
+            return;
+        };
+        match ReferenceImage::new(rgba, size, DRect::new(r.min, r.max), s.opacity) {
+            Ok(img) => {
+                rd.set_reference(Some(img));
+                self.reference.applied = Some(key);
+            }
+            Err(e) => {
+                rd.set_reference(None);
+                self.reference.applied = None;
+                self.reference.image = None;
+                self.reference.failed = Some(key.0);
+                crate::log::warn(&format!("reference overlay: {e}"));
+            }
+        }
+    }
+
+    fn drop_reference(&mut self) {
+        if self.reference.applied.take().is_some()
+            && let Some(rd) = self.renderer.as_mut()
+        {
+            rd.set_reference(None);
         }
     }
 
     /// Tiles of a rung above 4096: start the fill on the first one, then feed the mirror.
     fn take_tiles(&mut self, app: &mut AppState) {
-        let tiles = app.bridge.take_tiles();
+        let mut tiles = app.bridge.take_tiles();
+        if self.scene_base {
+            // an overlay output (a water depth) is drawn on the terrain once whole, not as tiles
+            let view = self.view;
+            tiles.retain(|t| overlay_of(&t.target.port, &t.data, &view).is_none());
+        }
         let world = app.doc.project.world.clone();
         self.feed_tiles(tiles, |res| world.grid_region(res));
     }
@@ -992,12 +1521,60 @@ impl RenderBridge {
         let Some(latest) = app.bridge.latest() else {
             return;
         };
-        self.show_rung(latest.generation, latest.res, &latest.data);
+        let (generation, res, revision) = (latest.generation, latest.res, latest.revision);
+        let port = latest.target.port.clone();
+        let data = latest.data.clone();
+        self.show_output(generation, res, &port, revision, &data);
+    }
+
+    /// Show output `port` of preview rung `generation` (`revision`: the document's edit counter
+    /// of the request): an [`Overlay`] is drawn on the height terrain on screen; anything else
+    /// replaces the terrain ([`RenderBridge::show_rung_of`]).
+    pub fn show_output(
+        &mut self,
+        generation: u64,
+        res: u32,
+        port: &str,
+        revision: u64,
+        data: &Data,
+    ) {
+        let key = RungKey {
+            generation,
+            res,
+            exaggeration: self.view.exaggeration.to_bits(),
+        };
+        if self.scene_base
+            && self.scene.is_some()
+            && let Some(o) = overlay_of(port, data, &self.view)
+        {
+            if self.overlay_key != Some(key) {
+                self.overlay_key = Some(key);
+                // points and paths belong to the output shown: one set at a time
+                self.clear_geometry_overlays();
+                self.set_overlay(o, revision);
+            }
+            return;
+        }
+        self.overlay_key = None;
+        self.clear_geometry_overlays();
+        let height = matches!(data, Data::Field(f) if f.kind == FieldKind::Height);
+        if !height || revision != self.overlay_revision {
+            self.clear_surface_overlays();
+        }
+        self.show_rung_of(generation, res, port, data);
     }
 
     /// Show preview rung `generation` of `res` pixels: prepares it in a job (at most one at a
-    /// time; a rung that arrives meanwhile is taken on a later frame).
+    /// time; a rung that arrives meanwhile is taken on a later frame). The app shows rungs
+    /// through [`RenderBridge::show_output`]; tests call this.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn show_rung(&mut self, generation: u64, res: u32, data: &Data) {
+        self.show_rung_of(generation, res, "", data);
+    }
+
+    /// [`Self::show_rung`] of output port `port` (a flat output takes the port's default
+    /// display, plan 3.16).
+    pub fn show_rung_of(&mut self, generation: u64, res: u32, port: &str, data: &Data) {
         let key = RungKey {
             generation,
             res,
@@ -1030,13 +1607,17 @@ impl RenderBridge {
             self.epoch += 1;
         }
         self.preparing = Some(key);
+        // a water depth shown as heights is no terrain to draw overlays on
+        self.preparing_base = matches!(data, Data::Field(f) if f.kind == FieldKind::Height)
+            && port != WATER_DEPTH_PORT;
         let shown = classify(data);
+        let port = port.to_string();
         let caps = self.caps;
         let k = self.view.exaggeration;
         let epoch = self.epoch;
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene(&shown, &caps, k).map(|scene| {
+            result: prepare_scene_for(&shown, &port, &caps, k).map(|scene| {
                 let pages = scene.height_pages();
                 (scene, pages)
             }),
@@ -1045,10 +1626,23 @@ impl RenderBridge {
 
     /// Set the look without an app (tests and tools).
     pub fn set_view(&mut self, view: &ViewOptions) {
-        if self.view.exaggeration != view.exaggeration {
+        let k_changed = self.view.exaggeration != view.exaggeration;
+        if k_changed {
             self.shown_key = None;
         }
         self.view = *view;
+        if !view.water && self.water_src.is_some() {
+            self.overlay_key = None;
+            self.overlay_serial[OverlayKind::Water as usize] += 1;
+            self.water_src = None;
+            if let Some(rd) = self.renderer.as_mut() {
+                rd.set_water_map(None);
+            }
+        } else if k_changed && let Some(f) = self.water_src.clone() {
+            // the water surface follows the exaggerated terrain
+            let rev = self.overlay_revision;
+            self.set_overlay(Overlay::Water(f), rev);
+        }
     }
 
     /// Advance the background work once (what `update` does after taking new preview data).
@@ -1064,6 +1658,7 @@ impl RenderBridge {
             self.want_light();
         }
         self.want_sky();
+        self.want_grid();
         self.jobs > 0
             || !self.uploads.is_empty()
             || !self.color_uploads.is_empty()
@@ -1243,6 +1838,7 @@ impl ViewportBackend for RenderBridge {
         self.set_view(view);
         self.take_tiles(app);
         self.take_rung(app);
+        self.want_reference(app);
         self.pump();
         if let Some(f) = &self.fill
             && f.done >= f.total
@@ -1321,9 +1917,23 @@ impl ViewportBackend for RenderBridge {
         let scene = self.scene.as_ref()?;
         let picker = scene.picker.as_ref()?;
         let rd = self.renderer.as_ref()?;
+        if self.view.mode == DisplayMode::Flat2d {
+            // Flat 2D: the map pixel's world point, then straight down onto the terrain
+            let fv = FlatView::from_camera(&to_view_camera(camera), size);
+            let w = fv.world_at(DVec2::new(f64::from(px[0]), f64::from(px[1])));
+            let b = rd.scene_bounds();
+            let at = flat_ground(w, &b, self.view.tiling)?;
+            let top = b.max.z.abs() + 1e4;
+            let hit = picker.pick(DVec3::new(at.x, at.y, top), DVec3::NEG_Z)?;
+            return Some(hit.pos.to_array());
+        }
         let vp = to_view_camera(camera).view_params(size, rd.scene_bounds());
         let hit = vp.pick(picker, DVec2::new(f64::from(px[0]), f64::from(px[1])))?;
         Some(hit.pos.to_array())
+    }
+
+    fn draws_reference(&self) -> bool {
+        self.reference.applied.is_some()
     }
 
     fn status(&self) -> BackendStatus {
@@ -1355,6 +1965,20 @@ impl ViewportBackend for RenderBridge {
             renders: self.renders,
         }
     }
+}
+
+/// The terrain point of Flat 2D's world point `w` (with the tiling preview: wrapped into the
+/// terrain), `None` outside the terrain.
+pub fn flat_ground(w: DVec2, b: &Aabb, tiling: bool) -> Option<DVec2> {
+    let (min, max) = (b.min.truncate(), b.max.truncate());
+    let size = max - min;
+    if !(w.is_finite() && size.x > 0.0 && size.y > 0.0) {
+        return None;
+    }
+    if tiling {
+        return Some(min + (w - min).rem_euclid(size));
+    }
+    (w.x >= min.x && w.y >= min.y && w.x <= max.x && w.y <= max.y).then_some(w)
 }
 
 /// Bounds of the renderer's scene as the panel's type.
@@ -1717,6 +2341,70 @@ mod tests {
     }
 
     #[test]
+    fn standard_outputs_take_their_default_display() {
+        // plan 3.16: a flat geological output is shown through the datamaps pack's gradient
+        let r = Region::on_grid(1.0, 0, 0, 64, 64);
+        let m = Arc::new(Field::from_fn(FieldKind::Mask, r, |x, _, _| {
+            x as f32 / 63.0
+        }));
+        let caps = Caps::software(None).with_page_px(64);
+        let grey = prepare_scene(&Shown::Flat(m.clone()), &caps, 1.0).unwrap();
+        for port in ["sediment", "soil_flow", "wear", "snow_depth"] {
+            let want = terrane_nodes::data_display::display_rgba(port, &m).expect(port);
+            let s = prepare_scene_for(&Shown::Flat(m.clone()), port, &caps, 1.0).unwrap();
+            let got = s.output_rgba.as_ref().unwrap();
+            assert_eq!(got.as_ref(), &want, "{port}");
+            assert_eq!(output_colors_for(port, &m), want, "{port}");
+            assert!(
+                mean_diff(got, grey.output_rgba.as_ref().unwrap()) > 5.0,
+                "{port}"
+            );
+        }
+        // a flow direction shows its hue; an output without a default display stays grey
+        let v = Arc::new(Field::from_fn(FieldKind::Vector2, r, |x, y, c| {
+            if c == 0 {
+                x as f32 - 32.0
+            } else {
+                y as f32 - 32.0
+            }
+        }));
+        let hue = output_colors_for("flow_dir", &v);
+        assert_eq!(
+            Some(hue.clone()),
+            terrane_nodes::data_display::display_rgba("flow_dir", &v)
+        );
+        assert_ne!(hue, output_colors(&v));
+        assert_eq!(output_colors_for("height", &m), output_colors(&m));
+        assert_eq!(output_colors_for("", &m), output_colors(&m));
+    }
+
+    #[test]
+    fn gpu_a_standard_output_is_drawn_with_its_gradient() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        let r = Region::on_grid(1.0, 0, 0, 256, 256);
+        let m = Field::from_fn(FieldKind::Mask, r, |x, y, _| ((x + y) % 64) as f32 / 63.0);
+        let data = Data::Field(Arc::new(m));
+        let albedo = ViewOptions {
+            mode: DisplayMode::Albedo,
+            ..ViewOptions::default()
+        };
+        b.set_view(&albedo);
+        b.show_rung(1, 256, &data);
+        settle(&mut b);
+        let bounds = b.scene_bounds().expect("bounds");
+        let cam = CameraState::isometric(bounds, 1.6);
+        let grey = shot(&mut b, cam, albedo);
+        b.show_rung_of(2, 256, "snow_depth", &data);
+        let snow = shot(&mut b, cam, albedo);
+        assert!(
+            mean_diff(&grey, &snow) > 2.0,
+            "the gradient changes the image"
+        );
+    }
+
+    #[test]
     fn colour_pages_of_slope_and_normal_differ_from_the_height_ramp() {
         let f = terrain(64);
         let r = f.min_max(0).unwrap();
@@ -1826,6 +2514,321 @@ mod tests {
         assert!(b.scene_bounds().is_none());
     }
 
+    fn points_on(f: &Field, n: usize) -> Arc<PointSet> {
+        let r = f.region;
+        let (w, h) = (f64::from(r.w) * r.px, f64::from(r.h) * r.px);
+        let mut p = PointSet::default();
+        for i in 0..n {
+            let t = (i as f64 + 0.5) / n as f64;
+            p.push(terrane_core::points::Point::at([
+                r.origin.x + w * (0.2 + 0.6 * t),
+                r.origin.y + h * (0.5 + 0.3 * (t * 12.0).sin()),
+            ]));
+        }
+        Arc::new(p)
+    }
+
+    fn a_path(f: &Field) -> Arc<PathSet> {
+        use terrane_core::paths::{CurveKind, Knot, PathCurve};
+        let r = f.region;
+        let s = f64::from(r.w) * r.px;
+        let knots = [(0.1, 0.1), (0.5, 0.8), (0.9, 0.3)]
+            .iter()
+            .map(|(x, y)| Knot::at(DVec2::new(r.origin.x + s * x, r.origin.y + s * y)))
+            .collect();
+        Arc::new(PathSet {
+            paths: vec![PathCurve {
+                knots,
+                closed: false,
+                kind: CurveKind::Polyline,
+            }],
+        })
+    }
+
+    fn lake(f: &Field) -> Field {
+        let r = f.region;
+        Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let (u, v) = (x as f32 / r.w as f32 - 0.3, y as f32 / r.h as f32 - 0.7);
+            (60.0 - 600.0 * (u * u + v * v)).max(0.0)
+        })
+    }
+
+    #[test]
+    fn v2_options_map_onto_the_renderer() {
+        let s = view_settings(&ViewOptions::default(), 0.0);
+        assert_eq!(s.display.mode, RenderMode::Lit);
+        assert!(!s.display.water && !s.display.reference && !s.display.tiling.repeat);
+        for (m, r) in [
+            (DisplayMode::MaskOverlay, RenderMode::MaskOverlay),
+            (DisplayMode::ContourOverlay, RenderMode::ContourOverlay),
+            (DisplayMode::Flat2d, RenderMode::Flat2d),
+            (DisplayMode::Slope, RenderMode::Lit),
+        ] {
+            assert_eq!(render_mode(m), r);
+        }
+        let v = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            water: true,
+            reference: true,
+            tiling: true,
+            ..ViewOptions::default()
+        };
+        let s = view_settings(&v, 0.0);
+        assert_eq!(s.display.mode, RenderMode::Flat2d);
+        assert!(s.display.water && s.display.reference);
+        assert!(s.display.tiling.repeat && s.display.tiling.borders);
+        // the tiling preview belongs to Flat 2D only
+        let s = view_settings(
+            &ViewOptions {
+                mode: DisplayMode::Lit,
+                ..v
+            },
+            0.0,
+        );
+        assert!(!s.display.tiling.repeat);
+    }
+
+    #[test]
+    fn overlays_are_recognised() {
+        let f = Arc::new(terrain(32));
+        let v = ViewOptions::default();
+        let water = ViewOptions { water: true, ..v };
+        let mask_mode = ViewOptions {
+            mode: DisplayMode::MaskOverlay,
+            ..v
+        };
+        let pts = Data::Points(points_on(&f, 3));
+        assert!(matches!(
+            overlay_of("points", &pts, &v),
+            Some(Overlay::Points(_))
+        ));
+        let paths = Data::Paths(a_path(&f));
+        assert!(matches!(
+            overlay_of("path", &paths, &v),
+            Some(Overlay::Paths(_))
+        ));
+        let depth = Data::Field(f.clone());
+        assert!(
+            overlay_of(WATER_DEPTH_PORT, &depth, &v).is_none(),
+            "Water is off"
+        );
+        assert!(matches!(
+            overlay_of(WATER_DEPTH_PORT, &depth, &water),
+            Some(Overlay::Water(_))
+        ));
+        assert!(overlay_of("height", &depth, &water).is_none());
+        let m = Arc::new(Field::filled(FieldKind::Mask, f.region, 0.5));
+        let mask = Data::Field(m.clone());
+        assert!(
+            overlay_of("mask", &mask, &v).is_none(),
+            "Lit shows the mask flat"
+        );
+        assert!(matches!(
+            overlay_of("mask", &mask, &mask_mode),
+            Some(Overlay::Mask(_))
+        ));
+        let mut set = terrane_core::maskset::MaskSet::default();
+        set.insert("snow", m).unwrap();
+        set.insert(WATER_DEPTH_PORT, f.clone()).unwrap();
+        let set = Data::Masks(Arc::new(set));
+        assert!(matches!(
+            overlay_of("masks", &set, &water),
+            Some(Overlay::Water(_))
+        ));
+        assert!(matches!(
+            overlay_of("masks", &set, &mask_mode),
+            Some(Overlay::Mask(m)) if m.kind == FieldKind::Mask
+        ));
+        assert!(overlay_of("masks", &set, &v).is_none());
+    }
+
+    #[test]
+    fn grid_paths_and_flat_ground() {
+        assert_eq!(grid_step(16_384.0), 2_000.0);
+        assert_eq!(grid_step(1_000.0), 100.0);
+        assert_eq!(grid_step(0.0), 0.0);
+        assert_eq!(grid_step(f64::NAN), 0.0);
+        let g = grid_lines(DVec2::ZERO, DVec2::splat(16_384.0), GRID_COLOR);
+        // 9 lines (0, 2000 ... 16000) each way, 128 draped pieces each, 2 vertices a piece
+        assert_eq!(g.len(), 2 * 9 * 128 * 2);
+        assert!(g.iter().all(|v| v.draped));
+        assert!(grid_lines(DVec2::ZERO, DVec2::ZERO, GRID_COLOR).is_empty());
+        let f = terrain(32);
+        let l = path_lines(&a_path(&f), 16_384.0);
+        assert!(!l.is_empty() && l.len().is_multiple_of(2));
+        assert!(l.iter().all(|v| v.color == PATH_COLOR));
+        assert!(path_lines(&PathSet::default(), f64::NAN).is_empty());
+        let b = Aabb::new(DVec3::ZERO, DVec3::new(100.0, 50.0, 10.0));
+        assert_eq!(
+            flat_ground(DVec2::new(10.0, 10.0), &b, false),
+            Some(DVec2::new(10.0, 10.0))
+        );
+        assert_eq!(flat_ground(DVec2::new(110.0, 10.0), &b, false), None);
+        assert_eq!(
+            flat_ground(DVec2::new(110.0, -10.0), &b, true),
+            Some(DVec2::new(10.0, 40.0))
+        );
+        assert_eq!(flat_ground(DVec2::NAN, &b, true), None);
+        // the water depth follows the exaggeration
+        let caps = Caps::software(None);
+        let d = lake(&f);
+        let a = water_map(&d, 1.0, &caps).expect("water");
+        let b2 = water_map(&d, 2.0, &caps).expect("water");
+        assert_ne!(a, b2);
+        assert!(water_map(&Field::new(FieldKind::Height, f.region), 1.0, &caps).is_none());
+    }
+
+    #[test]
+    fn a_reference_file_is_read_and_capped() {
+        let dir = std::env::temp_dir().join(format!("terrane-ref-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("ref.png");
+        image::RgbaImage::from_fn(300, 100, |x, _| image::Rgba([(x % 256) as u8, 0, 0, 255]))
+            .save(&p)
+            .unwrap();
+        let (rgba, size) = load_reference(&p, 2048).unwrap();
+        assert_eq!(size, [300, 100]);
+        assert_eq!(rgba.len(), 300 * 100 * 4);
+        let (_, small) = load_reference(&p, 150).unwrap();
+        assert_eq!(small, [150, 50]);
+        assert!(load_reference(&dir.join("missing.png"), 64).is_err());
+        std::fs::write(dir.join("bad.png"), b"not an image").unwrap();
+        assert!(load_reference(&dir.join("bad.png"), 64).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V2 wired into the app: overlays on the terrain, the V2 modes, grid and reference.
+    #[test]
+    fn gpu_v2_features_reach_the_viewport() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        let f = terrain(256);
+        let bounds = shown(&mut b, f.clone());
+        let cam = CameraState::isometric(bounds, 1.6);
+        let lit = shot(&mut b, cam, ViewOptions::default());
+        let stats = |b: &RenderBridge| b.renderer.as_ref().unwrap().feature_stats();
+        // points are drawn on the terrain, which stays
+        b.show_output(2, 256, "points", 1, &Data::Points(points_on(&f, 500)));
+        let img = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).points, 500);
+        assert!(mean_diff(&lit, &img) > 0.05, "the points change the image");
+        assert_eq!(b.scene_bounds(), Some(bounds));
+        assert!(b.status().message.is_none());
+        // paths replace the points
+        b.show_output(3, 256, "path", 1, &Data::Paths(a_path(&f)));
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).points, 0);
+        assert!(stats(&b).line_segments > 0);
+        // a water depth with View > Water
+        let water = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        b.set_view(&water);
+        b.show_output(
+            4,
+            256,
+            WATER_DEPTH_PORT,
+            1,
+            &Data::Field(Arc::new(lake(&f))),
+        );
+        let wet = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        assert_eq!(stats(&b).line_segments, 0, "the paths went");
+        assert!(mean_diff(&lit, &wet) > 0.2, "water changes the image");
+        // back to the heights of the same document: the water stays; an edit removes it
+        b.show_output(5, 256, "height", 1, &Data::Field(Arc::new(f.clone())));
+        let _ = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        b.show_output(6, 256, "height", 2, &Data::Field(Arc::new(f.clone())));
+        let dry = shot(&mut b, cam, water);
+        assert_eq!(stats(&b).water_nodes, 0);
+        assert!(mean_diff(&lit, &dry) < 0.05, "the dry terrain again");
+        // the Mask overlay mode drapes a viewed mask
+        let mask_mode = ViewOptions {
+            mode: DisplayMode::MaskOverlay,
+            ..ViewOptions::default()
+        };
+        b.set_view(&mask_mode);
+        let m = Field::from_fn(
+            FieldKind::Mask,
+            f.region,
+            |x, _, _| {
+                if x < 128 { 1.0 } else { 0.0 }
+            },
+        );
+        b.show_output(7, 256, "mask", 2, &Data::Field(Arc::new(m)));
+        let masked = shot(&mut b, cam, mask_mode);
+        assert_eq!(b.scene_bounds(), Some(bounds), "the terrain stays");
+        assert!(mean_diff(&lit, &masked) > 1.0, "the mask shows");
+        // the grid
+        let grid = ViewOptions {
+            grid: true,
+            ..ViewOptions::default()
+        };
+        let gridded = shot(&mut b, cam, grid);
+        assert!(stats(&b).line_segments > 0);
+        assert!(mean_diff(&lit, &gridded) > 0.05);
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).line_segments, 0);
+        // Flat 2D picks straight down; the tiling preview repeats the terrain
+        let flat = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            ..ViewOptions::default()
+        };
+        let top = CameraState {
+            ortho_height: 3.0 * (bounds.max[1] - bounds.min[1]),
+            ..cam
+        };
+        let one = shot(&mut b, top, flat);
+        let hit = b
+            .pick(&top, SIZE, [160.0, 100.0])
+            .expect("the pivot is on the terrain");
+        assert!((hit[0] - top.pivot[0]).abs() < 1e-6 && (hit[1] - top.pivot[1]).abs() < 1e-6);
+        assert!(
+            b.pick(&top, SIZE, [1.0, 100.0]).is_none(),
+            "beside the terrain"
+        );
+        let tiled_view = ViewOptions {
+            tiling: true,
+            ..flat
+        };
+        let tiled = shot(&mut b, top, tiled_view);
+        assert!(mean_diff(&one, &tiled) > 1.0, "copies around the terrain");
+        assert!(
+            b.pick(&top, SIZE, [1.0, 100.0]).is_some(),
+            "a copy of the terrain"
+        );
+        // the reference overlay is drawn by the renderer
+        let dir = std::env::temp_dir().join(format!("terrane-v2ref-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ref.png");
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 0, 0, 255]))
+            .save(&file)
+            .unwrap();
+        let settings = ReferenceSettings {
+            path: file.display().to_string(),
+            rect: [bounds.min[0], bounds.min[1], bounds.max[0], bounds.max[1]],
+            opacity: 0.8,
+            locked: false,
+        };
+        let with_ref = ViewOptions {
+            reference: true,
+            ..ViewOptions::default()
+        };
+        b.set_view(&with_ref);
+        b.set_reference_from(Some((file.clone(), settings.clone())));
+        settle(&mut b);
+        b.set_reference_from(Some((file.clone(), settings)));
+        assert!(b.draws_reference());
+        let red = shot(&mut b, cam, with_ref);
+        assert!(mean_diff(&lit, &red) > 2.0, "the image is draped");
+        b.set_reference_from(None);
+        assert!(!b.draws_reference());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn gpu_display_modes_change_the_image() {
         let Some(mut b) = bridge_with(None) else {
@@ -1835,7 +2838,8 @@ mod tests {
         let cam = CameraState::isometric(bounds, 1.6);
         let lit = shot(&mut b, cam, ViewOptions::default());
         for m in DisplayMode::available_modes() {
-            if m == DisplayMode::Lit {
+            // Mask overlay without a mask looks like Lit (gpu_v2_features_reach_the_viewport)
+            if m == DisplayMode::Lit || m == DisplayMode::MaskOverlay {
                 continue;
             }
             let v = ViewOptions {

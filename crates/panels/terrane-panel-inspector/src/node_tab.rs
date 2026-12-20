@@ -561,8 +561,11 @@ impl InspectorPanel {
                             _ => None,
                         });
                 let is_viewed = viewed.as_ref() == Some(&port);
+                // a child `vertical` does not wrap by itself: start a new row by hand when the
+                // cell no longer fits (Layer Stack and Plant Cover have 9 and 14 outputs)
+                wrap_cell(ui);
                 ui.vertical(|ui| {
-                    ui.set_width(60.0);
+                    ui.set_width(OUTPUT_CELL_W);
                     let r = ui.add(
                         Thumbnail::new(tex, o.label)
                             .size(vec2(56.0, 56.0))
@@ -587,8 +590,9 @@ impl InspectorPanel {
                 let tex = self.thumbs.get(ui.ctx(), &key, version, move || {
                     Some(thumb_image(&f2, THUMB_PX))
                 });
+                wrap_cell(ui);
                 ui.vertical(|ui| {
-                    ui.set_width(60.0);
+                    ui.set_width(OUTPUT_CELL_W);
                     ui.add(Thumbnail::new(tex, "Action image").size(vec2(56.0, 56.0)));
                 });
                 outs.push(
@@ -764,6 +768,19 @@ fn values_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
         );
     }
     Value::Object(m)
+}
+
+/// Width of one output cell (thumbnail and eye button) in the outputs row.
+const OUTPUT_CELL_W: f32 = 60.0;
+
+/// In a `horizontal_wrapped` row: end the row when one more output cell does not fit.
+fn wrap_cell(ui: &mut Ui) {
+    // `available_width` is the whole row in a wrapping layout; the space left in this row is
+    // the rect before the wrap, less the gap egui puts before the next item
+    let left = ui.available_rect_before_wrap().width() - ui.spacing().item_spacing.x;
+    if left < OUTPUT_CELL_W && ui.cursor().min.x > ui.min_rect().min.x + 0.5 {
+        ui.end_row();
+    }
 }
 
 /// The category's label from names.md when it is one of the kit's categories, else the

@@ -2,6 +2,10 @@
 
 use terrane_core::registry::Registry;
 
+/// Default display of data maps (plan 3.16, datamaps pack): the gradient or hue the viewport
+/// shows a standard output with (`sediment`, `soil_flow`, `wear`, `snow_depth`, `flow_dir`, ...).
+pub use terrane_pack_datamaps::display as data_display;
+
 /// Registers every pack into `r`, and the trial and fixture nodes (E1b) with the feature
 /// `trial-nodes`.
 pub fn register_all(r: &mut Registry) {

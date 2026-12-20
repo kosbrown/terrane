@@ -1,0 +1,55 @@
+# A8 Path tool on the parameter fixture (Fixture Paths, open curves) over the pinned Noise terrain:
+# add, insert, move, delete knots, pull Bezier handles, finish a curve and start another, undo.
+# Every gesture is one undo step; Delete over the viewport removes a knot, not the node; Escape
+# deselects the knot, then ends the tool and keeps the node selected.
+{"caption": "Open the parameter fixture and pin the Noise terrain", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"action": "graph.pin"}
+{"action": "graph.select", "args": {"nodes": [17]}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"assert": {"all": [{"state": "/panels/viewport/pinned", "eq": "Noise"}, {"state": "/history/len", "eq": 0}]}}
+{"caption": "Path tool: click to add three knots", "seconds": 2}
+{"action": "tool.path"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "path"}, {"state": "/panels/viewport/tool/name", "eq": "Path"}, {"state": "/panels/viewport/tool/detail/node", "eq": 17}]}}
+{"click": {"pane": "viewport", "uv": [0.3, 0.6]}}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knots/0", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Add knot"}]}}
+{"click": {"pane": "viewport", "uv": [0.5, 0.35]}}
+{"click": {"pane": "viewport", "uv": [0.7, 0.6]}}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knots/0", "eq": 3}, {"state": "/history/len", "eq": 3}, {"state": "/panels/viewport/tool/detail/knot", "eq": 2}]}}
+{"caption": "Shift-click inserts a knot into the nearest segment", "seconds": 2}
+{"click": {"pane": "viewport", "uv": [0.4, 0.5]}, "modifiers": ["shift"]}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knots/0", "eq": 4}, {"state": "/history/undo_label", "eq": "Insert knot"}, {"state": "/panels/viewport/tool/detail/knot", "eq": 1}]}}
+{"screenshot": "path_knots.png"}
+{"caption": "Drag a knot: one undo step", "seconds": 2}
+{"drag": {"from": {"label": "Knot 4"}, "to": {"pane": "viewport", "uv": [0.75, 0.7]}, "steps": 10}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 5}, {"state": "/history/undo_label", "eq": "Move knot"}, {"state": "/panels/viewport/tool/detail/knot", "eq": 3}, {"state": "/panels/viewport/tool/detail/knots/0", "eq": 4}]}}
+{"caption": "Ctrl-drag a knot pulls out its handles", "seconds": 2}
+{"drag": {"from": {"label": "Knot 3"}, "to": {"pane": "viewport", "uv": [0.6, 0.3]}, "steps": 10, "modifiers": ["ctrl"]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 6}, {"state": "/history/undo_label", "eq": "Move handle"}, {"state": "/panels/viewport/tool/detail/selected/handle_out/0", "gt": 0}]}}
+{"screenshot": "path_handles.png"}
+{"caption": "Delete removes the selected knot, not the node", "seconds": 2}
+{"key": "Delete"}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knots/0", "eq": 3}, {"state": "/history/undo_label", "eq": "Delete knot"}, {"state": "/history/len", "eq": 7}, {"state": "/doc/nodes", "eq": 23}]}}
+{"caption": "Enter finishes the curve; the next click starts a new one", "seconds": 2}
+{"key": "Enter"}
+{"assert": {"state": "/panels/viewport/tool/detail/finished", "eq": true}}
+{"click": {"pane": "viewport", "uv": [0.25, 0.25]}}
+{"click": {"pane": "viewport", "uv": [0.4, 0.2]}}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/curves", "eq": 2}, {"state": "/panels/viewport/tool/detail/knots/1", "eq": 2}, {"state": "/history/len", "eq": 9}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knots/1", "eq": 1}, {"state": "/history/can_redo", "eq": true}]}}
+{"screenshot": "path_two_curves.png"}
+{"caption": "Escape deselects, then ends the tool", "seconds": 2}
+{"click": {"label": "Knot 1"}}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/knot", "eq": 0}, {"state": "/history/len", "eq": 8}]}}
+{"key": "Escape"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "path"}, {"state": "/panels/viewport/tool/detail/knot", "eq": null}]}}
+{"key": "Escape"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "navigate"}, {"state": "/selection/primary", "eq": 17}]}}
+{"dump_ui": "spline_edit.json"}

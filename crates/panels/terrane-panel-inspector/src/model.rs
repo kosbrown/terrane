@@ -876,6 +876,14 @@ pub fn table_cells(columns: &[ParamSpec], rows: &[Params]) -> Vec<Vec<Cell>> {
         .collect()
 }
 
+/// The cells of a new row: every column's declared default.
+pub fn default_cells(columns: &[ParamSpec]) -> Vec<Cell> {
+    columns
+        .iter()
+        .map(|c| table_cell(c, &c.default_value()))
+        .collect()
+}
+
 /// Cells back to rows; values of cells that do not fit keep the old row's value.
 pub fn table_rows(columns: &[ParamSpec], cells: &[Vec<Cell>], old: &[Params]) -> Vec<Params> {
     cells

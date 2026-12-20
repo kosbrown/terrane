@@ -74,6 +74,8 @@ pub struct ViewportPanel {
     interacting: bool,
     /// The bounds the camera was framed with.
     bounds: Option<Bounds>,
+    /// The tools of A8 (Move, Path, Paint, Region, reference overlay, Variations).
+    tools: tools::transform::ToolHost,
 }
 
 impl Default for ViewportPanel {
@@ -96,6 +98,7 @@ impl ViewportPanel {
             status: BackendStatus::default(),
             interacting: false,
             bounds: None,
+            tools: tools::transform::ToolHost::default(),
         }
     }
 
@@ -437,7 +440,9 @@ impl Panel for ViewportPanel {
 
         // Forwarded actions (Frame, Top view, Perspective, presets; tools of A8).
         for a in cx.app.take_panel_actions(PANEL_ID) {
-            if let Ok(f) = a.into_any().downcast::<Forwarded>() {
+            if let Ok(f) = a.into_any().downcast::<Forwarded>()
+                && !self.tools.handle_action(&f.action, cx.app)
+            {
                 self.handle_action(&f.action, bounds, aspect, now, dur, cx.app);
             }
         }
@@ -460,9 +465,14 @@ impl Panel for ViewportPanel {
             }
         }
 
-        // Navigate gestures (A8's tools will claim the primary button for their own work).
+        // Navigate gestures; an active tool (A8) owns the primary button, then only the middle
+        // button, Alt + drag and the wheel navigate.
         let mut cam = self.ctrl.camera;
-        let nav = tools::navigate::navigate(ui, &response, &mut cam);
+        let nav = if self.tools.claims_primary(cx.app, ui) {
+            tools::transform::navigate_secondary(ui, &response, &mut cam)
+        } else {
+            tools::navigate::navigate(ui, &response, &mut cam)
+        };
         if nav.changed {
             self.ctrl.stop();
             self.ctrl.camera = cam;
@@ -530,6 +540,21 @@ impl Panel for ViewportPanel {
             );
         }
 
+        // Tools (A8): input and overlays on the image.
+        let keys = keys_active(ui, response.hovered(), cx.app);
+        let mut view = self.view;
+        self.tools.frame(
+            ui,
+            &response,
+            tools::transform::ScreenMap::new(self.ctrl.camera, rect, ppp),
+            slot.as_ref().map(|b| &*b.0),
+            cx.app,
+            &mut view,
+            bounds,
+            keys,
+        );
+        self.view = view;
+
         // Header chips.
         let chips = self.header_chips(cx.app);
         let rs = overlay::chips(
@@ -573,18 +598,27 @@ impl Panel for ViewportPanel {
         // Captions.
         overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
-        // Tool options bar (Navigate: hints while hovered).
+        // Tool options bar (Navigate: hints while hovered). Escape over the viewport belongs to
+        // the tool: it deselects first, then ends the tool; it never clears the node selection.
         let tool = cx.app.ui.tool;
+        if tool != Tool::Navigate && keys && ui.input(|i| i.key_pressed(Key::Escape)) {
+            tools::transform::strip_queued(cx.app, |a| matches!(a, Action::Escape));
+            if self.tools.escape(cx.app) {
+                ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+            }
+        }
         let bar = options_bar::options_bar(
             ui,
             rect,
             tool,
-            None,
+            self.tools.options(tool),
             response.hovered() && !self.interacting && tool == Tool::Navigate,
         );
+        self.tools.after_bar(cx.app);
         if bar.done {
             cx.app.queue(Action::Tool(Tool::Navigate));
         }
+        self.tools.cards(ui, rect, cx.app, &mut self.view);
         // Context menu.
         let mut picked = None;
         let modes = DisplayMode::available_modes();
@@ -642,7 +676,12 @@ impl Panel for ViewportPanel {
         };
         cx.ext.insert(shared);
         self.shared = Some(shared);
-        let probe = self.probes(cx.app);
+        let mut probe = self.probes(cx.app);
+        let (tool_probe, variations_probe) = self.tools.probe(cx.app);
+        if let Some(o) = probe.as_object_mut() {
+            o.insert("tool".into(), tool_probe);
+            o.insert("variations".into(), variations_probe);
+        }
         cx.ext
             .get_or_default::<ScriptProbes>()
             .set("viewport", probe);
@@ -1112,8 +1151,9 @@ mod tests {
     fn modes_labels_and_badges() {
         let mut p = ViewportPanel::new();
         assert!(p.set_mode(DisplayMode::Slope));
-        assert!(!p.set_mode(DisplayMode::Flat2d));
         assert_eq!(p.view().mode, DisplayMode::Slope);
+        assert!(p.set_mode(DisplayMode::Flat2d));
+        assert_eq!(p.view().mode, DisplayMode::Flat2d);
         p.apply_preset(Preset::Top, Bounds::default_world(), 1.0);
         assert_eq!(Preset::matching(p.camera()), Some(Preset::Top));
         let app = AppState::default();

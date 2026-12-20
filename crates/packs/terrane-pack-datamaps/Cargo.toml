@@ -18,6 +18,9 @@ libm.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
+# Fixture project only (the terrain under the data maps); packs do not depend on each other
+# at run time.
+terrane-pack-basic.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

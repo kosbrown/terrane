@@ -621,9 +621,21 @@ impl Rig {
         random_params(self.spec.params, set, PARAM_SEED)
     }
 
-    /// The kernel's outputs (ports of the node under test that rule 12 compares).
+    /// The kernel's field outputs (ports of the node under test that rule 12 compares). A
+    /// `Masks` output a kernel lists (GP4b: the engine wants every output of a node, so a
+    /// kernel must list it to run at all) is checked by the kernel's own tests.
     fn ports(&self) -> Vec<&'static str> {
-        self.kspec.outputs.iter().map(|o| o.id).collect()
+        self.kspec
+            .outputs
+            .iter()
+            .map(|o| o.id)
+            .filter(|id| {
+                self.spec
+                    .outputs
+                    .iter()
+                    .any(|s| s.id == *id && s.kind.field_kind().is_some())
+            })
+            .collect()
     }
 
     fn build(&self, params: &Params, w: Wiring) -> Result<Built, String> {
@@ -786,7 +798,14 @@ impl Rig {
     ) -> Result<(), String> {
         for n in nodes {
             let tags = run.backends.get(n).cloned().unwrap_or_default();
-            if tags.is_empty() || !tags.iter().all(BackendTag::is_gpu) {
+            let on_gpu = if self.global && *n == b.target {
+                // a Global node: `prepare` (and context passes) always run on the CPU (rule
+                // A2.2); the tile phase must have run on the GPU (GP4b)
+                tags.iter().any(BackendTag::is_gpu)
+            } else {
+                !tags.is_empty() && tags.iter().all(BackendTag::is_gpu)
+            };
+            if !on_gpu {
                 let port = self.ports().first().copied().unwrap_or("out");
                 let port = if Some(*n) == b.chain {
                     chain::OUT

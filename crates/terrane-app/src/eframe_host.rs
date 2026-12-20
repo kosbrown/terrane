@@ -293,7 +293,10 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
                 allow_software: args.gpu_allow_software,
                 window_adapter,
                 eval_pool: None,
+                store_dir: None,
             });
+            // The background self-test applies its results itself; the handle is not joined.
+            drop(open.selftest);
             if let Ok(mut l) = log2.lock() {
                 l.extend(open.notes);
             }

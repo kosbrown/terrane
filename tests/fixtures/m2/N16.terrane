@@ -1,0 +1,432 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "sediment"
+        }
+      }
+    ],
+    "next_id": 13,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 2200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 23
+          },
+          "warp": {
+            "t": "Float",
+            "v": 800.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 260.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          240.0,
+          80.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Slope",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          0.0
+        ],
+        "type": "datamaps.slope"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Curvature",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          120.0
+        ],
+        "type": "datamaps.curvature"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Ridge Crests",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "plan"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 150.0
+          },
+          "scale": {
+            "t": "Float",
+            "v": 80.0
+          },
+          "select": {
+            "t": "Enum",
+            "v": "convex"
+          }
+        },
+        "pos": [
+          480.0,
+          240.0
+        ],
+        "type": "datamaps.curvature"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Occlusion",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          360.0
+        ],
+        "type": "datamaps.occlusion"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Sun Shadow",
+        "override_res": null,
+        "params": {
+          "azimuth": {
+            "t": "Angle",
+            "v": 285.0
+          },
+          "elevation": {
+            "t": "Float",
+            "v": 12.0
+          }
+        },
+        "pos": [
+          480.0,
+          480.0
+        ],
+        "type": "datamaps.sun_shadow"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Morning Shadow",
+        "override_res": null,
+        "params": {
+          "day": {
+            "t": "Int",
+            "v": 300
+          },
+          "hour": {
+            "t": "Float",
+            "v": 8.5
+          },
+          "latitude": {
+            "t": "Float",
+            "v": 45.0
+          },
+          "sun_from": {
+            "t": "Enum",
+            "v": "time"
+          }
+        },
+        "pos": [
+          480.0,
+          600.0
+        ],
+        "type": "datamaps.sun_shadow"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Sun Exposure",
+        "override_res": null,
+        "params": {
+          "day": {
+            "t": "Int",
+            "v": 172
+          },
+          "latitude": {
+            "t": "Float",
+            "v": 45.0
+          }
+        },
+        "pos": [
+          480.0,
+          720.0
+        ],
+        "type": "datamaps.sun_exposure"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Soil Cover",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          480.0,
+          840.0
+        ],
+        "type": "datamaps.soil_cover"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Direction Hue",
+        "override_res": null,
+        "params": {
+          "full": {
+            "t": "Float",
+            "v": 0.6
+          }
+        },
+        "pos": [
+          480.0,
+          960.0
+        ],
+        "type": "datamaps.direction_hue"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "Soil from Slope",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          720.0,
+          0.0
+        ],
+        "type": "datamaps.soil_cover"
+      }
+    ]
+  },
+  "name": "N16 data map nodes",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

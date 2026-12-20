@@ -141,8 +141,9 @@ pub trait Node: Send + Sync + 'static {
   for every input, `out.expand_px(halo_px(halo_m, px)).align_to(align_px)`
   (`node::default_input_requests`, `node::plan_inputs`; `halo_px` is a ceil that ignores float
   noise below 1e-9 px).
-- `GlobalState(Arc<dyn SimState>)`; `SimState: Any + Send + Sync { fn bytes(&self) -> u64 }`;
-  read in the tile phase with `ctx.global::<T>()`.
+- `GlobalState(Arc<dyn SimState>)`; `SimState: Any + Send + Sync { fn bytes(&self) -> u64;
+  fn field(&self, id: &str) -> Option<&Field> { None } }`; read in the tile phase with
+  `ctx.global::<T>()`, or by name with `ctx.global_field(id)` (row 12).
 - `ActionResult::{ParamEdits(Vec<ParamEdit{param, value}>), GraphEdits(GraphPatch),
   FileWritten(PathBuf), Paths(PathSet), Palette(terrane_color::Palette),
   ResourceEdit(ResourceId, Resource), Image(Field)}`; the app applies one result as one undo step.
@@ -180,7 +181,7 @@ pub trait Node: Send + Sync + 'static {
 | `progress(f)` | 0..1 |
 
 `PrepareCtx` (inputs at S on the world plus 5 % margin) and `ActionCtx` (plus `view: ViewInfo`
-with sun azimuth/elevation and camera, and `out_dir`) share the read methods, `alloc`, `stat`,
+with sun azimuth/elevation and camera, `out_dir`, and `target` with `node()` / `graph()`, row 13) share the read methods, `alloc`, `stat`,
 `warn`, `cancelled`, `progress`.
 
 `CtxBackend: Send` is object safe. Besides the lookups above it has `discard_outputs()` (drop
@@ -325,6 +326,9 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 8 | `DeltaOf` tile variance fixed: `upsample` keeps the input's margin, the engine plans the `DeltaOf` input on `ops::resample::delta_margin_region` (new, additive); `WorldInfo::grid_region` ignores float noise (49 px across gave 50 rows); the mask blend is exact at t = 0 and 1 for non-finite values and treats a NaN mask as 0 | `ops/resample.rs`, `eval/engine.rs`, `world.rs`, `eval/mask_blend.rs`, this file | M0 verification (engine) |
 | 9 | The planner calls `halo_m`, `align_px` and `input_regions` inside `catch_unwind`: a panic there fails the node's step with `NodeError::Panic` (it used to unwind through `evaluate`). An infinite halo, or an input region above `eval::engine::MAX_INPUT_SIDE_PX` (2^22) px a side, fails the step with `Contract`. `GraphDoc::topo_order` no longer reports an edge from a missing node as a loop; `Field::get_clamped` of an empty field gives 0; `Params::normalize` also rejects non-finite `Region` and `Paths` values (section 3) | `eval/engine.rs`, `graph.rs`, `field.rs`, `params.rs` | M0 verification (engine) |
 | 10 | `Engine::with_pool(self, Arc<EvalPool>) -> Self` (the engine uses a process's own evaluation pool for requests of its size) and `Engine::pool_for(&self, threads) -> Result<Arc<EvalPool>, EvalError>` (public form of the internal pool lookup; 0 threads counts as 1). Additive; the CLI keeps one pool per process and hands it to the GPU executor (`ExecutorOptions::eval_pool`) | `eval/engine.rs` | M0 gaps round 2 (E9, GP1a) |
+| 11 | `EvalCtx`, `PrepareCtx` and `ActionCtx` get `cancel_handle() -> Option<Arc<AtomicBool>>` (reads `CtxBackend::cancel_handle`), so a node can hand the request's cancel flag to the terrane-light kernels (`horizon_scan`, `sun_shadow`, `CoarseShadow::compute`), which check it inside their parallel loops. Additive | `ctx.rs` | N16 |
+| 12 | `SimState::field(&self, id) -> Option<&Field>` (default `None`), `GlobalState::field(id)` and `EvalCtx::global_field(id)`: named fields of the `prepare` state, for the node's GPU kernel, which lives in another crate and cannot name the state type. Additive | `node.rs`, `ctx.rs` | GP4b |
+| 13 | `ActionCtx::target: Option<ActionTarget>` (`ActionTarget { node: NodeId, graph: Arc<GraphDoc> }`), `ActionCtx::node()`, `ActionCtx::graph()` and `MemBackend::with_action_target(node, graph)`: an action can know its own node and read its graph, so it can return a `GraphPatch` that edits its own node (Surface Style's Expand replaces the node by its chain and rewires it). `None` when the caller does not give them; the app and the CLI give them. Additive | `ctx.rs`, `terrane-app-core/src/node_actions.rs`, `terrane-cli/src/cmd/eval.rs` | N06 (M2 gaps round 1) |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

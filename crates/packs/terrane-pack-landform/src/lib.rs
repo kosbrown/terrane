@@ -1,18 +1,53 @@
-//! Node pack `landform`: landform sources.
+//! Node pack `landform`: landform sources (plan 3.2).
 //!
-//! Owner: N02 (the whole crate). Packs depend only on terrane-core, terrane-color
-//! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
+//! Owner: N02 (the whole crate). Packs depend only on terrane-core, terrane-color and (datamaps,
+//! carto, render) terrane-light. Parallel loops use `ops::par` only.
+//!
+//! | type_id | Node |
+//! |---|---|
+//! | `landform.landform` | Landform: the parametric base shape with 13 kinds (Pull; pointwise reads unless `conform > 0`) |
+//! | `landform.plane` | Plane: level and tilt (Pointwise) |
+
+pub mod common;
+pub mod landform;
+pub mod plane;
+pub mod shape;
 
 use terrane_core::registry::Registry;
 
-/// Registers the nodes of this pack. Stub: no nodes yet (the pack owner adds them).
-pub fn register(_r: &mut Registry) {}
+/// Registers the nodes of this pack.
+pub fn register(r: &mut Registry) {
+    r.add(landform::Landform);
+    r.add(plane::Plane);
+}
 
 #[cfg(test)]
 mod tests {
     use super::register;
+    use terrane_core::registry::Registry;
     use terrane_testkit::cfg::Tier;
     use terrane_testkit::conformance::check_pack;
+
+    #[test]
+    fn register_adds_both_nodes_without_problems() {
+        let mut r = Registry::new();
+        register(&mut r);
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+        let ids: Vec<&str> = r.iter().map(|n| n.spec().type_id).collect();
+        assert_eq!(ids, vec!["landform.landform", "landform.plane"]);
+        assert!(r.iter().all(|n| n.spec().category == "landform"));
+        assert!(r.iter().all(|n| !n.spec().help.is_empty()));
+        for n in r.iter() {
+            for p in n.spec().params {
+                assert!(
+                    !p.help.is_empty(),
+                    "{} {} has no help",
+                    n.spec().type_id,
+                    p.id
+                );
+            }
+        }
+    }
 
     /// Plan 2.3: every node of this pack through the conformance harness (only its own nodes).
     #[test]

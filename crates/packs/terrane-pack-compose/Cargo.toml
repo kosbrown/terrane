@@ -14,11 +14,14 @@ workspace = true
 terrane-core.workspace = true
 terrane-color.workspace = true
 libm.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
 criterion.workspace = true
 proptest.workspace = true
+# test-only: the fixture project uses basic.noise as its terrain source
+terrane-pack-basic.workspace = true
 tempfile.workspace = true
 
 [[bench]]

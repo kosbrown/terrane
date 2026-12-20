@@ -14,9 +14,14 @@ workspace = true
 terrane-core.workspace = true
 terrane-color.workspace = true
 libm.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
+# test-only: the fixture project uses basic.noise, basic.constant, basic.field_math and the path
+# nodes for its terrain and curves
+terrane-pack-basic.workspace = true
+terrane-pack-path.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

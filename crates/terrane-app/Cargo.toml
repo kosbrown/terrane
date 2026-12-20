@@ -23,6 +23,7 @@ trial-nodes = ["terrane-nodes/trial-nodes", "dep:terrane-pack-trial"]
 terrane-core.workspace = true
 terrane-color.workspace = true
 terrane-nodes.workspace = true
+terrane-pack-rock.workspace = true
 terrane-light.workspace = true
 terrane-view.workspace = true
 terrane-gpu.workspace = true

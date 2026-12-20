@@ -336,10 +336,10 @@ mod tests {
         use terrane_core::gpu::registry::GpuRegistry;
         use terrane_core::gpu::types::ComputePolicy;
         let mut gpu = GpuHandles::none();
-        gpu.compute = Some(ComputeHandles {
-            executor: Arc::new(MockExecutor::discrete()),
-            kernels: Arc::new(GpuRegistry::new()),
-        });
+        gpu.compute = Some(ComputeHandles::new(
+            Arc::new(MockExecutor::discrete()),
+            Arc::new(GpuRegistry::new()),
+        ));
         let mut app = AppState::default();
         app.bridge.set_compute(gpu.compute.as_ref());
         let chip = |app: &AppState| compute_chip(&shown_compute(app, &gpu), 3, false);

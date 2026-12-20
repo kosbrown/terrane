@@ -17,6 +17,12 @@ libm.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
+# test-only: the fixture project and the engine tests use basic, color and erosion nodes as
+# terrain and colour sources (packs do not depend on each other at run time)
+terrane-pack-basic.workspace = true
+terrane-pack-color.workspace = true
+terrane-pack-erosion.workspace = true
+glam.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

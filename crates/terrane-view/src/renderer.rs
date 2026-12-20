@@ -37,6 +37,14 @@ use crate::pages::{
 };
 use terrane_light::sky::{SKY_AZ, SKY_EL};
 
+use crate::lines::LineVertex;
+use crate::mesh_proxy::MeshProxy;
+use crate::modes::{DisplayMode, DisplaySettings, Features, FlatView, PipelineEnv};
+use crate::overlay::{MASK_CAP, MaskImage};
+use crate::points::{PointLayer, PreparedPoints};
+use crate::reference::ReferenceImage;
+use crate::water::{WATER_CAP, WaterMap};
+
 /// Triangle budget on hardware adapters (plan 2.7).
 pub const HARDWARE_TRIANGLE_BUDGET: u64 = 600_000;
 /// Starting software triangle budget until A0's measurement is known (plan 2.7).
@@ -220,6 +228,8 @@ pub struct ViewSettings {
     pub clear: [f32; 4],
     /// Tint nodes by CDLOD level (debugging).
     pub lod_tint: bool,
+    /// Display mode, overlays, water look and tiling preview (V2, [`crate::modes`]).
+    pub display: DisplaySettings,
 }
 
 impl Default for ViewSettings {
@@ -237,6 +247,7 @@ impl Default for ViewSettings {
             sky: true,
             clear: [0.07, 0.075, 0.086, 1.0],
             lod_tint: false,
+            display: DisplaySettings::default(),
         }
     }
 }
@@ -250,6 +261,19 @@ pub struct RenderStats {
     pub bias: f64,
     /// Finest and coarsest node level drawn.
     pub levels: Option<(u32, u32)>,
+}
+
+/// Numbers of the V2 passes of the last render.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FeatureStats {
+    /// Point discs drawn (after decimation).
+    pub points: u32,
+    /// CDLOD nodes of the water pass.
+    pub water_nodes: u32,
+    /// Line segments drawn (the caller's and a mesh proxy's box).
+    pub line_segments: u32,
+    /// The mesh proxy has more triangles than the budget and is drawn as its box.
+    pub mesh_as_box: bool,
 }
 
 /// A colour texture to render into and show (egui image) or read back.
@@ -418,7 +442,8 @@ struct SkyUniform {
     ground: [f32; 4],
 }
 
-const TERRAIN_WGSL: &str = include_str!("../shaders/terrain.wgsl");
+/// The terrain shader composed with V2's shaders (one module, see [`crate::modes`]).
+const TERRAIN_WGSL: &str = crate::modes::SCENE_WGSL;
 const SKY_WGSL: &str = include_str!("../shaders/sky.wgsl");
 
 /// Light map on the GPU.
@@ -469,6 +494,8 @@ pub struct ViewRenderer {
     attachments: Option<Attachments>,
     stats: RenderStats,
     generation: u64,
+    /// V2: water, points, overlays, lines, mesh proxy, reference image, Flat 2D.
+    v2: Features,
 }
 
 fn tex_entry(
@@ -616,9 +643,10 @@ impl ViewRenderer {
             label: Some("terrane-sky"),
             entries: &[uniform_entry(0), tex_entry(1, false, D::D2, None)],
         });
+        let v2_bgl = crate::modes::feature_bgl(device);
         let terrain_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("terrane-terrain"),
-            bind_group_layouts: &[Some(&terrain_bgl)],
+            bind_group_layouts: &[Some(&terrain_bgl), Some(&v2_bgl)],
             immediate_size: 0,
         });
         let sky_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -824,6 +852,18 @@ impl ViewRenderer {
         });
         let ao = white_map(device, queue);
         let lit = white_map(device, queue);
+        let v2 = Features::new(
+            device,
+            queue,
+            v2_bgl,
+            &PipelineEnv {
+                device,
+                layout: &terrain_pl,
+                module: &terrain_sm,
+                format,
+                msaa: caps.msaa,
+            },
+        );
         ViewRenderer {
             device: device.clone(),
             queue: queue.clone(),
@@ -857,6 +897,7 @@ impl ViewRenderer {
             attachments: None,
             stats: RenderStats::default(),
             generation: 0,
+            v2,
         }
     }
 
@@ -1132,6 +1173,95 @@ impl ViewRenderer {
     /// The current lighting.
     pub fn lighting(&self) -> &SkyLighting {
         &self.lighting
+    }
+
+    /// Sets the water depth (metres; any world rectangle; `None` removes the water). Builds the
+    /// GPU image on this thread: for a large field build a [`WaterMap`] in a job and call
+    /// [`ViewRenderer::set_water_map`].
+    pub fn set_water(&mut self, depth: Option<&Field>) {
+        let cap = WATER_CAP.min(self.caps.max_texture_px);
+        let min = ViewSettings::default().display.water_style.min_depth_m;
+        let m = depth.and_then(|d| WaterMap::from_field(d, cap, min));
+        self.set_water_map(m);
+    }
+
+    /// Sets a prepared water depth image (`None` removes the water).
+    pub fn set_water_map(&mut self, m: Option<WaterMap>) {
+        self.v2.water.set(&self.device, &self.queue, m);
+        self.v2.invalidate();
+        self.generation += 1;
+    }
+
+    /// Sets the overlay mask and its colour (linear RGB and opacity); `None` removes it. Shown in
+    /// the Mask overlay mode (or with `display.mask_always`).
+    pub fn set_overlay_mask(&mut self, m: Option<(&Field, [f32; 4])>) {
+        let cap = MASK_CAP.min(self.caps.max_texture_px);
+        let img = m.and_then(|(f, c)| MaskImage::from_field(f, c, cap));
+        self.set_overlay_mask_image(img.as_ref());
+    }
+
+    /// Sets a prepared overlay mask (`None` removes it).
+    pub fn set_overlay_mask_image(&mut self, m: Option<&MaskImage>) {
+        self.v2.mask.set(&self.device, &self.queue, m);
+        self.v2.invalidate();
+        self.generation += 1;
+    }
+
+    /// Sets the point layers (sorted for decimation on this thread: for large sets build
+    /// [`PreparedPoints`] in a job and call [`ViewRenderer::set_prepared_points`]).
+    pub fn set_points(&mut self, layers: &[PointLayer]) {
+        self.set_prepared_points(PreparedPoints::build(layers));
+    }
+
+    /// Sets prepared point layers.
+    pub fn set_prepared_points(&mut self, p: PreparedPoints) {
+        self.v2.points.set(p);
+        self.generation += 1;
+    }
+
+    /// The points that are drawn (indices into each layer's point set), the same for every
+    /// camera.
+    pub fn drawn_points(&self) -> Vec<Vec<u32>> {
+        self.v2
+            .points
+            .prepared()
+            .drawn(crate::points::point_limit(&self.caps))
+    }
+
+    /// Sets the draped reference image (`None` removes it).
+    pub fn set_reference(&mut self, r: Option<ReferenceImage>) {
+        let cap = self
+            .caps
+            .max_texture_px
+            .min(self.device.limits().max_texture_dimension_2d);
+        self.v2
+            .reference
+            .set(&self.device, &self.queue, r.as_ref(), cap);
+        self.v2.invalidate();
+        self.generation += 1;
+    }
+
+    /// Sets the mesh proxy (`None` removes it).
+    pub fn set_mesh_proxy(&mut self, m: Option<MeshProxy>) {
+        self.v2.mesh.set(m);
+        self.generation += 1;
+    }
+
+    /// Sets the lines (pairs of vertices) drawn by the following renders; an empty slice clears
+    /// them.
+    pub fn draw_lines(&mut self, lines: &[LineVertex]) {
+        self.v2.lines.set(lines);
+        self.generation += 1;
+    }
+
+    /// Numbers of the V2 passes of the last render.
+    pub fn feature_stats(&self) -> FeatureStats {
+        FeatureStats {
+            points: self.v2.points.count(),
+            water_nodes: self.v2.water.node_count(),
+            line_segments: self.v2.lines.segments() as u32,
+            mesh_as_box: self.v2.mesh.drawn_as_box(),
+        }
     }
 
     /// The scene box: the terrain mesh with its height range (a unit box without terrain).
@@ -1460,8 +1590,41 @@ impl ViewRenderer {
                     .write_buffer(&self.instance_vb, 0, bytemuck::cast_slice(&instances));
             }
             self.ensure_terrain_bg();
+            // V2: feature uniform, water nodes, points, lines, mesh proxy.
+            let flat =
+                (s.display.mode == DisplayMode::Flat2d).then(|| FlatView::from_camera(cam, size));
+            let nodes: Vec<([u32; 4], (DVec2, DVec2))> = match &self.ranges {
+                Some(ranges) => {
+                    let q = Quadtree::new(&layout, ranges);
+                    instances
+                        .iter()
+                        .map(|n| (*n, q.footprint(n[0], n[1], n[2])))
+                        .collect()
+                }
+                None => Vec::new(),
+            };
+            let heights = self
+                .ranges
+                .as_ref()
+                .and_then(|r| r.total())
+                .unwrap_or((0.0, 1.0));
+            let clear_lin = s.clear;
+            let frame = crate::modes::Frame {
+                settings: &s.display,
+                flat,
+                view_proj: view.view_proj_relative(origin),
+                origin: origin.truncate(),
+                extent: DVec2::new(layout.w as f64 * layout.px, layout.h as f64 * layout.px),
+                heights,
+                clear: clear_lin,
+                nodes: &nodes,
+                point_limit: crate::points::point_limit(&self.caps),
+                triangle_budget: self.caps.triangle_budget,
+            };
+            self.v2.prepare(&self.device, &self.queue, &frame);
         }
         self.stats = stats;
+        let flat_mode = s.display.mode == DisplayMode::Flat2d;
 
         let Some(att) = self.attachments.as_ref() else {
             return;
@@ -1505,18 +1668,31 @@ impl ViewRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if s.sky {
+            let v2_bg = self.v2.bind_group().filter(|_| self.layout.is_some());
+            if s.sky && !flat_mode {
                 pass.set_pipeline(&self.sky_pipeline);
                 pass.set_bind_group(0, &self.sky_bg, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if let (Some(bg), false) = (&self.terrain_bg, instances.is_empty()) {
-                pass.set_pipeline(&self.terrain_pipeline);
+            if let (Some(bg), Some(fbg)) = (&self.terrain_bg, v2_bg) {
                 pass.set_bind_group(0, bg, &[]);
-                pass.set_vertex_buffer(0, self.grid_vb.slice(..));
-                pass.set_vertex_buffer(1, self.instance_vb.slice(..));
-                pass.set_index_buffer(self.grid_ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..self.grid_index_count, 0, 0..instances.len() as u32);
+                pass.set_bind_group(1, fbg, &[]);
+                if flat_mode {
+                    self.v2.draw_flat(&mut pass);
+                } else if !instances.is_empty() {
+                    pass.set_pipeline(&self.terrain_pipeline);
+                    pass.set_vertex_buffer(0, self.grid_vb.slice(..));
+                    pass.set_vertex_buffer(1, self.instance_vb.slice(..));
+                    pass.set_index_buffer(self.grid_ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..self.grid_index_count, 0, 0..instances.len() as u32);
+                    self.v2.water.draw(
+                        &mut pass,
+                        &self.grid_vb,
+                        &self.grid_ib,
+                        self.grid_index_count,
+                    );
+                }
+                self.v2.draw_geometry(&mut pass);
             }
         }
         self.queue.submit([enc.finish()]);

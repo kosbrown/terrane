@@ -513,6 +513,14 @@ fn tables_map_to_cells_and_back() {
     assert_eq!(back[0].get("ang"), Some(&ParamValue::Angle(45.0)));
     assert_eq!(back[0].get("seed"), Some(&ParamValue::Seed(0)));
     assert_eq!(back[1].get("name"), Some(&ParamValue::Text("y".into())));
+    // a new row's cells are the declared defaults (size 10 and n 1, not the widget's zeros)
+    let fresh = default_cells(COLS);
+    assert_eq!(fresh[1], Cell::Float(10.0));
+    assert_eq!(fresh[2], Cell::Int(1));
+    assert_eq!(fresh[3], Cell::Bool(true));
+    let added = table_rows(COLS, &[fresh], &[]);
+    assert_eq!(added[0].get("size"), Some(&ParamValue::Float(10.0)));
+    assert_eq!(added[0].get("on"), Some(&ParamValue::Bool(true)));
     assert_eq!(cell_value(&COLS[0], &Cell::Int(1)), None);
     assert_eq!(
         table_cell(&COLS[3], &ParamValue::Bool(true)),

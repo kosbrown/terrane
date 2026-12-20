@@ -116,6 +116,13 @@ pub fn plan_inputs(node: &dyn Node, p: &Params, out: Region, w: &WorldInfo) -> V
 pub trait SimState: Any + Send + Sync {
     /// Bytes held, for the memory budget.
     fn bytes(&self) -> u64;
+
+    /// A named field of the state, for readers that cannot name the state's type: the GPU
+    /// kernel of the node lives in another crate and uploads it (plan 2.10, GPU contract B2).
+    /// Default: none. Additive (node contract change log, row 12).
+    fn field(&self, _id: &str) -> Option<&Field> {
+        None
+    }
 }
 
 /// The result of `prepare`: shared, type-erased [`SimState`].
@@ -135,6 +142,11 @@ impl GlobalState {
 
     pub fn bytes(&self) -> u64 {
         self.0.bytes()
+    }
+
+    /// A named field of the state ([`SimState::field`]).
+    pub fn field(&self, id: &str) -> Option<&Field> {
+        self.0.field(id)
     }
 }
 
@@ -365,6 +377,21 @@ mod tests {
         }
         assert!(g.get::<T>().is_none());
         assert_eq!(format!("{g:?}"), "GlobalState(42 bytes)");
+        // named fields: none by default, the state's own when it has them
+        assert!(g.field("delta").is_none());
+        struct F(Field);
+        impl SimState for F {
+            fn bytes(&self) -> u64 {
+                self.0.bytes()
+            }
+            fn field(&self, id: &str) -> Option<&Field> {
+                (id == "delta").then_some(&self.0)
+            }
+        }
+        let r = Region::on_grid(1.0, 0, 0, 2, 2);
+        let f = GlobalState::new(F(Field::filled(crate::field::FieldKind::Height, r, 3.0)));
+        assert_eq!(f.field("delta").map(|f| f.data()[0]), Some(3.0));
+        assert!(f.field("other").is_none());
     }
 
     #[test]

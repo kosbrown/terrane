@@ -296,7 +296,6 @@ fn gpu_setup(
     notes: &mut Vec<String>,
     selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<GpuSetup>, CliError> {
-    use terrane_core::gpu::cost::StaticCost;
     use terrane_core::gpu::registry::GpuRegistry;
     use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
     use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor, clamp_budget};
@@ -329,6 +328,13 @@ fn gpu_setup(
                 notes.push(format!("compute: kernel not attached: {p}"));
             }
             let exec = Arc::new(exec);
+            // GP2: the stored calibration of this adapter and driver (TERRANE_GPU_STORE or the
+            // cache folder) gives the measured cost model, else the static rule.
+            let installed = terrane_gpu::calibrate::install(
+                &exec,
+                terrane_gpu::store::GpuStore::from_env().as_ref(),
+            );
+            notes.push(installed.note());
             let store = exec.clone();
             *selftest = Some(Arc::new(move |t: &str, v: u32, r: SelfTest| {
                 store.set_selftest(t, v, r)
@@ -342,7 +348,7 @@ fn gpu_setup(
                 exec,
                 Arc::new(kernels),
                 policy,
-                Arc::new(StaticCost),
+                installed.cost,
             )))
         }
         Err(e) => {
@@ -844,7 +850,13 @@ mod tests {
     #[test]
     fn registry_and_features() {
         let reg = registry();
-        assert_eq!(reg.is_empty(), !cfg!(feature = "trial-nodes"));
+        // the real packs are always registered (N01 on); the trial pack only with its feature
+        assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+        assert!(reg.get("basic.noise").is_some());
+        assert_eq!(
+            reg.get("trial.noise").is_some(),
+            cfg!(feature = "trial-nodes")
+        );
         assert_eq!(features().contains(&"gpu"), cfg!(feature = "gpu"));
     }
 }

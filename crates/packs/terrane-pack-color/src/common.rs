@@ -1,0 +1,349 @@
+//! Helpers shared by the nodes of the color pack: parameter builders, inputs on the request
+//! region, value ranges (auto range from the whole-world context input), palette lookup and
+//! small colour maths.
+
+use std::borrow::Cow;
+use terrane_color::generator::{ARCHETYPES, ROCK_FAMILIES, VARIATION_COUNT, generate};
+use terrane_color::library::curated;
+use terrane_color::{Gradient, Palette};
+use terrane_core::ctx::EvalCtx;
+use terrane_core::error::NodeError;
+use terrane_core::field::{Field, FieldKind, Unit};
+use terrane_core::ops::par;
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
+use terrane_core::region::Region;
+use terrane_core::world::WorldInfo;
+
+/// A float spec with a unit, a hard range and a soft range.
+pub const fn number(
+    id: &'static str,
+    label: &'static str,
+    (min, max): (f64, f64),
+    (soft_min, soft_max): (f64, f64),
+    default: f64,
+    unit: Unit,
+) -> ParamSpec {
+    ParamSpec::new(
+        id,
+        label,
+        ParamKind::Float {
+            min,
+            max,
+            soft_min,
+            soft_max,
+            default,
+            step: 0.0,
+            unit,
+            log: false,
+        },
+    )
+}
+
+/// A 0..1 float spec.
+pub const fn ratio(id: &'static str, label: &'static str, default: f64) -> ParamSpec {
+    number(id, label, (0.0, 1.0), (0.0, 1.0), default, Unit::Ratio)
+}
+
+/// The options of a value range.
+pub const RANGE_OPTIONS: &[(&str, &str)] = &[
+    ("auto", "Auto"),
+    ("world", "World heights"),
+    ("manual", "Manual"),
+];
+
+/// Visible when the range param `id` is Manual.
+pub const fn manual(param: &'static str) -> Cond {
+    Cond::Is {
+        param,
+        value: CondValue::Enum("manual"),
+    }
+}
+
+/// How the value range of a node is found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RangeMode {
+    /// Smallest and largest value of the whole-world context input (the same in every tile).
+    Auto,
+    /// The world's height range.
+    World,
+    /// `low..high` as set.
+    Manual(f32, f32),
+}
+
+impl RangeMode {
+    /// From the enum param `mode` and the float params `low`, `high`.
+    pub fn from_params(p: &Params, mode: &str, low: &str, high: &str) -> Result<Self, NodeError> {
+        Ok(match p.choice(mode)? {
+            "world" => RangeMode::World,
+            "manual" => RangeMode::Manual(p.float32(low)?, p.float32(high)?),
+            _ => RangeMode::Auto,
+        })
+    }
+
+    /// The range of input `input`. Auto reads `ctx.coarse(input)`, the whole world at the
+    /// context resolution, so every tile of a request gets the same range. Without a context
+    /// field (a test backend) Auto falls back to the world heights with a notice.
+    pub fn resolve(self, ctx: &mut EvalCtx, input: &str) -> (f32, f32) {
+        match self {
+            RangeMode::Manual(a, b) => (a, b),
+            RangeMode::World => ctx.world().height_range,
+            RangeMode::Auto => match ctx.coarse(input).and_then(field_min_max) {
+                Some(r) => r,
+                None => {
+                    let r = ctx.world().height_range;
+                    ctx.warn(format!(
+                        "no whole-world `{input}` for the auto range: using the world heights"
+                    ));
+                    r
+                }
+            },
+        }
+    }
+}
+
+/// Smallest and largest finite value of channel 0, bands in parallel, merged in order.
+pub fn field_min_max(f: &Field) -> Option<(f32, f32)> {
+    let w = f.region.w as usize;
+    let ch = f.channels as usize;
+    let data = f.data();
+    par::map_reduce(
+        f.region.h,
+        |rows| {
+            let mut acc: Option<(f32, f32)> = None;
+            for y in rows {
+                let row = &data[y as usize * w * ch..(y as usize + 1) * w * ch];
+                for v in row.iter().step_by(ch.max(1)) {
+                    if v.is_finite() {
+                        acc = Some(match acc {
+                            None => (*v, *v),
+                            Some((lo, hi)) => (lo.min(*v), hi.max(*v)),
+                        });
+                    }
+                }
+            }
+            acc
+        },
+        |a, b| match (a, b) {
+            (Some((l0, h0)), Some((l1, h1))) => Some((l0.min(l1), h0.max(h1))),
+            (a, None) => a,
+            (None, b) => b,
+        },
+    )
+}
+
+/// `v` placed in `lo..hi` as 0..1 (not clamped). An empty range is a step at `lo`.
+#[inline]
+pub fn unit_of(v: f32, lo: f32, hi: f32) -> f32 {
+    let span = hi - lo;
+    if span != 0.0 {
+        (v - lo) / span
+    } else if v >= lo {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// `0` for NaN, else `x` clamped to `0..=1`.
+#[inline]
+pub fn unit01(x: f32) -> f32 {
+    if x.is_nan() { 0.0 } else { x.clamp(0.0, 1.0) }
+}
+
+/// The field of input `id` on exactly `r` (borrowed or cropped); `MissingInput` when the input
+/// is not connected.
+pub fn input_on<'a>(ctx: &'a EvalCtx, id: &str, r: &Region) -> Result<Cow<'a, Field>, NodeError> {
+    let f = ctx
+        .field(id)
+        .ok_or_else(|| NodeError::MissingInput(id.to_string()))?;
+    on_region(f, r)
+}
+
+/// An optional input on exactly `r` (`None` when not connected).
+pub fn opt_input_on<'a>(
+    ctx: &'a EvalCtx,
+    id: &str,
+    r: &Region,
+) -> Result<Option<Cow<'a, Field>>, NodeError> {
+    match ctx.field(id) {
+        Some(f) => on_region(f, r).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// `f` on exactly `r` (borrowed when it already is, else cropped).
+pub fn on_region<'a>(f: &'a Field, r: &Region) -> Result<Cow<'a, Field>, NodeError> {
+    if f.region == *r {
+        Ok(Cow::Borrowed(f))
+    } else {
+        f.crop(r).map(Cow::Owned)
+    }
+}
+
+/// A colour field on `r` (4 channels, zeros).
+pub fn color_field(r: Region) -> Field {
+    Field::with_channels(FieldKind::Color, r, 4)
+}
+
+/// Channel `c` of a pixel of a field with `ch` channels, or `d` when it has fewer.
+#[inline]
+pub fn chan(px: &[f32], c: usize, d: f32) -> f32 {
+    px.get(c).copied().unwrap_or(d)
+}
+
+/// A palette of the built-in library by id: a curated palette, or a generated one
+/// (`gen.<archetype>.<rock>.<01..10>`, made on the spot). `None` when the id is unknown.
+pub fn builtin_palette(id: &str) -> Option<Palette> {
+    if let Some(rest) = id.strip_prefix("gen.") {
+        let mut parts = rest.split('.');
+        let (a, r, v) = (parts.next()?, parts.next()?, parts.next()?);
+        if parts.next().is_some() {
+            return None;
+        }
+        let ai = ARCHETYPES.iter().position(|x| x.id == a)?;
+        let ri = ROCK_FAMILIES.iter().position(|x| x.id == r)?;
+        let vi: usize = v.parse().ok()?;
+        if !(1..=VARIATION_COUNT).contains(&vi) {
+            return None;
+        }
+        return generate(ai, ri, vi - 1).ok();
+    }
+    curated().ok()?.into_iter().find(|p| p.id == id)
+}
+
+/// The id of the palette Natural mode uses when no palette is chosen (a generated temperate
+/// forest palette: green lowlands, grey rock, white snow).
+pub const DEFAULT_NATURAL_PALETTE: &str = "gen.temperate-forest.granite.05";
+
+/// The palette of a PaletteRef param: `Ok(None)` when none is chosen; an unknown id gives a
+/// notice and `None` (the node then uses its own colours).
+pub fn palette_param(ctx: &mut EvalCtx, id: &str) -> Result<Option<Palette>, NodeError> {
+    let Some(pid) = ctx.p().palette_ref(id)?.map(str::to_string) else {
+        return Ok(None);
+    };
+    match builtin_palette(&pid) {
+        Some(p) => Ok(Some(p)),
+        None => {
+            ctx.warn(format!(
+                "palette `{pid}` is not in the built-in library: using the node's own colours"
+            ));
+            Ok(None)
+        }
+    }
+}
+
+/// The gradient of a Gradient param.
+pub fn gradient_param(p: &Params, id: &str) -> Result<Gradient, NodeError> {
+    p.gradient(id)?
+        .to_color_gradient()
+        .map_err(|e| NodeError::bad_param(id, e.to_string()))
+}
+
+/// The world height range as `(lo, hi)` in f32.
+pub fn world_range(w: &WorldInfo) -> (f32, f32) {
+    w.height_range
+}
+
+/// Rec.709 luminance of linear RGB.
+#[inline]
+pub fn luminance(r: f32, g: f32, b: f32) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::needless_range_loop)]
+    use super::*;
+    use terrane_color::SwatchRole;
+    use terrane_core::ctx::MemBackend;
+    use terrane_core::params::ParamValue;
+    use terrane_core::spec::NodeSpec;
+
+    #[test]
+    fn ranges_and_units() {
+        assert_eq!(unit_of(5.0, 0.0, 10.0), 0.5);
+        assert_eq!(unit_of(5.0, 5.0, 5.0), 1.0);
+        assert_eq!(unit_of(4.0, 5.0, 5.0), 0.0);
+        assert_eq!(unit01(f32::NAN), 0.0);
+        assert_eq!(unit01(3.0), 1.0);
+        let r = Region::on_grid(1.0, 0, 0, 7, 100);
+        let mut f = Field::from_fn(FieldKind::Height, r, |x, y, _| (x * 3 + y) as f32 - 50.0);
+        f.set(2, 2, 0, f32::NAN);
+        f.set(3, 3, 0, f32::INFINITY);
+        assert_eq!(field_min_max(&f), f.min_max(0));
+        assert_eq!(field_min_max(&f), Some((-50.0, 18.0 + 99.0 - 50.0)));
+        let empty = Field::filled(FieldKind::Height, r, f32::NAN);
+        assert_eq!(field_min_max(&empty), None);
+        let c = Field::from_fn(FieldKind::Color, r, |x, _, c| (x + c as u32) as f32);
+        assert_eq!(field_min_max(&c), Some((0.0, 6.0)));
+        assert_eq!(chan(&[1.0, 2.0], 3, 9.0), 9.0);
+        assert!((luminance(1.0, 1.0, 1.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn builtin_palettes_resolve() {
+        let p = builtin_palette(DEFAULT_NATURAL_PALETTE).unwrap();
+        assert_eq!(p.id, DEFAULT_NATURAL_PALETTE);
+        for r in SwatchRole::ALL {
+            assert!(p.role(r).is_some(), "{r:?}");
+        }
+        let first = curated().unwrap().remove(0);
+        assert_eq!(builtin_palette(&first.id).unwrap().id, first.id);
+        for bad in [
+            "",
+            "nope",
+            "gen.temperate-forest.granite",
+            "gen.temperate-forest.granite.00",
+            "gen.temperate-forest.granite.11",
+            "gen.temperate-forest.granite.05.x",
+            "gen.x.granite.05",
+        ] {
+            assert!(builtin_palette(bad).is_none(), "{bad}");
+        }
+    }
+
+    static S: NodeSpec = NodeSpec {
+        params: &[
+            ParamSpec::new("pal", "Palette", ParamKind::PaletteRef),
+            ParamSpec::new(
+                "range",
+                "Range",
+                ParamKind::Enum {
+                    options: RANGE_OPTIONS,
+                    default: "auto",
+                },
+            ),
+            ratio("lo", "Low", 0.25),
+            ratio("hi", "High", 0.75),
+        ],
+        ..NodeSpec::new("color.t", "T", "color")
+    };
+
+    #[test]
+    fn range_modes_and_palette_params() {
+        let r = Region::on_grid(1.0, 0, 0, 4, 4);
+        let raw = Params::defaults(S.params)
+            .with("pal", ParamValue::PaletteRef(Some("nope".into())))
+            .with("range", ParamValue::Enum("manual".into()));
+        let mut b = MemBackend::new(&S, r).with_params(&raw).unwrap();
+        let mut ctx = EvalCtx::new(&mut b);
+        let m = RangeMode::from_params(ctx.p(), "range", "lo", "hi").unwrap();
+        assert_eq!(m, RangeMode::Manual(0.25, 0.75));
+        assert_eq!(m.resolve(&mut ctx, "x"), (0.25, 0.75));
+        assert_eq!(RangeMode::World.resolve(&mut ctx, "x"), (0.0, 4096.0));
+        // Auto without a context field: world heights and a notice
+        assert_eq!(RangeMode::Auto.resolve(&mut ctx, "x"), (0.0, 4096.0));
+        assert!(palette_param(&mut ctx, "pal").unwrap().is_none());
+        assert_eq!(b.warnings().len(), 2);
+        // Auto with a context field
+        let coarse = Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(64.0, 0, 0, 8, 8),
+            |x, y, _| (x + y) as f32,
+        );
+        let mut b = MemBackend::new(&S, r).coarse_input("x", coarse);
+        let mut ctx = EvalCtx::new(&mut b);
+        assert_eq!(RangeMode::Auto.resolve(&mut ctx, "x"), (0.0, 14.0));
+        assert_eq!(world_range(ctx.world()), (0.0, 4096.0));
+    }
+}

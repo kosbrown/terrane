@@ -290,3 +290,83 @@ fn the_library_list_keeps_its_height_over_many_frames() {
     assert!(early >= 12, "rows at the start: {early}");
     assert_eq!(late, early, "rows after 300 frames");
 }
+
+/// Node presets (plan 3.7 rock presets) installed by the host are listed under "Presets",
+/// found by the search and inserted with Enter as one undo step.
+#[test]
+fn a_node_preset_is_found_and_inserted_from_the_keyboard() {
+    use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
+    use terrane_panel_sidebar::library::{NodePreset, NodePresets};
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1600.0, 1000.0));
+    let preset = NodePreset {
+        id: "smooth_twice",
+        label: "Smooth twice",
+        help: "Two blurs in a row.",
+        category: "trial",
+        nodes: vec!["trial.blur", "trial.blur"],
+        build: Arc::new(|g: &GraphDoc| {
+            let (a, b) = (NodeId(g.next_id), NodeId(g.next_id + 1));
+            let mut nb = NodeDoc::new("trial.blur");
+            nb.pos = [240.0, 0.0];
+            Ok(GraphPatch {
+                ops: vec![
+                    GraphOp::AddNode {
+                        id: a,
+                        node: NodeDoc::new("trial.blur"),
+                    },
+                    GraphOp::AddNode { id: b, node: nb },
+                    GraphOp::Connect(Edge {
+                        from: PortRef::new(a, "height"),
+                        to: PortRef::new(b, "height"),
+                        slot: 0,
+                    }),
+                ],
+            })
+        }),
+    };
+    c.extensions().insert(NodePresets(vec![preset]));
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window_of(1600.0, 1000.0));
+    }
+    let nodes = c.app().doc.project.graph.nodes.len();
+    let undo = c.app().history.len();
+    let text = r#"
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"type": "smooth twice"}
+{"wait": {"until": {"label": "Smooth twice"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "preset:smooth_twice"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/query", "eq": ""}}, "timeout": 5}
+"#;
+    let mut r = runner(text, d.path());
+    let (code, h) = drive_at(&ctx, &mut c, &mut r, 2000, (1600.0, 1000.0));
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+    for _ in 0..2 {
+        frame(&ctx, &mut c, window_of(1600.0, 1000.0));
+    }
+    let g = &c.app().doc.project.graph;
+    assert_eq!(g.nodes.len(), nodes + 2);
+    assert_eq!(c.app().history.len(), undo + 1, "one undo step");
+    assert_eq!(c.app().history.undo_label(), Some("Add Smooth twice"));
+    let last = c
+        .app()
+        .selection
+        .primary()
+        .expect("the chain's last node is selected");
+    assert_eq!(g.nodes[&last].type_id, "trial.blur");
+    // the selected node 1 feeds the chain's first node
+    let first = NodeId(last.0 - 1);
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from.node == NodeId(1) && e.to.node == first)
+    );
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from.node == first && e.to.node == last)
+    );
+}

@@ -1,0 +1,73 @@
+# A8 Move gizmo, Region tool, Variations sheet and reference overlay on the parameter fixture
+# over the pinned Noise terrain. Each drag is one undo step; Apply of a variation is one step.
+{"caption": "Open the parameter fixture and pin the Noise terrain", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"action": "graph.pin"}
+{"action": "graph.select", "args": {"nodes": [14]}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"caption": "Move tool on Fixture Transform 2D: drag the X arrow", "seconds": 2}
+{"action": "tool.move"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "move"}, {"state": "/panels/viewport/tool/detail/node", "eq": 14}, {"state": "/panels/viewport/tool/detail/mode", "eq": "translate"}, {"state": "/history/len", "eq": 0}]}}
+{"screenshot": "gizmo_move.png"}
+{"drag": {"from": {"label": "Gizmo X"}, "to": {"label": "Gizmo X", "uv": [3.0, 3.0]}, "steps": 12}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Move"}, {"state": "/panels/viewport/tool/detail/translate/0", "gt": 50.0}, {"state": "/panels/viewport/tool/detail/translate/1", "lt": 0.001}, {"state": "/panels/viewport/tool/detail/translate/1", "gt": -0.001}]}}
+{"caption": "E: rotate with the ring, a quarter turn", "seconds": 2}
+{"key": "E"}
+{"assert": {"state": "/panels/viewport/tool/detail/mode", "eq": "rotate"}}
+{"drag": {"from": {"label": "Gizmo ring"}, "to": {"label": "Gizmo ring", "uv": [-2.8333, -2.8333]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"state": "/history/undo_label", "eq": "Rotate"}, {"state": "/panels/viewport/tool/detail/rotate", "gt": 85.0}, {"state": "/panels/viewport/tool/detail/rotate", "lt": 95.0}]}}
+{"screenshot": "gizmo_rotate.png"}
+{"caption": "R: scale, Ctrl snaps", "seconds": 2}
+{"key": "R"}
+{"assert": {"state": "/panels/viewport/tool/detail/mode", "eq": "scale"}}
+{"drag": {"from": {"label": "Gizmo scale"}, "to": {"label": "Gizmo scale", "uv": [2.1667, 0.5]}, "steps": 10, "modifiers": ["ctrl"]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 3}, {"state": "/history/undo_label", "eq": "Scale"}, {"state": "/panels/viewport/tool/detail/scale/0", "gt": 1.2}, {"state": "/panels/viewport/tool/detail/scale/1", "gt": 1.2}]}}
+{"screenshot": "gizmo_scale.png"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"state": "/panels/viewport/tool/detail/scale/0", "eq": 1.0}]}}
+{"key": "Escape"}
+{"assert": {"state": "/ui/tool", "eq": "navigate"}}
+{"caption": "Region tool on Fixture Region: drag a rectangle, then a corner", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [16]}}
+{"action": "tool.region"}
+{"assert": {"all": [{"state": "/ui/tool", "eq": "region"}, {"state": "/panels/viewport/tool/detail/node", "eq": 16}]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.3]}, "to": {"pane": "viewport", "uv": [0.6, 0.65]}, "steps": 12}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 3}, {"state": "/history/undo_label", "eq": "Set region"}, {"state": "/panels/viewport/tool/detail/rect/0", "exists": true}]}}
+{"drag": {"from": {"label": "Corner 3"}, "to": {"label": "Corner 3", "uv": [2.0, 2.0]}, "steps": 8}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"state": "/history/len", "eq": 4}, {"state": "/history/undo_label", "eq": "Set region"}]}}
+{"screenshot": "region.png"}
+{"key": "Escape"}
+{"caption": "Variations of the Noise node: pick one and apply it as one step", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"action": "terrain.variations"}
+{"assert": {"state": "/panels/viewport/variations/open", "eq": true}}
+{"wait": {"until": {"state": "/panels/viewport/variations/ready", "eq": 8}}, "timeout": 600}
+{"click": {"label": "Variation 3"}}
+{"assert": {"state": "/panels/viewport/variations/selected", "eq": 2}}
+{"screenshot": "variations.png"}
+{"click": {"label": "Apply"}}
+{"assert": {"all": [{"state": "/panels/viewport/variations/open", "eq": false}, {"state": "/history/len", "eq": 5}, {"state": "/history/undo_label", "eq": "Apply variation"}]}}
+{"wait": {"idle": true}, "timeout": 240}
+{"caption": "Reference overlay: pick an image and place it", "seconds": 2}
+{"action": "terrain.reference"}
+{"assert": {"state": "/panels/viewport/tool/reference/open", "eq": true}}
+{"click": {"label": "Reference image"}}
+{"type": "${fixtures}/m2/N09-files/heightmap16.png"}
+{"click": {"label": "Use"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/reference/settings/path", "contains": "heightmap16.png"}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/viewport/tool/reference/drawn", "eq": true}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/viewport/tool/reference/settings/path", "contains": "heightmap16.png"}, {"state": "/history/undo_label", "eq": "Set reference"}, {"state": "/history/len", "eq": 6}, {"state": "/panels/viewport/tool/reference/error", "eq": null}]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.5]}, "to": {"pane": "viewport", "uv": [0.56, 0.56]}, "steps": 8}}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Place reference"}}, "timeout": 60}
+{"assert": {"all": [{"state": "/history/len", "eq": 7}, {"state": "/history/undo_label", "eq": "Place reference"}, {"state": "/panels/viewport/tool/reference/drawn", "eq": true}]}}
+{"screenshot": "reference.png"}
+{"dump_ui": "transform_gizmo.json"}

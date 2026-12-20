@@ -7,6 +7,10 @@
 //!   too, so the executor exists, but [`SoftwareGate`] reports it as not allowed unless
 //!   `--gpu-allow-software` (or `TERRANE_GPU_ALLOW_SOFTWARE=1`) was given: the planner then
 //!   answers `CpuReason::SoftwareAdapter` and Auto never uses it.
+//! - Self-test (GP2, plan 2.10): once the executor may be used, the stored self-test results of
+//!   this adapter and driver are loaded at once, and the missing kernels are probed on a
+//!   background thread (`terrane-gpu-selftest`). Until a kernel has passed, its node runs on the
+//!   CPU; the results take effect at the next backend snapshot (next edit or build).
 //! - [`LostSignal`] and [`install_lost_handler`]: the device-lost callback of the viewport
 //!   device; the host turns the signal into `GpuHandles::device_lost`, and the core autosaves and
 //!   shows the restart banner. `--simulate-device-loss N` raises the same signal.
@@ -15,7 +19,9 @@
 //!   both hosts; [`measure_frame_time`] times it at 800 x 500 (the software triangle budget of
 //!   plan 2.7). A7's render bridge replaces the scene with `terrane-view`.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use terrane_core::eval::sched::CancelFlag;
@@ -24,7 +30,10 @@ use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus, SelfTest};
 use terrane_core::registry::Registry;
 use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
+use terrane_gpu::calibrate;
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
+use terrane_gpu::selftest::{self, SelfTestReport};
+use terrane_gpu::store::GpuStore;
 
 use terrane_app_core::ctx::ComputeHandles;
 
@@ -84,20 +93,23 @@ pub struct ComputeRequest {
     pub window_adapter: Option<String>,
     /// The pool for the CPU parts of kernels (`gx.cpu`); the GPU lane when `None`.
     pub eval_pool: Option<Arc<EvalPool>>,
+    /// Folder of the self-test store; `None`: `TERRANE_GPU_STORE` or the user's cache folder.
+    pub store_dir: Option<PathBuf>,
 }
 
 /// The result of [`open_compute`]: the handles (if any device opened) and log lines.
 pub struct ComputeOpen {
     pub handles: Option<ComputeHandles>,
     pub notes: Vec<String>,
+    /// The background self-test, when one was started (the executor may be used). It applies
+    /// its results to the executor and logs a notice per failed kernel; join it only to wait.
+    pub selftest: Option<JoinHandle<SelfTestReport>>,
 }
 
 /// The kernel registry of the registered nodes, with every built-in kernel attached (and the
 /// trial pack's with the feature `trial-nodes`). Problems go to `notes`.
-pub fn kernel_registry(notes: &mut Vec<String>) -> GpuRegistry {
-    let mut nodes = Registry::new();
-    terrane_nodes::register_all(&mut nodes);
-    let mut kernels = GpuRegistry::for_nodes(&nodes);
+pub fn kernel_registry(nodes: &Registry, notes: &mut Vec<String>) -> GpuRegistry {
+    let mut kernels = GpuRegistry::for_nodes(nodes);
     terrane_gpu_kernels::attach(&mut kernels);
     #[cfg(feature = "trial-nodes")]
     terrane_pack_trial::attach_gpu(&mut kernels);
@@ -105,6 +117,13 @@ pub fn kernel_registry(notes: &mut Vec<String>) -> GpuRegistry {
         notes.push(format!("compute: kernel not attached: {p}"));
     }
     kernels
+}
+
+/// Every registered node (the registry the kernels are attached against).
+fn node_registry() -> Registry {
+    let mut nodes = Registry::new();
+    terrane_nodes::register_all(&mut nodes);
+    nodes
 }
 
 /// Open the compute executor on its own device. Never panics: with no usable Vulkan adapter it
@@ -148,9 +167,21 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
         match WgpuExecutor::open(opts) {
             Ok(exec) => {
                 let exec = Arc::new(exec);
-                let kernels = kernel_registry(&mut notes);
-                let gate = SoftwareGate::new(exec, allow);
+                let nodes = node_registry();
+                let kernels = Arc::new(kernel_registry(&nodes, &mut notes));
+                let gate = SoftwareGate::new(exec.clone(), allow);
                 let caps = gate.caps().clone();
+                // GP2: the stored calibration of this adapter and driver gives the measured
+                // cost model (else the static rule), its strip height and the bench report.
+                let store = match &req.store_dir {
+                    Some(d) => Some(GpuStore::new(d.clone())),
+                    None => GpuStore::from_env(),
+                };
+                let installed = calibrate::install(&exec, store.as_ref());
+                notes.push(installed.note());
+                if let Some(e) = &installed.store_error {
+                    notes.push(format!("compute: GPU store not used: {e}"));
+                }
                 notes.push(format!(
                     "compute: {} ({} kernels){}",
                     terrane_gpu::caps::summary_line(&caps),
@@ -161,12 +192,20 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
                         "; software adapter: Auto stays on the CPU (--gpu-allow-software to use it)"
                     }
                 ));
+                // A kernel runs on the GPU only after it passed the self-test on this adapter
+                // and driver; without this nothing would ever be planned on the GPU. Not
+                // started when the planner may not use the executor (software, not allowed).
+                let selftest = if caps.usable() && !kernels.is_empty() {
+                    start_selftest(exec, nodes, kernels.clone(), store, &mut notes)
+                } else {
+                    None
+                };
                 return ComputeOpen {
-                    handles: Some(ComputeHandles {
-                        executor: Arc::new(gate),
-                        kernels: Arc::new(kernels),
-                    }),
+                    handles: Some(
+                        ComputeHandles::new(Arc::new(gate), kernels).with_cost(installed.cost),
+                    ),
                     notes,
+                    selftest,
                 };
             }
             Err(e) => last_err = e.to_string(),
@@ -178,6 +217,57 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
     ComputeOpen {
         handles: None,
         notes,
+        selftest: None,
+    }
+}
+
+/// Load the stored self-test results of this adapter and driver now, and probe the missing
+/// kernels on a background thread named `terrane-gpu-selftest`.
+fn start_selftest(
+    exec: Arc<WgpuExecutor>,
+    nodes: Registry,
+    kernels: Arc<GpuRegistry>,
+    store: Option<GpuStore>,
+    notes: &mut Vec<String>,
+) -> Option<JoinHandle<SelfTestReport>> {
+    match &store {
+        Some(s) => match selftest::load_stored(&exec, &kernels, s) {
+            Ok(n) => notes.push(format!(
+                "compute: self-test: {n} of {} kernels known on this adapter",
+                kernels.len()
+            )),
+            Err(e) => notes.push(format!("compute: self-test store not used: {e}")),
+        },
+        None => notes.push("compute: self-test: no store folder; results are not kept".into()),
+    }
+    let nodes = Arc::new(nodes);
+    let spawned = std::thread::Builder::new()
+        .name("terrane-gpu-selftest".into())
+        .spawn(move || {
+            let dynexec: Arc<dyn GpuExecutor> = exec.clone();
+            let report = selftest::run(&dynexec, &nodes, &kernels, store.as_ref());
+            report.apply(&exec);
+            if report.probes_run() > 0 {
+                crate::log::info(&format!(
+                    "compute: self-test ran {} probe(s) on {}",
+                    report.probes_run(),
+                    report.key.adapter_name
+                ));
+            }
+            for n in report.notices() {
+                crate::log::warn(&n);
+            }
+            if let Some(e) = &report.store_error {
+                crate::log::warn(&format!("compute: self-test store: {e}"));
+            }
+            report
+        });
+    match spawned {
+        Ok(h) => Some(h),
+        Err(e) => {
+            notes.push(format!("compute: self-test not started ({e}); CPU"));
+            None
+        }
     }
 }
 
@@ -1018,7 +1108,11 @@ pub(crate) mod tests {
 
     #[test]
     fn compute_opens_on_lavapipe_but_auto_does_not_use_it() {
-        let open = open_compute(&ComputeRequest::default());
+        let store = tempfile::tempdir().unwrap();
+        let open = open_compute(&ComputeRequest {
+            store_dir: Some(store.path().to_path_buf()),
+            ..Default::default()
+        });
         let Some(h) = open.handles else {
             // No Vulkan: nothing panics, the app runs on the CPU.
             assert!(
@@ -1035,19 +1129,172 @@ pub(crate) mod tests {
             return;
         }
         assert!(!h.usable(), "software adapter not allowed");
+        assert!(
+            open.selftest.is_none(),
+            "not allowed: no self-test burns the CPU"
+        );
         static SPEC: NodeSpec = NodeSpec::new("test.node", "Test", "test");
         let params = Params::default();
         let snap = BackendSnapshot::take(Some(&h.setup(ComputePolicy::Auto)), JobSize::new(64, 64));
         let d = snap.plan(&NodeQuery::eval(&SPEC, &params, &["height"]));
         assert_eq!(d.cpu_reason, Some(CpuReason::SoftwareAdapter));
         // With --gpu-allow-software the gate opens.
+        let dir = tempfile::tempdir().unwrap();
         let open = open_compute(&ComputeRequest {
             allow_software: true,
+            store_dir: Some(dir.path().to_path_buf()),
             ..Default::default()
         });
+        assert!(open.selftest.is_some(), "allowed: the self-test starts");
         let h2 = open.handles.expect("opened before");
         assert!(h2.usable());
         assert!(h2.executor.status().adapter.is_empty() || !h2.adapter().is_empty());
+    }
+
+    /// M2 verify gpu: with `--gpu-allow-software` the app self-tests the kernels in the
+    /// background and then plans Noise, Blur and Thermal Erosion on the GPU (before, no kernel
+    /// was ever self-tested in the app, so every node stayed on the CPU: `SelfTestPending`).
+    /// A second start reads the stored results and runs no probe.
+    #[test]
+    fn allowed_software_adapter_runs_the_kernels_after_the_selftest() {
+        let dir = tempfile::tempdir().unwrap();
+        let req = ComputeRequest {
+            allow_software: true,
+            store_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let open = open_compute(&req);
+        let Some(h) = open.handles else {
+            eprintln!("no Vulkan compute device: skipped");
+            return;
+        };
+        let report = open
+            .selftest
+            .expect("the self-test starts on a usable executor")
+            .join()
+            .expect("the self-test thread does not panic");
+        let nodes = node_registry();
+        let size = JobSize::new(2048, 2048);
+        for (type_id, out) in [
+            ("basic.noise", "height"),
+            ("basic.blur", "height"),
+            ("erosion.thermal_erosion", "height"),
+        ] {
+            let r = report
+                .get(type_id)
+                .unwrap_or_else(|| panic!("{type_id} probed"));
+            assert_eq!(
+                r.outcome,
+                selftest::Outcome::Passed,
+                "{type_id}: {:?}",
+                r.record
+            );
+            assert!(r.ran);
+            let spec = nodes.spec(type_id).unwrap();
+            let params = Params::defaults(spec.params);
+            for policy in [ComputePolicy::Auto, ComputePolicy::GpuPreferred] {
+                let snap = BackendSnapshot::take(Some(&h.setup(policy)), size);
+                let d = snap.plan(&NodeQuery::eval(spec, &params, &[out]));
+                assert!(d.tag.is_gpu(), "{type_id} {policy:?}: {d:?}");
+            }
+            let snap = BackendSnapshot::take(Some(&h.setup(ComputePolicy::CpuOnly)), size);
+            let d = snap.plan(&NodeQuery::eval(spec, &params, &[out]));
+            assert_eq!(d.cpu_reason, Some(CpuReason::Policy));
+        }
+        // A second start: the stored results apply at once, no probe runs again.
+        let again = open_compute(&req);
+        let h2 = again.handles.expect("opened before");
+        let spec = nodes.spec("basic.noise").unwrap();
+        let params = Params::defaults(spec.params);
+        let snap = BackendSnapshot::take(Some(&h2.setup(ComputePolicy::Auto)), size);
+        assert!(
+            snap.plan(&NodeQuery::eval(spec, &params, &["height"]))
+                .tag
+                .is_gpu()
+        );
+        let rep2 = again.selftest.expect("started").join().unwrap();
+        assert_eq!(rep2.probes_run(), 0);
+    }
+
+    /// GP2 gap: the stored calibration reaches the engine. A calibration that says the CPU is
+    /// far faster for Noise turns the Auto plan at 2048 px to the CPU (`Cost`), where the
+    /// static rule plans the GPU (see the test above).
+    #[test]
+    fn a_stored_calibration_gives_the_engine_the_measured_cost_model() {
+        use terrane_core::gpu::cost::{CostTable, KernelCost};
+        let dir = tempfile::tempdir().unwrap();
+        let req = ComputeRequest {
+            allow_software: true,
+            store_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let open = open_compute(&req);
+        let Some(h) = open.handles else {
+            eprintln!("no Vulkan compute device: skipped");
+            return;
+        };
+        assert!(
+            open.notes.iter().any(|n| n.contains("cost model static")),
+            "{:?}",
+            open.notes
+        );
+        open.selftest.expect("started").join().expect("self-test");
+        let nodes = node_registry();
+        let spec = nodes.spec("basic.noise").unwrap();
+        let params = Params::defaults(spec.params);
+        let size = JobSize::new(2048, 2048);
+        let plan =
+            |h: &ComputeHandles| {
+                BackendSnapshot::take(Some(&h.setup(ComputePolicy::Auto)), size)
+                    .plan(&NodeQuery::eval(spec, &params, &["height"]))
+            };
+        assert!(plan(&h).tag.is_gpu(), "static rule: GPU");
+        let kspec = h
+            .kernels
+            .lookup("basic.noise")
+            .expect("noise kernel")
+            .spec();
+        let mut table = CostTable {
+            up_rate: 1e9,
+            down_rate: 1e9,
+            t_fixed_ns: 1e6,
+            ..CostTable::default()
+        };
+        table.set(
+            kspec,
+            KernelCost {
+                gpu_ns_per_px: 100.0,
+                cpu_wall_ns_per_px: 1.0,
+            },
+        );
+        let caps = h.executor.caps().clone();
+        let c = calibrate::Calibration {
+            table,
+            kernels: Vec::new(),
+            strip_rows: 64,
+            side: 1024,
+            cpu_threads: 3,
+            software: caps.is_software(),
+            adapter_kind: caps.kind,
+            notes: Vec::new(),
+        };
+        let store = GpuStore::new(dir.path());
+        calibrate::store_calibration(&store, &caps, &c).unwrap();
+        let again = open_compute(&req);
+        assert!(
+            again
+                .notes
+                .iter()
+                .any(|n| n.contains("cost model measured")),
+            "{:?}",
+            again.notes
+        );
+        let h2 = again.handles.expect("opened before");
+        if let Some(t) = again.selftest {
+            t.join().expect("self-test");
+        }
+        let d = plan(&h2);
+        assert_eq!(d.cpu_reason, Some(CpuReason::Cost), "{d:?}");
     }
 
     #[test]
@@ -1063,7 +1310,7 @@ pub(crate) mod tests {
     #[test]
     fn kernel_registry_has_no_problems() {
         let mut notes = Vec::new();
-        let _k = kernel_registry(&mut notes);
+        let _k = kernel_registry(&node_registry(), &mut notes);
         assert!(notes.is_empty(), "{notes:?}");
     }
 }

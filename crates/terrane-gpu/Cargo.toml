@@ -24,3 +24,5 @@ bytemuck.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# GP2: the trial kernels and nodes for the self-test and calibration tests (tests/policy.rs)
+terrane-pack-trial.workspace = true

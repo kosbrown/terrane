@@ -1,0 +1,344 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 2200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -1100.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 41
+          },
+          "warp": {
+            "t": "Float",
+            "v": 900.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 2600.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 8
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          240.0,
+          80.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Marsh",
+        "override_res": null,
+        "params": {
+          "falloff": {
+            "t": "Float",
+            "v": 10.0
+          },
+          "high": {
+            "t": "Float",
+            "v": 25.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          }
+        },
+        "pos": [
+          480.0,
+          200.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Topographic Map",
+        "override_res": null,
+        "params": {
+          "style": {
+            "t": "Enum",
+            "v": "topographic"
+          }
+        },
+        "pos": [
+          720.0,
+          0.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Hypsometric Map",
+        "override_res": null,
+        "params": {
+          "interval": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "style": {
+            "t": "Enum",
+            "v": "hypsometric"
+          }
+        },
+        "pos": [
+          720.0,
+          140.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Ink Map",
+        "override_res": null,
+        "params": {
+          "style": {
+            "t": "Enum",
+            "v": "ink"
+          }
+        },
+        "pos": [
+          720.0,
+          280.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Nautical Map",
+        "override_res": null,
+        "params": {
+          "grid": {
+            "t": "Bool",
+            "v": true
+          },
+          "style": {
+            "t": "Enum",
+            "v": "nautical"
+          }
+        },
+        "pos": [
+          720.0,
+          420.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Blueprint Map",
+        "override_res": null,
+        "params": {
+          "grid": {
+            "t": "Bool",
+            "v": true
+          },
+          "style": {
+            "t": "Enum",
+            "v": "blueprint"
+          }
+        },
+        "pos": [
+          720.0,
+          560.0
+        ],
+        "type": "carto.map_sheet"
+      }
+    ]
+  },
+  "name": "N19 map sheets",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      -600.0,
+      2000.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
