@@ -1,4 +1,5 @@
-//! HR6: Landform Classes, Terrain Metrics, Drainage Metrics and Map Clusters.
+//! HR6: Landform Classes, Terrain Metrics, Drainage Metrics and Map Clusters; HR13: Feature
+//! Select and multi-scale Curvature.
 //!
 //! - analytic cases through `MemBackend` (geomorphons of cones, ridges, valleys, pits and
 //!   planes; the position index of a plane; the ruggedness index and rugosity of a plane against
@@ -8,11 +9,19 @@
 //!   their hillshades, and the CLI fixture `tests/fixtures/m25/HR6.terrane`;
 //! - an ignored speed test for the cost table of docs/nodes/datamaps.md.
 //!
+//! HR13 (Feature Select and Curvature's `scales`): Curvature with one scale against goldens
+//! blessed before the change (bit-exact); Feature Select analytic cases (Blob finds the centres
+//! of Gaussian bumps at the chosen scale, Valley marks the floor of a V valley, Soil and rock,
+//! Facing slope on a cone, Seam of two planes); rule 4 of every mode; goldens of every mode;
+//! the CLI fixture `tests/fixtures/m25/HR13.terrane`; an ignored conformance run of the two
+//! nodes (any tier) and an ignored speed table.
+//!
 //! `TERRANE_BLESS=1 cargo test -p terrane-pack-datamaps --test metrics` rewrites the goldens
 //! and the fixture.
 
 #![allow(clippy::unwrap_used)]
 
+use glam::DVec2;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -754,4 +763,465 @@ fn curvature_with_one_scale_equals_the_old_golden() {
                 .unwrap_or_else(|err| panic!("{err}"));
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// HR13: Feature Select, analytic cases
+// ---------------------------------------------------------------------------------------------
+
+/// The Feature Select mask of `set` on `r` from a height function (and `b` for Seam), the
+/// input grown by the node's halo.
+fn feature_mask(
+    set: Params,
+    r: Region,
+    z: impl Fn(f64, f64) -> f64,
+    b: Option<&dyn Fn(f64, f64) -> f64>,
+) -> Field {
+    use terrane_pack_datamaps::feature_select::{self, FeatureSelect};
+    let p = Params::normalize(feature_select::SPEC.params, &set).unwrap();
+    let halo = (FeatureSelect.halo_m(&p, r.px, "height") / r.px).ceil() as u32;
+    let mut backend = MemBackend::new(&feature_select::SPEC, r)
+        .with_params(&p)
+        .unwrap()
+        .input("height", height_of(r.expand_px(halo), z));
+    if let Some(b) = b {
+        backend = backend.input("b", height_of(r, b));
+    }
+    backend.run(&FeatureSelect).unwrap();
+    let m = backend.output_field("mask").unwrap().as_ref().clone();
+    assert!(m.data().iter().all(|v| (0.0..=1.0).contains(v)));
+    m
+}
+
+/// The mask value at world position `(x, y)`.
+fn mask_at(m: &Field, x: f64, y: f64) -> f32 {
+    let r = m.region;
+    let [ix, iy] = r.world_px();
+    let px = (x / r.px).floor() as i64 - ix;
+    let py = (y / r.px).floor() as i64 - iy;
+    m.get(px as u32, py as u32, 0).unwrap()
+}
+
+/// The world position of the largest mask value.
+fn argmax(m: &Field) -> (f64, f64) {
+    let (mut best, mut at) = (f32::NEG_INFINITY, 0usize);
+    for (i, &v) in m.data().iter().enumerate() {
+        if v > best {
+            best = v;
+            at = i;
+        }
+    }
+    let p = m.region.pixel_center(
+        (at as u32 % m.region.w) as i64,
+        (at as u32 / m.region.w) as i64,
+    );
+    (p.x, p.y)
+}
+
+/// A Gaussian bump of `height_m` and size (standard deviation) `size_m` at `c`.
+fn bump(x: f64, y: f64, c: (f64, f64), size_m: f64, height_m: f64) -> f64 {
+    let (dx, dy) = (x - c.0, y - c.1);
+    height_m * terrane_core::ops::fmath::exp64(-(dx * dx + dy * dy) / (2.0 * size_m * size_m))
+}
+
+#[test]
+fn blob_finds_the_centres_of_bumps_at_the_chosen_scale() {
+    // Two bumps of the same height: one of 100 m at (-300, 0), one of 400 m at (500, 0).
+    let small = (-300.0, 0.0);
+    let large = (500.0, 0.0);
+    let z = |x: f64, y: f64| bump(x, y, small, 100.0, 50.0) + bump(x, y, large, 400.0, 50.0);
+    let r = Region::on_grid(10.0, -100, -100, 200, 200);
+    let blob = |radius: f64, dark: bool| {
+        let set = Params::new()
+            .with("mode", e("blob"))
+            .with("radius", f(radius))
+            .with("threshold", f(1.0))
+            .with("dark", ParamValue::Bool(dark));
+        feature_mask(set, r, z, None)
+    };
+    // At 100 m the small bump answers most strongly, at its centre.
+    let m = blob(100.0, false);
+    let (x, y) = argmax(&m);
+    assert!((x - small.0).abs() <= 10.0 && y.abs() <= 10.0, "{x} {y}");
+    assert!(mask_at(&m, small.0, 0.0) > 2.0 * mask_at(&m, large.0, 0.0));
+    // At 400 m the large one.
+    let m = blob(400.0, false);
+    let (x, y) = argmax(&m);
+    assert!((x - large.0).abs() <= 10.0 && y.abs() <= 10.0, "{x} {y}");
+    assert!(mask_at(&m, large.0, 0.0) > mask_at(&m, small.0, 0.0));
+    // Dark blobs: a pit is found, a bump is not.
+    let pit = |x: f64, y: f64| -bump(x, y, small, 100.0, 50.0);
+    let set = Params::new()
+        .with("mode", e("blob"))
+        .with("radius", f(100.0))
+        .with("dark", ParamValue::Bool(true));
+    let m = feature_mask(set.clone(), r, pit, None);
+    assert_eq!(mask_at(&m, small.0, 0.0), 1.0);
+    let m = feature_mask(set, r, z, None);
+    assert_eq!(mask_at(&m, small.0, 0.0), 0.0);
+}
+
+/// A V valley along y: floor at x = 0, walls rising 0.2 m per metre, the edge rounded so the
+/// floor is a smooth trough.
+fn v_valley(x: f64, _y: f64) -> f64 {
+    0.2 * (x * x + 50.0 * 50.0).sqrt()
+}
+
+#[test]
+fn valley_marks_the_floor_of_a_v_valley() {
+    let r = Region::on_grid(10.0, -150, -10, 300, 20);
+    let set = Params::new()
+        .with("mode", e("valley"))
+        .with("radius", f(100.0));
+    let m = feature_mask(set, r, v_valley, None);
+    // The floor is selected, the walls (11 degrees of straight slope, no bend) and the plain
+    // far away are not.
+    assert!(mask_at(&m, 0.0, 0.0) > 0.9, "{}", mask_at(&m, 0.0, 0.0));
+    assert!(mask_at(&m, 1200.0, 0.0) < 0.05);
+    assert!(mask_at(&m, -1200.0, 0.0) < 0.05);
+    // A crest (the valley upside down) is no valley.
+    let m = feature_mask(
+        Params::new()
+            .with("mode", e("valley"))
+            .with("radius", f(100.0)),
+        r,
+        |x, y| -v_valley(x, y),
+        None,
+    );
+    assert!(m.data().iter().all(|&v| v < 1e-3));
+    // Steep walls: the same valley 5 times deeper is too steep for the default 25 degrees.
+    let m = feature_mask(
+        Params::new()
+            .with("mode", e("valley"))
+            .with("radius", f(100.0)),
+        r,
+        |x, y| 5.0 * v_valley(x, y),
+        None,
+    );
+    assert!(mask_at(&m, 600.0, 0.0) < 1e-3);
+    assert!(mask_at(&m, 0.0, 0.0) > 0.9);
+}
+
+#[test]
+fn soil_on_the_floor_and_rock_on_the_crest_and_steep_walls() {
+    let r = Region::on_grid(10.0, -150, -10, 300, 20);
+    let soil = |z: &dyn Fn(f64, f64) -> f64| {
+        let set = Params::new()
+            .with("mode", e("soil_and_rock"))
+            .with("radius", f(100.0))
+            .with("scales", ParamValue::Int(2));
+        feature_mask(set, r, z, None)
+    };
+    let m = soil(&v_valley);
+    assert!(mask_at(&m, 0.0, 0.0) > 0.99, "floor");
+    assert!(mask_at(&m, 900.0, 0.0) > 0.99, "gentle straight wall");
+    let m = soil(&|x, y| -v_valley(x, y));
+    assert!(mask_at(&m, 0.0, 0.0) < 0.01, "crest");
+    let m = soil(&|x, y| 5.0 * v_valley(x, y));
+    assert!(mask_at(&m, 900.0, 0.0) < 0.01, "steep wall");
+}
+
+#[test]
+fn facing_slope_on_a_cone() {
+    // A cone of 1000 m around the world centre: its flanks face away from the centre.
+    let world = WorldInfo::default();
+    let c = (world.rect.min + world.rect.max) * 0.5;
+    let cone = |x: f64, y: f64| 1000.0 - 0.3 * (c - DVec2::new(x, y)).length();
+    let r = Region::on_grid(
+        20.0,
+        (c.x / 20.0) as i64 - 100,
+        (c.y / 20.0) as i64 - 100,
+        200,
+        200,
+    );
+    let facing = |away: bool, point: [f64; 2]| {
+        let set = Params::new()
+            .with("mode", e("facing_slope"))
+            .with("radius", f(40.0))
+            .with("away", ParamValue::Bool(away))
+            .with("point", ParamValue::Vec2(point));
+        feature_mask(set, r, cone, None)
+    };
+    let away = facing(true, [0.5, 0.5]);
+    let toward = facing(false, [0.5, 0.5]);
+    for (dx, dy) in [(1000.0, 0.0), (-700.0, 700.0), (0.0, -1500.0)] {
+        assert!(mask_at(&away, c.x + dx, c.y + dy) > 0.99);
+        assert!(mask_at(&toward, c.x + dx, c.y + dy) < 1e-3);
+    }
+    // A point far to the east: the eastern flank faces it, the western faces away.
+    let east = facing(false, [1.0, 0.5]);
+    assert!(mask_at(&east, c.x + 1000.0, c.y) > 0.99);
+    assert!(mask_at(&east, c.x - 1000.0, c.y) < 1e-3);
+    // The northern and southern flanks face across: about half.
+    let side = mask_at(&east, c.x, c.y + 1000.0);
+    assert!(side < 0.2, "{side}");
+}
+
+#[test]
+fn seam_marks_where_two_heights_meet() {
+    // Two planes crossing along x = 0: a rises 0.1 m per metre, b is flat at 0.
+    let r = Region::on_grid(10.0, -50, -5, 100, 10);
+    let set = Params::new()
+        .with("mode", e("seam"))
+        .with("tolerance", f(20.0));
+    let m = feature_mask(set.clone(), r, |x, _| 0.1 * x, Some(&|_, _| 0.0));
+    assert!(mask_at(&m, 5.0, 0.0) > 0.99);
+    assert_eq!(mask_at(&m, 300.0, 0.0), 0.0);
+    assert_eq!(mask_at(&m, -300.0, 0.0), 0.0);
+    assert!((mask_at(&m, 105.0, 0.0) - 0.5).abs() < 0.05);
+    // Without Height B nothing is selected.
+    let m = feature_mask(set, r, |x, _| 0.1 * x, None);
+    assert!(m.data().iter().all(|&v| v == 0.0));
+}
+
+/// Rules 1-11 for the nodes HR13 added or changed (Feature Select, Curvature), in the tier of
+/// `TERRANE_TIER` (ignored: the pack's `check_pack_conformance` covers the quick tier):
+/// `TERRANE_TIER=full cargo test -p terrane-pack-datamaps --test metrics -- --ignored hr13_conformance`.
+#[test]
+#[ignore = "conformance of the HR13 nodes; see the doc comment"]
+fn hr13_conformance() {
+    use terrane_pack_datamaps::curvature::Curvature;
+    use terrane_pack_datamaps::feature_select::FeatureSelect;
+    let report = terrane_testkit::conformance::check_pack(
+        |r| {
+            r.add(FeatureSelect);
+            r.add(Curvature);
+        },
+        terrane_testkit::cfg::Tier::from_env(),
+    );
+    for n in &report.nodes {
+        for a in &n.accuracy {
+            println!(
+                "{} accuracy (3b vs full resolution): port {} context {} rel rms {:.5} rel max {:.5}",
+                n.type_id, a.port, a.context_res, a.rel_rms, a.rel_max
+            );
+        }
+    }
+    report.assert_ok();
+}
+
+// ---------------------------------------------------------------------------------------------
+// HR13: Feature Select on the fixture terrain (coherence and goldens)
+// ---------------------------------------------------------------------------------------------
+
+/// One setting per mode, as shown in the goldens: (name, params).
+fn feature_cases() -> Vec<(&'static str, Params)> {
+    let mode = |m: &str| Params::new().with("mode", e(m));
+    vec![
+        ("valley", mode("valley")),
+        (
+            "blob",
+            mode("blob")
+                .with("radius", f(300.0))
+                .with("threshold", f(0.3)),
+        ),
+        (
+            "facing_slope",
+            mode("facing_slope")
+                .with("radius", f(100.0))
+                .with("point", ParamValue::Vec2([0.3, 0.6])),
+        ),
+        ("seam", mode("seam").with("tolerance", f(200.0))),
+        (
+            "soil_and_rock",
+            mode("soil_and_rock").with("radius", f(200.0)),
+        ),
+    ]
+}
+
+/// The Feature Select mask of `set` on the default world at `res` px: Height and Height B (for
+/// Seam) are two testkit `Rolling` terrains (band-limited, so rule 4 is meaningful).
+fn feature_on_world(set: &Params, res: u32) -> Field {
+    use terrane_pack_datamaps::feature_select::{self, FeatureSelect};
+    use terrane_testkit::fixtures::{Terrain, terrain};
+    let world = WorldInfo::default();
+    let r = world.grid_region(res);
+    let p = Params::normalize(feature_select::SPEC.params, set).unwrap();
+    let halo = (FeatureSelect.halo_m(&p, r.px, "height") / r.px).ceil() as u32;
+    let mut b = MemBackend::new(&feature_select::SPEC, r)
+        .with_params(&p)
+        .unwrap()
+        .input(
+            "height",
+            terrain(Terrain::Rolling, 7, &world, r.expand_px(halo)),
+        )
+        .input("b", terrain(Terrain::Rolling, 3, &world, r));
+    b.run(&FeatureSelect).unwrap();
+    b.output_field("mask").unwrap().as_ref().clone()
+}
+
+/// Rule 4 for every mode (the harness checks the default mode only): the 256 px mask against
+/// the 512 px mask box-filtered to 256 px, RMS within 0.02 of the mask range.
+#[test]
+fn feature_masks_agree_across_resolutions() {
+    use terrane_testkit::metrics::{box_down, field_diff};
+    let mut worst = Vec::new();
+    for (name, set) in feature_cases() {
+        let lo = feature_on_world(&set, 256);
+        let hi = box_down(&feature_on_world(&set, 512), 2).unwrap();
+        let d = field_diff(&lo, &hi).unwrap();
+        let rms = d.rms; // the mask range is 0..1
+        println!("Feature Select {name}: rms 256 vs 512 px {rms:.4}");
+        worst.push((name, rms));
+    }
+    for (name, rms) in worst {
+        assert!(rms <= 0.02, "{name}: {rms}");
+    }
+}
+
+/// Goldens at 256 px (64 m) of every mode, with hillshades and false colours.
+#[test]
+fn goldens_of_feature_select() {
+    for (name, set) in feature_cases() {
+        let mask = feature_on_world(&set, 256);
+        assert!(mask.all_finite(), "{name}");
+        let (lo, hi) = mask.min_max(0).unwrap();
+        assert!(hi > lo, "{name} is constant");
+        check_golden(&format!("feature_select_{name}"), "mask", &mask);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// HR13: the CLI fixture
+// ---------------------------------------------------------------------------------------------
+
+fn hr13_project_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m25/HR13.terrane")
+}
+
+/// The HR13 fixture: the terrain of the HR6 fixture ("Terrain" = "Mountains" + "Hills") and
+/// every Feature Select mode on it, plus Curvature with one and three scales. Labels:
+/// "Valleys", "Hills Blobs" (Blob, 400 m), "Pits" (Blob, dark), "Island Flanks" (Facing
+/// slope, away from the centre), "Seam" (where the Terrain meets "Plateau", a constant
+/// 1500 m: the seam of a max blend of the two), "Soil and Rock", "Curvature" (one scale,
+/// default) and "Curvature 3 Scales".
+pub fn hr13_project() -> Project {
+    let mut p = project();
+    p.name = "HR13 feature select and multi-scale curvature".into();
+    let terrain = by_label(&p, "Terrain");
+    let g = &mut p.graph;
+    let x = 960.0;
+    let plateau = node(
+        g,
+        "basic.constant",
+        "Plateau",
+        [720.0, 720.0],
+        &[("height", f(1500.0))],
+    );
+    let nodes = [
+        (
+            "Valleys",
+            "datamaps.feature_select",
+            vec![("mode", e("valley")), ("radius", f(150.0))],
+        ),
+        (
+            "Hills Blobs",
+            "datamaps.feature_select",
+            vec![
+                ("mode", e("blob")),
+                ("radius", f(400.0)),
+                ("threshold", f(0.2)),
+            ],
+        ),
+        (
+            "Pits",
+            "datamaps.feature_select",
+            vec![
+                ("mode", e("blob")),
+                ("radius", f(250.0)),
+                ("threshold", f(0.2)),
+                ("dark", ParamValue::Bool(true)),
+            ],
+        ),
+        (
+            "Island Flanks",
+            "datamaps.feature_select",
+            vec![
+                ("mode", e("facing_slope")),
+                ("radius", f(100.0)),
+                ("away", ParamValue::Bool(true)),
+            ],
+        ),
+        (
+            "Seam",
+            "datamaps.feature_select",
+            vec![("mode", e("seam")), ("tolerance", f(60.0))],
+        ),
+        (
+            "Soil and Rock",
+            "datamaps.feature_select",
+            vec![
+                ("mode", e("soil_and_rock")),
+                ("radius", f(100.0)),
+                ("max_slope", f(35.0)),
+            ],
+        ),
+        ("Curvature", "datamaps.curvature", vec![]),
+        (
+            "Curvature 3 Scales",
+            "datamaps.curvature",
+            vec![("scales", ParamValue::Int(3))],
+        ),
+    ];
+    for (i, (label, type_id, set)) in nodes.into_iter().enumerate() {
+        let id = node(g, type_id, label, [x, 120.0 * i as f32], &set);
+        wire(g, terrain, "height", id, "height");
+        if label == "Seam" {
+            wire(g, plateau, "height", id, "b");
+        }
+    }
+    p
+}
+
+/// The CLI fixture `tests/fixtures/m25/HR13.terrane` is the graph of [`hr13_project`]
+/// (`TERRANE_BLESS=1` writes it), and it passes the graph check.
+#[test]
+fn hr13_fixture_project_is_the_code_graph() {
+    let path = hr13_project_path();
+    let built = hr13_project();
+    if bless_requested() {
+        built.save(&path).unwrap();
+    }
+    let loaded = Project::load(&path)
+        .unwrap_or_else(|err| panic!("{}: {err} (TERRANE_BLESS=1 writes it)", path.display()));
+    assert_eq!(
+        loaded.project.graph, built.graph,
+        "the file differs from the built project"
+    );
+    let issues = loaded.project.graph.check(&registry());
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+/// Speed of Feature Select (every mode, defaults) and Curvature (1 and 3 scales) for the cost
+/// table of docs/nodes/datamaps.md: 1024 px of 16 m, one thread.
+#[test]
+#[ignore = "speed table; run with --ignored --nocapture"]
+fn hr13_speed_table() {
+    use terrane_pack_datamaps::curvature::{self, Curvature};
+    use terrane_pack_datamaps::feature_select::{self, FeatureSelect};
+    let pool = terrane_core::eval::threads::EvalPool::new("speed", 1, 0).unwrap();
+    pool.install(|| {
+        for (mode, _) in feature_select::MODES {
+            let p = Params::normalize(
+                feature_select::SPEC.params,
+                &Params::new().with("mode", e(mode)),
+            )
+            .unwrap();
+            let halo = feature_select::Settings::from_params(&p)
+                .unwrap()
+                .halo_px(16.0);
+            let ns = ns_per_px(&FeatureSelect, &feature_select::SPEC, &p, halo);
+            println!("Feature Select {mode} (defaults): {ns:.0} ns/px");
+        }
+        for scales in [1, 3, 4] {
+            let p = Params::normalize(
+                curvature::SPEC.params,
+                &Params::new().with("scales", ParamValue::Int(scales)),
+            )
+            .unwrap();
+            let halo = (Curvature.halo_m(&p, 16.0, "height") / 16.0).ceil() as u32;
+            let ns = ns_per_px(&Curvature, &curvature::SPEC, &p, halo);
+            println!("Curvature scales {scales} (scale 50 m): {ns:.0} ns/px");
+        }
+    });
 }

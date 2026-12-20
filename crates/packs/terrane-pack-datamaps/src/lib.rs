@@ -3,7 +3,7 @@
 //! | Type id | Label | Locality | Outputs |
 //! |---|---|---|---|
 //! | `datamaps.slope` | Slope | Halo (blur + 1 px) | `mask`, `slope` (degrees) |
-//! | `datamaps.curvature` | Curvature | Halo (blur + 1 px) | `mask`, `curvature` (1/m) |
+//! | `datamaps.curvature` | Curvature | Halo (blur of the largest scale + 1 px) | `mask`, `curvature` (1/m) |
 //! | `datamaps.occlusion` | Occlusion | Halo (<= 256 px) + context field (far field) | `mask` |
 //! | `datamaps.sun_shadow` | Sun Shadow | Halo (<= 256 px) + context field (far field) | `mask` (lit), `light` |
 //! | `datamaps.sun_exposure` | Sun Exposure | Halo (<= 256 px) + context field (far field) | `mask`, `hours` |
@@ -14,6 +14,7 @@
 //! | `datamaps.terrain_metrics` | Terrain Metrics | Halo (radius) | `metric` |
 //! | `datamaps.drainage_metrics` | Drainage Metrics | Global (+ 1 px halo) | `wetness`, `valley_width` (metres) |
 //! | `datamaps.map_clusters` | Map Clusters | Global | `class` (1..k), `masks` |
+//! | `datamaps.feature_select` | Feature Select | Halo (3 x the largest scale + 1 px) | `mask` |
 //!
 //! [`display`] holds the default display gradients of the standard outputs. User docs:
 //! `docs/nodes/datamaps.md`.
@@ -27,6 +28,7 @@ pub mod curvature;
 pub mod direction_hue;
 pub mod display;
 pub mod drainage_metrics;
+pub mod feature_select;
 pub mod landform_classes;
 pub mod map_clusters;
 pub mod occlusion;
@@ -39,7 +41,7 @@ pub mod terrain_metrics;
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 12;
+pub const NODE_COUNT: usize = 13;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -55,6 +57,7 @@ pub fn register(r: &mut Registry) {
     r.add(terrain_metrics::TerrainMetrics);
     r.add(drainage_metrics::DrainageMetrics);
     r.add(map_clusters::MapClusters);
+    r.add(feature_select::FeatureSelect);
 }
 
 #[cfg(test)]
@@ -120,6 +123,7 @@ mod tests {
             ("datamaps.terrain_metrics", "Terrain Metrics"),
             ("datamaps.drainage_metrics", "Drainage Metrics"),
             ("datamaps.map_clusters", "Map Clusters"),
+            ("datamaps.feature_select", "Feature Select"),
         ];
         for (id, label) in want {
             assert_eq!(r.spec(id).map(|s| s.label), Some(label), "{id}");

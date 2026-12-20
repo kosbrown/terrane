@@ -2,8 +2,9 @@
 
 Data map nodes read a height field and make masks and maps from it: how steep, how bent, how
 much sky or sun a place sees, where soil lies, which way the ground faces, how exposed a
-coast is to waves, which landform a place is, how rough it is, where water collects, and which
-pixels are alike over several maps. Their outputs
+coast is to waves, which landform a place is, how rough it is, where water collects, which
+pixels are alike over several maps, and where one kind of feature (valley floors, bumps, slopes
+facing a point, the seam of a blend, soil or rock) lies. Their outputs
 feed colouring, scattering and masks. All nodes run on the CPU; the CPU result is the
 reference. Occlusion gets a GPU kernel later (GP5), which must match the CPU result.
 
@@ -16,6 +17,7 @@ Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the tes
 | Slope (Scale 0) | `datamaps.slope` | Halo (1 px + blur) | 16 | 11 |
 | Slope (Scale 100 m) | | | 27 | 15 |
 | Curvature (Scale 50 m) | `datamaps.curvature` | Halo (1 px + blur) | 21 | 11 |
+| Curvature, Scales 3 / 4 (HR13) | | Halo (1 px + blur of the largest scale) | 50 / 80 | |
 | Occlusion, Preview | `datamaps.occlusion` | Halo (up to 256 px) + context | 1598 | 426 |
 | Occlusion, Final | | | 6330 | 1621 |
 | Occlusion, Final, Radius 5000 m | | | 7456 | 1984 |
@@ -35,6 +37,11 @@ Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the tes
 | Terrain Metrics, Position index, Radius 2000 m | | | 784 | |
 | Terrain Metrics, Ruggedness index (300 m) | | Halo (radius + blur) | 59 | |
 | Terrain Metrics, Rugosity (300 m) | | | 116 | |
+| Feature Select, Valley (Radius 150 m, 3 scales) | `datamaps.feature_select` | Halo (3 x largest scale + 1 px) | 110 | |
+| Feature Select, Soil and rock (150 m, 3 scales) | | | 108 | |
+| Feature Select, Blob (150 m) | | Halo (3 x radius + 1 px) | 19 | |
+| Feature Select, Facing slope (150 m) | | | 30 | |
+| Feature Select, Seam | | Halo (none) | pointwise, not measured | |
 
 Occlusion is the slow node: it scans 16 (or 32) directions around each pixel. Sun Exposure with
 shadows runs one shadow sweep per sample, so it costs about Samples x Sun Shadow / 1.5.
@@ -44,7 +51,7 @@ pixel (land pixels are nearly free), so its cost grows with Directions and with 
 water; with Wind Direction on, only the rays within 45 degrees of the wind are cast. The CLI
 builds it at 1024 px in about 4 s (no wind) and 1.4 s (wind). The HR6 nodes were measured
 single-threaded only (`cargo test -p terrane-pack-datamaps --test metrics -- --ignored
-speed_table --nocapture`). Landform Classes costs about 4 ns per sample (8 directions x steps) plus the
+speed_table --nocapture`; the HR13 rows with `hr13_speed_table`). Landform Classes costs about 4 ns per sample (8 directions x steps) plus the
 smoothing; the position index grows with the radius (two reads per disc row). The two Global
 nodes pay mostly in `prepare` at S: Drainage Metrics with the fixture terrain takes 1.2 s at
 S = 1024 and about 4.5 s at S = 2048 (the CLI at 1024 px with the default context 4096, 4
@@ -74,9 +81,17 @@ Shows how the ground bends. Hollows and valleys are concave. Crests and ridges a
 - **Show**: Both shows crests dark and hollows bright around a middle grey. Convex shows only
   crests. Concave shows only hollows.
 - **Bend Radius**: a bend this tight (radius in metres) gives a full mask. Default 150 m.
+- **Scales** (HR13): measures the bend at 1 to 4 sizes (Scale, 2 x, 4 x, 8 x Scale) and
+  averages them, each weighted by its size (`curvature_i * 2^i`: the scale-normalised
+  curvature, so a large and a small feature of the same shape weigh alike; Koenderink and van
+  Doorn 1992, "Surface shape and curvature scales"). Large and small features then show
+  together. Default 1: the one-scale result, bit for bit as before (checked against goldens
+  blessed before the change). With Scale 0 there is only one scale.
 
-Outputs: **Mask** and **Curvature** (in 1/m, positive in hollows). The value comes from the
-Zevenbergen and Thorne fit (`ops::gradient`).
+Outputs: **Mask** and **Curvature** (in 1/m, positive in hollows; with several scales in 1/m at
+the first scale). The value comes from the Zevenbergen and Thorne fit (`ops::gradient`).
+Halo: the blur of the largest scale (3 x Scale x 2^(Scales - 1)) plus one pixel. Cost: one blur
+and one 3 x 3 pass per scale (about 13, 50 and 80 ns/px for 1, 3 and 4 scales at Scale 50 m).
 
 ## Occlusion
 
@@ -328,6 +343,63 @@ Limits: the edges follow the inputs, so a noisy input (a raw slope map) gives sp
 that change with the resolution; smooth such inputs first (Slope's Scale). k-means finds a good
 grouping, not always the best one; a change of S, the seed or the inputs can move the centres.
 CPU only.
+
+## Feature Select
+
+Selects one kind of terrain feature as a mask (0..1). Every mode but Seam first smooths the
+height by Gaussians of the Radius (and larger), so it sees features of about that size and
+larger. "Normalised curvature" below is the general curvature (the Laplacian, positive where
+the ground is concave) times the Gaussian sigma it was measured at: a bend without units
+(height change over the size of the feature, per size), the same for a small and a large
+feature of the same shape, so one Threshold works at every Radius.
+
+- **Mode**:
+  - **Valley**: concave and gentle ground (valley floors). The normalised curvature is
+    averaged over the scales Radius x 1, 2, 4, 8 (Scales of them; the multi-scale curvature of
+    Koenderink and van Doorn 1992, shared with Curvature's Scales). Mask
+    `smoothstep(0, Threshold, bend) x gentle`.
+  - **Blob**: round bumps of about the Radius (or pits, with Dark Blobs): the scale-normalised
+    Laplacian of Gaussian (Lindeberg 1998, "Feature detection with automatic scale
+    selection"), `Radius^2 x Laplacian`, divided by the Radius. It is strongest at the centre
+    of a bump whose size (standard deviation) is the Radius. Mask
+    `smoothstep(0, Threshold, -Radius x Laplacian)`.
+  - **Facing slope**: slopes whose downhill direction points toward the Reference Point (the
+    inner walls of a crater around it) or, with Facing Away, away from it (the flanks of an
+    island). Mask `max(0, cos a) x smoothstep(0, Min Slope, slope)`, `a` the angle between the
+    downhill direction and the direction to the point.
+  - **Seam**: where Height and Height B are within the Tolerance of each other, for example
+    the two inputs of a blend: `1 - smoothstep(0, Tolerance, |a - b|)`. Pointwise. Without
+    Height B the mask is 0.
+  - **Soil and rock**: 1 (soil) on concave, straight and gentle ground, 0 (rock) on convex or
+    steep ground: `smoothstep(-Threshold, 0, bend) x gentle`, bend as for Valley.
+- **Radius** (not Seam): size of the features in metres, the Gaussian sigma of the first scale.
+  Default 150 m.
+- **Scales** (Valley, Soil and rock): 1 to 4 sizes, default 3.
+- **Threshold** (Valley, Blob, Soil and rock): the normalised bend of a full mask, default 0.05
+  (5 m over 100 m). Raise it for strong relief (Blob on mountains: 0.2-0.3).
+- **Max Slope** (Valley, Soil and rock): `gentle` is 1 below half of it and 0 at it, default 25
+  degrees.
+- **Dark Blobs** (Blob): pits instead of bumps.
+- **Reference Point** (Facing slope): as a fraction of the world, default the centre (0.5, 0.5).
+- **Facing Away** (Facing slope); **Min Slope** (Facing slope): flatter ground fades out,
+  default 5 degrees.
+- **Tolerance** (Seam): metres, default 20.
+
+Inputs: **Height**, **Height B** (optional, Seam only). Output: **Mask**. The slope of the gentle
+factor and of Facing slope is measured on the ground smoothed by the Radius.
+
+Halo: 3 x the largest Gaussian sigma plus one pixel (Radius x 2^(Scales - 1) for Valley and Soil
+and rock, the Radius for Blob and Facing slope); none for Seam. Cost: one Gaussian blur and one
+3 x 3 pass per scale, plus one blur for the slope (110 ns/px for Valley at the defaults on 16 m
+pixels, 19 for Blob, 30 for Facing slope, Seam is pointwise; `NodeCost` 120).
+
+Limits: a mask of features narrower than a few pixels changes with the resolution, as any thin
+mask does: keep the Radius at 2 pixels or more, and the Seam band (Tolerance over the slope of
+`a - b`) a few pixels wide. With these, the 256 px mask matches the 512 px one within an RMS of
+0.02 for every mode (`tests/metrics.rs`, `feature_masks_agree_across_resolutions`; measured
+0.004-0.018). Strong relief saturates Blob and Valley at the default Threshold. Large radii with
+4 scales need a large halo (8 x 3 x Radius): the evaluator then computes the node on a coarser
+level. CPU only.
 
 ## Default display gradients
 

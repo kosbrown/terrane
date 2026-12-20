@@ -9,18 +9,44 @@
 //! - Convex: `mask = clamp(-k, 0, 1)` (crests and ridges);
 //! - Concave: `mask = clamp(k, 0, 1)` (hollows and valleys).
 //!
-//! Halo: the blur's halo plus one pixel. Exact for quadratic surfaces (a Gaussian adds only a
-//! constant to a quadratic, so the curvature does not change).
+//! **Scales** (HR13): with `scales = n > 1` the curvature is measured at the `n` Gaussian scales
+//! `scale * 2^i` (`i = 0..n`) and combined as the mean of the scale-normalised curvatures
+//! `c_i * 2^i` (curvature times the scale over the first scale, so features of every size weigh
+//! alike: the curvature of a feature falls as one over its size). This is the multi-scale view of
+//! surface shape of Koenderink and van Doorn 1992 ("Surface shape and curvature scales", Image
+//! and Vision Computing 10(8)). The value stays in 1/m at the first scale. With `n = 1` (the
+//! default) the result is the one-scale curvature, bit for bit; with `scale = 0` there is only
+//! one scale to measure, so `n` is ignored.
+//!
+//! Halo: the blur's halo of the largest scale plus one pixel. Exact for quadratic surfaces (a
+//! Gaussian adds only a constant to a quadratic, so the curvature does not change at any scale).
 
 use crate::common::{input, map1, number, scale_param, smoothed_surface, surface_halo_px, unit01};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{FieldKind, Unit};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::ops::gradient::{self, Curvature as Kind};
 use terrane_core::params::{ParamKind, ParamSpec, Params, UiHint};
+use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+
+/// Most scales of the `scales` parameter (and of Feature Select).
+pub const MAX_SCALES: i64 = 4;
+
+/// The `scales` spec: how many doubling Gaussian scales the curvature is averaged over.
+pub const fn scales_param(default: i64) -> ParamSpec {
+    ParamSpec::new(
+        "scales",
+        "Scales",
+        ParamKind::Int {
+            min: 1,
+            max: MAX_SCALES,
+            default,
+        },
+    )
+}
 
 const KINDS: &[(&str, &str)] = &[
     ("general", "General"),
@@ -64,6 +90,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .help("A bend this tight (radius in metres) gives a full mask. Larger values show gentler bends."),
+    scales_param(1).help("Measures the bend at this many sizes (Scale, 2 x Scale, 4 x Scale, 8 x Scale) and averages them, each weighted by its size, so large and small features show together. 1 measures at the Scale only."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
@@ -134,9 +161,10 @@ impl Node for Curvature {
     }
 
     fn halo_m(&self, p: &Params, px: f64, _input: &str) -> f64 {
-        p.float("scale")
-            .map(|s| surface_halo_px(s, px) as f64 * px)
-            .unwrap_or(px)
+        match (p.float("scale"), p.int("scales")) {
+            (Ok(s), Ok(n)) => surface_halo_px(largest_scale(s, n), px) as f64 * px,
+            _ => px,
+        }
     }
 
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
@@ -146,10 +174,10 @@ impl Node for Curvature {
         let kind = kind_of(p.choice("kind")?)?;
         let select = Select::of(p.choice("select")?)?;
         let scale = p.float("scale")?;
+        let scales = p.int("scales")?;
         let radius = p.float32("radius")?;
-        let surf = smoothed_surface(input(ctx, "height")?, r, scale)?;
-        ctx.cancelled()?;
-        let c = gradient::curvature(&surf, r, kind)?;
+        let height = input(ctx, "height")?;
+        let c = multi_scale_curvature(height, r, scale, scales, kind, &|| ctx.cancelled())?;
         if ctx.wants("mask") {
             let m = map1(FieldKind::Mask, Unit::None, &c, |v| select.mask(v, radius));
             ctx.set("mask", m);
@@ -157,6 +185,57 @@ impl Node for Curvature {
         ctx.set("curvature", c.with_unit(Unit::None));
         Ok(())
     }
+}
+
+/// The number of scales measured for `scale` and the `scales` parameter `n`: 1 when the scale
+/// is 0 (every scale would be the unsmoothed ground), else `n` clamped to `1..=MAX_SCALES`.
+pub fn effective_scales(scale_m: f64, n: i64) -> u32 {
+    if scale_m > 0.0 {
+        n.clamp(1, MAX_SCALES) as u32
+    } else {
+        1
+    }
+}
+
+/// The largest Gaussian sigma in metres of `scale_m` with `n` scales: `scale_m * 2^(n - 1)`.
+pub fn largest_scale(scale_m: f64, n: i64) -> f64 {
+    scale_m * (1u32 << (effective_scales(scale_m, n) - 1)) as f64
+}
+
+/// The curvature of `kind` (1/m, positive in hollows) on `out` from `height`, which must cover
+/// `out` grown by `surface_halo_px(largest_scale(scale_m, n))`: with one scale the curvature
+/// of the ground smoothed by `scale_m`; with more, the mean over the scales `scale_m * 2^i` of
+/// `curvature_i * 2^i` (see the module doc). `cancelled` is asked between the scales.
+pub fn multi_scale_curvature(
+    height: &Field,
+    out: Region,
+    scale_m: f64,
+    n: i64,
+    kind: Kind,
+    cancelled: &dyn Fn() -> Result<(), NodeError>,
+) -> Result<Field, NodeError> {
+    let scales = effective_scales(scale_m, n);
+    let surf = smoothed_surface(height, out, scale_m)?;
+    cancelled()?;
+    let first = gradient::curvature(&surf, out, kind)?;
+    if scales == 1 {
+        return Ok(first);
+    }
+    let mut sum = first;
+    for i in 1..scales {
+        cancelled()?;
+        let weight = (1u32 << i) as f32;
+        let surf = smoothed_surface(height, out, scale_m * weight as f64)?;
+        let c = gradient::curvature(&surf, out, kind)?;
+        for (s, v) in sum.data_mut().iter_mut().zip(c.data()) {
+            *s += v * weight;
+        }
+    }
+    let inv = 1.0 / scales as f32;
+    for s in sum.data_mut() {
+        *s *= inv;
+    }
+    Ok(sum)
 }
 
 #[cfg(test)]
@@ -240,6 +319,53 @@ mod tests {
             assert!((pr.get(x, y, 0).unwrap() as f64 - 2.0 * a).abs() < 1e-5);
             assert!((pl.get(x, y, 0).unwrap() as f64 + 2.0 * a).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn several_scales_average_the_normalised_curvature() {
+        // A bowl has the curvature 4a at every scale: with n scales the mean of 4a * 2^i.
+        let a = 0.0004;
+        let r = Region::on_grid(5.0, -6, -6, 12, 12);
+        for (n, factor) in [(1, 1.0), (2, 1.5), (3, 7.0 / 3.0), (4, 15.0 / 4.0)] {
+            let p = params("general", 10.0).with("scales", ParamValue::Int(n));
+            let halo = surface_halo_px(largest_scale(10.0, n), 5.0);
+            assert_eq!(
+                Curvature.halo_m(&Params::normalize(PARAMS, &p).unwrap(), 5.0, "height"),
+                halo as f64 * 5.0
+            );
+            let h = paraboloid(r.expand_px(halo), a, a, [0.0, 0.0]);
+            let (_, cv) = run(&p, h, r);
+            let want = 4.0 * a * factor;
+            for v in cv.data() {
+                assert!(
+                    ((*v as f64) - want).abs() / want < 2e-3,
+                    "{n}: {v} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_scale_is_the_old_curvature_and_scale_zero_has_one_scale() {
+        assert_eq!(effective_scales(0.0, 4), 1);
+        assert_eq!(effective_scales(10.0, 9), 4);
+        assert_eq!(largest_scale(10.0, 3), 40.0);
+        assert_eq!(largest_scale(0.0, 3), 0.0);
+        let r = Region::on_grid(4.0, 0, 0, 16, 16);
+        let h = Field::from_fn(FieldKind::Height, r.expand_px(40), |x, y, _| {
+            ((x * 7 + y * 13) % 11) as f32
+        });
+        let ok = || Ok(());
+        let old =
+            gradient::curvature(&smoothed_surface(&h, r, 30.0).unwrap(), r, Kind::Plan).unwrap();
+        let one = multi_scale_curvature(&h, r, 30.0, 1, Kind::Plan, &ok).unwrap();
+        assert!(old.bits_eq(&one));
+        let flat = multi_scale_curvature(&h, r, 0.0, 4, Kind::Plan, &ok).unwrap();
+        let unsmoothed =
+            gradient::curvature(&smoothed_surface(&h, r, 0.0).unwrap(), r, Kind::Plan).unwrap();
+        assert!(flat.bits_eq(&unsmoothed));
+        let stop = || Err(NodeError::Cancelled);
+        assert!(multi_scale_curvature(&h, r, 30.0, 2, Kind::Plan, &stop).is_err());
     }
 
     #[test]
