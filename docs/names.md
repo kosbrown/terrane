@@ -332,6 +332,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion bedrock modes | None, Input, From elevation and slope | HR9, M2.5 | proposed 2026-12-20, awaiting approval |
 | Water Bodies flood options | Fill basins, From point, Below level, Smooth over mask | HR10, M2.5 | proposed 2026-12-20, awaiting approval |
 | Flow spread options | Adaptive, Fixed | HR8, M2.5 | proposed 2026-12-20, awaiting approval |
+| Flow accumulation methods | Routed, Stochastic | HL6, M3 | proposed 2026-12-20, awaiting approval |
 | Hydraulic Erosion routing options | Single receiver, Random per iteration | HL5, M3 | proposed 2026-12-20, awaiting approval |
 | Coastline Shaper modes | Shore profile, Smooth shore | HL3, M3 | proposed 2026-12-20, awaiting approval |
 | Point Stamp shapes and blends | Crater, Cone, Dome, Island, Input; Max, Add | HL9, M3 | proposed 2026-12-20, awaiting approval |

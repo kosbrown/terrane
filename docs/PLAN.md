@@ -935,7 +935,7 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 
 **State on 2026-12-20:** P0, G1, M0, M1 and M2 are done (built and merged); I0 is a standing role; M2.5 is active; M3, M4 and M5 are planned. The Status column below says this per row; the JSON has `status`, `builtIn`, `report` and `statusNote` for each package and a `milestones` list.
 
-**Order from 2026-12-20.** M2.5 (Refinements) starts now and must merge before M3 starts. HG2 goes first: the names test accepts proposed rows, so the build agents can register nodes with the proposed labels. Then one agent per crate at a time: basic HR2, then HR3, then HR12, then HR7 (HR7 also changes the GP3 noise kernel; the HR12 kinds run on the CPU because the GP3 kernel declines them); datamaps HR5, then HR6, then HR13; erosion HR4, then HR9; water HR10; path HR11; landform HR14; app viewport HA1 (render bridge and preview requests); graph panel HA2. HR8 (adaptive MFD in `terrane-core` `ops::flow`) goes last, after HR4, HR9, HR10, HR5 and HR6, because it changes the flow goldens of the water, weather and datamaps packs. The user approves the new names (HG2) before the M2.5 merge. The later ideas HL1-HL31 run in M3, M4 and M5 after the packages they depend on (table below).
+**Order from 2026-12-20.** M2.5 (Refinements) starts now and must merge before M3 starts. HG2 goes first: the names test accepts proposed rows, so the build agents can register nodes with the proposed labels. Then one agent per crate at a time: basic HR2, then HR3, then HR12, then HR7 (HR7 also changes the GP3 noise kernel; the HR12 kinds run on the CPU because the GP3 kernel declines them); datamaps HR5, then HR6, then HR13; erosion HR4, then HR9; water HR10; path HR11; landform HR14; app viewport HA1 (render bridge and preview requests); graph panel HA2. HR8 (adaptive MFD in `terrane-core` `ops::flow`) goes last, after HR4, HR9, HR10, HR5, HR6 and HR13 (the datamaps crate is free then), because it changes the flow goldens of the water, weather and datamaps packs. The user approves the new names (HG2) before the M2.5 merge. The later ideas HL1-HL31 run in M3, M4 and M5 after the packages they depend on (table below).
 
 **Original order (M0 to M5, done up to M2):** P0 (plan page). M0: E0a, then E0b, then MT1a and GP0 (both hand over their type signatures first), then E1-E8, B1, MT1b and GP1a in parallel, E1d, E1c, E7, GP1c, then E1b (contract trial and freeze, with the thread rules and the engine side of the GPU hook). GP1b runs in M1, GP2-GP4b in M2, GP5 and GP6 in M3, GP7 and GP8 in M5. G1 (name approval) runs during M0. M1 (app shell) starts after E0a/A0; M2 packs start only after E1b **and** G1. M3 after its dependencies. M4 is the delivery; M5 (end phase) follows it. I0 (integrator) runs through all of them, M5 included. Every package: no warnings under `clippy -D warnings`, edits only files it owns, documents public items, ships tests, quick-tier tests finish in 60 s per test with the sizes of section 2.3, uses no name on the deny-list.
 
@@ -999,7 +999,7 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 | HR10 | Flood tools in Water Bodies (review R10) | M2.5 | N12, E4, HG2 | Planned |
 | HR11 | Path Roughen node (fractal and meander) (review R11) | M2.5 | N03, HG2 | Planned |
 | HR14 | New Landform kinds (review R14) | M2.5 | N02, HG2 | Planned |
-| HR8 | Adaptive MFD exponent in ops::flow (review R8) | M2.5 | E4, HR4, HR9, HR10, HR5, HR6, HG2 | Planned |
+| HR8 | Adaptive MFD exponent in ops::flow (review R8) | M2.5 | E4, HR4, HR9, HR10, HR5, HR6, HR13, HG2 | Planned |
 | HA1 | Water shows with the height view (View > Water) (review A1) | M2.5 | A7, A1, V2, N12 | Planned |
 | HA2 | Graph frame-all keeps node titles readable (review A2) | M2.5 | A3 | Planned |
 | B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5, MT1b, GP0 | Planned |
@@ -1020,7 +1020,7 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 | HL7 | Branching Gullies node (procedural erosion filter) (review L7) | M3 | N07, E3, HG2 | Planned |
 | HL8 | Dendritic Noise kind (review L8) | M3 | N01, HR7, HG2 | Planned |
 | HL9 | Point Stamp node (review L9) | M3 | N08, E3, N15, HG2 | Planned |
-| HL10 | Adaptive mesh and GLB export (review L10) | M3 | B2, B3, E5, N01 | Planned |
+| HL10 | Adaptive mesh and GLB export (review L10) | M3 | B2, B3, E5, N01, HL1 | Planned |
 | HL11 | Per-node time in the UI (review L11) | M3 | A1, A3, A5, A6, HA2 | Planned |
 | HL12 | Histogram behind range sliders (review L12) | M3 | K2, A5, A11 | Planned |
 | HL13 | Replace node, copy and paste all parameters, node notes (review L13) | M3 | A3, A1, E6, A11, HL11 | Planned |
@@ -1030,8 +1030,8 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 | HL17 | Talus-limited fill operation (eikonal) (review L17) | M3 | E2, MT1a | Planned |
 | HL18 | Output-adjust block (pointwise only) (review L18) | M3 | E1, E1b, A5, I0 | Planned |
 | HL19 | Previews on node cards (review L19) | M3 | A3, A7, HL11, HL13 | Planned |
-| HL20 | Seamless Tile node (review L20) | M3 | N08, HG2 | Planned |
-| HL21 | Gradient Blend and Cliff Boost nodes (review L21) | M3 | N08, HR10, HG2 | Planned |
+| HL20 | Seamless Tile node (review L20) | M3 | N08, HL9, HG2 | Planned |
+| HL21 | Gradient Blend and Cliff Boost nodes (review L21) | M3 | N08, HR10, HL20, HG2 | Planned |
 | HL22 | More noise kinds, second set (review L22) | M3 | N01, E3, HR12, HL8, HG2 | Planned |
 | HL28 | Drag-to-create registry sweep test (review L28) | M3 | A3, A11, HL14 | Planned |
 | Q1b | Measured estimates | M4 | Q1a, B4, packs, GP6 | Planned |
