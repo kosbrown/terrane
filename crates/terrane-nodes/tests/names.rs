@@ -1,8 +1,15 @@
-//! The registry against `docs/names.md` (gate G1, approved names): every registered node's
-//! label and type id is a row of the approved tables, every approved row of a pack that
-//! registers nodes is registered, the approved option names are the option labels the nodes
-//! use, and every node carries its docs (the help text the inspector card and Help > Node
-//! Reference show). Added by the M2 contract verifier.
+//! The registry against `docs/names.md` (gate G1, approved names; gate HG2, proposed names):
+//! every registered node's label and type id is a row of the approved tables or of the
+//! proposed table, every approved row of a pack that registers nodes is registered, the
+//! approved option names are the option labels the nodes use, and every node carries its docs
+//! (the help text the inspector card and Help > Node Reference show). Added by the M2 contract
+//! verifier; the proposed rows and the strict check by HG2.
+//!
+//! Strict check (HG2): with `TERRANE_NAMES_STRICT=1` the test
+//! `strict_no_used_name_is_only_proposed` fails while a registered node, or an option label
+//! that a node uses, still has a row with the status *proposed*. It runs at the M2.5 merge,
+//! after the user approved the names:
+//! `TERRANE_NAMES_STRICT=1 cargo test -p terrane-nodes --test names`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -16,27 +23,104 @@ fn names_md() -> String {
     std::fs::read_to_string(p).expect("docs/names.md")
 }
 
-/// `type id -> label` of every node row in the "Nodes by pack" tables.
+/// The cells of a table row (`| a | b |` -> `["a", "b"]`); `None` for other lines, the header
+/// separator included.
+fn row_cells(line: &str) -> Option<Vec<&str>> {
+    let t = line.trim();
+    if !t.starts_with('|') || t.starts_with("|---") {
+        return None;
+    }
+    let inner = t.trim_start_matches('|').trim_end_matches('|');
+    Some(inner.split('|').map(str::trim).collect())
+}
+
+/// The table rows of `md` with the `## ` and `### ` headings they stand under.
+fn rows(md: &str) -> Vec<(String, String, Vec<&str>)> {
+    let (mut h2, mut h3) = (String::new(), String::new());
+    let mut out = Vec::new();
+    for line in md.lines() {
+        if let Some(h) = line.strip_prefix("## ") {
+            h2 = h.trim().to_string();
+            h3.clear();
+            continue;
+        }
+        if let Some(h) = line.strip_prefix("### ") {
+            h3 = h.trim().to_string();
+            continue;
+        }
+        if let Some(c) = row_cells(line) {
+            out.push((h2.clone(), h3.clone(), c));
+        }
+    }
+    out
+}
+
+const PROPOSED_SECTION: &str = "Proposed names (gate HG2)";
+
+fn is_proposed(status: &str) -> bool {
+    status.starts_with("proposed")
+}
+
+/// `type id -> label` of every approved node row: the "Nodes by pack" tables, and rows of the
+/// proposed table whose status was changed to `approved` in place.
 fn approved_nodes(md: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut in_nodes = false;
-    for line in md.lines() {
-        if line.starts_with("## ") {
-            in_nodes = line.trim() == "## Nodes by pack";
+    for (h2, h3, c) in rows(md) {
+        let (label, id, status) = if h2 == "Nodes by pack" && c.len() >= 3 {
+            (c[0], c[1], c[2])
+        } else if h2 == PROPOSED_SECTION && h3 == "Proposed nodes" && c.len() >= 5 {
+            (c[1], c[3], c[4])
+        } else {
+            continue;
+        };
+        let id = id.trim_matches('`');
+        if id.contains('.') && status == "approved" {
+            out.insert(id.to_string(), label.to_string());
+        }
+    }
+    out
+}
+
+/// `type id -> label` of every node row whose status is still *proposed*: the "Proposed
+/// nodes" table, and any row of "Nodes by pack" that carries a proposed status.
+fn proposed_nodes(md: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (h2, h3, c) in rows(md) {
+        let (label, id, status) = if h2 == "Nodes by pack" && c.len() >= 3 {
+            (c[0], c[1], c[2])
+        } else if h2 == PROPOSED_SECTION && h3 == "Proposed nodes" && c.len() >= 5 {
+            (c[1], c[3], c[4])
+        } else {
+            continue;
+        };
+        let id = id.trim_matches('`');
+        if id.contains('.') && is_proposed(status) {
+            out.insert(id.to_string(), label.to_string());
+        }
+    }
+    out
+}
+
+/// `where -> names` of every option row of the proposed table whose status is still
+/// *proposed*. A cell may group names with `;` (e.g. shapes; blends) and may end with a
+/// remark in brackets.
+fn proposed_options(md: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for (h2, h3, c) in rows(md) {
+        if h2 != PROPOSED_SECTION || h3 != "Proposed option names" || c.len() < 4 {
             continue;
         }
-        if !in_nodes || !line.starts_with('|') {
+        if c[0] == "Where" || !is_proposed(c[3]) {
             continue;
         }
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        // ["", label, `id`, status, ""]
-        if cells.len() < 4 {
-            continue;
-        }
-        let id = cells[2].trim_matches('`');
-        if id.contains('.') && cells[3] == "approved" {
-            out.insert(id.to_string(), cells[1].to_string());
-        }
+        let names = c[1].split(" (").next().unwrap_or("");
+        let list = names
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        out.insert(c[0].to_string(), list);
     }
     out
 }
@@ -58,12 +142,12 @@ fn registry() -> Registry {
     r
 }
 
-#[test]
-fn registered_nodes_match_the_approved_names() {
-    let md = names_md();
-    let approved = approved_nodes(&md);
-    assert!(approved.len() > 60, "parsed only {} rows", approved.len());
-    let r = registry();
+/// The problems of the registry against the node rows: a registered node needs an approved
+/// or a proposed row with its label; an approved row of a pack that registers nodes needs its
+/// node. A proposed row needs no node yet (its package may come later).
+fn node_errors(md: &str, r: &Registry) -> Vec<String> {
+    let approved = approved_nodes(md);
+    let proposed = proposed_nodes(md);
     let mut packs = BTreeSet::new();
     let mut errors = Vec::new();
     for n in r.iter() {
@@ -72,13 +156,13 @@ fn registered_nodes_match_the_approved_names() {
             continue;
         }
         packs.insert(s.pack());
-        match approved.get(s.type_id) {
+        match approved.get(s.type_id).or_else(|| proposed.get(s.type_id)) {
             None => errors.push(format!(
-                "`{}` ({}) is not an approved type id",
+                "`{}` ({}) is neither an approved nor a proposed type id",
                 s.type_id, s.label
             )),
             Some(l) if l != s.label => errors.push(format!(
-                "`{}`: label `{}`, approved `{l}`",
+                "`{}`: label `{}`, docs/names.md has `{l}`",
                 s.type_id, s.label
             )),
             Some(_) => {}
@@ -90,7 +174,321 @@ fn registered_nodes_match_the_approved_names() {
             errors.push(format!("approved node `{id}` ({label}) is not registered"));
         }
     }
+    errors
+}
+
+#[test]
+fn registered_nodes_match_the_approved_names() {
+    let md = names_md();
+    let approved = approved_nodes(&md);
+    assert!(approved.len() > 60, "parsed only {} rows", approved.len());
+    let errors = node_errors(&md, &registry());
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn the_proposed_rows_are_parsed() {
+    let md = names_md();
+    let nodes = proposed_nodes(&md);
+    let options = proposed_options(&md);
+    // Before approval: 23 node rows and 24 option rows (HG2, 2026-12-20). After approval the
+    // rows move to the approved tables; the parser must then still find the approved ones.
+    let approved = approved_nodes(&md);
+    for (id, label) in &nodes {
+        assert!(id.contains('.'), "bad proposed type id `{id}`");
+        assert!(!label.is_empty(), "empty label for `{id}`");
+        assert!(
+            !approved.contains_key(id),
+            "`{id}` is both approved and proposed"
+        );
+    }
+    for (row, names) in &options {
+        assert!(
+            !names.is_empty(),
+            "proposed option row `{row}` has no names"
+        );
+    }
+    if let Some(n) = options.get("Point Stamp shapes and blends") {
+        assert_eq!(
+            n,
+            &["Crater", "Cone", "Dome", "Island", "Input", "Max", "Add"]
+        );
+    }
+    if let Some(n) = options.get("Splat presets") {
+        assert_eq!(n, &["Unity", "Unreal", "Godot"]);
+    }
+}
+
+/// Where the names of a proposed option row are used: the nodes (empty = every registered
+/// node) and the parameter id (`None` = every Enum parameter, every output and every action of
+/// those nodes). `App` rows are commands of the app, not of a node; this test cannot see them.
+#[derive(Clone, Copy)]
+enum Target {
+    Nodes(&'static [&'static str], Option<&'static str>),
+    App,
+}
+
+/// Every proposed option row of docs/names.md and where its names are used. A new proposed
+/// option row needs an entry here (`proposed_option_rows_have_a_target` checks it). The
+/// package that builds the option may narrow the target to its parameter id.
+const OPTION_TARGETS: &[(&str, Target)] = &[
+    (
+        "Landform kinds (new)",
+        Target::Nodes(&["landform.landform"], Some("kind")),
+    ),
+    (
+        "Noise kinds (new)",
+        Target::Nodes(&["basic.noise"], Some("kind")),
+    ),
+    (
+        "Noise cellular modes (new)",
+        Target::Nodes(&["basic.noise"], None),
+    ),
+    (
+        "Noise kinds (later)",
+        Target::Nodes(&["basic.noise"], Some("kind")),
+    ),
+    (
+        "Mask Morphology operations",
+        Target::Nodes(&["basic.mask_morphology"], None),
+    ),
+    (
+        "Mask Regions modes",
+        Target::Nodes(&["basic.mask_regions"], None),
+    ),
+    (
+        "Landform Classes classes",
+        Target::Nodes(&["datamaps.landform_classes"], None),
+    ),
+    (
+        "Terrain Metrics modes",
+        Target::Nodes(&["datamaps.terrain_metrics"], None),
+    ),
+    (
+        "Drainage Metrics outputs",
+        Target::Nodes(&["datamaps.drainage_metrics"], None),
+    ),
+    (
+        "Feature Select modes",
+        Target::Nodes(&["datamaps.feature_select"], None),
+    ),
+    (
+        "Path Roughen modes",
+        Target::Nodes(&["path.path_roughen"], None),
+    ),
+    (
+        "Hydraulic Erosion bedrock modes",
+        Target::Nodes(&["erosion.hydraulic_erosion"], Some("bedrock_mode")),
+    ),
+    (
+        "Water Bodies flood options",
+        Target::Nodes(&["water.water_bodies"], Some("flood")),
+    ),
+    // Every node that routes with ops::flow MFD gets `flow_spread` (HR8).
+    (
+        "Flow spread options",
+        Target::Nodes(&[], Some("flow_spread")),
+    ),
+    (
+        "Flow accumulation methods",
+        Target::Nodes(&["water.water_bodies", "datamaps.drainage_metrics"], None),
+    ),
+    // The stream-power solve; the names are distinctive, so every node is scanned.
+    (
+        "Hydraulic Erosion routing options",
+        Target::Nodes(&[], None),
+    ),
+    (
+        "Coastline Shaper modes",
+        Target::Nodes(&["water.coastline_shaper"], None),
+    ),
+    (
+        "Point Stamp shapes and blends",
+        Target::Nodes(&["compose.point_stamp"], None),
+    ),
+    (
+        "Seamless Tile modes",
+        Target::Nodes(&["compose.seamless_tile"], None),
+    ),
+    (
+        "Output layouts (new)",
+        Target::Nodes(&["basic.output"], None),
+    ),
+    ("Splat presets", Target::Nodes(&["basic.output"], None)),
+    (
+        "Normal map conventions",
+        Target::Nodes(&["basic.output"], None),
+    ),
+    (
+        "Rock Layers modes (new)",
+        Target::Nodes(&["surface.rock_layers"], None),
+    ),
+    // Save as preset, Apply preset (HL2) and Replace with (HL13) are app menu commands.
+    ("Node actions (new)", Target::App),
+];
+
+/// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
+fn used_labels(r: &Registry, type_id: &str, param: Option<&str>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let Some(n) = r.get(type_id) else {
+        return out;
+    };
+    let s = n.spec();
+    for p in s.params {
+        if param.is_some_and(|id| id != p.id) {
+            continue;
+        }
+        if let ParamKind::Enum { options, .. } = p.kind {
+            out.extend(options.iter().map(|(_, l)| l.to_string()));
+        }
+    }
+    if param.is_none() {
+        out.extend(s.outputs.iter().map(|o| o.label.to_string()));
+        out.extend(s.actions.iter().map(|a| a.label.to_string()));
+    }
+    out
+}
+
+/// Every registered node or used option name that has only a proposed row in `md`. An empty
+/// list means the strict check passes.
+fn strict_violations(md: &str, r: &Registry, targets: &[(&str, Target)]) -> Vec<String> {
+    let approved = approved_nodes(md);
+    let mut out = Vec::new();
+    for (id, label) in proposed_nodes(md) {
+        if r.get(&id).is_some() && !approved.contains_key(&id) {
+            out.push(format!(
+                "node `{id}` ({label}) is registered but only proposed"
+            ));
+        }
+    }
+    for (row, names) in proposed_options(md) {
+        let Some((_, target)) = targets.iter().find(|(w, _)| *w == row) else {
+            out.push(format!(
+                "proposed option row `{row}` has no target in this test"
+            ));
+            continue;
+        };
+        let Target::Nodes(ids, param) = *target else {
+            continue;
+        };
+        let ids: Vec<&str> = if ids.is_empty() {
+            r.iter().map(|n| n.spec().type_id).collect()
+        } else {
+            ids.to_vec()
+        };
+        for id in ids {
+            let used = used_labels(r, id, param);
+            for name in &names {
+                if used.contains(name) {
+                    out.push(format!(
+                        "option `{name}` ({row}) is used by `{id}` but only proposed"
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn proposed_option_rows_have_a_target() {
+    let md = names_md();
+    let rows = proposed_options(&md);
+    let mut errors = Vec::new();
+    for row in rows.keys() {
+        if !OPTION_TARGETS.iter().any(|(w, _)| w == row) {
+            errors.push(format!(
+                "proposed option row `{row}`: add it to OPTION_TARGETS"
+            ));
+        }
+    }
+    let mentioned: BTreeSet<&str> = rows_where(&md);
+    for (w, _) in OPTION_TARGETS {
+        if !mentioned.contains(w) {
+            errors.push(format!("OPTION_TARGETS row `{w}` is not in docs/names.md"));
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// The first cells of every table row of `md` (to see whether a target row still exists, with
+/// any status).
+fn rows_where(md: &str) -> BTreeSet<&str> {
+    rows(md)
+        .into_iter()
+        .filter_map(|(_, _, c)| c.first().copied())
+        .collect()
+}
+
+/// A planted proposed row makes the strict check fail and the normal check pass.
+#[test]
+fn strict_check_fails_on_a_planted_proposed_row() {
+    let md = names_md();
+    let r = registry();
+    let before = strict_violations(&md, &r, OPTION_TARGETS).len();
+    // A registered, approved node whose row goes back to proposed.
+    let approved_row = "| Clamp | `basic.clamp` | approved |";
+    assert!(md.contains(approved_row), "row of basic.clamp not found");
+    let planted = md.replace(
+        approved_row,
+        "| Clamp | `basic.clamp` | proposed 2026-12-20, awaiting approval |",
+    );
+    assert!(
+        node_errors(&planted, &r).is_empty(),
+        "a proposed row must be accepted by the normal check"
+    );
+    let v = strict_violations(&planted, &r, OPTION_TARGETS);
+    assert!(
+        v.iter().any(|e| e.contains("`basic.clamp`")),
+        "strict check missed the planted node row: {v:?}"
+    );
+    // A proposed option row with a name a node already uses.
+    let planted = format!(
+        "{md}\n## {PROPOSED_SECTION}\n\n### Proposed option names\n\n\
+         | Where | Names | Package | Status |\n|---|---|---|---|\n\
+         | Planted modes | Talus | test | proposed 2026-12-20, awaiting approval |\n"
+    );
+    let mut targets = OPTION_TARGETS.to_vec();
+    targets.push((
+        "Planted modes",
+        Target::Nodes(&["erosion.thermal_erosion"], None),
+    ));
+    let v = strict_violations(&planted, &r, &targets);
+    assert_eq!(v.len(), before + 1, "{v:?}");
+    assert!(
+        v.iter().any(|e| e.contains("`Talus` (Planted modes)")),
+        "{v:?}"
+    );
+    // A proposed option row without a target is a violation too.
+    let v = strict_violations(&planted, &r, OPTION_TARGETS);
+    assert!(
+        v.iter()
+            .any(|e| e.contains("`Planted modes` has no target")),
+        "{v:?}"
+    );
+}
+
+/// The strict check of gate HG2. Off by default (build agents register proposed names);
+/// `TERRANE_NAMES_STRICT=1` turns it on at the M2.5 merge.
+#[test]
+fn strict_no_used_name_is_only_proposed() {
+    let md = names_md();
+    let v = strict_violations(&md, &registry(), OPTION_TARGETS);
+    if std::env::var("TERRANE_NAMES_STRICT").as_deref() == Ok("1") {
+        assert!(
+            v.is_empty(),
+            "TERRANE_NAMES_STRICT=1: {} name(s) in use are only proposed (approve them in \
+             docs/names.md first):\n{}",
+            v.len(),
+            v.join("\n")
+        );
+    } else if !v.is_empty() {
+        eprintln!(
+            "names: {} used name(s) are only proposed (fails with TERRANE_NAMES_STRICT=1):\n{}",
+            v.len(),
+            v.join("\n")
+        );
+    }
 }
 
 /// The labels of the options of every Enum parameter of `type_id`.

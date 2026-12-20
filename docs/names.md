@@ -280,7 +280,7 @@ The mockup used a few short demo labels that are not node names in the plan: Mou
 
 Status: **proposed 2026-12-20, awaiting approval.** These rows are for the new milestone M2.5 (packages HR2-HR14) and for the later packages HL1-HL31 (M3 to M5). They are not in the approved tables above. The build agents of M2.5 use these labels until you decide; a rename is cheap until the M2.5 merge. Approve the M2.5 rows before the M2.5 merge. You can approve the HL rows now or before each of those packages merges.
 
-Each label is a plain description of what the node does. The review suggested Frequency Bands, Mask Morphology, Coastal Fetch, Path Roughen and Coastline Shaper; the other labels were chosen for this plan. No coined label of another tool is used. Please check them against the tools you know, as for G1. `cargo xtask names` (the deny-list scan) passes with these rows.
+Each label is a plain description of what the node does. The review suggested Frequency Bands, Mask Morphology, Coastal Fetch, Path Roughen and Coastline Shaper; the other labels were chosen for this plan. No coined label of another tool is used. Please check them against the tools you know, as for G1. `cargo xtask names` (the deny-list scan) passes with these rows. The names test (`crates/terrane-nodes/tests/names.rs`) accepts a registered node or option with a proposed row; its strict check (`TERRANE_NAMES_STRICT=1 cargo test -p terrane-nodes --test names`) fails while any node or option in use still has only a proposed row, and runs at the M2.5 merge. A short table of all proposed names for review is in `docs/dev/m25/names-for-approval.md`.
 
 ### Decision N1 (2026-12-20)
 
