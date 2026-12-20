@@ -1,0 +1,650 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "flow"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 14,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 15,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 16,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 17,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Base Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -150.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Cirque",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1400.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "cirque"
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "smooth_max"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 30.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                -3000.0,
+                -2500.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 6000.0
+          }
+        },
+        "pos": [
+          220.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Badlands",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "badlands"
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "add"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 0.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                3500.0,
+                3000.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 5000.0
+          }
+        },
+        "pos": [
+          440.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Erosion Creep Bedrock",
+        "override_res": null,
+        "params": {
+          "bedrock_mode": {
+            "t": "Enum",
+            "v": "auto"
+          },
+          "creep": {
+            "t": "Float",
+            "v": 0.003
+          },
+          "critical_slope": {
+            "t": "Angle",
+            "v": 35.0
+          },
+          "iterations": {
+            "t": "Int",
+            "v": 24
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 512
+          },
+          "soil_depth": {
+            "t": "Float",
+            "v": 15.0
+          }
+        },
+        "pos": [
+          660.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Flooded Valley",
+        "override_res": null,
+        "params": {
+          "flood": {
+            "t": "Enum",
+            "v": "point"
+          },
+          "flood_level": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "flood_point": {
+            "t": "Vec2",
+            "v": [
+              9000.0,
+              9000.0
+            ]
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          880.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Fetch",
+        "override_res": null,
+        "params": {
+          "directions": {
+            "t": "Int",
+            "v": 16
+          }
+        },
+        "pos": [
+          1100.0,
+          0.0
+        ],
+        "type": "datamaps.coastal_fetch"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Classes",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1320.0,
+          0.0
+        ],
+        "type": "datamaps.landform_classes"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Valleys",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "valley"
+          }
+        },
+        "pos": [
+          1540.0,
+          0.0
+        ],
+        "type": "datamaps.feature_select"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Valley Open",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "open"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 150.0
+          }
+        },
+        "pos": [
+          1760.0,
+          0.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Valley Regions",
+        "override_res": null,
+        "params": {
+          "min_area": {
+            "t": "Float",
+            "v": 0.5
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "remove_small"
+          }
+        },
+        "pos": [
+          1980.0,
+          0.0
+        ],
+        "type": "basic.mask_regions"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Valley Skeleton",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "skeleton"
+          }
+        },
+        "pos": [
+          2200.0,
+          0.0
+        ],
+        "type": "basic.mask_regions"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Palette",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          }
+        },
+        "pos": [
+          2420.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "Blobs",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "blob"
+          }
+        },
+        "pos": [
+          2640.0,
+          0.0
+        ],
+        "type": "datamaps.feature_select"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": "South Slopes",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "facing_slope"
+          }
+        },
+        "pos": [
+          2860.0,
+          0.0
+        ],
+        "type": "datamaps.feature_select"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": "Soil Rock",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "soil_and_rock"
+          }
+        },
+        "pos": [
+          3080.0,
+          0.0
+        ],
+        "type": "datamaps.feature_select"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": "Seams",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "seam"
+          }
+        },
+        "pos": [
+          3300.0,
+          0.0
+        ],
+        "type": "datamaps.feature_select"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": "Boost Large",
+        "override_res": null,
+        "params": {
+          "band_1": {
+            "t": "Float",
+            "v": 0.3
+          },
+          "band_5": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "band_6": {
+            "t": "Float",
+            "v": 2.5
+          }
+        },
+        "pos": [
+          3520.0,
+          0.0
+        ],
+        "type": "basic.frequency_bands"
+      }
+    ]
+  },
+  "name": "M2.5 verify terrain: alpine chain",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
