@@ -39,7 +39,7 @@ use crate::model::{
 };
 use crate::panel::{ACTION_TAG, InspectorPanel};
 use crate::param_ui::{Change, Env, PaintInfo, PaletteChoice, param_row};
-use crate::thumbs::{THUMB_PX, thumb_image};
+use crate::thumbs::{THUMB_PX, output_thumb_image, thumb_image};
 
 /// The spec of the mask strength row of a maskable node (`fx.strength`).
 pub static MASK_STRENGTH: ParamSpec =
@@ -554,8 +554,10 @@ impl InspectorPanel {
                         .and_then(|l| match &l.data {
                             Data::Field(f) => {
                                 let f = f.clone();
+                                let colors = self.output_colors;
+                                let port_id = o.id;
                                 self.thumbs.get(ui.ctx(), &key, l.generation, move || {
-                                    Some(thumb_image(&f, THUMB_PX))
+                                    Some(output_thumb_image(port_id, &f, colors, THUMB_PX))
                                 })
                             }
                             _ => None,

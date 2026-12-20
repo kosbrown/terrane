@@ -26,7 +26,10 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     put(&mut v, Box::new(terrane_panel_stack::StackPanel::new()));
     put(
         &mut v,
-        Box::new(terrane_panel_inspector::InspectorPanel::new()),
+        Box::new(
+            terrane_panel_inspector::InspectorPanel::new()
+                .with_output_colors(terrane_nodes::data_display::display_rgba),
+        ),
     );
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))

@@ -6,11 +6,15 @@
 //! pack are listed too. Every gradient runs from 0 (left) to 1 (right) of the output's value
 //! range (masks 0..1; depths and other values over their own minimum to maximum). Direction maps
 //! (`flow_dir`) are shown with the hue of [`crate::direction_hue`] instead of a gradient.
+//! Class maps (`class`: the class ids of Landform Classes and Map Clusters) are categorical:
+//! every class id has its own fixed colour ([`CLASS_COLORS`]), so a class keeps its colour
+//! whatever classes the map holds.
 //!
 //! ```
 //! use terrane_pack_datamaps::display::{Display, display_for};
 //! assert!(matches!(display_for("sediment"), Some(Display::Gradient(_))));
 //! assert!(matches!(display_for("flow_dir"), Some(Display::DirectionHue)));
+//! assert!(matches!(display_for("class"), Some(Display::Categories(_))));
 //! assert!(display_for("height").is_none());
 //! ```
 
@@ -29,7 +33,23 @@ pub enum Display {
     Gradient(Gradient),
     /// A Vector2 map through [`crate::direction_hue::HueLut`].
     DirectionHue,
+    /// A class map: class id `n` (1, 2, ...) takes colour `n - 1` of the list, cycling when
+    /// there are more ids than colours; id 0, negative and non-finite values take
+    /// [`NO_CLASS_COLOR`].
+    Categories(&'static [&'static str]),
 }
+
+/// Colours of the class ids 1..10 (sRGB hex). For Landform Classes they follow its class order
+/// (`crate::landform_classes::CLASSES`): Flat pale stone, Peak dark red, Ridge red, Shoulder
+/// orange, Spur yellow, Slope light green, Hollow light blue, Footslope green, Valley blue,
+/// Pit dark violet. Crests are warm, hollows and valleys cool, so the map reads at a glance.
+pub const CLASS_COLORS: [&str; 10] = [
+    "#d9d3c1", "#8c1c13", "#d1495b", "#f4a259", "#e9c46a", "#a7c957", "#5fa8d3", "#6a994e",
+    "#1d4e89", "#3c1642",
+];
+
+/// Colour of a pixel without a class (id 0, negative or not finite).
+pub const NO_CLASS_COLOR: &str = "#2a2a2c";
 
 /// The output ids with a default display, in a fixed order.
 pub const DISPLAY_OUTPUTS: &[&str] = &[
@@ -47,6 +67,7 @@ pub const DISPLAY_OUTPUTS: &[&str] = &[
     "shadow",
     "exposure",
     "soil",
+    "class",
 ];
 
 /// sRGB hex stops `(pos, "#rrggbb")` of each gradient.
@@ -86,8 +107,10 @@ fn stops(output: &str) -> Option<&'static [(f32, &'static str)]> {
 
 /// The default display of an output id (`None` for ids without one, such as `height`).
 pub fn display_for(output: &str) -> Option<Display> {
-    if output == "flow_dir" {
-        return Some(Display::DirectionHue);
+    match output {
+        "flow_dir" => return Some(Display::DirectionHue),
+        "class" => return Some(Display::Categories(&CLASS_COLORS)),
+        _ => {}
     }
     display_gradient(output).map(Display::Gradient)
 }
@@ -150,7 +173,52 @@ pub fn display_rgba(output: &str, f: &Field) -> Option<Vec<u8>> {
                     .collect(),
             )
         }
+        Display::Categories(colors) => {
+            if f.kind == FieldKind::Color {
+                return None;
+            }
+            let palette = category_palette(colors)?;
+            Some(
+                f.data()
+                    .chunks(ch)
+                    .flat_map(|c| palette.color_of(c[0]))
+                    .collect(),
+            )
+        }
     }
+}
+
+/// The sRGB bytes of the class colours and of the no-class colour.
+struct CategoryPalette {
+    classes: Vec<[u8; 4]>,
+    no_class: [u8; 4],
+}
+
+impl CategoryPalette {
+    /// The colour of class id `value` (rounded to the nearest whole id).
+    fn color_of(&self, value: f32) -> [u8; 4] {
+        if !value.is_finite() || value < 0.5 {
+            return self.no_class;
+        }
+        let index = (value.round() as usize - 1) % self.classes.len();
+        self.classes[index]
+    }
+}
+
+/// The palette of `colors`; `None` when the list is empty or a colour does not parse.
+fn category_palette(colors: &[&str]) -> Option<CategoryPalette> {
+    let to_srgb8 = |hex: &str| Rgba::from_hex(hex).ok().map(|c| c.to_srgb8());
+    let classes = colors
+        .iter()
+        .map(|hex| to_srgb8(hex))
+        .collect::<Option<Vec<_>>>()?;
+    if classes.is_empty() {
+        return None;
+    }
+    Some(CategoryPalette {
+        classes,
+        no_class: to_srgb8(NO_CLASS_COLOR)?,
+    })
 }
 
 /// Minimum and maximum of the finite values.
@@ -169,7 +237,7 @@ mod tests {
     fn every_listed_output_has_a_display() {
         for o in DISPLAY_OUTPUTS {
             assert!(display_for(o).is_some(), "{o}");
-            if *o != "flow_dir" {
+            if *o != "flow_dir" && *o != "class" {
                 let g = display_gradient(o).expect("gradient");
                 assert!(g.len() >= 2, "{o}");
                 // Distinct ends.
@@ -187,6 +255,39 @@ mod tests {
         for o in ["sediment", "soil_flow", "wear", "snow_depth", "flow_dir"] {
             assert!(DISPLAY_OUTPUTS.contains(&o), "{o}");
         }
+    }
+
+    #[test]
+    fn class_maps_give_every_class_id_its_own_fixed_colour() {
+        use terrane_core::region::Region;
+        let ids = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+        let r = Region::on_grid(1.0, 0, 0, ids.len() as u32 + 4, 1);
+        let mut f = Field::new(FieldKind::Scalar, r);
+        let mut values = ids.to_vec();
+        values.extend([0.0, f32::NAN, 11.0, 2.2]);
+        f.data_mut().copy_from_slice(&values);
+        let px = display_rgba("class", &f).expect("categories");
+        let colour = |i: usize| px[i * 4..i * 4 + 4].to_vec();
+        // ten distinct colours, each the listed one
+        for (i, hex) in CLASS_COLORS.iter().enumerate() {
+            let want = Rgba::from_hex(hex).expect("hex").to_srgb8();
+            assert_eq!(colour(i), want.to_vec(), "class {}", i + 1);
+            for j in 0..i {
+                assert_ne!(colour(i), colour(j), "classes {} and {}", i + 1, j + 1);
+            }
+        }
+        let none = Rgba::from_hex(NO_CLASS_COLOR)
+            .expect("hex")
+            .to_srgb8()
+            .to_vec();
+        assert_eq!(colour(10), none, "id 0 has no class");
+        assert_eq!(colour(11), none, "NaN has no class");
+        assert_eq!(colour(12), colour(0), "ids past the list cycle");
+        assert_eq!(colour(13), colour(1), "ids round to the nearest whole id");
+        // the colours do not depend on which ids the map holds
+        let mut one = Field::new(FieldKind::Scalar, Region::on_grid(1.0, 0, 0, 1, 1));
+        one.data_mut()[0] = 9.0;
+        assert_eq!(display_rgba("class", &one).expect("one"), colour(8));
     }
 
     #[test]
