@@ -1,8 +1,9 @@
 # Pack datamaps (N16)
 
 Data map nodes read a height field and make masks and maps from it: how steep, how bent, how
-much sky or sun a place sees, where soil lies, which way the ground faces, and how exposed a
-coast is to waves. Their outputs
+much sky or sun a place sees, where soil lies, which way the ground faces, how exposed a
+coast is to waves, which landform a place is, how rough it is, where water collects, and which
+pixels are alike over several maps. Their outputs
 feed colouring, scattering and masks. All nodes run on the CPU; the CPU result is the
 reference. Occlusion gets a GPU kernel later (GP5), which must match the CPU result.
 
@@ -28,6 +29,12 @@ Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the tes
 | Coastal Fetch, 32 directions | | | 7800 | 2835 |
 | Coastal Fetch, Wind Direction on | | | 1215 | 540 |
 | Coastal Fetch, Max Fetch 2 km | | | 2882 | 1119 |
+| Landform Classes (Radius 600 m, Scale 100 m) | `datamaps.landform_classes` | Halo (radius + blur) | 1224 | |
+| Landform Classes, 128 steps a direction | | | 4252 | |
+| Terrain Metrics, Position index (Radius 300 m) | `datamaps.terrain_metrics` | Halo (radius) | 75 | |
+| Terrain Metrics, Position index, Radius 2000 m | | | 784 | |
+| Terrain Metrics, Ruggedness index (300 m) | | Halo (radius + blur) | 59 | |
+| Terrain Metrics, Rugosity (300 m) | | | 116 | |
 
 Occlusion is the slow node: it scans 16 (or 32) directions around each pixel. Sun Exposure with
 shadows runs one shadow sweep per sample, so it costs about Samples x Sun Shadow / 1.5.
@@ -35,7 +42,14 @@ At 1024 px the CLI builds Occlusion in about 4.3 s, Sun Exposure in 2.8 s and Su
 1.3 s (4 threads, including the terrain). Coastal Fetch costs about 0.3 us per ray and water
 pixel (land pixels are nearly free), so its cost grows with Directions and with the share of
 water; with Wind Direction on, only the rays within 45 degrees of the wind are cast. The CLI
-builds it at 1024 px in about 4 s (no wind) and 1.4 s (wind). Coastal Fetch speeds:
+builds it at 1024 px in about 4 s (no wind) and 1.4 s (wind). The HR6 nodes were measured
+single-threaded only (`cargo test -p terrane-pack-datamaps --test metrics -- --ignored
+speed_table --nocapture`). Landform Classes costs about 4 ns per sample (8 directions x steps) plus the
+smoothing; the position index grows with the radius (two reads per disc row). The two Global
+nodes pay mostly in `prepare` at S: Drainage Metrics with the fixture terrain takes 1.2 s at
+S = 1024 and about 4.5 s at S = 2048 (the CLI at 1024 px with the default context 4096, 4
+threads); Map Clusters with terrain and slope 1.0 s and 1.5 s. Their tile phase is cheap
+(about 15-25 ns/px). Coastal Fetch speeds:
 `cargo test -p terrane-pack-datamaps --test far_field -- --ignored coastal_fetch_speed --nocapture`
 (measured while another build ran on the machine, so they are on the slow side).
 
@@ -176,6 +190,144 @@ Limits: rays are straight; the node does not bend waves around headlands (no ref
 diffraction) and does not look at water depth. A one-pixel rock still blocks its rays. Where a
 ray meets land just beyond the full-resolution reach, the coarse coastline decides, which can
 show as faint arcs about 256 pixels from a coast. The node runs on the CPU only.
+
+## Landform Classes
+
+Puts every pixel in one of ten landform classes, so a graph can treat ridges, valleys, slopes
+and hollows differently (rock on ridges, soil in hollows, trees on footslopes).
+
+| Class number | Class | What it is |
+|---:|---|---|
+| 1 | Flat | Level ground |
+| 2 | Peak | Lower ground all around |
+| 3 | Ridge | Lower ground on both sides, level along it |
+| 4 | Shoulder | The convex top edge of a slope |
+| 5 | Spur | A convex nose sticking out of a slope |
+| 6 | Slope | Ground that rises on one side and falls on the other |
+| 7 | Hollow | A concave bay cut into a slope |
+| 8 | Footslope | The concave bottom edge of a slope |
+| 9 | Valley | Higher ground on both sides, level along it |
+| 10 | Pit | Higher ground all around |
+
+- **Scale**: the ground is first smoothed over this distance (Gaussian sigma in metres,
+  default 100 m), so bumps of a few pixels do not decide the class and the classes stay in
+  place when the resolution changes. 0 uses every pixel.
+- **Search Radius**: how far the ground is looked at from each pixel, in metres (default
+  600 m). Landforms of about twice this size are found; smaller bumps are part of them.
+- **Flatness**: ground that rises or falls by less than this angle counts as level, in degrees
+  (default 1). Larger values give more Flat and Slope pixels.
+
+Input: **Height**. Outputs: **Class** (the class number 1 to 10; resampled as nearest, so class
+numbers are never blended) and **Masks** (one 0/1 mask per class, keys `user.flat`,
+`user.peak`, `user.ridge`, `user.shoulder`, `user.spur`, `user.slope`, `user.hollow`,
+`user.footslope`, `user.valley`, `user.pit`).
+
+Method: geomorphons (Jasiewicz and Stepinski 2013, Geomorphology 182). From each pixel the
+ground is followed along the eight grid directions up to the search radius. In each direction
+the highest and the lowest elevation angle are taken; their mean above the flatness angle makes
+the direction "higher", below minus the flatness angle "lower", else "level". (The paper
+compares the sum of the two angles with the threshold; the mean is used here so that Flatness
+is a slope angle: a plane steeper than it is never Flat.) The numbers of higher and lower
+directions pick the class from the paper's table. Halo: the search radius plus the reach of the
+smoothing.
+
+Limits: at most 128 steps are taken along a direction (1 pixel, then evenly spread to the
+radius), so with a large radius on a fine grid a narrow peak between two steps can be missed.
+The class is decided per pixel: class edges move by up to a pixel between resolutions (13 % of
+the pixels of the fixture change class from 256 to 512 px with the defaults; 40 % without
+smoothing). CPU only.
+
+## Terrain Metrics
+
+Three classic measures of the ground around each pixel, all at the scale of the Radius.
+
+- **Mode**:
+  - **Position index** (topographic position index, Weiss 2001): the height of the pixel minus
+    the mean height of the disc of the radius around it, in metres. Positive on hills and
+    ridges, negative in valleys, 0 on any plane, slope or not.
+  - **Ruggedness index** (terrain ruggedness index, Riley, DeGloria and Elliot 1999): how much
+    the height changes from the pixel to its eight neighbours, `sqrt(sum (z_k - z_0)^2)`, in
+    metres. 0 on level ground; on a plane of gradient g it is `sqrt 6 |g| r`.
+  - **Rugosity** (surface ratio, Jenness 2004): the true area of the ground over its flat area,
+    from the eight triangles between the pixel and its neighbours. 1 on level ground,
+    `1 / cos(slope)` on a plane, higher on rough ground.
+- **Radius**: the size of the neighbourhood in metres (default 300 m): the disc of the
+  position index, the distance to the eight neighbours of the other two (the diagonal
+  neighbours are at the radius along both axes, as in the 3 x 3 window of the papers).
+
+Input: **Height**. Output: **Metric** (metres, or a ratio for rugosity).
+
+Method notes: the papers use the 3 x 3 window; here the neighbours lie at the radius and are
+read bilinearly between pixels, so a value keeps its meaning at every resolution. Single pixels
+at a distance alias fine detail into a checker pattern, so for the ruggedness index and
+rugosity the ground is first smoothed by a Gaussian of half the radius (a plane stays a plane).
+The disc mean of the position index sums prefix sums of each row (two reads per disc row).
+Halo: the radius (plus the reach of the smoothing). CPU only.
+
+## Drainage Metrics
+
+Where water collects and how wide the valleys are. Global: the water that reaches a pixel
+depends on its whole catchment, so the flow is found once on the whole world at the simulation
+resolution S (the project's context resolution, at most 2048 px across the world).
+
+- **Depth**: the valley width is measured this many metres above the valley floor (default
+  30 m).
+- **Max Width**: the widest valley that is measured, in metres (default 3000 m). Where no higher
+  ground is found within half of it (peaks, plateaus, wide plains) the width is this value.
+- **Simulation resolution**: grid size across the world for the flow and the widths (0 = the
+  project setting).
+
+Input: **Height**. Outputs:
+
+- **Wetness index** (topographic wetness index, Beven and Kirkby 1979): `ln(a / tan b)`, with
+  `a` the area that drains through the pixel per metre of contour (m) and `b` the local slope.
+  High in valley floors, hollows and basins where much water arrives on gentle ground; low on
+  ridges and steep slopes. Typical values 2 to 20.
+- **Valley width**: twice the distance from the pixel to the nearest ground that is higher by
+  the Depth, searched in 16 directions, in metres. On a valley floor it is the width of the
+  valley at that depth; on a hillside it is small, since the slope above is close; on peaks and
+  plains it is the Max Width.
+
+Method: at S the depressions of the height are filled (priority flood, water leaves at the
+world edges), the flow is routed with multiple flow directions (Freeman 1991, exponent 1.1) and
+accumulated. A filled depression takes the largest area of its cells everywhere: the routing
+across a filled flat is an artefact of the fill, and all the water of the basin reaches it. In
+each tile the node samples `ln a` and the width from S (bilinear) and takes the slope from the
+full-resolution height (Horn gradient), so slopes keep their detail; `tan b` is at least 0.001,
+so flat ground and filled basins stay finite and wet.
+
+Limits: valleys and ridges narrower than one S pixel are not seen by the flow or the width. In
+terrain with large closed basins (ridged noise, for example) the filled basins are wide areas
+of high wetness. The width is a step of the search (S pixels, or longer steps beyond 256 steps).
+The flow uses the fixed MFD exponent 1.1 (HR8 adds the adaptive spread). CPU only.
+
+## Map Clusters
+
+Groups the pixels into classes by the values of two or three maps (k-means), so pixels that are
+alike in all of them fall in one class: for example height and slope into "low and gentle",
+"high and steep" and the steps between, for colouring or masks.
+
+- **Classes**: how many classes, 2 to 8 (default 4).
+- **Seed**: another start of the grouping; the classes can then differ a little.
+- **Simulation resolution**: grid size across the world on which the class centres are found
+  (0 = the project setting, at most 2048 px across the world).
+
+Inputs: **Map A**, **Map B** and optional **Map C** (any scalar maps: heights, masks, slope in
+degrees...). Outputs: **Class** (1 to k; class 1 has the lowest Map A, then by Map B and Map C;
+resampled as nearest) and **Masks** (one 0/1 mask per class, keys `user.cluster_1` to
+`user.cluster_<k>`). Bypassed, the node passes Map A through.
+
+Method: at S each map is scaled to 0..1 by its lowest and highest value (so maps of different
+units weigh alike), then k-means++ seeding (Arthur and Vassilvitskii 2007) with numbers hashed
+from the seed picks the start centres, and up to 30 Lloyd rounds (Lloyd 1982) move them to the
+means of their pixels (ties go to the lower class; the sums are in a fixed order, so every
+thread count gives the same centres). In each tile every full-resolution pixel joins the
+nearest centre, so the class edges are as sharp as the maps.
+
+Limits: the edges follow the inputs, so a noisy input (a raw slope map) gives speckled classes
+that change with the resolution; smooth such inputs first (Slope's Scale). k-means finds a good
+grouping, not always the best one; a change of S, the seed or the inputs can move the centres.
+CPU only.
 
 ## Default display gradients
 
