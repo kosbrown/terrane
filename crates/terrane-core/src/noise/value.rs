@@ -799,6 +799,9 @@ pub(crate) mod tests {
             ("cellular.rs", include_str!("cellular.rs")),
             ("fbm.rs", include_str!("fbm.rs")),
             ("warp.rs", include_str!("warp.rs")),
+            // the kinds of HR12 (M2.5)
+            ("damped.rs", include_str!("damped.rs")),
+            ("exponential.rs", include_str!("exponential.rs")),
         ];
         let banned = [
             concat!("f", "64"),
