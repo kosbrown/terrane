@@ -697,3 +697,61 @@ fn conformance_of_the_hr6_nodes() {
     }
     report.assert_ok();
 }
+
+// ---------------------------------------------------------------------------------------------
+// HR13: Curvature goldens (the one-scale results, blessed before the `scales` parameter)
+// ---------------------------------------------------------------------------------------------
+
+/// The 256 px grid of the default world (64 m pixels) and the fixture terrain of the HR13
+/// goldens (`Ridges` of the testkit, independent of the noise pack) grown by `halo` pixels.
+fn hr13_terrain(halo: u32) -> (Region, Field) {
+    let w = WorldInfo::default();
+    let r = Region::on_grid(64.0, 0, 0, 256, 256);
+    let h = terrane_testkit::fixtures::terrain(
+        terrane_testkit::fixtures::Terrain::Ridges,
+        7,
+        &w,
+        r.expand_px(halo),
+    );
+    (r, h)
+}
+
+/// The Curvature settings of the goldens: (golden directory, params).
+fn curvature_golden_cases() -> Vec<(&'static str, Params)> {
+    vec![
+        ("curvature_default", Params::new()),
+        (
+            "curvature_plan_convex",
+            Params::new()
+                .with("kind", e("plan"))
+                .with("select", e("convex"))
+                .with("scale", f(80.0))
+                .with("radius", f(150.0)),
+        ),
+    ]
+}
+
+/// Curvature with one scale (the default) gives the bits it gave before HR13 added the
+/// `scales` parameter: the goldens were blessed with the code of HR6.
+#[test]
+fn curvature_with_one_scale_equals_the_old_golden() {
+    use terrane_pack_datamaps::curvature::{self, Curvature};
+    for (dir, set) in curvature_golden_cases() {
+        let p = Params::normalize(curvature::SPEC.params, &set).unwrap();
+        let halo = (Curvature.halo_m(&p, 64.0, "height") / 64.0).ceil() as u32;
+        let (r, h) = hr13_terrain(halo);
+        let mut b = MemBackend::new(&curvature::SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input("height", h);
+        b.run(&Curvature).unwrap();
+        for port in ["mask", "curvature"] {
+            let field = b.output_field(port).unwrap().as_ref().clone();
+            assert!(field.all_finite(), "{dir} `{port}`");
+            let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+            golden
+                .check_field(&format!("{dir}/{port}"), &field, 0.0)
+                .unwrap_or_else(|err| panic!("{err}"));
+        }
+    }
+}
