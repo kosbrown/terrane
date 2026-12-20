@@ -133,7 +133,7 @@
         },
         "pos": [
           300.0,
-          -200.0
+          0.0
         ],
         "type": "water.water_bodies"
       },
@@ -161,7 +161,7 @@
         },
         "pos": [
           300.0,
-          0.0
+          330.0
         ],
         "type": "water.water_bodies"
       },
@@ -186,7 +186,7 @@
         },
         "pos": [
           300.0,
-          200.0
+          660.0
         ],
         "type": "water.water_bodies"
       },
@@ -788,7 +788,7 @@
         },
         "pos": [
           0.0,
-          400.0
+          900.0
         ],
         "type": "path.path"
       },
@@ -799,8 +799,8 @@
         "override_res": null,
         "params": {},
         "pos": [
-          150.0,
-          400.0
+          0.0,
+          1040.0
         ],
         "type": "path.region_mask"
       },
@@ -821,7 +821,7 @@
         },
         "pos": [
           300.0,
-          400.0
+          990.0
         ],
         "type": "water.water_bodies"
       },
@@ -850,7 +850,7 @@
         },
         "pos": [
           300.0,
-          600.0
+          1320.0
         ],
         "type": "water.water_bodies"
       }
