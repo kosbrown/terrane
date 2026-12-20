@@ -164,3 +164,78 @@ fn tooltip_text_and_keyboard_focus() {
             .is_some()
     );
 }
+
+/// A dropdown that also has a context menu (every parameter row of the inspector): a primary
+/// click opens the list (egui's context menu used to close it again in the same pass, under the
+/// same popup id), picking an option changes the value, and a secondary click opens the context
+/// menu instead of the list.
+#[test]
+fn dropdown_with_a_context_menu_opens_on_click() {
+    use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+    struct S {
+        sel: usize,
+        rect: egui::Rect,
+        menu_open: bool,
+        picked: Option<String>,
+    }
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .renderer(SoftRenderer::new())
+        .with_context_setup(|ctx| Theme::dark().apply(ctx))
+        .build_ui_state(
+            |ui, s: &mut S| {
+                let opts = ["Grow", "Shrink", "Open"];
+                let r = ui.add(PopupMenu::new("Operation", &mut s.sel, &opts).width(160.0));
+                s.rect = r.rect;
+                if let Some(p) = context_menu::context_menu(ui, &r, |m| {
+                    let _ = m.item("Reset", None);
+                }) {
+                    s.picked = Some(p);
+                }
+                s.menu_open = context_menu::is_open(ui, &r);
+            },
+            S {
+                sel: 0,
+                rect: egui::Rect::NOTHING,
+                menu_open: false,
+                picked: None,
+            },
+        );
+    h.run_ok();
+    let click = |h: &mut Harness<'_, S>, pos: egui::Pos2, button: egui::PointerButton| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run_ok();
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_ok();
+        }
+    };
+    let at = h.state().rect.center();
+    click(&mut h, at, egui::PointerButton::Primary);
+    let shrink = HitRegistry::frame(&h.ctx)
+        .entries()
+        .iter()
+        .find(|e| e.label == "Shrink" && e.role == HitRole::MenuItem)
+        .map(|e| e.rect.center());
+    let shrink = shrink.expect("the list is open after a primary click");
+    assert!(!h.state().menu_open, "the context menu stays closed");
+    click(&mut h, shrink, egui::PointerButton::Primary);
+    assert_eq!(h.state().sel, 1, "Shrink is picked");
+    // a secondary click opens the context menu, not the list
+    click(&mut h, at, egui::PointerButton::Secondary);
+    assert!(h.state().menu_open, "the context menu opens");
+    let r = HitRegistry::frame(&h.ctx);
+    assert!(r.by_label("Reset").is_some());
+    assert!(
+        !r.entries()
+            .iter()
+            .any(|e| e.label == "Grow" && e.role == HitRole::MenuItem),
+        "the list stays closed"
+    );
+    assert_eq!(h.state().picked, None);
+}
