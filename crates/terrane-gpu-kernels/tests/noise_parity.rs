@@ -659,3 +659,69 @@ fn the_new_kernel_version_is_tested_again() {
         CostTable::key("basic.noise", 1)
     );
 }
+
+// ---- rule 12 over the ported kinds only (M2.5 verify) ------------------------------------------
+
+/// The Noise node with the kind and cell value options that the kernel declines (HR12: CPU only)
+/// removed, so that every random parameter set of rule 12 runs on the GPU. With the full option
+/// lists, sets 1 and 3 draw Exponential and the harness leaves them out.
+fn ported_noise() -> Arc<FadedNoise> {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    use terrane_gpu_kernels::noise::{CPU_ONLY_CELL_VALUES, CPU_ONLY_KINDS};
+    let params: Vec<ParamSpec> = basic_noise::SPEC
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            let cpu_only: &[&str] = match p.id {
+                "kind" => CPU_ONLY_KINDS,
+                "cell_value" => CPU_ONLY_CELL_VALUES,
+                _ => &[],
+            };
+            if let ParamKind::Enum { options, .. } = &mut p.kind {
+                let kept: Vec<(&'static str, &'static str)> = options
+                    .iter()
+                    .filter(|(id, _)| !cpu_only.contains(id))
+                    .copied()
+                    .collect();
+                *options = Box::leak(kept.into_boxed_slice());
+            }
+            p
+        })
+        .collect();
+    let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+    Arc::new(FadedNoise(Box::leak(Box::new(NodeSpec {
+        params,
+        ..basic_noise::SPEC
+    }))))
+}
+
+#[test]
+fn rule_12_with_the_ported_kinds_runs_every_set_on_the_gpu() {
+    use terrane_testkit_gpu::parity::GpuChecker;
+    if runner::device().is_none() {
+        println!("skipped: no GPU device");
+        return;
+    }
+    let report = GpuChecker::new(ported_noise(), &NOISE_KERNEL)
+        .tier(Tier::from_env())
+        .run();
+    let summary = report.summary();
+    println!("{summary}");
+    for c in Check::ALL {
+        assert!(report.passed(c), "{c:?}:\n{summary}");
+    }
+    // A set may still be declined for another documented reason (a strong warp on fine
+    // detail), but never for its kind or cell value, and set 1 (Exponential with the full
+    // option lists) now runs on the GPU.
+    let node = ported_noise();
+    for set in 0..Tier::from_env().param_sets(&node.conformance()) {
+        let p = terrane_testkit::cfg::random_params(
+            node.spec().params,
+            set,
+            terrane_testkit::cfg::PARAM_SEED,
+        );
+        assert!(!terrane_gpu_kernels::noise::is_cpu_only(&p), "set {set}");
+    }
+    assert!(summary.contains("set 1:"), "set 1 left out:\n{summary}");
+}
