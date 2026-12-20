@@ -1,0 +1,214 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 5,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 23
+          },
+          "warp": {
+            "t": "Float",
+            "v": 800.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 260.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          240.0,
+          80.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Hydraulic Erosion",
+        "override_res": null,
+        "params": {
+          "erosion": {
+            "t": "Float",
+            "v": 2.5
+          },
+          "iterations": {
+            "t": "Int",
+            "v": 80
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          480.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "With Creep",
+        "override_res": null,
+        "params": {
+          "creep": {
+            "t": "Float",
+            "v": 0.003
+          },
+          "critical_slope": {
+            "t": "Angle",
+            "v": 35.0
+          },
+          "erosion": {
+            "t": "Float",
+            "v": 2.5
+          },
+          "iterations": {
+            "t": "Int",
+            "v": 80
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          480.0,
+          160.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      }
+    ]
+  },
+  "name": "HR4 hillslope creep",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

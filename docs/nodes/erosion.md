@@ -42,6 +42,12 @@ the foot of slopes. Use it after the large landforms and before surface detail.
 - **Preserve volume** (Solve): scales every deposit so the total deposit equals the total wear
   (within 1e-4 over the simulated area). Off: what leaves the map is lost; the change of volume
   is reported as the statistic `volume_delta` (m³).
+- **Creep** (Solve): soil creep between the channels, the coefficient `K` in m² per year
+  (0 = off, the default; slider 0 to 1, at most 100). One solve step stands for 10,000 years
+  of creep. It rounds the hilltops and keeps the hillsides straight below the critical slope.
+  See "Hillslope creep" below.
+- **Critical slope** (Solve): the angle `Sc` (default 35°, used between 1° and 85°) that
+  creeping soil cannot pass: near it the creep grows very fast.
 - **Mask depth** (Masks): wear or deposit depth that gives a full mask.
 - **Seed**, **Simulation resolution**.
 
@@ -61,12 +67,56 @@ How it is computed (plan 2.5, 3.11):
    Each step: priority-flood and Rho8 routing (base level), drainage area, implicit stream
    power (Braun and Willett 2013, `n = 1`, `m = 0.5`), then deposition of `G Qs / A` of the
    arriving sediment (Davy and Lague 2009, Yuan et al. 2019), lakes filling up to their spill
-   level, followed by 8 steps of slope relaxation per level.
+   level; with Creep above 0, the steps of nonlinear hillslope creep (below); followed by 8
+   steps of slope relaxation per level.
 2. Tile phase above S on a local pyramid at 4x and 1x the request pixel size: input plus the
    change at S (sampled with a cubic B-spline); deposits fill the fine hollows first and
    bury the detail as they thicken; channel beds keep no re-added detail (the 16x golden shows
    smooth river beds); 8 steps of guided incision along the routing; droplets with a soft
    brush (1x only); 8 steps of slope relaxation.
+
+### Hillslope creep (HR4)
+
+A second slope law between the channels: the nonlinear creep law of Roering, Kirchner and
+Dietrich (1999, Water Resources Research 35(3)) and Roering et al. (2001, Geology 29(2)). The
+soil flux per unit width is
+
+    q = K S / (1 - (S / Sc)^2),   S / Sc capped at 0.99
+
+On gentle ground the flux is proportional to the slope, so hilltops become convex (rounded);
+toward the critical slope `Sc` the flux grows very fast, so hillsides steepen toward `Sc` and
+stay straight. It is not Debris Settle: there the flux falls on steep ground, the opposite law.
+
+- **Where**: in every solve step at every level, after the stream power and the deposition,
+  on the cells whose drainage area is below **Channel area** (hillslopes). A face between a
+  hillslope cell and a channel cell carries soil into the channel; channels do not creep among
+  themselves. The sea and the map edge are outlets: they keep their height and take what
+  creeps into them (statistic `creep_exported_m3`). The area mask scales the creep.
+- **How**: explicit steps in flux form on the faces of the pixel grid, so the volume is kept
+  except at the outlets (f64 sums: the volume change equals the export within 1e-9). The face
+  gradient uses the difference across the face and the mean cross difference of its two
+  cells. Each face moves `c (h_i - h_j)` with `c = min(K dt / px^2 / (1 - r^2), 1/8)`: the
+  cap keeps every step stable and free of new highs and lows for any data. All faces of a step
+  use the heights before the step, so the result does not depend on the thread count or the
+  tiling.
+- **Steps**: per solve step `n = min(32, ceil(K * 10000 / (px^2 * 0.02)))` equal steps, from
+  `K` and the pixel size only. When 32 steps are too few (strong creep on small pixels), the
+  node warns "the creep is too strong for this pixel size and runs slower than asked": the
+  creep then saturates.
+- **Checks**: a 1D hillslope under steady base-level lowering reaches the analytic steady
+  profile of Roering 1999 (within 0.02 % of the relief, slopes below `Sc`); the volume change
+  equals the export; 1 and 4 threads give the same bits; rule 3b of the harness passes with
+  creep on; with Creep 0 every result is the same bits as before (the goldens are unchanged).
+- **Fixture and golden**: `tests/fixtures/m25/HR4.terrane` (700 m ridged mountains with
+  rolling hills, 80 iterations at erosion 2.5, with and without creep 0.003 at 35°) and the
+  golden `tests/golden/hydraulic_creep/height` (+ hillshade): rounded ridges and spurs between
+  the valleys; the hatched grooves of the plain solve on the filled plains mostly disappear.
+- **Choosing K**: the creep moves soil over about `sqrt(K * 10000 * steps of the solve)`
+  metres. On the default 16 km world at S = 1024, 0.002 to 0.01 gives rounded hills between
+  the valleys; much more smooths everything. Creep is a law of soil-mantled hills: on input
+  much steeper than the critical slope (high ridged mountains) even a small K smooths whole
+  mountain sides, because every slope above `Sc` creeps at the capped (fast) rate. Raise the
+  critical slope there, or keep the creep for hills.
 
 ## Thermal Erosion
 
@@ -179,6 +229,12 @@ The droplet nodes are the slowest per pixel: their halo is large (about 230 px f
 Settle) and every round runs twice (see Droplets). The times include the ridged noise source
 on the halo region. Several threads divide these times nearly by the thread count.
 
+Hillslope creep (HR4) costs about 35 ns per cell and creep step on one thread (release), on
+top of the solve: on the HR4 fixture (S = 1024, 80 iterations) creep 0.003 adds about 6 s
+(about 6 µs per pixel of S; the node takes about 16 s without creep, one thread, including the
+noise sources), creep 0.3 (32 steps per solve step, saturated) adds about 45 s. Creep 0 costs
+nothing.
+
 ## Limits
 
 - Rivers that cross a plain that a lake filled with sediment follow the flat routing of the
@@ -188,5 +244,11 @@ on the halo region. Several threads divide these times nearly by the thread coun
   read the engine's parent level, which has no halo).
 - In the tile phase the mass of Thermal Erosion is exact only inside the integer kernel; the
   change at S is carried to the finer levels by interpolation.
+- Hillslope creep runs only in the solve at S: the tile phase above S carries its change but
+  adds no creep of its own. The creep's model time (10,000 years per solve step) is a fixed
+  convention, not tied to the Erosion strength. At most 32 creep steps per solve step: strong
+  creep on small pixels saturates (with a warning). Slopes steeper than the critical slope that
+  the channels cut faster than the creep can carry stay steeper (the talus relaxation still
+  limits them). On the lake plains the flat routing still leaves a few straight-edged rims.
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.

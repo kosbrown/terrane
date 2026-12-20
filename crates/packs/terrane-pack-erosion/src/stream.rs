@@ -31,11 +31,18 @@
 //! After the iterations of each level, `thermal_iterations` steps of the one-layer talus
 //! relaxation. Cut Deepen sets `G = 0` and runs two collapse steps after every iteration.
 //!
+//! **Hillslope creep** (HR4, [`solve_with`] and [`crate::creep`]): with a creep coefficient
+//! `K > 0`, every iteration ends (after the deposition, before the collapse) with the explicit
+//! steps of the nonlinear creep law of Roering et al. (1999) on the cells whose drainage area is
+//! below the channel area; outlets (edge and sea) take what creeps into them. With `K = 0`
+//! nothing of this runs and the result is the same bits as [`solve`].
+//!
 //! **Sequential by nature** (plan 2.9): the flood, the stack and both stack passes follow one
 //! global order on the calling thread; routing, the relaxation and the resampling use
 //! `ops::par`. The result does not depend on the thread count.
 
 use crate::common::{D8_LEN, finite_copy};
+use crate::creep::{self, CreepCfg, CreepGrid};
 use crate::talus;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
@@ -99,6 +106,11 @@ pub struct StreamOut {
     pub soil: Vec<f32>,
     /// Sediment that left through outlets over all iterations (m^3).
     pub exported: f64,
+    /// Soil that crept into outlets over all iterations (m^3; 0 without creep).
+    pub creep_exported: f64,
+    /// True when the creep ran with fewer steps than its coefficient asks (see
+    /// [`crate::creep::CreepPlan::saturated`]).
+    pub creep_saturated: bool,
     /// Number of levels.
     pub levels: u32,
 }
@@ -161,6 +173,17 @@ pub fn solve(
     cfg: &StreamCfg,
     cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
 ) -> Result<StreamOut, NodeError> {
+    solve_with(inp, cfg, &CreepCfg::OFF, cancel)
+}
+
+/// [`solve`] with nonlinear hillslope creep between the channels (`creep`; off with `K = 0`).
+/// `cancel` is also asked before every creep step.
+pub fn solve_with(
+    inp: &StreamIn,
+    cfg: &StreamCfg,
+    creep_cfg: &CreepCfg,
+    cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
+) -> Result<StreamOut, NodeError> {
     let p = inp.height.region;
     let f = base_factor(cfg.sim_res, cfg.base_res);
     let mut k = f.trailing_zeros();
@@ -173,6 +196,8 @@ pub fn solve(
     let mut done = 0u32;
     let mut prev: Option<Level> = None;
     let mut exported = 0.0f64;
+    let mut creep_exported = 0.0f64;
+    let mut creep_saturated = false;
     let mut sediment = Vec::new();
     let mut last_area = Vec::new();
     for l in 0..=k {
@@ -229,6 +254,24 @@ pub fn solve(
             h: grid.h as usize,
             px,
         };
+        let cg = CreepGrid {
+            w: grid.w as usize,
+            h: grid.h as usize,
+            px,
+        };
+        let creep_on = creep_cfg.is_on();
+        // outlets of the creep: the grid edge and the sea (as the routing's outlets)
+        let creep_fixed: Vec<bool> = if creep_on {
+            (0..n)
+                .map(|i| {
+                    let (x, y) = (i % cg.w, i / cg.w);
+                    sea[i] || x == 0 || y == 0 || x + 1 == cg.w || y + 1 == cg.h
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        creep_saturated |= creep_on && creep_cfg.plan(px).saturated;
         for it in 0..iters.max(1) {
             cancel(done as f32 / total)?;
             done += 1;
@@ -332,6 +375,22 @@ pub fn solve(
                     qs_in[r as usize] += qs;
                 }
             }
+            // 5. nonlinear hillslope creep between the channels (HR4)
+            if creep_on {
+                let hill: Vec<bool> = acc
+                    .iter()
+                    .map(|a| (*a as f64) < creep_cfg.channel_area)
+                    .collect();
+                creep_exported += creep::run(
+                    cg,
+                    &mut hn,
+                    &hill,
+                    &creep_fixed,
+                    Some(&area),
+                    creep_cfg,
+                    || cancel(done as f32 / total),
+                )?;
+            }
             // lakes route in parallel lines: they carry no channel downstream of here
             let mut acc = acc;
             for (c, a) in acc.iter_mut().enumerate() {
@@ -417,6 +476,8 @@ pub fn solve(
         sediment: sed_out,
         soil,
         exported,
+        creep_exported,
+        creep_saturated,
         levels: k + 1,
     })
 }
@@ -548,6 +609,60 @@ mod tests {
         // 4 checks per plain iteration, 5 (+ one per collapse step) with the collapse
         assert!(count(&plain) >= 4 * iters, "{}", count(&plain));
         assert!(count(&collapse) >= 7 * iters, "{}", count(&collapse));
+    }
+
+    /// HR4: creep off gives the bits of `solve`; creep on smooths the hillslopes (smaller
+    /// Laplacian roughness away from the channels), exports soil at the edge, and gives the same
+    /// bits for 1 and 4 threads.
+    #[test]
+    fn creep_off_is_the_same_bits_and_creep_on_smooths_hillslopes() {
+        let p = Region::on_grid(8.0, -3, -3, 70, 70);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = cfg(64);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let plain = solve(&inp, &c, &mut never).unwrap();
+        let off = solve_with(&inp, &c, &CreepCfg::OFF, &mut never).unwrap();
+        assert_eq!(bits(&plain.height), bits(&off.height));
+        assert_eq!(off.creep_exported, 0.0);
+        let cc = CreepCfg {
+            k: 0.02,
+            critical: 0.7,
+            years: 10_000.0,
+            channel_area: 50.0 * 64.0,
+            max_steps: 32,
+        };
+        let go = || solve_with(&inp, &c, &cc, &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let on = pool(1).install(go);
+        let on4 = pool(4).install(go);
+        assert_eq!(bits(&on.height), bits(&on4.height));
+        assert!(on.height.iter().all(|v| v.is_finite()));
+        assert!(on.creep_exported > 0.0, "{}", on.creep_exported);
+        let rough = |v: &[f32]| {
+            let w = 70usize;
+            let mut s = 0.0f64;
+            let mut n = 0;
+            for y in 2..68 {
+                for x in 2..68 {
+                    let i = y * w + x;
+                    if (on.ln_area[i] as f64) < fmath::ln64(cc.channel_area) {
+                        let l = v[i - 1] + v[i + 1] + v[i - w] + v[i + w] - 4.0 * v[i];
+                        s += l.abs() as f64;
+                        n += 1;
+                    }
+                }
+            }
+            s / n.max(1) as f64
+        };
+        let (r_off, r_on) = (rough(&off.height), rough(&on.height));
+        assert!(r_on < 0.8 * r_off, "roughness {r_on} vs {r_off}");
     }
 
     #[test]

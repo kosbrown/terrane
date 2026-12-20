@@ -23,12 +23,17 @@
 //!   is carried to the fine level bilinearly. The node does not read `ctx.parent`: a parent
 //!   covers only its own region, and the local steps need a halo, so every level is rebuilt
 //!   from the state (whole world) and the node's own input.
+//! - Hillslope creep (HR4, Hydraulic Erosion only): `creep` (K, m^2 per year, 0 = off) and
+//!   `critical_slope` (Sc) run the nonlinear creep law of Roering et al. (1999, 2001) between
+//!   the channels in every iteration of the solve ([`crate::creep`]); one iteration is
+//!   [`CREEP_YEARS_PER_ITERATION`] years of creep. With `creep` 0 the result is unchanged.
 
 use crate::common::{
     Cancel, angle, box_down, channel, crop_vec, field_of, finite_copy, flag, flow_mask, input, int,
     local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth, same_px,
     sim_res_param, soft_mask, tan_deg, up_linear,
 };
+use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg};
 use crate::incise::incise;
 use crate::stream::{self, StreamCfg, StreamIn};
@@ -60,6 +65,10 @@ pub const DAMP_DEPTH_M: f32 = 2.0;
 pub const SEDIMENT_SCALE: f32 = 20.0;
 /// Flow mask above which a pixel counts as a stream (rule 4 structural test).
 pub const STREAM_THRESHOLD: f32 = 0.5;
+/// Model time of one solve iteration for the hillslope creep (years).
+pub const CREEP_YEARS_PER_ITERATION: f64 = 10_000.0;
+/// Most creep steps per solve iteration.
+pub const CREEP_MAX_STEPS: u32 = 32;
 /// Local pyramid factors of the tile phase.
 const LEVELS: [u32; 2] = [4, 1];
 
@@ -110,6 +119,21 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     flag("preserve_volume", "Preserve volume", false)
         .group("Solve")
         .help("Scales the deposits so they hold exactly the worn material."),
+    number("creep", "Creep", (0.0, 100.0), (0.0, 1.0), 0.0)
+        .group("Solve")
+        .help(
+            "Soil creep between the channels in square metres per year (one solve step is \
+             10,000 years). Rounds the hilltops and keeps the slopes straight below the \
+             critical slope. 0 is off.",
+        )
+        .mutation(0.3),
+    angle("critical_slope", "Critical slope", 35.0)
+        .group("Solve")
+        .help(
+            "Slope angle that creeping soil cannot pass: near it the creep grows very fast, \
+             so hillsides steepen toward this angle but not beyond.",
+        )
+        .mutation(0.1),
     metres(
         "mask_depth",
         "Mask depth",
@@ -284,6 +308,9 @@ struct Settings {
     preserve: bool,
     mask_depth: f32,
     seed: u64,
+    /// Creep coefficient K (m^2 per year; 0 off) and critical slope (tan).
+    creep: f64,
+    critical: f64,
 }
 
 fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeError> {
@@ -300,6 +327,8 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
         preserve: false,
         mask_depth: p.float32("mask_depth")?.max(1e-3),
         seed,
+        creep: 0.0,
+        critical: 1.0,
     };
     Ok(match v {
         Variant::Hydraulic => Settings {
@@ -307,6 +336,8 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
             talus: tan_deg(p.angle_deg("talus")?),
             droplets: p.float32("droplets")?.clamp(0.0, 1.0),
             preserve: p.bool("preserve_volume")?,
+            creep: finite_or_zero(p.float("creep")?).clamp(0.0, 100.0),
+            critical: tan_deg(p.angle_deg("critical_slope")?.clamp(1.0, 85.0)),
             ..common
         },
         Variant::CutDeepen => Settings {
@@ -314,6 +345,22 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
             ..common
         },
     })
+}
+
+fn finite_or_zero(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// The creep settings of the solve: `k` (m^2 per year), `critical` (tan), channel area `ac`
+/// (m^2).
+pub fn creep_cfg(k: f64, critical: f64, ac: f64) -> CreepCfg {
+    CreepCfg {
+        k,
+        critical,
+        years: CREEP_YEARS_PER_ITERATION,
+        channel_area: ac,
+        max_steps: CREEP_MAX_STEPS,
+    }
 }
 
 /// Droplet settings of the detail step at amount `a` (0..1).
@@ -393,14 +440,28 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
         area: area.as_ref(),
         loose: loose.as_ref(),
     };
+    let creep = if s.creep > 0.0 {
+        creep_cfg(s.creep, s.critical, fmath::exp64(s.ln_ac as f64))
+    } else {
+        CreepCfg::OFF
+    };
     let out = {
         let c = &*ctx;
-        stream::solve(&inp, &cfg, &mut |f| {
+        stream::solve_with(&inp, &cfg, &creep, &mut |f| {
             c.progress(f);
             c.cancelled()
         })?
     };
     ctx.cancelled()?;
+    if creep.is_on() {
+        ctx.stat("creep_exported_m3", out.creep_exported);
+        if out.creep_saturated {
+            ctx.warn(
+                "Creep: the creep is too strong for this pixel size and runs slower than asked."
+                    .into(),
+            );
+        }
+    }
     let h_in = finite_copy(&h);
     let mut h_out = out.height.clone();
     if s.preserve {
