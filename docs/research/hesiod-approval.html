@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrane: Hesiod ideas for approval</title>
+<style>
+  :root {
+    --bg: #1c1c1e; --card: #2c2c2e; --sep: #3a3a3c; --text: #f2f2f7; --dim: #98989f;
+    --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: rgba(28,28,30,.85);
+    backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--sep); padding: 14px 24px; }
+  .bar { max-width: 1000px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; flex: 1 1 auto; }
+  .count { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  main { max-width: 1000px; margin: 0 auto; padding: 8px 24px 120px; }
+  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--dim); margin: 28px 0 8px 4px; }
+  .group { background: var(--card); border-radius: 12px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; padding: 12px 16px;
+    border-top: 1px solid var(--sep); align-items: start; }
+  .row:first-child { border-top: 0; }
+  .id { font: 600 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--blue); padding-top: 2px; }
+  .title { font-weight: 600; }
+  .desc { color: var(--dim); font-size: 13px; margin-top: 2px; }
+  .tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: #3a3a3c; color: var(--dim); }
+  .tag.warn { background: rgba(255,159,10,.18); color: var(--orange); }
+  .tag.done { background: rgba(48,209,88,.18); color: var(--green); }
+  .seg { display: inline-flex; background: #1c1c1e; border-radius: 9px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--dim); font: 500 13px/1 inherit;
+    font-family: inherit; padding: 7px 12px; border-radius: 7px; cursor: pointer; min-height: 30px; }
+  .seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  .seg button.on.yes { background: var(--green); color: #000; }
+  .seg button.on.no { background: var(--red); color: #fff; }
+  .btn { border: 0; border-radius: 9px; padding: 8px 14px; font: 600 13px/1 inherit; font-family: inherit;
+    cursor: pointer; min-height: 32px; }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .btn.plain { background: #3a3a3c; color: var(--text); }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(28,28,30,.92);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--sep); padding: 12px 24px; }
+  footer .bar { align-items: flex-start; }
+  #out { flex: 1 1 400px; font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--text);
+    background: #000; border: 1px solid var(--sep); border-radius: 8px; padding: 8px; min-height: 52px;
+    white-space: pre-wrap; margin: 0; }
+  .legend { color: var(--dim); font-size: 13px; margin: 14px 4px 0; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f2f2f7; --card: #fff; --sep: #d1d1d6; --text: #1c1c1e; --dim: #6c6c70; }
+    header, footer { background: rgba(242,242,247,.85); }
+    .seg { background: #e5e5ea; } .tag { background: #e5e5ea; } .btn.plain { background: #e5e5ea; }
+    #out { background: #fff; }
+  }
+  @media (max-width: 640px) { .row { grid-template-columns: 40px 1fr; } .row .seg { grid-column: 2; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Hesiod ideas: approve or deny</h1>
+    <span class="count" id="count"></span>
+    <button class="btn plain" id="allR">Approve all R</button>
+    <button class="btn plain" id="allL">Approve all L</button>
+    <button class="btn plain" id="reset">Clear</button>
+  </div>
+</header>
+<main>
+  <p class="legend">Benefit: H high, M medium, L low. Effort: S small, M medium, L large.
+    No Hesiod code or text is used: only ideas and the published papers.</p>
+  <div id="groups"></div>
+</main>
+<footer>
+  <div class="bar">
+    <pre id="out" aria-live="polite"></pre>
+    <button class="btn primary" id="copy">Copy result</button>
+  </div>
+</footer>
+<script>
+const ITEMS = [
+  // [id, title, description, pack, milestone, benefit, effort, flags]
+  ["R1","River Channel seam fix","Remove the blocky marks along the floodplain edge.","water","M2","H","S",["done"]],
+  ["R2","Frequency Bands","One node splits the height into scale bands; give each band a weight (boost big shapes, damp or sharpen detail).","basic / compose","now","H","S",["name"]],
+  ["R3","Mask Morphology","Grow, shrink, open, close, remove small areas, skeleton (centre line) and distance to it.","basic","now","H","S",["name"]],
+  ["R4","Nonlinear hillslope creep","New slope law in erosion: rounded hilltops and straight slopes up to a critical angle.","erosion","now","H","S",[]],
+  ["R5","Coastal Fetch data map","Open coast versus sheltered bays. Drives beach width, cliffs, sand and colour.","datamaps","now","M","S",["name"]],
+  ["R6","Landform classes and terrain metrics","10 classes (peak, ridge, valley, pit and more), plus TPI, TRI, wetness index, k-means classes.","datamaps","now","M","S",["name"]],
+  ["R7","Noise octave fade by pixel size","Skip noise detail that is smaller than a pixel: faster coarse previews, no shimmer. Old projects change slightly.","basic + GPU noise","now","M","S",[]],
+  ["R8","Adaptive flow spread","Flow concentrates on steep cells and spreads on flat cells: sharper channels, wider plains.","core flow","now","M","S",[]],
+  ["R9","Bedrock floor and painted outlets","Hydraulic Erosion never cuts below a bedrock height; auto bedrock keeps cliffs; paint where water leaves.","erosion","now","M","S",[]],
+  ["R10","Flood tools","Water Bodies modes: fill from a clicked point, flood below a level, flood from the map edges, smooth water over a painted mask.","water","now","M","S",[]],
+  ["R11","Path Roughen","Make a drawn path look natural: fractal and meander modes, stable when you edit.","path","now","M","S",["name"]],
+  ["R12","More noise kinds (set 1)","Swiss and Jordan turbulence, exponential noise, exact Voronoi edges.","basic","now","M","S",[]],
+  ["R13","Extra selectors and multi-scale curvature","Valley mask, blob mask, inward and outward slope, blend seam, soil versus rock; scales for Curvature.","datamaps","now","M","S",["name"]],
+  ["R14","New Landform kinds","Cirque, valley head, badlands, plate field, basalt columns.","landform","now","M","S",["name"]],
+  ["L1","Splat map and normal map export","Up to 4 masks per RGBA image with presets for Unity, Unreal and Godot; normal maps (OpenGL or DirectX).","output / build","M3","H","S",[]],
+  ["L2","Per-node presets","Save, apply and delete named settings for each node type; share as JSON.","app","M3","H","S",[]],
+  ["L3","Coastline Shaper","Carve a beach or cliff profile at the shore.","water","M3","H","M",["name"]],
+  ["L4","Uplift-driven mountain growth","Paint where land rises; ridges and valleys come out of the erosion solver.","erosion","M3","H","M",[]],
+  ["L5","Random receivers","Random downhill choice per step: no straight grid-aligned channels.","erosion","M3","H","M",[]],
+  ["L6","Stochastic flow accumulation","Flow from particles: no grid streaks in flow maps.","core flow","M3","H","M",["licence"]],
+  ["L7","Procedural erosion filter","Fast branching gullies with no simulation; good for quick previews.","rock","M3","H","M",["licence","name"]],
+  ["L8","Dendritic pattern (branching trees)","River-like branching valleys or ridges without a global solve.","basic / landform","M3","H","M",["name"]],
+  ["L9","Point stamping","Stamp craters, islands, volcanoes or any height at scattered points or along a path.","landform / compose","M3","H","M",["name"]],
+  ["L10","Adaptive mesh and GLB export","Simplified triangle mesh with a maximum error, UVs and textures, as binary glTF.","build / export","M3-M4","H","M",[]],
+  ["L11","Per-node time in the UI","Show the evaluation time, run count and errors of each node.","app","M3","M","S",[]],
+  ["L12","Histogram behind range sliders","Show the value histogram behind Remap, Clamp and Band Select.","inspector","M3","M","S",[]],
+  ["L13","Replace node, copy params, node notes","Replace a node and keep its links; copy and paste all params; a short note per node.","graph / app","M3","M","S",[]],
+  ["L14","Switch, Reroute, Send/Receive","Utility nodes for tidy graphs.","basic + graph","M3","M","S",["name"]],
+  ["L15","Seed variants in one build","terrane build --variants N: one folder per seed.","CLI / Build tab","M3","M","S",[]],
+  ["L16","Compact graph spec for scripts","A short text spec that turns into a .terrane project.","CLI","M3","M","S",[]],
+  ["L17","Talus-limited fill","Grow heights out from seeds with a maximum slope: banks, scree, valley fill.","core ops","M3","M","S",[]],
+  ["L18","Output-adjust block","Optional invert, gain, gamma, remap and clamp on every height node.","core + inspector","M3","M","M",[]],
+  ["L19","Previews on node cards","A small preview image on each node card (grey, ramp, hillshade, histogram).","graph","M3","M","M",[]],
+  ["L20","Make Seamless","Make any map tile in x and y.","compose","M3","M","M",["name"]],
+  ["L21","Poisson blend and cliff boost","Merge two terrains with smooth slopes across the seam; boost steep parts into real cliffs.","compose","M3","M","M",["name"]],
+  ["L22","More noise kinds (set 2)","Anisotropic Gabor, phasor stripes, wavelet noise: layered rock, wind streaks, dunes.","basic","M3","M","M",[]],
+  ["L23","Droplets with discharge and momentum","Particles follow the mean flow, so rivers form, widen and meander.","erosion","M5","M","M",[]],
+  ["L24","Example graph per node in the docs","One small example project per node, rendered into the docs and run in CI.","CLI + docs","M4","M","M",[]],
+  ["L25","USD scene export","A .usda text scene: terrain mesh, scatter points, road and river curves.","build / export","M4","M","M",[]],
+  ["L26","Quilting resynthesis","Extend or reshuffle a real DEM from its own patches.","form3d / import","M5","M","L",["name"]],
+  ["L27","Strata per block","Each Voronoi block of Rock Layers gets its own strata offset and tilt.","surface","M5","L","S",[]],
+  ["L28","Drag-to-create sweep test","A test that quick-add offers only compatible nodes for every output kind.","graph tests","M3","L","S",[]],
+  ["L29","Road network between points","Grow a road network that links towns and reuses roads.","route","M5","L","L",[]],
+  ["L30","Shallow-water flow","Time-stepped water depth and velocity (CPU first, GPU later).","water","M5","L","L",[]],
+  ["L31","Live link to Blender","Send the viewed height and colour to a Blender add-on on each update (local only).","output + add-on","M5","L","M",[]],
+  ["N1","Keep the 6 shared generic names","Clamp, Constant, Remap, Path, Path Resample, Slope stay as they are (plain words, not brand names).","names","-","-","-",[]],
+  ["A1","Fix: water shows with the height view","When View > Water is on, also show the water of a node when you view its height.","app viewport","now","H","S",[]],
+  ["A2","Fix: graph titles at low zoom","Frame-all should not zoom out so far that node titles are hidden.","graph panel","now","M","S",[]],
+];
+const GROUPS = [
+  ["Done at the M2 merge (no choice needed)", i => i[0] === "R1"],
+  ["Small ideas: fit now, before M3", i => /^R/.test(i[0]) && i[0] !== "R1"],
+  ["Later ideas: M3 to M5", i => /^L/.test(i[0])],
+  ["Names and app fixes found at the merge", i => /^[NA]/.test(i[0])],
+];
+const state = {};
+const flagText = { name: "new name needs approval", licence: "licence check first", done: "done" };
+function render() {
+  const root = document.getElementById("groups");
+  root.innerHTML = "";
+  for (const [title, f] of GROUPS) {
+    const h = document.createElement("h2"); h.textContent = title; root.appendChild(h);
+    const g = document.createElement("div"); g.className = "group"; root.appendChild(g);
+    for (const it of ITEMS.filter(f)) {
+      const [id, t, d, pack, ms, ben, eff, flags] = it;
+      const row = document.createElement("div"); row.className = "row";
+      const tags = [`<span class="tag">${pack}</span>`];
+      if (ms !== "-") tags.push(`<span class="tag">${ms === "now" ? "before M3" : ms}</span>`,
+        `<span class="tag">benefit ${ben} · effort ${eff}</span>`);
+      for (const fl of flags) tags.push(`<span class="tag ${fl === "done" ? "done" : "warn"}">${flagText[fl]}</span>`);
+      row.innerHTML = `<div class="id">${id}</div><div><div class="title">${t}</div>
+        <div class="desc">${d}</div><div class="tags">${tags.join("")}</div></div>`;
+      if (!flags.includes("done")) {
+        const seg = document.createElement("div"); seg.className = "seg"; seg.setAttribute("role", "group");
+        seg.setAttribute("aria-label", `${id} decision`);
+        for (const [v, cls, label] of [["yes", "yes", "Approve"], ["no", "no", "Deny"]]) {
+          const b = document.createElement("button");
+          b.className = cls + (state[id] === v ? " on" : ""); b.textContent = label;
+          b.setAttribute("aria-pressed", state[id] === v);
+          b.onclick = () => { state[id] = state[id] === v ? undefined : v; render(); };
+          seg.appendChild(b);
+        }
+        row.appendChild(seg);
+      }
+      g.appendChild(row);
+    }
+  }
+  const open = ITEMS.filter(i => !i[7].includes("done"));
+  const yes = open.filter(i => state[i[0]] === "yes").map(i => i[0]);
+  const no = open.filter(i => state[i[0]] === "no").map(i => i[0]);
+  const left = open.length - yes.length - no.length;
+  document.getElementById("count").textContent = `${yes.length} approved · ${no.length} denied · ${left} open`;
+  document.getElementById("out").textContent =
+    `Approve: ${yes.join(", ") || "-"}\nDeny: ${no.join(", ") || "-"}` + (left ? `\nOpen: ${left}` : "");
+}
+function setAll(re) { for (const i of ITEMS) if (re.test(i[0]) && !i[7].includes("done")) state[i[0]] = "yes"; render(); }
+document.getElementById("allR").onclick = () => setAll(/^R/);
+document.getElementById("allL").onclick = () => setAll(/^L/);
+document.getElementById("reset").onclick = () => { for (const k in state) delete state[k]; render(); };
+document.getElementById("copy").onclick = async () => {
+  const t = document.getElementById("out").textContent;
+  try { await navigator.clipboard.writeText(t); document.getElementById("copy").textContent = "Copied"; }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById("out"));
+    getSelection().removeAllRanges(); getSelection().addRange(r); }
+  setTimeout(() => document.getElementById("copy").textContent = "Copy result", 1500);
+};
+render();
+</script>
+</body>
+</html>

@@ -89,6 +89,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-20
 
+- **12:26** `81b7d59` Plan check: coverage rows, M2.5 and M3 crate order, HL6 option names (4 files)
+  - - plan.html: add the 7 'Added by the user' coverage rows that the page never showed, with a filter button; counts now equal plan.json (112 features: 66 from the list and 46 approved ideas; 66 in v1, 36 reduced, 10 later). - HR8 now depends on HR13 too: both work in the datamaps crate, and HR8 re-blesses the datamaps goldens. - M3: HL10 after HL1 (both change the Output node), HL20 after HL9 and HL
+- **12:22** `7ea9a2b` Plan page: build progress, milestone M2.5 and later ideas (1 files)
+  - Hero: the build phase runs; M0, M1 and M2 are built and merged, M2.5 is in progress, M3 to M5 are planned. New Build progress strip with one card per milestone (status chip, merged PR, report link). Status table: In progress chip for M2.5 and links to the HTML reports. New panel 'Ideas from the Hesiod review' (approved 2026-12-20, ID mapping, clean-room rule, link to research/hesiod-review.html). 
+- **12:16** `9402293` Plan: M0-M2 built, new milestone M2.5 and later ideas from the Hesiod review (5 files)
+  - Status of every work package (done with PR and merge, standing, planned) and a milestones list in plan.json; status block, Status column and a change-log section in PLAN.md; status section and package states in plan.html. New milestone M2.5 (HG2, HR2-HR14, HA1, HA2) and HL1-HL31 in M3-M5 from the approved ideas of 2026-12-20, with the review-to-package ID mapping, the clean-room rule and the L6/L7
+- **05:28** `47b611b` Merge pull request #4: M2 node packs (0 files)
+  - M2: node packs (74 nodes in 19 packs), viewport V2/A8, colour library, first GPU kernels
 - **04:27** `e3e774b` Research: clean-room review of Hesiod (ideas only, no code or text taken) (2 files)
 - **04:27** `3144204` River Channel: blend floodplain level and width over near axis segments (4 files)
   - The floodplain level, the valley-floor half-width and the distance came from the single nearest axis segment. On the inner side of a bend the nearest segment jumps, so the values jumped and left dark blocky marks along the floodplain edge. A soft minimum over every segment nearly as close as the nearest one makes them continuous. New helper SegmentGrid::within in ops::sdf. River Channel impl_versi
