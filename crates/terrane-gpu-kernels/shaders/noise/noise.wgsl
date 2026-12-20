@@ -5,7 +5,8 @@
 // coordinate, gradients from the hash through the DIR2 table (no sin or cos). The float part
 // repeats the CPU's operations in the CPU's order. Host-made data:
 //
-// - uniform `hd`: 24 words (see `noise.rs`, `Header`);
+// - uniform `hd`: 28 words (see `noise.rs`, `header`); word 24 is the bias of the octave fade
+//   (HR7): the mean of the faded part of the terms, added to the sum before it is normalised;
 // - storage `tab`: words 0..32 are DIR2 (16 directions as f32 bits, x then y), then one record
 //   of 16 words per octave: the main sum's octaves, then the 4 octaves of the warp x noise, then
 //   the 4 of the warp y noise. Record: freq lo, freq hi, offset cell x lo, hi, offset cell y lo,
@@ -13,7 +14,7 @@
 // - storage `out_height`: one f32 per pixel.
 
 struct NoiseHeader {
-    v: array<vec4<u32>, 6>,
+    v: array<vec4<u32>, 7>,
 };
 
 @group(0) @binding(1) var<uniform> hd: NoiseHeader;
@@ -41,6 +42,7 @@ const H_SIMPLEX_SCALE: u32 = 20u;
 const H_GRADIENT_SCALE: u32 = 21u;
 const H_CELL_F2_SCALE: u32 = 22u;
 const H_SALT_Y: u32 = 23u;
+const H_BIAS: u32 = 24u;
 
 const TAB_OCTAVES: u32 = 32u;
 const REC: u32 = 16u;
@@ -351,8 +353,9 @@ fn simplex2(seed: vec2<u32>, salt: u32, round: u32, p: LPos) -> f32 {
 
 // ---- fractal sums (noise::fbm, `FbmPlan::eval`) ---------------------------------------------
 
-// basis: 0 value, 1 gradient, 2 simplex. mode: 0 standard, 1 ridged, 2 billow.
-fn fbm(first: u32, count: u32, basis: u32, mode: u32, norm: f32, wx: vec2<u32>, wy: vec2<u32>) -> f32 {
+// basis: 0 value, 1 gradient, 2 simplex. mode: 0 standard, 1 ridged, 2 billow. bias: the mean
+// of the faded octaves (`FbmPlan::bias`), added only when not 0, as on the CPU.
+fn fbm(first: u32, count: u32, basis: u32, mode: u32, norm: f32, bias: f32, wx: vec2<u32>, wy: vec2<u32>) -> f32 {
     var v: f32 = 0.0;
     for (var k: u32 = 0u; k < count; k = k + 1u) {
         let r = TAB_OCTAVES + (first + k) * REC;
@@ -377,6 +380,9 @@ fn fbm(first: u32, count: u32, basis: u32, mode: u32, norm: f32, wx: vec2<u32>, 
         } else {
             v = v + amp * s;
         }
+    }
+    if (bias != 0.0) {
+        v = v + bias;
     }
     return v * norm;
 }
@@ -448,8 +454,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (hw(H_WARP) != 0u) {
         let wo = hw(H_WARP_OCTAVES);
         let amp = hf(H_WARP_AMP);
-        let dx = amp * fbm(octaves, wo, 1u, 0u, hf(H_WARP_NORM_X), wx, wy);
-        let dy = amp * fbm(octaves + wo, wo, 1u, 0u, hf(H_WARP_NORM_Y), wx, wy);
+        let dx = amp * fbm(octaves, wo, 1u, 0u, hf(H_WARP_NORM_X), 0.0, wx, wy);
+        let dy = amp * fbm(octaves + wo, wo, 1u, 0u, hf(H_WARP_NORM_Y), 0.0, wx, wy);
         wx = cell_add(wx, q32_from_f32_signed(dx));
         wy = cell_add(wy, q32_from_f32_signed(dy));
     }
@@ -458,7 +464,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (kind == 3u) {
         u = cell_unit(wx, wy);
     } else {
-        let n = fbm(0u, octaves, hw(H_BASIS), kind, hf(H_NORM), wx, wy);
+        let n = fbm(0u, octaves, hw(H_BASIS), kind, hf(H_NORM), hf(H_BIAS), wx, wy);
         u = 0.5 * n + 0.5;
     }
     let height = hf(H_BASE) + hf(H_AMPLITUDE) * u;

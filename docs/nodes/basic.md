@@ -46,6 +46,13 @@ world positions, so it does not move when you change the resolution or build in 
 - **Period**: size of the largest features in metres.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
   much smaller each layer is, and how strong it is.
+- **Octave Fade** (M2.5, HR7; fBm, Ridged, Billow and Exponential; off by default): fades out the
+  octaves that are smaller than two pixels of the current request and skips those of one pixel
+  or less. Zoomed-out views and small previews get faster (16 octaves on 64 m pixels: 3 to 6
+  times) and stop shimmering, and they come closer to the averaged full-size result. Requests
+  with fine pixels are unchanged. Off keeps the exact result of older projects. The result now
+  depends on the pixel size of the request (as intended), so a coarse preview has less fine
+  detail than the final build.
 - **Cell Value**, **Jitter** (Cellular only): Nearest gives pits that rise away from each point,
   Second nearest gives domes, Edge gives ridges along the cell borders. **Exact edge** (M2.5,
   HR12, CPU only) is the true distance to the nearest cell border: valleys along the borders
@@ -90,6 +97,43 @@ The kinds of HR12 (module docs of `terrane_core::noise::damped`, `noise::exponen
 These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
 inspector shows "the GPU kernel does not support these settings"), with the same result.
 
+**Octave Fade** (HR7; `terrane_core::noise::fbm`, `FbmPlan::faded`). The clamping method of
+Norton, Rockwood and Skolmoski 1982 ("Clamping: a method of antialiased textured surfaces by
+bandwidth limiting in object space", SIGGRAPH), as described for fractal sums in the
+antialiasing section of Lagae et al. 2010 (procedural noise survey) and by Musgrave in Ebert et
+al. 2003: a term whose frequency is too high for the pixels is replaced by its average value,
+with a smooth transition. For each octave the period in pixels `P` of the request is computed
+in integers (`2^80 / (frequency x pixel size)` in Q16.16), and the octave gets the weight
+`w = smoothstep(1, 2, P)`: 1 from 2 pixels (the Nyquist period), falling to 0 at 1 pixel. The
+octave's amplitude is multiplied by `w` and the rest `(1 - w)` of its term is replaced by the
+term's mean (0 for fBm and Exponential; measured constants for the folded Ridged and Billow
+terms: -0.106, 0.189, -0.286 for value, gradient, simplex ridges, -0.242, -0.502, -0.068 for
+billows); an octave with `w = 0` is not evaluated. The normalisation stays that of the full sum.
+The weights depend only on the pixel size of the request, so all tiles of a request agree bit
+for bit. Not offered for Cellular (one octave) and the damped kinds: their terms are weighted
+by the octaves before them, so a faded octave has no fixed mean to fade toward, and fading them
+toward 0 made coarse results worse (below). The GPU kernel receives the faded amplitudes and
+the mean as f32 bits from the host and gives the CPU result within its tolerance.
+
+Measured effect (`noise::tests::octave_fade_brings_coarse_results_closer_to_the_filtered_fine_result`,
+16 octaves, period 2000 m, roughness 0.5): RMS difference between a 128 px request of 32 m
+pixels and the 4 x 4 box-filtered 512 px request of 8 m pixels, in units of the amplitude:
+
+| Kind | Fade off | Fade on |
+|---|---:|---:|
+| fBm | 0.00110 | 0.00086 |
+| Ridged | 0.00339 | 0.00288 |
+| Billow | 0.00214 | 0.00174 |
+| Exponential | 0.00148 | 0.00116 |
+| Damped ridged (fade toward 0, not offered) | 0.00199 | 0.00386 |
+| Damped turbulence (fade toward 0, not offered) | 0.00121 | 0.00226 |
+
+With rougher sums the gain is larger (roughness 0.85: fBm 0.0159 to 0.0066, Ridged 0.0288 to
+0.0136). Limits: the fade edges are fixed (1 and 2 pixels; wider edges, 2 and 4 pixels, removed
+visible detail and made fBm of roughness 0.5 worse than no fade); the warp noise is not faded
+(4 octaves at the base period, rarely below 2 pixels); octaves between 1 and 2 pixels still
+alias a little.
+
 **Cost.** The defaults (fBm, gradient, 8 octaves) take about 54 ns per pixel in release builds.
 The cost grows with the octave count and with Warp, and depends on the basis:
 
@@ -121,7 +165,25 @@ a quiet machine, `cargo test --release -p terrane-pack-basic --lib noise::tests:
 | Exponential | 48 | 44 |
 | Cellular, Exact edge, period 4000 m | 94 | 96 |
 
-So more than about 12 gradient octaves, simplex sums at small pixel sizes, any Warp, and Damped
+Octave Fade, fBm gradient, period 4000 m, 256 x 256 px, release, one thread, ns per pixel
+(`cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored
+--nocapture`; measured while another agent was building, so the figures vary by about 1.4x; the
+check `octave_fade_makes_coarse_requests_at_least_twice_as_fast` asserts at least 2x for 16
+octaves on 64 m pixels and measured 182 against 30 ns):
+
+| Setting | Fade off | Fade on |
+|---|---:|---:|
+| 8 octaves, 4 m pixels (no octave below 2 px) | 67 | 67 |
+| 8 octaves, 16 m pixels | 45 | 44 |
+| 8 octaves, 64 m pixels | 61 | 43 |
+| 8 octaves, 256 m pixels | 99 | 32 |
+| 16 octaves, 4 m pixels | 169 | 68 |
+| 16 octaves, 16 m pixels | 160 | 44 |
+| 16 octaves, 64 m pixels | 190 | 61 |
+| 16 octaves, 256 m pixels | 193 | 41 |
+
+So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
+small pixel sizes, any Warp, and Damped
 turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
 gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,
 because terrane-core keeps overflow checks there; the node's conformance bound is 250 ns in test

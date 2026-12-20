@@ -18,7 +18,11 @@
 //!   the CPU's order.
 //!
 //! Every kind (fBm, ridged, billow, cellular), basis (gradient, value, simplex) and cell value
-//! (nearest, second nearest, edge), with and without warp, runs on the GPU. The results are not
+//! (nearest, second nearest, edge), with and without warp, with and without the octave fade
+//! (HR7), runs on the GPU. The octave fade is host work: [`Settings::plan`] fades the plan for
+//! the pixel size of the request (`FbmPlan::faded`), so the octave records carry the faded
+//! amplitudes (f32 bits), the skipped octaves are not sent, and the mean of the faded part of
+//! the terms goes to the shader as the header word `bias`. The results are not
 //! bit-equal to the CPU (a GPU may fuse a multiply and an add, and `sqrt` is not exact), but
 //! within [`GpuTol::SMOOTH`] (2e-5 of the world height range) of it.
 //!
@@ -115,7 +119,7 @@ pub fn is_cpu_only(p: &Params) -> bool {
 }
 
 /// Words of the uniform header (`NoiseHeader` in the WGSL).
-pub const HEADER_WORDS: usize = 24;
+pub const HEADER_WORDS: usize = 28;
 /// Words of the DIR2 table at the start of the table buffer.
 pub const DIR_WORDS: usize = 32;
 /// Words of one octave record.
@@ -145,12 +149,16 @@ static HEIGHT_OUT: &[GpuOutput] = &[GpuOutput {
     tol: GpuTol::SMOOTH,
 }];
 
-/// The kernel spec of `basic.noise`: impl_version 1 of the node, kernel version 1.
+/// The kernel spec of `basic.noise`: impl_version 1 of the node, kernel version 2 (HR7: the
+/// octave fade, the header word `bias`).
 pub static NOISE_KSPEC: GpuKernelSpec = GpuKernelSpec {
     outputs: HEIGHT_OUT,
     min_px: MIN_PX_SOURCE,
-    ..GpuKernelSpec::new("basic.noise", 1, 1)
+    ..GpuKernelSpec::new("basic.noise", 1, KERNEL_VERSION)
 };
+
+/// The version of this kernel: 2 since the octave fade (HR7).
+pub const KERNEL_VERSION: u32 = 2;
 
 /// The noise kind (option ids of the node's `kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +181,8 @@ pub struct Settings {
     pub warp: Option<Warp>,
     pub amplitude: f32,
     pub base: f32,
+    /// The octave fade (HR7): fade the octaves shorter than 2 pixels of the request.
+    pub octave_fade: bool,
 }
 
 fn bad(id: &str, v: &str) -> NodeError {
@@ -255,6 +265,18 @@ impl Settings {
             warp,
             amplitude,
             base,
+            octave_fade: p.bool("octave_fade")?,
+        })
+    }
+
+    /// The plan of the sum for pixels of `px_q` metres (Q32.32): faded when `octave_fade` is on
+    /// and the kind is a sum (`terrane_pack_basic::noise::NoiseSettings::plan`).
+    pub fn plan(&self, px_q: u64) -> Result<FbmPlan, NodeError> {
+        let plan = self.fbm.plan()?;
+        Ok(if self.octave_fade && self.kind != Kind::Cellular {
+            plan.faded(px_q)
+        } else {
+            plan
         })
     }
 }
@@ -280,7 +302,7 @@ pub fn warp_error(s: &Settings, plan: &FbmPlan) -> f32 {
     w.amp_m.abs() * WARP_POS_ERR * slope
 }
 
-/// The uniform header (24 words; the layout of `NoiseHeader` in the WGSL).
+/// The uniform header (28 words; the layout of `NoiseHeader` in the WGSL; words 25..28 unused).
 pub fn header(s: &Settings, plan: &FbmPlan, grid: &Grid) -> [u32; HEADER_WORDS] {
     let mut h = [0u32; HEADER_WORDS];
     let [x0, x1] = u64_words(grid.ix0 as u64);
@@ -316,6 +338,7 @@ pub fn header(s: &Settings, plan: &FbmPlan, grid: &Grid) -> [u32; HEADER_WORDS] 
     h[21] = gradient::SCALE2.to_bits();
     h[22] = CELL_F2_SCALE.to_bits();
     h[23] = cellular::SALT_Y;
+    h[24] = plan.bias.to_bits();
     h
 }
 
@@ -377,8 +400,8 @@ pub fn render(
     r: Region,
     s: &Settings,
 ) -> Result<terrane_core::field::Field, GpuError> {
-    let plan = s.fbm.plan().map_err(invalid)?;
     let grid = Grid::from_region(&r).map_err(invalid)?;
+    let plan = s.plan(grid.px_q).map_err(invalid)?;
     let tab = gx.upload_raw(&table(s, &plan))?;
     let out = gx.alloc(r.w, r.h, 1)?;
     let prog = gx.program(
@@ -460,8 +483,8 @@ mod tests {
             assert!(!code.contains(bad), "{bad}");
         }
         // the header size of the WGSL struct
-        assert!(NOISE_WGSL.contains("array<vec4<u32>, 6>"));
-        assert_eq!(HEADER_WORDS, 6 * 4);
+        assert!(NOISE_WGSL.contains("array<vec4<u32>, 7>"));
+        assert_eq!(HEADER_WORDS, 7 * 4);
     }
 
     fn params(kind: &str, warp: f64) -> Params {
@@ -495,6 +518,17 @@ mod tests {
                 assert_eq!(a.amplitude, b.amplitude);
                 assert_eq!(a.base, b.base);
                 assert_eq!(a.kind as u32, b.kind as u32);
+                assert_eq!(a.octave_fade, b.octave_fade);
+                // the same faded plan for every pixel size
+                for fade in [false, true] {
+                    let mut a = a.clone();
+                    let mut b = b.clone();
+                    a.octave_fade = fade;
+                    b.octave_fade = fade;
+                    for px_q in [1u64 << 32, 16 << 32, 64 << 32, 1000 << 32] {
+                        assert_eq!(a.plan(px_q).unwrap(), b.plan(px_q).unwrap());
+                    }
+                }
             }
         }
         let bad = params("x", 0.0);
@@ -660,7 +694,42 @@ mod tests {
         assert_eq!(h[8], 5);
         assert_eq!(h[14], 1);
         assert_eq!(h[16], WARP_OCTAVES);
+        assert_eq!(h[24], 0);
         assert_eq!(header_bytes(&h).len(), HEADER_WORDS * 4);
+    }
+
+    #[test]
+    fn octave_fade_sends_the_faded_plan() {
+        // 8 octaves of 4000 m on 64 m pixels: periods 62.5 ... 0.49 pixels, the octaves of
+        // 0.98 pixels and less are skipped, the one of 1.95 pixels is faded a little
+        let p = params("ridged", 0.0).with("octave_fade", ParamValue::Bool(true));
+        let s = Settings::from_params(&p, 3).unwrap();
+        let r = Region::on_grid(64.0, 0, 0, 8, 8);
+        let g = Grid::from_region(&r).unwrap();
+        let plan = s.plan(g.px_q).unwrap();
+        let full = s.fbm.plan().unwrap();
+        assert_eq!(plan.octaves.len(), 6);
+        assert!(plan.octaves[5].amp < full.octaves[5].amp);
+        assert_eq!(plan.octaves[4].amp, full.octaves[4].amp);
+        assert_ne!(plan.bias, 0.0);
+        let h = header(&s, &plan, &g);
+        assert_eq!(h[8], 6);
+        assert_eq!(f32::from_bits(h[24]), plan.bias);
+        let t = table(&s, &plan);
+        assert_eq!(t.len(), DIR_WORDS + 6 * RECORD_WORDS);
+        assert_eq!(
+            f32::from_bits(t[DIR_WORDS + 5 * RECORD_WORDS + 12]),
+            plan.octaves[5].amp
+        );
+        // cellular ignores it
+        let c = Settings::from_params(
+            &params("cellular", 0.0).with("octave_fade", ParamValue::Bool(true)),
+            3,
+        )
+        .unwrap();
+        assert_eq!(c.plan(g.px_q).unwrap(), c.fbm.plan().unwrap());
+        // the kernel spec carries the new kernel version
+        assert_eq!(NOISE_KSPEC.kernel_version, 2);
     }
 
     #[test]

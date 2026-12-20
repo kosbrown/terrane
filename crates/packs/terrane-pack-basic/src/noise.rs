@@ -24,10 +24,20 @@
 //!    These kinds and the exact edge run on the CPU only (the GPU kernel declines them).
 //! 4. `height = base + amplitude * u` (f32, this order).
 //!
+//! Octave fade (HR7, parameter `octave_fade`, off by default): before step 3 the plan of the
+//! non-cellular kinds becomes `plan.faded(px_q)` (`terrane_core::noise::fbm`), with `px_q` the
+//! pixel size of the request (`Grid::from_region(region).px_q`). An octave whose period is
+//! below 2 pixels fades out (`smoothstep(1, 2, period in pixels)`), one of 1 pixel or less is
+//! skipped, and the faded part of a ridged or billow term is replaced by its mean (Norton,
+//! Rockwood and Skolmoski 1982, clamping). Kinds `fbm`, `ridged`, `billow` and `exponential`
+//! (which builds on the faded plan); the cellular and damped kinds ignore the setting
+//! (`NoiseKind::fades`). With the fade off nothing changes, so old projects keep their bits.
+//!
 //! The many-positions paths (`FbmPlan::eval_many`, `cellular2_many`, `Warp::apply_many`) give
 //! the same bits as the per-position forms, row by row through `ops::par`; tiles equal the whole.
 
 use crate::common::{metres, number};
+use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -37,7 +47,7 @@ use terrane_core::noise::cellular::{CellSample, cellular2_many, edge_distance2_m
 use terrane_core::noise::damped::{DampedForm, DampedPlan};
 use terrane_core::noise::exponential::ExponentialPlan;
 use terrane_core::noise::fbm::{Basis, Fbm, FbmMode, FbmPlan, render_many};
-use terrane_core::noise::value::{Freq, NoiseKey, WPos};
+use terrane_core::noise::value::{Freq, Grid, NoiseKey, WPos};
 use terrane_core::noise::warp::Warp;
 use terrane_core::ops::hash::combine_seeds;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
@@ -94,6 +104,25 @@ const CELLULAR: Cond = Cond::Is {
     param: "kind",
     value: CondValue::Enum("cellular"),
 };
+/// The kinds that offer the octave fade (HR7).
+const FADES: Cond = Cond::Any(&[
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("fbm"),
+    },
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("ridged"),
+    },
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("billow"),
+    },
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("exponential"),
+    },
+]);
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new("seed", "Seed", ParamKind::Seed).help("Change it for another pattern."),
@@ -151,6 +180,13 @@ static PARAMS: &[ParamSpec] = &[
         .visible_when(NOT_CELLULAR)
         .mutation(0.2)
         .help("How strong each octave is against the one before. High values give rough ground."),
+    ParamSpec::new(
+        "octave_fade",
+        "Octave Fade",
+        ParamKind::Bool { default: false },
+    )
+    .visible_when(FADES)
+    .help("Fades out the octaves that are smaller than two pixels of the current view and skips those smaller than one pixel. Zoomed-out views and small previews get faster and stop shimmering. The full-size result keeps its detail. Off keeps the exact result of older projects. Not offered for the cellular and damped kinds."),
     ParamSpec::new(
         "cell_value",
         "Cell Value",
@@ -217,6 +253,16 @@ pub enum NoiseKind {
 }
 
 impl NoiseKind {
+    /// True for the kinds that offer the octave fade (HR7). The damped sums are left out: their
+    /// terms are weighted by the earlier octaves, so a faded octave has no fixed mean to fade
+    /// toward, and fading toward 0 moved coarse results away from the filtered fine result.
+    pub fn fades(self) -> bool {
+        matches!(
+            self,
+            NoiseKind::Fbm | NoiseKind::Ridged | NoiseKind::Billow | NoiseKind::Exponential
+        )
+    }
+
     /// True for the kinds of HR12, which the GPU kernel declines.
     pub fn is_cpu_only(self) -> bool {
         matches!(
@@ -276,6 +322,8 @@ pub struct NoiseSettings {
     pub warp: Option<Warp>,
     pub amplitude: f32,
     pub base: f32,
+    /// Fade out the octaves shorter than a few pixels of the request (HR7).
+    pub octave_fade: bool,
 }
 
 fn basis(s: &str) -> Result<Basis, NodeError> {
@@ -360,17 +408,25 @@ impl NoiseSettings {
             warp,
             amplitude,
             base,
+            octave_fade: p.bool("octave_fade")?,
         })
     }
 
-    /// The fractal plan (host work per octave).
-    pub fn plan(&self) -> Result<FbmPlan, NodeError> {
-        self.fbm.plan()
+    /// The fractal plan (host work per octave) for pixels of `px_q` metres (Q32.32): faded
+    /// when `octave_fade` is on and the kind [`NoiseKind::fades`].
+    pub fn plan(&self, px_q: u64) -> Result<FbmPlan, NodeError> {
+        let plan = self.fbm.plan()?;
+        Ok(if self.octave_fade && self.kind.fades() {
+            plan.faded(px_q)
+        } else {
+            plan
+        })
     }
 
-    /// The sum of a non-cellular kind (for cellular: the fBm plan, not used).
-    pub fn sum_plan(&self) -> Result<SumPlan, NodeError> {
-        let plan = self.plan()?;
+    /// The sum of a non-cellular kind for pixels of `px_q` metres (for cellular: the fBm plan,
+    /// not used).
+    pub fn sum_plan(&self, px_q: u64) -> Result<SumPlan, NodeError> {
+        let plan = self.plan(px_q)?;
         Ok(match self.kind {
             NoiseKind::DampedRidged => SumPlan::Damped(DampedPlan::new(&plan, DampedForm::Ridged)),
             NoiseKind::DampedTurbulence => {
@@ -415,9 +471,23 @@ impl NoiseSettings {
 
 /// The noise on `region` (one channel, metres). Rows run through `ops::par`.
 pub fn render(region: Region, s: &NoiseSettings) -> Result<Field, NodeError> {
-    let plan = s.sum_plan()?;
+    render_cancellable(region, s, None)
+}
+
+/// [`render`] that stops filling rows once `cancel` is set (the rows left are 0; the caller
+/// checks the flag and drops the field). A large request then returns within one row of the
+/// cancel instead of after the whole field.
+pub fn render_cancellable(
+    region: Region,
+    s: &NoiseSettings,
+    cancel: Option<&AtomicBool>,
+) -> Result<Field, NodeError> {
+    let plan = s.sum_plan(Grid::from_region(&region)?.px_q)?;
     let mut out = Field::new(FieldKind::Height, region).with_unit(Unit::Metres);
     render_many(&mut out, |ps, row| {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return;
+        }
         let mut warped;
         let ps: &[WPos] = match &s.warp {
             Some(w) => {
@@ -452,9 +522,9 @@ pub fn render(region: Region, s: &NoiseSettings) -> Result<Field, NodeError> {
     Ok(out)
 }
 
-/// The reference value of one pixel centre (the per-position forms; no caches), for tests and
-/// for GPU parity checks.
-pub fn value_at(s: &NoiseSettings, w: WPos) -> Result<f32, NodeError> {
+/// The reference value of one pixel centre (the per-position forms; no caches) of a request
+/// with pixels of `px_q` metres (Q32.32), for tests and for GPU parity checks.
+pub fn value_at(s: &NoiseSettings, px_q: u64, w: WPos) -> Result<f32, NodeError> {
     let w = match &s.warp {
         Some(wp) => wp.apply(w),
         None => w,
@@ -470,7 +540,7 @@ pub fn value_at(s: &NoiseSettings, w: WPos) -> Result<f32, NodeError> {
             let c = terrane_core::noise::cellular::cellular2(s.fbm.key, &p, s.jitter);
             s.height_of(s.cell_unit(&c))
         }
-        _ => s.height_of(0.5 * s.sum_plan()?.eval(w) + 0.5),
+        _ => s.height_of(0.5 * s.sum_plan(px_q)?.eval(w) + 0.5),
     })
 }
 
@@ -503,7 +573,8 @@ impl Node for Noise {
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
         let s = NoiseSettings::from_params(ctx.p(), ctx.seed())?;
-        let out = render(ctx.region(), &s)?;
+        let cancel = ctx.cancel_handle();
+        let out = render_cancellable(ctx.region(), &s, cancel.as_deref())?;
         ctx.cancelled()?;
         ctx.set("height", out);
         Ok(())
@@ -515,7 +586,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use terrane_core::ctx::MemBackend;
-    use terrane_core::noise::value::Grid;
     use terrane_core::params::ParamValue;
 
     /// Every kind; `cellular_exact` is the cellular kind with the exact edge.
@@ -543,19 +613,20 @@ mod tests {
     fn every_kind_matches_the_per_pixel_reference() {
         let r = Region::on_grid(16.0, -37, 2001, 40, 23);
         let g = Grid::from_region(&r).unwrap();
-        for kind in ALL_KINDS {
+        for (kind, fade) in ALL_KINDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
             for warp in [0.0, 800.0] {
                 let p = params(kind)
                     .with("warp", ParamValue::Float(warp))
-                    .with("period", ParamValue::Float(600.0));
+                    .with("period", ParamValue::Float(600.0))
+                    .with("octave_fade", ParamValue::Bool(fade));
                 let s = NoiseSettings::from_params(&p, 5).unwrap();
                 assert_eq!(s.warp.is_some(), warp > 0.0);
                 let f = render(r, &s).unwrap();
                 for y in 0..r.h {
                     for x in 0..r.w {
-                        let e = value_at(&s, g.center(x, y)).unwrap();
+                        let e = value_at(&s, g.px_q, g.center(x, y)).unwrap();
                         let v = f.get(x, y, 0).unwrap();
-                        assert_eq!(v.to_bits(), e.to_bits(), "{kind} {warp} {x},{y}");
+                        assert_eq!(v.to_bits(), e.to_bits(), "{kind} {fade} {warp} {x},{y}");
                     }
                 }
             }
@@ -586,10 +657,11 @@ mod tests {
 
     #[test]
     fn tiles_equal_whole_bit_for_bit() {
-        for kind in ALL_KINDS {
+        for (kind, fade) in ALL_KINDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
             let p = params(kind)
                 .with("warp", ParamValue::Float(500.0))
-                .with("period", ParamValue::Float(300.0));
+                .with("period", ParamValue::Float(300.0))
+                .with("octave_fade", ParamValue::Bool(fade));
             let s = NoiseSettings::from_params(&p, 9).unwrap();
             let whole = Region::on_grid(8.0, 101, -77, 64, 48);
             let w = render(whole, &s).unwrap();
@@ -597,7 +669,7 @@ mod tests {
                 let t = Region::on_grid(8.0, 101 + x, -77 + y, tw, th);
                 assert!(
                     render(t, &s).unwrap().bits_eq(&w.crop(&t).unwrap()),
-                    "{kind}"
+                    "{kind} {fade}"
                 );
             }
         }
@@ -668,16 +740,23 @@ mod tests {
     }
 
     fn with_defaults(kind: &'static str, cell_value: &'static str) -> NoiseWithDefaults {
+        with_defaults_fade(kind, cell_value, false)
+    }
+
+    fn with_defaults_fade(
+        kind: &'static str,
+        cell_value: &'static str,
+        octave_fade: bool,
+    ) -> NoiseWithDefaults {
         let params: Vec<ParamSpec> = PARAMS
             .iter()
             .map(|p| {
                 let mut p = *p;
-                if let ParamKind::Enum { default, .. } = &mut p.kind {
-                    match p.id {
-                        "kind" => *default = kind,
-                        "cell_value" => *default = cell_value,
-                        _ => {}
-                    }
+                match (&mut p.kind, p.id) {
+                    (ParamKind::Enum { default, .. }, "kind") => *default = kind,
+                    (ParamKind::Enum { default, .. }, "cell_value") => *default = cell_value,
+                    (ParamKind::Bool { default }, "octave_fade") => *default = octave_fade,
+                    _ => {}
                 }
                 p
             })
@@ -701,6 +780,192 @@ mod tests {
             let report = Checker::new(node).tier(Tier::from_env()).run();
             assert!(report.is_ok(), "{kind} {cell_value}: {}", report.summary());
         }
+    }
+
+    fn faded(kind: &str, fade: bool) -> NoiseSettings {
+        let p = params(kind)
+            .with("octaves", ParamValue::Int(16))
+            .with("period", ParamValue::Float(2000.0))
+            .with("octave_fade", ParamValue::Bool(fade));
+        NoiseSettings::from_params(&p, 4).unwrap()
+    }
+
+    #[test]
+    fn octave_fade_is_off_by_default_and_keeps_fine_requests_bit_equal() {
+        assert!(
+            !NoiseSettings::from_params(&params("fbm"), 0)
+                .unwrap()
+                .octave_fade
+        );
+        // 8 octaves of 4000 m: the finest period is 31 m, about 8 pixels of 4 m, so every
+        // weight is 1 and the fade changes nothing
+        let r = Region::on_grid(4.0, -20, 31, 64, 40);
+        for kind in ALL_KINDS {
+            let off = NoiseSettings::from_params(&params(kind), 2).unwrap();
+            let on = NoiseSettings {
+                octave_fade: true,
+                ..off.clone()
+            };
+            assert!(
+                render(r, &off).unwrap().bits_eq(&render(r, &on).unwrap()),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn octave_fade_is_offered_for_the_undamped_sums_only() {
+        let spec = PARAMS.iter().find(|p| p.id == "octave_fade").unwrap();
+        let cond = spec.visible_when.unwrap();
+        let r = Region::on_grid(64.0, 0, 0, 32, 32);
+        for kind in ALL_KINDS {
+            let off = faded(kind, false);
+            let fades = off.kind.fades();
+            assert_eq!(cond.eval(&params(kind)), fades, "{kind}");
+            let on = render(r, &faded(kind, true)).unwrap();
+            assert_eq!(!on.bits_eq(&render(r, &off).unwrap()), fades, "{kind}");
+        }
+    }
+
+    /// The mean of each 4 x 4 block of `f`.
+    fn box_filter_4(f: &Field, coarse: Region) -> Vec<f32> {
+        let mut out = Vec::with_capacity(coarse.pixel_count() as usize);
+        for y in 0..coarse.h {
+            for x in 0..coarse.w {
+                let mut sum = 0.0f64;
+                for dy in 0..4 {
+                    for dx in 0..4 {
+                        sum += f64::from(f.get(4 * x + dx, 4 * y + dy, 0).unwrap());
+                    }
+                }
+                out.push((sum / 16.0) as f32);
+            }
+        }
+        out
+    }
+
+    /// Rule 4 coherence: a coarse request is closer to the box-filtered fine request with the
+    /// fade on than with the fade off.
+    #[test]
+    fn octave_fade_brings_coarse_results_closer_to_the_filtered_fine_result() {
+        let coarse = Region::on_grid(32.0, 40, -60, 128, 128);
+        let fine = Region::on_grid(8.0, 160, -240, 512, 512);
+        for kind in ["fbm", "ridged", "billow", "exponential"] {
+            let reference = box_filter_4(&render(fine, &faded(kind, false)).unwrap(), coarse);
+            let rms = |fade: bool| {
+                let s = faded(kind, fade);
+                let c = render(coarse, &s).unwrap();
+                let mut sum = 0.0f64;
+                for (i, r) in reference.iter().enumerate() {
+                    let v = c.get(i as u32 % coarse.w, i as u32 / coarse.w, 0).unwrap();
+                    let d = f64::from(v - r);
+                    sum += d * d;
+                }
+                (sum / reference.len() as f64).sqrt() / f64::from(s.amplitude)
+            };
+            let (off, on) = (rms(false), rms(true));
+            println!("{kind}: rms off {off:.5}, on {on:.5} of the amplitude");
+            assert!(on < 0.9 * off, "{kind}: {on} vs {off}");
+        }
+    }
+
+    #[test]
+    fn octave_fade_skips_the_octaves_of_one_pixel_or_less() {
+        // 16 octaves of 2000 m on 64 m pixels: periods 31, 16, 7.8, 3.9, 1.95, 0.98 ... pixels
+        let s = faded("fbm", true);
+        let plan = s.plan(
+            Grid::from_region(&Region::on_grid(64.0, 0, 0, 8, 8))
+                .unwrap()
+                .px_q,
+        );
+        assert_eq!(plan.unwrap().octaves.len(), 5);
+        let off = faded("fbm", false);
+        assert_eq!(off.plan(1 << 38).unwrap().octaves.len(), 16);
+    }
+
+    /// 16 octaves on a 256 px request of 64 m pixels: at least 2 times faster with the fade
+    /// (best of 5 single-thread runs each; the faded plan evaluates 5 of the 16 octaves).
+    #[test]
+    fn octave_fade_makes_coarse_requests_at_least_twice_as_fast() {
+        use std::time::Instant;
+        use terrane_core::eval::threads::EvalPool;
+        let pool = EvalPool::new("speed", 1, 0).unwrap();
+        let r = Region::on_grid(64.0, 3, 5, 256, 256);
+        let best = |s: &NoiseSettings| {
+            (0..5)
+                .map(|_| {
+                    let t = Instant::now();
+                    pool.install(|| render(r, s).unwrap());
+                    t.elapsed().as_secs_f64()
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        let (off, on) = (best(&faded("fbm", false)), best(&faded("fbm", true)));
+        println!(
+            "16 octaves, 256 px of 64 m: off {:.1} ns/px, on {:.1} ns/px",
+            off * 1e9 / r.pixel_count() as f64,
+            on * 1e9 / r.pixel_count() as f64
+        );
+        assert!(off > 2.0 * on, "off {off} s, on {on} s");
+    }
+
+    /// Speed table of the octave fade for the docs: best of 3 single-thread runs of 256 x 256
+    /// pixels, fBm gradient, period 4000 m, by pixel size. Timings, not checks:
+    /// `cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn octave_fade_speed() {
+        use std::time::Instant;
+        use terrane_core::eval::threads::EvalPool;
+        let pool = EvalPool::new("speed", 1, 0).unwrap();
+        for octaves in [8, 16] {
+            for px in [4.0, 16.0, 64.0, 256.0] {
+                let r = Region::on_grid(px, 3, 5, 256, 256);
+                let ns = |fade: bool| {
+                    let p = params("fbm")
+                        .with("octaves", ParamValue::Int(octaves))
+                        .with("octave_fade", ParamValue::Bool(fade));
+                    let s = NoiseSettings::from_params(&p, 0).unwrap();
+                    let best = (0..3)
+                        .map(|_| {
+                            let t = Instant::now();
+                            pool.install(|| render(r, &s).unwrap());
+                            t.elapsed().as_secs_f64()
+                        })
+                        .fold(f64::MAX, f64::min);
+                    best * 1e9 / r.pixel_count() as f64
+                };
+                println!(
+                    "| {octaves} octaves, {px} m pixels | {:.0} | {:.0} |",
+                    ns(false),
+                    ns(true)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn octave_fade_passes_conformance() {
+        use std::sync::Arc;
+        use terrane_testkit::cfg::Tier;
+        use terrane_testkit::conformance::Checker;
+        for kind in ["fbm", "ridged", "billow", "exponential"] {
+            let node = Arc::new(with_defaults_fade(kind, "nearest", true));
+            let report = Checker::new(node).tier(Tier::from_env()).run();
+            assert!(report.is_ok(), "{kind}: {}", report.summary());
+        }
+    }
+
+    #[test]
+    fn a_set_cancel_flag_stops_the_rows() {
+        let r = Region::on_grid(16.0, 0, 0, 64, 64);
+        let s = NoiseSettings::from_params(&params("fbm"), 1).unwrap();
+        let flag = AtomicBool::new(true);
+        let f = render_cancellable(r, &s, Some(&flag)).unwrap();
+        assert_eq!(f.min_max(0).unwrap(), (0.0, 0.0));
+        flag.store(false, Ordering::Relaxed);
+        let f = render_cancellable(r, &s, Some(&flag)).unwrap();
+        assert!(f.bits_eq(&render(r, &s).unwrap()));
     }
 
     #[test]

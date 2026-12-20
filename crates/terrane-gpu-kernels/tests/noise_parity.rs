@@ -562,3 +562,100 @@ fn warp_error_calibration() {
         "the estimate is not conservative enough: {worst}"
     );
 }
+
+// ---- octave fade (HR7) ----------------------------------------------------------------------
+
+/// The Noise node with the octave fade on by default, so that the rule-12 harness draws its
+/// parameter sets around a faded sum.
+struct FadedNoise(&'static NodeSpec);
+
+impl Node for FadedNoise {
+    fn spec(&self) -> &'static NodeSpec {
+        self.0
+    }
+    fn conformance(&self) -> ConformanceCfg {
+        basic_noise::Noise.conformance()
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        basic_noise::Noise.eval(ctx)
+    }
+}
+
+fn faded_noise() -> Arc<FadedNoise> {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    let params: Vec<ParamSpec> = basic_noise::SPEC
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            if let (ParamKind::Bool { default }, "octave_fade") = (&mut p.kind, p.id) {
+                *default = true;
+            }
+            p
+        })
+        .collect();
+    let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+    Arc::new(FadedNoise(Box::leak(Box::new(NodeSpec {
+        params,
+        ..basic_noise::SPEC
+    }))))
+}
+
+/// Rule 12 with the octave fade on, at three pixel sizes (request sizes on the default world:
+/// quick 128, 256 and 512 px; full 256, 512 and 1024 px).
+#[test]
+fn rule_12_with_the_octave_fade_at_three_pixel_sizes() {
+    use terrane_testkit_gpu::parity::GpuChecker;
+    if runner::device().is_none() {
+        println!("skipped: no GPU device");
+        return;
+    }
+    let tier = Tier::from_env();
+    let sizes = match tier {
+        Tier::Quick => [128, 256, 512],
+        Tier::Full => [256, 512, 1024],
+    };
+    for size in sizes {
+        let report = GpuChecker::new(faded_noise(), &NOISE_KERNEL)
+            .tier(tier)
+            .size(size)
+            .run();
+        println!("{size} px:\n{}", report.summary());
+        for c in Check::ALL {
+            assert!(report.passed(c), "{size} px, {c:?}:\n{}", report.summary());
+        }
+    }
+}
+
+/// Every summed setting with the fade on at three pixel sizes (8, 32 and 128 m: no octave,
+/// some octaves and most octaves faded), strict GPU against the CPU.
+#[test]
+fn every_setting_with_the_octave_fade_matches_the_cpu() {
+    let Some((_g, exec)) = device() else { return };
+    let span = WorldInfo::default().height_span();
+    for px in [8.0, 32.0, 128.0] {
+        let r = Region::on_grid(px, -77, 131, 203, 97);
+        for (label, p) in settings() {
+            if label.starts_with("cellular") {
+                continue;
+            }
+            let p = set(p, "octave_fade", ParamValue::Bool(true));
+            let c = cpu(&p, r);
+            let g = gpu(&exec, &p, r);
+            let d = compare(&format!("{label} fade at {px} m"), &c, &g, span);
+            println!("{label}, fade at {px} m: max {d:.2e} of the span");
+        }
+    }
+}
+
+#[test]
+fn the_new_kernel_version_is_tested_again() {
+    use terrane_core::gpu::cost::CostTable;
+    // self-test results and costs are stored per kernel version: the fade (HR7) raised it, so
+    // results stored for the old kernel are not used for the new one
+    assert_eq!(NOISE_KSPEC.kernel_version, 2);
+    assert_ne!(
+        CostTable::key("basic.noise", NOISE_KSPEC.kernel_version),
+        CostTable::key("basic.noise", 1)
+    );
+}
