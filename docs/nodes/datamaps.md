@@ -378,7 +378,7 @@ feature of the same shape, so one Threshold works at every Radius.
     downhill direction and the direction to the point.
   - **Seam**: where Height and Height B are within the Tolerance of each other, for example
     the two inputs of a blend: `1 - smoothstep(0, Tolerance, |a - b|)`. Pointwise. Without
-    Height B the mask is 0.
+    Height B the mask is 0 and the node shows a notice.
   - **Soil and rock**: 1 (soil) on concave, straight and gentle ground, 0 (rock) on convex or
     steep ground: `smoothstep(-Threshold, 0, bend) x gentle`, bend as for Valley.
 - **Radius** (not Seam): size of the features in metres, the Gaussian sigma of the first scale.

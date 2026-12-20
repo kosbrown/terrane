@@ -315,6 +315,9 @@ impl Node for FeatureSelect {
         ctx.cancelled()?;
         let r = ctx.region();
         let s = Settings::from_params(ctx.p())?;
+        if s.mode == Mode::Seam && ctx.field("b").is_none() {
+            ctx.warn(SEAM_NEEDS_B.into());
+        }
         let height = input(ctx, "height")?;
         let cancelled = || ctx.cancelled();
         let mask = match s.mode {
@@ -417,6 +420,10 @@ fn facing(gx: f32, gy: f32, to_point: DVec2, sign: f32, min_tan: f32) -> f32 {
     let cos = -(gx * to_point.x as f32 + gy * to_point.y as f32) / (steep * dist);
     unit01(sign * cos) * smoothstep(0.0, min_tan, steep)
 }
+
+/// The notice of Seam without Height B (the mask is empty).
+pub const SEAM_NEEDS_B: &str =
+    "Seam compares Height with Height B: connect Height B, or the mask stays empty.";
 
 /// The Seam mask on `out`: 1 where `a` and `b` are equal, 0 from the Tolerance apart; 0
 /// everywhere without `b`.
@@ -569,5 +576,36 @@ mod tests {
         let m = seam_mask(&s, &a, Some(&b), r).unwrap();
         // |a - b| = 10, 0, 10, 20 with tolerance 20: 0.5, 1, 0.5, 0.
         assert_eq!(m.data(), &[0.5, 1.0, 0.5, 0.0]);
+    }
+
+    /// Seam without Height B tells the user why the mask is empty (found in the app: the mask
+    /// went black without a word); with Height B it says nothing.
+    #[test]
+    fn seam_without_b_gives_a_notice() {
+        use terrane_core::ctx::MemBackend;
+        let r = Region::on_grid(8.0, 0, 0, 8, 8);
+        let a = Field::from_fn(FieldKind::Height, r, |x, _, _| x as f32);
+        let p = Params::new().with("mode", ParamValue::Enum("seam".into()));
+        let mut alone = MemBackend::new(&SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input("height", a.clone());
+        alone.run(&FeatureSelect).unwrap();
+        assert_eq!(alone.warnings(), &[SEAM_NEEDS_B.to_string()]);
+        let mut both = MemBackend::new(&SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input("height", a.clone())
+            .input("b", a);
+        both.run(&FeatureSelect).unwrap();
+        assert!(both.warnings().is_empty());
+        let valley = Params::new().with("mode", ParamValue::Enum("valley".into()));
+        let r2 = Region::on_grid(8.0, -64, -64, 136, 136);
+        let mut other = MemBackend::new(&SPEC, r)
+            .with_params(&valley)
+            .unwrap()
+            .input("height", Field::new(FieldKind::Height, r2));
+        other.run(&FeatureSelect).unwrap();
+        assert!(other.warnings().is_empty(), "only Seam needs Height B");
     }
 }
