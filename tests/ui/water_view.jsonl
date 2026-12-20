@@ -1,0 +1,40 @@
+# HA1 water view: with View > Water on, viewing the height of a node that has a water depth
+# (Water Bodies) draws its water on that height; with Water off, or for a node without water,
+# no water is drawn. Runs in tier A (terrane-app --offscreen) and tier B (the window under
+# xvfb-run). The probe /panels/viewport/backend/water_nodes counts the terrain nodes the water
+# pass drew in the last frame.
+{"caption": "Open the water fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N12.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
+{"caption": "View the height of Water Bodies, Water off", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 9}}
+{"action": "graph.select", "args": {"nodes": [9]}}
+{"action": "window.view_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"seconds": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/target/port", "eq": "height"}, {"state": "/panels/viewport/view/water", "eq": false}, {"state": "/panels/viewport/backend/water_nodes", "eq": 0}]}}
+{"screenshot": "water_off.png"}
+{"caption": "Switch View > Water on: the lakes show on the height", "seconds": 2}
+{"click": {"label": "Water", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/backend/water_nodes", "ge": 1}}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"seconds": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/view/water", "eq": true}, {"state": "/panels/viewport/target/port", "eq": "height"}, {"state": "/panels/viewport/backend/water_nodes", "ge": 1}]}}
+{"screenshot": "water_on.png"}
+{"caption": "A node without water shows no water and no error", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 0}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/backend/water_nodes", "eq": 0}}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/backend/water_nodes", "eq": 0}, {"state": "/panels/viewport/backend/error", "eq": null}]}}
+{"screenshot": "water_dry_node.png"}
+{"caption": "Back to Water Bodies, then Water off again: the water goes", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 9}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/backend/water_nodes", "ge": 1}}, "timeout": 300}
+{"click": {"label": "Water", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/backend/water_nodes", "eq": 0}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/view/water", "eq": false}, {"state": "/panels/viewport/backend/water_nodes", "eq": 0}]}}

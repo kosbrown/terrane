@@ -39,7 +39,10 @@ pub fn all() -> Vec<Box<dyn Panel>> {
 /// It also installs the node presets the sidebar's Nodes tab lists ([`node_presets`]).
 pub fn install_tabs(ext: &mut Extensions) {
     ext.get_or_default::<InspectorTabs>().view = Some(Box::new(|ui, cx| {
-        let _ = terrane_panel_viewport::view_tab::shared_view_tab_ui(ui, cx.ext);
+        // HA1: the View tab names the node whose water is on screen
+        let note = cx.app.bridge.water_note(&cx.app.doc);
+        let _ =
+            terrane_panel_viewport::view_tab::shared_view_tab_ui_with(ui, cx.ext, note.as_deref());
     }));
     ext.insert(node_presets());
 }

@@ -187,6 +187,12 @@ impl ViewOptions {
 
 /// Draw the View tab; returns true when a value changed.
 pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
+    view_tab_ui_with(ui, v, None)
+}
+
+/// [`view_tab_ui`] with the source of the water on screen (HA1): `water_from` is the note
+/// "Water from <node>" shown under the Water switch while it is on.
+pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, water_from: Option<&str>) -> bool {
     let before = *v;
     controls::section_header(ui, "Display");
     let modes = DisplayMode::available_modes();
@@ -234,8 +240,15 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
         .decimals(2)
         .suffix("\u{d7}"),
     );
-    controls::checkbox(ui, &mut v.water, "Water")
-        .on_hover_text("Shows a viewed water depth as water on the terrain.");
+    controls::checkbox(ui, &mut v.water, "Water").on_hover_text(
+        "Shows water on the terrain: a viewed water depth, or the water depth of the node whose \
+         height is viewed.",
+    );
+    if before.water
+        && let Some(note) = water_from
+    {
+        water_note(ui, note);
+    }
     controls::checkbox(ui, &mut v.grid, "Grid").on_hover_text("Draws grid lines on the terrain.");
     controls::checkbox(ui, &mut v.reference, "Reference overlay")
         .on_hover_text("Shows the reference image (Terrain > Reference overlay).");
@@ -249,6 +262,19 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
     *v != before
 }
 
+/// The secondary caption under the Water switch.
+fn water_note(ui: &mut Ui, note: &str) {
+    let t = terrane_ui_kit::theme::tokens(ui.ctx());
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(note)
+                .font(terrane_ui_kit::fonts::TextRole::Caption.font())
+                .color(t.text_secondary),
+        )
+        .selectable(false),
+    );
+}
+
 /// The inspector's View tab (plan 4 "Inspector tabs"): [`view_tab_ui`] on the viewport's shared
 /// [`crate::ViewState`] in `ext`. A change is written back, and the viewport takes it on its next
 /// frame (it compares the shared value with what it last wrote). Before the viewport has drawn
@@ -256,12 +282,21 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
 ///
 /// The app installs this as `InspectorTabs::view` (terrane-app `panels::install_tabs`).
 pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
+    shared_view_tab_ui_with(ui, ext, None)
+}
+
+/// [`shared_view_tab_ui`] with the source of the water on screen (see [`view_tab_ui_with`]).
+pub fn shared_view_tab_ui_with(
+    ui: &mut Ui,
+    ext: &mut Extensions,
+    water_from: Option<&str>,
+) -> bool {
     let Some(mut s) = ext.get::<crate::ViewState>().copied() else {
         controls::label(ui, "The viewport is not open.");
         return false;
     };
     let mut v = s.view;
-    if !view_tab_ui(ui, &mut v) {
+    if !view_tab_ui_with(ui, &mut v, water_from) {
         return false;
     }
     s.view = v;
@@ -336,6 +371,32 @@ mod tests {
         let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
         assert!(reg.by_label("Display mode").is_some());
         assert!(reg.by_label("Sun azimuth").is_some());
+    }
+
+    /// Height of the View tab drawn with `water` and the note `note`.
+    fn tab_height(water: bool, note: Option<&str>) -> f32 {
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions {
+            water,
+            ..ViewOptions::default()
+        };
+        let mut h = 0.0;
+        crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            assert!(!view_tab_ui_with(ui, &mut v, note));
+            h = ui.min_rect().height();
+        });
+        let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        assert!(reg.undersized_targets().is_empty(), "HIG rule 2");
+        h
+    }
+
+    #[test]
+    fn the_water_note_shows_only_with_water_on() {
+        let bare = tab_height(true, None);
+        assert_eq!(bare, tab_height(false, None));
+        assert!(tab_height(true, Some("Water from Water Bodies")) > bare);
+        // Water off: no note, whatever the source
+        assert_eq!(tab_height(false, Some("Water from Water Bodies")), bare);
     }
 
     /// Clicks the control labelled `label` in [`view_tab_ui`]; returns whether a value changed.

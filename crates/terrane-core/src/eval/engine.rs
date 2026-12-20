@@ -213,6 +213,12 @@ pub struct EvalOutcome {
     pub report: EvalReport,
 }
 
+/// Every output of the target step with the report ([`Engine::evaluate_with_also`]).
+struct OutputsOutcome {
+    result: Result<Arc<Outputs>, EvalError>,
+    report: EvalReport,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Planner
 // ---------------------------------------------------------------------------------------------
@@ -1270,6 +1276,57 @@ impl Engine {
         opts: &EvalOpts,
         cancel: &CancelToken,
     ) -> EvalOutcome {
+        self.evaluate_with_also(g, target, &[], region, opts, cancel)
+            .0
+    }
+
+    /// [`Engine::evaluate_full`] that also returns the outputs `also` of the target node from the
+    /// same run (the node runs once; HA1: the viewport's water depth next to the viewed
+    /// height). An output in `also` that the node does not have, or that failed, is left out.
+    pub fn evaluate_with_also(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        also: &[String],
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> (EvalOutcome, Vec<(String, Data)>) {
+        let mut extra = Vec::new();
+        let out = self.evaluate_outputs(g, target, region, opts, cancel);
+        let result = out.result.and_then(|o| {
+            for p in also {
+                if *p != target.port
+                    && let Some(d) = o.get(p)
+                {
+                    extra.push((p.clone(), d.clone()));
+                }
+            }
+            o.get(&target.port)
+                .cloned()
+                .ok_or_else(|| EvalError::NoOutput {
+                    node: target.node,
+                    port: target.port.clone(),
+                })
+        });
+        (
+            EvalOutcome {
+                result,
+                report: out.report,
+            },
+            extra,
+        )
+    }
+
+    /// Plan and execute; the result is every output of the target step.
+    fn evaluate_outputs(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> OutputsOutcome {
         let t0 = Instant::now();
         let snap = Self::snapshot(opts, region);
         let r = self.in_pool(opts, || {
@@ -1278,18 +1335,18 @@ impl Engine {
                 let plan = match self.plan_with(g, target, region, opts, &snap) {
                     Ok(p) => p,
                     Err(e) => {
-                        return EvalOutcome {
+                        return OutputsOutcome {
                             result: Err(e),
                             report,
                         };
                     }
                 };
-                match self.run(&plan, opts, cancel, &snap, &mut report) {
-                    Some(result) => return EvalOutcome { result, report },
+                match self.run_outputs(&plan, opts, cancel, &snap, &mut report) {
+                    Some(result) => return OutputsOutcome { result, report },
                     None => report.replans += 1,
                 }
             }
-            EvalOutcome {
+            OutputsOutcome {
                 result: Err(EvalError::Node {
                     node: target.node,
                     error: NodeError::Failed("too many GPU re-plans".into()),
@@ -1297,7 +1354,7 @@ impl Engine {
                 report,
             }
         });
-        let mut out = r.unwrap_or_else(|e| EvalOutcome {
+        let mut out = r.unwrap_or_else(|e| OutputsOutcome {
             result: Err(e),
             report: EvalReport::default(),
         });
@@ -1340,6 +1397,28 @@ impl Engine {
         snap: &BackendSnapshot,
         report: &mut EvalReport,
     ) -> Option<Result<Data, EvalError>> {
+        let node = plan.steps[plan.target].node;
+        self.run_outputs(plan, opts, cancel, snap, report).map(|r| {
+            r.and_then(|o| {
+                o.get(&plan.port)
+                    .cloned()
+                    .ok_or_else(|| EvalError::NoOutput {
+                        node,
+                        port: plan.port.clone(),
+                    })
+            })
+        })
+    }
+
+    /// [`Engine::run`] returning every output of the target step.
+    fn run_outputs(
+        &self,
+        plan: &Plan,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+        snap: &BackendSnapshot,
+        report: &mut EvalReport,
+    ) -> Option<Result<Arc<Outputs>, EvalError>> {
         report.notices.extend(plan.notices.iter().cloned());
         let n = plan.steps.len();
         let consumers = plan.consumers();
@@ -1501,7 +1580,6 @@ impl Engine {
         let out = slots[plan.target]
             .as_ref()
             .and_then(|s| s.value.as_outputs())
-            .and_then(|o| o.get(&plan.port))
             .cloned()
             .ok_or_else(|| EvalError::NoOutput {
                 node: ts.node,

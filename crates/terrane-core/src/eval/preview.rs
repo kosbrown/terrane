@@ -55,6 +55,10 @@ pub struct PreviewRequest {
     pub target: PortRef,
     pub opts: EvalOpts,
     pub dragging: bool,
+    /// Further outputs of the target node sent with each direct rung, from the same evaluation
+    /// (HA1: the water depth next to the viewed height). Ignored while another output is pinned
+    /// and for tiled rungs (above 4096).
+    pub also: Vec<String>,
 }
 
 /// What the coordinator reports.
@@ -67,6 +71,8 @@ pub enum PreviewEvent {
         target: PortRef,
         data: Data,
         report: EvalReport,
+        /// The outputs of [`PreviewRequest::also`] the node has, from the same evaluation.
+        also: Vec<(String, Data)>,
     },
     /// A rung failed; the ladder stops. The viewport keeps the last good result.
     Failed {
@@ -248,6 +254,7 @@ impl Drop for PreviewSession {
 struct RungOut {
     result: Result<Data, EvalError>,
     report: EvalReport,
+    also: Vec<(String, Data)>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -312,6 +319,11 @@ fn coordinator(
             continue; // a newer request is on its way
         }
         let target = lock(&sh.pinned).clone().unwrap_or(req.target.clone());
+        let also: &[String] = if target.node == req.target.node {
+            &req.also
+        } else {
+            &[]
+        };
         let rungs = ladder(cfg.cap, req.dragging);
         // One backend choice for the whole ladder: the top direct rung is the largest job.
         let mut opts = req.opts.clone();
@@ -347,14 +359,16 @@ fn coordinator(
                     ..TiledOpts::default()
                 };
                 let o = tiled::evaluate(&exec, &req.graph, &target, region, &opts, &topts, &token);
-                (o.result, o.report)
+                (o.result, o.report, Vec::new())
             } else {
-                let o = engine.evaluate_full(&req.graph, &target, region, &opts, &token);
-                (o.result, o.report)
+                let (o, extra) =
+                    engine.evaluate_with_also(&req.graph, &target, also, region, &opts, &token);
+                (o.result, o.report, extra)
             };
             let out = RungOut {
                 result: out.0,
                 report: out.1,
+                also: out.2,
             };
             if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
                 complete = false;
@@ -369,6 +383,7 @@ fn coordinator(
                         target: target.clone(),
                         data,
                         report: out.report,
+                        also: out.also,
                     });
                 }
                 Err(error) => {
@@ -468,6 +483,7 @@ mod tests {
                 target: PortRef::new(id, "height"),
                 opts: EvalOpts::default(),
                 dragging,
+                also: Vec::new(),
             },
             id,
         )
@@ -498,6 +514,44 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// HA1: further outputs of the target node come with each rung from the same evaluation
+    /// (the node runs once per rung, even without the cache); unknown outputs are left out.
+    #[test]
+    fn also_outputs_come_from_the_same_evaluation() {
+        let s = session(512);
+        let (mut r, _) = request(2.0, 0, false);
+        r.opts.bypass_cache = true;
+        r.also = vec!["other".into(), "nope".into(), "height".into()];
+        let g = s.request(r);
+        let ev = collect(&s, g);
+        let mut n = 0;
+        for e in &ev {
+            if let PreviewEvent::Rung {
+                data, report, also, ..
+            } = e
+            {
+                n += 1;
+                assert_eq!(report.computed, 1, "one evaluation per rung");
+                assert_eq!(data.as_field().and_then(|f| f.get(0, 0, 0)), Some(2.0));
+                assert_eq!(also.len(), 1, "only the node's other outputs");
+                assert_eq!(also[0].0, "other");
+                assert_eq!(
+                    also[0].1.as_field().and_then(|f| f.get(0, 0, 0)),
+                    Some(-2.0)
+                );
+            }
+        }
+        assert_eq!(n, 2, "two rungs");
+        // without `also` the rungs carry nothing more
+        let (r, _) = request(3.0, 0, false);
+        let g = s.request(r);
+        for e in collect(&s, g) {
+            if let PreviewEvent::Rung { also, .. } = e {
+                assert!(also.is_empty());
+            }
+        }
     }
 
     #[test]

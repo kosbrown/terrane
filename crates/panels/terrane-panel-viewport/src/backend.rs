@@ -78,6 +78,8 @@ pub struct BackendStatus {
     pub render_size: [u32; 2],
     /// Frames rendered (a frame that changed nothing is not rendered again).
     pub renders: u64,
+    /// Terrain nodes the water pass drew in the last frame (0: no water on screen; HA1).
+    pub water_nodes: u32,
 }
 
 impl BackendStatus {

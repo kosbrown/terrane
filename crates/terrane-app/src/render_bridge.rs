@@ -135,7 +135,7 @@ pub fn render_mode(m: DisplayMode) -> RenderMode {
 }
 
 /// Port id of a water depth output (plan 2.2, standard output names).
-pub const WATER_DEPTH_PORT: &str = "water_depth";
+pub const WATER_DEPTH_PORT: &str = terrane_app_core::engine_bridge::WATER_DEPTH_PORT;
 /// Colour of viewed points (sRGB RGBA8).
 pub const POINT_COLOR: [u8; 4] = [229, 167, 59, 255];
 /// Colour of viewed paths (linear RGBA).
@@ -183,6 +183,14 @@ pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay
         }
         Data::Field(_) => None,
     }
+}
+
+/// The water depth among the further outputs `also` of a viewed height (HA1), under `view`.
+pub fn water_of(also: &[(String, Data)], view: &ViewOptions) -> Option<Arc<Field>> {
+    also.iter().find_map(|(p, d)| match overlay_of(p, d, view) {
+        Some(Overlay::Water(f)) => Some(f),
+        _ => None,
+    })
 }
 
 /// Spacing of the grid lines over `extent` metres: a 1-2-5 step that gives about 8 lines.
@@ -910,6 +918,8 @@ pub struct RenderBridge {
     overlay_serial: [u64; 4],
     /// The water depth on screen.
     water_src: Option<Arc<Field>>,
+    /// The rung whose further outputs (the water next to the viewed height, HA1) were applied.
+    also_key: Option<RungKey>,
     mask_on: bool,
     points_on: bool,
     path_lines: Vec<LineVertex>,
@@ -990,6 +1000,7 @@ impl RenderBridge {
             overlay_revision: 0,
             overlay_serial: [0; 4],
             water_src: None,
+            also_key: None,
             mask_on: false,
             points_on: false,
             path_lines: Vec::new(),
@@ -1524,7 +1535,52 @@ impl RenderBridge {
         let (generation, res, revision) = (latest.generation, latest.res, latest.revision);
         let port = latest.target.port.clone();
         let data = latest.data.clone();
-        self.show_output(generation, res, &port, revision, &data);
+        let also = latest.also.clone();
+        self.show_output_with(generation, res, &port, revision, &data, &also);
+    }
+
+    /// [`RenderBridge::show_output`] with the further outputs of the viewed node from the same
+    /// rung (HA1): when the viewed output is a height and View > Water is on, the water depth
+    /// among `also` is drawn on it; a rung without one removes the water (a node without water
+    /// shows none). Anything else is left to `show_output`.
+    pub fn show_output_with(
+        &mut self,
+        generation: u64,
+        res: u32,
+        port: &str,
+        revision: u64,
+        data: &Data,
+        also: &[(String, Data)],
+    ) {
+        self.show_output(generation, res, port, revision, data);
+        let height = matches!(data, Data::Field(f) if f.kind == FieldKind::Height)
+            && port != WATER_DEPTH_PORT;
+        if !height || !self.view.water {
+            return;
+        }
+        let key = RungKey {
+            generation,
+            res,
+            exaggeration: self.view.exaggeration.to_bits(),
+        };
+        if self.also_key == Some(key) {
+            return;
+        }
+        self.also_key = Some(key);
+        match water_of(also, &self.view) {
+            Some(f) => self.set_overlay(Overlay::Water(f), revision),
+            None => self.clear_water(),
+        }
+    }
+
+    /// Remove the water.
+    fn clear_water(&mut self) {
+        self.overlay_serial[OverlayKind::Water as usize] += 1;
+        if self.water_src.take().is_some()
+            && let Some(rd) = self.renderer.as_mut()
+        {
+            rd.set_water_map(None);
+        }
     }
 
     /// Show output `port` of preview rung `generation` (`revision`: the document's edit counter
@@ -1631,6 +1687,10 @@ impl RenderBridge {
             self.shown_key = None;
         }
         self.view = *view;
+        if !view.water {
+            // switched on again, the latest rung's water is applied anew
+            self.also_key = None;
+        }
         if !view.water && self.water_src.is_some() {
             self.overlay_key = None;
             self.overlay_serial[OverlayKind::Water as usize] += 1;
@@ -1836,6 +1896,10 @@ impl ViewportBackend for RenderBridge {
             self.apply_done(d);
         }
         self.set_view(view);
+        // HA1: with View > Water the preview asks for the water next to the viewed height
+        if app.bridge.set_water_wanted(view.water, &app.doc) {
+            app.schedule_preview(false);
+        }
         self.take_tiles(app);
         self.take_rung(app);
         self.want_reference(app);
@@ -1963,6 +2027,10 @@ impl ViewportBackend for RenderBridge {
             triangles: self.triangles,
             render_size: self.render_size,
             renders: self.renders,
+            water_nodes: self
+                .renderer
+                .as_ref()
+                .map_or(0, |r| r.feature_stats().water_nodes),
         }
     }
 }
@@ -2698,6 +2766,77 @@ mod tests {
     }
 
     /// V2 wired into the app: overlays on the terrain, the V2 modes, grid and reference.
+    #[test]
+    fn water_is_found_among_the_further_outputs() {
+        let f = terrain(64);
+        let depth = Data::Field(Arc::new(lake(&f)));
+        let water = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        let also = vec![(WATER_DEPTH_PORT.to_string(), depth.clone())];
+        assert!(water_of(&also, &water).is_some());
+        assert!(
+            water_of(&also, &ViewOptions::default()).is_none(),
+            "Water off"
+        );
+        assert!(water_of(&[("lakes".into(), depth)], &water).is_none());
+        assert!(water_of(&[], &water).is_none());
+    }
+
+    /// HA1: the water depth that comes with a viewed height is drawn with View > Water only;
+    /// a height without one shows no water.
+    #[test]
+    fn gpu_water_comes_with_the_viewed_height() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        let f = terrain(256);
+        let bounds = shown(&mut b, f.clone());
+        let cam = CameraState::isometric(bounds, 1.6);
+        let lit = shot(&mut b, cam, ViewOptions::default());
+        let stats = |b: &RenderBridge| b.renderer.as_ref().unwrap().feature_stats();
+        let height = Data::Field(Arc::new(f.clone()));
+        let also = vec![(
+            WATER_DEPTH_PORT.to_string(),
+            Data::Field(Arc::new(lake(&f))),
+        )];
+        // Water off: the water depth next to the height is not drawn
+        b.show_output_with(2, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).water_nodes, 0);
+        assert_eq!(b.status().water_nodes, 0);
+        // Water on: drawn on the height
+        let water = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        b.set_view(&water);
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let wet = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        assert!(b.status().water_nodes > 0, "the probe counts it");
+        assert!(mean_diff(&lit, &wet) > 0.2, "water changes the image");
+        // the same rung again (every frame) keeps it
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        // off: gone; on again: the latest rung's water comes back
+        b.set_view(&ViewOptions::default());
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).water_nodes, 0);
+        b.set_view(&water);
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        // a height without water (another node): no water, no error
+        b.show_output_with(4, 256, "height", 1, &height, &[]);
+        let dry = shot(&mut b, cam, water);
+        assert_eq!(stats(&b).water_nodes, 0);
+        assert!(mean_diff(&lit, &dry) < 0.05, "the dry terrain again");
+        assert!(b.status().error.is_none() && b.status().message.is_none());
+    }
+
     #[test]
     fn gpu_v2_features_reach_the_viewport() {
         let Some(mut b) = bridge_with(None) else {
