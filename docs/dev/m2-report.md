@@ -248,12 +248,14 @@ the repository are scaled to 512 px (64 colours) to keep them small.
 | Only lavapipe was tested for the GPU kernels; f32 products on a hardware driver can differ inside the tolerance. The self-test on a real GPU is the user's. | GP2, GP3, GP4a, GP4b |
 | The blur kernel is naive (global-memory taps) and slower than the CPU on lavapipe. | GP4a |
 | Contour Surface shows a slight crease at each contour; Path Offset keeps loops on tight inner bends; nearest-point creases on tight bends (path, route). | N03, N04 |
-| Rivers: the upstream part stays nearly straight; bends are regular; on steep terrain the floodplain cuts deep. | N12 |
+| Rivers: the upstream part stays nearly straight; bends are regular; on steep terrain the floodplain cuts deep. (Fixed at merge: dark blocky marks along the floodplain edge. The level and width came from the single nearest axis segment and jumped on the inner side of bends; they are now blended over the near segments, River Channel `impl_version` 2.) | N12 |
 | Natural mode of Natural Colors is patchy on very rough eroded terrain at 16 m pixels. Document palettes are not visible to the nodes. | N17 |
 | Map Sheet labels can be slightly off the drawn contour above 4096 px; no collision test between labels. | N19 |
 | 200k points cost about 165 ms per frame on lavapipe. Viewport goldens are lavapipe images; a hardware adapter needs its own. | V2 |
 | A8 tools in Flat 2D do not line up with the map unless the camera looks down from the north. | A8 / A7 |
 | Category strings of three packs are capitalised ("Compose", "Import", "Weather"); the library maps them to its groups, so nothing shows wrong. | N08, N09, N18 |
+| Water is drawn only when the `water_depth` output itself is viewed. Viewing the height of Water Bodies or River Channel shows no water, and there is no output picker in the Viewing chip. Fix: request the node's `water_depth` next to its height when View > Water is on. | A7 (`render_bridge.rs`, preview requests) |
+| Graph "frame all" can zoom to about 28-41 %, where node titles are not drawn. | A3 (graph panel) |
 | The shared target directory lost build files during the CI doc tests once (a concurrent build); a second run passed. | E0a (xtask, agent environment) |
 
 ## 10. Commands

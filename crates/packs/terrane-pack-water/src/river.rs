@@ -153,6 +153,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         max_res: 8192,
     },
     primary: Some(("height", "height")),
+    impl_version: 2,
     cost: NodeCost {
         ns_per_px: 150.0,
         mem_layers: 10,
@@ -607,6 +608,37 @@ pub struct Pixel {
     pub oxbow: f32,
 }
 
+/// Floodplain level, valley-floor half-width and distance at `p`, blended over every axis
+/// segment that is nearly as close as the nearest one (`dmin`).
+///
+/// Taking the values of the nearest segment alone leaves a seam on the inner side of each bend,
+/// where the nearest segment jumps to another part of the axis. A soft minimum over the near
+/// segments makes the three values continuous: a segment's weight falls from 1 at `dmin` to 0
+/// at `dmin + band`, and the band grows with the distance from the axis.
+fn axis_blend(st: &RiverState, ag: &SegmentGrid, p: DVec2, dmin: f64) -> (f64, f64, f64) {
+    let band = (0.5 * dmin + 1.0).min((ag.max_dist() - dmin).max(1e-3));
+    let (mut sw, mut sp, mut sf, mut sd) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for n in ag.within(p, dmin + band) {
+        let Some(axis) = st.axes.get(n.line as usize) else {
+            continue;
+        };
+        let u = (1.0 - (n.dist - dmin) / band).clamp(0.0, 1.0);
+        let w = u * u * (3.0 - 2.0 * u);
+        if w <= 0.0 {
+            continue;
+        }
+        let i = n.segment as usize;
+        sw += w;
+        sp += w * lerp_at(&axis.plain, i, n.t) as f64;
+        sf += w * lerp_at(&axis.floor, i, n.t) as f64;
+        sd += w * n.dist;
+    }
+    if sw <= 0.0 {
+        return (0.0, 0.0, f64::INFINITY);
+    }
+    (sp / sw, sf / sw, sd / sw)
+}
+
 /// The river at world point `p` over terrain `h0` (pure: the same in every tile).
 pub fn pixel(st: &RiverState, s: &Settings, p: DVec2, h0: f32, hardness: f32) -> Pixel {
     let none = Pixel {
@@ -619,14 +651,12 @@ pub fn pixel(st: &RiverState, s: &Settings, p: DVec2, h0: f32, hardness: f32) ->
     let Some(na) = ag.nearest(p) else {
         return none;
     };
-    let Some(axis) = st.axes.get(na.line as usize) else {
+    if st.axes.get(na.line as usize).is_none() {
         return none;
-    };
-    let ai = na.segment as usize;
-    let plain = lerp_at(&axis.plain, ai, na.t) as f64;
-    let floor = lerp_at(&axis.floor, ai, na.t) as f64;
+    }
+    let (plain, floor, dist) = axis_blend(st, ag, p, na.dist);
     let h = h0 as f64;
-    let wf = 1.0 - fmath::smoothstep(floor as f32, (floor + s.valley) as f32, na.dist as f32);
+    let wf = 1.0 - fmath::smoothstep(floor as f32, (floor + s.valley) as f32, dist as f32);
     let plain_mask = wf;
     let wf = wf as f64 * (1.0 - 0.75 * hardness.clamp(0.0, 1.0) as f64);
     let ground = h + (plain - h) * wf;

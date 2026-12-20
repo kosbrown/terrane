@@ -274,6 +274,52 @@ impl SegmentGrid {
         })
     }
 
+    /// Every segment within `radius` of `p` (at most `max_dist` is searched), each once, in
+    /// segment order. Use it to blend values of nearby segments without seams where the nearest
+    /// segment changes.
+    pub fn within(&self, p: DVec2, radius: f64) -> Vec<Nearest> {
+        let r = radius.min(self.max_dist);
+        let r2 = r * r;
+        let c = (p / self.cell).floor();
+        let (cx, cy) = (c.x as i64, c.y as i64);
+        let mut ids: Vec<u32> = Vec::new();
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if let Some(list) = self.cells.get(&(cx + dx, cy + dy)) {
+                    ids.extend_from_slice(list);
+                }
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter()
+            .filter_map(|si| {
+                let s = &self.segs[si as usize];
+                let (d2, t) = point_segment(p, s.a, s.b);
+                if d2 > r2 {
+                    return None;
+                }
+                let dir = s.b - s.a;
+                let cross = dir.perp_dot(p - s.a);
+                Some(Nearest {
+                    dist: d2.sqrt(),
+                    arc: s.arc0 + t * dir.length(),
+                    side: if cross > 0.0 {
+                        1.0
+                    } else if cross < 0.0 {
+                        -1.0
+                    } else {
+                        0.0
+                    },
+                    line: s.line,
+                    segment: s.index,
+                    t,
+                    attr: s.attr[0] + (s.attr[1] - s.attr[0]) * t as f32,
+                })
+            })
+            .collect()
+    }
+
     /// Even-odd inside test against the closed polylines.
     pub fn inside(&self, p: DVec2) -> bool {
         let b = (p.y / self.band_h).floor() as i64;
