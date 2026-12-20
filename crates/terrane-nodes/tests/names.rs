@@ -69,7 +69,7 @@ fn approved_nodes(md: &str) -> BTreeMap<String, String> {
         let (label, id, status) = if h2 == "Nodes by pack" && c.len() >= 3 {
             (c[0], c[1], c[2])
         } else if h2 == PROPOSED_SECTION && h3 == "Proposed nodes" && c.len() >= 5 {
-            (c[1], c[3], c[4])
+            (c[1], c[2], c[4])
         } else {
             continue;
         };
@@ -89,7 +89,7 @@ fn proposed_nodes(md: &str) -> BTreeMap<String, String> {
         let (label, id, status) = if h2 == "Nodes by pack" && c.len() >= 3 {
             (c[0], c[1], c[2])
         } else if h2 == PROPOSED_SECTION && h3 == "Proposed nodes" && c.len() >= 5 {
-            (c[1], c[3], c[4])
+            (c[1], c[2], c[4])
         } else {
             continue;
         };

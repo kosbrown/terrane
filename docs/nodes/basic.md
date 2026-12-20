@@ -1,7 +1,7 @@
 # Pack basic (N01)
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
-slope, a blur, the Convert node the graph inserts between kinds, and the Output node that marks
+slope, a blur, a band equalizer (Frequency Bands), the Convert node the graph inserts between kinds, and the Output node that marks
 what a build writes. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
@@ -23,6 +23,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Convert | `basic.convert` | Pointwise | about 4 ns/px per output | tag `convert` |
 | Blur | `basic.blur` | Halo (3 x radius) | 10 ns/px at 6 px radius, 57 ns/px at 48 px | grows with the radius |
 | Output | `basic.output` | Pointwise | about 4 ns/px | tag `output` |
+| Frequency Bands | `basic.frequency_bands` | Pull | about 100 ns/px, 6 changed bands; 11 ns/px one band | M2.5 (HR2); label awaiting approval |
 
 ## Noise
 
@@ -123,6 +124,56 @@ reaches about three times as far. Small radii remove noise; large radii keep onl
 shapes. The cost grows with the radius (about 10 ns per pixel at a radius of 6 pixels, 57 ns at
 48 pixels). When the reach is more than 512 pixels the program blurs a coarser copy and scales it
 up, and says so. The result can be painted in with the mask.
+
+## Frequency Bands
+
+A band equalizer for heights. The node splits the height into up to 8 bands of detail, from fine
+to coarse, and gives each band its own weight: boost the big shapes, soften the middle detail or
+sharpen the fine detail in one node. The label and type id are proposed in `docs/names.md`
+(2026-12-20) and wait for the user's approval.
+
+**Method.** A Laplacian pyramid (Burt and Adelson 1983, "The Laplacian Pyramid as a Compact Image
+Code") that is not decimated and whose scales are fixed in world metres, so a band looks the same
+in every tile and at every preview resolution. With the Gaussian low-pass `LP_k` of standard
+deviation `sigma_k = Finest Scale x 2^k` metres and `LP_-1` = the input:
+
+```text
+band_k = LP_(k-1) - LP_k              band 1 (k = 0) holds the detail finer than Finest Scale
+rest   = LP_(n-1)                     the broad shape coarser than the last band; never changed
+out    = in + mask x sum((w_k - 1) x band_k)
+```
+
+With every weight at 1 the output has exactly the input's bits. A low-pass is only computed when
+a band next to it has a weight other than 1, so unchanged bands cost nothing.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Finest Scale | `base_scale` | 1 to 5,000 m (default 50) | the scale between band 1 and band 2; each further band is twice as coarse |
+| Bands | `bands` | 1 to 8 (default 6) | how many bands; what is coarser than the last band stays as it is |
+| Band 1 ... Band 8 | `band_1` ... `band_8` | 0 to 3 (default 1) | weight of the band: 0 removes it, 1 keeps it, above 1 boosts it |
+
+Inputs: **Height**, **Mask** (optional; fades the change in, 1 where there is no mask).
+Outputs: **Height**, **Removed** (a Scalar in metres: input minus result; negative where the
+node added height).
+
+Examples (the goldens, Finest Scale 128 m on the default world): big shapes `1, 1, 1, 1.3, 1.8,
+2.2`; soft middle `1, 1, 0.3, 0.2, 0.4, 1`; sharp detail `2.6, 2.0, 1.4, 1, 1, 1`.
+
+**Tiles and resolution (Pull).** A low-pass of up to 48 pixels at the request's pixel size is the
+exact Gaussian (it reads 3 sigma around the request). A coarser one reads a world-aligned coarse
+level of the input, blurs it there by 24 to 48 coarse pixels and scales it up with Catmull-Rom, as
+the volume rule of the surface nodes does (plan 3.6). Tiles equal the whole: at 4,096 px in
+2,048 px tiles the result was bit-equal in the test.
+
+**Cost.** CPU only (no GPU kernel in M2.5). The cost grows with the number of changed bands and
+with the size of the exact low-passes: one thread on 1024 x 1024 pixels of 16 m (test build, packs at opt-level 3) took 11 ns per pixel with only band 1 changed, 92 ns with six bands from 16 m changed (all exact), 100 ns with six bands from 50 m (two from coarse levels) and 112 ns with eight bands. The worst case is a band whose low-pass is just under 48 pixels (about 57 ns for that band alone, as for Blur). Memory: one field per computed low-pass plus the
+input grown by the largest exact halo (up to 144 px on each side).
+
+**Limits.** The bands of a Gaussian pyramid overlap with their neighbours: a weight on one band
+also changes the next finer and the next coarser band a little (in the spectral test a weight of 2
+on one band changes the power two bands away by less than 20 %). Weights far above 1 on the
+finest band make pixel noise sharper too. A Finest Scale below about one pixel leaves band 1
+nearly empty at that preview resolution.
 
 ## Output
 
