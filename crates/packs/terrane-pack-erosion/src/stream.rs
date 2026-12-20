@@ -37,11 +37,20 @@
 //! below the channel area; outlets (edge and sea) take what creeps into them. With `K = 0`
 //! nothing of this runs and the result is the same bits as [`solve`].
 //!
+//! **Bedrock floor and painted outlets** (HR9, [`solve_ext`] and [`StreamExtra`]): with a
+//! bedrock field, no step cuts a cell below its floor `min(bedrock, input)` (the bedrock never
+//! lifts the ground): the stream-power step clamps `h' = max(h', floor)`, the start of every
+//! finer level is clamped, the creep and the relaxation move nothing out of a cell at its
+//! floor and clamp after every step. Deposits may cover the bedrock. With an outlet mask,
+//! cells above [`OUTLET_THRESHOLD`] are outlets of the priority-flood and of the creep,
+//! together with the grid edge and the sea. Without both the result is the same bits as
+//! [`solve_with`].
+//!
 //! **Sequential by nature** (plan 2.9): the flood, the stack and both stack passes follow one
 //! global order on the calling thread; routing, the relaxation and the resampling use
 //! `ops::par`. The result does not depend on the thread count.
 
-use crate::common::{D8_LEN, finite_copy};
+use crate::common::{D8_LEN, bedrock_on, clamp_to_floor, finite_copy, floor_of, relax_floored};
 use crate::creep::{self, CreepCfg, CreepGrid};
 use crate::talus;
 use terrane_core::error::NodeError;
@@ -89,6 +98,18 @@ pub struct StreamIn<'a> {
     pub rain: Option<&'a Field>,
     pub area: Option<&'a Field>,
     pub loose: Option<&'a Field>,
+}
+
+/// Mask value above which a cell of the outlet mask is an outlet (HR9).
+pub const OUTLET_THRESHOLD: f32 = 0.5;
+
+/// Optional extras of the solve (HR9), on the prepare region at S or any grid that covers it.
+#[derive(Clone, Copy, Default)]
+pub struct StreamExtra<'a> {
+    /// Bedrock heights (m): no step cuts below `min(bedrock, input)`. Non-finite: no floor.
+    pub bedrock: Option<&'a Field>,
+    /// Outlet mask: cells above [`OUTLET_THRESHOLD`] are outlets.
+    pub outlets: Option<&'a Field>,
 }
 
 /// Result of the solve on the prepare region.
@@ -147,6 +168,11 @@ fn values_on(f: &Field, r: Region) -> Vec<f32> {
     finite_copy(&resample(f, r, Filter::Area))
 }
 
+/// Bedrock values on a level region (area average, as the input); non-finite: no floor.
+fn bedrock_on_area(f: &Field, r: Region) -> Vec<f32> {
+    bedrock_on(&resample(f, r, Filter::Area), r)
+}
+
 fn mask_or(f: Option<&Field>, r: Region, d: f32) -> Vec<f32> {
     match f {
         Some(f) => values_on(f, r).iter().map(|v| v.clamp(0.0, 1.0)).collect(),
@@ -176,12 +202,69 @@ pub fn solve(
     solve_with(inp, cfg, &CreepCfg::OFF, cancel)
 }
 
+/// Soil creep above a floor: [`creep::run`] step by step, where a cell at its floor (bare
+/// rock) neither gives nor takes soil, and `h = max(h, floor)` after every step.
+#[allow(clippy::too_many_arguments)]
+fn creep_floored(
+    g: CreepGrid,
+    h: &mut [f32],
+    hill: &[bool],
+    fixed: &[bool],
+    area: &[f32],
+    cfg: &CreepCfg,
+    floor: &[f32],
+    mut cancel: impl FnMut() -> Result<(), NodeError>,
+) -> Result<f64, NodeError> {
+    let plan = cfg.plan(g.px);
+    if plan.steps == 0 || plan.c0 <= 0.0 {
+        return Ok(0.0);
+    }
+    let mut hd: Vec<f64> = h.iter().map(|v| *v as f64).collect();
+    let mut exported = 0.0;
+    for _ in 0..plan.steps {
+        cancel()?;
+        let wt: Vec<f32> = (0..hd.len())
+            .map(|i| {
+                if hd[i] > floor[i] as f64 {
+                    area[i]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let (n, e) = creep::step(g, &hd, hill, fixed, Some(&wt), plan.c0, cfg.critical)?;
+        hd = n;
+        for (v, f) in hd.iter_mut().zip(floor) {
+            let f = *f as f64;
+            if *v < f {
+                *v = f;
+            }
+        }
+        exported += e;
+    }
+    for (o, v) in h.iter_mut().zip(&hd) {
+        *o = *v as f32;
+    }
+    Ok(exported)
+}
+
 /// [`solve`] with nonlinear hillslope creep between the channels (`creep`; off with `K = 0`).
 /// `cancel` is also asked before every creep step.
 pub fn solve_with(
     inp: &StreamIn,
     cfg: &StreamCfg,
     creep_cfg: &CreepCfg,
+    cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
+) -> Result<StreamOut, NodeError> {
+    solve_ext(inp, cfg, creep_cfg, &StreamExtra::default(), cancel)
+}
+
+/// [`solve_with`] with a bedrock floor and painted outlets (HR9, [`StreamExtra`]).
+pub fn solve_ext(
+    inp: &StreamIn,
+    cfg: &StreamCfg,
+    creep_cfg: &CreepCfg,
+    extra: &StreamExtra,
     cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
 ) -> Result<StreamOut, NodeError> {
     let p = inp.height.region;
@@ -216,6 +299,13 @@ pub fn solve_with(
                 input.iter().zip(up.data()).map(|(a, b)| a + b).collect()
             }
         };
+        // the floor of this level (HR9): the upsampled change never starts below it
+        let floor: Option<Vec<f32>> = extra
+            .bedrock
+            .map(|b| floor_of(&bedrock_on_area(b, region), &input));
+        if let Some(fl) = &floor {
+            clamp_to_floor(&mut h, fl);
+        }
         let hard = mask_or(inp.hardness, region, 0.0);
         let rain = mask_or(inp.rain, region, 1.0);
         let area = mask_or(inp.area, region, 1.0);
@@ -230,7 +320,13 @@ pub fn solve_with(
             })
             .collect();
         let weight: Vec<f32> = rain.iter().map(|r| (*r as f64 * cell) as f32).collect();
-        let sea: Vec<bool> = input.iter().map(|v| *v <= cfg.sea_level).collect();
+        let mut sea: Vec<bool> = input.iter().map(|v| *v <= cfg.sea_level).collect();
+        if let Some(o) = extra.outlets {
+            // painted outlets (HR9) join the sea
+            for (s, v) in sea.iter_mut().zip(values_on(o, region)) {
+                *s |= v > OUTLET_THRESHOLD;
+            }
+        }
         let outlets = Outlets::edges_and_mask(&sea);
         let key = HashKey::for_region(cfg.seed, &region, 1 << l);
         let iters = if l == 0 {
@@ -327,6 +423,10 @@ pub fn solve_with(
                 };
                 let fk = kdt[c] * am / d;
                 hn[c] = ((hc + fk * hr) / (1.0 + fk)) as f32;
+                if let Some(fl) = &floor {
+                    // no cut below the bedrock (HR9)
+                    hn[c] = hn[c].max(fl[c]);
+                }
             }
             cancel(done as f32 / total)?;
             // 4. deposition, donors first
@@ -381,15 +481,27 @@ pub fn solve_with(
                     .iter()
                     .map(|a| (*a as f64) < creep_cfg.channel_area)
                     .collect();
-                creep_exported += creep::run(
-                    cg,
-                    &mut hn,
-                    &hill,
-                    &creep_fixed,
-                    Some(&area),
-                    creep_cfg,
-                    || cancel(done as f32 / total),
-                )?;
+                creep_exported += match &floor {
+                    None => creep::run(
+                        cg,
+                        &mut hn,
+                        &hill,
+                        &creep_fixed,
+                        Some(&area),
+                        creep_cfg,
+                        || cancel(done as f32 / total),
+                    )?,
+                    Some(fl) => creep_floored(
+                        cg,
+                        &mut hn,
+                        &hill,
+                        &creep_fixed,
+                        &area,
+                        creep_cfg,
+                        fl,
+                        || cancel(done as f32 / total),
+                    )?,
+                };
             }
             // lakes route in parallel lines: they carry no channel downstream of here
             let mut acc = acc;
@@ -401,31 +513,57 @@ pub fn solve_with(
             h = hn;
             if cfg.collapse {
                 cancel(done as f32 / total)?;
-                h = talus::relax(
-                    tg,
-                    &h,
-                    cfg.talus,
-                    0.2,
-                    Some(&area),
-                    2,
-                    Some(&mut soil),
-                    |_| cancel(done as f32 / total),
-                )?;
+                h = match &floor {
+                    None => talus::relax(
+                        tg,
+                        &h,
+                        cfg.talus,
+                        0.2,
+                        Some(&area),
+                        2,
+                        Some(&mut soil),
+                        |_| cancel(done as f32 / total),
+                    )?,
+                    Some(fl) => relax_floored(
+                        tg,
+                        &h,
+                        cfg.talus,
+                        0.2,
+                        Some(&area),
+                        2,
+                        fl,
+                        Some(&mut soil),
+                        |_| cancel(done as f32 / total),
+                    )?,
+                };
             }
             sediment = sed;
             last_area = acc;
         }
         if cfg.thermal_iterations > 0 {
-            h = talus::relax(
-                tg,
-                &h,
-                cfg.talus,
-                0.2,
-                None,
-                cfg.thermal_iterations,
-                Some(&mut soil),
-                |_| cancel(done as f32 / total),
-            )?;
+            h = match &floor {
+                None => talus::relax(
+                    tg,
+                    &h,
+                    cfg.talus,
+                    0.2,
+                    None,
+                    cfg.thermal_iterations,
+                    Some(&mut soil),
+                    |_| cancel(done as f32 / total),
+                )?,
+                Some(fl) => relax_floored(
+                    tg,
+                    &h,
+                    cfg.talus,
+                    0.2,
+                    None,
+                    cfg.thermal_iterations,
+                    fl,
+                    Some(&mut soil),
+                    |_| cancel(done as f32 / total),
+                )?,
+            };
         }
         prev = Some(Level {
             region,
@@ -693,5 +831,112 @@ mod tests {
             }
         });
         assert!(matches!(r, Err(NodeError::Cancelled)));
+    }
+
+    /// HR9: with a bedrock 3 m below the input no cell drops more than 3 m (without it some
+    /// do), and deposits still rise above it.
+    #[test]
+    fn bedrock_floor_holds() {
+        let p = Region::on_grid(8.0, -3, -3, 70, 70);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = StreamCfg {
+            kdt: 0.01,
+            ..cfg(64)
+        };
+        let bed = Field::from_fn(FieldKind::Height, p, |x, y, _| {
+            h.get(x, y, 0).unwrap_or(0.0) - 3.0
+        });
+        let extra = StreamExtra {
+            bedrock: Some(&bed),
+            outlets: None,
+        };
+        let cc = CreepCfg {
+            k: 0.02,
+            critical: 0.7,
+            years: 10_000.0,
+            channel_area: 50.0 * 64.0,
+            max_steps: 32,
+        };
+        let drop = |o: &StreamOut| {
+            o.height
+                .iter()
+                .zip(h.data())
+                .map(|(a, b)| b - a)
+                .fold(f32::MIN, f32::max)
+        };
+        let free = solve_with(&inp, &c, &cc, &mut never).unwrap();
+        assert!(
+            drop(&free) > 3.5,
+            "the test needs deeper cuts: {}",
+            drop(&free)
+        );
+        let go = || solve_ext(&inp, &c, &cc, &extra, &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let held = pool(1).install(go);
+        let held4 = pool(4).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&held.height), bits(&held4.height));
+        assert!(drop(&held) <= 3.0 + 1e-3, "dropped {}", drop(&held));
+        assert!(held.height.iter().zip(h.data()).any(|(a, b)| a > b));
+        // the default extras give the bits of solve_with
+        let none = solve_ext(&inp, &c, &cc, &StreamExtra::default(), &mut never).unwrap();
+        assert_eq!(bits(&none.height), bits(&free.height));
+    }
+
+    /// HR9: a closed bowl drains into a painted outlet in its centre: the drainage area there
+    /// becomes large, where without the outlet the bowl is a lake.
+    #[test]
+    fn painted_outlet_drains_a_closed_basin() {
+        let p = Region::on_grid(8.0, 0, 0, 64, 64);
+        let bowl = Field::from_fn(FieldKind::Height, p, |x, y, _| {
+            let (dx, dy) = (x as f32 - 31.5, y as f32 - 31.5);
+            100.0 + 0.05 * (dx * dx + dy * dy) + 2.0 * fmath::sin(x as f32 * 0.9)
+        });
+        let mask = Field::from_fn(FieldKind::Mask, p, |x, y, _| {
+            let (dx, dy) = (x as f32 - 31.5, y as f32 - 31.5);
+            if dx * dx + dy * dy < 9.0 { 1.0 } else { 0.0 }
+        });
+        let inp = StreamIn {
+            height: &bowl,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = StreamCfg {
+            iterations: 4,
+            thermal_iterations: 0,
+            ..cfg(32)
+        };
+        let extra = StreamExtra {
+            bedrock: None,
+            outlets: Some(&mask),
+        };
+        let closed = solve(&inp, &c, &mut never).unwrap();
+        let open = solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        // the largest area of the cells next to the outlet
+        let ring = |o: &StreamOut| {
+            (0..64 * 64)
+                .filter(|i| {
+                    let (dx, dy) = ((i % 64) as f32 - 31.5, (i / 64) as f32 - 31.5);
+                    let r2 = dx * dx + dy * dy;
+                    (9.0..30.0).contains(&r2)
+                })
+                .map(|i| o.ln_area[i])
+                .fold(f32::MIN, f32::max)
+        };
+        let cell = fmath::ln(64.0);
+        assert!(ring(&closed) <= cell + 1e-3, "closed: {}", ring(&closed));
+        assert!(ring(&open) > cell + 3.0, "open: {}", ring(&open));
+        // directions point into the outlet, which has none
+        let centre = 32 * 64 + 32;
+        assert_eq!(open.dir[centre], [0.0, 0.0]);
     }
 }

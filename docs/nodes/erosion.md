@@ -48,12 +48,24 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   See "Hillslope creep" below.
 - **Critical slope** (Solve): the angle `Sc` (default 35°, used between 1° and 85°) that
   creeping soil cannot pass: near it the creep grows very fast.
+- **Bedrock** (Bedrock, option id `bedrock_mode`): a floor that no erosion cuts below;
+  deposits may cover it. **None** (default): no floor. **Input**: the Bedrock input.
+  **From elevation and slope**: the height minus a soil depth (below), with no soil on cliffs,
+  so cliffs stay. See "Bedrock floor and painted outlets" below.
+- **Soil depth** (Bedrock): From elevation and slope: the erodible soil depth at sea level on
+  gentle slopes (default 10 m).
+- **Soil rise** (Bedrock): From elevation and slope: extra soil depth in metres for every
+  1000 m above sea level (default 10).
+- **Cliff angle** (Bedrock): From elevation and slope: slopes this steep have no soil (bare
+  rock); the soil thins over the 10° below it (default 45°).
 - **Mask depth** (Masks): wear or deposit depth that gives a full mask.
 - **Seed**, **Simulation resolution**.
 
 Inputs: height; optional hardness (mask, hard rock wears 5 times slower at 1), rain (mask,
 weights the drainage area), area (mask, where erosion acts), loose (height: depth of loose
-material, which wears up to 3 times faster), masks (passed through). Outputs: the eroded height;
+material, which wears up to 3 times faster), bedrock (height: the floor of the Input mode),
+outlets (mask: cells above 0.5 are outlets where water and sediment leave the map, like the
+map edge and the sea), masks (passed through). Outputs: the eroded height;
 `flow` (drainage mask, 0 below 10^4 m² to 1 at a sixteenth of the world area), `flow_dir`
 (unit vectors of the routing), `wear` and `deposit` masks, `sediment` (sediment flux mask),
 `soil_flow` (material moved by the slope relaxation, m), and the mask set with `wear`,
@@ -74,6 +86,51 @@ How it is computed (plan 2.5, 3.11):
    bury the detail as they thicken; channel beds keep no re-added detail (the 16x golden shows
    smooth river beds); 8 steps of guided incision along the routing; droplets with a soft
    brush (1x only); 8 steps of slope relaxation.
+
+### Bedrock floor and painted outlets (HR9)
+
+Own design (no paper): a floor under the erosion and outlets painted by hand.
+
+- **Floor.** Every cell has the floor `min(bedrock, input height)`: the bedrock never lifts the
+  ground, and where it lies at or above the input the ground does not erode at all. No step
+  cuts a cell below its floor: the stream-power step clamps `h = max(h, floor)` per cell, the
+  start of every finer level of the solve is clamped, and the creep and the slope relaxation
+  move nothing out of a cell at its floor (bare rock) and clamp after every step. In the tile
+  phase above S the floor is rebuilt at every local level (the Bedrock input box-averaged like
+  the height, or the automatic bedrock of that level's input) and the result is clamped after
+  the incision, the droplets and every relaxation step. Deposits may cover the floor. The
+  clamp after a relaxation or creep step adds back what a cell sent beyond its loose layer, so
+  the volume grows a little (see `volume_delta`; Preserve volume still rescales the deposits).
+- **From elevation and slope.** The bedrock is `height - soil`, with
+  `soil = (Soil depth + Soil rise * max(height - sea level, 0) / 1000) * (1 - smoothstep)`,
+  where the smoothstep goes from 0 at 10° below the Cliff angle to 1 at the Cliff angle. The
+  slope takes per axis the steeper of the two one-sided differences, so the rim and the foot of
+  a cliff are bare rock too (with the central difference the rim kept soil and a 65° test cliff
+  lost 2.1°; with the steeper difference it loses 0.3°). In `prepare` the bedrock comes from
+  the input at S; above S from the input of each level (a 3 x 3 neighbourhood, so tiles agree).
+- **Outlets.** Cells of the Outlets mask above 0.5 (area-averaged onto each level of the
+  solve) join the map edge and the sea as outlets of the priority-flood and of the creep:
+  closed basins that reach them drain instead of filling with sediment. Outlet cells are not
+  eroded; what reaches them leaves the map (statistic `exported_m3`).
+- **Old projects.** With Bedrock None and no Outlets input every result is the same bits as
+  before (the goldens `river_detail_16x` and `hydraulic_creep` are unchanged), so the
+  `impl_version` stays 2. With None, a connected Bedrock input is ignored with a warning;
+  with Input and nothing connected the node warns and uses no floor.
+- **Checks** (`tests/nodes.rs`): with bedrock = input - 10 m no cell drops more than 10 m, at
+  S and 4x finer (without the floor up to 370 m); a 65° test cliff keeps its mean slope within
+  0.4° in the automatic mode at S and 4x finer (without the floor it falls to 35° to 39°); a
+  closed bowl drains into a painted outlet disc (flow mask 1.0 next to it, 0.0 without);
+  1 and 4 threads give the same bits; rules 2, 3a and 3b of the harness pass with the
+  automatic mode and with the Input mode plus outlets in set 0 (test wrappers), and the pack
+  conformance draws the mode in its random sets with every input connected.
+- **Fixture** `tests/fixtures/m25/HR9.terrane`: the HR4 terrain with 1800 m ridged mountains
+  at S = 1024, 80 iterations at erosion 2.5: "Hydraulic Erosion" (plain), "With Bedrock"
+  (automatic: largest drop 31.8 m against at most 32.4 m of soil, 481.7 m without; 26,127
+  input pixels steeper than 50° stay above 48° against 8,653 without), "With Floor" (Bedrock
+  10 m below the input: largest drop 10.0 m) and "With Outlets" (the ground below 1000 m
+  painted as outlets: the mean change there is +2.1 m against +229 m of lake sediment
+  without). Goldens `tests/golden/hydraulic_bedrock/height` and
+  `tests/golden/hydraulic_outlets/height` (+ hillshades), centre crops at S.
 
 ### Hillslope creep (HR4)
 
@@ -235,6 +292,16 @@ top of the solve: on the HR4 fixture (S = 1024, 80 iterations) creep 0.003 adds 
 noise sources), creep 0.3 (32 steps per solve step, saturated) adds about 45 s. Creep 0 costs
 nothing.
 
+Bedrock floor and outlets (HR9) add per-pixel work only: one clamp per cell and step, the
+automatic bedrock (a 3 x 3 slope per cell and level), and the relaxation and creep run one
+step at a time with a weight per cell. On the HR9 fixture (S = 1024, 80 iterations, one
+thread, release CLI, machine shared with another agent at load 7): plain 16.0 s, automatic
+bedrock 15.0 s, bedrock input 12.6 s, outlets 18.0 s for the whole 1024 x 1024 world (about
+12 to 17 µs per pixel of S including the noise sources). The differences come from the solve
+itself (a floor shortens the cuts and the routing work; more outlets change the flood), not
+from the floor: the clamp costs well under 1 % of a step. At 2048 px (tile phase 2x above S,
+4 threads): plain 22.3 s, automatic 20.3 s, input 15.8 s. None costs nothing.
+
 ## Limits
 
 - Rivers that cross a plain that a lake filled with sediment follow the flat routing of the
@@ -250,5 +317,11 @@ nothing.
   creep on small pixels saturates (with a warning). Slopes steeper than the critical slope that
   the channels cut faster than the creep can carry stay steeper (the talus relaxation still
   limits them). On the lake plains the flat routing still leaves a few straight-edged rims.
+- Bedrock floor (HR9): a floor keeps closed basins closed (rivers cannot cut through a rim
+  below the floor), so lakes stay and fill with sediment; their flat plains show the straight
+  diagonal grooves of the flat routing named above (the fixture shows them in the same places
+  as the plain node). The clamp after a relaxation or creep step adds a little volume. The
+  floor of the automatic mode follows the input's slope at each resolution, so it is a little
+  different at S and above S. Outlet cells do not erode; a little sediment can settle on them.
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.
