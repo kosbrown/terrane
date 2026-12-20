@@ -15,7 +15,13 @@
 //!    `-1..1`; `u = 0.5 * n + 0.5`.
 //!    Kind `cellular`: `s = cellular2(key, lattice2(w, Freq::from_period_m(period)), jitter)`;
 //!    `u = min(s.f1, 1)` (`nearest`), `min(s.f2 * CELL_F2_SCALE, 1)` (`second`) or
-//!    `min(s.f2 - s.f1, 1)` (`edge`).
+//!    `min(s.f2 - s.f1, 1)` (`edge`); cell value `exact_edge` (HR12):
+//!    `u = min(EXACT_EDGE_SCALE * edge_distance2(key, lattice2(..), jitter), 1)`.
+//!    Kinds of HR12, from the same `Fbm` (mode `Standard`, its plan gives keys, frequencies,
+//!    offsets and amplitudes): `damped_ridged` and `damped_turbulence`:
+//!    `n = DampedPlan::new(&plan, Ridged | Turbulence).eval(w)`; `exponential`:
+//!    `n = ExponentialPlan::new(&plan).eval(w)` (the basis parameter is not used); `u = 0.5 n + 0.5`.
+//!    These kinds and the exact edge run on the CPU only (the GPU kernel declines them).
 //! 4. `height = base + amplitude * u` (f32, this order).
 //!
 //! The many-positions paths (`FbmPlan::eval_many`, `cellular2_many`, `Warp::apply_many`) give
@@ -27,7 +33,9 @@ use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, Node};
-use terrane_core::noise::cellular::{CellSample, cellular2_many};
+use terrane_core::noise::cellular::{CellSample, cellular2_many, edge_distance2_many};
+use terrane_core::noise::damped::{DampedForm, DampedPlan};
+use terrane_core::noise::exponential::ExponentialPlan;
 use terrane_core::noise::fbm::{Basis, Fbm, FbmMode, FbmPlan, render_many};
 use terrane_core::noise::value::{Freq, NoiseKey, WPos};
 use terrane_core::noise::warp::Warp;
@@ -46,12 +54,20 @@ pub const WARP_OCTAVES: u32 = 4;
 pub const MAX_OCTAVES: i64 = 16;
 /// Scale of F2 for the `second` cellular value (F2 is at most about 1.6 lattice units).
 pub const CELL_F2_SCALE: f32 = 0.625;
+/// Scale of the exact edge distance (lattice units) for the `exact_edge` cell value. Near an
+/// edge F2 - F1 grows about twice as fast as the distance; 1.5 keeps the slopes of the two edge
+/// values alike while the centres of large cells (distance above 2/3) rarely reach the clamp at
+/// 1: 0.03% of the pixels of the 1024 px fixture render, against 1.1% with 2.
+pub const EXACT_EDGE_SCALE: f32 = 1.5;
 
 const KINDS: &[(&str, &str)] = &[
     ("fbm", "fBm"),
     ("ridged", "Ridged"),
     ("billow", "Billow"),
     ("cellular", "Cellular"),
+    ("damped_ridged", "Damped ridged"),
+    ("damped_turbulence", "Damped turbulence"),
+    ("exponential", "Exponential"),
 ];
 const BASES: &[(&str, &str)] = &[
     ("gradient", "Gradient"),
@@ -62,12 +78,18 @@ const CELL_VALUES: &[(&str, &str)] = &[
     ("nearest", "Nearest"),
     ("second", "Second nearest"),
     ("edge", "Edge"),
+    ("exact_edge", "Exact edge"),
 ];
 
 const NOT_CELLULAR: Cond = Cond::IsNot {
     param: "kind",
     value: CondValue::Enum("cellular"),
 };
+const NOT_EXPONENTIAL: Cond = Cond::IsNot {
+    param: "kind",
+    value: CondValue::Enum("exponential"),
+};
+const HAS_BASIS: Cond = Cond::All(&[NOT_CELLULAR, NOT_EXPONENTIAL]);
 const CELLULAR: Cond = Cond::Is {
     param: "kind",
     value: CondValue::Enum("cellular"),
@@ -84,7 +106,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .help("fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and sharp valleys. Cellular gives cells around random points."),
+    .help("fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and sharp valleys. Cellular gives cells around random points. Damped ridged gives sharp crests with smooth valleys and clean steep flanks. Damped turbulence gives round hills whose fine detail fades and bends on steep slopes. Exponential gives many gentle slopes and a few steep ones, as in real terrain. The last three run on the CPU only."),
     ParamSpec::new(
         "basis",
         "Basis",
@@ -93,7 +115,7 @@ static PARAMS: &[ParamSpec] = &[
             default: "gradient",
         },
     )
-    .visible_when(NOT_CELLULAR)
+    .visible_when(HAS_BASIS)
     .help("The noise inside each octave. Gradient is smooth. Value is blockier. Simplex has fewer grid lines."),
     ParamSpec::new(
         "period",
@@ -138,7 +160,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .visible_when(CELLULAR)
-    .help("Nearest gives cones that rise away from each point. Second nearest gives domes. Edge gives ridges along the cell borders."),
+    .help("Nearest gives cones that rise away from each point. Second nearest gives domes. Edge gives ridges along the cell borders. Exact edge gives the true distance to the nearest border: valleys along the borders with straight, even flanks (CPU only)."),
     ParamSpec::float("jitter", "Jitter", 0.0, 1.0, 1.0)
         .visible_when(CELLULAR)
         .help("How far the points move from a regular grid. 0 gives a grid."),
@@ -189,6 +211,19 @@ pub enum NoiseKind {
     Ridged,
     Billow,
     Cellular,
+    DampedRidged,
+    DampedTurbulence,
+    Exponential,
+}
+
+impl NoiseKind {
+    /// True for the kinds of HR12, which the GPU kernel declines.
+    pub fn is_cpu_only(self) -> bool {
+        matches!(
+            self,
+            NoiseKind::DampedRidged | NoiseKind::DampedTurbulence | NoiseKind::Exponential
+        )
+    }
 }
 
 /// Which cellular distance becomes the height.
@@ -197,6 +232,36 @@ pub enum CellValue {
     Nearest,
     Second,
     Edge,
+    /// The exact distance to the nearest Voronoi edge (CPU only).
+    ExactEdge,
+}
+
+/// The fractal sum of a non-cellular kind, ready to evaluate.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SumPlan {
+    Fbm(FbmPlan),
+    Damped(DampedPlan),
+    Exponential(ExponentialPlan),
+}
+
+impl SumPlan {
+    /// The value at `w`, about `-1..1`.
+    pub fn eval(&self, w: WPos) -> f32 {
+        match self {
+            SumPlan::Fbm(p) => p.eval(w),
+            SumPlan::Damped(p) => p.eval(w),
+            SumPlan::Exponential(p) => p.eval(w),
+        }
+    }
+
+    /// The values at many positions, the bits of [`SumPlan::eval`].
+    pub fn eval_many(&self, ps: &[WPos], out: &mut [f32]) {
+        match self {
+            SumPlan::Fbm(p) => p.eval_many(ps, out),
+            SumPlan::Damped(p) => p.eval_many(ps, out),
+            SumPlan::Exponential(p) => p.eval_many(ps, out),
+        }
+    }
 }
 
 /// The settings of one Noise node, read from its parameters.
@@ -233,6 +298,9 @@ impl NoiseSettings {
             "ridged" => NoiseKind::Ridged,
             "billow" => NoiseKind::Billow,
             "cellular" => NoiseKind::Cellular,
+            "damped_ridged" => NoiseKind::DampedRidged,
+            "damped_turbulence" => NoiseKind::DampedTurbulence,
+            "exponential" => NoiseKind::Exponential,
             k => return Err(NodeError::bad_param("kind", format!("unknown kind `{k}`"))),
         };
         let mode = match kind {
@@ -256,6 +324,7 @@ impl NoiseSettings {
             "nearest" => CellValue::Nearest,
             "second" => CellValue::Second,
             "edge" => CellValue::Edge,
+            "exact_edge" => CellValue::ExactEdge,
             c => {
                 return Err(NodeError::bad_param(
                     "cell_value",
@@ -299,6 +368,31 @@ impl NoiseSettings {
         self.fbm.plan()
     }
 
+    /// The sum of a non-cellular kind (for cellular: the fBm plan, not used).
+    pub fn sum_plan(&self) -> Result<SumPlan, NodeError> {
+        let plan = self.plan()?;
+        Ok(match self.kind {
+            NoiseKind::DampedRidged => SumPlan::Damped(DampedPlan::new(&plan, DampedForm::Ridged)),
+            NoiseKind::DampedTurbulence => {
+                SumPlan::Damped(DampedPlan::new(&plan, DampedForm::Turbulence))
+            }
+            NoiseKind::Exponential => SumPlan::Exponential(ExponentialPlan::new(&plan)),
+            _ => SumPlan::Fbm(plan),
+        })
+    }
+
+    /// True when these settings use a kind or cell value that runs on the CPU only.
+    pub fn is_cpu_only(&self) -> bool {
+        self.kind.is_cpu_only()
+            || (self.kind == NoiseKind::Cellular && self.cell_value == CellValue::ExactEdge)
+    }
+
+    /// The unit value `u` of an exact edge distance (step 3).
+    #[inline]
+    pub fn exact_edge_unit(&self, d: f32) -> f32 {
+        (EXACT_EDGE_SCALE * d).min(1.0)
+    }
+
     /// The unit value `u` of a cellular sample (step 3).
     #[inline]
     pub fn cell_unit(&self, s: &CellSample) -> f32 {
@@ -306,6 +400,9 @@ impl NoiseSettings {
             CellValue::Nearest => s.f1.min(1.0),
             CellValue::Second => (s.f2 * CELL_F2_SCALE).min(1.0),
             CellValue::Edge => (s.f2 - s.f1).min(1.0),
+            // A cell sample has no exact edge distance: this is the F2 - F1 approximation.
+            // `render` and `value_at` use `exact_edge_unit` of `edge_distance2` instead.
+            CellValue::ExactEdge => (s.f2 - s.f1).min(1.0),
         }
     }
 
@@ -318,7 +415,7 @@ impl NoiseSettings {
 
 /// The noise on `region` (one channel, metres). Rows run through `ops::par`.
 pub fn render(region: Region, s: &NoiseSettings) -> Result<Field, NodeError> {
-    let plan = s.plan()?;
+    let plan = s.sum_plan()?;
     let mut out = Field::new(FieldKind::Height, region).with_unit(Unit::Metres);
     render_many(&mut out, |ps, row| {
         let mut warped;
@@ -331,6 +428,12 @@ pub fn render(region: Region, s: &NoiseSettings) -> Result<Field, NodeError> {
             None => ps,
         };
         match s.kind {
+            NoiseKind::Cellular if s.cell_value == CellValue::ExactEdge => {
+                edge_distance2_many(s.fbm.key, s.fbm.freq, s.jitter, ps, row);
+                for v in row.iter_mut() {
+                    *v = s.height_of(s.exact_edge_unit(*v));
+                }
+            }
             NoiseKind::Cellular => {
                 let mut cs = vec![CellSample::default(); ps.len()];
                 cellular2_many(s.fbm.key, s.fbm.freq, s.jitter, ps, &mut cs);
@@ -357,12 +460,17 @@ pub fn value_at(s: &NoiseSettings, w: WPos) -> Result<f32, NodeError> {
         None => w,
     };
     Ok(match s.kind {
+        NoiseKind::Cellular if s.cell_value == CellValue::ExactEdge => {
+            let p = terrane_core::noise::value::lattice2(w, s.fbm.freq);
+            let d = terrane_core::noise::cellular::edge_distance2(s.fbm.key, &p, s.jitter);
+            s.height_of(s.exact_edge_unit(d))
+        }
         NoiseKind::Cellular => {
             let p = terrane_core::noise::value::lattice2(w, s.fbm.freq);
             let c = terrane_core::noise::cellular::cellular2(s.fbm.key, &p, s.jitter);
             s.height_of(s.cell_unit(&c))
         }
-        _ => s.height_of(0.5 * s.plan()?.eval(w) + 0.5),
+        _ => s.height_of(0.5 * s.sum_plan()?.eval(w) + 0.5),
     })
 }
 
@@ -410,15 +518,32 @@ mod tests {
     use terrane_core::noise::value::Grid;
     use terrane_core::params::ParamValue;
 
+    /// Every kind; `cellular_exact` is the cellular kind with the exact edge.
+    const ALL_KINDS: [&str; 8] = [
+        "fbm",
+        "ridged",
+        "billow",
+        "cellular",
+        "cellular_exact",
+        "damped_ridged",
+        "damped_turbulence",
+        "exponential",
+    ];
+
     fn params(kind: &str) -> Params {
-        Params::defaults(PARAMS).with("kind", ParamValue::Enum(kind.into()))
+        match kind {
+            "cellular_exact" => Params::defaults(PARAMS)
+                .with("kind", ParamValue::Enum("cellular".into()))
+                .with("cell_value", ParamValue::Enum("exact_edge".into())),
+            _ => Params::defaults(PARAMS).with("kind", ParamValue::Enum(kind.into())),
+        }
     }
 
     #[test]
     fn every_kind_matches_the_per_pixel_reference() {
         let r = Region::on_grid(16.0, -37, 2001, 40, 23);
         let g = Grid::from_region(&r).unwrap();
-        for kind in ["fbm", "ridged", "billow", "cellular"] {
+        for kind in ALL_KINDS {
             for warp in [0.0, 800.0] {
                 let p = params(kind)
                     .with("warp", ParamValue::Float(warp))
@@ -440,8 +565,8 @@ mod tests {
     #[test]
     fn values_stay_in_base_plus_amplitude() {
         let r = Region::on_grid(8.0, 100, -300, 128, 128);
-        for kind in ["fbm", "ridged", "billow", "cellular"] {
-            for cv in ["nearest", "second", "edge"] {
+        for kind in ALL_KINDS {
+            for cv in ["nearest", "second", "edge", "exact_edge"] {
                 let p = params(kind)
                     .with("cell_value", ParamValue::Enum(cv.into()))
                     .with("period", ParamValue::Float(300.0))
@@ -461,13 +586,120 @@ mod tests {
 
     #[test]
     fn tiles_equal_whole_bit_for_bit() {
-        let p = params("ridged").with("warp", ParamValue::Float(500.0));
-        let s = NoiseSettings::from_params(&p, 9).unwrap();
-        let whole = Region::on_grid(8.0, 101, -77, 64, 48);
-        let w = render(whole, &s).unwrap();
-        for (x, y, tw, th) in [(0, 0, 17, 13), (17, 13, 47, 35), (5, 30, 20, 18)] {
-            let t = Region::on_grid(8.0, 101 + x, -77 + y, tw, th);
-            assert!(render(t, &s).unwrap().bits_eq(&w.crop(&t).unwrap()));
+        for kind in ALL_KINDS {
+            let p = params(kind)
+                .with("warp", ParamValue::Float(500.0))
+                .with("period", ParamValue::Float(300.0));
+            let s = NoiseSettings::from_params(&p, 9).unwrap();
+            let whole = Region::on_grid(8.0, 101, -77, 64, 48);
+            let w = render(whole, &s).unwrap();
+            for (x, y, tw, th) in [(0, 0, 17, 13), (17, 13, 47, 35), (5, 30, 20, 18)] {
+                let t = Region::on_grid(8.0, 101 + x, -77 + y, tw, th);
+                assert!(
+                    render(t, &s).unwrap().bits_eq(&w.crop(&t).unwrap()),
+                    "{kind}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_new_kinds_and_the_exact_edge_are_cpu_only() {
+        for kind in ALL_KINDS {
+            let s = NoiseSettings::from_params(&params(kind), 0).unwrap();
+            let new = matches!(
+                kind,
+                "cellular_exact" | "damped_ridged" | "damped_turbulence" | "exponential"
+            );
+            assert_eq!(s.is_cpu_only(), new, "{kind}");
+        }
+    }
+
+    #[test]
+    fn exponential_hides_the_basis() {
+        let spec = PARAMS.iter().find(|p| p.id == "basis").unwrap();
+        let cond = spec.visible_when.unwrap();
+        assert!(!cond.eval(&params("exponential")));
+        assert!(!cond.eval(&params("cellular")));
+        assert!(cond.eval(&params("damped_ridged")));
+        assert!(cond.eval(&params("fbm")));
+    }
+
+    #[test]
+    fn exact_edge_is_lowest_on_the_cell_borders() {
+        // Exact edge and Edge (F2 - F1) are both 0 on the borders; elsewhere the exact
+        // distance is at most the half gap (F2 - F1) / 2 scaled by EXACT_EDGE_SCALE / 2.
+        let r = Region::on_grid(4.0, 0, 0, 96, 96);
+        let p = params("cellular_exact").with("period", ParamValue::Float(100.0));
+        let exact = NoiseSettings::from_params(&p, 3).unwrap();
+        let mut edge = exact.clone();
+        edge.cell_value = CellValue::Edge;
+        let a = render(r, &exact).unwrap();
+        let b = render(r, &edge).unwrap();
+        let (lo, _) = a.min_max(0).unwrap();
+        assert!(lo < 0.02 * exact.amplitude);
+        let mut near = 0;
+        for y in 0..r.h {
+            for x in 0..r.w {
+                let (ea, eb) = (a.get(x, y, 0).unwrap(), b.get(x, y, 0).unwrap());
+                if eb < 0.05 * edge.amplitude {
+                    near += 1;
+                    assert!(ea < 0.2 * exact.amplitude, "{x},{y}: {ea} {eb}");
+                }
+            }
+        }
+        assert!(near > 20);
+    }
+
+    /// The Noise node with another default kind (and cell value), for the conformance harness,
+    /// which draws its parameter sets at random around the defaults.
+    struct NoiseWithDefaults(&'static NodeSpec);
+
+    impl Node for NoiseWithDefaults {
+        fn spec(&self) -> &'static NodeSpec {
+            self.0
+        }
+        fn conformance(&self) -> ConformanceCfg {
+            Noise.conformance()
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            Noise.eval(ctx)
+        }
+    }
+
+    fn with_defaults(kind: &'static str, cell_value: &'static str) -> NoiseWithDefaults {
+        let params: Vec<ParamSpec> = PARAMS
+            .iter()
+            .map(|p| {
+                let mut p = *p;
+                if let ParamKind::Enum { default, .. } = &mut p.kind {
+                    match p.id {
+                        "kind" => *default = kind,
+                        "cell_value" => *default = cell_value,
+                        _ => {}
+                    }
+                }
+                p
+            })
+            .collect();
+        let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+        NoiseWithDefaults(Box::leak(Box::new(NodeSpec { params, ..SPEC })))
+    }
+
+    #[test]
+    fn new_kinds_pass_conformance() {
+        use std::sync::Arc;
+        use terrane_testkit::cfg::Tier;
+        use terrane_testkit::conformance::Checker;
+        for (kind, cell_value) in [
+            ("damped_ridged", "nearest"),
+            ("damped_turbulence", "nearest"),
+            ("exponential", "nearest"),
+            ("cellular", "exact_edge"),
+        ] {
+            let node = Arc::new(with_defaults(kind, cell_value));
+            let report = Checker::new(node).tier(Tier::from_env()).run();
+            assert!(report.is_ok(), "{kind} {cell_value}: {}", report.summary());
         }
     }
 
@@ -523,5 +755,35 @@ mod tests {
         let f = b.output_field("height").unwrap();
         assert_eq!(f.region, r);
         assert!(f.all_finite());
+    }
+
+    /// Speed of the new kinds for the docs: best of 3 single-thread runs of `render` on
+    /// 1024 x 1024 pixels of 16 m (the conformance set-up). Timings, not checks:
+    /// `cargo test --release -p terrane-pack-basic --lib noise::tests::new_kinds_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn new_kinds_speed() {
+        use std::time::Instant;
+        use terrane_core::eval::threads::EvalPool;
+        let pool = EvalPool::new("speed", 1, 0).unwrap();
+        let r = Region::on_grid(16.0, 33, 21, 1024, 1024);
+        for kind in ALL_KINDS {
+            for basis in ["gradient", "value", "simplex"] {
+                if basis != "gradient" && !kind.starts_with("damped") {
+                    continue;
+                }
+                let p = params(kind).with("basis", ParamValue::Enum(basis.into()));
+                let s = NoiseSettings::from_params(&p, 0).unwrap();
+                let mut best = f64::MAX;
+                for _ in 0..3 {
+                    let t = Instant::now();
+                    let f = pool.install(|| render(r, &s).unwrap());
+                    best = best.min(t.elapsed().as_secs_f64());
+                    assert!(f.all_finite());
+                }
+                let ns = best * 1e9 / r.pixel_count() as f64;
+                println!("{kind:18} {basis:9} {ns:6.1} ns/px");
+            }
+        }
     }
 }

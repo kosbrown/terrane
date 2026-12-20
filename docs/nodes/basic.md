@@ -13,7 +13,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 
 | Node | Type id | Locality | Speed (release) | Notes |
 |---|---|---|---|---|
-| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below |
+| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only, option names awaiting approval |
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
@@ -34,14 +34,23 @@ Makes a height field from noise. Use it as the start of most terrains. The patte
 world positions, so it does not move when you change the resolution or build in tiles.
 
 - **Kind**: fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and
-  sharp valleys. Cellular gives cells around random points.
-- **Basis** (not for Cellular): the noise inside each octave. Gradient is smooth, Value is
-  blockier, Simplex has fewer grid lines.
+  sharp valleys. Cellular gives cells around random points. Three kinds of M2.5 (HR12) run on
+  the CPU only:
+  - **Damped ridged**: sharp crests with smooth valleys and clean steep flanks. Each octave is
+    damped by the slope of the octaves before it, and weighted by their ridges.
+  - **Damped turbulence**: round hills (billows) whose fine detail fades on steep slopes and is
+    bent along them.
+  - **Exponential**: many gentle slopes and a few steep ones, as in real terrain.
+- **Basis** (not for Cellular and Exponential): the noise inside each octave. Gradient is
+  smooth, Value is blockier, Simplex has fewer grid lines.
 - **Period**: size of the largest features in metres.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
   much smaller each layer is, and how strong it is.
 - **Cell Value**, **Jitter** (Cellular only): Nearest gives pits that rise away from each point,
-  Second nearest gives domes, Edge gives ridges along the cell borders. Jitter 0 gives a grid.
+  Second nearest gives domes, Edge gives ridges along the cell borders. **Exact edge** (M2.5,
+  HR12, CPU only) is the true distance to the nearest cell border: valleys along the borders
+  with straight, even flanks, like pyramids on each cell (Edge, F2 - F1, bends its flanks).
+  Jitter 0 gives a grid.
 - **Warp**: bends the pattern by up to this many metres. 0 is off.
 - **Amplitude**, **Base**: the height from the lowest to the highest point, and the height of
   the lowest point. The result lies between Base and Base + Amplitude.
@@ -51,6 +60,35 @@ in fixed point (`terrane_core::noise`), optionally warped (`noise::warp`, 4 grad
 the same period), then the fractal sum `noise::fbm` (about -1..1) mapped to `u = 0.5 n + 0.5`, or
 the cellular distance `noise::cellular` (F1, 0.625 F2 or F2 - F1, each at most 1); the height is
 `base + amplitude * u`. Details in the module docs of `crates/packs/terrane-pack-basic/src/noise.rs`.
+
+The kinds of HR12 (module docs of `terrane_core::noise::damped`, `noise::exponential` and
+`noise::cellular`):
+
+- **Damped ridged** and **Damped turbulence** (`noise::damped`; de Carpentier and Bidarra 2009,
+  "Interactive GPU-based procedural heightfield brushes", and de Carpentier's article on its
+  procedural extensions; the ridge weight of Musgrave's ridged multifractal, 1994). Each position
+  keeps the slope `D` of the octaves so far (the sum of `amplitude x 2 r dn`, `r = 1 - |n|`, for
+  the ridge, `amplitude x 2 dn` for the billow; per lattice unit of each octave, without the sign
+  of `n`, so that `D` has no jumps). An octave's term is divided by `1 + 0.25 D . D`. Damped
+  ridged adds `r^2` times a weight that follows the ridges so far (`w = min(1, 2 r^2 w)`), and
+  maps the sum to -1..1. Damped turbulence adds the billow `2 |n| - 1` and evaluates each octave
+  at the position moved by `0.03 D` periods. Same octave keys, offsets and amplitudes as the fBm.
+- **Exponential** (`noise::exponential`; after Parberry 2015, "Modeling real-world terrain with
+  exponentially distributed noise", JCGT 4(2)): gradient noise in which each lattice corner's
+  gradient has its direction from the hash, as in Gradient, and a size from a hashed table of
+  the 256 quantiles of the exponential distribution with mean 1. Summed as fBm, then
+  `x / sqrt(1 + x^2)` keeps the result inside -1..1 without flat tops. One octave's slopes have a
+  coefficient of variation of 0.69 (plain gradient noise: 0.40; a pure exponential: 1), with the
+  histogram falling from its first bins and a long tail.
+- **Exact edge** (`noise::cellular::edge_distance2`; the idea of Inigo Quilez's article on
+  Voronoi edge distances): after the nearest point `m` is found, the least distance to the
+  bisectors of `m` and every other point, `(|r|^2 - |m|^2) / (2 |r - m|)`. The 5 x 5 cells around
+  the pixel are enough unless a farther point could still be nearer (then more rings are
+  searched), so the result is exact: 0 on a border, changing by at most one lattice unit per
+  lattice unit. `u = min(1.5 d, 1)`.
+
+These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
+inspector shows "the GPU kernel does not support these settings"), with the same result.
 
 **Cost.** The defaults (fBm, gradient, 8 octaves) take about 54 ns per pixel in release builds.
 The cost grows with the octave count and with Warp, and depends on the basis:
@@ -68,8 +106,24 @@ The cost grows with the octave count and with Warp, and depends on the basis:
 | fBm with Warp | **124** | 366 |
 | cellular with Warp | 100 | 223 |
 
-So more than about 12 gradient octaves, simplex sums at small pixel sizes, and any Warp go above
-the 100 ns guideline. The test build is about 3x slower for the gradient and simplex bases,
+The kinds of HR12, 8 octaves, period 4000 m, no warp (release and test build; release measured on
+a quiet machine, `cargo test --release -p terrane-pack-basic --lib noise::tests::new_kinds_speed
+-- --ignored --nocapture`; under load from other builds the figures rose by up to 1.6x):
+
+| Setting | Release | Test build |
+|---|---:|---:|
+| Damped ridged, gradient | 59 | 68 |
+| Damped ridged, value | 50 | 51 |
+| Damped ridged, simplex | 90 | 116 |
+| Damped turbulence, gradient | 98 | 101 |
+| Damped turbulence, value | 73 | 78 |
+| Damped turbulence, simplex | **215** | 206 |
+| Exponential | 48 | 44 |
+| Cellular, Exact edge, period 4000 m | 94 | 96 |
+
+So more than about 12 gradient octaves, simplex sums at small pixel sizes, any Warp, and Damped
+turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
+gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,
 because terrane-core keeps overflow checks there; the node's conformance bound is 250 ns in test
 builds and 100 ns in release builds.
 

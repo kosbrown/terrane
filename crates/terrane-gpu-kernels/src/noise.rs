@@ -24,6 +24,12 @@
 //!
 //! # What runs on the CPU instead ([`NoiseKernel::supports`] is false)
 //!
+//! - **The kinds and the cell value of HR12** ([`CPU_ONLY_KINDS`]: Damped ridged, Damped
+//!   turbulence, Exponential; [`CPU_ONLY_CELL_VALUES`]: Exact edge). The kernel has no WGSL for
+//!   them, so with Auto and with GPU preferred they run on the CPU (`CpuReason::Unsupported`),
+//!   without an error or a notice. A port is possible: their sums use the same fixed-point
+//!   lattice steps; the damped turbulence adds a per-octave displacement and the exact edge a
+//!   second pass over the cells.
 //! - **Strong warp on fine detail.** A warp moves the position by `warp x n`, where `n` is a
 //!   noise in `-1..1` computed in f32. A difference of a few last bits of `n` moves the
 //!   position by up to about `warp x 2^-20` metres, and the height then changes by that distance
@@ -95,6 +101,19 @@ pub const MAX_OCTAVES: i64 = 16;
 /// Scale of F2 for the `second` cellular value (`terrane_pack_basic::noise::CELL_F2_SCALE`).
 pub const CELL_F2_SCALE: f32 = 0.625;
 
+/// Kinds of the node that the kernel declines (HR12: CPU only).
+pub const CPU_ONLY_KINDS: &[&str] = &["damped_ridged", "damped_turbulence", "exponential"];
+/// Cell values of the cellular kind that the kernel declines (HR12: CPU only).
+pub const CPU_ONLY_CELL_VALUES: &[&str] = &["exact_edge"];
+
+/// True when the parameters choose a kind or cell value without a GPU port.
+pub fn is_cpu_only(p: &Params) -> bool {
+    let kind = p.choice("kind").unwrap_or("");
+    CPU_ONLY_KINDS.contains(&kind)
+        || (kind == "cellular"
+            && CPU_ONLY_CELL_VALUES.contains(&p.choice("cell_value").unwrap_or("")))
+}
+
 /// Words of the uniform header (`NoiseHeader` in the WGSL).
 pub const HEADER_WORDS: usize = 24;
 /// Words of the DIR2 table at the start of the table buffer.
@@ -148,7 +167,7 @@ pub enum Kind {
 pub struct Settings {
     pub kind: Kind,
     pub fbm: Fbm,
-    /// 0 nearest, 1 second nearest, 2 edge.
+    /// 0 nearest, 1 second nearest, 2 edge (3 exact edge: CPU only, never sent to the GPU).
     pub cell_value: u32,
     pub jitter: f32,
     pub warp: Option<Warp>,
@@ -197,6 +216,9 @@ impl Settings {
             "nearest" => 0,
             "second" => 1,
             "edge" => 2,
+            // CPU only: `supports` declines it for the cellular kind before the WGSL could
+            // see it; other kinds ignore the cell value
+            "exact_edge" => 3,
             c => return Err(bad("cell_value", c)),
         };
         let warp_m = p.float32("warp")?;
@@ -383,8 +405,12 @@ impl GpuKernel for NoiseKernel {
         &NOISE_KSPEC
     }
 
-    /// False for settings the CPU refuses and for strong warps on fine detail (module docs).
+    /// False for the CPU-only kinds, for settings the CPU refuses and for strong warps on fine
+    /// detail (module docs).
     fn supports(&self, p: &Params, _q: Quality, _l: LevelInfo, _c: &GpuCaps) -> bool {
+        if is_cpu_only(p) {
+            return false;
+        }
         let Ok(s) = Settings::from_params(p, 0) else {
             return false;
         };
@@ -474,6 +500,135 @@ mod tests {
         let bad = params("x", 0.0);
         assert!(Settings::from_params(&bad, 0).is_err());
         assert!(!NOISE_KERNEL.supports(&bad, Quality::Preview, LevelInfo::FINAL, &caps()));
+    }
+
+    #[test]
+    fn declines_the_cpu_only_kinds_and_cell_values() {
+        let c = caps();
+        let (q, l) = (Quality::Final, LevelInfo::FINAL);
+        // every option of the node is either ported or declined
+        let options = |id: &str| match terrane_pack_basic::noise::SPEC
+            .params
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.kind)
+        {
+            Some(terrane_core::params::ParamKind::Enum { options, .. }) => options,
+            _ => &[],
+        };
+        for (kind, _) in options("kind") {
+            let p = params(kind, 0.0);
+            let declined = CPU_ONLY_KINDS.contains(kind);
+            assert_eq!(NOISE_KERNEL.supports(&p, q, l, &c), !declined, "{kind}");
+            assert_eq!(is_cpu_only(&p), declined, "{kind}");
+        }
+        for (cv, _) in options("cell_value") {
+            let p = params("cellular", 0.0).with("cell_value", ParamValue::Enum((*cv).into()));
+            let declined = CPU_ONLY_CELL_VALUES.contains(cv);
+            assert_eq!(NOISE_KERNEL.supports(&p, q, l, &c), !declined, "{cv}");
+            // the cell value only matters for the cellular kind
+            let fbm = params("fbm", 0.0).with("cell_value", ParamValue::Enum((*cv).into()));
+            assert!(NOISE_KERNEL.supports(&fbm, q, l, &c), "{cv}");
+        }
+        assert_eq!(options("kind").len(), 7);
+        assert_eq!(options("cell_value").len(), 4);
+    }
+
+    #[test]
+    fn cpu_only_lists_match_the_node() {
+        use terrane_core::params::{ParamValue, Params};
+        use terrane_pack_basic::noise::{NoiseSettings, SPEC};
+        for kind in CPU_ONLY_KINDS {
+            let p = Params::defaults(SPEC.params).with("kind", ParamValue::Enum((*kind).into()));
+            assert!(
+                NoiseSettings::from_params(&p, 0).unwrap().is_cpu_only(),
+                "{kind}"
+            );
+        }
+        for cv in CPU_ONLY_CELL_VALUES {
+            let p = Params::defaults(SPEC.params)
+                .with("kind", ParamValue::Enum("cellular".into()))
+                .with("cell_value", ParamValue::Enum((*cv).into()));
+            assert!(
+                NoiseSettings::from_params(&p, 0).unwrap().is_cpu_only(),
+                "{cv}"
+            );
+        }
+    }
+
+    /// The new kinds through the engine on the test device (lavapipe here) with Auto and with
+    /// GPU preferred, both strict: no error, CPU-tagged, no GPU job, the CPU's bits. Skipped
+    /// without a device. A 512 x 512 request so that Auto's cost rule would choose the GPU.
+    #[test]
+    fn auto_and_gpu_preferred_run_the_cpu_only_kinds_on_the_cpu() {
+        use std::sync::Arc;
+        use terrane_core::eval::backend::BackendTag;
+        use terrane_core::eval::budget::Budget;
+        use terrane_core::eval::engine::Engine;
+        use terrane_core::eval::exec::ParallelExecutor;
+        use terrane_core::eval::request::{CancelToken, DEFAULT_CONTEXT_RES, EvalOpts};
+        use terrane_core::gpu::cost::StaticCost;
+        use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
+        use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeDoc, PortRef};
+        use terrane_core::registry::Registry;
+        use terrane_core::world::WorldInfo;
+        use terrane_testkit_gpu::faulty::FaultyExecutor;
+        use terrane_testkit_gpu::runner;
+
+        let _serial = runner::serial();
+        let Some(device) = runner::device() else {
+            println!("skipped: no GPU device");
+            return;
+        };
+        let mut reg = Registry::new();
+        terrane_pack_basic::register(&mut reg);
+        let reg = Arc::new(reg);
+        // a fresh engine per run, so that no result comes from a cache
+        let engine =
+            || ParallelExecutor::new(Arc::new(Engine::new(reg.clone(), Budget::new(1 << 30))));
+        let base = EvalOpts {
+            world: WorldInfo::default(),
+            threads: runner::eval_threads(),
+            ..EvalOpts::build(DEFAULT_CONTEXT_RES)
+        };
+        let r = Region::on_grid(16.0, -40, 25, 512, 512);
+        let mut cases: Vec<Params> = CPU_ONLY_KINDS.iter().map(|k| params(k, 0.0)).collect();
+        cases.push(
+            params("cellular", 0.0).with("cell_value", ParamValue::Enum("exact_edge".into())),
+        );
+        for p in cases {
+            let mut g = GraphDoc::new();
+            let mut d = NodeDoc::new("basic.noise");
+            d.params = p.clone();
+            let id = g.add_node(d);
+            let g = GraphSnapshot::new(g, 0);
+            let port = PortRef::new(id, "height");
+            let cpu = engine().evaluate(&g, &port, r, &base, &CancelToken::new());
+            let cpu = cpu.result.unwrap();
+            for policy in [ComputePolicy::Auto, ComputePolicy::GpuPreferred] {
+                let mut k = GpuRegistry::for_nodes(&reg);
+                k.attach(&NOISE_KERNEL);
+                let fx =
+                    Arc::new(FaultyExecutor::new(device.clone()).with_selftest(SelfTest::Passed));
+                let setup = GpuSetup::new(fx.clone(), Arc::new(k), policy, Arc::new(StaticCost))
+                    .with_strict(true);
+                let o = EvalOpts {
+                    compute: Some(setup),
+                    ..base.clone()
+                };
+                let out = engine().evaluate(&g, &port, r, &o, &CancelToken::new());
+                let tags = out.exec.backends.get(&id).cloned().unwrap_or_default();
+                assert!(
+                    !tags.is_empty() && tags.iter().all(|t| *t == BackendTag::Cpu),
+                    "{policy:?} {p:?}: {tags:?}"
+                );
+                assert!(out.report.gpu_notices.is_empty());
+                assert!(fx.records().is_empty(), "{policy:?}: a GPU job ran");
+                let f = out.result.unwrap();
+                let (a, b) = (f.as_field().unwrap(), cpu.as_field().unwrap());
+                assert!(a.bits_eq(b), "{policy:?} {p:?}");
+            }
+        }
     }
 
     fn caps() -> GpuCaps {
