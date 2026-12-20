@@ -1,4 +1,4 @@
-//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output.
+//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions.
 //!
 //! Owner: N01 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
@@ -17,6 +17,8 @@
 //! | `basic.blur` | Blur | Halo (3 sigma) | Gaussian, maskable; GPU kernel GP4a |
 //! | `basic.output` | Output | Pointwise | tag `output`; export settings |
 //! | `basic.frequency_bands` | Frequency Bands | Pull | band equalizer (HR2, M2.5) |
+//! | `basic.mask_morphology` | Mask Morphology | Halo (radius steps) | grow, shrink, open, close, top-hats (HR3, M2.5) |
+//! | `basic.mask_regions` | Mask Regions | Global {256, 1024, 2048} | areas by size, skeleton, centre distance (HR3, M2.5) |
 //!
 //! The Noise and Blur nodes keep their parameter ids stable and raise `impl_version` on any
 //! change of their result: GP3 and GP4a attach GPU kernels to them by type id and version.
@@ -31,6 +33,8 @@ pub mod field_math;
 pub mod frequency_bands;
 pub mod invert;
 pub mod mask_blend;
+pub mod mask_morphology;
+pub mod mask_regions;
 pub mod noise;
 pub mod output;
 pub mod remap;
@@ -38,7 +42,7 @@ pub mod remap;
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 12;
+pub const NODE_COUNT: usize = 14;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -54,6 +58,8 @@ pub fn register(r: &mut Registry) {
     r.add(blur::Blur);
     r.add(output::Output);
     r.add(frequency_bands::FrequencyBands);
+    r.add(mask_morphology::MaskMorphology);
+    r.add(mask_regions::MaskRegions);
 }
 
 #[cfg(test)]
@@ -114,6 +120,9 @@ mod tests {
             ("Output", "basic.output"),
             // proposed 2026-12-20 (HR2), awaiting approval in docs/names.md
             ("Frequency Bands", "basic.frequency_bands"),
+            // proposed 2026-12-20 (HR3), awaiting approval in docs/names.md
+            ("Mask Morphology", "basic.mask_morphology"),
+            ("Mask Regions", "basic.mask_regions"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

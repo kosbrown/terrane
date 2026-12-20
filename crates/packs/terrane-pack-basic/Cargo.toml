@@ -1,6 +1,6 @@
 [package]
 name = "terrane-pack-basic"
-description = "Terrane node pack basic: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands"
+description = "Terrane node pack basic: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

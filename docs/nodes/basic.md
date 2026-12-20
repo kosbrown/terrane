@@ -1,7 +1,8 @@
 # Pack basic (N01)
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
-slope, a blur, a band equalizer (Frequency Bands), the Convert node the graph inserts between kinds, and the Output node that marks
+slope, a blur, a band equalizer (Frequency Bands), mask morphology (Mask Morphology, Mask
+Regions), the Convert node the graph inserts between kinds, and the Output node that marks
 what a build writes. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
@@ -24,6 +25,8 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Blur | `basic.blur` | Halo (3 x radius) | 10 ns/px at 6 px radius, 57 ns/px at 48 px | grows with the radius |
 | Output | `basic.output` | Pointwise | about 4 ns/px | tag `output` |
 | Frequency Bands | `basic.frequency_bands` | Pull | about 100 ns/px, 6 changed bands; 11 ns/px one band | M2.5 (HR2); label awaiting approval |
+| Mask Morphology | `basic.mask_morphology` | Halo (2 x radius + feather) | 40-130 ns/px at 200 m (test build) | M2.5 (HR3); grows with the radius; label awaiting approval |
+| Mask Regions | `basic.mask_regions` | Global {256, 1024, 2048} | 2-3 ns/px tile phase; `prepare` 45-370 ms at S = 1024 (test build) | M2.5 (HR3); label awaiting approval |
 
 ## Noise
 
@@ -174,6 +177,127 @@ also changes the next finer and the next coarser band a little (in the spectral 
 on one band changes the power two bands away by less than 20 %). Weights far above 1 on the
 finest band make pixel noise sharper too. A Finest Scale below about one pixel leaves band 1
 nearly empty at that preview resolution.
+
+## Mask Morphology
+
+Grows, shrinks, opens or closes a mask by a disc of a radius in metres. Use it to widen a river
+mask into a bank, to remove small specks and thin spurs from a mask (Open), to fill small holes
+and narrow gaps (Close), or to find only those thin parts or narrow gaps (the top-hats). The label,
+type id and operation names are proposed in `docs/names.md` (2026-12-20) and wait for the user's
+approval.
+
+**Method.** Binary mathematical morphology with a disc (Serra 1982, "Image Analysis and
+Mathematical Morphology"). The mask is cut at Threshold into a set `A`. Distances come from the
+exact Euclidean distance transform `ops::distance` (Felzenszwalb and Huttenlocher 2012); a
+distance `e` is measured to the edge half-way between the outermost pixel centres of a set and
+the next ones, so a straight edge moves by the radius at every resolution.
+
+| Operation | Result |
+|---|---|
+| Grow | every place within Radius of `A` (dilation) |
+| Shrink | the places of `A` more than Radius from its edge (erosion) |
+| Open | Shrink, then Grow: parts narrower than the disc (islands, spurs, necks) are removed; the rest keeps its shape |
+| Close | Grow, then Shrink: gaps and holes narrower than the disc are filled; the rest keeps its shape |
+| Top-hat (bright) | `A` minus Open: only the thin parts Open removes |
+| Top-hat (dark) | Close minus `A`: only the narrow gaps Close fills (computed as the bright top-hat of the outside, which is the same set) |
+
+Feather gives the last step a soft edge: the hard result stays 1 and fades to 0 over Feather
+metres beyond its edge (`1 - smoothstep(r, r + f, e)` for a grow, `smoothstep(r - f, r, e)` for a
+shrink). A shrunk or opened mask never fades past the input's edge, and a closed mask keeps all
+of the input. With Feather 0 the result is exactly 0 or 1.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Operation | `operation` | Grow, Shrink, Open, Close, Top-hat (bright), Top-hat (dark) (ids `grow shrink open close tophat_bright tophat_dark`) | see above |
+| Radius | `radius` | 0 to 16,384 m (default 200) | radius of the disc; parts and gaps narrower than twice the radius are removed or filled |
+| Threshold | `threshold` | 0 to 1 (default 0.5) | mask values at or above it count as inside |
+| Feather | `feather` | 0 to 16,384 m (default 100) | width of the soft edge |
+
+Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
+
+**Tiles and resolution (Halo).** The halo is the sum of the distance reaches of the steps:
+`radius + feather` plus one pixel for Grow, `radius` plus one pixel for Shrink, and both for the
+two-step operations (about `2 x radius + feather`). Tiles equal the whole bit for bit. A halo above
+512 pixels makes the evaluator run the node on a coarser grid and scale it up (plan 2.3, Halo).
+The edge of a mask cut at a threshold moves by up to half a pixel between resolutions, so rule 4
+(resolution coherence) is a structural test for this node: at 256 and 512 px the masks cover each
+other within one coarse pixel for at least 95 % of their pixels (top-hats: two pixels); the RMS
+difference is 5-9 % of the range on an fBm highland mask whose own RMS difference is 4 %.
+
+**Cost.** One distance transform per step, each over the request grown by its reach. One thread
+on 1024 x 1024 pixels of 16 m (test build, packs at opt-level 3; two runs while another build
+shared the machine, so the spread is wide): Grow 200 m with Feather 100 m 40-61 ns per pixel,
+Shrink 200 m 45-64 ns, Open 200 m with Feather 100 m 100-128 ns, Close 800 m 76-85 ns, Top-hat
+(bright) 200 m 64-108 ns. The two-step operations can pass the 100 ns guideline. The cost grows
+with the radius through the halo. Memory: about
+four fields of the request grown by the halo.
+
+**Limits.** The disc is digital: a large disc opened by a smaller one can lose a few rim pixels
+(8 of 709 in the test), so the top-hats also pick up one-pixel steps of a jagged edge; a Feather
+of a pixel or two hides them. A radius below half a pixel changes nothing at that resolution.
+CPU only.
+
+## Mask Regions
+
+Works on the connected areas of a mask: removes the areas below a size, keeps only the largest
+areas, draws the skeleton (centre line) of every area, or gives the distance from the edge to the
+centre line. Use it to clean specks out of a lake or snow mask, to keep only the main island, or
+to make a ridge line or a valley floor from a mask. The label, type id and mode names are
+proposed in `docs/names.md` (2026-12-20) and wait for the user's approval.
+
+**Method.** These operations are not local, so the node is Global: `prepare` runs once on the
+whole world (plus 5 %) at the simulation resolution S, with one pixel of outside around it so
+every area has an edge.
+
+- **Remove small areas**, **Keep largest areas**: the inside pixels are labelled into
+  8-connected areas in a fixed scan order (two-pass union-find, Rosenfeld and Pfaltz 1966). An
+  area is kept when it covers at least Minimum Area, or when it is one of the N largest (equal
+  sizes: the area found first, scanning rows from the south). The result keeps the input's own
+  mask values inside kept areas (soft edges stay soft) and is 0 elsewhere.
+- **Skeleton**: thinning with the two-subiteration parallel method of Zhang and Suen 1984 ("A
+  fast parallel algorithm for thinning digital patterns", CACM 27(3)); every subiteration decides
+  all pixels from the same image, so the result is the same for every thread count. Then the
+  corner pixels of the two-pixel staircases the method leaves on diagonals are removed (four
+  directional passes that keep 8-connectivity), and side branches shorter than twice the depth of
+  the area at their fork are removed (a pixel step or a small bump of the edge makes a branch
+  about as long as that depth; a lobe makes a much longer one). The result is a line about one S
+  pixel wide inside the mask.
+- **Centre distance**: `d_edge / (d_edge + d_skeleton)` inside the mask, from two exact distance
+  transforms (`ops::distance`): 0 at the edge, 1 on the skeleton, rising in between.
+
+The tile phase (every refine level and tile) samples the state at the world position of each
+pixel (nearest for the keep map, bilinear for distances) and intersects it with the
+full-resolution mask, so edges stay sharp at any resolution. An outside pixel at S takes the keep
+decision of the nearest area pixel within 2 S pixels, so a soft fringe at full resolution follows
+its area.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Mode | `mode` | Remove small areas, Keep largest areas, Skeleton, Centre distance (ids `remove_small keep_largest skeleton centre_distance`) | see above |
+| Threshold | `threshold` | 0 to 1 (default 0.5) | mask values at or above it are inside an area |
+| Minimum Area (km²) | `min_area` | 0 to 1,000,000 km² (default 1); Remove small areas | areas smaller than this are removed |
+| Areas to Keep | `keep_count` | 1 to 10,000 (default 1); Keep largest areas | how many of the largest areas stay |
+| Simulation resolution | `sim_res` | 0 to 2048 (0 = the project setting) | S, the grid on which the areas are found |
+
+Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
+
+**Tiles and resolution (Global).** The areas, the skeleton and the distances are decided at S
+(at most 2048 across the world); refine levels and tiles only sample them, so tiles equal the
+whole bit for bit (checked at 1024 px in 512 px tiles). Rule 4 passes with the plain RMS bound
+(0.8 % of the range). A different S can change the result (the coarse-path accuracy is reported:
+RMS 17 % of the range at S = request / 4 on the test pattern, as areas merge or split at a
+coarser S).
+
+**Cost.** The tile phase is 2-3 ns per pixel (one thread). `prepare` at S = 1024 (one thread,
+test build, a blob mask): 45-50 ms for the areas, 370 ms for the skeleton, 310-320 ms for the
+centre distance. The distance transforms work on the grid grown by their band, which can reach half the
+grid for one area that covers the world; hence S at most 2048. CPU only.
+
+**Limits.** Areas smaller than one S pixel are decided at S: they take the decision of an area
+within 2 S pixels, else they are removed. Two areas that touch at full resolution but not at S (or
+the other way round) are counted as S sees them. The skeleton of a jagged edge still has some
+side branches, and holes in an area give small loops (thinning keeps the topology); blur the mask
+first for a cleaner centre line. A 2 x 2 block thins away completely (a property of the method).
 
 ## Output
 
