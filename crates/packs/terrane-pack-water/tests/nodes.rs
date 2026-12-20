@@ -386,3 +386,44 @@ fn a_lake_shape_forces_a_lake() {
     let e = bare.eval(&g, r);
     assert!(out(&e, "lakes").data().iter().all(|v| *v == 0.0));
 }
+
+// ---------------------------------------------------------------------------------------------
+// HR10: flood options. The goldens of `default_flood_keeps_the_old_bits` were blessed with the
+// code before the flood parameter existed (commit "M2.5 HR10: Water Bodies goldens before the
+// flood options"), so the default must keep their bits.
+
+/// Two basins (spill 150 m and 170 m), sea at 60 m by the edge and a lake shape on the slope.
+fn golden_run() -> Run {
+    let a = basin((5000.0, 8000.0), 1500.0, 150.0);
+    let b = basin((11000.0, 8000.0), 1500.0, 170.0);
+    let mut run = Run::new(128, move |x, y| {
+        a(x, y).or_else(|| b(x, y)).unwrap_or_else(|| outside(x, y))
+    });
+    run.params = run
+        .params
+        .clone()
+        .with("sea", ParamValue::Enum("custom".into()))
+        .with("sea_level", ParamValue::Float(60.0));
+    run.shapes = Some(square((8192.0, 13000.0), 500.0));
+    run
+}
+
+#[test]
+fn default_flood_keeps_the_old_bits() {
+    let run = golden_run();
+    let g = run.prepare();
+    let e = run.eval(&g, Region::on_grid(64.0, 0, 0, 256, 256));
+    let goldens = terrane_testkit::golden::Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    for id in [
+        "water_surface",
+        "water_depth",
+        "lake_id",
+        "water_type",
+        "streams",
+        "shore_distance",
+    ] {
+        goldens
+            .check_field(&format!("bodies_default_{id}"), out(&e, id), 0.0)
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+}
