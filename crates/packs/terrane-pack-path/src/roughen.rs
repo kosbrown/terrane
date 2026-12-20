@@ -795,9 +795,9 @@ fn meander(
             out.extend(inner.iter().map(|&k| pts[k]));
         }
         i = e;
-        if bi % 256 == 255 {
-            cancel()?;
-        }
+        // after every bend: with an amplitude far above the wavelength one bend can take
+        // tens of milliseconds (plan 2.3 rule 5, cancel within 100 ms)
+        cancel()?;
     }
     if !d.closed {
         out.push(pts[n - 1]);
@@ -1186,6 +1186,40 @@ mod tests {
             ),
             Err(NodeError::Cancelled)
         ));
+    }
+
+    /// Meander with an amplitude far above the wavelength (both inside the hard ranges) is
+    /// slow, up to tens of ms per bend; cancel must still stop it within 100 ms (rule 5). The
+    /// old check every 256 bends took about 2 s on this 14 km line (found by the M2.5 terrain
+    /// verifier).
+    #[test]
+    fn meander_with_tiny_bends_cancels_quickly() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        let c = curve(&[(1000.0, 8000.0), (15_000.0, 8000.0)], false);
+        let s = meander_s(10.0, 1000.0, 0.5, 1);
+        let start = Instant::now();
+        let raised: Cell<Option<Instant>> = Cell::new(None);
+        let after = Duration::from_millis(20);
+        let cancel = || {
+            if start.elapsed() < after {
+                return Ok(());
+            }
+            if raised.get().is_none() {
+                raised.set(Some(Instant::now()));
+            }
+            Err(NodeError::Cancelled)
+        };
+        // the flag counts as raised `after` from the start; the node must notice it soon
+        let r = roughen_curve(&c, 0, &s, &cancel);
+        let stopped = start.elapsed();
+        assert!(matches!(r, Err(NodeError::Cancelled)), "{r:?}");
+        assert!(raised.get().is_some());
+        let latency = stopped.saturating_sub(after);
+        assert!(
+            latency < Duration::from_millis(100),
+            "cancel latency {latency:?}"
+        );
     }
 
     /// Plan 2.3 rules 1-11 for this node alone (the pack test runs them too), with the report.
