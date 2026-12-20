@@ -318,3 +318,153 @@ fn delete_with_the_keyboard_bridges_and_the_context_menu_deletes_a_wire() {
     );
     run(&ctx, &mut c, d.path(), &script);
 }
+
+// ---- HA2: frame all keeps node titles readable
+
+/// A chain of `n` cards in a grid of `rows` rows, 260 x 170 canvas px apart. The graph pane of
+/// the test window is 1060 x 381 px: at 50 % it shows about 1990 x 630 canvas px.
+fn grid(g: &mut GraphDoc, n: usize, rows: usize) {
+    let mut prev = add(g, "t.source", [0.0, 0.0]);
+    for i in 1..n {
+        let pos = [(i / rows) as f32 * 260.0, (i % rows) as f32 * 170.0];
+        let id = add(g, "t.chain", pos);
+        wire(g, prev, "height", id, "height");
+        prev = id;
+    }
+}
+
+/// View `node`, put the pointer over the graph and press F (frame all).
+fn view_and_frame_all(ctx: &Context, c: &mut AppCore, out: &Path, node: u64) {
+    c.app_mut().viewed = Some(PortRef::new(NodeId(node), "height"));
+    let editor = HitRegistry::frame(ctx)
+        .pane("editor")
+        .expect("graph pane")
+        .rect;
+    let mut raw = window();
+    raw.events.push(egui::Event::PointerMoved(editor.center()));
+    frame(ctx, c, raw);
+    run(
+        ctx,
+        c,
+        out,
+        r#"{"key": "F"}
+{"wait": {"frames": 3}}
+"#,
+    );
+}
+
+/// The frame-all rule on one graph: zoom at least the title zoom, the viewed card fully inside
+/// the graph pane, a title entry for every card drawn whole. Returns the graph probe.
+fn check_frame_all(n: usize, rows: usize, viewed: u64) -> serde_json::Value {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| grid(g, n, rows));
+    view_and_frame_all(&ctx, &mut c, d.path(), viewed);
+    let s = state_json(&mut c, false);
+    let p = s["panels"]["graph"].clone();
+    let zoom = p["zoom"].as_u64().expect("zoom");
+    assert!(
+        zoom as f32 >= terrane_panel_graph::view::TEXT_MIN_ZOOM * 100.0,
+        "{n} nodes: zoom {zoom}"
+    );
+    assert_eq!(p["drawn"]["text"], json!(true), "{n} nodes");
+    let hit = HitRegistry::frame(&ctx);
+    let pane = hit.pane("editor").expect("graph pane").rect;
+    let card = hit.node(viewed).expect("viewed card on screen").rect;
+    assert!(pane.contains_rect(card), "{n} nodes: {card:?} in {pane:?}");
+    // every node card drawn whole has its title entry (role label, value "title")
+    let titles: Vec<u64> = hit
+        .by_role(terrane_ui_kit::hit::HitRole::Label)
+        .into_iter()
+        .filter(|e| e.value.as_deref() == Some("title"))
+        .filter_map(|e| e.node)
+        .collect();
+    let whole: Vec<u64> = hit
+        .by_role(terrane_ui_kit::hit::HitRole::Node)
+        .into_iter()
+        .filter(|e| pane.contains_rect(e.rect) && e.rect.width() > 40.0)
+        .filter_map(|e| e.node)
+        .collect();
+    assert!(!whole.is_empty());
+    for id in &whole {
+        assert!(
+            titles.contains(id),
+            "{n} nodes: no title entry for node {id}"
+        );
+    }
+    assert_eq!(p["titles"].as_u64().expect("titles") as usize, titles.len());
+    p
+}
+
+#[test]
+fn frame_all_keeps_titles_readable_on_5_20_and_60_nodes() {
+    // 5 nodes in a row fit (at more than 50 %)
+    let p = check_frame_all(5, 1, 4);
+    assert_eq!(p["framed"], json!("fits"));
+    assert_eq!(p["drawn"]["nodes"], json!(5));
+    assert_eq!(p["notice"], json!(null));
+    assert!(p["zoom"].as_u64().expect("zoom") > 50, "{p}");
+    // 20 nodes in three rows fit at the title zoom
+    let p = check_frame_all(20, 3, 19);
+    assert_eq!(p["framed"], json!("fits"), "{p}");
+    assert_eq!(p["drawn"]["nodes"], json!(20), "{p}");
+    // 20 nodes in one row are wider than the graph pane at 50 %
+    let p = check_frame_all(20, 1, 19);
+    assert_eq!(p["framed"], json!("larger"), "{p}");
+    // 60 nodes do not fit at 50 %: the view shows the viewed node and the notice says so
+    let p = check_frame_all(60, 4, 59);
+    assert_eq!(p["framed"], json!("larger"));
+    assert_eq!(p["zoom"], json!(50));
+    assert_eq!(
+        p["notice"],
+        json!(terrane_panel_graph::canvas::LARGER_NOTICE)
+    );
+    assert!(p["drawn"]["nodes"].as_u64().expect("drawn nodes") < 60);
+    // the viewed node at the start of the chain is shown too
+    let p = check_frame_all(60, 4, 0);
+    assert_eq!(p["framed"], json!("larger"));
+}
+
+#[test]
+fn ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| grid(g, 60, 4));
+    view_and_frame_all(&ctx, &mut c, d.path(), 30);
+    let hit = HitRegistry::frame(&ctx);
+    assert!(
+        hit.by_label(terrane_panel_graph::canvas::LARGER_NOTICE)
+            .is_some()
+    );
+    let scale = c.app().prefs.ui.scale;
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"key": "Ctrl+-"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/zoom", "eq": 40}, {"state": "/panels/graph/notice", "eq": null}, {"state": "/panels/graph/drawn/text", "eq": false}]}}
+{"key": "Ctrl+0"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/zoom", "eq": 100}}
+{"key": "F"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/zoom", "eq": 50}, {"state": "/panels/graph/framed", "eq": "larger"}]}}
+"#,
+    );
+    // the interface scale did not change: the keys went to the canvas
+    assert_eq!(c.app().prefs.ui.scale, scale);
+    // manual zoom below the title zoom stays possible (down to 25 %)
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"key": "Ctrl+-"}
+{"key": "Ctrl+-"}
+{"key": "Ctrl+-"}
+{"key": "Ctrl+-"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/zoom", "eq": 25}}
+"#,
+    );
+}

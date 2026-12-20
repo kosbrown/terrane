@@ -73,3 +73,28 @@
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/can_undo", "eq": false}]}}
 {"screenshot": "graph_edit_undo.png"}
 {"dump_ui": "graph_edit_undo.json"}
+{"caption": "Frame all keeps node titles readable (HA2)", "seconds": 2}
+{"key": "F", "comment": "the pointer is over the graph after the double-click"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/zoom", "ge": 50}, {"state": "/panels/graph/framed", "eq": "fits"}, {"state": "/panels/graph/notice", "eq": null}, {"state": "/panels/graph/drawn/text", "eq": true}, {"state": "/panels/graph/titles", "eq": 10}, {"state": "/panels/graph/drawn/nodes", "eq": 10}]}}
+{"assert": {"target": {"node": 3}, "exists": true}}
+{"key": "Ctrl+-", "comment": "over the graph Ctrl - zooms the canvas, not the interface"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/framed", "eq": null}, {"state": "/history/can_undo", "eq": false}]}}
+{"key": "Ctrl+0"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/zoom", "eq": 100}}
+{"caption": "A larger graph: frame all stays at 50 % around the viewed node", "seconds": 2}
+{"assert": {"state": "/doc/dirty", "eq": true}, "comment": "undone edits still count as changes"}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N12.terrane"}}
+{"wait": {"until": {"target": {"label": "Discard changes", "role": "button"}}}, "timeout": 5}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/zoom", "ge": 50}, {"state": "/panels/graph/drawn/text", "eq": true}, {"state": "/panels/graph/titles", "gt": 0}]}}
+{"screenshot": "graph_frame_all_N12.png"}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/chain-alpine.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/zoom", "ge": 50}, {"state": "/panels/graph/drawn/text", "eq": true}, {"state": "/panels/graph/titles", "gt": 0}]}}
+{"screenshot": "graph_frame_all_chain_alpine.png"}

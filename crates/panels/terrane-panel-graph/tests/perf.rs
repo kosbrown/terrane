@@ -128,7 +128,15 @@ fn measure(name: &'static str, view: Option<View>) -> Run {
 #[test]
 fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
     let runs = [
-        measure("framed (25 %)", None),
+        // frame all stops at the title zoom (50 %) since HA2; the whole graph at 25 % is now a
+        // manual zoom
+        measure(
+            "all at 25 %",
+            Some(View {
+                pan: vec2(-200.0, -200.0),
+                zoom: 0.25,
+            }),
+        ),
         measure(
             "zoom 50 %",
             Some(View {
@@ -157,7 +165,7 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
             r.name, r.nodes, r.wires, r.text, r.panel_ms, r.panel_p90, r.pass_ms, r.tess_ms
         );
     }
-    assert!(runs[0].nodes >= 300, "framed view draws every card");
+    assert!(runs[0].nodes >= 300, "the 25 % view draws every card");
     assert!(!runs[0].text, "text hidden at 25 %");
     assert!(runs[2].nodes < 80, "culling at 100 %");
     if gated() {

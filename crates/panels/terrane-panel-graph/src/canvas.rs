@@ -4,6 +4,11 @@
 //! double-click to view, Delete with auto-bridge, duplicate/copy/paste (A1's JSON clipboard),
 //! tidy layout, frames, context menus, culling and level of detail.
 //!
+//! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
+//! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
+//! node (else the selection, else its centre), with a notice that Ctrl - (pointer over the graph)
+//! zooms out further.
+//!
 //! The panel never edits the document itself: every change is an `Action` queued on the app
 //! state (one undo step each; a drag is one coalesced step).
 
@@ -38,12 +43,15 @@ use crate::ops::{self, Pending};
 use crate::perf::FrameTimer;
 use crate::quick_add::{self, QuickAdd};
 use crate::tidy;
-use crate::view::{self, View};
+use crate::view::{self, Framed, View};
 
 /// The id of the graph panel.
 pub const PANEL_ID: PanelId = PanelId("graph");
 /// The HitRegistry pane of the editor slot.
 const PANE: &str = "editor";
+/// The notice shown while frame all could not fit the graph at the title zoom (HA2).
+pub const LARGER_NOTICE: &str =
+    "The graph is larger than the view \u{b7} Ctrl - zooms out (titles hide below 50 %)";
 /// Screen distance within which a port takes a press or a dropped wire.
 const PORT_HIT: f32 = 12.0;
 /// Screen distance within which a wire takes a click or a dropped node.
@@ -125,6 +133,8 @@ pub struct DrawStats {
     pub wires: usize,
     pub ports: usize,
     pub text: bool,
+    /// Card titles drawn (inside the canvas).
+    pub titles: usize,
 }
 
 /// The graph canvas.
@@ -135,6 +145,9 @@ pub struct GraphPanel {
     /// Document identity last seen (path, name); a new one frames all nodes.
     doc_key: Option<(Option<std::path::PathBuf>, String, u64)>,
     frame_all: bool,
+    /// The result of the last frame all and the view it set; the notice shows while the view is
+    /// unchanged.
+    framed: Option<(Framed, View)>,
     menu: Option<Hit>,
     renaming: Option<(u64, String)>,
     issues: (u64, BTreeMap<NodeId, String>),
@@ -158,6 +171,7 @@ impl GraphPanel {
             quick_add: None,
             doc_key: None,
             frame_all: true,
+            framed: None,
             menu: None,
             renaming: None,
             issues: (u64::MAX, BTreeMap::new()),
@@ -192,6 +206,17 @@ impl GraphPanel {
     /// The open quick-add pop-up.
     pub fn quick_add(&self) -> Option<&QuickAdd> {
         self.quick_add.as_ref()
+    }
+
+    /// The result of the last frame all, while the view it set is unchanged.
+    pub fn framed(&self) -> Option<Framed> {
+        self.framed.filter(|(_, v)| *v == self.view).map(|(f, _)| f)
+    }
+
+    /// The notice of a graph larger than the view after frame all (HA2), while the view is
+    /// unchanged.
+    pub fn notice(&self) -> Option<&'static str> {
+        (self.framed() == Some(Framed::Larger)).then_some(LARGER_NOTICE)
     }
 
     /// The last refusal shown to the user ("This would create a loop" ...).
@@ -295,6 +320,10 @@ impl GraphPanel {
                     app.queue(Action::Apply(tx));
                 }
                 Action::Frame if over => self.frame_all = true,
+                // Ctrl + / Ctrl - / Ctrl 0 over the graph zoom the canvas, not the interface
+                Action::ZoomIn | Action::ZoomOut | Action::ZoomReset if over => {
+                    self.keyboard_zoom(rect, &a)
+                }
                 a => app.queue(a),
             }
         }
@@ -320,20 +349,43 @@ impl GraphPanel {
         app.queue(Action::Apply(tx));
     }
 
+    /// Keyboard zoom about the canvas centre (one [`view::ZOOM_STEP`]; reset is 100 %).
+    fn keyboard_zoom(&mut self, rect: Rect, a: &Action) {
+        let factor = match a {
+            Action::ZoomIn => view::ZOOM_STEP,
+            Action::ZoomOut => 1.0 / view::ZOOM_STEP,
+            _ => 1.0 / self.view.zoom,
+        };
+        self.view.zoom_about(rect, rect.center(), factor);
+    }
+
     fn frame_all_nodes(&mut self, rect: Rect, app: &AppState) {
         if rect.width() < 50.0 || rect.height() < 50.0 {
             return;
         }
         let reg = app.registry();
         let g = &app.doc.project.graph;
-        let b = model::bounds(
+        let card = |id: &NodeId| {
             g.nodes
-                .values()
-                .map(|n| model::card_rect(n, reg.spec(&n.type_id))),
-        );
+                .get(id)
+                .map(|n| model::card_rect(n, reg.spec(&n.type_id)))
+        };
+        let b = model::bounds(g.nodes.keys().filter_map(card));
+        // the focus when the graph is larger than the view: the node the viewport shows (pinned,
+        // viewed, else the default output), else the selection
+        let focus = app
+            .preview_target()
+            .and_then(|p| card(&p.node))
+            .or_else(|| model::bounds(app.selection.nodes().iter().filter_map(card)));
         match b {
-            Some(b) => self.view.frame(rect, b),
-            None => self.view = View::default(),
+            Some(b) => {
+                let f = self.view.frame_readable(rect, b, focus);
+                self.framed = Some((f, self.view));
+            }
+            None => {
+                self.view = View::default();
+                self.framed = None;
+            }
         }
         self.frame_all = false;
     }
@@ -1189,8 +1241,18 @@ impl GraphPanel {
             let Some(n) = g.nodes.get(&c.id) else {
                 continue;
             };
-            stats.ports +=
-                self.paint_card(ui, &painter, rect, &t, app, c, n, adapters.contains(&c.id));
+            let adapter = adapters.contains(&c.id);
+            stats.ports += self.paint_card(
+                ui,
+                &painter,
+                rect,
+                &t,
+                app,
+                c,
+                n,
+                adapter,
+                &mut stats.titles,
+            );
             stats.nodes += 1;
         }
         // the gesture on top
@@ -1348,6 +1410,7 @@ impl GraphPanel {
         c: &Card,
         n: &terrane_core::graph::NodeDoc,
         adapter: bool,
+        titles: &mut usize,
     ) -> usize {
         let z = self.view.zoom;
         let r = self.view.rect_to_screen(rect, c.rect);
@@ -1390,13 +1453,26 @@ impl GraphPanel {
         if show_text {
             let head = Rect::from_min_size(r.min, vec2(r.width(), model::HEADER_H * z));
             let tf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::SemiBold));
-            painter.text(
+            let tr = painter.text(
                 head.left_center() + vec2(8.0 * z, 1.0 * z),
                 Align2::LEFT_CENTER,
                 &title,
                 tf,
                 t.text,
             );
+            // the drawn title (HA2: scripts check that titles are readable after frame all);
+            // registered before the card so a label target still finds the card
+            let tr = tr.intersect(rect);
+            if tr.is_positive() {
+                *titles += 1;
+                HitRegistry::register(
+                    ui.ctx(),
+                    HitEntry::new(title.clone(), HitRole::Label, tr)
+                        .with_node(c.id.0)
+                        .with_value("title")
+                        .with_pane(PANE),
+                );
+            }
             if let Some(w) = &word {
                 let col = status.map_or(t.text_secondary, |s| t.status_text(s));
                 painter.text(
@@ -1651,6 +1727,20 @@ impl GraphPanel {
             painter.galley(pos2(x + 12.0, y - g.size().y / 2.0), g, t.text_secondary);
             x += w + 24.0;
         }
+        // HA2: frame all could not fit the graph at the title zoom
+        if let Some(n) = self.notice() {
+            let g = painter.layout_no_wrap(n.into(), TextRole::Caption.font(), t.warn);
+            let r = Rect::from_min_size(
+                rect.right_bottom() + vec2(-12.0 - g.size().x, -14.0 - g.size().y / 2.0),
+                g.size(),
+            );
+            painter.rect_filled(r.expand(4.0), metrics::RADIUS_CONTROL, t.canvas);
+            painter.galley(r.min, g, t.warn);
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::new(n, HitRole::Label, r.intersect(rect)).with_pane(PANE),
+            );
+        }
         if self.quick_add.is_none() && nodes == 0 {
             painter.text(
                 rect.center(),
@@ -1660,7 +1750,6 @@ impl GraphPanel {
                 t.text_secondary,
             );
         }
-        let _ = ui;
     }
 
     /// Publish the canvas state for scripts (`/panels/graph/...`).
@@ -1685,6 +1774,12 @@ impl GraphPanel {
             "pinned": cx.app.pinned.as_ref().map(|p| p.node.0),
             "adapters": adapters,
             "message": self.message,
+            "framed": self.framed().map(|f| match f {
+                Framed::Fits => "fits",
+                Framed::Larger => "larger",
+            }),
+            "notice": self.notice(),
+            "titles": self.stats.titles,
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });

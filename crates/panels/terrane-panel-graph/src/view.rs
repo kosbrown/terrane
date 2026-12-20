@@ -1,5 +1,6 @@
 //! The canvas camera: pan and zoom (25-200 %), canvas <-> screen mapping, framing, and the level
-//! of detail rules of plan 4 (text hidden below 50 % zoom, fewer wire segments at low zoom).
+//! of detail rules of plan 4 (text hidden below 50 % zoom, fewer wire segments at low zoom), and
+//! "frame all" that never zooms below the title zoom (HA2).
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
@@ -9,6 +10,22 @@ pub const ZOOM_MIN: f32 = 0.25;
 pub const ZOOM_MAX: f32 = 2.0;
 /// Below this zoom card text is not drawn.
 pub const TEXT_MIN_ZOOM: f32 = 0.5;
+/// Smallest zoom of "frame all" (HA2): the zoom where card titles are drawn. Manual zoom can still
+/// go down to [`ZOOM_MIN`].
+pub const FRAME_MIN_ZOOM: f32 = TEXT_MIN_ZOOM;
+/// Margin around framed cards, screen pixels.
+pub const FRAME_MARGIN: f32 = 32.0;
+/// Zoom factor of one keyboard zoom step over the graph (Ctrl + and Ctrl -).
+pub const ZOOM_STEP: f32 = 1.25;
+
+/// The result of [`View::frame_readable`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Framed {
+    /// The whole graph is in the view.
+    Fits,
+    /// The graph is larger than the view at [`FRAME_MIN_ZOOM`]; the view shows the focus.
+    Larger,
+}
 
 /// Pan and zoom of the canvas. `pan` is the canvas point shown at the top-left corner of the
 /// canvas rectangle.
@@ -67,16 +84,57 @@ impl View {
         self.pan -= screen_delta / self.zoom;
     }
 
-    /// Show the canvas rectangle `b` in `rect` with a margin, at most at 100 %.
-    pub fn frame(&mut self, rect: Rect, b: [f32; 4]) {
-        let margin = 32.0;
+    /// The zoom that shows the canvas rectangle `b` in `rect` with [`FRAME_MARGIN`] (not clamped).
+    pub fn fit_zoom(rect: Rect, b: [f32; 4]) -> f32 {
         let w = (b[2] - b[0]).max(1.0);
         let h = (b[3] - b[1]).max(1.0);
-        let zx = (rect.width() - 2.0 * margin).max(1.0) / w;
-        let zy = (rect.height() - 2.0 * margin).max(1.0) / h;
-        self.zoom = zx.min(zy).clamp(ZOOM_MIN, 1.0);
+        let zx = (rect.width() - 2.0 * FRAME_MARGIN).max(1.0) / w;
+        let zy = (rect.height() - 2.0 * FRAME_MARGIN).max(1.0) / h;
+        zx.min(zy)
+    }
+
+    /// Show the canvas rectangle `b` in `rect` with a margin, at most at 100 %.
+    pub fn frame(&mut self, rect: Rect, b: [f32; 4]) {
+        self.zoom = Self::fit_zoom(rect, b).clamp(ZOOM_MIN, 1.0);
         let centre = pos2((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
         self.pan = centre.to_vec2() - rect.size() / (2.0 * self.zoom);
+    }
+
+    /// "Frame all" that keeps card titles readable (HA2): fit the graph bounds `b` at most at
+    /// 100 % and never below [`FRAME_MIN_ZOOM`]. When the graph does not fit at that zoom the view
+    /// centres on `focus` (the viewed node, else the selection; `None` means the graph centre)
+    /// and, per axis, stays inside the graph bounds plus the margin so no empty canvas shows
+    /// beside a graph that is larger than the view.
+    pub fn frame_readable(&mut self, rect: Rect, b: [f32; 4], focus: Option<[f32; 4]>) -> Framed {
+        let fit = Self::fit_zoom(rect, b);
+        if fit >= FRAME_MIN_ZOOM {
+            self.frame(rect, b);
+            return Framed::Fits;
+        }
+        self.zoom = FRAME_MIN_ZOOM;
+        let f = focus.unwrap_or(b);
+        let centre = [(f[0] + f[2]) / 2.0, (f[1] + f[3]) / 2.0];
+        let m = FRAME_MARGIN / self.zoom;
+        let mut pan = [0.0f32; 2];
+        for (i, extent) in [rect.width(), rect.height()].into_iter().enumerate() {
+            let e = extent / self.zoom;
+            let (lo, hi) = (b[i] - m, b[i + 2] + m);
+            pan[i] = if hi - lo <= e {
+                // this axis fits: centre the graph on it
+                (lo + hi - e) / 2.0
+            } else {
+                (centre[i] - e / 2.0).clamp(lo, hi - e)
+            };
+        }
+        self.pan = vec2(pan[0], pan[1]);
+        Framed::Larger
+    }
+
+    /// True if the canvas rectangle `r` is entirely inside the view of `rect`.
+    pub fn contains(&self, rect: Rect, r: [f32; 4]) -> bool {
+        let v = self.visible(rect);
+        let eps = 1e-3;
+        r[0] >= v[0] - eps && r[1] >= v[1] - eps && r[2] <= v[2] + eps && r[3] <= v[3] + eps
     }
 
     /// True if card text is drawn at this zoom.
@@ -189,6 +247,69 @@ mod tests {
         assert_eq!(v.zoom, ZOOM_MIN);
         v.frame(rect(), [0.0, 0.0, 1472.0, 100.0]);
         assert!((v.zoom - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn frame_readable_fits_small_graphs_like_frame() {
+        let mut a = View::default();
+        let mut b = View::default();
+        let g = [0.0, 0.0, 600.0, 300.0];
+        assert_eq!(a.frame_readable(rect(), g, None), Framed::Fits);
+        b.frame(rect(), g);
+        assert_eq!(a, b);
+        assert!(a.zoom >= FRAME_MIN_ZOOM && a.show_text());
+        assert!(a.contains(rect(), g));
+    }
+
+    #[test]
+    fn frame_readable_never_goes_below_the_title_zoom() {
+        // 800 x 400 view: 6000 x 3000 canvas px would fit only at about 12 %
+        let g = [0.0, 0.0, 6000.0, 3000.0];
+        let focus = [5800.0, 2900.0, 5950.0, 2990.0];
+        let mut v = View::default();
+        assert_eq!(v.frame_readable(rect(), g, Some(focus)), Framed::Larger);
+        assert_eq!(v.zoom, FRAME_MIN_ZOOM);
+        assert!(v.show_text());
+        assert!(v.contains(rect(), focus));
+        // the view stays inside the graph plus the margin (bottom-right corner here)
+        let vis = v.visible(rect());
+        assert!(
+            (vis[2] - (6000.0 + FRAME_MARGIN / FRAME_MIN_ZOOM)).abs() < 1e-2,
+            "{vis:?}"
+        );
+        assert!(
+            (vis[3] - (3000.0 + FRAME_MARGIN / FRAME_MIN_ZOOM)).abs() < 1e-2,
+            "{vis:?}"
+        );
+        // without a focus: the graph centre
+        assert_eq!(v.frame_readable(rect(), g, None), Framed::Larger);
+        let c = v.to_canvas(rect(), rect().center());
+        assert!((c[0] - 3000.0).abs() < 1e-2 && (c[1] - 1500.0).abs() < 1e-2);
+        // a focus at the top-left corner
+        let corner = [0.0, 0.0, 200.0, 100.0];
+        v.frame_readable(rect(), g, Some(corner));
+        assert!(v.contains(rect(), corner));
+        assert_eq!(v.visible(rect())[0], -FRAME_MARGIN / FRAME_MIN_ZOOM);
+    }
+
+    #[test]
+    fn frame_readable_centres_an_axis_that_fits() {
+        // wide and flat: x does not fit at 50 %, y does and is centred
+        let g = [0.0, 0.0, 5000.0, 200.0];
+        let focus = [4000.0, 50.0, 4200.0, 150.0];
+        let mut v = View::default();
+        assert_eq!(v.frame_readable(rect(), g, Some(focus)), Framed::Larger);
+        assert!(v.contains(rect(), focus));
+        let c = v.to_canvas(rect(), rect().center());
+        assert!((c[1] - 100.0).abs() < 1e-2, "{c:?}");
+        assert!((c[0] - 4100.0).abs() < 1e-2, "{c:?}");
+        // the boundary: exactly fitting at the title zoom is "Fits"
+        let w = (800.0 - 2.0 * FRAME_MARGIN) / FRAME_MIN_ZOOM;
+        assert_eq!(
+            v.frame_readable(rect(), [0.0, 0.0, w, 100.0], None),
+            Framed::Fits
+        );
+        assert!((v.zoom - FRAME_MIN_ZOOM).abs() < 1e-6);
     }
 
     #[test]
