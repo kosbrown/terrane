@@ -48,6 +48,15 @@ const CHUNK: usize = 1 << 14;
 /// Hash salt of the Rho8 random diagonal length.
 pub const RHO8_SALT: u32 = 0x5248_4f38; // "RHO8"
 
+/// MFD contour length of a cardinal neighbour, in pixels (Quinn et al. 1991).
+const CONTOUR_CARDINAL: f64 = 0.5;
+
+/// MFD contour length of a diagonal neighbour, in pixels (Quinn et al. 1991).
+const CONTOUR_DIAGONAL: f64 = std::f64::consts::SQRT_2 / 4.0;
+
+/// The largest pixel ratio of a parent level that [`inherit`] refines.
+const MAX_REFINE_FACTOR: f64 = 1024.0;
+
 /// Default MFD exponent (Freeman 1991).
 pub const MFD_EXPONENT: f64 = 1.1;
 
@@ -427,8 +436,6 @@ pub fn mfd_with(
     if !(px.is_finite() && px > 0.0) {
         return Err(NodeError::Contract(format!("MFD: pixel size {px}")));
     }
-    let len_card = 0.5f64;
-    let len_diag = std::f64::consts::SQRT_2 / 4.0;
     let parts = par::map_chunks(grid.len(), CHUNK, |r| {
         let mut counts: Vec<u8> = Vec::with_capacity(r.len());
         let mut to: Vec<u32> = Vec::new();
@@ -454,9 +461,9 @@ pub fn mfd_with(
                     continue;
                 }
                 let (tan, l) = if is_diagonal(k) {
-                    (dz / D8_DIST[k], len_diag)
+                    (dz / D8_DIST[k], CONTOUR_DIAGONAL)
                 } else {
-                    (dz, len_card)
+                    (dz, CONTOUR_CARDINAL)
                 };
                 local[m] = (nb, tan, l);
                 m += 1;
@@ -632,7 +639,7 @@ pub fn inherit(
     }
     let ratio = parent_region.px / child.px;
     let f = ratio.round();
-    if !(f >= 1.0 && (ratio - f).abs() < 1e-9 && f <= 1024.0) {
+    if !(f >= 1.0 && (ratio - f).abs() < 1e-9 && f <= MAX_REFINE_FACTOR) {
         return Err(NodeError::Contract(format!(
             "inherit: pixel ratio {ratio} is not a whole number >= 1"
         )));
@@ -1084,8 +1091,8 @@ mod tests {
     /// The MFD weight pass as it was before HR8 (E4), kept as the reference for Fixed.
     fn mfd_before_hr8(filled: &[f32], flat: &Receivers, outlets: &Outlets, p: f64) -> Mfd {
         let grid = flat.grid;
-        let len_card = 0.5f64;
-        let len_diag = std::f64::consts::SQRT_2 / 4.0;
+        let len_card = CONTOUR_CARDINAL;
+        let len_diag = CONTOUR_DIAGONAL;
         let mut offs = vec![0u32];
         let mut to = Vec::new();
         let mut weight = Vec::new();

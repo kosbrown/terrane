@@ -41,8 +41,11 @@ pub struct FlatMasks {
     pub flat_cells: u64,
 }
 
+/// The BFS distance of a cell that no seed reaches.
+const UNREACHED: u32 = u32::MAX;
+
 /// Breadth-first distance through flat cells of the same height, from `seeds`. Unreached cells
-/// keep `u32::MAX`.
+/// keep [`UNREACHED`].
 fn bfs(grid: Grid, z: &[f32], is_flat: &[bool], seeds: &[u32], seed_dist: u32, dist: &mut [u32]) {
     let mut q: VecDeque<u32> = VecDeque::with_capacity(seeds.len());
     for &s in seeds {
@@ -54,7 +57,7 @@ fn bfs(grid: Grid, z: &[f32], is_flat: &[bool], seeds: &[u32], seed_dist: u32, d
         for k in 0..8 {
             if let Some(nb) = grid.neighbour(c, k) {
                 let ni = nb as usize;
-                if is_flat[ni] && dist[ni] == u32::MAX && z[ni] == z[c as usize] {
+                if is_flat[ni] && dist[ni] == UNREACHED && z[ni] == z[c as usize] {
                     dist[ni] = dc + 1;
                     q.push_back(nb);
                 }
@@ -120,9 +123,9 @@ pub fn resolve(
             drains.push(i);
         }
     }
-    let mut toward = vec![u32::MAX; n];
+    let mut toward = vec![UNREACHED; n];
     bfs(grid, z, &is_flat, &drains, 0, &mut toward);
-    if let Some(i) = (0..n).find(|&i| is_flat[i] && toward[i] == u32::MAX) {
+    if let Some(i) = (0..n).find(|&i| is_flat[i] && toward[i] == UNREACHED) {
         let (x, y) = grid.xy(i as u32);
         return Err(NodeError::Failed(format!(
             "flats: the flat at ({x}, {y}) has no drain; fill the surface first"
@@ -150,18 +153,18 @@ pub fn resolve(
             }
         }
     }
-    let mut away = vec![u32::MAX; n];
+    let mut away = vec![UNREACHED; n];
     bfs(grid, z, &is_flat, &high, 0, &mut away);
     let mut max_away = vec![0u32; out.flats as usize + 1];
     for i in 0..n {
-        if is_flat[i] && away[i] != u32::MAX {
+        if is_flat[i] && away[i] != UNREACHED {
             let f = out.flat[i] as usize;
             max_away[f] = max_away[f].max(away[i]);
         }
     }
     for i in 0..n {
         if is_flat[i] {
-            let a = if away[i] == u32::MAX {
+            let a = if away[i] == UNREACHED {
                 0
             } else {
                 (max_away[out.flat[i] as usize] - away[i]) as u64

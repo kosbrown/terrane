@@ -111,6 +111,9 @@ pub struct SegmentGrid {
 /// Largest number of cells one segment piece may be split into before the grid gives up.
 const MAX_PIECES: f64 = 1.0e7;
 
+/// The most even-odd bands over the extent of the closed lines: a memory cap on the inside test.
+const MAX_EVEN_ODD_BANDS: f64 = 65_536.0;
+
 impl SegmentGrid {
     /// Build the grid. `max_dist` (metres, finite, > 0) is the search radius of
     /// [`SegmentGrid::nearest`]. Non-finite points and a wrong attribute count are errors.
@@ -189,7 +192,7 @@ impl SegmentGrid {
         }
         // Even-odd bands: about one band per cell, at most 65,536 bands over the closed extent.
         let band_h = if ymax > ymin {
-            cell.max((ymax - ymin) / 65_536.0)
+            cell.max((ymax - ymin) / MAX_EVEN_ODD_BANDS)
         } else {
             cell
         };
