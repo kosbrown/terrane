@@ -1,3 +1,5 @@
+//! Tests of the stack panel (`panel.rs`).
+
 use super::*;
 
 #[test]

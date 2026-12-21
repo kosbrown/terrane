@@ -1,3 +1,5 @@
+//! Tests of the chain detection of the stack view (`chain.rs`).
+
 use super::*;
 use crate::test_nodes;
 use proptest::prelude::*;

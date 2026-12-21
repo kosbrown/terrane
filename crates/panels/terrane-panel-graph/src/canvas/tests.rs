@@ -1,3 +1,5 @@
+//! Tests of the graph canvas (`canvas.rs`).
+
 use super::*;
 
 #[test]
