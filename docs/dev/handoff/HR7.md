@@ -152,8 +152,9 @@ parity test still pass. Stale check: rule-12 `Stale` passes for kernel version 2
 ## 8. Known issues
 
 - The lead has not looked at the hillshades yet. I looked at all 20 renders (section 3).
-- No golden files for the fade (`tests/fixture.rs` and `tests/golden` are not HR7 files); the
-  fixture project reproduces the renders. The old goldens are unchanged (pack tests pass).
+- Goldens of the fade were added by the M2.5 gap fixer (round 2):
+  `crates/packs/terrane-pack-basic/tests/noise_goldens.rs` writes
+  `tests/golden/noise_octave_fade_{fbm,ridged,fbm_64px}/height{.tgf,.hillshade.png}`. The old goldens are unchanged (pack tests pass).
 - Octaves between 1 and 2 pixels still alias a little (the price of keeping detail; section 4).
 - `mask_regions::tests::conformance_of_this_node` (HR3) failed once on rule 5 (190 ms) while the
   whole pack ran under load from another agent's build; it passes alone. Not touched.
