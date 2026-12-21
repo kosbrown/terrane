@@ -35,6 +35,7 @@ use egui::Context;
 use serde_json::json;
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
+use terrane_app_core::panel::StatusNotices;
 use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
@@ -431,10 +432,21 @@ fn ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice() {
     let ctx = Context::default();
     let mut c = doc_core(d.path(), &ctx, |g| grid(g, 60, 4));
     view_and_frame_all(&ctx, &mut c, d.path(), 30);
-    let hit = HitRegistry::frame(&ctx);
+    // the notice goes to the status bar (a StatusNotices message of the graph panel), not into
+    // the graph pane
+    let pass = ctx.cumulative_pass_nr();
+    let notices = c.extensions().get_or_default::<StatusNotices>().clone();
+    assert_eq!(
+        notices.live(pass),
+        vec![(
+            terrane_panel_graph::canvas::PANEL_ID,
+            terrane_panel_graph::canvas::LARGER_NOTICE
+        )]
+    );
     assert!(
-        hit.by_label(terrane_panel_graph::canvas::LARGER_NOTICE)
-            .is_some()
+        HitRegistry::frame(&ctx)
+            .by_label(terrane_panel_graph::canvas::LARGER_NOTICE)
+            .is_none()
     );
     let scale = c.app().prefs.ui.scale;
     run(
@@ -454,6 +466,15 @@ fn ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice() {
     );
     // the interface scale did not change: the keys went to the canvas
     assert_eq!(c.app().prefs.ui.scale, scale);
+    // after Ctrl - (above) and F again the notice is posted again; a manual zoom clears it
+    let pass = ctx.cumulative_pass_nr();
+    assert_eq!(
+        c.extensions()
+            .get_or_default::<StatusNotices>()
+            .live(pass)
+            .len(),
+        1
+    );
     // manual zoom below the title zoom stays possible (down to 25 %)
     run(
         &ctx,
@@ -466,5 +487,12 @@ fn ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice() {
 {"wait": {"frames": 2}}
 {"assert": {"state": "/panels/graph/zoom", "eq": 25}}
 "#,
+    );
+    let pass = ctx.cumulative_pass_nr();
+    assert!(
+        c.extensions()
+            .get_or_default::<StatusNotices>()
+            .live(pass)
+            .is_empty()
     );
 }

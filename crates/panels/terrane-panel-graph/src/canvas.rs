@@ -6,8 +6,8 @@
 //!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
-//! node (else the selection, else its centre), with a notice that Ctrl - (pointer over the graph)
-//! zooms out further.
+//! node (else the selection, else its centre), and the status bar shows a notice (posted as a
+//! [`StatusNotices`] message) that Ctrl - (pointer over the graph) zooms out further.
 //!
 //! The panel never edits the document itself: every change is an `Action` queued on the app
 //! state (one undo step each; a drag is one coalesced step).
@@ -25,7 +25,7 @@ use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::edits::{FrameDoc, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphDoc, NodeId, PortRef};
@@ -1294,7 +1294,7 @@ impl GraphPanel {
             }
             _ => {}
         }
-        self.paint_overlay(ui, &painter, rect, &t, g.nodes.len());
+        self.paint_overlay(&painter, rect, &t, g.nodes.len());
         self.stats = stats;
     }
 
@@ -1674,14 +1674,7 @@ impl GraphPanel {
         }
     }
 
-    fn paint_overlay(
-        &self,
-        ui: &Ui,
-        painter: &egui::Painter,
-        rect: Rect,
-        t: &Tokens,
-        nodes: usize,
-    ) {
+    fn paint_overlay(&self, painter: &egui::Painter, rect: Rect, t: &Tokens, nodes: usize) {
         // top right: count and zoom (plan 4: "7 nodes · Zoom 100 %")
         let s = format!(
             "{nodes} node{} \u{b7} Zoom {} %",
@@ -1726,20 +1719,6 @@ impl GraphPanel {
             let w = g.size().x;
             painter.galley(pos2(x + 12.0, y - g.size().y / 2.0), g, t.text_secondary);
             x += w + 24.0;
-        }
-        // HA2: frame all could not fit the graph at the title zoom
-        if let Some(n) = self.notice() {
-            let g = painter.layout_no_wrap(n.into(), TextRole::Caption.font(), t.warn);
-            let r = Rect::from_min_size(
-                rect.right_bottom() + vec2(-12.0 - g.size().x, -14.0 - g.size().y / 2.0),
-                g.size(),
-            );
-            painter.rect_filled(r.expand(4.0), metrics::RADIUS_CONTROL, t.canvas);
-            painter.galley(r.min, g, t.warn);
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::new(n, HitRole::Label, r.intersect(rect)).with_pane(PANE),
-            );
         }
         if self.quick_add.is_none() && nodes == 0 {
             painter.text(
@@ -1807,6 +1786,15 @@ impl Panel for GraphPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         self.canvas_ui(ui, cx.app);
         self.publish(cx);
+        // HA2: the status bar says when frame all could not fit the graph at the title zoom
+        let pass = ui.ctx().cumulative_pass_nr();
+        if cx
+            .ext
+            .get_or_default::<StatusNotices>()
+            .post(PANEL_ID, self.notice(), pass)
+        {
+            cx.requests.repaint = true;
+        }
         if !matches!(self.gesture, Gesture::None) || self.quick_add.is_some() {
             cx.requests.repaint = true;
         }

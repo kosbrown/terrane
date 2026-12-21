@@ -163,6 +163,43 @@ impl fmt::Debug for Extensions {
     }
 }
 
+/// Messages that panels post for the status bar (kept in [`Extensions`]), one per posting
+/// panel. A panel posts (or clears) its message each pass it draws; the status bar shows a
+/// message only while it was posted in this or the previous pass, so the message of a panel
+/// that is no longer drawn (another tab selected) goes away by itself. The status bar is drawn
+/// before the centre panels, so it reads the previous pass (M2.5 HA2).
+#[derive(Clone, Debug, Default)]
+pub struct StatusNotices {
+    /// Message and the pass it was posted in, by panel.
+    by_panel: HashMap<PanelId, (String, u64)>,
+}
+
+impl StatusNotices {
+    /// Post `msg` for `panel` in pass `pass` (`None` clears it). Returns whether the shown text
+    /// changed, so the caller can ask for a repaint.
+    pub fn post(&mut self, panel: PanelId, msg: Option<&str>, pass: u64) -> bool {
+        match msg {
+            Some(m) => {
+                let old = self.by_panel.insert(panel, (m.to_string(), pass));
+                old.map(|(o, _)| o != m).unwrap_or(true)
+            }
+            None => self.by_panel.remove(&panel).is_some(),
+        }
+    }
+
+    /// The live messages in pass `pass`, ordered by panel id.
+    pub fn live(&self, pass: u64) -> Vec<(PanelId, &str)> {
+        let mut v: Vec<(PanelId, &str)> = self
+            .by_panel
+            .iter()
+            .filter(|(_, (_, p))| p.saturating_add(1) >= pass)
+            .map(|(id, (m, _))| (*id, m.as_str()))
+            .collect();
+        v.sort_by_key(|(id, _)| *id);
+        v
+    }
+}
+
 /// File-browser requests and results of panels (one browser open at a time).
 #[derive(Debug, Default)]
 pub struct FileDialogs {
@@ -351,5 +388,24 @@ mod tests {
         assert_eq!(cx.take_file_choice("open"), None);
         cx.files.results.insert("save".into(), None);
         assert_eq!(cx.take_file_choice("save"), Some(None));
+    }
+
+    /// HA2: a posted message lives for its pass and the next; clearing and reposting the same
+    /// text report whether the shown text changed.
+    #[test]
+    fn status_notices_live_one_pass_after_posting() {
+        let mut n = StatusNotices::default();
+        assert!(n.live(0).is_empty());
+        assert!(n.post(PanelId("graph"), Some("larger"), 5));
+        assert!(!n.post(PanelId("graph"), Some("larger"), 6));
+        assert!(n.post(PanelId("b"), Some("other"), 6));
+        assert_eq!(
+            n.live(7),
+            vec![(PanelId("b"), "other"), (PanelId("graph"), "larger")]
+        );
+        assert!(n.live(8).is_empty(), "not reposted: gone");
+        assert!(n.post(PanelId("graph"), None, 9));
+        assert!(!n.post(PanelId("graph"), None, 9));
+        assert!(n.live(9).is_empty());
     }
 }
