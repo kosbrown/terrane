@@ -371,6 +371,31 @@ pub struct Machine {
     pub mode: String,
 }
 
+/// One input of the build-time formula of plan 2.5, measured on this machine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CostInput {
+    pub name: String,
+    pub value: f64,
+    pub unit: String,
+    pub note: String,
+}
+
+impl CostInput {
+    pub fn new(
+        name: impl Into<String>,
+        value: f64,
+        unit: impl Into<String>,
+        note: impl Into<String>,
+    ) -> CostInput {
+        CostInput {
+            name: name.into(),
+            value,
+            unit: unit.into(),
+            note: note.into(),
+        }
+    }
+}
+
 /// The whole report.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
@@ -378,8 +403,8 @@ pub struct Report {
     pub machine: Machine,
     pub kernels: Vec<KernelResult>,
     pub missing: Vec<Missing>,
-    /// Inputs of the build-time formula of plan 2.5 measured here (name, value, unit, note).
-    pub cost_inputs: Vec<(String, f64, String, String)>,
+    /// Inputs of the build-time formula of plan 2.5 measured here.
+    pub cost_inputs: Vec<CostInput>,
 }
 
 impl Report {
@@ -404,16 +429,26 @@ impl Report {
             "threads_measured": THREADS,
             "kernels": self.kernels.iter().map(KernelResult::to_json).collect::<Vec<_>>(),
             "not_yet_built": self.missing.iter().map(Missing::to_json).collect::<Vec<_>>(),
-            "cost_formula_inputs": self.cost_inputs.iter().map(|(n, v, u, note)| json!({
-                "name": n, "value": v, "unit": u, "note": note,
+            "cost_formula_inputs": self.cost_inputs.iter().map(|c| json!({
+                "name": c.name, "value": c.value, "unit": c.unit, "note": c.note,
             })).collect::<Vec<_>>(),
         })
     }
 
     /// `baseline.md`: the table that compares every kernel with the plan's estimate.
     pub fn to_markdown(&self) -> String {
-        let m = &self.machine;
         let mut s = String::new();
+        self.write_header(&mut s);
+        self.write_kernel_table(&mut s);
+        self.write_target_table(&mut s);
+        self.write_throughput_table(&mut s);
+        self.write_cost_inputs(&mut s);
+        s
+    }
+
+    /// Title, machine and how to read the numbers.
+    fn write_header(&self, s: &mut String) {
+        let m = &self.machine;
         let _ = writeln!(s, "# Kernel baseline {} (Q1a)\n", self.milestone);
         let _ = writeln!(
             s,
@@ -438,17 +473,16 @@ impl Report {
              a point above the limit named under Mode was timed again and the quietest attempt \
              was kept. Raw data: `baseline.json`.\n"
         );
+    }
+
+    /// One row per measured kernel, then one per kernel not yet built.
+    fn write_kernel_table(&self, s: &mut String) {
         let _ = writeln!(
             s,
             "| Group | Kernel | Plan 2.9 row | ns/px 1T | ns/px 2T | ns/px 4T | 2T vs 1T | 4T vs 1T | Estimate 4T vs 1T | Verdict | Other CPU (cores) | Note |"
         );
         let _ = writeln!(s, "|---|---|---|---:|---:|---:|---:|---:|---|---|---:|---|");
         for k in &self.kernels {
-            let est = match k.class.estimate() {
-                Some([lo, hi]) if lo == hi => format!("{lo:.1}x (estimate)"),
-                Some([lo, hi]) => format!("{lo:.1}-{hi:.1}x (estimate)"),
-                None => "none".into(),
-            };
             let _ = writeln!(
                 s,
                 "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
@@ -460,27 +494,27 @@ impl Report {
                 fmt_ns(k.ns_per_px(4)),
                 fmt_x(k.speedup(2)),
                 fmt_x(k.speedup(4)),
-                est,
+                fmt_estimate(k.class, true),
                 k.verdict().label(),
                 fmt_x(k.max_foreign_cores()).trim_end_matches('x'),
                 k.note.replace('|', "/"),
             );
         }
         for k in &self.missing {
-            let est = match k.class.estimate() {
-                Some([lo, hi]) => format!("{lo:.1}-{hi:.1}x (estimate)"),
-                None => "none".into(),
-            };
             let _ = writeln!(
                 s,
                 "| {} | {} | {} | not yet built | not yet built | not yet built | - | - | {} | not yet built | - | {} |",
                 k.group,
                 k.name,
                 k.class.label(),
-                est,
+                fmt_estimate(k.class, false),
                 k.note.replace('|', "/"),
             );
         }
+    }
+
+    /// The kernels with an ns-per-pixel target or estimate in the plan.
+    fn write_target_table(&self, s: &mut String) {
         let _ = writeln!(s, "\n## ns per pixel against the plan's targets\n");
         let _ = writeln!(
             s,
@@ -505,38 +539,59 @@ impl Report {
                 fmt_range(k.ns_px_estimate)
             );
         }
+    }
+
+    /// MB/s of the kernels that process f32 bytes; nothing when there are none.
+    fn write_throughput_table(&self, s: &mut String) {
         let byte_kernels: Vec<&KernelResult> =
             self.kernels.iter().filter(|k| k.bytes > 0).collect();
-        if !byte_kernels.is_empty() {
-            let _ = writeln!(s, "\n## Throughput (MB/s of f32 data)\n");
-            let _ = writeln!(s, "| Kernel | 1T | 2T | 4T |");
-            let _ = writeln!(s, "|---|---:|---:|---:|");
-            for k in byte_kernels {
-                let _ = writeln!(
-                    s,
-                    "| {} | {} | {} | {} |",
-                    k.name,
-                    fmt_rate(k.mb_per_s(1)),
-                    fmt_rate(k.mb_per_s(2)),
-                    fmt_rate(k.mb_per_s(4)),
-                );
-            }
+        if byte_kernels.is_empty() {
+            return;
         }
+        let _ = writeln!(s, "\n## Throughput (MB/s of f32 data)\n");
+        let _ = writeln!(s, "| Kernel | 1T | 2T | 4T |");
+        let _ = writeln!(s, "|---|---:|---:|---:|");
+        for k in byte_kernels {
+            let _ = writeln!(
+                s,
+                "| {} | {} | {} | {} |",
+                k.name,
+                fmt_rate(k.mb_per_s(1)),
+                fmt_rate(k.mb_per_s(2)),
+                fmt_rate(k.mb_per_s(4)),
+            );
+        }
+    }
+
+    /// The measured inputs of the build-time formula.
+    fn write_cost_inputs(&self, s: &mut String) {
         let _ = writeln!(
             s,
             "\n## Inputs of the build-time formula (plan 2.5), measured\n"
         );
         let _ = writeln!(s, "| Input | Value | Unit | Note |");
         let _ = writeln!(s, "|---|---:|---|---|");
-        for (n, v, u, note) in &self.cost_inputs {
+        for c in &self.cost_inputs {
             let _ = writeln!(
                 s,
-                "| {n} | {} | {u} | {} |",
-                fmt_num(*v),
-                note.replace('|', "/")
+                "| {} | {} | {} | {} |",
+                c.name,
+                fmt_num(c.value),
+                c.unit,
+                c.note.replace('|', "/")
             );
         }
-        s
+    }
+}
+
+/// The 4-against-1 estimate of `class` for a table cell, like `3.4-3.8x (estimate)`.
+/// `collapse_equal` writes an estimate with equal bounds as one number (`1.0x (estimate)`);
+/// the measured-kernel rows do, the not-yet-built rows do not.
+fn fmt_estimate(class: Class, collapse_equal: bool) -> String {
+    match class.estimate() {
+        Some([lo, hi]) if collapse_equal && lo == hi => format!("{lo:.1}x (estimate)"),
+        Some([lo, hi]) => format!("{lo:.1}-{hi:.1}x (estimate)"),
+        None => "none".into(),
     }
 }
 
@@ -852,7 +907,7 @@ mod tests {
                 ns_px_estimate: Some([1.0, 2.0]),
                 note: "L1".into(),
             }],
-            cost_inputs: vec![("disk_rate_write".into(), 500.0, "MB/s".into(), "n".into())],
+            cost_inputs: vec![CostInput::new("disk_rate_write", 500.0, "MB/s", "n")],
         };
         let j = r.to_json();
         assert_eq!(j["schema"], SCHEMA);
