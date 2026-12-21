@@ -11,6 +11,7 @@ use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::edits::Transaction;
+use terrane_app_core::engine_bridge::NodeStatusInfo;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::data::{Data, ResourceId};
@@ -32,8 +33,8 @@ use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
 use crate::convert::copy_value;
 use crate::model::{
-    Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value, groups,
-    is_changed, is_visible, mask_inputs, mask_strength, mixed_params, paint_mask_plan,
+    BannerInfo, Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value,
+    groups, is_changed, is_visible, mask_inputs, mask_strength, mixed_params, paint_mask_plan,
     preview_sim_res, res_choices, res_label, rows, set_on_all, set_preview_sim_res, sim_choices,
     sim_label, state_tag, wires_into,
 };
@@ -248,68 +249,9 @@ impl InspectorPanel {
             .filter(|i| i.node == Some(id))
             .map(|i| i.text)
             .collect();
-        let t = tokens(ui.ctx());
         let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
 
-        // ---- header
-        let title = nd
-            .label
-            .clone()
-            .unwrap_or_else(|| spec.map_or(nd.type_id.clone(), |s| s.label.to_string()));
-        let (word, st) = status
-            .as_ref()
-            .map(|s| state_tag(&s.state))
-            .unwrap_or_else(|| ("Idle".to_string(), None));
-        ui.horizontal(|ui| {
-            controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
-                ui,
-                "Node name",
-                HitRole::Label,
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                controls::tag(ui, &word, st);
-            });
-        });
-        let kind = spec.map_or_else(
-            || "Unknown node type".to_string(),
-            |s| {
-                let cat = category_label(s.category);
-                if nd.label.is_some() {
-                    format!("{} · {cat}", s.label)
-                } else {
-                    cat
-                }
-            },
-        );
-        ui.horizontal(|ui| {
-            controls::label(ui, TextRole::Caption.rich(&kind).color(t.text_secondary));
-            if let Some(s) = &status {
-                let has_kernel = cx
-                    .gpu
-                    .compute
-                    .as_ref()
-                    .is_some_and(|c| c.kernels.lookup(&nd.type_id).is_some());
-                let tip = backend_tooltip(s, has_kernel);
-                let r = controls::tag(ui, s.backend.label(), None).on_hover_text(&tip);
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::from_response("Backend", HitRole::Label, &r)
-                        .with_value(s.backend.label()),
-                );
-                if let Some(ms) = s.time_ms {
-                    controls::label(
-                        ui,
-                        TextRole::Value
-                            .rich(&crate::convert::time_text(ms))
-                            .color(t.text_secondary),
-                    );
-                }
-                probe["backend"] = json!(s.backend.label());
-                probe["backend_tooltip"] = json!(tip);
-            }
-        });
-        ui.add_space(6.0);
-
+        header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe);
         let Some(spec) = spec else {
             if let Some(b) = banner_for(None, &nd, status.as_ref(), &issues, |n| n.0.to_string()) {
                 let _ = Banner::new(b.status, &b.text).show(ui);
@@ -317,208 +259,153 @@ impl InspectorPanel {
             }
             return probe;
         };
-
-        // ---- resolution
-        let choices = res_choices(nd.override_res);
-        let labels: Vec<String> = choices.iter().map(|c| res_label(*c)).collect();
-        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let cur = choices
-            .iter()
-            .position(|c| *c == nd.override_res)
-            .unwrap_or(0);
-        let mut idx = cur;
-        labelled(ui, "Resolution", |ui| {
-            ui.add(PopupMenu::new("Resolution", &mut idx, &refs).width(120.0));
-        });
-        if idx != cur {
-            cx.app.queue(Action::SetResolution {
-                node: id,
-                res: choices[idx],
-            });
-        }
-        probe["resolution"] = json!(labels[cur]);
-        if let Some(sims) = sim_choices(&spec.locality) {
-            let cur_sim = preview_sim_res(&nd.params);
-            let labels: Vec<String> = sims.iter().map(|c| sim_label(*c)).collect();
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let cur = sims.iter().position(|c| *c == cur_sim).unwrap_or(0);
-            let mut idx = cur;
-            labelled(ui, "Preview sim.", |ui| {
-                ui.add(PopupMenu::new("Preview simulation", &mut idx, &refs).width(120.0));
-            });
-            if idx != cur {
-                cx.app
-                    .queue(Action::Apply(Transaction::single(set_preview_sim_res(
-                        id, sims[idx],
-                    ))));
-            }
-            probe["sim"] = json!(labels[cur]);
-        }
-        ui.add_space(6.0);
-
-        // ---- banner
-        let graph = &cx.app.doc.project.graph;
-        let label_of = |n: NodeId| {
-            graph
-                .nodes
-                .get(&n)
-                .map(|d| {
-                    d.label.clone().unwrap_or_else(|| {
-                        reg.spec(&d.type_id)
-                            .map_or(d.type_id.clone(), |s| s.label.to_string())
-                    })
-                })
-                .unwrap_or_else(|| format!("Node {}", n.0))
-        };
-        if let Some(b) = banner_for(Some(spec), &nd, status.as_ref(), &issues, label_of) {
-            let mut banner = Banner::new(b.status, &b.text);
-            if let Some((l, _)) = &b.fix {
-                banner = banner.action(l, ButtonKind::Secondary);
-            }
-            let r = banner.show(ui);
-            if r.action
-                && let Some((_, fix)) = &b.fix
-            {
-                match fix {
-                    Fix::ResetParams => {
-                        cx.app.queue(Action::Select(vec![id]));
-                        cx.app.queue(Action::ResetParams);
-                    }
-                    Fix::Select(n) => cx.app.queue(Action::Select(vec![*n])),
-                    Fix::Retry => cx.app.schedule_preview(false),
-                }
-            }
+        resolution_ui(ui, cx, spec, id, &nd, &mut probe);
+        if let Some(b) = banner_ui(ui, cx, spec, id, &nd, status.as_ref(), &issues) {
             probe["banner"] = json!(b.text);
             probe["fix"] = json!(b.fix.as_ref().map(|f| f.0.clone()));
             ui.add_space(6.0);
         }
 
-        // ---- parameters
         let none = std::collections::BTreeSet::new();
         self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
         probe["rows"] = rows_probe(spec, &nd);
         probe["values"] = values_probe(spec, &nd);
 
-        // ---- mask inputs
-        let masks = mask_inputs(spec);
-        if !masks.is_empty() {
-            controls::section_header(ui, "Mask");
-            let mut mprobe = Vec::new();
-            for (port, label) in &masks {
-                let wires = wires_into(&cx.app.doc.project.graph, id, port);
-                labelled(ui, label, |ui| match wires.first() {
-                    Some(e) => {
-                        let src = label_of_node(cx, &reg, e.from.node);
-                        controls::label(ui, TextRole::Body.rich(&src).color(t.text));
-                    }
-                    None => {
-                        let b = ui
-                            .add(Button::new("Paint…").icon(Icon::Paintbrush).dense(true))
-                            .on_hover_text("Paint this mask in the viewport");
-                        HitRegistry::register(
-                            ui.ctx(),
-                            HitEntry::from_response(format!("Paint {label}"), HitRole::Button, &b),
-                        );
-                        if b.clicked() {
-                            match paint_mask_plan(&cx.app.doc.project.graph, &reg, id, port) {
-                                Ok((tx, new)) => {
-                                    cx.app.queue(Action::Apply(tx));
-                                    cx.app.queue(Action::Select(vec![new]));
-                                    cx.app.queue(Action::Tool(Tool::Paint));
-                                }
-                                Err(e) => cx.app.toast(Status::Warning, e),
-                            }
-                        }
-                    }
-                });
-                mprobe.push(json!({"port": port, "connected": !wires.is_empty()}));
-            }
-            if spec.maskable {
-                let v = ParamValue::Float(mask_strength(&nd.params));
-                let changed = v != MASK_STRENGTH.default_value();
-                let palettes: Vec<PaletteChoice> = Vec::new();
-                let none_paint = |_: ResourceId| None;
-                let graph = cx.app.doc.project.graph.clone();
-                let mut env = Env {
-                    node: id,
-                    world: cx.app.doc.project.world.rect,
-                    graph: &graph,
-                    palettes: &palettes,
-                    paint: &none_paint,
-                    clipboard: self.clipboard.as_deref(),
-                    memory: &mut self.memory,
-                    requests: Vec::new(),
-                    now: 0,
-                };
-                let c = param_row(ui, &MASK_STRENGTH, &v, changed, false, &mut env);
-                let reqs = std::mem::take(&mut env.requests);
-                drop(env);
-                self.handle_requests(ui, cx, Some(id), reqs);
-                if let Some(c) = c {
-                    self.apply_change(cx, &[id], "Mask strength", c);
-                }
-            }
-            probe["mask_inputs"] = json!(mprobe);
-            ui.add_space(6.0);
-        }
-
-        // ---- actions
-        if !spec.actions.is_empty() {
-            controls::section_header(ui, "Actions");
-            ui.horizontal_wrapped(|ui| {
-                for a in spec.actions {
-                    let mut r = ui.add(Button::new(a.label).dense(true));
-                    if !a.help.is_empty() {
-                        r = r.on_hover_text(a.help);
-                    }
-                    if r.clicked() {
-                        if a.needs.out_dir {
-                            let start = self
-                                .last_folder
-                                .clone()
-                                .filter(|p| p.is_dir())
-                                .or_else(|| self.doc_dir(cx))
-                                .or_else(home_dir)
-                                .unwrap_or_else(|| PathBuf::from("/"));
-                            cx.open_file_browser(
-                                ACTION_TAG,
-                                FileBrowser::choose_folder(start)
-                                    .with_title(format!("{}: choose a folder", a.label)),
-                            );
-                            self.pending_action = Some((id, a.id.to_string()));
-                        } else {
-                            cx.app.queue(Action::RunNodeAction {
-                                node: id,
-                                action: a.id.to_string(),
-                                out_dir: None,
-                            });
-                        }
-                    }
-                }
-            });
-            probe["actions"] = json!(spec.actions.iter().map(|a| a.id).collect::<Vec<_>>());
-            if let Some(p) = &cx.app.last_written {
-                controls::label(
-                    ui,
-                    TextRole::Caption
-                        .rich(&format!("Last file: {}", p.display()))
-                        .color(t.text_secondary),
-                );
-                probe["last_written"] = json!(p.display().to_string());
-            }
-            ui.add_space(6.0);
-        }
-
-        // ---- outputs
+        self.mask_inputs_ui(ui, cx, spec, id, &nd, &mut probe);
+        self.actions_ui(ui, cx, spec, id, &mut probe);
         self.outputs_ui(ui, cx, spec, id, &mut probe);
 
         if !spec.help.is_empty() {
             ui.add_space(6.0);
+            let t = tokens(ui.ctx());
             ui.add(
                 egui::Label::new(TextRole::Caption.rich(spec.help).color(t.text_secondary)).wrap(),
             );
         }
         probe
+    }
+
+    /// The mask input rows (the source of a connected mask, or "Paint…") and the mask strength
+    /// of a maskable node.
+    fn mask_inputs_ui(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut AppCtx<'_>,
+        spec: &NodeSpec,
+        id: NodeId,
+        nd: &NodeDoc,
+        probe: &mut Value,
+    ) {
+        let masks = mask_inputs(spec);
+        if masks.is_empty() {
+            return;
+        }
+        let reg: Arc<Registry> = cx.app.registry().clone();
+        let t = tokens(ui.ctx());
+        controls::section_header(ui, "Mask");
+        let mut mprobe = Vec::new();
+        for (port, label) in &masks {
+            let wires = wires_into(&cx.app.doc.project.graph, id, port);
+            labelled(ui, label, |ui| match wires.first() {
+                Some(e) => {
+                    let src = label_of_node(cx, &reg, e.from.node);
+                    controls::label(ui, TextRole::Body.rich(&src).color(t.text));
+                }
+                None => paint_mask_button(ui, cx, &reg, id, port, label),
+            });
+            mprobe.push(json!({"port": port, "connected": !wires.is_empty()}));
+        }
+        if spec.maskable {
+            self.mask_strength_row(ui, cx, id, nd);
+        }
+        probe["mask_inputs"] = json!(mprobe);
+        ui.add_space(6.0);
+    }
+
+    /// The "Mask strength" row of a maskable node.
+    fn mask_strength_row(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId, nd: &NodeDoc) {
+        let v = ParamValue::Float(mask_strength(&nd.params));
+        let changed = v != MASK_STRENGTH.default_value();
+        let palettes: Vec<PaletteChoice> = Vec::new();
+        let none_paint = |_: ResourceId| None;
+        let graph = cx.app.doc.project.graph.clone();
+        let mut env = Env {
+            node: id,
+            world: cx.app.doc.project.world.rect,
+            graph: &graph,
+            palettes: &palettes,
+            paint: &none_paint,
+            clipboard: self.clipboard.as_deref(),
+            memory: &mut self.memory,
+            requests: Vec::new(),
+            now: 0,
+        };
+        let c = param_row(ui, &MASK_STRENGTH, &v, changed, false, &mut env);
+        let reqs = std::mem::take(&mut env.requests);
+        drop(env);
+        self.handle_requests(ui, cx, Some(id), reqs);
+        if let Some(c) = c {
+            self.apply_change(cx, &[id], "Mask strength", c);
+        }
+    }
+
+    /// The action buttons of `NodeSpec.actions` and the last file an action wrote. An action
+    /// that writes files first asks for a folder.
+    fn actions_ui(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut AppCtx<'_>,
+        spec: &NodeSpec,
+        id: NodeId,
+        probe: &mut Value,
+    ) {
+        if spec.actions.is_empty() {
+            return;
+        }
+        controls::section_header(ui, "Actions");
+        ui.horizontal_wrapped(|ui| {
+            for a in spec.actions {
+                let mut r = ui.add(Button::new(a.label).dense(true));
+                if !a.help.is_empty() {
+                    r = r.on_hover_text(a.help);
+                }
+                if r.clicked() {
+                    if a.needs.out_dir {
+                        let start = self
+                            .last_folder
+                            .clone()
+                            .filter(|p| p.is_dir())
+                            .or_else(|| self.doc_dir(cx))
+                            .or_else(home_dir)
+                            .unwrap_or_else(|| PathBuf::from("/"));
+                        cx.open_file_browser(
+                            ACTION_TAG,
+                            FileBrowser::choose_folder(start)
+                                .with_title(format!("{}: choose a folder", a.label)),
+                        );
+                        self.pending_action = Some((id, a.id.to_string()));
+                    } else {
+                        cx.app.queue(Action::RunNodeAction {
+                            node: id,
+                            action: a.id.to_string(),
+                            out_dir: None,
+                        });
+                    }
+                }
+            }
+        });
+        probe["actions"] = json!(spec.actions.iter().map(|a| a.id).collect::<Vec<_>>());
+        if let Some(p) = &cx.app.last_written {
+            let t = tokens(ui.ctx());
+            controls::label(
+                ui,
+                TextRole::Caption
+                    .rich(&format!("Last file: {}", p.display()))
+                    .color(t.text_secondary),
+            );
+            probe["last_written"] = json!(p.display().to_string());
+        }
+        ui.add_space(6.0);
     }
 
     fn outputs_ui(
@@ -726,6 +613,184 @@ pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
         );
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
+}
+
+/// The header of the Node tab: the name and status tag, then the kind, the backend tag and the
+/// last run time.
+fn header_ui(
+    ui: &mut Ui,
+    cx: &AppCtx<'_>,
+    nd: &NodeDoc,
+    spec: Option<&NodeSpec>,
+    status: Option<&NodeStatusInfo>,
+    probe: &mut Value,
+) {
+    let t = tokens(ui.ctx());
+    let title = nd
+        .label
+        .clone()
+        .unwrap_or_else(|| spec.map_or(nd.type_id.clone(), |s| s.label.to_string()));
+    let (word, st) = status
+        .map(|s| state_tag(&s.state))
+        .unwrap_or_else(|| ("Idle".to_string(), None));
+    ui.horizontal(|ui| {
+        controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
+            ui,
+            "Node name",
+            HitRole::Label,
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            controls::tag(ui, &word, st);
+        });
+    });
+    let kind = spec.map_or_else(
+        || "Unknown node type".to_string(),
+        |s| {
+            let cat = category_label(s.category);
+            if nd.label.is_some() {
+                format!("{} · {cat}", s.label)
+            } else {
+                cat
+            }
+        },
+    );
+    ui.horizontal(|ui| {
+        controls::label(ui, TextRole::Caption.rich(&kind).color(t.text_secondary));
+        if let Some(s) = status {
+            let has_kernel = cx
+                .gpu
+                .compute
+                .as_ref()
+                .is_some_and(|c| c.kernels.lookup(&nd.type_id).is_some());
+            let tip = backend_tooltip(s, has_kernel);
+            let r = controls::tag(ui, s.backend.label(), None).on_hover_text(&tip);
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::from_response("Backend", HitRole::Label, &r)
+                    .with_value(s.backend.label()),
+            );
+            if let Some(ms) = s.time_ms {
+                controls::label(
+                    ui,
+                    TextRole::Value
+                        .rich(&crate::convert::time_text(ms))
+                        .color(t.text_secondary),
+                );
+            }
+            probe["backend"] = json!(s.backend.label());
+            probe["backend_tooltip"] = json!(tip);
+        }
+    });
+    ui.add_space(6.0);
+}
+
+/// The Resolution pop-up and, for a simulation, the Preview simulation pop-up.
+fn resolution_ui(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    spec: &NodeSpec,
+    id: NodeId,
+    nd: &NodeDoc,
+    probe: &mut Value,
+) {
+    let choices = res_choices(nd.override_res);
+    let labels: Vec<String> = choices.iter().map(|c| res_label(*c)).collect();
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let cur = choices
+        .iter()
+        .position(|c| *c == nd.override_res)
+        .unwrap_or(0);
+    let mut idx = cur;
+    labelled(ui, "Resolution", |ui| {
+        ui.add(PopupMenu::new("Resolution", &mut idx, &refs).width(120.0));
+    });
+    if idx != cur {
+        cx.app.queue(Action::SetResolution {
+            node: id,
+            res: choices[idx],
+        });
+    }
+    probe["resolution"] = json!(labels[cur]);
+    if let Some(sims) = sim_choices(&spec.locality) {
+        let cur_sim = preview_sim_res(&nd.params);
+        let labels: Vec<String> = sims.iter().map(|c| sim_label(*c)).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let cur = sims.iter().position(|c| *c == cur_sim).unwrap_or(0);
+        let mut idx = cur;
+        labelled(ui, "Preview sim.", |ui| {
+            ui.add(PopupMenu::new("Preview simulation", &mut idx, &refs).width(120.0));
+        });
+        if idx != cur {
+            cx.app
+                .queue(Action::Apply(Transaction::single(set_preview_sim_res(
+                    id, sims[idx],
+                ))));
+        }
+        probe["sim"] = json!(labels[cur]);
+    }
+    ui.add_space(6.0);
+}
+
+/// The error or warning banner of the node, with its fix button; returns the banner shown.
+fn banner_ui(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    spec: &NodeSpec,
+    id: NodeId,
+    nd: &NodeDoc,
+    status: Option<&NodeStatusInfo>,
+    issues: &[String],
+) -> Option<BannerInfo> {
+    let reg: Arc<Registry> = cx.app.registry().clone();
+    let label_of = |n: NodeId| label_of_node(cx, &reg, n);
+    let b = banner_for(Some(spec), nd, status, issues, label_of)?;
+    let mut banner = Banner::new(b.status, &b.text);
+    if let Some((l, _)) = &b.fix {
+        banner = banner.action(l, ButtonKind::Secondary);
+    }
+    let r = banner.show(ui);
+    if r.action
+        && let Some((_, fix)) = &b.fix
+    {
+        match fix {
+            Fix::ResetParams => {
+                cx.app.queue(Action::Select(vec![id]));
+                cx.app.queue(Action::ResetParams);
+            }
+            Fix::Select(n) => cx.app.queue(Action::Select(vec![*n])),
+            Fix::Retry => cx.app.schedule_preview(false),
+        }
+    }
+    Some(b)
+}
+
+/// The "Paint…" button of an unconnected mask input: adds a paint node wired into the port,
+/// selects it and switches to the paint tool.
+fn paint_mask_button(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    reg: &Registry,
+    id: NodeId,
+    port: &str,
+    label: &str,
+) {
+    let b = ui
+        .add(Button::new("Paint…").icon(Icon::Paintbrush).dense(true))
+        .on_hover_text("Paint this mask in the viewport");
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::from_response(format!("Paint {label}"), HitRole::Button, &b),
+    );
+    if b.clicked() {
+        match paint_mask_plan(&cx.app.doc.project.graph, reg, id, port) {
+            Ok((tx, new)) => {
+                cx.app.queue(Action::Apply(tx));
+                cx.app.queue(Action::Select(vec![new]));
+                cx.app.queue(Action::Tool(Tool::Paint));
+            }
+            Err(e) => cx.app.toast(Status::Warning, e),
+        }
+    }
 }
 
 fn label_of_node(cx: &AppCtx<'_>, reg: &Registry, n: NodeId) -> String {
