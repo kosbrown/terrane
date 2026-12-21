@@ -195,31 +195,43 @@ fn points_golden() {
     assert!(diff(&px, &none, 0).1 > 400);
 }
 
-#[test]
-fn point_decimation_is_stable_and_respects_the_software_limit() {
-    let g = gpu();
+/// A software renderer of the rolling terrain with 260,000 points of radius 1 px, rendered
+/// once from the isometric view. Returns the renderer, the camera and the settings.
+fn many_points_scene(g: &Gpu) -> (ViewRenderer, Camera, ViewSettings) {
     let caps = Caps {
         msaa: 1,
         ..Caps::software(None).with_page_px(128)
     };
-    let mut r = renderer_with(&g, caps);
+    let mut r = renderer_with(g, caps);
     r.set_terrain_field(&height(Terrain::Rolling))
         .expect("terrain");
-    let n = 260_000;
-    let set = Arc::new(scatter(n, 7));
-    let mut layer = PointLayer::new(set.clone(), [255, 255, 255, 255]);
+    let set = Arc::new(scatter(260_000, 7));
+    let mut layer = PointLayer::new(set, [255, 255, 255, 255]);
     layer.radius_px = 1.0;
-    r.set_points(&[layer.clone()]);
+    r.set_points(&[layer]);
     let s = ViewSettings::default();
-    let mut cam = iso(&r);
-    let _ = render(&g, &mut r, &cam, &s);
+    let cam = iso(&r);
+    let _ = render(g, &mut r, &cam, &s);
+    (r, cam, s)
+}
+
+#[test]
+fn software_point_limit_caps_the_drawn_points() {
+    let g = gpu();
+    let (r, _, _) = many_points_scene(&g);
     let st = r.feature_stats();
     assert_eq!(
         st.points as usize, SOFTWARE_POINT_LIMIT,
         "the software point limit"
     );
+    assert_eq!(r.drawn_points()[0].len(), SOFTWARE_POINT_LIMIT);
+}
+
+#[test]
+fn camera_moves_keep_the_same_point_subset() {
+    let g = gpu();
+    let (mut r, mut cam, s) = many_points_scene(&g);
     let kept = r.drawn_points();
-    assert_eq!(kept[0].len(), SOFTWARE_POINT_LIMIT);
     // The camera moves (orbit, zoom, pan, projection): the same subset is drawn.
     for k in 0..4 {
         cam.azimuth_deg += 37.0;
@@ -232,6 +244,11 @@ fn point_decimation_is_stable_and_respects_the_software_limit() {
         assert_eq!(r.feature_stats().points as usize, SOFTWARE_POINT_LIMIT);
         assert_eq!(r.drawn_points(), kept, "camera move {k} keeps the subset");
     }
+}
+
+#[test]
+fn a_whole_pixel_pan_shifts_the_same_discs() {
+    let g = gpu();
     // Pixel check of stability: a top view, panned by a whole number of pixels, shows the same
     // discs shifted (the subset does not change when the camera moves).
     let mut top = Camera {
