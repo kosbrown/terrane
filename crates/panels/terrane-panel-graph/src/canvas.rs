@@ -56,6 +56,9 @@ pub const LARGER_NOTICE: &str =
 const PORT_HIT: f32 = 12.0;
 /// Screen distance within which a wire takes a click or a dropped node.
 const WIRE_HIT: f32 = 6.0;
+/// The card chrome (category bar, the offset of the status dot, ports) stops shrinking below
+/// this zoom (50 %), so it stays visible and hittable.
+const MIN_CHROME_ZOOM: f32 = 0.5;
 
 /// Something on the canvas under a point.
 #[derive(Clone, Debug, PartialEq)]
@@ -1429,7 +1432,10 @@ impl GraphPanel {
             Stroke::new(metrics::BORDER, t.control_border)
         };
         let cat = c.spec.map_or("", |s| s.category);
-        let bar = Rect::from_min_size(r.min, vec2(r.width(), metrics::CATEGORY_BAR * z.max(0.5)));
+        let bar = Rect::from_min_size(
+            r.min,
+            vec2(r.width(), metrics::CATEGORY_BAR * z.max(MIN_CHROME_ZOOM)),
+        );
         painter.rect_filled(
             bar,
             CornerRadius {
@@ -1541,7 +1547,7 @@ impl GraphPanel {
         } else if let Some(s) = status {
             // a status dot at low zoom (the word is in the tooltip and the dump)
             painter.circle_filled(
-                r.right_top() + vec2(-6.0, 8.0) * z.max(0.5),
+                r.right_top() + vec2(-6.0, 8.0) * z.max(MIN_CHROME_ZOOM),
                 3.0,
                 t.status_color(s),
             );
@@ -1574,7 +1580,7 @@ impl GraphPanel {
         // ports
         let Some(spec) = c.spec else { return 0 };
         let mut count = 0;
-        let pr = (metrics::PORT * 0.5 * z.max(0.5)).max(3.0);
+        let pr = (metrics::PORT * 0.5 * z.max(MIN_CHROME_ZOOM)).max(3.0);
         let g = &app.doc.project.graph;
         for side in [Side::In, Side::Out] {
             for (i, p) in model::ports(spec, side).iter().enumerate() {
