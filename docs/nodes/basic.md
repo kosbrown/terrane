@@ -336,9 +336,11 @@ Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
 two-step operations (about `2 x radius + feather`). Tiles equal the whole bit for bit. A halo above
 512 pixels makes the evaluator run the node on a coarser grid and scale it up (plan 2.3, Halo).
 The edge of a mask cut at a threshold moves by up to half a pixel between resolutions, so rule 4
-(resolution coherence) is a structural test for this node: at 256 and 512 px the masks cover each
-other within one coarse pixel for at least 95 % of their pixels (top-hats: two pixels); the RMS
-difference is 5-9 % of the range on an fBm highland mask whose own RMS difference is 4 %.
+(resolution coherence) runs in the harness with a bound of 5 % RMS of the range instead of 2 %
+(measured 3.7 % on the harness pattern with the defaults). A structural test also checks every
+operation: at 256 and 512 px the masks cover each other within one coarse pixel for at least 95 %
+of their pixels (top-hats: two pixels); the RMS difference is 5-9 % of the range on an fBm
+highland mask whose own RMS difference is 4 %.
 
 **Cost.** One distance transform per step, each over the request grown by its reach. One thread
 on 1024 x 1024 pixels of 16 m (test build, packs at opt-level 3; two runs while another build

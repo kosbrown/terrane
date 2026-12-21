@@ -51,6 +51,14 @@ const OPERATIONS: &[(&str, &str)] = &[
 /// halos on a coarser grid, plan 2.3 Halo).
 const MAX_RADIUS_M: f64 = 16_384.0;
 
+/// Rule 4 bound (RMS of the range, `size / 2` against `size` box-filtered, through
+/// `check_pack`). The plan's 2 % is for smooth procedural nodes; a mask cut at a threshold has an
+/// edge that moves by up to half a pixel when the resolution halves, so the RMS is set by the
+/// edge pixels alone. Measured 3.7 % on the harness pattern (defaults: Grow, 200 m, feather
+/// 100 m) in the quick and the full tier, so the bound is 5 %, as for Occlusion. The structural
+/// test `every_operation_is_coherent_across_resolutions` still checks all six operations.
+pub const MORPHOLOGY_COHERENCE_RMS: f32 = 0.05;
+
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "operation",
@@ -183,10 +191,10 @@ impl Node for MaskMorphology {
     }
 
     fn conformance(&self) -> ConformanceCfg {
-        // Rule 4 is the structural test `every_operation_is_coherent_across_resolutions` of
-        // this module: a thresholded edge moves by up to half a pixel between resolutions.
+        // Rule 4 runs in the harness with a bound for thresholded edges (see
+        // MORPHOLOGY_COHERENCE_RMS); the structural test of this module covers every operation.
         ConformanceCfg {
-            coherence_rms: None,
+            coherence_rms: Some(MORPHOLOGY_COHERENCE_RMS),
             ..ConformanceCfg::for_locality(SPEC.locality)
         }
     }
@@ -937,5 +945,23 @@ mod tests {
             terrane_testkit::conformance::check_node(Arc::new(MaskMorphology), Tier::from_env());
         println!("{}", report.summary());
         assert!(report.is_ok(), "{}", report.summary());
+    }
+
+    /// Rule 4 is not skipped: `check_pack` (the pack test `check_pack_conformance` uses the
+    /// same call) runs the RMS test of resolution coherence on Mask Morphology and it passes.
+    #[test]
+    fn rule_4_runs_through_check_pack() {
+        use terrane_testkit::conformance::{Rule, check_pack};
+        let pack = check_pack(
+            |r: &mut terrane_core::registry::Registry| r.add(MaskMorphology),
+            Tier::from_env(),
+        );
+        let node = pack
+            .nodes
+            .iter()
+            .find(|n| n.type_id == SPEC.type_id)
+            .unwrap();
+        assert!(node.passed(Rule::Coherence), "{}", node.summary());
+        assert!(node.is_ok(), "{}", node.summary());
     }
 }

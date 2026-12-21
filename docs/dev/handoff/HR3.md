@@ -88,8 +88,9 @@ artefacts or NaN. Eval times at 1024 px (4 threads, whole graph): 0.13-0.2 s for
 
 - Halo: the plan says "halo = radius". The exact halo is the sum of the distance reaches of the
   steps (about `2 r + f` for Open, Close and the top-hats), else tiles would differ.
-- Rule 4 of Mask Morphology is a structural test in the pack (`coherence_rms: None`, as the
-  contract allows for simulations): the edge of a thresholded mask moves by up to half a pixel
+- Rule 4 of Mask Morphology (changed by the M2.5 gap fixer, round 2: it now runs through
+  `check_pack` with `coherence_rms: Some(MORPHOLOGY_COHERENCE_RMS)` = 5 %, as Occlusion does;
+  test `rule_4_runs_through_check_pack`). Before, it was a structural test only: the edge of a thresholded mask moves by up to half a pixel
   between resolutions, which gave an RMS of 3.7 % of the range on the harness pattern (bound 2 %).
   The test `every_operation_is_coherent_across_resolutions` checks that the masks at 256 and
   512 px cover each other within one coarse pixel for at least 95 % of their pixels (top-hats:
@@ -148,7 +149,7 @@ tools/agent-env.sh HR3 headless -- cargo test -p terrane-pack-basic --lib mask_
 #   kept), 1 vs 4 threads bit-equal (both nodes, all modes), tiles = whole (both), goldens,
 #   structural coherence, CLI fixture, conformance of each node
 TERRANE_TIER=full tools/agent-env.sh HR3 headless -- cargo test -p terrane-pack-basic --lib conformance_of_this_node -- --nocapture mask_
-#   rules 1-11 pass in the full tier (rule 4 of Mask Morphology: structural test, see 4)
+#   rules 1-11 pass in the full tier (rule 4 of Mask Morphology: RMS bound 5 %, see 4)
 tools/agent-env.sh HR3 headless -- cargo test -p terrane-pack-basic              # 84 passed (check_pack quick, about 2.5 min)
 TERRANE_TIER=full tools/agent-env.sh HR3 headless -- cargo test -p terrane-pack-basic --lib tests::check_pack_conformance   # passes, 355 s
 tools/agent-env.sh HR3 headless -- cargo test -p terrane-nodes --test names       # 7 passed
