@@ -304,104 +304,21 @@ pub fn run(
     if g.w < 3 || g.h < 3 || cfg.years.is_nan() || cfg.years <= 0.0 {
         return Ok(out);
     }
-    let (w, h) = (g.w, g.h);
     let k = cfg.k();
     let dx2 = g.dx * g.dx;
-    let dt_max = cfg.dt_max.max(1e-9);
-    let mut d = vec![0.0f64; (w - 1) * (h - 1)];
-    let mut fl = vec![0.0f64; 2 * n];
-    let mut dts = vec![0.0f64; n];
-    let mut factor = vec![1.0f64; n];
-    let mut next = vec![0.0f64; n];
+    let mut sc = Scratch::new(g);
     let mut t = 0.0f64;
-    while t < cfg.years * (1.0 - 1e-12) {
+    while t < cfg.years * (1.0 - YEARS_EPS) {
         check(t / cfg.years)?;
-        let dmax = corners(g, bed, ice, k, &mut d);
-        let left = cfg.years - t;
-        let mut cap = f64::INFINITY;
-        let dt = match cfg.steps {
-            Steps::Global { max_steps } => {
-                let floor = cfg.years / max_steps.max(1) as f64;
-                let mut dt = if dmax > 0.0 {
-                    CFL * dx2 / dmax
-                } else {
-                    f64::INFINITY
-                };
-                dt = dt.min(dt_max).min(left);
-                if dt < floor && dt < left {
-                    dt = floor.min(left);
-                    cap = CFL * dx2 / dt;
-                    out.capped_steps += 1;
-                }
-                dts.fill(dt);
-                dt
-            }
-            Steps::Local => {
-                let dt = dt_max.min(left);
-                local_steps(g, &d, dt, &mut dts);
-                dt
-            }
-        };
-        fluxes(g, bed, ice, &d, cap, &mut fl);
-        // share of its outgoing flux a cell can give
-        {
-            let (fr, ice_r, dr) = (&fl, &*ice, &dts);
-            bands_mut(&mut factor, w, |rows, band| {
-                for (r, j) in rows.enumerate() {
-                    for i in 0..w {
-                        let q = cell_fluxes(fr, w, i, j);
-                        let c = j * w + i;
-                        let outflow =
-                            dr[c] * (q[0].max(0.0) + q[1].max(0.0) + q[2].max(0.0) + q[3].max(0.0));
-                        let hi = ice_r[c];
-                        band[r * w + i] = if outflow > hi && outflow > 0.0 {
-                            hi / outflow
-                        } else {
-                            1.0
-                        };
-                    }
-                }
-            });
-        }
-        // update
-        let sums = {
-            let (fr, ice_r, fac, dr) = (&fl, &*ice, &factor, &dts);
-            bands_mut(&mut next, w, |rows, band| {
-                let (mut lost, mut added) = (0.0f64, 0.0f64);
-                for (r, j) in rows.enumerate() {
-                    for i in 0..w {
-                        let c = j * w + i;
-                        let q = cell_fluxes(fr, w, i, j);
-                        let nb = [c + 1, c.wrapping_sub(1), c + w, c.wrapping_sub(w)];
-                        let mut rate = 0.0f64;
-                        for (v, &o) in q.iter().zip(&nb) {
-                            if *v > 0.0 {
-                                rate -= v * fac[c];
-                            } else if *v < 0.0 {
-                                rate -= v * fac[o];
-                            }
-                        }
-                        let hi = ice_r[c];
-                        let dtc = dr[c];
-                        let net = dtc * rate;
-                        let b = bal.map_or(0.0, |b| b.at(c, bed[c] + hi));
-                        let mut v = (hi + net + dtc * b).max(0.0);
-                        added += v - (hi + net);
-                        if i == 0 || j == 0 || i + 1 == w || j + 1 == h {
-                            lost += v;
-                            v = 0.0;
-                        }
-                        band[r * w + i] = v;
-                    }
-                }
-                (lost, added)
-            })
-        };
-        for (l, a) in sums {
+        let dmax = corners(g, bed, ice, k, &mut sc.d);
+        let (dt, cap) = choose_time_step(g, cfg, dmax, cfg.years - t, &mut sc, &mut out);
+        fluxes(g, bed, ice, &sc.d, cap, &mut sc.fl);
+        outflow_limit(g, ice, &mut sc);
+        for (l, a) in update_thickness(g, bed, ice, bal, &mut sc) {
             out.lost_m3 += l * dx2;
             out.balance_m3 += a * dx2;
         }
-        ice.copy_from_slice(&next);
+        ice.copy_from_slice(&sc.next);
         t += dt;
         out.steps += 1;
         out.d_cap = cap;
@@ -409,6 +326,152 @@ pub fn run(
     out.years = t;
     check(1.0)?;
     Ok(out)
+}
+
+/// The run stops when it is this close to `years` (relative), so rounding does not add a
+/// step.
+const YEARS_EPS: f64 = 1e-12;
+/// Shortest longest-step setting, years (guards a zero `dt_max`).
+const MIN_DT_MAX: f64 = 1e-9;
+
+/// The work arrays of [`run`], kept from step to step.
+struct Scratch {
+    /// Diffusivity at the cell corners.
+    d: Vec<f64>,
+    /// Edge fluxes, `[east, north]` per cell.
+    fl: Vec<f64>,
+    /// Time step per cell.
+    dts: Vec<f64>,
+    /// Share of its outgoing flux each cell can give.
+    factor: Vec<f64>,
+    /// The new thickness.
+    next: Vec<f64>,
+}
+
+impl Scratch {
+    fn new(g: Grid) -> Self {
+        let n = g.len();
+        Scratch {
+            d: vec![0.0; (g.w - 1) * (g.h - 1)],
+            fl: vec![0.0; 2 * n],
+            dts: vec![0.0; n],
+            factor: vec![1.0; n],
+            next: vec![0.0; n],
+        }
+    }
+}
+
+/// The step `dt` and the cap on `D` (infinite when there is none), with `left` years to go;
+/// fills the per-cell steps. Global mode keeps the CFL bound but never goes below
+/// `years / max_steps`: then it caps `D` instead and counts a capped step.
+fn choose_time_step(
+    g: Grid,
+    cfg: &SiaCfg,
+    dmax: f64,
+    left: f64,
+    sc: &mut Scratch,
+    out: &mut Run,
+) -> (f64, f64) {
+    let dx2 = g.dx * g.dx;
+    let dt_max = cfg.dt_max.max(MIN_DT_MAX);
+    match cfg.steps {
+        Steps::Global { max_steps } => {
+            let floor = cfg.years / max_steps.max(1) as f64;
+            let mut cap = f64::INFINITY;
+            let mut dt = if dmax > 0.0 {
+                CFL * dx2 / dmax
+            } else {
+                f64::INFINITY
+            };
+            dt = dt.min(dt_max).min(left);
+            if dt < floor && dt < left {
+                dt = floor.min(left);
+                cap = CFL * dx2 / dt;
+                out.capped_steps += 1;
+            }
+            sc.dts.fill(dt);
+            (dt, cap)
+        }
+        Steps::Local => {
+            let dt = dt_max.min(left);
+            local_steps(g, &sc.d, dt, &mut sc.dts);
+            (dt, f64::INFINITY)
+        }
+    }
+}
+
+/// The share of its outgoing flux each cell can give in its step: at most its ice.
+fn outflow_limit(g: Grid, ice: &[f64], sc: &mut Scratch) {
+    let w = g.w;
+    let (fl, dts) = (&sc.fl, &sc.dts);
+    bands_mut(&mut sc.factor, w, |rows, band| {
+        for (r, j) in rows.enumerate() {
+            for i in 0..w {
+                let q = cell_fluxes(fl, w, i, j);
+                let c = j * w + i;
+                let outflow =
+                    dts[c] * (q[0].max(0.0) + q[1].max(0.0) + q[2].max(0.0) + q[3].max(0.0));
+                let hi = ice[c];
+                band[r * w + i] = if outflow > hi && outflow > 0.0 {
+                    hi / outflow
+                } else {
+                    1.0
+                };
+            }
+        }
+    });
+}
+
+/// The new thickness into `sc.next`: the limited fluxes plus the balance; the ice on the
+/// border leaves the grid. Returns `(lost, added)` thickness sums per row band, in band order.
+fn update_thickness(
+    g: Grid,
+    bed: &[f64],
+    ice: &[f64],
+    bal: Option<&Balance>,
+    sc: &mut Scratch,
+) -> Vec<(f64, f64)> {
+    let (w, h) = (g.w, g.h);
+    let (fl, fac, dts) = (&sc.fl, &sc.factor, &sc.dts);
+    bands_mut(&mut sc.next, w, |rows, band| {
+        let (mut lost, mut added) = (0.0f64, 0.0f64);
+        for (r, j) in rows.enumerate() {
+            for i in 0..w {
+                let c = j * w + i;
+                let rate = limited_rate(fl, fac, w, i, j);
+                let hi = ice[c];
+                let dtc = dts[c];
+                let net = dtc * rate;
+                let b = bal.map_or(0.0, |b| b.at(c, bed[c] + hi));
+                let mut v = (hi + net + dtc * b).max(0.0);
+                added += v - (hi + net);
+                if i == 0 || j == 0 || i + 1 == w || j + 1 == h {
+                    lost += v;
+                    v = 0.0;
+                }
+                band[r * w + i] = v;
+            }
+        }
+        (lost, added)
+    })
+}
+
+/// The net rate of thickness change of cell `(i, j)` from its four fluxes, each scaled by
+/// the outflow limit of the cell it leaves.
+#[inline]
+fn limited_rate(fl: &[f64], fac: &[f64], w: usize, i: usize, j: usize) -> f64 {
+    let c = j * w + i;
+    let q = cell_fluxes(fl, w, i, j);
+    let nb = [c + 1, c.wrapping_sub(1), c + w, c.wrapping_sub(w)];
+    let mut rate = 0.0f64;
+    for (v, &o) in q.iter().zip(&nb) {
+        if *v > 0.0 {
+            rate -= v * fac[c];
+        } else if *v < 0.0 {
+            rate -= v * fac[o];
+        }
+    }
+    rate
 }
 
 /// Surface velocity (east, north; m per year) and sliding speed (m per year) at the cell
