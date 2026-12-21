@@ -79,6 +79,11 @@ pub const TILED_FAULT_JOB: u64 = 5;
 pub const TILED_FAULT_TILES: usize = 16;
 /// Quick tier: the kernels to check (comma-separated type ids); unset = all.
 pub const KERNELS_ENV: &str = "TERRANE_GPU_KERNELS";
+/// Salt step between the inputs of a node in a check graph: input `k`, slot `s` gets the fixture
+/// salt `k * SALT_PER_INPUT + s + 1`, so the slots of one input get distinct salts.
+const SALT_PER_INPUT: i64 = 16;
+/// Fixture salt of the painted disc mask on `fx.mask` (apart from every input's salts).
+const MASK_SOURCE_SALT: i64 = 999;
 
 /// The checks of rule 12.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -621,6 +626,14 @@ impl Rig {
         random_params(self.spec.params, set, PARAM_SEED)
     }
 
+    /// The first of [`Self::ports`]: the output the single-output checks compare.
+    fn first_port(&self) -> Result<&'static str, String> {
+        self.ports()
+            .first()
+            .copied()
+            .ok_or_else(|| "the kernel lists no output".to_string())
+    }
+
     /// The kernel's field outputs (ports of the node under test that rule 12 compares). A
     /// `Masks` output a kernel lists (GP4b: the engine wants every output of a node, so a
     /// kernel must list it to run at all) is checked by the kernel's own tests.
@@ -682,7 +695,7 @@ impl Rig {
                     &mut g,
                     inp.kind,
                     variant,
-                    (k as i64) * 16 + i64::from(slot) + 1,
+                    (k as i64) * SALT_PER_INPUT + i64::from(slot) + 1,
                     inp.id,
                     slot,
                 )?;
@@ -694,7 +707,7 @@ impl Rig {
                     &mut g,
                     PortKind::Mask,
                     MaskShape::Disc.variant(),
-                    999,
+                    MASK_SOURCE_SALT,
                     MASK_PORT,
                     0,
                 )?;
@@ -1031,11 +1044,7 @@ impl Rig {
         let side = self.gpu(false)?;
         let o = self.gpu_opts(&side);
         let token = CancelToken::new();
-        let port = self
-            .ports()
-            .first()
-            .copied()
-            .ok_or("the kernel lists no output")?;
+        let port = self.first_port()?;
         let (res, done_at, cancel_at) = std::thread::scope(|sc| {
             let h = sc.spawn(|| {
                 let out = side
@@ -1241,11 +1250,7 @@ impl Rig {
     fn faults(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
         let b = self.build(&self.params(0), Wiring::default())?;
         let r = self.s.region;
-        let port = self
-            .ports()
-            .first()
-            .copied()
-            .ok_or("the kernel lists no output")?;
+        let port = self.first_port()?;
         let cpu = self.cpu(&b, b.target, &[port], r)?;
         let cpu = cpu.get(port).ok_or("no CPU result")?.clone();
         let mut fired = 0;
@@ -1299,7 +1304,12 @@ impl Rig {
             }
         }
         notes.push(format!("{fired} faults injected"));
-        // Strict mode: a fault is a failure, never a fallback.
+        self.strict_fault_fails(&b, port)
+    }
+
+    /// Strict mode: a fault is a failure of the request, never a fallback.
+    fn strict_fault_fails(&self, b: &Built, port: &'static str) -> Result<Outcome, String> {
+        let r = self.s.region;
         let side = self.gpu(true)?;
         side.fx.inject(Fault::new(
             1,
@@ -1343,11 +1353,7 @@ impl Rig {
             ));
         }
         let b = self.build(&self.params(0), Wiring::default())?;
-        let port = self
-            .ports()
-            .first()
-            .copied()
-            .ok_or("the kernel lists no output")?;
+        let port = self.first_port()?;
         let target = PortRef::new(b.target, port);
         let topts = TiledOpts {
             tile_px: t,
