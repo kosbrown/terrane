@@ -289,7 +289,6 @@ fn knot_label(label: &str, i: usize) -> String {
 
 impl Widget for CurveEditor<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let t = tokens(ui.ctx());
         let CurveEditor {
             label,
             knots,
@@ -297,8 +296,7 @@ impl Widget for CurveEditor<'_> {
             height,
         } = self;
         let (lo, hi) = ordered(&y);
-        let yr = lo..=hi;
-        let mut changed = normalize_knots(knots, &yr);
+        let mut changed = normalize_knots(knots, &(lo..=hi));
         let base = ui.make_persistent_id(("terrane-ui-kit::curve", label.as_str()));
         let mut st: EditorState = ui.data(|d| d.get_temp(base)).unwrap_or_default();
         if st.selected.is_some_and(|s| s >= knots.len()) {
@@ -315,103 +313,26 @@ impl Widget for CurveEditor<'_> {
                 lo,
                 hi,
             };
-            let tear_zone = plot.rect.expand(TEAR_OFF);
-
-            // Knot interactions (on top of the plot).
-            let mut responses: Vec<Response> = Vec::with_capacity(knots.len());
-            for (i, k) in knots.iter().enumerate() {
-                let c = plot.value_to_screen(*k);
-                let r = Rect::from_center_size(c, Vec2::splat(metrics::MIN_TARGET));
-                let resp = ui.interact(r, base.with(("knot", i)), Sense::click_and_drag());
-                responses.push(resp);
-            }
+            let responses: Vec<Response> = knots
+                .iter()
+                .enumerate()
+                .map(|(i, k)| {
+                    let r = Rect::from_center_size(
+                        plot.value_to_screen(*k),
+                        Vec2::splat(metrics::MIN_TARGET),
+                    );
+                    ui.interact(r, base.with(("knot", i)), Sense::click_and_drag())
+                })
+                .collect();
             if let Some(f) = st.focus_next.take()
                 && let Some(r) = responses.get(f)
             {
                 r.request_focus();
             }
-            let mut delete: Option<usize> = None;
-            let mut tearing: Option<usize> = None;
-            for (i, resp) in responses.iter().enumerate() {
-                if resp.drag_started() || resp.clicked() || resp.gained_focus() {
-                    st.selected = Some(i);
-                }
-                if resp.drag_started()
-                    && let Some(p) = ui
-                        .input(|i| i.pointer.press_origin())
-                        .or(resp.interact_pointer_pos())
-                {
-                    st.grab = plot.value_to_screen(knots[i]) - p;
-                    resp.request_focus();
-                }
-                if (resp.dragged() || resp.drag_stopped())
-                    && let Some(p) = resp.interact_pointer_pos()
-                {
-                    if !tear_zone.contains(p) && knots.len() > MIN_KNOTS {
-                        tearing = Some(i);
-                    } else {
-                        let v = plot.screen_to_value(p + st.grab);
-                        if move_knot(knots, i, v, &yr).is_some() {
-                            changed = true;
-                        }
-                    }
-                }
-                if resp.drag_stopped()
-                    && let Some(p) = resp.interact_pointer_pos()
-                    && !tear_zone.contains(p)
-                {
-                    delete = Some(i);
-                }
-                if resp.double_clicked() {
-                    delete = Some(i);
-                }
-                if resp.has_focus() {
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            resp.id,
-                            EventFilter {
-                                horizontal_arrows: true,
-                                vertical_arrows: true,
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    let (dx, dy) = crate::widgets::color_well::arrow_steps(ui);
-                    if dx != 0.0 || dy != 0.0 {
-                        let k = knots[i];
-                        let p = [k[0] + dx * 0.01, k[1] + dy * 0.01 * (hi - lo)];
-                        if move_knot(knots, i, p, &yr).is_some_and(|n| n != k) {
-                            changed = true;
-                        }
-                    }
-                    let (del, ins) = ui.input(|inp| {
-                        (
-                            inp.key_pressed(Key::Delete) || inp.key_pressed(Key::Backspace),
-                            inp.key_pressed(Key::Insert),
-                        )
-                    });
-                    if del {
-                        delete = Some(i);
-                    } else if ins
-                        && let Some(m) = midpoint_after(knots, i)
-                        && let Some(j) = insert_knot(knots, m, &yr)
-                    {
-                        st.selected = Some(j);
-                        st.focus_next = Some(j);
-                        changed = true;
-                    }
-                }
-            }
-            // Click on the empty plot adds a knot.
-            if area.clicked()
-                && let Some(p) = area.interact_pointer_pos()
-                && let Some(j) = insert_knot(knots, plot.screen_to_value(p), &yr)
-            {
-                st.selected = Some(j);
-                st.focus_next = Some(j);
-                changed = true;
-            }
-            if let Some(i) = delete
+            let edits = knot_interactions(ui, &plot, &responses, knots, &mut st);
+            changed |= edits.changed;
+            changed |= add_knot_on_click(&area, &plot, knots, &mut st);
+            if let Some(i) = edits.delete
                 && delete_knot(knots, i)
             {
                 changed = true;
@@ -421,150 +342,11 @@ impl Widget for CurveEditor<'_> {
                     st.focus_next = Some(n);
                 }
             }
-
-            // Paint.
             if ui.is_rect_visible(outer) {
-                let p = ui.painter();
-                p.rect(
-                    outer,
-                    CornerRadius::same(metrics::RADIUS_CONTROL),
-                    t.field,
-                    Stroke::new(metrics::BORDER, t.control_border),
-                    StrokeKind::Inside,
-                );
-                for q in 1..4 {
-                    let f = q as f32 / 4.0;
-                    let x = plot.rect.left() + plot.rect.width() * f;
-                    let yv = plot.rect.top() + plot.rect.height() * f;
-                    p.line_segment(
-                        [
-                            Pos2::new(x, plot.rect.top()),
-                            Pos2::new(x, plot.rect.bottom()),
-                        ],
-                        Stroke::new(1.0, t.separator),
-                    );
-                    p.line_segment(
-                        [
-                            Pos2::new(plot.rect.left(), yv),
-                            Pos2::new(plot.rect.right(), yv),
-                        ],
-                        Stroke::new(1.0, t.separator),
-                    );
-                }
-                p.rect_stroke(
-                    plot.rect,
-                    CornerRadius::ZERO,
-                    Stroke::new(1.0, t.separator),
-                    StrokeKind::Middle,
-                );
-                p.extend(Shape::dashed_line(
-                    &[plot.rect.left_bottom(), plot.rect.right_top()],
-                    Stroke::new(1.0, t.control_border),
-                    4.0,
-                    4.0,
-                ));
-                let n = 96;
-                let pts: Vec<Pos2> = (0..=n)
-                    .map(|s| {
-                        let x = s as f32 / n as f32;
-                        plot.value_to_screen([x, eval_curve(knots, x).clamp(lo, hi)])
-                    })
-                    .collect();
-                p.add(Shape::line(pts, Stroke::new(2.0, t.accent)));
-                for (i, k) in knots.iter().enumerate() {
-                    let c = plot.value_to_screen(*k);
-                    let sel = st.selected == Some(i);
-                    let focused = responses.get(i).is_some_and(Response::has_focus);
-                    let hot = responses.get(i).is_some_and(|r| r.hovered() || r.dragged());
-                    if tearing == Some(i) {
-                        p.circle(c, 5.0, t.field, Stroke::new(2.0, t.error));
-                        continue;
-                    }
-                    let (fill, stroke) = if sel {
-                        (t.accent, Stroke::new(2.0, t.text))
-                    } else {
-                        (t.text, Stroke::new(1.5, t.field))
-                    };
-                    p.circle(c, if hot { 6.0 } else { 5.0 }, fill, stroke);
-                    if focused {
-                        p.circle_stroke(c, 9.0, Stroke::new(metrics::FOCUS_RING, t.focus));
-                    }
-                }
+                paint_plot(ui, outer, &plot, knots, &st, &responses, edits.tearing);
             }
-            for (i, resp) in responses.iter().enumerate() {
-                if let Some(k) = knots.get(i) {
-                    let lbl = knot_label(&label, i);
-                    resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, &lbl));
-                    HitRegistry::register(
-                        ui.ctx(),
-                        HitEntry::from_response(lbl.as_str(), HitRole::Slider, resp)
-                            .with_value(format!("{:.3}, {:.3}", k[0], k[1]))
-                            .with_selected(st.selected == Some(i)),
-                    );
-                }
-            }
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::from_response(label.as_str(), HitRole::Pane, &area)
-                    .with_pane(label.as_str())
-                    .with_value(knots.len().to_string()),
-            );
-
-            // Selected knot row.
-            let sel = st.selected.unwrap_or(0).min(knots.len().saturating_sub(1));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.add(
-                    egui::Label::new(
-                        TextRole::Label
-                            .rich(&format!("Knot {}", sel + 1))
-                            .color(t.text_secondary),
-                    )
-                    .selectable(false),
-                );
-                let mut k = knots[sel];
-                let xl = format!("{label} knot x");
-                let yl = format!("{label} knot y");
-                let rx = ui
-                    .add_sized(
-                        Vec2::new(64.0, metrics::CONTROL_HEIGHT_DENSE),
-                        DragValue::new(&mut k[0])
-                            .range(0.0..=1.0)
-                            .speed(0.005)
-                            .fixed_decimals(3),
-                    )
-                    .accessible_name(xl.as_str());
-                let ry = ui
-                    .add_sized(
-                        Vec2::new(64.0, metrics::CONTROL_HEIGHT_DENSE),
-                        DragValue::new(&mut k[1])
-                            .range(lo..=hi)
-                            .speed(0.005 * (hi - lo))
-                            .fixed_decimals(3),
-                    )
-                    .accessible_name(yl.as_str());
-                if (rx.changed() || ry.changed()) && move_knot(knots, sel, k, &yr).is_some() {
-                    changed = true;
-                }
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::from_response(xl.as_str(), HitRole::NumberField, &rx)
-                        .with_value(format!("{:.3}", knots[sel][0])),
-                );
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::from_response(yl.as_str(), HitRole::NumberField, &ry)
-                        .with_value(format!("{:.3}", knots[sel][1])),
-                );
-                let del = ui.add_enabled(
-                    knots.len() > MIN_KNOTS,
-                    IconButton::new(Icon::Trash, "Delete knot"),
-                );
-                if del.clicked() && delete_knot(knots, sel) {
-                    st.selected = Some(sel.min(knots.len() - 1));
-                    changed = true;
-                }
-            });
+            register_knots(ui, &label, &responses, knots, &st, &area);
+            changed |= selected_knot_row(ui, &label, &plot, knots, &mut st);
             area
         });
         ui.data_mut(|d| d.insert_temp(base, st));
@@ -574,6 +356,303 @@ impl Widget for CurveEditor<'_> {
         }
         r
     }
+}
+
+/// What the pointer and the keys did to the knots in one frame (moves and inserts are applied
+/// at once; a delete waits until the loop over the knots is done).
+struct KnotEdits {
+    changed: bool,
+    /// The knot to delete (double click, Delete, or released outside the tear-off zone).
+    delete: Option<usize>,
+    /// The knot dragged outside the tear-off zone.
+    tearing: Option<usize>,
+}
+
+/// Select, drag, tear off, double-click and the keys (arrows move, Delete removes, Insert adds
+/// after) of each knot.
+fn knot_interactions(
+    ui: &Ui,
+    plot: &Plot,
+    responses: &[Response],
+    knots: &mut Vec<[f32; 2]>,
+    st: &mut EditorState,
+) -> KnotEdits {
+    let (lo, hi) = (plot.lo, plot.hi);
+    let yr = lo..=hi;
+    let tear_zone = plot.rect.expand(TEAR_OFF);
+    let mut edits = KnotEdits {
+        changed: false,
+        delete: None,
+        tearing: None,
+    };
+    for (i, resp) in responses.iter().enumerate() {
+        if resp.drag_started() || resp.clicked() || resp.gained_focus() {
+            st.selected = Some(i);
+        }
+        if resp.drag_started()
+            && let Some(p) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(resp.interact_pointer_pos())
+        {
+            st.grab = plot.value_to_screen(knots[i]) - p;
+            resp.request_focus();
+        }
+        if (resp.dragged() || resp.drag_stopped())
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            if !tear_zone.contains(p) && knots.len() > MIN_KNOTS {
+                edits.tearing = Some(i);
+            } else {
+                let v = plot.screen_to_value(p + st.grab);
+                if move_knot(knots, i, v, &yr).is_some() {
+                    edits.changed = true;
+                }
+            }
+        }
+        if resp.drag_stopped()
+            && let Some(p) = resp.interact_pointer_pos()
+            && !tear_zone.contains(p)
+        {
+            edits.delete = Some(i);
+        }
+        if resp.double_clicked() {
+            edits.delete = Some(i);
+        }
+        if resp.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    resp.id,
+                    EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let (dx, dy) = crate::widgets::color_well::arrow_steps(ui);
+            if dx != 0.0 || dy != 0.0 {
+                let k = knots[i];
+                let p = [k[0] + dx * 0.01, k[1] + dy * 0.01 * (hi - lo)];
+                if move_knot(knots, i, p, &yr).is_some_and(|n| n != k) {
+                    edits.changed = true;
+                }
+            }
+            let (del, ins) = ui.input(|inp| {
+                (
+                    inp.key_pressed(Key::Delete) || inp.key_pressed(Key::Backspace),
+                    inp.key_pressed(Key::Insert),
+                )
+            });
+            if del {
+                edits.delete = Some(i);
+            } else if ins
+                && let Some(m) = midpoint_after(knots, i)
+                && let Some(j) = insert_knot(knots, m, &yr)
+            {
+                st.selected = Some(j);
+                st.focus_next = Some(j);
+                edits.changed = true;
+            }
+        }
+    }
+    edits
+}
+
+/// A click on the empty plot adds a knot there; returns whether one was added.
+fn add_knot_on_click(
+    area: &Response,
+    plot: &Plot,
+    knots: &mut Vec<[f32; 2]>,
+    st: &mut EditorState,
+) -> bool {
+    if area.clicked()
+        && let Some(p) = area.interact_pointer_pos()
+        && let Some(j) = insert_knot(knots, plot.screen_to_value(p), &(plot.lo..=plot.hi))
+    {
+        st.selected = Some(j);
+        st.focus_next = Some(j);
+        return true;
+    }
+    false
+}
+
+/// Paint the field, the quarter grid, the identity diagonal, the curve and the knots (a torn-off
+/// knot in red, the selected one in the accent colour, the focused one with a ring).
+fn paint_plot(
+    ui: &Ui,
+    outer: Rect,
+    plot: &Plot,
+    knots: &[[f32; 2]],
+    st: &EditorState,
+    responses: &[Response],
+    tearing: Option<usize>,
+) {
+    let t = tokens(ui.ctx());
+    let p = ui.painter();
+    p.rect(
+        outer,
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        t.field,
+        Stroke::new(metrics::BORDER, t.control_border),
+        StrokeKind::Inside,
+    );
+    for q in 1..4 {
+        let f = q as f32 / 4.0;
+        let x = plot.rect.left() + plot.rect.width() * f;
+        let yv = plot.rect.top() + plot.rect.height() * f;
+        p.line_segment(
+            [
+                Pos2::new(x, plot.rect.top()),
+                Pos2::new(x, plot.rect.bottom()),
+            ],
+            Stroke::new(1.0, t.separator),
+        );
+        p.line_segment(
+            [
+                Pos2::new(plot.rect.left(), yv),
+                Pos2::new(plot.rect.right(), yv),
+            ],
+            Stroke::new(1.0, t.separator),
+        );
+    }
+    p.rect_stroke(
+        plot.rect,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, t.separator),
+        StrokeKind::Middle,
+    );
+    p.extend(Shape::dashed_line(
+        &[plot.rect.left_bottom(), plot.rect.right_top()],
+        Stroke::new(1.0, t.control_border),
+        4.0,
+        4.0,
+    ));
+    let n = 96;
+    let pts: Vec<Pos2> = (0..=n)
+        .map(|s| {
+            let x = s as f32 / n as f32;
+            plot.value_to_screen([x, eval_curve(knots, x).clamp(plot.lo, plot.hi)])
+        })
+        .collect();
+    p.add(Shape::line(pts, Stroke::new(2.0, t.accent)));
+    for (i, k) in knots.iter().enumerate() {
+        let c = plot.value_to_screen(*k);
+        let sel = st.selected == Some(i);
+        let focused = responses.get(i).is_some_and(Response::has_focus);
+        let hot = responses.get(i).is_some_and(|r| r.hovered() || r.dragged());
+        if tearing == Some(i) {
+            p.circle(c, 5.0, t.field, Stroke::new(2.0, t.error));
+            continue;
+        }
+        let (fill, stroke) = if sel {
+            (t.accent, Stroke::new(2.0, t.text))
+        } else {
+            (t.text, Stroke::new(1.5, t.field))
+        };
+        p.circle(c, if hot { 6.0 } else { 5.0 }, fill, stroke);
+        if focused {
+            p.circle_stroke(c, 9.0, Stroke::new(metrics::FOCUS_RING, t.focus));
+        }
+    }
+}
+
+/// Register the knots and the plot.
+fn register_knots(
+    ui: &Ui,
+    label: &str,
+    responses: &[Response],
+    knots: &[[f32; 2]],
+    st: &EditorState,
+    area: &Response,
+) {
+    for (i, resp) in responses.iter().enumerate() {
+        if let Some(k) = knots.get(i) {
+            let lbl = knot_label(label, i);
+            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, &lbl));
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::from_response(lbl.as_str(), HitRole::Slider, resp)
+                    .with_value(format!("{:.3}, {:.3}", k[0], k[1]))
+                    .with_selected(st.selected == Some(i)),
+            );
+        }
+    }
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::from_response(label, HitRole::Pane, area)
+            .with_pane(label)
+            .with_value(knots.len().to_string()),
+    );
+}
+
+/// The row of the selected knot: its x and y fields and a delete button. Returns whether the
+/// knots changed.
+fn selected_knot_row(
+    ui: &mut Ui,
+    label: &str,
+    plot: &Plot,
+    knots: &mut Vec<[f32; 2]>,
+    st: &mut EditorState,
+) -> bool {
+    let t = tokens(ui.ctx());
+    let (lo, hi) = (plot.lo, plot.hi);
+    let yr = lo..=hi;
+    let mut changed = false;
+    let sel = st.selected.unwrap_or(0).min(knots.len().saturating_sub(1));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add(
+            egui::Label::new(
+                TextRole::Label
+                    .rich(&format!("Knot {}", sel + 1))
+                    .color(t.text_secondary),
+            )
+            .selectable(false),
+        );
+        let mut k = knots[sel];
+        let xl = format!("{label} knot x");
+        let yl = format!("{label} knot y");
+        let rx = ui
+            .add_sized(
+                Vec2::new(64.0, metrics::CONTROL_HEIGHT_DENSE),
+                DragValue::new(&mut k[0])
+                    .range(0.0..=1.0)
+                    .speed(0.005)
+                    .fixed_decimals(3),
+            )
+            .accessible_name(xl.as_str());
+        let ry = ui
+            .add_sized(
+                Vec2::new(64.0, metrics::CONTROL_HEIGHT_DENSE),
+                DragValue::new(&mut k[1])
+                    .range(lo..=hi)
+                    .speed(0.005 * (hi - lo))
+                    .fixed_decimals(3),
+            )
+            .accessible_name(yl.as_str());
+        if (rx.changed() || ry.changed()) && move_knot(knots, sel, k, &yr).is_some() {
+            changed = true;
+        }
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(xl.as_str(), HitRole::NumberField, &rx)
+                .with_value(format!("{:.3}", knots[sel][0])),
+        );
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(yl.as_str(), HitRole::NumberField, &ry)
+                .with_value(format!("{:.3}", knots[sel][1])),
+        );
+        let del = ui.add_enabled(
+            knots.len() > MIN_KNOTS,
+            IconButton::new(Icon::Trash, "Delete knot"),
+        );
+        if del.clicked() && delete_knot(knots, sel) {
+            st.selected = Some(sel.min(knots.len() - 1));
+            changed = true;
+        }
+    });
+    changed
 }
 
 #[cfg(test)]
