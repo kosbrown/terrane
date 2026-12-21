@@ -31,6 +31,27 @@ pub const SHEET_UNITS: f64 = 1024.0;
 const LABEL_SALT: u32 = 0x1ab3_17c0;
 /// The longest label text the culling allows for (characters).
 pub const MAX_LABEL_CHARS: f64 = 9.0;
+/// Largest move of a label candidate from its cell centre, in cells (a hash of the cell), so
+/// labels do not line up in a grid.
+const LABEL_JITTER: f64 = 0.25;
+/// Newton steps of the walk from a candidate to its index contour.
+const LABEL_NEWTON_STEPS: usize = 12;
+/// The walk has converged when the height is this close to the level, times the index interval.
+const LABEL_LEVEL_TOL: f64 = 1e-3;
+/// Largest walk from the candidate, in cells: further, the label belongs to another cell.
+const LABEL_MAX_DRIFT: f64 = 0.45;
+/// Index contours closer than this many label heights get no label (the text would cover the
+/// next line).
+const MIN_LABEL_SPACING: f64 = 2.0;
+/// Grid line width, times the contour line width (raster and SVG sheets alike).
+pub const GRID_WIDTH: f64 = 0.6;
+/// Index contour width, times the contour line width: twice as wide, so they stand out.
+pub const INDEX_WIDTH: f64 = 2.0;
+/// Coastline width, times the contour line width.
+pub const COAST_WIDTH: f64 = 1.5;
+/// SVG font size, times the text size (cap height): a sans-serif cap is about 0.74 em, so the
+/// SVG text matches the size of the raster glyphs.
+pub const FONT_EM: f64 = 1.35;
 
 /// The settings of a Map Sheet, read from its parameters.
 #[derive(Clone, Debug)]
@@ -220,10 +241,11 @@ pub fn place_labels(
                 || l.pos[1] - r > b.max.y
         })
     };
+    let grid = LabelGrid { cell, size, seed };
     let mut out = Vec::new();
     for cy in cy0.max(wy0)..=cy1.min(wy1) {
         for cx in cx0.max(wx0)..=cx1.min(wx1) {
-            if let Some(l) = label_in_cell(sampler, s, sheet, seed, cell, size, cx, cy)
+            if let Some(l) = label_in_cell(sampler, s, sheet, &grid, cx, cy)
                 && clear(&l)
             {
                 out.push(l);
@@ -233,52 +255,36 @@ pub fn place_labels(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The label cells: their size and the label size (metres) and the seed of the jitter.
+struct LabelGrid {
+    cell: f64,
+    size: f64,
+    seed: u64,
+}
+
+/// The label of cell `(cx, cy)`, if its candidate walks to an index contour (module docs).
 fn label_in_cell(
     sampler: &FieldSampler,
     s: &Settings,
     sheet: &Sheet,
-    seed: u64,
-    cell: f64,
-    size: f64,
+    grid: &LabelGrid,
     cx: i64,
     cy: i64,
 ) -> Option<Label> {
+    let (cell, size, seed) = (grid.cell, grid.size, grid.seed);
     let jx = hash::to_signed(hash::hash(seed, LABEL_SALT, cx, cy, 0)) as f64;
     let jy = hash::to_signed(hash::hash(seed, LABEL_SALT, cx, cy, 1)) as f64;
     let c = [
-        (cx as f64 + 0.5 + 0.25 * jx) * cell,
-        (cy as f64 + 0.5 + 0.25 * jy) * cell,
+        (cx as f64 + 0.5 + LABEL_JITTER * jx) * cell,
+        (cy as f64 + 0.5 + LABEL_JITTER * jy) * cell,
     ];
     let step = s.index_interval();
     let h0 = sampler.height(c)?;
     let level = (h0 / step).round() * step;
-    let mut p = c;
-    let mut converged = false;
-    for _ in 0..12 {
-        let h = sampler.height(p)?;
-        let err = h - level;
-        if err.abs() <= 1e-3 * step {
-            converged = true;
-            break;
-        }
-        let g = sampler.gradient(p)?;
-        let g2 = g[0] * g[0] + g[1] * g[1];
-        if g2.is_nan() || g2 <= 0.0 {
-            return None;
-        }
-        p = [p[0] - err * g[0] / g2, p[1] - err * g[1] / g2];
-        let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
-        if dx * dx + dy * dy > (0.45 * cell) * (0.45 * cell) {
-            return None;
-        }
-    }
-    if !converged {
-        return None;
-    }
+    let p = walk_to_level(sampler, c, level, step, LABEL_MAX_DRIFT * cell)?;
     let g = sampler.gradient(p)?;
     let gl = (g[0] * g[0] + g[1] * g[1]).sqrt();
-    if gl.is_nan() || gl <= 0.0 || step / gl < 2.0 * size {
+    if gl.is_nan() || gl <= 0.0 || step / gl < MIN_LABEL_SPACING * size {
         return None;
     }
     let mut dir = [-g[1] / gl, g[0] / gl];
@@ -300,6 +306,36 @@ fn label_in_cell(
         && sheet.rect.min.y + r <= p[1]
         && p[1] <= sheet.rect.max.y - r;
     inside.then_some(l)
+}
+
+/// Newton steps along the gradient from `c` to height `level`: the point, or `None` when the
+/// walk does not converge or goes further than `max_drift` metres from `c`.
+fn walk_to_level(
+    sampler: &FieldSampler,
+    c: [f64; 2],
+    level: f64,
+    step: f64,
+    max_drift: f64,
+) -> Option<[f64; 2]> {
+    let mut p = c;
+    for _ in 0..LABEL_NEWTON_STEPS {
+        let h = sampler.height(p)?;
+        let err = h - level;
+        if err.abs() <= LABEL_LEVEL_TOL * step {
+            return Some(p);
+        }
+        let g = sampler.gradient(p)?;
+        let g2 = g[0] * g[0] + g[1] * g[1];
+        if g2.is_nan() || g2 <= 0.0 {
+            return None;
+        }
+        p = [p[0] - err * g[0] / g2, p[1] - err * g[1] / g2];
+        let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+        if dx * dx + dy * dy > max_drift * max_drift {
+            return None;
+        }
+    }
+    None
 }
 
 /// A round number (1, 2 or 5 times a power of ten) at most `x` (at least the smallest one
@@ -417,79 +453,90 @@ pub fn furniture(s: &Settings, sheet: &Sheet) -> Vec<Shape> {
     }
     let margin = 2.0 * size;
     let line = (0.12 * size).max(1e-9);
-    let r = sheet.rect;
     if s.scale_bar {
-        let len = nice_below(r.size().x * 0.2);
-        let (x0, y0) = (r.min.x + margin, r.min.y + margin);
-        let bh = 0.45 * size;
-        let pad = 0.6 * size;
-        let text = glyphs::format_distance(len);
-        let ty = y0 + bh + 0.6 * size + 0.5 * size;
-        out.push(Shape::Fill {
-            poly: rect_poly(x0 - pad, y0 - pad, x0 + len + pad, ty + 0.5 * size + pad),
-            ink: Ink::Paper,
-            alpha: 0.85,
-        });
-        for k in 0..4 {
-            let a = x0 + len * k as f64 / 4.0;
-            let b = x0 + len * (k + 1) as f64 / 4.0;
-            out.push(Shape::Fill {
-                poly: rect_poly(a, y0, b, y0 + bh),
-                ink: if k % 2 == 0 { Ink::Text } else { Ink::Paper },
-                alpha: 1.0,
-            });
-        }
-        out.push(Shape::Stroke {
-            pts: rect_poly(x0, y0, x0 + len, y0 + bh),
-            width: line,
-            ink: Ink::Text,
-            closed: true,
-        });
-        out.push(Shape::Text {
-            text,
-            pos: [x0 + 0.5 * len, ty],
-            size,
-            ink: Ink::Text,
-        });
+        scale_bar(&mut out, sheet.rect, size, margin, line);
     }
     if s.north_arrow {
-        let a = 1.2 * size;
-        let cx = r.max.x - margin - a;
-        let cy = r.max.y - margin - 2.6 * a;
-        let apex = [cx, cy + 1.4 * a];
-        let left = [cx - 0.55 * a, cy - 0.6 * a];
-        let notch = [cx, cy - 0.15 * a];
-        let right = [cx + 0.55 * a, cy - 0.6 * a];
-        let pad = 0.6 * size;
-        out.push(Shape::Fill {
-            poly: rect_poly(
-                cx - 0.55 * a - pad,
-                cy - 0.6 * a - pad,
-                cx + 0.55 * a + pad,
-                apex[1] + 1.5 * size + pad,
-            ),
-            ink: Ink::Paper,
-            alpha: 0.85,
-        });
-        out.push(Shape::Fill {
-            poly: vec![left, notch, apex],
-            ink: Ink::Text,
-            alpha: 1.0,
-        });
-        out.push(Shape::Stroke {
-            pts: vec![apex, left, notch, right],
-            width: line,
-            ink: Ink::Text,
-            closed: true,
-        });
-        out.push(Shape::Text {
-            text: "N".into(),
-            pos: [cx, apex[1] + 0.35 * size + 0.5 * size],
-            size,
-            ink: Ink::Text,
-        });
+        north_arrow(&mut out, sheet.rect, size, margin, line);
     }
     out
+}
+
+/// The scale bar: four alternating blocks, a round length near a fifth of the world width,
+/// with the length as text above, on a paper panel. Sizes in label sizes (`size`, metres).
+fn scale_bar(out: &mut Vec<Shape>, r: DRect, size: f64, margin: f64, line: f64) {
+    let len = nice_below(r.size().x * 0.2);
+    let (x0, y0) = (r.min.x + margin, r.min.y + margin);
+    let bh = 0.45 * size;
+    let pad = 0.6 * size;
+    let text = glyphs::format_distance(len);
+    let ty = y0 + bh + 0.6 * size + 0.5 * size;
+    out.push(Shape::Fill {
+        poly: rect_poly(x0 - pad, y0 - pad, x0 + len + pad, ty + 0.5 * size + pad),
+        ink: Ink::Paper,
+        alpha: 0.85,
+    });
+    for k in 0..4 {
+        let a = x0 + len * k as f64 / 4.0;
+        let b = x0 + len * (k + 1) as f64 / 4.0;
+        out.push(Shape::Fill {
+            poly: rect_poly(a, y0, b, y0 + bh),
+            ink: if k % 2 == 0 { Ink::Text } else { Ink::Paper },
+            alpha: 1.0,
+        });
+    }
+    out.push(Shape::Stroke {
+        pts: rect_poly(x0, y0, x0 + len, y0 + bh),
+        width: line,
+        ink: Ink::Text,
+        closed: true,
+    });
+    out.push(Shape::Text {
+        text,
+        pos: [x0 + 0.5 * len, ty],
+        size,
+        ink: Ink::Text,
+    });
+}
+
+/// The north arrow: a notched arrow head with its left half filled and an "N" above, on a
+/// paper panel. Sizes in label sizes (`size`, metres).
+fn north_arrow(out: &mut Vec<Shape>, r: DRect, size: f64, margin: f64, line: f64) {
+    let a = 1.2 * size;
+    let cx = r.max.x - margin - a;
+    let cy = r.max.y - margin - 2.6 * a;
+    let apex = [cx, cy + 1.4 * a];
+    let left = [cx - 0.55 * a, cy - 0.6 * a];
+    let notch = [cx, cy - 0.15 * a];
+    let right = [cx + 0.55 * a, cy - 0.6 * a];
+    let pad = 0.6 * size;
+    out.push(Shape::Fill {
+        poly: rect_poly(
+            cx - 0.55 * a - pad,
+            cy - 0.6 * a - pad,
+            cx + 0.55 * a + pad,
+            apex[1] + 1.5 * size + pad,
+        ),
+        ink: Ink::Paper,
+        alpha: 0.85,
+    });
+    out.push(Shape::Fill {
+        poly: vec![left, notch, apex],
+        ink: Ink::Text,
+        alpha: 1.0,
+    });
+    out.push(Shape::Stroke {
+        pts: vec![apex, left, notch, right],
+        width: line,
+        ink: Ink::Text,
+        closed: true,
+    });
+    out.push(Shape::Text {
+        text: "N".into(),
+        pos: [cx, apex[1] + 0.35 * size + 0.5 * size],
+        size,
+        ink: Ink::Text,
+    });
 }
 
 #[cfg(test)]

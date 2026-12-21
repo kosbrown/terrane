@@ -9,9 +9,13 @@
 //! Number text is deterministic (at most two decimals).
 
 use crate::contour::{self, Contour};
-use crate::sheet::{FieldSampler, Settings, Shape, Sheet, furniture, grid_spacing, place_labels};
+use crate::sheet::{
+    COAST_WIDTH, FONT_EM, FieldSampler, GRID_WIDTH, INDEX_WIDTH, Label, Settings, Shape, Sheet,
+    furniture, grid_spacing, place_labels,
+};
 use crate::style::hex;
 use std::fmt::Write as _;
+use terrane_color::topographic as topo;
 use terrane_core::error::NodeError;
 use terrane_core::field::Field;
 use terrane_core::ops::fmath;
@@ -65,95 +69,167 @@ pub fn export_svg(
     let size = s.svg_size.clamp(16, MAX_SVG_SIZE) as f64;
     let world = sheet.rect.size();
     let k = size / world.x.max(world.y).max(1e-9);
-    let (wpx, hpx) = (
-        (world.x * k).round().max(1.0),
-        (world.y * k).round().max(1.0),
-    );
-    let tf = |p: [f64; 2]| [(p[0] - sheet.rect.min.x) * k, (sheet.rect.max.y - p[1]) * k];
-    let tol = s.simplify.max(0.0) / k;
-    let st = &s.style;
     let unit_px = sheet.unit * k;
-    let lw = (s.line_width * unit_px).max(0.1);
+    let mut w = SvgWriter {
+        out: String::new(),
+        sheet,
+        k,
+        unit_px,
+        lw: (s.line_width * unit_px).max(0.1),
+        tol: s.simplify.max(0.0) / k,
+        cancel,
+    };
     let mut stats = SvgStats::default();
-    let mut o = String::new();
-    let w = &mut o;
-    let fail = |e: std::fmt::Error| NodeError::Failed(format!("svg: {e}"));
-    writeln!(w, r#"<?xml version="1.0" encoding="UTF-8"?>"#).map_err(fail)?;
-    writeln!(
-        w,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {} {}">"#,
-        num(wpx),
-        num(hpx),
-        num(wpx),
-        num(hpx)
-    )
-    .map_err(fail)?;
-    writeln!(w, "<title>Map Sheet ({})</title>", escape(st.id)).map_err(fail)?;
-    writeln!(
-        w,
-        r#"<rect id="paper" x="0" y="0" width="{}" height="{}" fill="{}"/>"#,
-        num(wpx),
-        num(hpx),
-        hex(st.paper)
-    )
-    .map_err(fail)?;
-    // Grid.
+    w.header(s)?;
     if s.grid {
-        let g = grid_spacing(s, sheet);
-        writeln!(
-            w,
+        w.grid(s)?;
+    }
+    let range = finite_range(height);
+    if s.contours {
+        w.contour_groups(height, s, range, &mut stats)?;
+    }
+    if cancel() {
+        return Err(NodeError::Cancelled);
+    }
+    w.water_and_coast(height, water, s, range)?;
+    let labels = place_labels(&FieldSampler::new(height), s, sheet, seed, sheet.rect);
+    stats.labels = labels.len();
+    w.labels(&labels, s)?;
+    w.furniture(&furniture(s, sheet), s)?;
+    w.line(format_args!("</svg>"))?;
+    Ok((w.out, stats))
+}
+
+/// The SVG text being written, with the map from world metres to SVG pixels.
+struct SvgWriter<'a> {
+    out: String,
+    sheet: &'a Sheet,
+    /// SVG pixels per metre.
+    k: f64,
+    /// SVG pixels per sheet unit.
+    unit_px: f64,
+    /// Contour line width, SVG pixels.
+    lw: f64,
+    /// Simplification tolerance of traced lines, metres.
+    tol: f64,
+    cancel: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl SvgWriter<'_> {
+    /// Writes one line of text.
+    fn line(&mut self, text: std::fmt::Arguments) -> Result<(), NodeError> {
+        self.out
+            .write_fmt(text)
+            .map_err(|e| NodeError::Failed(format!("svg: {e}")))?;
+        self.out.push('\n');
+        Ok(())
+    }
+
+    /// A world point in SVG pixels (y down, north up).
+    fn tf(&self, p: [f64; 2]) -> [f64; 2] {
+        let r = self.sheet.rect;
+        [(p[0] - r.min.x) * self.k, (r.max.y - p[1]) * self.k]
+    }
+
+    /// The `points` attribute of a polygon or polyline in world metres.
+    fn points_attr(&self, pts: &[[f64; 2]]) -> String {
+        let pts: Vec<String> = pts
+            .iter()
+            .map(|p| {
+                let q = self.tf(*p);
+                format!("{},{}", num(q[0]), num(q[1]))
+            })
+            .collect();
+        pts.join(" ")
+    }
+
+    /// Sheet size in SVG pixels.
+    fn size_px(&self) -> (f64, f64) {
+        let world = self.sheet.rect.size();
+        (
+            (world.x * self.k).round().max(1.0),
+            (world.y * self.k).round().max(1.0),
+        )
+    }
+
+    /// The XML declaration, the `<svg>` element, the title and the paper.
+    fn header(&mut self, s: &Settings) -> Result<(), NodeError> {
+        let (wpx, hpx) = self.size_px();
+        self.line(format_args!(r#"<?xml version="1.0" encoding="UTF-8"?>"#))?;
+        self.line(format_args!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {} {}">"#,
+            num(wpx),
+            num(hpx),
+            num(wpx),
+            num(hpx)
+        ))?;
+        self.line(format_args!(
+            "<title>Map Sheet ({})</title>",
+            escape(s.style.id)
+        ))?;
+        self.line(format_args!(
+            r#"<rect id="paper" x="0" y="0" width="{}" height="{}" fill="{}"/>"#,
+            num(wpx),
+            num(hpx),
+            hex(s.style.paper)
+        ))
+    }
+
+    /// One straight line between two world points.
+    fn segment(&mut self, a: [f64; 2], b: [f64; 2]) -> Result<(), NodeError> {
+        let (a, b) = (self.tf(a), self.tf(b));
+        self.line(format_args!(
+            r#"<path d="M{} {}L{} {}"/>"#,
+            num(a[0]),
+            num(a[1]),
+            num(b[0]),
+            num(b[1])
+        ))
+    }
+
+    /// Grid lines every grid spacing metres from the world origin: north-south lines first.
+    fn grid(&mut self, s: &Settings) -> Result<(), NodeError> {
+        let g = grid_spacing(s, self.sheet);
+        let st = &s.style;
+        self.line(format_args!(
             r#"<g id="grid" fill="none" stroke="{}" stroke-opacity="{}" stroke-width="{}">"#,
             hex(st.grid),
             num(st.grid_alpha as f64),
-            num((0.6 * lw).max(0.5))
-        )
-        .map_err(fail)?;
-        let r = sheet.rect;
-        let mut x = (r.min.x / g).ceil() * g;
+            num((GRID_WIDTH * self.lw).max(0.5))
+        ))?;
+        let r = self.sheet.rect;
+        // A cap on the number of lines, for a spacing far too small for the sheet.
         let mut n = 0;
+        let mut x = (r.min.x / g).ceil() * g;
         while x <= r.max.x && n < 10_000 {
-            let (a, b) = (tf([x, r.min.y]), tf([x, r.max.y]));
-            writeln!(
-                w,
-                r#"<path d="M{} {}L{} {}"/>"#,
-                num(a[0]),
-                num(a[1]),
-                num(b[0]),
-                num(b[1])
-            )
-            .map_err(fail)?;
+            self.segment([x, r.min.y], [x, r.max.y])?;
             x += g;
             n += 1;
         }
         let mut y = (r.min.y / g).ceil() * g;
         while y <= r.max.y && n < 20_000 {
-            let (a, b) = (tf([r.min.x, y]), tf([r.max.x, y]));
-            writeln!(
-                w,
-                r#"<path d="M{} {}L{} {}"/>"#,
-                num(a[0]),
-                num(a[1]),
-                num(b[0]),
-                num(b[1])
-            )
-            .map_err(fail)?;
+            self.segment([r.min.x, y], [r.max.x, y])?;
             y += g;
             n += 1;
         }
-        writeln!(w, "</g>").map_err(fail)?;
+        self.line(format_args!("</g>"))
     }
-    // Contours.
-    let (lo, hi) = finite_range(height);
-    if s.contours {
-        let levels = contour::levels(lo, hi, s.interval)?;
-        let lines: Vec<Contour> = contour::trace(height, &levels, cancel)?
-            .iter()
-            .map(|c| contour::simplify(c, tol))
-            .collect();
+
+    /// Plain, index and depth contours, one group each. `range` is the finite height range.
+    fn contour_groups(
+        &mut self,
+        height: &Field,
+        s: &Settings,
+        range: (f64, f64),
+        stats: &mut SvgStats,
+    ) -> Result<(), NodeError> {
+        let levels = contour::levels(range.0, range.1, s.interval)?;
+        let lines = self.simplified_contours(height, &levels)?;
         let n = s.index_every as i64;
-        let class = |c: &Contour| {
+        let sea_level = self.sheet.sea_level;
+        let group_of = |c: &Contour| {
             let l = levels[c.level];
-            if s.sea && l < sheet.sea_level {
+            if s.sea && l < sea_level {
                 2
             } else if n > 0 && ((l / s.interval).round() as i64).rem_euclid(n) == 0 {
                 1
@@ -161,79 +237,75 @@ pub fn export_svg(
                 0
             }
         };
+        let st = &s.style;
+        let lw = self.lw;
         let groups = [
             ("contours", st.contour, st.contour_alpha, lw),
-            ("index-contours", st.index, st.index_alpha, 2.0 * lw),
-            ("depth-contours", st.depth, 0.8, lw),
+            ("index-contours", st.index, st.index_alpha, INDEX_WIDTH * lw),
+            ("depth-contours", st.depth, topo::DEPTH_CONTOUR_ALPHA, lw),
         ];
         for (gi, (id, col, alpha, width)) in groups.iter().enumerate() {
-            write_group(
-                w,
-                id,
-                *col,
-                *alpha,
-                *width,
-                lines.iter().filter(|c| class(c) == gi),
-                &tf,
-                &mut stats,
+            let members = lines.iter().filter(|c| group_of(c) == gi);
+            self.group(id, *col, *alpha, *width, members, stats)?;
+        }
+        Ok(())
+    }
+
+    /// The water edge (water mask 0.5) and the coastline (sea level, when it is inside the
+    /// finite height `range`).
+    fn water_and_coast(
+        &mut self,
+        height: &Field,
+        water: Option<&Field>,
+        s: &Settings,
+        (lo, hi): (f64, f64),
+    ) -> Result<(), NodeError> {
+        let st = &s.style;
+        let lw = self.lw;
+        if let Some(wf) = water {
+            let lines = self.simplified_contours(wf, &[0.5])?;
+            self.group(
+                "water",
+                st.water_line,
+                1.0,
+                lw,
+                lines.iter(),
+                &mut SvgStats::default(),
             )?;
         }
+        let sea_level = self.sheet.sea_level;
+        if s.sea && lo < sea_level && sea_level <= hi {
+            let lines = self.simplified_contours(height, &[sea_level])?;
+            self.group(
+                "coast",
+                st.coast,
+                1.0,
+                COAST_WIDTH * lw,
+                lines.iter(),
+                &mut SvgStats::default(),
+            )?;
+        }
+        Ok(())
     }
-    if cancel() {
-        return Err(NodeError::Cancelled);
-    }
-    // Water edges and coastline.
-    if let Some(wf) = water {
-        let lines: Vec<Contour> = contour::trace(wf, &[0.5], cancel)?
-            .iter()
-            .map(|c| contour::simplify(c, tol))
-            .collect();
-        write_group(
-            w,
-            "water",
-            st.water_line,
-            1.0,
-            lw,
-            lines.iter(),
-            &tf,
-            &mut SvgStats::default(),
-        )?;
-    }
-    if s.sea && lo < sheet.sea_level && sheet.sea_level <= hi {
-        let lines: Vec<Contour> = contour::trace(height, &[sheet.sea_level], cancel)?
-            .iter()
-            .map(|c| contour::simplify(c, tol))
-            .collect();
-        write_group(
-            w,
-            "coast",
-            st.coast,
-            1.0,
-            1.5 * lw,
-            lines.iter(),
-            &tf,
-            &mut SvgStats::default(),
-        )?;
-    }
-    // Labels.
-    let labels = place_labels(&FieldSampler::new(height), s, sheet, seed, sheet.rect);
-    stats.labels = labels.len();
-    if !labels.is_empty() {
-        let fs = s.label_size * unit_px;
-        writeln!(
-            w,
+
+    /// The height labels: text along the contour with a paper halo.
+    fn labels(&mut self, labels: &[Label], s: &Settings) -> Result<(), NodeError> {
+        if labels.is_empty() {
+            return Ok(());
+        }
+        let st = &s.style;
+        let fs = s.label_size * self.unit_px;
+        self.line(format_args!(
             r#"<g id="labels" font-family="sans-serif" font-size="{}" fill="{}" stroke="{}" stroke-width="{}" stroke-opacity="0.8" paint-order="stroke" text-anchor="middle" dominant-baseline="central">"#,
-            num(fs * 1.35),
+            num(fs * FONT_EM),
             hex(st.text),
             hex(st.paper),
             num(0.45 * fs)
-        )
-        .map_err(fail)?;
-        for l in &labels {
-            let p = tf(l.pos);
+        ))?;
+        for l in labels {
+            let p = self.tf(l.pos);
             let deg = fmath::atan2_64(-l.dir[1], l.dir[0]).to_degrees();
-            writeln!(
-                w,
+            self.line(format_args!(
                 r#"<text x="{}" y="{}" transform="rotate({} {} {})">{}</text>"#,
                 num(p[0]),
                 num(p[1]),
@@ -241,34 +313,26 @@ pub fn export_svg(
                 num(p[0]),
                 num(p[1]),
                 escape(&l.text)
-            )
-            .map_err(fail)?;
+            ))?;
         }
-        writeln!(w, "</g>").map_err(fail)?;
+        self.line(format_args!("</g>"))
     }
-    // Scale bar and north arrow.
-    let furn = furniture(s, sheet);
-    if !furn.is_empty() {
-        writeln!(w, r#"<g id="furniture">"#).map_err(fail)?;
-        for sh in &furn {
+
+    /// The scale bar and the north arrow.
+    fn furniture(&mut self, shapes: &[Shape], s: &Settings) -> Result<(), NodeError> {
+        if shapes.is_empty() {
+            return Ok(());
+        }
+        let st = &s.style;
+        self.line(format_args!(r#"<g id="furniture">"#))?;
+        for sh in shapes {
             match sh {
-                Shape::Fill { poly, ink, alpha } => {
-                    let pts: Vec<String> = poly
-                        .iter()
-                        .map(|p| {
-                            let q = tf(*p);
-                            format!("{},{}", num(q[0]), num(q[1]))
-                        })
-                        .collect();
-                    writeln!(
-                        w,
-                        r#"<polygon points="{}" fill="{}" fill-opacity="{}"/>"#,
-                        pts.join(" "),
-                        hex(ink.rgb(st)),
-                        num(*alpha as f64)
-                    )
-                    .map_err(fail)?;
-                }
+                Shape::Fill { poly, ink, alpha } => self.line(format_args!(
+                    r#"<polygon points="{}" fill="{}" fill-opacity="{}"/>"#,
+                    self.points_attr(poly),
+                    hex(ink.rgb(st)),
+                    num(*alpha as f64)
+                ))?,
                 Shape::Stroke {
                     pts,
                     width,
@@ -276,21 +340,12 @@ pub fn export_svg(
                     closed,
                 } => {
                     let tag = if *closed { "polygon" } else { "polyline" };
-                    let p: Vec<String> = pts
-                        .iter()
-                        .map(|p| {
-                            let q = tf(*p);
-                            format!("{},{}", num(q[0]), num(q[1]))
-                        })
-                        .collect();
-                    writeln!(
-                        w,
+                    self.line(format_args!(
                         r#"<{tag} points="{}" fill="none" stroke="{}" stroke-width="{}"/>"#,
-                        p.join(" "),
+                        self.points_attr(pts),
                         hex(ink.rgb(st)),
-                        num(width * k)
-                    )
-                    .map_err(fail)?;
+                        num(width * self.k)
+                    ))?
                 }
                 Shape::Text {
                     text,
@@ -298,24 +353,80 @@ pub fn export_svg(
                     size,
                     ink,
                 } => {
-                    let q = tf(*pos);
-                    writeln!(
-                        w,
+                    let q = self.tf(*pos);
+                    self.line(format_args!(
                         r#"<text x="{}" y="{}" font-family="sans-serif" font-size="{}" fill="{}" text-anchor="middle" dominant-baseline="central">{}</text>"#,
                         num(q[0]),
                         num(q[1]),
-                        num(size * k * 1.35),
+                        num(size * self.k * FONT_EM),
                         hex(ink.rgb(st)),
                         escape(text)
-                    )
-                    .map_err(fail)?;
+                    ))?
                 }
             }
         }
-        writeln!(w, "</g>").map_err(fail)?;
+        self.line(format_args!("</g>"))
     }
-    writeln!(w, "</svg>").map_err(fail)?;
-    Ok((o, stats))
+
+    /// One group of contour lines as `<path>` elements; counts them in `stats`.
+    fn group<'c>(
+        &mut self,
+        id: &str,
+        col: [f32; 3],
+        alpha: f32,
+        width: f64,
+        lines: impl Iterator<Item = &'c Contour>,
+        stats: &mut SvgStats,
+    ) -> Result<(), NodeError> {
+        self.line(format_args!(
+            r#"<g id="{id}" fill="none" stroke="{}" stroke-opacity="{}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round">"#,
+            hex(col),
+            num(alpha as f64),
+            num(width)
+        ))?;
+        for c in lines {
+            if c.points.len() < 2 {
+                continue;
+            }
+            let d = self.path_data(c);
+            self.line(format_args!(r#"<path d="{d}"/>"#))?;
+            stats.contours += 1;
+            stats.closed += c.closed as usize;
+            stats.points += c.points.len();
+        }
+        self.line(format_args!("</g>"))
+    }
+
+    /// The `d` attribute of a contour: `M x y L x y ...`, `Z` when closed.
+    fn path_data(&self, c: &Contour) -> String {
+        let mut d = String::new();
+        for (i, p) in c.points.iter().enumerate() {
+            let q = self.tf(*p);
+            let _ = write!(
+                d,
+                "{}{} {}",
+                if i == 0 { "M" } else { "L" },
+                num(q[0]),
+                num(q[1])
+            );
+        }
+        if c.closed {
+            d.push('Z');
+        }
+        d
+    }
+
+    /// The contours of `field` at `levels`, each simplified.
+    fn simplified_contours(
+        &self,
+        field: &Field,
+        levels: &[f64],
+    ) -> Result<Vec<Contour>, NodeError> {
+        Ok(contour::trace(field, levels, self.cancel)?
+            .iter()
+            .map(|c| contour::simplify(c, self.tol))
+            .collect())
+    }
 }
 
 /// The finite min and max of channel 0 (0..0 when there is none).
@@ -330,53 +441,6 @@ fn finite_range(f: &Field) -> (f64, f64) {
         }
     }
     if lo > hi { (0.0, 0.0) } else { (lo, hi) }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn write_group<'a>(
-    w: &mut String,
-    id: &str,
-    col: [f32; 3],
-    alpha: f32,
-    width: f64,
-    lines: impl Iterator<Item = &'a Contour>,
-    tf: &dyn Fn([f64; 2]) -> [f64; 2],
-    stats: &mut SvgStats,
-) -> Result<(), NodeError> {
-    let fail = |e: std::fmt::Error| NodeError::Failed(format!("svg: {e}"));
-    writeln!(
-        w,
-        r#"<g id="{id}" fill="none" stroke="{}" stroke-opacity="{}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round">"#,
-        hex(col),
-        num(alpha as f64),
-        num(width)
-    )
-    .map_err(fail)?;
-    for c in lines {
-        if c.points.len() < 2 {
-            continue;
-        }
-        let mut d = String::new();
-        for (i, p) in c.points.iter().enumerate() {
-            let q = tf(*p);
-            let _ = write!(
-                d,
-                "{}{} {}",
-                if i == 0 { "M" } else { "L" },
-                num(q[0]),
-                num(q[1])
-            );
-        }
-        if c.closed {
-            d.push('Z');
-        }
-        writeln!(w, r#"<path d="{d}"/>"#).map_err(fail)?;
-        stats.contours += 1;
-        stats.closed += c.closed as usize;
-        stats.points += c.points.len();
-    }
-    writeln!(w, "</g>").map_err(fail)?;
-    Ok(())
 }
 
 #[cfg(test)]
