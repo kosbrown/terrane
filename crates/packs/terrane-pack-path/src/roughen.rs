@@ -507,6 +507,32 @@ fn fractal_base(d: &Dense, spacing: f64) -> Vec<Pt> {
     out
 }
 
+/// The segment set of the polyline through `pts` with its first `segs` edges (`segs` =
+/// `pts.len()` for a closed line), and the segment id of every edge.
+fn segment_set(pts: Vec<DVec2>, segs: usize) -> (SegSet, Vec<u32>) {
+    let n = pts.len();
+    let lens = (0..segs).map(|i| pts[i].distance(pts[(i + 1) % n]));
+    let cell = cell_for(lens);
+    let mut set = SegSet::new(pts, cell);
+    let seg_ids: Vec<u32> = (0..segs)
+        .map(|i| set.add_seg(i as u32, ((i + 1) % n) as u32))
+        .collect();
+    (set, seg_ids)
+}
+
+/// The first of the scale factors 1, 1/2, 1/4, ... ([`MAX_HALVINGS`] halvings) that `fits`
+/// accepts, tried in that order; `None` when none fits.
+fn first_free_halving(mut fits: impl FnMut(f64) -> bool) -> Option<f64> {
+    let mut f = 1.0;
+    for _ in 0..=MAX_HALVINGS {
+        if fits(f) {
+            return Some(f);
+        }
+        f *= 0.5;
+    }
+    None
+}
+
 fn fractal(
     d: &Dense,
     curve: u32,
@@ -535,11 +561,7 @@ fn fractal(
         }
         cancel()?;
         let n = cur.len();
-        let lens = (0..segs).map(|i| cur[i].pos.distance(cur[(i + 1) % n].pos));
-        let mut set = SegSet::new(cur.iter().map(|p| p.pos).collect(), cell_for(lens));
-        let seg_ids: Vec<u32> = (0..segs)
-            .map(|i| set.add_seg(i as u32, ((i + 1) % n) as u32))
-            .collect();
+        let (mut set, seg_ids) = segment_set(cur.iter().map(|p| p.pos).collect(), segs);
         let scale = fmath::powi64(roughness, lvl as i32);
         let mut next = Vec::with_capacity(n + segs);
         for i in 0..segs {
@@ -560,20 +582,12 @@ fn fractal(
                 0,
             );
             let off = scale * p0.root * to_signed(h) as f64;
-            let mut dev = sag + left_normal(seg) * off;
+            let dev = sag + left_normal(seg) * off;
             set.alive[seg_ids[i] as usize] = false;
-            let mut tries = 0;
-            let pos = loop {
-                let c = mid + dev;
-                if !set.chain_meets(&[p0.pos, c, p1.pos], (i as u32, j as u32)) {
-                    break c;
-                }
-                if tries == MAX_HALVINGS {
-                    break mid;
-                }
-                tries += 1;
-                dev *= 0.5;
-            };
+            let pos = first_free_halving(|f| {
+                !set.chain_meets(&[p0.pos, mid + dev * f, p1.pos], (i as u32, j as u32))
+            })
+            .map_or(mid, |f| mid + dev * f);
             let v = set.add_vertex(pos);
             set.add_seg(i as u32, v);
             set.add_seg(v, j as u32);
@@ -607,9 +621,13 @@ struct Bend {
     amp: f64,
 }
 
+/// Span of the bend lengths and amplitudes at variation 1: each is scaled by `1 + 0.8 v h`
+/// with `h` in -1..1 (see the module doc).
+const VARIATION_SPAN: f64 = 0.8;
+
 fn bends(total: f64, curve: u32, seed: u64, wavelength: f64, amplitude: f64, v: f64) -> Vec<Bend> {
     // the shortest bend is 0.5 x wavelength x (1 - 0.8 v); keep within the point budget
-    let shortest = 0.5 * wavelength * (1.0 - 0.8 * v);
+    let shortest = 0.5 * wavelength * (1.0 - VARIATION_SPAN * v);
     let max_bends = MAX_POINTS / (BEND_SAMPLES + 1);
     let stretch = (total / shortest / max_bends as f64).max(1.0);
     let first_sign = if hash(seed, SALT_MEANDER, 0, curve as i64, 2) & 1 == 0 {
@@ -623,12 +641,12 @@ fn bends(total: f64, curve: u32, seed: u64, wavelength: f64, amplitude: f64, v: 
     while s < total {
         let hl = to_signed(hash(seed, SALT_MEANDER, k, curve as i64, 0)) as f64;
         let ha = to_signed(hash(seed, SALT_MEANDER, k, curve as i64, 1)) as f64;
-        let len = 0.5 * wavelength * stretch * (1.0 + 0.8 * v * hl);
+        let len = 0.5 * wavelength * stretch * (1.0 + VARIATION_SPAN * v * hl);
         let sign = if k % 2 == 0 { first_sign } else { -first_sign };
         out.push(Bend {
             start: s,
             len,
-            amp: sign * amplitude * (1.0 + 0.8 * v * ha),
+            amp: sign * amplitude * (1.0 + VARIATION_SPAN * v * ha),
         });
         s += len;
         k += 1;
@@ -636,6 +654,7 @@ fn bends(total: f64, curve: u32, seed: u64, wavelength: f64, amplitude: f64, v: 
     out
 }
 
+/// Smoothstep of `x` clamped to 0..1, in f64 (the taper of the bends at the ends).
 #[inline]
 fn smooth01(x: f64) -> f64 {
     let t = x.clamp(0.0, 1.0);
@@ -703,11 +722,7 @@ fn meander(
         return Ok(pts);
     }
     let segs = if d.closed { n } else { n - 1 };
-    let lens = (0..segs).map(|i| pts[i].pos.distance(pts[(i + 1) % n].pos));
-    let mut set = SegSet::new(pts.iter().map(|p| p.pos).collect(), cell_for(lens));
-    let seg_ids: Vec<u32> = (0..segs)
-        .map(|i| set.add_seg(i as u32, ((i + 1) % n) as u32))
-        .collect();
+    let (mut set, seg_ids) = segment_set(pts.iter().map(|p| p.pos).collect(), segs);
     // which bend each sample is in
     let bend_at = |a: f64| -> usize {
         let i = bs.partition_point(|b| b.start <= a);
@@ -756,23 +771,16 @@ fn meander(
             for &s in killed {
                 set.alive[s as usize] = false;
             }
-            let mut f = 1.0;
-            let mut tries = 0;
+            // the last chain tried is the accepted one
             let mut chain = Vec::with_capacity(inner.len() + 2);
-            let accepted = loop {
+            let accepted = first_free_halving(|f| {
                 chain.clear();
                 chain.push(pts[i].pos);
                 chain.extend(moved.iter().map(|&(p, o)| p + o * f));
                 chain.push(pts[ej].pos);
-                if !set.chain_meets(&chain, (i as u32, ej as u32)) {
-                    break true;
-                }
-                if tries == MAX_HALVINGS {
-                    break false;
-                }
-                tries += 1;
-                f *= 0.5;
-            };
+                !set.chain_meets(&chain, (i as u32, ej as u32))
+            })
+            .is_some();
             if accepted {
                 let mut prev = i as u32;
                 for (q, &k) in inner.iter().enumerate() {
