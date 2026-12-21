@@ -16,6 +16,7 @@
 
 use terrane_core::error::NodeError;
 use terrane_core::ops::par;
+use terrane_core::region::Region;
 
 /// The relaxation rule of one step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,6 +91,17 @@ pub struct Grid {
     pub h: usize,
     /// Cell size in metres.
     pub px: f32,
+}
+
+impl Grid {
+    /// The grid of the pixels of `r`.
+    pub fn of(r: &Region) -> Grid {
+        Grid {
+            w: r.w as usize,
+            h: r.h as usize,
+            px: r.px as f32,
+        }
+    }
 }
 
 /// `steps` steps of `rule` on `grid`. `bed` is fixed; `layer` (at least
