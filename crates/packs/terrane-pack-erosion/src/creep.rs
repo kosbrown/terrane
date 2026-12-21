@@ -54,6 +54,15 @@ pub struct CreepGrid {
 }
 
 impl CreepGrid {
+    /// The grid of a region.
+    pub fn of(r: terrane_core::region::Region) -> Self {
+        CreepGrid {
+            w: r.w as usize,
+            h: r.h as usize,
+            px: r.px,
+        }
+    }
+
     fn len(&self) -> usize {
         self.w * self.h
     }
@@ -177,7 +186,6 @@ pub fn step(
             g.w, g.h
         )));
     }
-    let w = g.w;
     let sc = sc.max(1e-6);
     // slopes are differences per pixel; r^2 = |grad|^2 / (sc px)^2
     let inv_sc2 = 1.0 / (sc * sc * g.px * g.px);
@@ -200,8 +208,15 @@ pub fn step(
             c * d
         }
     };
-    // cross differences (per pixel) of every cell: along x and along y
-    let cross: Vec<[f64; 2]> = par::map_chunks(g.h, CHUNK_ROWS, |r| {
+    let cross = cross_differences(g, h);
+    let (fx, fy) = face_transfers(g, h, &cross, face);
+    Ok(apply_divergence(g, h, &fx, &fy, fixed))
+}
+
+/// The cross differences (per pixel) of every cell: along x and along y.
+fn cross_differences(g: CreepGrid, h: &[f64]) -> Vec<[f64; 2]> {
+    let w = g.w;
+    par::map_chunks(g.h, CHUNK_ROWS, |r| {
         let mut out = Vec::with_capacity(r.len() * w);
         for y in r {
             let (ylo, yhi, iy) = span(y, g.h);
@@ -216,8 +231,18 @@ pub fn step(
         }
         out
     })
-    .concat();
-    // transfers across the east face (fx) and the north face (fy) of every cell
+    .concat()
+}
+
+/// The transfers across the east face (`fx`) and the north face (`fy`) of every cell, by
+/// `face(i, j, d2)` with the squared face gradient `d2`; 0 at the grid edge.
+fn face_transfers(
+    g: CreepGrid,
+    h: &[f64],
+    cross: &[[f64; 2]],
+    face: impl Fn(usize, usize, f64) -> f64 + Sync,
+) -> (Vec<f64>, Vec<f64>) {
+    let w = g.w;
     let parts = par::map_chunks(g.h, CHUNK_ROWS, |r| {
         let mut fx = Vec::with_capacity(r.len() * w);
         let mut fy = Vec::with_capacity(r.len() * w);
@@ -244,12 +269,26 @@ pub fn step(
         }
         (fx, fy)
     });
-    let mut fx = Vec::with_capacity(n);
-    let mut fy = Vec::with_capacity(n);
+    let mut fx = Vec::with_capacity(g.len());
+    let mut fy = Vec::with_capacity(g.len());
     for (a, b) in parts {
         fx.extend(a);
         fy.extend(b);
     }
+    (fx, fy)
+}
+
+/// The new heights from the face transfers: each cell gains what flows in and loses what
+/// flows out; the fixed cells keep their height and export what they receive. Returns the
+/// heights and the exported volume (m^3).
+fn apply_divergence(
+    g: CreepGrid,
+    h: &[f64],
+    fx: &[f64],
+    fy: &[f64],
+    fixed: &[bool],
+) -> (Vec<f64>, f64) {
+    let w = g.w;
     let cell = g.px * g.px;
     let parts = par::map_chunks(g.h, CHUNK_ROWS, |r| {
         let mut out = Vec::with_capacity(r.len() * w);
@@ -274,13 +313,13 @@ pub fn step(
         }
         (out, gone)
     });
-    let mut out = Vec::with_capacity(n);
+    let mut out = Vec::with_capacity(g.len());
     let mut exported = 0.0f64;
     for (v, e) in parts {
         out.extend(v);
         exported += e;
     }
-    Ok((out, exported))
+    (out, exported)
 }
 
 /// The creep of one solve iteration on f32 heights (worked in f64): the steps of

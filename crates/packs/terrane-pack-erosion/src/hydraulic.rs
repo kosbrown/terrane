@@ -37,16 +37,16 @@
 //!   edge and the sea. With None and no outlets the result is the same bits as before.
 
 use crate::common::{
-    AutoBedrock, Cancel, angle, bedrock_on, box_down, channel, clamp_to_floor, crop_vec, field_of,
-    finite_copy, flag, floor_of, flow_mask, input, int, local_levels, mask_on, mask_set, metres,
-    number, onto, onto_linear, onto_smooth, relax_floored, same_px, sim_res_param, soft_mask,
-    tan_deg, up_linear,
+    AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
+    clamp_to_floor, crop_vec, field_of, finite_copy, flag, floor_of, flow_mask, input, int,
+    local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth,
+    relax_with_floor, same_px, sim_res_param, soft_mask, tan_deg, up_linear,
 };
 use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg};
 use crate::incise::incise;
-use crate::stream::{self, StreamCfg, StreamExtra, StreamIn};
-use crate::talus::{self, Grid};
+use crate::stream::{self, StreamCfg, StreamExtra, StreamIn, StreamOut};
+use crate::talus::Grid;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
@@ -57,6 +57,7 @@ use terrane_core::ops::{fmath, hash};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::world::WorldInfo;
 
 /// `K dt` per iteration at erosion strength 1.
 pub const KDT_PER_STRENGTH: f64 = 0.015;
@@ -495,8 +496,19 @@ pub fn halo_px(v: Variant) -> u32 {
     LEVELS[0] * (per + 1) + per + drops + 8
 }
 
+/// The flow mask is full at a drainage area of the world area divided by this: a sixteenth of
+/// the world, the size of a main river's basin.
+const FULL_FLOW_DIVISOR: f64 = 16.0;
+
+/// Smallest full-flow drainage area (m^2, 10 ha), so a small world still has streams.
+const MIN_FULL_FLOW_M2: f64 = 1e5;
+
+/// Shortest flow vector (after the resampling) that still has a direction.
+const MIN_DIR_LEN: f32 = 1e-6;
+
+/// Natural log of the drainage area (m^2) at which the flow mask is full.
 fn ln_full(world_w: f64) -> f32 {
-    fmath::ln64((world_w * world_w / 16.0).max(1e5)) as f32
+    fmath::ln64((world_w * world_w / FULL_FLOW_DIVISOR).max(MIN_FULL_FLOW_M2)) as f32
 }
 
 fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeError> {
@@ -506,31 +518,16 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
         .ok_or_else(|| NodeError::MissingInput("height".into()))?
         .clone();
     let p = h.region;
-    let world = ctx.world().clone();
-    let sim_res = (world.rect.size().x / p.px).round().max(1.0) as u32;
-    let cfg = StreamCfg {
-        kdt: s.kdt,
-        m: 0.5,
-        deposition: s.deposition,
-        iterations: s.iterations,
-        fine_iterations: (s.iterations / 4).max(2),
-        talus: s.talus,
-        thermal_iterations: if v == Variant::Hydraulic {
-            SOLVE_THERMAL_STEPS
+    let cfg = stream_cfg(&s, v, ctx.world(), p);
+    // Cut Deepen has no Loose and no Outlets input
+    let extra_input = |ctx: &PrepareCtx, id: &str| {
+        if v == Variant::Hydraulic {
+            ctx.field(id).cloned()
         } else {
-            0
-        },
-        collapse: v == Variant::CutDeepen,
-        seed: s.seed,
-        base_res: BASE_RES,
-        sim_res,
-        sea_level: world.sea_level,
+            None
+        }
     };
-    let loose = if v == Variant::Hydraulic {
-        ctx.field("loose").cloned()
-    } else {
-        None
-    };
+    let loose = extra_input(ctx, "loose");
     let (hard, rain, area) = (
         ctx.field("hardness").cloned(),
         ctx.field("rain").cloned(),
@@ -548,38 +545,8 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     } else {
         CreepCfg::OFF
     };
-    let bed_in = ctx.field("bedrock").cloned();
-    let bedrock: Option<Field> = match s.bedrock {
-        BedrockMode::None => {
-            if bed_in.is_some() {
-                ctx.warn(
-                    "Bedrock: the Bedrock input is connected but the mode is None, so it is \
-                     not used."
-                        .into(),
-                );
-            }
-            None
-        }
-        BedrockMode::Input => {
-            if bed_in.is_none() {
-                ctx.warn("Bedrock: the mode is Input but the Bedrock input is empty.".into());
-            }
-            bed_in
-        }
-        BedrockMode::Auto(a) => {
-            let hv = finite_copy(&h);
-            Some(field_of(
-                FieldKind::Height,
-                p,
-                a.bedrock(&hv, p.w as usize, p.h as usize, p.px),
-            )?)
-        }
-    };
-    let outlets = if v == Variant::Hydraulic {
-        ctx.field("outlets").cloned()
-    } else {
-        None
-    };
+    let bedrock = bedrock_field(ctx, s.bedrock, &h)?;
+    let outlets = extra_input(ctx, "outlets");
     let extra = StreamExtra {
         bedrock: bedrock.as_ref(),
         outlets: outlets.as_ref(),
@@ -603,29 +570,8 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     }
     let h_in = finite_copy(&h);
     let mut h_out = out.height.clone();
-    if s.preserve {
-        let wear: f64 = h_out
-            .iter()
-            .zip(&h_in)
-            .map(|(o, i)| (*i - *o).max(0.0) as f64)
-            .sum();
-        let dep: f64 = h_out
-            .iter()
-            .zip(&h_in)
-            .map(|(o, i)| (*o - *i).max(0.0) as f64)
-            .sum();
-        if dep > 0.0 {
-            let k = wear / dep;
-            for (o, i) in h_out.iter_mut().zip(&h_in) {
-                if *o > *i {
-                    *o = (*i as f64 + (*o - *i) as f64 * k) as f32;
-                }
-            }
-        } else if wear > 0.0 {
-            ctx.warn(
-                "Preserve volume: nothing was deposited, so the wear could not be kept.".into(),
-            );
-        }
+    if s.preserve && !preserve_volume(&mut h_out, &h_in) {
+        ctx.warn("Preserve volume: nothing was deposited, so the wear could not be kept.".into());
     }
     let cell = p.px * p.px;
     let volume_delta: f64 = h_out
@@ -637,6 +583,105 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     ctx.stat("volume_delta", volume_delta);
     ctx.stat("exported_m3", out.exported);
     ctx.stat("levels", out.levels as f64);
+    hydro_state(out, h_in, &h_out, s.kdt, volume_delta)
+}
+
+/// The settings of the solve for the node settings `s` of variant `v`, on the prepare
+/// region `p` of the world `world`.
+fn stream_cfg(s: &Settings, v: Variant, world: &WorldInfo, p: Region) -> StreamCfg {
+    let sim_res = (world.rect.size().x / p.px).round().max(1.0) as u32;
+    StreamCfg {
+        kdt: s.kdt,
+        m: 0.5,
+        deposition: s.deposition,
+        iterations: s.iterations,
+        fine_iterations: (s.iterations / 4).max(2),
+        talus: s.talus,
+        thermal_iterations: if v == Variant::Hydraulic {
+            SOLVE_THERMAL_STEPS
+        } else {
+            0
+        },
+        collapse: v == Variant::CutDeepen,
+        seed: s.seed,
+        base_res: BASE_RES,
+        sim_res,
+        sea_level: world.sea_level,
+    }
+}
+
+/// The bedrock of the solve for the bedrock mode (HR9): the Bedrock input, the automatic
+/// bedrock of the heights `h`, or none. Warns when the mode and the input disagree.
+fn bedrock_field(
+    ctx: &mut PrepareCtx,
+    mode: BedrockMode,
+    h: &Field,
+) -> Result<Option<Field>, NodeError> {
+    let bed_in = ctx.field("bedrock").cloned();
+    Ok(match mode {
+        BedrockMode::None => {
+            if bed_in.is_some() {
+                ctx.warn(
+                    "Bedrock: the Bedrock input is connected but the mode is None, so it is \
+                     not used."
+                        .into(),
+                );
+            }
+            None
+        }
+        BedrockMode::Input => {
+            if bed_in.is_none() {
+                ctx.warn("Bedrock: the mode is Input but the Bedrock input is empty.".into());
+            }
+            bed_in
+        }
+        BedrockMode::Auto(a) => {
+            let p = h.region;
+            let hv = finite_copy(h);
+            Some(field_of(
+                FieldKind::Height,
+                p,
+                a.bedrock(&hv, p.w as usize, p.h as usize, p.px),
+            )?)
+        }
+    })
+}
+
+/// Preserve volume: scale the deposits of `h_out` (above the input `h_in`) so that they hold
+/// the volume of the wear. Returns false when there is wear but no deposit to scale.
+fn preserve_volume(h_out: &mut [f32], h_in: &[f32]) -> bool {
+    let wear: f64 = h_out
+        .iter()
+        .zip(h_in)
+        .map(|(o, i)| (*i - *o).max(0.0) as f64)
+        .sum();
+    let dep: f64 = h_out
+        .iter()
+        .zip(h_in)
+        .map(|(o, i)| (*o - *i).max(0.0) as f64)
+        .sum();
+    if dep > 0.0 {
+        let k = wear / dep;
+        for (o, i) in h_out.iter_mut().zip(h_in) {
+            if *o > *i {
+                *o = (*i as f64 + (*o - *i) as f64 * k) as f32;
+            }
+        }
+        true
+    } else {
+        wear <= 0.0
+    }
+}
+
+/// The prepare state from the solve `out`, the input `h_in` and the output `h_out` at S.
+fn hydro_state(
+    out: StreamOut,
+    h_in: Vec<f32>,
+    h_out: &[f32],
+    kdt: f64,
+    volume_delta: f64,
+) -> Result<GlobalState, NodeError> {
+    let p = out.region;
     let delta: Vec<f32> = h_out.iter().zip(&h_in).map(|(o, i)| o - i).collect();
     let wear: Vec<f32> = delta.iter().map(|d| (-d).max(0.0)).collect();
     let dep: Vec<f32> = delta.iter().map(|d| d.max(0.0)).collect();
@@ -659,7 +704,7 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
         deposit: Arc::new(field_of(FieldKind::Height, p, dep)?),
         sediment: Arc::new(field_of(FieldKind::Mask, p, sed)?),
         soil: Arc::new(field_of(FieldKind::Height, p, out.soil)?),
-        kdt: s.kdt,
+        kdt,
         volume_delta,
     }))
 }
@@ -696,8 +741,8 @@ fn floor_on(
 /// Work region, heights and local change of the tile phase.
 type LocalResult = (Region, Vec<f32>, Vec<f32>);
 
-/// The heights of the tile phase on the input's padded region: `(height, local change)`;
-/// `None` when the fast path applies.
+/// The heights of the tile phase on the input's padded region: `(work region, height, local
+/// change)`; `None` when the fast path applies.
 fn local_passes(
     ctx: &EvalCtx,
     st: &HydroState,
@@ -780,14 +825,14 @@ fn local_passes(
         if let Some(fl) = &floor {
             clamp_to_floor(&mut h, fl);
         }
-        let g = Grid {
-            w: wj.w as usize,
-            h: wj.h as usize,
-            px: wj.px,
-        };
+        let g = Grid::of(wj);
         let sqrt_a: Vec<f32> = ln_a.data().iter().map(|l| fmath::exp(0.5 * l)).collect();
         let kdt: Vec<f32> = (0..n)
-            .map(|i| (st.kdt * s.incision as f64) as f32 * (1.0 - 0.8 * hard_j[i]) * area_j[i])
+            .map(|i| {
+                (st.kdt * s.incision as f64) as f32
+                    * (1.0 - HARDNESS_RESISTANCE as f32 * hard_j[i])
+                    * area_j[i]
+            })
             .collect();
         let dirs: Vec<[f32; 2]> = (0..n)
             .map(|i| [dir_f.data()[2 * i], dir_f.data()[2 * i + 1]])
@@ -811,29 +856,17 @@ fn local_passes(
                 clamp_to_floor(&mut h, fl);
             }
         }
-        h = match &floor {
-            None => talus::relax(
-                g,
-                &h,
-                s.talus,
-                0.2,
-                Some(&area_j),
-                THERMAL_STEPS,
-                None,
-                |_| ctx.cancelled(),
-            )?,
-            Some(fl) => relax_floored(
-                g,
-                &h,
-                s.talus,
-                0.2,
-                Some(&area_j),
-                THERMAL_STEPS,
-                fl,
-                None,
-                |_| ctx.cancelled(),
-            )?,
-        };
+        h = relax_with_floor(
+            g,
+            &h,
+            s.talus,
+            RELAX_RATE,
+            Some(&area_j),
+            THERMAL_STEPS,
+            floor.as_deref(),
+            None,
+            |_| ctx.cancelled(),
+        )?;
         let local: Vec<f32> = h.iter().zip(&base).map(|(a, b)| a - b).collect();
         if li + 1 == levels.len() {
             last = Some((wj, h, local));
@@ -908,7 +941,7 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
             for i in 0..n {
                 let (x, y) = (dir_s.data()[2 * i], dir_s.data()[2 * i + 1]);
                 let l = (x * x + y * y).sqrt();
-                if l > 1e-6 {
+                if l > MIN_DIR_LEN {
                     dir.data_mut()[2 * i] = x / l;
                     dir.data_mut()[2 * i + 1] = y / l;
                 }

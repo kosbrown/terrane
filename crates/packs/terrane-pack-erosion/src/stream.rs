@@ -50,7 +50,10 @@
 //! global order on the calling thread; routing, the relaxation and the resampling use
 //! `ops::par`. The result does not depend on the thread count.
 
-use crate::common::{D8_LEN, bedrock_on, clamp_to_floor, finite_copy, floor_of, relax_floored};
+use crate::common::{
+    D8_LEN, HARDNESS_RESISTANCE, RELAX_RATE, bedrock_on, clamp_to_floor, finite_copy, floor_of,
+    relax_with_floor,
+};
 use crate::creep::{self, CreepCfg, CreepGrid};
 use crate::talus;
 use terrane_core::error::NodeError;
@@ -267,316 +270,527 @@ pub fn solve_ext(
     extra: &StreamExtra,
     cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
 ) -> Result<StreamOut, NodeError> {
-    let p = inp.height.region;
-    let f = base_factor(cfg.sim_res, cfg.base_res);
-    let mut k = f.trailing_zeros();
-    let mut base = inner_coarse(&p, f);
-    if base.w < 4 || base.h < 4 {
-        k = 0;
-        base = p;
-    }
-    let total = (cfg.iterations + k * cfg.fine_iterations).max(1) as f32;
-    let mut done = 0u32;
+    let (base, k) = base_level(&inp.height.region, cfg);
+    let solver = Solver {
+        inp: *inp,
+        cfg: *cfg,
+        creep: *creep_cfg,
+        extra: *extra,
+    };
+    let mut run = Run {
+        cancel,
+        done: 0,
+        total: (cfg.iterations + k * cfg.fine_iterations).max(1) as f32,
+        exported: 0.0,
+        creep_exported: 0.0,
+        creep_saturated: false,
+        sediment: Vec::new(),
+        last_area: Vec::new(),
+    };
     let mut prev: Option<Level> = None;
-    let mut exported = 0.0f64;
-    let mut creep_exported = 0.0f64;
-    let mut creep_saturated = false;
-    let mut sediment = Vec::new();
-    let mut last_area = Vec::new();
     for l in 0..=k {
-        let region = base.refine(1 << l);
-        let grid = Grid::of(&region)?;
-        let n = grid.len();
-        let px = region.px;
-        let cell = px * px;
-        let input = values_on(inp.height, region);
-        let mut h = match &prev {
-            None => input.clone(),
-            Some(pl) => {
-                let d: Vec<f32> = pl.h.iter().zip(&pl.input).map(|(a, b)| a - b).collect();
-                let df = Field::from_vec(FieldKind::Scalar, pl.region, 1, &d)?;
-                let up = resample(&df, region, Filter::CatmullRom);
-                input.iter().zip(up.data()).map(|(a, b)| a + b).collect()
-            }
-        };
-        // the floor of this level (HR9): the upsampled change never starts below it
-        let floor: Option<Vec<f32>> = extra
-            .bedrock
-            .map(|b| floor_of(&bedrock_on_area(b, region), &input));
-        if let Some(fl) = &floor {
+        prev = Some(solver.run_level(base.refine(1 << l), l, prev.as_ref(), &mut run)?);
+    }
+    let fin = prev.ok_or_else(|| NodeError::Failed("stream: no level".into()))?;
+    paste_finest(inp.height, &fin, run, k + 1)
+}
+
+/// Share of the way to the lowest donor up to which a deposit outside a lake may rise, so a
+/// deposit never makes a new pit.
+const DEPOSIT_DONOR_SHARE: f64 = 0.5;
+
+/// Loose-layer depth (m) at which the erodibility boost of the loose layer is full.
+const LOOSE_SATURATION_M: f32 = 10.0;
+
+/// Erodibility gain of a full loose layer: `K dt` grows up to `1 + LOOSE_BOOST` times.
+const LOOSE_BOOST: f64 = 2.0;
+
+/// Collapse steps after every iteration of Cut Deepen.
+const COLLAPSE_STEPS: u32 = 2;
+
+/// Smallest drainage area (m^2) before the logarithm of the `ln_area` output.
+const MIN_AREA_M2: f64 = 1e-6;
+
+/// The settings and inputs of one solve.
+struct Solver<'a> {
+    inp: StreamIn<'a>,
+    cfg: StreamCfg,
+    creep: CreepCfg,
+    extra: StreamExtra<'a>,
+}
+
+/// The running state of the solve over all levels: the progress, the cancel check and the
+/// results that are not per level.
+struct Run<'c> {
+    cancel: &'c mut dyn FnMut(f32) -> Result<(), NodeError>,
+    /// Iterations started so far, out of `total`.
+    done: u32,
+    total: f32,
+    /// Sediment that left through outlets (m^3).
+    exported: f64,
+    /// Soil that crept into outlets (m^3).
+    creep_exported: f64,
+    creep_saturated: bool,
+    /// Sediment flux of the last iteration (m^3).
+    sediment: Vec<f64>,
+    /// Drainage area of the last iteration (m^2), one cell in lakes.
+    last_area: Vec<f32>,
+}
+
+impl Run<'_> {
+    /// Report the progress and ask the caller whether to stop.
+    fn check(&mut self) -> Result<(), NodeError> {
+        (self.cancel)(self.done as f32 / self.total)
+    }
+}
+
+/// The fixed inputs of one level, on the level region.
+struct LevelInputs {
+    region: Region,
+    grid: Grid,
+    input: Vec<f32>,
+    /// Bedrock floor `min(bedrock, input)` (HR9).
+    floor: Option<Vec<f32>>,
+    /// Erodibility mask (the Area input).
+    area: Vec<f32>,
+    /// `K dt` per cell.
+    kdt: Vec<f64>,
+    /// Weight of the drainage area: rain times the cell area (m^2).
+    weight: Vec<f32>,
+    /// Outlets of the routing besides the grid edge: the sea and the painted outlets.
+    sea: Vec<bool>,
+    /// Outlets of the creep: the grid edge and `sea` (empty when the creep is off).
+    creep_fixed: Vec<bool>,
+    key: HashKey,
+}
+
+impl LevelInputs {
+    fn cell_area(&self) -> f64 {
+        self.region.px * self.region.px
+    }
+
+    fn outlets(&self) -> Outlets<'_> {
+        Outlets::edges_and_mask(&self.sea)
+    }
+
+    fn floor(&self) -> Option<&[f32]> {
+        self.floor.as_deref()
+    }
+}
+
+/// The routing of one iteration: receivers, their stack, the filled surface and the
+/// drainage area.
+struct Flow<'a> {
+    recv: &'a Receivers,
+    stack: Vec<u32>,
+    filled: &'a [f32],
+    acc: Vec<f32>,
+}
+
+/// The base region and the number of finer levels above it. With a base smaller than 4 cells
+/// across, the solve runs on the prepare region alone.
+fn base_level(p: &Region, cfg: &StreamCfg) -> (Region, u32) {
+    let f = base_factor(cfg.sim_res, cfg.base_res);
+    let base = inner_coarse(p, f);
+    if base.w < 4 || base.h < 4 {
+        (*p, 0)
+    } else {
+        (base, f.trailing_zeros())
+    }
+}
+
+impl Solver<'_> {
+    /// One level: the iterations, then the relaxation.
+    fn run_level(
+        &self,
+        region: Region,
+        l: u32,
+        prev: Option<&Level>,
+        run: &mut Run,
+    ) -> Result<Level, NodeError> {
+        let lv = self.level_inputs(region, l)?;
+        let mut h = level_start(prev, &lv.input, region)?;
+        // the upsampled change never starts below the floor (HR9)
+        if let Some(fl) = lv.floor() {
             clamp_to_floor(&mut h, fl);
         }
-        let hard = mask_or(inp.hardness, region, 0.0);
-        let rain = mask_or(inp.rain, region, 1.0);
-        let area = mask_or(inp.area, region, 1.0);
-        let loose: Vec<f32> = match inp.loose {
+        let mut recv = Receivers {
+            grid: lv.grid,
+            recv: vec![NONE; lv.grid.len()],
+        };
+        let mut soil = level_soil(prev, region)?;
+        run.creep_saturated |= self.creep.is_on() && self.creep.plan(region.px).saturated;
+        let iters = if l == 0 {
+            self.cfg.iterations
+        } else {
+            self.cfg.fine_iterations
+        };
+        for it in 0..iters.max(1) {
+            run.check()?;
+            run.done += 1;
+            let filled;
+            (recv, filled) = route_step(prev, &h, &lv)?;
+            if it >= iters {
+                break;
+            }
+            h = self.erode_iteration(&lv, &recv, &filled, &h, &mut soil, run)?;
+        }
+        if self.cfg.thermal_iterations > 0 {
+            h = relax_with_floor(
+                talus::Grid::of(region),
+                &h,
+                self.cfg.talus,
+                RELAX_RATE,
+                None,
+                self.cfg.thermal_iterations,
+                lv.floor(),
+                Some(&mut soil),
+                |_| run.check(),
+            )?;
+        }
+        Ok(Level {
+            region,
+            input: lv.input,
+            h,
+            recv,
+            soil,
+        })
+    }
+
+    fn level_inputs(&self, region: Region, l: u32) -> Result<LevelInputs, NodeError> {
+        let grid = Grid::of(&region)?;
+        let n = grid.len();
+        let cell = region.px * region.px;
+        let input = values_on(self.inp.height, region);
+        let floor = self
+            .extra
+            .bedrock
+            .map(|b| floor_of(&bedrock_on_area(b, region), &input));
+        let hard = mask_or(self.inp.hardness, region, 0.0);
+        let rain = mask_or(self.inp.rain, region, 1.0);
+        let area = mask_or(self.inp.area, region, 1.0);
+        let loose: Vec<f32> = match self.inp.loose {
             Some(f) => values_on(f, region).iter().map(|v| v.max(0.0)).collect(),
             None => vec![0.0; n],
         };
-        let kdt: Vec<f64> = (0..n)
-            .map(|i| {
-                let ls = fmath::saturate(loose[i] / 10.0) as f64;
-                cfg.kdt.max(0.0) * (1.0 - 0.8 * hard[i] as f64) * area[i] as f64 * (1.0 + 2.0 * ls)
-            })
-            .collect();
+        let kdt = erodibility(self.cfg.kdt, &hard, &area, &loose);
         let weight: Vec<f32> = rain.iter().map(|r| (*r as f64 * cell) as f32).collect();
-        let mut sea: Vec<bool> = input.iter().map(|v| *v <= cfg.sea_level).collect();
-        if let Some(o) = extra.outlets {
+        let mut sea: Vec<bool> = input.iter().map(|v| *v <= self.cfg.sea_level).collect();
+        if let Some(o) = self.extra.outlets {
             // painted outlets (HR9) join the sea
             for (s, v) in sea.iter_mut().zip(values_on(o, region)) {
                 *s |= v > OUTLET_THRESHOLD;
             }
         }
-        let outlets = Outlets::edges_and_mask(&sea);
-        let key = HashKey::for_region(cfg.seed, &region, 1 << l);
-        let iters = if l == 0 {
-            cfg.iterations
-        } else {
-            cfg.fine_iterations
-        };
-        let mut recv = Receivers {
-            grid,
-            recv: vec![NONE; n],
-        };
-        let mut soil = match &prev {
-            None => vec![0.0f32; n],
-            Some(pl) => {
-                let sf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.soil)?;
-                finite_copy(&resample(&sf, region, Filter::Bilinear))
-            }
-        };
-        let tg = talus::Grid {
-            w: grid.w as usize,
-            h: grid.h as usize,
-            px,
-        };
-        let cg = CreepGrid {
-            w: grid.w as usize,
-            h: grid.h as usize,
-            px,
-        };
-        let creep_on = creep_cfg.is_on();
-        // outlets of the creep: the grid edge and the sea (as the routing's outlets)
-        let creep_fixed: Vec<bool> = if creep_on {
-            (0..n)
-                .map(|i| {
-                    let (x, y) = (i % cg.w, i / cg.w);
-                    sea[i] || x == 0 || y == 0 || x + 1 == cg.w || y + 1 == cg.h
-                })
-                .collect()
+        let creep_fixed = if self.creep.is_on() {
+            edge_or(&sea, grid.w as usize, grid.h as usize)
         } else {
             Vec::new()
         };
-        creep_saturated |= creep_on && creep_cfg.plan(px).saturated;
-        for it in 0..iters.max(1) {
-            cancel(done as f32 / total)?;
-            done += 1;
-            // 1. route
-            let filled = match &prev {
-                None => {
-                    let fl = priority_flood(&h, grid, &outlets)?;
-                    recv = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?.0;
-                    fl.filled
-                }
-                Some(pl) => {
-                    let inh = inherit(
-                        &h,
-                        &region,
-                        &outlets,
-                        &pl.recv,
-                        &pl.region,
-                        &Router::Rho8(key),
-                    )?;
-                    recv = inh.receivers;
-                    inh.flood.filled
-                }
-            };
-            if it >= iters {
-                break;
-            }
-            cancel(done as f32 / total)?;
-            // 2. drainage area
-            let stack = recv.stack()?;
-            let acc = recv.accumulate(&stack, Some(&weight))?;
-            cancel(done as f32 / total)?;
-            // 3. implicit stream power, receivers first
-            let mut hn = h.clone();
-            for &c in &stack {
-                let c = c as usize;
-                let r = recv.recv[c];
-                if r == NONE {
-                    continue;
-                }
-                let hc = h[c] as f64;
-                let hr = hn[r as usize] as f64;
-                // standing water in a lake does not cut
-                if hc <= hr || kdt[c] <= 0.0 || filled[c] > h[c] + LAKE_DEPTH {
-                    continue;
-                }
-                let kdir = grid.direction(c as u32, r).unwrap_or(0);
-                let d = px * D8_LEN[kdir];
-                let a = acc[c].max(0.0) as f64;
-                let am = if cfg.m == 0.5 {
-                    a.sqrt()
-                } else {
-                    fmath::powf64(a, cfg.m)
-                };
-                let fk = kdt[c] * am / d;
-                hn[c] = ((hc + fk * hr) / (1.0 + fk)) as f32;
-                if let Some(fl) = &floor {
-                    // no cut below the bedrock (HR9)
-                    hn[c] = hn[c].max(fl[c]);
-                }
-            }
-            cancel(done as f32 / total)?;
-            // 4. deposition, donors first
-            let mut qs_in = vec![0.0f64; n];
-            let mut sed = vec![0.0f64; n];
-            for &c in stack.iter().rev() {
-                let c = c as usize;
-                let e = (h[c] - hn[c]).max(0.0) as f64;
-                // only the arriving sediment settles here; the cell's own wear leaves
-                let mut qs = qs_in[c];
-                if cfg.deposition > 0.0 && qs > 0.0 && area[c] > 0.0 {
-                    let lake = filled[c] > h[c] + LAKE_DEPTH;
-                    let cap = if lake {
-                        (filled[c] - hn[c]) as f64
-                    } else {
-                        let mut md = f32::INFINITY;
-                        for kk in 0..8 {
-                            if let Some(j) = grid.neighbour(c as u32, kk)
-                                && recv.recv[j as usize] == c as u32
-                            {
-                                md = md.min(hn[j as usize]);
-                            }
-                        }
-                        if md.is_finite() {
-                            ((md - hn[c]) as f64 * 0.5).max(0.0)
-                        } else {
-                            0.0
-                        }
-                    };
-                    let frac = if lake {
-                        1.0
-                    } else {
-                        (cfg.deposition * area[c] as f64 * cell / (acc[c] as f64).max(cell))
-                            .min(1.0)
-                    };
-                    let dep = (frac * qs / cell).min(cap).max(0.0);
-                    hn[c] += dep as f32;
-                    qs = (qs - dep * cell).max(0.0);
-                }
-                qs += e * cell;
-                sed[c] = qs;
-                let r = recv.recv[c];
-                if r == NONE {
-                    exported += qs;
-                } else {
-                    qs_in[r as usize] += qs;
-                }
-            }
-            // 5. nonlinear hillslope creep between the channels (HR4)
-            if creep_on {
-                let hill: Vec<bool> = acc
-                    .iter()
-                    .map(|a| (*a as f64) < creep_cfg.channel_area)
-                    .collect();
-                creep_exported += match &floor {
-                    None => creep::run(
-                        cg,
-                        &mut hn,
-                        &hill,
-                        &creep_fixed,
-                        Some(&area),
-                        creep_cfg,
-                        || cancel(done as f32 / total),
-                    )?,
-                    Some(fl) => creep_floored(
-                        cg,
-                        &mut hn,
-                        &hill,
-                        &creep_fixed,
-                        &area,
-                        creep_cfg,
-                        fl,
-                        || cancel(done as f32 / total),
-                    )?,
-                };
-            }
-            // lakes route in parallel lines: they carry no channel downstream of here
-            let mut acc = acc;
-            for (c, a) in acc.iter_mut().enumerate() {
-                if filled[c] > h[c] + LAKE_DEPTH {
-                    *a = a.min(cell as f32);
-                }
-            }
-            h = hn;
-            if cfg.collapse {
-                cancel(done as f32 / total)?;
-                h = match &floor {
-                    None => talus::relax(
-                        tg,
-                        &h,
-                        cfg.talus,
-                        0.2,
-                        Some(&area),
-                        2,
-                        Some(&mut soil),
-                        |_| cancel(done as f32 / total),
-                    )?,
-                    Some(fl) => relax_floored(
-                        tg,
-                        &h,
-                        cfg.talus,
-                        0.2,
-                        Some(&area),
-                        2,
-                        fl,
-                        Some(&mut soil),
-                        |_| cancel(done as f32 / total),
-                    )?,
-                };
-            }
-            sediment = sed;
-            last_area = acc;
-        }
-        if cfg.thermal_iterations > 0 {
-            h = match &floor {
-                None => talus::relax(
-                    tg,
-                    &h,
-                    cfg.talus,
-                    0.2,
-                    None,
-                    cfg.thermal_iterations,
-                    Some(&mut soil),
-                    |_| cancel(done as f32 / total),
-                )?,
-                Some(fl) => relax_floored(
-                    tg,
-                    &h,
-                    cfg.talus,
-                    0.2,
-                    None,
-                    cfg.thermal_iterations,
-                    fl,
-                    Some(&mut soil),
-                    |_| cancel(done as f32 / total),
-                )?,
-            };
-        }
-        prev = Some(Level {
+        Ok(LevelInputs {
             region,
+            grid,
             input,
-            h,
-            recv,
-            soil,
-        });
+            floor,
+            area,
+            kdt,
+            weight,
+            sea,
+            creep_fixed,
+            key: HashKey::for_region(self.cfg.seed, &region, 1 << l),
+        })
     }
-    let fin = prev.ok_or_else(|| NodeError::Failed("stream: no level".into()))?;
-    // onto the prepare region: unchanged outside the finest level
+
+    /// Steps 2 to 5 of one iteration, then the collapse of Cut Deepen. Returns the new heights.
+    fn erode_iteration(
+        &self,
+        lv: &LevelInputs,
+        recv: &Receivers,
+        filled: &[f32],
+        h: &[f32],
+        soil: &mut [f32],
+        run: &mut Run,
+    ) -> Result<Vec<f32>, NodeError> {
+        run.check()?;
+        // 2. drainage area
+        let stack = recv.stack()?;
+        let acc = recv.accumulate(&stack, Some(&lv.weight))?;
+        let flow = Flow {
+            recv,
+            stack,
+            filled,
+            acc,
+        };
+        run.check()?;
+        let mut hn = stream_power_step(lv, &flow, h, self.cfg.m);
+        run.check()?;
+        let sediment = deposition_step(lv, &flow, h, &mut hn, self.cfg.deposition, run);
+        // 5. nonlinear hillslope creep between the channels (HR4)
+        if self.creep.is_on() {
+            let hill: Vec<bool> = flow
+                .acc
+                .iter()
+                .map(|a| (*a as f64) < self.creep.channel_area)
+                .collect();
+            let exported = creep_with_floor(
+                CreepGrid::of(lv.region),
+                &mut hn,
+                &hill,
+                &lv.creep_fixed,
+                &lv.area,
+                &self.creep,
+                lv.floor(),
+                || run.check(),
+            )?;
+            run.creep_exported += exported;
+        }
+        let mut acc = flow.acc;
+        clamp_lake_area(&mut acc, filled, h, lv.cell_area());
+        if self.cfg.collapse {
+            run.check()?;
+            hn = relax_with_floor(
+                talus::Grid::of(lv.region),
+                &hn,
+                self.cfg.talus,
+                RELAX_RATE,
+                Some(&lv.area),
+                COLLAPSE_STEPS,
+                lv.floor(),
+                Some(soil),
+                |_| run.check(),
+            )?;
+        }
+        run.sediment = sediment;
+        run.last_area = acc;
+        Ok(hn)
+    }
+}
+
+/// The start heights of a level: its own input plus the upsampled change of the level below.
+fn level_start(prev: Option<&Level>, input: &[f32], region: Region) -> Result<Vec<f32>, NodeError> {
+    let Some(pl) = prev else {
+        return Ok(input.to_vec());
+    };
+    let d: Vec<f32> = pl.h.iter().zip(&pl.input).map(|(a, b)| a - b).collect();
+    let df = Field::from_vec(FieldKind::Scalar, pl.region, 1, &d)?;
+    let up = resample(&df, region, Filter::CatmullRom);
+    Ok(input.iter().zip(up.data()).map(|(a, b)| a + b).collect())
+}
+
+/// The relaxed material of the level below, on this level.
+fn level_soil(prev: Option<&Level>, region: Region) -> Result<Vec<f32>, NodeError> {
+    let Some(pl) = prev else {
+        return Ok(vec![0.0f32; region.pixel_count() as usize]);
+    };
+    let sf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.soil)?;
+    Ok(finite_copy(&resample(&sf, region, Filter::Bilinear)))
+}
+
+/// `K dt` per cell: the hardness resists, the erodibility mask scales and a loose layer
+/// boosts.
+fn erodibility(kdt: f64, hard: &[f32], area: &[f32], loose: &[f32]) -> Vec<f64> {
+    (0..hard.len())
+        .map(|i| {
+            let ls = fmath::saturate(loose[i] / LOOSE_SATURATION_M) as f64;
+            kdt.max(0.0)
+                * (1.0 - HARDNESS_RESISTANCE * hard[i] as f64)
+                * area[i] as f64
+                * (1.0 + LOOSE_BOOST * ls)
+        })
+        .collect()
+}
+
+/// True on the grid edge of a `w x h` grid and where `mask` is set.
+fn edge_or(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
+    (0..mask.len())
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            mask[i] || x == 0 || y == 0 || x + 1 == w || y + 1 == h
+        })
+        .collect()
+}
+
+/// True when a cell lies more than [`LAKE_DEPTH`] below the flood level `filled`.
+fn is_lake(filled: f32, h: f32) -> bool {
+    filled > h + LAKE_DEPTH
+}
+
+/// Step 1: route. The base level floods and routes; a finer level inherits the receivers of
+/// the level below. Returns the receivers and the filled surface.
+fn route_step(
+    prev: Option<&Level>,
+    h: &[f32],
+    lv: &LevelInputs,
+) -> Result<(Receivers, Vec<f32>), NodeError> {
+    let outlets = lv.outlets();
+    let router = Router::Rho8(lv.key);
+    match prev {
+        None => {
+            let fl = priority_flood(h, lv.grid, &outlets)?;
+            let recv = route(&fl.filled, lv.grid, &outlets, &router)?.0;
+            Ok((recv, fl.filled))
+        }
+        Some(pl) => {
+            let inh = inherit(h, &lv.region, &outlets, &pl.recv, &pl.region, &router)?;
+            Ok((inh.receivers, inh.flood.filled))
+        }
+    }
+}
+
+/// Step 3: implicit stream power, receivers first. Returns the new heights.
+fn stream_power_step(lv: &LevelInputs, flow: &Flow, h: &[f32], m: f64) -> Vec<f32> {
+    let px = lv.region.px;
+    let mut hn = h.to_vec();
+    for &c in &flow.stack {
+        let c = c as usize;
+        let r = flow.recv.recv[c];
+        if r == NONE {
+            continue;
+        }
+        let hc = h[c] as f64;
+        let hr = hn[r as usize] as f64;
+        // standing water in a lake does not cut
+        if hc <= hr || lv.kdt[c] <= 0.0 || is_lake(flow.filled[c], h[c]) {
+            continue;
+        }
+        let kdir = lv.grid.direction(c as u32, r).unwrap_or(0);
+        let d = px * D8_LEN[kdir];
+        let a = flow.acc[c].max(0.0) as f64;
+        let am = if m == 0.5 {
+            a.sqrt()
+        } else {
+            fmath::powf64(a, m)
+        };
+        let fk = lv.kdt[c] * am / d;
+        hn[c] = ((hc + fk * hr) / (1.0 + fk)) as f32;
+        if let Some(fl) = lv.floor() {
+            // no cut below the bedrock (HR9)
+            hn[c] = hn[c].max(fl[c]);
+        }
+    }
+    hn
+}
+
+/// Step 4: deposition, donors first. Raises `hn` by the deposits, adds what reaches an outlet
+/// to `run.exported` and returns the sediment flux leaving each cell (m^3).
+fn deposition_step(
+    lv: &LevelInputs,
+    flow: &Flow,
+    h: &[f32],
+    hn: &mut [f32],
+    deposition: f64,
+    run: &mut Run,
+) -> Vec<f64> {
+    let n = h.len();
+    let cell = lv.cell_area();
+    let mut qs_in = vec![0.0f64; n];
+    let mut sed = vec![0.0f64; n];
+    for &c in flow.stack.iter().rev() {
+        let c = c as usize;
+        let e = (h[c] - hn[c]).max(0.0) as f64;
+        // only the arriving sediment settles here; the cell's own wear leaves
+        let mut qs = qs_in[c];
+        if deposition > 0.0 && qs > 0.0 && lv.area[c] > 0.0 {
+            let dep = deposit_at(lv, flow, c, h, hn, qs, deposition);
+            hn[c] += dep as f32;
+            qs = (qs - dep * cell).max(0.0);
+        }
+        qs += e * cell;
+        sed[c] = qs;
+        let r = flow.recv.recv[c];
+        if r == NONE {
+            run.exported += qs;
+        } else {
+            qs_in[r as usize] += qs;
+        }
+    }
+    sed
+}
+
+/// The deposit (m) that settles at cell `c` from the arriving flux `qs` (m^3): all of it in a
+/// lake, up to the lake level; elsewhere `G Qs / A`, at most [`DEPOSIT_DONOR_SHARE`] of the
+/// way to the lowest donor.
+fn deposit_at(
+    lv: &LevelInputs,
+    flow: &Flow,
+    c: usize,
+    h: &[f32],
+    hn: &[f32],
+    qs: f64,
+    deposition: f64,
+) -> f64 {
+    let cell = lv.cell_area();
+    let lake = is_lake(flow.filled[c], h[c]);
+    let cap = if lake {
+        (flow.filled[c] - hn[c]) as f64
+    } else {
+        donor_cap(lv, flow, c, hn)
+    };
+    let frac = if lake {
+        1.0
+    } else {
+        (deposition * lv.area[c] as f64 * cell / (flow.acc[c] as f64).max(cell)).min(1.0)
+    };
+    (frac * qs / cell).min(cap).max(0.0)
+}
+
+/// The highest deposit (m) at cell `c` outside a lake: [`DEPOSIT_DONOR_SHARE`] of the way up
+/// to its lowest donor; 0 without donors.
+fn donor_cap(lv: &LevelInputs, flow: &Flow, c: usize, hn: &[f32]) -> f64 {
+    let mut md = f32::INFINITY;
+    for k in 0..8 {
+        if let Some(j) = lv.grid.neighbour(c as u32, k)
+            && flow.recv.recv[j as usize] == c as u32
+        {
+            md = md.min(hn[j as usize]);
+        }
+    }
+    if md.is_finite() {
+        ((md - hn[c]) as f64 * DEPOSIT_DONOR_SHARE).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Lakes route in parallel lines that carry no channel downstream: their drainage area is one
+/// cell (`cell` m^2).
+fn clamp_lake_area(acc: &mut [f32], filled: &[f32], h: &[f32], cell: f64) {
+    for (c, a) in acc.iter_mut().enumerate() {
+        if is_lake(filled[c], h[c]) {
+            *a = a.min(cell as f32);
+        }
+    }
+}
+
+/// [`creep::run`] without a floor, [`creep_floored`] with one.
+#[allow(clippy::too_many_arguments)]
+fn creep_with_floor(
+    g: CreepGrid,
+    h: &mut [f32],
+    hill: &[bool],
+    fixed: &[bool],
+    area: &[f32],
+    cfg: &CreepCfg,
+    floor: Option<&[f32]>,
+    cancel: impl FnMut() -> Result<(), NodeError>,
+) -> Result<f64, NodeError> {
+    match floor {
+        None => creep::run(g, h, hill, fixed, Some(area), cfg, cancel),
+        Some(fl) => creep_floored(g, h, hill, fixed, area, cfg, fl, cancel),
+    }
+}
+
+/// The finest level onto the prepare region (the region of `height_in`); unchanged outside
+/// the finest level.
+fn paste_finest(
+    height_in: &Field,
+    fin: &Level,
+    run: Run,
+    levels: u32,
+) -> Result<StreamOut, NodeError> {
+    let p = height_in.region;
     let n = p.pixel_count() as usize;
-    let mut height = finite_copy(inp.height);
+    let mut height = finite_copy(height_in);
     let mut ln_area = vec![fmath::ln64(p.px * p.px) as f32; n];
     let mut dir = vec![[0.0f32; 2]; n];
     let mut sed_out = vec![0.0f64; n];
@@ -590,10 +804,10 @@ pub fn solve_ext(
         let (x, y) = (i % fw, i / fw);
         let o = (oy as usize + y) * p.w as usize + ox as usize + x;
         height[o] = *hv;
-        if let Some(a) = last_area.get(i) {
-            ln_area[o] = fmath::ln64((*a as f64).max(1e-6)) as f32;
+        if let Some(a) = run.last_area.get(i) {
+            ln_area[o] = fmath::ln64((*a as f64).max(MIN_AREA_M2)) as f32;
         }
-        if let Some(s) = sediment.get(i) {
+        if let Some(s) = run.sediment.get(i) {
             sed_out[o] = *s;
         }
         soil[o] = fin.soil[i];
@@ -613,10 +827,10 @@ pub fn solve_ext(
         dir,
         sediment: sed_out,
         soil,
-        exported,
-        creep_exported,
-        creep_saturated,
-        levels: k + 1,
+        exported: run.exported,
+        creep_exported: run.creep_exported,
+        creep_saturated: run.creep_saturated,
+        levels,
     })
 }
 

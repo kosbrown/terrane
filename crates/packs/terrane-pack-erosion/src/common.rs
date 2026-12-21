@@ -490,6 +490,34 @@ pub fn clamp_to_floor(h: &mut [f32], floor: &[f32]) {
     }
 }
 
+/// Share of `K dt` that a cell of hardness 1 (the Hardness mask) resists: hard rock erodes at a
+/// fifth of the rate. The solve ([`crate::stream`]) and the tile phase of the hydraulic nodes
+/// must use the same value, so their streams agree.
+pub const HARDNESS_RESISTANCE: f64 = 0.8;
+
+/// Rate of the talus relaxation inside the hydraulic nodes (the share of the excess over the
+/// talus slope that moves per step, see [`crate::talus::relax`]).
+pub const RELAX_RATE: f64 = 0.2;
+
+/// [`crate::talus::relax`] without a floor, [`relax_floored`] with one.
+#[allow(clippy::too_many_arguments)]
+pub fn relax_with_floor(
+    g: crate::talus::Grid,
+    h: &[f32],
+    talus: f64,
+    rate: f64,
+    area: Option<&[f32]>,
+    iterations: u32,
+    floor: Option<&[f32]>,
+    flow: Option<&mut [f32]>,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<Vec<f32>, NodeError> {
+    match floor {
+        None => crate::talus::relax(g, h, talus, rate, area, iterations, flow, cancel),
+        Some(fl) => relax_floored(g, h, talus, rate, area, iterations, fl, flow, cancel),
+    }
+}
+
 /// [`crate::talus::relax`] above a floor: one step at a time, cells at their floor (bare rock)
 /// send nothing (they still receive), and after every step `h = max(h, floor)`. The clamp
 /// only acts where a cell sent more than its loose layer; it adds that little material back.
@@ -794,6 +822,29 @@ mod tests {
             plain[6]
         );
         assert!(relax_floored(g, &h, 0.8, 0.2, None, 1, &floor[1..], None, never).is_err());
+    }
+
+    /// The tile phase works in f32: the cast keeps the value it always had there.
+    #[test]
+    fn hardness_resistance_in_f32_is_the_f32_literal() {
+        assert_eq!(HARDNESS_RESISTANCE as f32, 0.8f32);
+    }
+
+    /// With a floor the helper is [`relax_floored`]; without one it is the plain relaxation.
+    #[test]
+    fn relax_with_floor_dispatches_on_the_floor() {
+        let g = crate::talus::Grid::of(Region::on_grid(1.0, 0, 0, 8, 8));
+        let h: Vec<f32> = (0..64)
+            .map(|i| if i % 8 >= 4 { 6.0 } else { 0.0 })
+            .collect();
+        let floor = vec![1.0f32; 64];
+        let plain = crate::talus::relax(g, &h, 0.8, RELAX_RATE, None, 5, None, never).unwrap();
+        let none = relax_with_floor(g, &h, 0.8, RELAX_RATE, None, 5, None, None, never).unwrap();
+        assert_eq!(plain, none);
+        let floored = relax_floored(g, &h, 0.8, RELAX_RATE, None, 5, &floor, None, never).unwrap();
+        let some =
+            relax_with_floor(g, &h, 0.8, RELAX_RATE, None, 5, Some(&floor), None, never).unwrap();
+        assert_eq!(floored, some);
     }
 
     fn never(_: u32) -> Result<(), NodeError> {

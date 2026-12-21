@@ -110,6 +110,14 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// The grid of a region.
+    pub fn of(r: terrane_core::region::Region) -> Self {
+        Grid {
+            w: r.w as usize,
+            h: r.h as usize,
+            px: r.px,
+        }
+    }
     pub fn len(&self) -> usize {
         self.w * self.h
     }
