@@ -51,11 +51,13 @@ press Ctrl - over the graph, or Ctrl + scroll, to zoom out further.
 
 ## Deviations from the plan, and why
 
-- **The notice is in the graph pane, not in the status bar.** The status bar is in
-  `terrane-panel-sidebar/src/statusbar.rs`, which this package does not own, and it has no slot for
-  a panel message. The notice sits at the bottom right of the graph canvas, just above the status
-  bar's key hints. If the status bar later gets a message slot, it can read
-  `GraphPanel::notice()` or the `/panels/graph/notice` probe.
+- ~~The notice is in the graph pane, not in the status bar.~~ Closed by the M2.5 gap fixer
+  (round 2, batch 1): the graph panel posts the notice as a `StatusNotices` message
+  (`terrane-app-core/src/panel.rs`, kept in `Extensions`), and the status bar
+  (`terrane-panel-sidebar/src/statusbar.rs`) shows it in the warning colour after "Tool: ...",
+  registered as a `label` in pane "statusbar" and in the probe `/panels/statusbar/notices`. The
+  graph pane no longer draws it. A message lives one pass after it was posted, so it goes when
+  the graph tab is not drawn. Test: `sidebar_ui::the_status_bar_says_when_the_graph_is_larger_than_the_view`.
 - **Ctrl - over the graph now zooms the graph.** The plan says the notice should name Ctrl -.
   Ctrl - was the interface-scale action (`view.zoom_out`), so the notice would have been wrong. The
   graph now intercepts the three zoom actions when the pointer is over the canvas, as it already did
@@ -94,8 +96,8 @@ None (an app fix).
 
 ## Known issues
 
-- The M2 report's known issue must be closed in the M2.5 report. That report does not exist yet;
-  it is written at the M2.5 merge. Entry to use: "Graph frame all can zoom to 28-41 %": fixed by
+- The M2 report's known issue is closed in the draft M2.5 report `docs/dev/m25-report.md`
+  (started by the gap fixer r2-b1; the lead completes it at the merge). Entry to use: "Graph frame all can zoom to 28-41 %": fixed by
   HA2 (never below 50 %).
 - Titles at 50 % use 6 px type and are hard to read on a 1x display. The rule follows the
   plan's threshold (`TEXT_MIN_ZOOM`). A higher frame floor (for example 65 %) would be one constant

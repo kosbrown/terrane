@@ -103,7 +103,8 @@ test compares the two screenshots.
 Close the M2 known issue (m2-report.md, "Water is drawn only when the `water_depth` output itself
 is viewed ...") with: "Fixed in HA1: with View > Water on, the height of Water Bodies or River
 Channel shows its water (one request, one evaluation per rung, two outputs); the View tab names
-the source." This report does not exist yet; the merge writes it.
+the source." Done in the draft `docs/dev/m25-report.md` (gap fixer r2-b1); the lead completes
+that report at the merge.
 
 ## Measured
 
