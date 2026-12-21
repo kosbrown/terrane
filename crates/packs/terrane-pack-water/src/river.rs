@@ -19,12 +19,11 @@
 
 use crate::common::{
     arc_lengths, chaikin, field_of, flag, height_on, input, int, length, lerp_at, mask_on,
-    mask_set, metres, number, sim_res_param,
+    mask_set, metres, number, par_pixels, sim_res_param,
 };
 use crate::meander::{self, MeanderCfg, resample, sinuosity};
 use glam::DVec2;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -33,7 +32,6 @@ use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::flow::priority_flood::{Grid, NONE, Outlets, priority_flood};
 use terrane_core::ops::flow::routing::d8;
 use terrane_core::ops::fmath;
-use terrane_core::ops::par;
 use terrane_core::ops::resample::sample_bilinear;
 use terrane_core::ops::sdf::{Polyline, SegmentGrid};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -363,6 +361,28 @@ fn reference_field<'a>(ctx: &'a PrepareCtx) -> Option<&'a Field> {
     ctx.field("reference").or_else(|| ctx.field("height"))
 }
 
+/// Margin of the meander bounds around the world, as a share of the larger world side.
+const BOUNDS_MARGIN: f64 = 0.05;
+
+/// Most samples along a resampled centreline or valley axis: the spacing grows on very long
+/// lines so their cost stays bounded.
+const MAX_LINE_SAMPLES: f64 = 20_000.0;
+
+/// Chaikin rounds that smooth a centreline into the valley axis.
+const AXIS_CHAIKIN_ROUNDS: u32 = 3;
+
+/// The valley floor half-width is spread along the axis over this many channel widths.
+const FLOOR_SPREAD_WIDTHS: f64 = 4.0;
+
+/// Passes of the `1/4, 1/2, 1/4` kernel over the bend (curvature times width) of a channel.
+const BEND_SMOOTH_PASSES: usize = 4;
+
+/// Share of the migration rate that hardness 1 resists.
+const HARDNESS_RESISTANCE: f64 = 0.9;
+
+/// The meander reports its progress every this many steps.
+const PROGRESS_STEPS: u32 = 16;
+
 fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let s = Settings::from_params(ctx.p())?;
     let hf = ctx
@@ -376,40 +396,9 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let hard = mask_on(ctx.field("hardness"), pr, 0.0)
         .map(|v| Field::from_vec(FieldKind::Mask, pr, 1, &v))
         .transpose()?;
-    // Centrelines: the open guide curves, or the main valley.
-    let tol = draw_tolerance(pr.px.min(s.width));
-    let mut starts: Vec<Vec<DVec2>> = ctx
-        .paths("guide")
-        .map(|g| {
-            g.paths
-                .iter()
-                .filter(|c| !c.closed)
-                .map(|c| c.flatten(tol))
-                .filter(|p| p.len() >= 2 && p.iter().all(|q| q.is_finite()) && length(p) > 0.0)
-                .take(MAX_CHANNELS)
-                .collect()
-        })
-        .unwrap_or_default();
-    if starts.is_empty() {
-        let stem = main_stem(href.data(), pr)?;
-        if stem.len() >= 2 {
-            starts.push(stem);
-        }
-    }
-    // Orient downhill.
-    for p in &mut starts {
-        let k = (p.len() / 10).max(1);
-        let mean = |q: &[DVec2]| {
-            q.iter()
-                .map(|x| sample_bilinear(&href, *x, 0) as f64)
-                .sum::<f64>()
-                / q.len() as f64
-        };
-        if mean(&p[..k]) < mean(&p[p.len() - k..]) {
-            p.reverse();
-        }
-    }
-    let bounds = DRect::new(world.min, world.max).grow(0.05 * world.size().x.max(world.size().y));
+    let starts = centrelines(ctx, &href, &s)?;
+    let bounds =
+        DRect::new(world.min, world.max).grow(BOUNDS_MARGIN * world.size().x.max(world.size().y));
     let total_steps = (s.steps as usize * starts.len()).max(1) as f32;
     let mut axes = Vec::new();
     let mut lines = Vec::new();
@@ -437,11 +426,13 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
                 start,
                 &cfg,
                 |q| match &hard {
-                    Some(f) => 1.0 - 0.9 * sample_bilinear(f, q, 0).clamp(0.0, 1.0) as f64,
+                    Some(f) => {
+                        1.0 - HARDNESS_RESISTANCE * sample_bilinear(f, q, 0).clamp(0.0, 1.0) as f64
+                    }
                     None => 1.0,
                 },
                 |k| {
-                    if k % 16 == 0 {
+                    if k % PROGRESS_STEPS == 0 {
                         c.progress((done + k as f32) / total_steps);
                     }
                     c.cancelled()
@@ -449,72 +440,164 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             )?
         };
         ctx.cancelled()?;
-        let ds = (s.width * 0.5).min(pr.px).max(length(&m.centre) / 20_000.0);
+        let ds = (s.width * 0.5)
+            .min(pr.px)
+            .max(length(&m.centre) / MAX_LINE_SAMPLES);
         let pts = resample(&m.centre, ds);
         if pts.len() < 2 {
             continue;
         }
-        // The valley axis and its long profile.
-        let da = s.width.max(0.5 * pr.px).max(length(start) / 20_000.0);
-        let axis = resample(&chaikin(start, &[], 3).0, da);
-        if axis.len() < 2 {
+        let Some(valley) = Valley::of(start, &pts, &m.oxbows, &href, &s, world)? else {
             continue;
+        };
+        sinu.push(sinuosity(&pts));
+        cuts.push(m.cutoffs());
+        paths.paths.push(valley.elevation_curve(&pts, &s));
+        for o in m.oxbows {
+            let o = resample(&o, ds);
+            if o.len() >= 2 {
+                let n = o.len();
+                oxbows.push(Line {
+                    dir: vec![DVec2::ZERO; n],
+                    bend: vec![0.0; n],
+                    points: o,
+                    oxbow: true,
+                });
+            }
+        }
+        lines.push(Line {
+            dir: meander::tangents(&pts),
+            bend: bend_of(&pts, s.width).iter().map(|v| *v as f32).collect(),
+            points: pts,
+            oxbow: false,
+        });
+        axes.push(valley.axis);
+    }
+    lines.extend(oxbows);
+    let (line_grid, axis_grid) = segment_grids(&lines, &axes, &s)?;
+    if let Some(v) = sinu.first() {
+        ctx.stat("sinuosity", *v);
+    }
+    ctx.stat("cutoffs", cuts.iter().sum::<usize>() as f64);
+    ctx.stat("channels", sinu.len() as f64);
+    Ok(GlobalState::new(RiverState {
+        axes,
+        lines,
+        axis_grid,
+        line_grid,
+        paths: Arc::new(paths),
+        sinuosity: sinu,
+        cutoffs: cuts,
+    }))
+}
+
+/// The centrelines of the channels: the open guide curves, or else the main valley of `href`;
+/// each oriented downhill.
+fn centrelines(ctx: &PrepareCtx, href: &Field, s: &Settings) -> Result<Vec<Vec<DVec2>>, NodeError> {
+    let pr = href.region;
+    let tol = draw_tolerance(pr.px.min(s.width));
+    let mut starts: Vec<Vec<DVec2>> = ctx
+        .paths("guide")
+        .map(|g| {
+            g.paths
+                .iter()
+                .filter(|c| !c.closed)
+                .map(|c| c.flatten(tol))
+                .filter(|p| p.len() >= 2 && p.iter().all(|q| q.is_finite()) && length(p) > 0.0)
+                .take(MAX_CHANNELS)
+                .collect()
+        })
+        .unwrap_or_default();
+    if starts.is_empty() {
+        let stem = main_stem(href.data(), pr)?;
+        if stem.len() >= 2 {
+            starts.push(stem);
+        }
+    }
+    // downhill: the mean terrain of the first tenth is not below that of the last tenth
+    for p in &mut starts {
+        let k = (p.len() / 10).max(1);
+        let mean = |q: &[DVec2]| {
+            q.iter()
+                .map(|x| sample_bilinear(href, *x, 0) as f64)
+                .sum::<f64>()
+                / q.len() as f64
+        };
+        if mean(&p[..k]) < mean(&p[p.len() - k..]) {
+            p.reverse();
+        }
+    }
+    Ok(starts)
+}
+
+/// The valley of one channel: its axis with the floodplain level and the floor half-width,
+/// and the segment grid of the axis alone.
+struct Valley {
+    axis: Axis,
+    /// The floodplain level per axis vertex, before the f32 rounding of `axis.plain`.
+    plain: Vec<f64>,
+    axis_one: SegmentGrid,
+}
+
+impl Valley {
+    /// The valley of the channel that started as `start` and ended as `pts` with `oxbows`, on
+    /// the terrain `href`; `None` when the axis is too short.
+    fn of(
+        start: &[DVec2],
+        pts: &[DVec2],
+        oxbows: &[Vec<DVec2>],
+        href: &Field,
+        s: &Settings,
+        world: DRect,
+    ) -> Result<Option<Valley>, NodeError> {
+        let px = href.region.px;
+        // The valley axis and its long profile.
+        let da = s.width.max(0.5 * px).max(length(start) / MAX_LINE_SAMPLES);
+        let axis = resample(&chaikin(start, &[], AXIS_CHAIKIN_ROUNDS).0, da);
+        if axis.len() < 2 {
+            return Ok(None);
         }
         let arc = arc_lengths(&axis);
         let t: Vec<f64> = axis
             .iter()
-            .map(|q| sample_bilinear(&href, *q, 0) as f64)
+            .map(|q| sample_bilinear(href, *q, 0) as f64)
             .collect();
-        let radius = ((2.0 * pr.px).max(3.0 * s.width) / da).ceil() as usize;
+        let radius = ((2.0 * px).max(3.0 * s.width) / da).ceil() as usize;
         let plain = long_profile(&t, &arc, radius, s.grade);
-        // Floor half-width: the largest offset of the channel and its oxbows from the axis,
-        // spread along the axis over a few widths.
         let axis_one = SegmentGrid::new(
             &[Polyline::new(axis.clone(), false)],
             world.size().x.max(world.size().y) * 2.0,
         )?;
-        let mut off = vec![0.0f64; axis.len()];
-        for q in pts.iter().chain(m.oxbows.iter().flatten()) {
-            if let Some(n) = axis_one.nearest(*q) {
-                let j = (n.segment as usize + usize::from(n.t > 0.5)).min(axis.len() - 1);
-                off[j] = off[j].max(n.dist);
-            }
-        }
-        let spread = ((4.0 * s.width) / da).ceil() as usize;
-        let mut floor = vec![0.0f64; axis.len()];
-        for (j, f) in floor.iter_mut().enumerate() {
-            let a = j.saturating_sub(spread);
-            let b = (j + spread).min(axis.len() - 1);
-            *f = off[a..=b].iter().fold(0.0f64, |x, y| x.max(*y));
-        }
-        let smooth = super_smooth(&floor, spread);
-        let floor: Vec<f32> = floor
-            .iter()
-            .zip(&smooth)
-            .map(|(a, b)| (a.max(*b) + s.bank_edge() + s.floodplain) as f32)
-            .collect();
-        sinu.push(sinuosity(&pts));
-        cuts.push(m.cutoffs());
-        let curv = meander::curvature(&pts);
-        let mut bend: Vec<f64> = curv.iter().map(|c| c * s.width).collect();
-        for _ in 0..4 {
-            let src = bend.clone();
-            for i in 1..bend.len().saturating_sub(1) {
-                bend[i] = 0.25 * src[i - 1] + 0.5 * src[i] + 0.25 * src[i + 1];
-            }
-        }
-        let plain_at = |q: DVec2| {
-            axis_one.nearest(q).map_or(plain[0], |n| {
-                let a = plain[n.segment as usize];
-                let b = plain[(n.segment as usize + 1).min(plain.len() - 1)];
-                a + (b - a) * n.t
-            })
-        };
-        paths.paths.push(PathCurve {
+        let spread = ((FLOOR_SPREAD_WIDTHS * s.width) / da).ceil() as usize;
+        let floor = floor_half_width(&axis_one, axis.len(), pts, oxbows, spread, s);
+        Ok(Some(Valley {
+            axis: Axis {
+                points: axis,
+                plain: plain.iter().map(|v| *v as f32).collect(),
+                floor,
+            },
+            plain,
+            axis_one,
+        }))
+    }
+
+    /// The floodplain level at `q`, linear along the nearest axis segment.
+    fn plain_at(&self, q: DVec2) -> f64 {
+        let plain = &self.plain;
+        self.axis_one.nearest(q).map_or(plain[0], |n| {
+            let a = plain[n.segment as usize];
+            let b = plain[(n.segment as usize + 1).min(plain.len() - 1)];
+            a + (b - a) * n.t
+        })
+    }
+
+    /// The channel `pts` as a path with the bed elevation and width in its knots.
+    fn elevation_curve(&self, pts: &[DVec2], s: &Settings) -> PathCurve {
+        PathCurve {
             knots: pts
                 .iter()
                 .map(|q| Knot {
-                    elevation: Some((plain_at(*q) - s.bank) as f32),
+                    elevation: Some((self.plain_at(*q) - s.bank) as f32),
                     width: s.width as f32,
                     corner: true,
                     ..Knot::at(*q)
@@ -522,36 +605,58 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
                 .collect(),
             closed: false,
             kind: CurveKind::Polyline,
-        });
-        let ai = axes.len() as u32;
-        for o in m.oxbows {
-            let o = resample(&o, ds);
-            if o.len() >= 2 {
-                let n = o.len();
-                oxbows.push((
-                    ai,
-                    Line {
-                        dir: vec![DVec2::ZERO; n],
-                        bend: vec![0.0; n],
-                        points: o,
-                        oxbow: true,
-                    },
-                ));
-            }
         }
-        lines.push(Line {
-            dir: meander::tangents(&pts),
-            bend: bend.iter().map(|v| *v as f32).collect(),
-            points: pts,
-            oxbow: false,
-        });
-        axes.push(Axis {
-            points: axis,
-            plain: plain.iter().map(|v| *v as f32).collect(),
-            floor,
-        });
     }
-    lines.extend(oxbows.into_iter().map(|(_, l)| l));
+}
+
+/// Floor half-width along an axis of `n` vertices (its segment grid `axis_one`): the largest
+/// offset of the channel `pts` and its `oxbows` from the axis, spread over `spread` vertices,
+/// plus the bank edge and the floodplain.
+fn floor_half_width(
+    axis_one: &SegmentGrid,
+    n: usize,
+    pts: &[DVec2],
+    oxbows: &[Vec<DVec2>],
+    spread: usize,
+    s: &Settings,
+) -> Vec<f32> {
+    let mut off = vec![0.0f64; n];
+    for q in pts.iter().chain(oxbows.iter().flatten()) {
+        if let Some(nr) = axis_one.nearest(*q) {
+            let j = (nr.segment as usize + usize::from(nr.t > 0.5)).min(n - 1);
+            off[j] = off[j].max(nr.dist);
+        }
+    }
+    let mut floor = vec![0.0f64; n];
+    for (j, f) in floor.iter_mut().enumerate() {
+        let a = j.saturating_sub(spread);
+        let b = (j + spread).min(n - 1);
+        *f = off[a..=b].iter().fold(0.0f64, |x, y| x.max(*y));
+    }
+    let smooth = moving_average(&floor, spread);
+    floor
+        .iter()
+        .zip(&smooth)
+        .map(|(a, b)| (a.max(*b) + s.bank_edge() + s.floodplain) as f32)
+        .collect()
+}
+
+/// The bend of a channel: its curvature times the channel width, smoothed.
+fn bend_of(pts: &[DVec2], width: f64) -> Vec<f64> {
+    let mut bend: Vec<f64> = meander::curvature(pts).iter().map(|c| c * width).collect();
+    for _ in 0..BEND_SMOOTH_PASSES {
+        meander::smooth3(&mut bend);
+    }
+    bend
+}
+
+/// The segment grids of the lines (reach: the bank edge) and of the axes (reach: the widest
+/// floor plus the valley), `None` without lines or axes.
+fn segment_grids(
+    lines: &[Line],
+    axes: &[Axis],
+    s: &Settings,
+) -> Result<(Option<SegmentGrid>, Option<SegmentGrid>), NodeError> {
     let line_grid = if lines.is_empty() {
         None
     } else {
@@ -576,25 +681,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             + 1.0;
         Some(SegmentGrid::new(&polys, reach)?)
     };
-    if let Some(v) = sinu.first() {
-        ctx.stat("sinuosity", *v);
-    }
-    ctx.stat("cutoffs", cuts.iter().sum::<usize>() as f64);
-    ctx.stat("channels", sinu.len() as f64);
-    Ok(GlobalState::new(RiverState {
-        axes,
-        lines,
-        axis_grid,
-        line_grid,
-        paths: Arc::new(paths),
-        sinuosity: sinu,
-        cutoffs: cuts,
-    }))
-}
-
-/// Moving average over `radius` vertices on each side.
-fn super_smooth(v: &[f64], radius: usize) -> Vec<f64> {
-    moving_average(v, radius)
+    Ok((line_grid, axis_grid))
 }
 
 /// The values of one pixel.
@@ -725,34 +812,15 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let h0 = height_on(input(ctx, "height")?, r);
     let hard = mask_on(ctx.field("hardness"), r, 0.0);
     let cancel = ctx.cancel_handle();
-    let stop = AtomicBool::new(false);
     let w = r.w as usize;
-    let rows = par::map_chunks(r.h as usize, 16, |ys| {
-        if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
-            stop.store(true, Ordering::Relaxed);
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(ys.len() * w);
-        for y in ys {
-            for x in 0..w {
-                let i = y * w + x;
-                let p = r.pixel_center(x as i64, y as i64);
-                let hd = hard.as_ref().map_or(0.0, |v| v[i]);
-                out.push(pixel(st, &s, p, h0[i], hd));
-            }
-        }
-        out
-    });
-    if stop.load(Ordering::Relaxed) {
-        ctx.cancelled()?;
-        return Err(NodeError::Cancelled);
-    }
+    let px = par_pixels(r, cancel.as_deref(), "water.river_channel", |x, y| {
+        let i = y * w + x;
+        let p = r.pixel_center(x as i64, y as i64);
+        let hd = hard.as_ref().map_or(0.0, |v| v[i]);
+        pixel(st, &s, p, h0[i], hd)
+    })?;
     ctx.cancelled()?;
-    let px: Vec<Pixel> = rows.into_iter().flatten().collect();
-    let n = r.pixel_count() as usize;
-    if px.len() != n {
-        return Err(NodeError::Failed("water.river_channel: pixel count".into()));
-    }
+    let n = px.len();
     let col = |f: &dyn Fn(&Pixel) -> f32| -> Vec<f32> { px.iter().map(f).collect() };
     let height = col(&|q| q.height);
     let md = s.mask_depth;

@@ -160,7 +160,8 @@ pub fn tangents(p: &[DVec2]) -> Vec<DVec2> {
         .collect()
 }
 
-fn smooth3(v: &mut [f64]) {
+/// One pass of the `1/4, 1/2, 1/4` kernel over the inner values of `v` (ends kept).
+pub(crate) fn smooth3(v: &mut [f64]) {
     if v.len() < 3 {
         return;
     }
@@ -320,17 +321,7 @@ pub fn migrate(
     let total = length(start);
     let ds = (cfg.width * SPACING_WIDTHS).max(total / MAX_VERTICES as f64);
     let original = resample(start, ds);
-    // The belt test uses the original line at a coarse spacing (an eighth of the belt), so a
-    // query looks at few segments.
-    let belt_line = resample(&original, (cfg.belt / 8.0).max(ds));
-    let belt = if cfg.belt > 0.0 && belt_line.len() >= 2 {
-        Some(SegmentGrid::new(
-            &[Polyline::new(belt_line.clone(), false)],
-            0.5 * cfg.belt,
-        )?)
-    } else {
-        None
-    };
+    let belt = Belt::new(&original, cfg.belt, ds)?;
     let mut p = perturb(&original, cfg);
     let decay = fmath::exp64(-ds / (ADAPT_WIDTHS * cfg.width));
     let min_gap = ((MIN_LOOP_WIDTHS * cfg.width / ds).ceil() as usize).max(4);
@@ -346,7 +337,10 @@ pub fn migrate(
         let mut c = curvature(&p);
         smooth3(&mut c);
         smooth3(&mut c);
-        let r0: Vec<f64> = c.iter().map(|v| (v * cfg.width).clamp(-2.0, 2.0)).collect();
+        let r0: Vec<f64> = c
+            .iter()
+            .map(|v| (v * cfg.width).clamp(-CURVATURE_CLAMP, CURVATURE_CLAMP))
+            .collect();
         let t = tangents(&p);
         let arc = arc_lengths(&p);
         let total_k = arc[n - 1];
@@ -361,7 +355,7 @@ pub fn migrate(
             wacc = decay * (1.0 + wacc);
             let up = if wacc > 0.0 { acc / wacc } else { 0.0 };
             let noise = NOISE
-                * (cfg.wander / 0.5).min(2.0)
+                * (cfg.wander / NOISE_WANDER_REF).min(NOISE_WANDER_MAX_GAIN)
                 * (2.0
                     * to_unit(hash(cfg.seed, SALT_NOISE ^ cfg.salt, i as i64, k as i64, 0)) as f64
                     - 1.0);
@@ -369,55 +363,11 @@ pub fn migrate(
             let end = (arc[i].min(total_k - arc[i]) / taper_len).clamp(0.0, 1.0);
             let e = erodibility(p[i]).clamp(0.0, 1.0) * end * end * (3.0 - 2.0 * end);
             let nrm = DVec2::new(t[i].y, -t[i].x);
-            let mut mv = nrm * (cfg.rate * cfg.width * r1 * e);
-            // Soft belt: outward motion slows down over the outer 40 % of the half-belt, and
-            // a point that would leave the belt is put back onto its edge. One nearest query
-            // per vertex (at its old position; the foot point is reused for the new one).
-            let mut q = p[i] + mv;
-            if let Some(grid) = &belt {
-                let half = 0.5 * cfg.belt;
-                let foot = match grid.nearest(p[i]) {
-                    Some(near) => {
-                        let a = belt_line[near.segment as usize];
-                        let bb = belt_line[(near.segment as usize + 1).min(belt_line.len() - 1)];
-                        let foot = a + (bb - a) * near.t;
-                        if (p[i] - foot).dot(mv) > 0.0 {
-                            let f = 1.0
-                                - fmath::smoothstep(
-                                    0.6 * half as f32,
-                                    half as f32,
-                                    near.dist as f32,
-                                ) as f64;
-                            mv *= f;
-                            q = p[i] + mv;
-                        }
-                        foot
-                    }
-                    None => {
-                        // Already outside: the nearest point of the line by a full scan.
-                        let mut best = (f64::INFINITY, q);
-                        for w in belt_line.windows(2) {
-                            let ab = w[1] - w[0];
-                            let l2 = ab.length_squared();
-                            let t = if l2 > 0.0 {
-                                ((q - w[0]).dot(ab) / l2).clamp(0.0, 1.0)
-                            } else {
-                                0.0
-                            };
-                            let foot = w[0] + ab * t;
-                            let d = foot.distance(q);
-                            if d < best.0 {
-                                best = (d, foot);
-                            }
-                        }
-                        best.1
-                    }
-                };
-                let d = foot.distance(q);
-                if d > half && d.is_finite() {
-                    q = foot + (q - foot) * (half / d);
-                }
-            }
+            let mv = nrm * (cfg.rate * cfg.width * r1 * e);
+            let mut q = match &belt {
+                Some(belt) => belt.constrain(p[i], mv),
+                None => p[i] + mv,
+            };
             q.x = q.x.clamp(b.min.x, b.max.x);
             q.y = q.y.clamp(b.min.y, b.max.y);
             if q.is_finite() {
@@ -426,32 +376,149 @@ pub fn migrate(
         }
         p = resample(&next, ds);
         if cfg.cutoffs {
-            let mut guard = 0;
-            while let Some((i, j)) = find_neck(&p, cut, min_gap) {
-                // The oxbow without its neck (one width at each end).
-                let trim = ((cfg.width / ds).ceil() as usize).min((j - i) / 4);
-                oxbows.push(p[i + trim..=j - trim].to_vec());
-                let mut q = p[..=i].to_vec();
-                q.extend_from_slice(&p[j..]);
-                // Round the new bend at the junction.
-                let reach = ((2.0 * cfg.width / ds).ceil() as usize).max(2);
-                let lo = i.saturating_sub(reach).max(1);
-                let hi = (i + reach).min(q.len().saturating_sub(2));
-                for _ in 0..6 {
-                    let src = q.clone();
-                    for v in lo..=hi {
-                        q[v] = src[v - 1] * 0.25 + src[v] * 0.5 + src[v + 1] * 0.25;
-                    }
-                }
-                p = resample(&q, ds);
-                guard += 1;
-                if guard > 64 {
-                    break;
-                }
-            }
+            p = cut_necks(p, cfg, ds, cut, min_gap, &mut oxbows);
         }
     }
     Ok(Meander { centre: p, oxbows })
+}
+
+/// Bound of the scaled curvature `W c` of one vertex.
+const CURVATURE_CLAMP: f64 = 2.0;
+/// Wander at which the per-step noise has the amplitude [`NOISE`].
+const NOISE_WANDER_REF: f64 = 0.5;
+/// Largest gain of the per-step noise over [`NOISE`] at high wander.
+const NOISE_WANDER_MAX_GAIN: f64 = 2.0;
+/// The belt test samples the original line at this many points per belt width.
+const BELT_SAMPLES: f64 = 8.0;
+/// Outward motion starts to slow down at this share of the half-belt (the outer 40 %).
+const BELT_SLOW_START: f32 = 0.6;
+/// Passes of the `1/4, 1/2, 1/4` kernel that round the new bend after a cutoff.
+const JUNCTION_SMOOTH_PASSES: usize = 6;
+/// Reach of the rounding on each side of a cutoff junction, in channel widths.
+const JUNCTION_REACH_WIDTHS: f64 = 2.0;
+/// The cutoffs of one step stop once there were more than this many (a guard).
+const MAX_CUTOFFS_PER_STEP: u32 = 64;
+
+/// The soft meander belt around the original line.
+struct Belt {
+    /// The original line at a coarse spacing, so a query looks at few segments.
+    line: Vec<DVec2>,
+    grid: SegmentGrid,
+    /// Half-width of the belt (m).
+    half: f64,
+}
+
+impl Belt {
+    /// The belt of width `belt` around `original` (vertex spacing `ds`); `None` without a belt.
+    fn new(original: &[DVec2], belt: f64, ds: f64) -> Result<Option<Self>, NodeError> {
+        let line = resample(original, (belt / BELT_SAMPLES).max(ds));
+        if belt <= 0.0 || line.len() < 2 {
+            return Ok(None);
+        }
+        let grid = SegmentGrid::new(&[Polyline::new(line.clone(), false)], 0.5 * belt)?;
+        Ok(Some(Self {
+            line,
+            grid,
+            half: 0.5 * belt,
+        }))
+    }
+
+    /// The new position of a vertex at `p` that moves by `mv`: outward motion slows down over
+    /// the outer part of the half-belt, and a point that would leave the belt is put back onto
+    /// its edge. One nearest query per vertex (at its old position; the foot point is reused
+    /// for the new one).
+    fn constrain(&self, p: DVec2, mut mv: DVec2) -> DVec2 {
+        let half = self.half;
+        let mut q = p + mv;
+        let foot = match self.grid.nearest(p) {
+            Some(near) => {
+                let a = self.line[near.segment as usize];
+                let bb = self.line[(near.segment as usize + 1).min(self.line.len() - 1)];
+                let foot = a + (bb - a) * near.t;
+                if (p - foot).dot(mv) > 0.0 {
+                    let f = 1.0
+                        - fmath::smoothstep(
+                            BELT_SLOW_START * half as f32,
+                            half as f32,
+                            near.dist as f32,
+                        ) as f64;
+                    mv *= f;
+                    q = p + mv;
+                }
+                foot
+            }
+            // already outside the grid's reach
+            None => nearest_on_polyline(&self.line, q),
+        };
+        let d = foot.distance(q);
+        if d > half && d.is_finite() {
+            q = foot + (q - foot) * (half / d);
+        }
+        q
+    }
+}
+
+/// The nearest point of the polyline `line` to `q`, by a full scan (the first on ties); `q`
+/// for a line without segments.
+fn nearest_on_polyline(line: &[DVec2], q: DVec2) -> DVec2 {
+    let mut best = (f64::INFINITY, q);
+    for w in line.windows(2) {
+        let ab = w[1] - w[0];
+        let l2 = ab.length_squared();
+        let t = if l2 > 0.0 {
+            ((q - w[0]).dot(ab) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let foot = w[0] + ab * t;
+        let d = foot.distance(q);
+        if d < best.0 {
+            best = (d, foot);
+        }
+    }
+    best.1
+}
+
+/// Cut every neck of `p` (vertex spacing `ds`) closer than `cut`: the loop becomes an oxbow
+/// in `oxbows` (without its neck), and the new bend is rounded. Returns the new line.
+fn cut_necks(
+    mut p: Vec<DVec2>,
+    cfg: &MeanderCfg,
+    ds: f64,
+    cut: f64,
+    min_gap: usize,
+    oxbows: &mut Vec<Vec<DVec2>>,
+) -> Vec<DVec2> {
+    let mut guard = 0;
+    while let Some((i, j)) = find_neck(&p, cut, min_gap) {
+        // The oxbow without its neck (one width at each end).
+        let trim = ((cfg.width / ds).ceil() as usize).min((j - i) / 4);
+        oxbows.push(p[i + trim..=j - trim].to_vec());
+        let mut q = p[..=i].to_vec();
+        q.extend_from_slice(&p[j..]);
+        // Round the new bend at the junction.
+        let reach = ((JUNCTION_REACH_WIDTHS * cfg.width / ds).ceil() as usize).max(2);
+        let lo = i.saturating_sub(reach).max(1);
+        let hi = (i + reach).min(q.len().saturating_sub(2));
+        smooth_range(&mut q, lo, hi, JUNCTION_SMOOTH_PASSES);
+        p = resample(&q, ds);
+        guard += 1;
+        if guard > MAX_CUTOFFS_PER_STEP {
+            break;
+        }
+    }
+    p
+}
+
+/// `passes` passes of the `1/4, 1/2, 1/4` kernel (as [`smooth3`]) over the points `lo..=hi`
+/// of `q`; their neighbours must exist.
+fn smooth_range(q: &mut [DVec2], lo: usize, hi: usize, passes: usize) {
+    for _ in 0..passes {
+        let src = q.to_vec();
+        for v in lo..=hi {
+            q[v] = src[v - 1] * 0.25 + src[v] * 0.5 + src[v + 1] * 0.25;
+        }
+    }
 }
 
 #[cfg(test)]
