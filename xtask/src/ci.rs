@@ -109,6 +109,19 @@ pub const GPU_KERNELS_ENV: &str = "TERRANE_GPU_KERNELS";
 /// CI sets it to `require`, so a check that could not run fails rule 6 instead of passing.
 pub const RULE6_FILES_ENV: &str = "TERRANE_RULE6_FILES";
 
+/// The `cargo test` arguments of the test step of one target kind: `release` (empty or
+/// `--release`) and `sel` (`-p` pairs). `--no-fail-fast`: one failing test binary must not hide
+/// the results of every crate after it in the group (one `cargo test` runs all headless crates).
+pub fn test_args(kind: Kind, release: &[String], sel: &[String]) -> Vec<String> {
+    let mut test = s(&["test", "--offline", "--no-fail-fast"]);
+    test.extend(release.iter().cloned());
+    test.extend(sel.iter().cloned());
+    if kind == Kind::Gpu {
+        test.extend(s(&["--", "--test-threads=1"]));
+    }
+    test
+}
+
 /// The value of `TERRANE_TIER` for the CI run.
 pub fn tier_name(opts: &Opts) -> &'static str {
     if opts.full { "full" } else { "quick" }
@@ -659,12 +672,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         clippy.extend(sel.iter().cloned());
         clippy.extend(s(&["--", "-D", "warnings"]));
         cx.step(&format!("clippy {kind:?}"), |c| c.cargo(kind, &clippy));
-        let mut test = s(&["test", "--offline"]);
-        test.extend(release.iter().cloned());
-        test.extend(sel.iter().cloned());
-        if kind == Kind::Gpu {
-            test.extend(s(&["--", "--test-threads=1"]));
-        }
+        let test = test_args(kind, &release, &sel);
         cx.step(&format!("test {kind:?}"), |c| c.cargo(kind, &test));
     }
 
@@ -814,6 +822,22 @@ mod tests {
             "terrane-pack-trial"
         ])));
         assert!(!runs_cli_binary_tests(&set(&[])));
+    }
+
+    #[test]
+    fn test_steps_run_every_crate_after_a_failure() {
+        let sel = s(&["-p", "a", "-p", "b"]);
+        let h = test_args(Kind::Headless, &[], &sel);
+        assert_eq!(
+            h,
+            s(&["test", "--offline", "--no-fail-fast", "-p", "a", "-p", "b"])
+        );
+        let g = test_args(Kind::Gpu, &s(&["--release"]), &sel);
+        assert_eq!(
+            &g[..4],
+            &s(&["test", "--offline", "--no-fail-fast", "--release"])[..]
+        );
+        assert_eq!(&g[g.len() - 2..], &s(&["--", "--test-threads=1"])[..]);
     }
 
     #[test]
