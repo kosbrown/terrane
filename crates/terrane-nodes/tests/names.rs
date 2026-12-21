@@ -113,15 +113,56 @@ fn proposed_options(md: &str) -> BTreeMap<String, Vec<String>> {
         if c[0] == "Where" || !is_proposed(c[3]) {
             continue;
         }
-        let names = c[1].split(" (").next().unwrap_or("");
-        let list = names
-            .split([',', ';'])
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect();
-        out.insert(c[0].to_string(), list);
+        out.insert(c[0].to_string(), split_names(c[1]));
     }
+    out
+}
+
+/// The names of a cell of the proposed option table. Names are separated by `,` or `;`
+/// outside brackets, so a name may hold a bracket (`Top-hat (bright)`, `OpenGL (Y up)`). A
+/// bracket that is a remark, not part of a name, is dropped: one whose text holds a comma or
+/// more than three words (`Godot (names of the target engines, used only ...)`).
+fn split_names(cell: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let (mut cur, mut depth) = (String::new(), 0usize);
+    for ch in cell.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' | ';' if depth == 0 => {
+                items.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    items.push(cur);
+    items
+        .iter()
+        .map(|item| strip_remark(item).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// `item` without the bracket groups that are remarks (see [`split_names`]).
+fn strip_remark(item: &str) -> String {
+    let mut out = String::new();
+    let mut rest = item;
+    while let Some(open) = rest.find('(') {
+        let Some(len) = rest[open..].find(')') else {
+            break;
+        };
+        let inner = &rest[open + 1..open + len];
+        let remark = inner.contains(',') || inner.split_whitespace().count() > 3;
+        if remark {
+            out.push_str(rest[..open].trim_end());
+        } else {
+            out.push_str(&rest[..=open + len]);
+        }
+        rest = &rest[open + len + 1..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -216,6 +257,82 @@ fn the_proposed_rows_are_parsed() {
     }
     if let Some(n) = options.get("Splat presets") {
         assert_eq!(n, &["Unity", "Unreal", "Godot"]);
+    }
+    if let Some(n) = options.get("Mask Morphology operations") {
+        assert_eq!(
+            n,
+            &[
+                "Grow",
+                "Shrink",
+                "Open",
+                "Close",
+                "Top-hat (bright)",
+                "Top-hat (dark)"
+            ]
+        );
+    }
+    if let Some(n) = options.get("Normal map conventions") {
+        assert_eq!(n, &["OpenGL (Y up)", "DirectX (Y down)"]);
+    }
+}
+
+/// Names with a bracket stay whole; a bracketed remark is dropped (fixes the HG2 parser,
+/// which cut every cell at the first ` (` and so never checked `Top-hat (bright)`).
+#[test]
+fn split_names_keeps_brackets_inside_names() {
+    assert_eq!(
+        split_names("Grow, Shrink, Top-hat (bright), Top-hat (dark)"),
+        ["Grow", "Shrink", "Top-hat (bright)", "Top-hat (dark)"]
+    );
+    assert_eq!(
+        split_names("Crater, Cone; Max, Add"),
+        ["Crater", "Cone", "Max", "Add"]
+    );
+    assert_eq!(
+        split_names(
+            "Unity, Unreal, Godot (names of the target engines, used only to describe the file layout)"
+        ),
+        ["Unity", "Unreal", "Godot"]
+    );
+    assert_eq!(
+        split_names("OpenGL (Y up), DirectX (Y down)"),
+        ["OpenGL (Y up)", "DirectX (Y down)"]
+    );
+    assert_eq!(split_names("A (one two three four)"), ["A"]);
+}
+
+/// The strict check sees the class labels of Landform Classes (mask names and legend, not
+/// Enum options) and the bracketed Mask Morphology labels.
+#[test]
+fn strict_check_sees_class_labels_and_bracketed_options() {
+    let md = names_md();
+    let r = registry();
+    let planted = format!(
+        "{md}\n## {PROPOSED_SECTION}\n\n### Proposed option names\n\n\
+         | Where | Names | Package | Status |\n|---|---|---|---|\n\
+         | Planted classes | Ridge, Footslope | test | proposed 2026-12-20, awaiting approval |\n\
+         | Planted morphology | Top-hat (bright) | test | proposed 2026-12-20, awaiting approval |\n"
+    );
+    let mut targets = OPTION_TARGETS.to_vec();
+    targets.push((
+        "Planted classes",
+        Target::Nodes(&["datamaps.landform_classes"], None),
+    ));
+    targets.push((
+        "Planted morphology",
+        Target::Nodes(&["basic.mask_morphology"], None),
+    ));
+    let v = strict_violations(&planted, &r, &targets);
+    for want in [
+        "`Ridge` (Planted classes)",
+        "`Footslope` (Planted classes)",
+        "`Top-hat (bright)` (Planted morphology)",
+    ] {
+        assert!(v.iter().any(|e| e.contains(want)), "missed {want}: {v:?}");
+    }
+    let classes = used_labels(&r, "datamaps.landform_classes", None);
+    for (_, label) in terrane_pack_datamaps::landform_classes::CLASSES {
+        assert!(classes.contains(label), "{label} not seen: {classes:?}");
     }
 }
 
@@ -345,8 +462,22 @@ fn used_labels(r: &Registry, type_id: &str, param: Option<&str>) -> BTreeSet<Str
     if param.is_none() {
         out.extend(s.outputs.iter().map(|o| o.label.to_string()));
         out.extend(s.actions.iter().map(|a| a.label.to_string()));
+        out.extend(content_labels(type_id).iter().map(|l| l.to_string()));
     }
     out
+}
+
+/// Labels a node shows that are neither an Enum option, an output nor an action: the class
+/// names of a class map (legend and mask names). A node whose spec cannot list such labels
+/// gets an entry here so the strict check sees them.
+fn content_labels(type_id: &str) -> Vec<&'static str> {
+    match type_id {
+        "datamaps.landform_classes" => terrane_pack_datamaps::landform_classes::CLASSES
+            .iter()
+            .map(|(_, label)| *label)
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Every registered node or used option name that has only a proposed row in `md`. An empty
