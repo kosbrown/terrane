@@ -77,7 +77,7 @@ Renders looked at (1024 px, release CLI, CPU), in
 and falls towards every shore and into bays; with a west wind the lee (east) of every island is
 dark and shores facing west across open water are bright. No seams, no NaN holes, no tile
 pattern. The CLI writes no hillshade for Scalar or Mask outputs, so the "hillshade of the
-golden" is the terrain's; this pack has no golden images. Before the 4 x 4 rotation and the
+golden" is the terrain's. (Gap fix r2-b1: goldens now exist, see "Goldens" below.) Before the 4 x 4 rotation and the
 average were added, small islands cast sharp 16-ray lines across the water; that version was
 replaced (see section 4).
 
@@ -164,3 +164,16 @@ tools/agent-env.sh HR5 headless -- cargo clippy -p terrane-pack-datamaps --all-t
 Papers: US Army Corps of Engineers, Coastal Engineering Research Center (1984), Shore
 Protection Manual, 4th ed., chapter 3 (effective fetch). Felzenszwalb and Huttenlocher (2012)
 through `ops::distance` for the band.
+
+## Goldens (added by the M2.5 gap fixer, round 2, batch 1)
+
+`crates/packs/terrane-pack-datamaps/tests/far_field.rs::coastal_fetch_goldens` checks 256 px
+goldens on the default 16 km world (context at the request resolution) in
+`crates/packs/terrane-pack-datamaps/tests/golden/`: `coastal_fetch_coast/height` (the
+archipelago, to read the fetch against the coastline), and `fetch` and `exposure` of
+`coastal_fetch_all` (no wind) and `coastal_fetch_west_wind`. Each has `.tgf`, `.hillshade.png`
+(the field scaled to 0..1 and raised to 600 m, as the goldens of `tests/metrics.rs`) and
+`.color.png`. `TERRANE_BLESS=1 cargo test -p terrane-pack-datamaps --test far_field
+coastal_fetch_goldens` rewrites them. The gap fixer looked at them: no tile seam; the west-wind
+fetch hillshade shows soft straight diagonal creases across open water, behind islands along
+the edge rays of the wind sector. The lead still has to look at them.

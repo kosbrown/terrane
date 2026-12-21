@@ -392,3 +392,74 @@ fn hr5_fixture_project_evaluates() {
     }
     assert_eq!(checked, 4);
 }
+
+/// Height the fetch range is shown at in the golden hillshades: the field is scaled to 0..1 of
+/// its range, then raised to this many metres (as the goldens of `tests/metrics.rs`).
+const SHADE_HEIGHT_M: f64 = 600.0;
+
+/// Checks `f` against `golden/<dir>/<name>.tgf`, its hillshade (the field scaled to 0..1 and
+/// raised to [`SHADE_HEIGHT_M`]) and its false colour image (`TERRANE_BLESS=1` rewrites them).
+fn check_golden(dir: &str, name: &str, f: &Field) {
+    use terrane_core::field::FieldKind;
+    use terrane_testkit::golden::Golden;
+    use terrane_testkit::images::{
+        ShadeOpts, default_gradient, encode_png, false_color, hillshade,
+    };
+    let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    let (lo, hi) = f.min_max(0).unwrap();
+    // fetch is in metres (up to 12 km): the same relative tolerance as a 0..1 field
+    let tol = 2.0 / 65535.0 * (hi.abs().max(lo.abs()).max(1.0));
+    golden
+        .check_field(&format!("{dir}/{name}"), f, tol)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let span = (hi - lo).max(f32::MIN_POSITIVE);
+    let unit = Field::from_fn(FieldKind::Height, f.region, |x, y, _| {
+        (f.get(x, y, 0).unwrap() - lo) / span
+    });
+    let r = f.region;
+    let opts = ShadeOpts {
+        z_scale: SHADE_HEIGHT_M,
+        ..ShadeOpts::default()
+    };
+    let shade = encode_png(r.w, r.h, 1, &hillshade(&unit, opts)).unwrap();
+    golden
+        .check_bytes(&format!("{dir}/{name}.hillshade.png"), &shade)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let colour = encode_png(r.w, r.h, 4, &false_color(f, &default_gradient(), None)).unwrap();
+    golden
+        .check_bytes(&format!("{dir}/{name}.color.png"), &colour)
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+/// HR5 goldens at 256 px on the default 16 km world (62.5 m pixels, context at the request
+/// resolution): the archipelago itself (`coastal_fetch_coast/height`, so the fetch can be read
+/// against the coastline), and `fetch` and `exposure` of Coastal Fetch without wind
+/// (`coastal_fetch_all`) and with a west wind (`coastal_fetch_west_wind`).
+/// `TERRANE_BLESS=1 cargo test -p terrane-pack-datamaps --test far_field coastal_fetch_goldens`
+/// rewrites them.
+#[test]
+fn coastal_fetch_goldens() {
+    let (g, coast, nodes) = coast_graph();
+    let engine = Engine::new(registry(), Budget::new(1 << 30));
+    let snap = GraphSnapshot::new(g, 0);
+    let region = WorldInfo::default().grid_region(256);
+    let height = eval(&engine, &snap, coast, "height", region, 256);
+    let (lo, hi) = height.min_max(0).unwrap();
+    assert!(
+        lo < 0.0 && hi > 0.0,
+        "the coast crosses sea level: {lo}..{hi}"
+    );
+    check_golden("coastal_fetch_coast", "height", &height);
+    for ((_, id), dir) in nodes
+        .into_iter()
+        .zip(["coastal_fetch_all", "coastal_fetch_west_wind"])
+    {
+        for port in ["fetch", "exposure"] {
+            let f = eval(&engine, &snap, id, port, region, 256);
+            assert!(f.all_finite(), "{dir} {port}");
+            let (lo, hi) = f.min_max(0).unwrap();
+            assert!(hi > lo, "{dir} {port} is constant");
+            check_golden(dir, port, &f);
+        }
+    }
+}
