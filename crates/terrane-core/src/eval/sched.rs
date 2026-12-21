@@ -30,11 +30,12 @@
 //! of the whole crate.
 
 use crate::error::panic_message;
+use crate::eval::lock_unpoisoned;
 use std::collections::HashMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
@@ -56,10 +57,6 @@ const COORD_POLL: Duration = Duration::from_millis(5);
 
 /// A task handed to the pool or the GPU lane.
 pub type Task = Box<dyn FnOnce() + Send + 'static>;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 // ---------------------------------------------------------------------------------------------
 // Atomic abstraction (so loom can check the primitives)
@@ -988,7 +985,7 @@ impl<O> JobCtx<O> {
     /// Takes this tile job's place in the tile window, to drop it when the IO write is done.
     /// `None` for a job that is not a tile job, or the second time.
     pub fn take_window_ticket(&self) -> Option<WindowTicket> {
-        lock(&self.ticket).take()
+        lock_unpoisoned(&self.ticket).take()
     }
     /// `true` when the job's reservation was forced past the budget (it runs alone).
     pub fn forced(&self) -> bool {
@@ -1244,7 +1241,7 @@ impl<'a> Scheduler<'a> {
         // Coordinator loop: start what can start, then wait for events.
         loop {
             let launches = {
-                let mut q = lock(&shared.queue);
+                let mut q = lock_unpoisoned(&shared.queue);
                 if q.finished {
                     break;
                 }
@@ -1260,7 +1257,7 @@ impl<'a> Scheduler<'a> {
             }
         }
 
-        let q = lock(&shared.queue);
+        let q = lock_unpoisoned(&shared.queue);
         stats.jobs_done = q.done as u64;
         stats.jobs_started = shared.started.load(Ordering::Acquire);
         stats.max_running = shared.tokens.high_water();
@@ -1284,7 +1281,7 @@ impl<'a> Scheduler<'a> {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let mut s = lock(s);
+                let mut s = lock_unpoisoned(s);
                 s.pin = None;
                 let out = s.output.take();
                 if shared.meta[i].consumers.is_empty() {
@@ -1440,7 +1437,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
             let mut inputs = Vec::with_capacity(m.deps.len());
             let mut missing = None;
             for &d in &m.deps {
-                match lock(&self.slots[d]).output.clone() {
+                match lock_unpoisoned(&self.slots[d]).output.clone() {
                     Some(o) => inputs.push(o),
                     None => {
                         missing = Some(d);
@@ -1497,7 +1494,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
         };
         if !sent {
             // The lane is gone: count the job as stopped with an error.
-            let mut q = lock(&self.queue);
+            let mut q = lock_unpoisoned(&self.queue);
             self.running.fetch_sub(1, Ordering::AcqRel);
             q.gpu_in_flight = false;
             self.record_error(
@@ -1522,7 +1519,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
         let me = std::thread::current().id();
         if lane == Lane::Pool {
             let depth = {
-                let mut m = lock(&self.depth);
+                let mut m = lock_unpoisoned(&self.depth);
                 let d = m.entry(me).or_insert(0);
                 *d = d.saturating_add(1);
                 *d
@@ -1544,7 +1541,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
             }
         };
         if lane == Lane::Pool {
-            let mut m = lock(&self.depth);
+            let mut m = lock_unpoisoned(&self.depth);
             if let Some(d) = m.get_mut(&me) {
                 *d = d.saturating_sub(1);
                 if *d == 0 {
@@ -1559,7 +1556,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
         match result {
             Ok(out) => {
                 {
-                    let mut s = lock(&self.slots[id]);
+                    let mut s = lock_unpoisoned(&self.slots[id]);
                     s.output = Some(Arc::new(out));
                     s.pin = out_pin;
                 }
@@ -1567,7 +1564,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
                 for &d in &self.meta[id].unique_deps {
                     if self.consumers_left[d].complete_one() {
                         let (out, pin) = {
-                            let mut s = lock(&self.slots[d]);
+                            let mut s = lock_unpoisoned(&self.slots[d]);
                             (s.output.take(), s.pin.take())
                         };
                         drop(pin);
@@ -1597,7 +1594,7 @@ impl<O: Send + Sync + 'static> Shared<O> {
         let ok = error.is_none();
 
         let launches = {
-            let mut q = lock(&self.queue);
+            let mut q = lock_unpoisoned(&self.queue);
             // Token and running count change under the lock, so a pump never sees a finished
             // job's free token before its successors are in the ready list.
             // The scratch goes back together with the token, so tokens in use never count a
@@ -1773,11 +1770,11 @@ mod tests {
             .unwrap();
         let unpinned = Arc::new(Mutex::new(Vec::new()));
         let u2 = Arc::clone(&unpinned);
-        g.on_unpin(Arc::new(move |id, v| lock(&u2).push((id, *v))));
+        g.on_unpin(Arc::new(move |id, v| lock_unpoisoned(&u2).push((id, *v))));
         let r = s.run(g, never()).unwrap();
         assert_eq!(r.outputs[d].as_deref(), Some(&(6 + 3 + 6)));
         assert!(r.outputs[a].is_none() && r.outputs[b].is_none());
-        let mut u = lock(&unpinned).clone();
+        let mut u = lock_unpoisoned(&unpinned).clone();
         u.sort_unstable();
         assert_eq!(u, vec![(a, 2), (b, 6), (c, 3)]);
         assert_eq!(r.stats.jobs_done, 4);
@@ -1876,7 +1873,7 @@ mod tests {
             let o = Arc::clone(&order);
             g.add(
                 JobSpec::new(move |c| {
-                    lock(&o).push(c.id());
+                    lock_unpoisoned(&o).push(c.id());
                     Ok(())
                 })
                 .deps(deps)
@@ -1892,7 +1889,7 @@ mod tests {
         let _j = add(vec![a1, b1], 0);
         s.run(g, never()).unwrap();
         // a0 first (lowest id), then a1 frees a0's 100 bytes: depth first.
-        assert_eq!(lock(&order).clone(), vec![0, 2, 1, 3, 4]);
+        assert_eq!(lock_unpoisoned(&order).clone(), vec![0, 2, 1, 3, 4]);
     }
 
     #[test]

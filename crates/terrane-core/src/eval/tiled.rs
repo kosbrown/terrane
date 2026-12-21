@@ -904,27 +904,24 @@ impl Request<'_> {
         let grid = tile_grid(&self.region, self.tile_px);
         stats.tiles = grid.len();
         // 1. The target tiles.
-        let mut units: Vec<UnitPlan> = Vec::with_capacity(grid.len());
-        for t in &grid {
-            if self.cancel.is_cancelled() {
-                return Err(EvalError::Cancelled);
-            }
-            units.push(UnitPlan {
-                node: self.target.node,
-                tile: *t,
-                ports: vec![self.target.port.clone()],
-                plans: vec![self.plan(self.target, t.region, &snap)?],
-                target: true,
-                subs: Vec::new(),
-                deps: Vec::new(),
-            });
-        }
+        let mut units = self.plan_target_tiles(&grid, &snap)?;
         // 2. Classification on the target plans.
+        let Classification {
+            materialised,
+            world_fields,
+            order,
+        } = self.classify(&units, px);
         let use_cache = !self.opts.bypass_cache;
-        let (mat, world, order) = self.classify(&units, px);
-        let mat: BTreeSet<NodeId> = if use_cache { mat } else { BTreeSet::new() };
-        let world: BTreeMap<NodeId, BTreeSet<String>> =
-            if use_cache { world } else { BTreeMap::new() };
+        let materialised = if use_cache {
+            materialised
+        } else {
+            BTreeSet::new()
+        };
+        let world = if use_cache {
+            world_fields
+        } else {
+            BTreeMap::new()
+        };
         if !use_cache {
             notice(
                 report,
@@ -932,27 +929,129 @@ impl Request<'_> {
             );
         }
         // 3. Materialised tiles, from the most downstream node up.
-        let mut mat_units: BTreeMap<(NodeId, i64, i64), usize> = BTreeMap::new();
-        let mut materialised = Vec::new();
-        for &x in order.iter().rev().filter(|n| mat.contains(n)) {
-            let mut needs: Vec<Region> = Vec::new();
-            let mut ports: BTreeSet<String> = BTreeSet::new();
-            for u in &units {
-                for p in &u.plans {
-                    let sc = Scan::new(p, u.node);
-                    for (i, st) in p.steps.iter().enumerate() {
-                        if st.node != x || !sc.subst(i, px) {
-                            continue;
-                        }
-                        needs.push(st.region);
-                        for c in &sc.consumers[i] {
-                            if p.steps[*c].node != x {
-                                ports_read(p, *c, i, &mut ports);
-                            }
-                        }
-                    }
+        let (mut materialised, mat_units) =
+            self.plan_materialised_tiles(&mut units, &materialised, &order, &snap)?;
+        materialised.sort();
+        for &x in &materialised {
+            notice(
+                report,
+                format!(
+                    "{} is stored as {} px tiles in this tiled request",
+                    self.label(x),
+                    self.tile_px
+                ),
+            );
+        }
+        stats.materialised = materialised.clone();
+        stats.materialised_tiles = units.len() - grid.len();
+        let materialised: BTreeSet<NodeId> = materialised.into_iter().collect();
+        // 4. Substitutions and dependencies of every unit.
+        self.link_substitutions(&mut units, &materialised, &world, &mat_units)?;
+        let refs = reference_counts(&units);
+        record_backends(&units, stats);
+        // 5. World fields.
+        let fields = self.evaluate_world_fields(&world, report, stats)?;
+        // 6. Order: depth first from the target tiles in row-major order.
+        let seq = unit_order(&units, grid.len());
+        stats.units = seq.len();
+        // 7. Windows.
+        let mut out = WindowOutputs {
+            cache: TileCache::default(),
+            results: vec![None; grid.len()],
+            result_charges: Vec::new(),
+            done: 0,
+        };
+        let mut pos = 0usize;
+        stats.windows = 0;
+        while pos < seq.len() {
+            if self.cancel.is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            let win = next_window(&seq, &mut pos, &units, self.window);
+            stats.windows += 1;
+            stats.max_window = stats.max_window.max(win.len());
+            let Some(outs) = self.run_window(&units, &win, &out.cache, &fields, report, stats)?
+            else {
+                // A GPU failure in this window: drop what earlier windows of this attempt
+                // stored for the failed kernels (GP1c fix; E1d drops only the failing
+                // batch's entries, so GPU tiles of earlier windows stayed in the cache).
+                let done_units = &seq[..pos - win.len()];
+                discard_failed_gpu(
+                    self.engine(),
+                    done_units.iter().flat_map(|u| units[*u].plans.iter()),
+                    report,
+                );
+                return Ok(Attempt::Replan);
+            };
+            self.store_window_outputs(&units, &win, outs, &refs, &mut out, attempt)?;
+            for u in &win {
+                for d in &units[*u].deps {
+                    out.cache.release(*d);
                 }
             }
+            stats.peak_tile_cache = stats.peak_tile_cache.max(out.cache.peak);
+        }
+        let WindowOutputs {
+            cache: _tile_cache,
+            results,
+            result_charges,
+            ..
+        } = out;
+        drop(result_charges);
+        let mut tiles = Vec::with_capacity(grid.len());
+        for (t, r) in grid.iter().zip(results) {
+            match r {
+                Some(d) => tiles.push((*t, d)),
+                None => return Err(EvalError::Cancelled),
+            }
+        }
+        Ok(Attempt::Done(Ok(TiledResult {
+            region: self.region,
+            port: self.target.port.clone(),
+            tiles,
+        })))
+    }
+
+    /// Step 1: one unit with the target plan for each tile of the grid.
+    fn plan_target_tiles(
+        &self,
+        grid: &[TileSpec],
+        snap: &BackendSnapshot,
+    ) -> Result<Vec<UnitPlan>, EvalError> {
+        let mut units: Vec<UnitPlan> = Vec::with_capacity(grid.len());
+        for t in grid {
+            if self.cancel.is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            units.push(UnitPlan {
+                node: self.target.node,
+                tile: *t,
+                ports: vec![self.target.port.clone()],
+                plans: vec![self.plan(self.target, t.region, snap)?],
+                target: true,
+                subs: Vec::new(),
+                deps: Vec::new(),
+            });
+        }
+        Ok(units)
+    }
+
+    /// Step 3: for each materialisation candidate, from the most downstream node up, add one
+    /// unit for each of its tiles that a substituted step reads. A candidate whose read ports
+    /// cannot be tiled is skipped. Returns the materialised nodes and the unit of each
+    /// materialised tile by (node, tx, ty).
+    fn plan_materialised_tiles(
+        &self,
+        units: &mut Vec<UnitPlan>,
+        candidates: &BTreeSet<NodeId>,
+        order: &[NodeId],
+        snap: &BackendSnapshot,
+    ) -> Result<(Vec<NodeId>, MaterialisedUnits), EvalError> {
+        let px = self.region.px;
+        let mut materialised = Vec::new();
+        let mut mat_units = MaterialisedUnits::new();
+        for &x in order.iter().rev().filter(|n| candidates.contains(n)) {
+            let (needs, ports) = substituted_reads(units, x, px);
             let Some(bbox) = bounding_region(&needs) else {
                 continue;
             };
@@ -970,7 +1069,7 @@ impl Request<'_> {
                 }
                 let mut plans = Vec::with_capacity(ports.len());
                 for port in &ports {
-                    plans.push(self.plan(&PortRef::new(x, port), t.region, &snap)?);
+                    plans.push(self.plan(&PortRef::new(x, port), t.region, snap)?);
                 }
                 mat_units.insert((x, t.tx, t.ty), units.len());
                 units.push(UnitPlan {
@@ -984,21 +1083,19 @@ impl Request<'_> {
                 });
             }
         }
-        materialised.sort();
-        for &x in &materialised {
-            notice(
-                report,
-                format!(
-                    "{} is stored as {} px tiles in this tiled request",
-                    self.label(x),
-                    self.tile_px
-                ),
-            );
-        }
-        stats.materialised = materialised.clone();
-        stats.materialised_tiles = units.len() - grid.len();
-        let mat: BTreeSet<NodeId> = materialised.into_iter().collect();
-        // 4. Substitutions and dependencies of every unit.
+        Ok((materialised, mat_units))
+    }
+
+    /// Step 4: the substituted steps of every unit (once per cache key) and the materialised
+    /// tiles each unit reads.
+    fn link_substitutions(
+        &self,
+        units: &mut [UnitPlan],
+        materialised: &BTreeSet<NodeId>,
+        world: &BTreeMap<NodeId, BTreeSet<String>>,
+        mat_units: &MaterialisedUnits,
+    ) -> Result<(), EvalError> {
+        let px = self.region.px;
         for u in units.iter_mut() {
             let mut seen: HashSet<CacheKey> = HashSet::new();
             let mut deps: BTreeSet<usize> = BTreeSet::new();
@@ -1007,7 +1104,7 @@ impl Request<'_> {
                 let sc = Scan::new(p, u.node);
                 for (i, st) in p.steps.iter().enumerate() {
                     let is_world = world.contains_key(&st.node);
-                    if !(is_world || mat.contains(&st.node)) || !sc.subst(i, px) {
+                    if !(is_world || materialised.contains(&st.node)) || !sc.subst(i, px) {
                         continue;
                     }
                     if !seen.insert(st.key) {
@@ -1015,20 +1112,16 @@ impl Request<'_> {
                     }
                     if !is_world {
                         for t in tile_grid(&st.region, self.tile_px) {
-                            match mat_units.get(&(st.node, t.tx, t.ty)) {
-                                Some(d) => {
-                                    deps.insert(*d);
+                            let d = mat_units.get(&(st.node, t.tx, t.ty)).ok_or_else(|| {
+                                EvalError::Node {
+                                    node: st.node,
+                                    error: NodeError::Contract(format!(
+                                        "tile ({}, {}) of a materialised node is missing",
+                                        t.tx, t.ty
+                                    )),
                                 }
-                                None => {
-                                    return Err(EvalError::Node {
-                                        node: st.node,
-                                        error: NodeError::Contract(format!(
-                                            "tile ({}, {}) of a materialised node is missing",
-                                            t.tx, t.ty
-                                        )),
-                                    });
-                                }
-                            }
+                            })?;
+                            deps.insert(*d);
                         }
                     }
                     subs.push(Sub {
@@ -1042,181 +1135,123 @@ impl Request<'_> {
             u.subs = subs;
             u.deps = deps.into_iter().collect();
         }
-        let mut refs: Vec<u32> = vec![0; units.len()];
-        for u in &units {
-            for d in &u.deps {
-                refs[*d] += 1;
-            }
-        }
-        // Backends of tile-phase steps.
-        stats.backends.clear();
-        for u in &units {
-            for p in &u.plans {
-                let ctx = context_closure(p);
-                for (i, s) in p.steps.iter().enumerate() {
-                    if s.kind == StepKind::Eval && !ctx.contains(&i) {
-                        stats
-                            .backends
-                            .entry(s.node)
-                            .or_default()
-                            .insert(s.backend.tag);
-                    }
-                }
-            }
-        }
-        // 5. World fields.
+        Ok(())
+    }
+
+    /// Step 5: evaluate each world-field node's ports on the world grid. Returns the fields by
+    /// (node, port).
+    fn evaluate_world_fields(
+        &self,
+        world: &BTreeMap<NodeId, BTreeSet<String>>,
+        report: &mut EvalReport,
+        stats: &mut TiledStats,
+    ) -> Result<BTreeMap<(NodeId, String), Data>, EvalError> {
         let mut fields: BTreeMap<(NodeId, String), Data> = BTreeMap::new();
-        if !world.is_empty() {
-            let res = (res_of(&self.opts.world, &self.region).round().max(1.0) as u32)
-                .min(WORLD_FIELD_MAX_RES);
-            let wr = self.opts.world.grid_region(res);
-            let sub_opts = TiledOpts {
-                on_tile: None,
-                force: false,
-                ..self.topts.clone()
-            };
-            for (n, ports) in &world {
-                notice(
-                    report,
-                    format!(
-                        "{} is read from a world field at {res} px: a footprint on it spans more \
-                         than {MAX_FOOTPRINT_ROWS} tile rows",
-                        self.label(*n)
-                    ),
+        if world.is_empty() {
+            return Ok(fields);
+        }
+        let res = (res_of(&self.opts.world, &self.region).round().max(1.0) as u32)
+            .min(WORLD_FIELD_MAX_RES);
+        let wr = self.opts.world.grid_region(res);
+        let sub_opts = TiledOpts {
+            on_tile: None,
+            force: false,
+            ..self.topts.clone()
+        };
+        for (n, ports) in world {
+            notice(
+                report,
+                format!(
+                    "{} is read from a world field at {res} px: a footprint on it spans more \
+                     than {MAX_FOOTPRINT_ROWS} tile rows",
+                    self.label(*n)
+                ),
+            );
+            for port in ports {
+                let o = evaluate(
+                    self.exec,
+                    self.g,
+                    &PortRef::new(*n, port),
+                    wr,
+                    self.opts,
+                    &sub_opts,
+                    self.cancel,
                 );
-                for port in ports {
-                    let o = evaluate(
-                        self.exec,
-                        self.g,
-                        &PortRef::new(*n, port),
-                        wr,
-                        self.opts,
-                        &sub_opts,
-                        self.cancel,
-                    );
-                    report.replans += o.report.replans;
-                    merge_report(report, o.report);
-                    fields.insert((*n, port.clone()), o.result?);
-                }
+                report.replans += o.report.replans;
+                merge_report(report, o.report);
+                fields.insert((*n, port.clone()), o.result?);
             }
-            stats.world_fields = world.keys().copied().collect();
         }
-        // 6. Order: depth first from the target tiles in row-major order.
-        let mut seq = Vec::with_capacity(units.len());
-        let mut visited = vec![false; units.len()];
-        for t in 0..grid.len() {
-            post_order(&units, t, &mut visited, &mut seq);
-        }
-        stats.units = seq.len();
-        // 7. Windows.
-        let mut cache = TileCache::default();
-        let mut results: Vec<Option<StoredData>> = vec![None; grid.len()];
-        let mut result_charges: Vec<Charge> = Vec::new();
-        let mut done = 0usize;
-        let mut pos = 0usize;
-        stats.windows = 0;
-        while pos < seq.len() {
-            if self.cancel.is_cancelled() {
-                return Err(EvalError::Cancelled);
-            }
-            let mut win: Vec<usize> = Vec::new();
-            while pos < seq.len() && win.len() < self.window {
-                let u = seq[pos];
-                if units[u].deps.iter().any(|d| win.contains(d)) {
-                    break;
-                }
-                win.push(u);
-                pos += 1;
-            }
-            stats.windows += 1;
-            stats.max_window = stats.max_window.max(win.len());
-            match self.run_window(&units, &win, &cache, &fields, report, stats)? {
-                None => {
-                    // A GPU failure in this window: drop what earlier windows of this attempt
-                    // stored for the failed kernels (GP1c fix; E1d drops only the failing
-                    // batch's entries, so GPU tiles of earlier windows stayed in the cache).
-                    let done_units = &seq[..pos - win.len()];
-                    discard_failed_gpu(
-                        self.engine(),
-                        done_units.iter().flat_map(|u| units[*u].plans.iter()),
-                        report,
-                    );
-                    return Ok(Attempt::Replan);
-                }
-                Some(outs) => {
-                    for (u, data) in win.iter().zip(outs) {
-                        let unit = &units[*u];
-                        if unit.target {
-                            let Some(d) = data.into_iter().next() else {
-                                continue;
-                            };
-                            let Some(stored) = StoredData::new(&d, self.half) else {
-                                return Err(EvalError::Node {
-                                    node: unit.node,
-                                    error: NodeError::Contract(
-                                        "tiled output is not a field".into(),
-                                    ),
-                                });
-                            };
-                            result_charges.push(Charge::new(self.engine(), stored.bytes()));
-                            done += 1;
-                            if let Some(cb) = &self.topts.on_tile {
-                                cb(&TileReady {
-                                    tile: unit.tile,
-                                    data: stored.data(),
-                                    done,
-                                    total: grid.len(),
-                                    attempt,
-                                });
-                            }
-                            results[unit.tile.index] = Some(stored);
-                        } else {
-                            let mut m = BTreeMap::new();
-                            for (port, d) in unit.ports.iter().zip(data) {
-                                if let Some(s) = StoredData::new(&d, self.half) {
-                                    m.insert(port.clone(), s);
-                                }
-                            }
-                            let bytes = m.values().map(StoredData::bytes).sum();
-                            cache.insert(*u, m, refs[*u], Charge::new(self.engine(), bytes));
-                        }
+        stats.world_fields = world.keys().copied().collect();
+        Ok(fields)
+    }
+
+    /// Store the outputs of one window: a target tile goes to the results (and the `on_tile`
+    /// callback), a materialised tile to the tile cache with its count of readers.
+    fn store_window_outputs(
+        &self,
+        units: &[UnitPlan],
+        win: &[usize],
+        outs: WindowData,
+        refs: &[u32],
+        out: &mut WindowOutputs,
+        attempt: u32,
+    ) -> Result<(), EvalError> {
+        for (u, data) in win.iter().zip(outs) {
+            let unit = &units[*u];
+            if unit.target {
+                self.store_target_tile(unit, data, out, attempt)?;
+            } else {
+                let mut m = BTreeMap::new();
+                for (port, d) in unit.ports.iter().zip(data) {
+                    if let Some(s) = StoredData::new(&d, self.half) {
+                        m.insert(port.clone(), s);
                     }
-                    for u in &win {
-                        for d in &units[*u].deps {
-                            cache.release(*d);
-                        }
-                    }
-                    stats.peak_tile_cache = stats.peak_tile_cache.max(cache.peak);
                 }
+                let bytes = m.values().map(StoredData::bytes).sum();
+                out.cache
+                    .insert(*u, m, refs[*u], Charge::new(self.engine(), bytes));
             }
         }
-        drop(result_charges);
-        let mut tiles = Vec::with_capacity(grid.len());
-        for (t, r) in grid.iter().zip(results) {
-            match r {
-                Some(d) => tiles.push((*t, d)),
-                None => return Err(EvalError::Cancelled),
-            }
+        Ok(())
+    }
+
+    /// Keep the finished tile of a target unit and report it to the `on_tile` callback.
+    fn store_target_tile(
+        &self,
+        unit: &UnitPlan,
+        data: Vec<Data>,
+        out: &mut WindowOutputs,
+        attempt: u32,
+    ) -> Result<(), EvalError> {
+        let Some(d) = data.into_iter().next() else {
+            return Ok(());
+        };
+        let Some(stored) = StoredData::new(&d, self.half) else {
+            return Err(EvalError::Node {
+                node: unit.node,
+                error: NodeError::Contract("tiled output is not a field".into()),
+            });
+        };
+        out.result_charges
+            .push(Charge::new(self.engine(), stored.bytes()));
+        out.done += 1;
+        if let Some(cb) = &self.topts.on_tile {
+            cb(&TileReady {
+                tile: unit.tile,
+                data: stored.data(),
+                done: out.done,
+                total: out.results.len(),
+                attempt,
+            });
         }
-        Ok(Attempt::Done(Ok(TiledResult {
-            region: self.region,
-            port: self.target.port.clone(),
-            tiles,
-        })))
+        out.results[unit.tile.index] = Some(stored);
+        Ok(())
     }
 
     /// Materialised nodes, world-field nodes with their ports, and all nodes of the target
     /// plans in dependency order.
-    #[allow(clippy::type_complexity)]
-    fn classify(
-        &self,
-        units: &[UnitPlan],
-        px: f64,
-    ) -> (
-        BTreeSet<NodeId>,
-        BTreeMap<NodeId, BTreeSet<String>>,
-        Vec<NodeId>,
-    ) {
+    fn classify(&self, units: &[UnitPlan], px: f64) -> Classification {
         let mut halo_like: BTreeSet<NodeId> = BTreeSet::new();
         let mut consumers_of: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
         let mut world: BTreeMap<NodeId, BTreeSet<String>> = BTreeMap::new();
@@ -1281,11 +1316,15 @@ impl Request<'_> {
             .map(|(n, _)| *n)
             .filter(|n| *n != self.target.node && !world.contains_key(n))
             .collect();
-        (mat, world, topo_order(&nodes, &edges))
+        Classification {
+            materialised: mat,
+            world_fields: world,
+            order: topo_order(&nodes, &edges),
+        }
     }
 
-    /// Run one window. `None` = a GPU attempt failed (plan again).
-    #[allow(clippy::type_complexity)]
+    /// Run one window: the outputs of each unit, one per port. `None` = a GPU attempt failed
+    /// (plan again).
     fn run_window(
         &self,
         units: &[UnitPlan],
@@ -1294,7 +1333,7 @@ impl Request<'_> {
         fields: &BTreeMap<(NodeId, String), Data>,
         report: &mut EvalReport,
         stats: &mut TiledStats,
-    ) -> Result<Option<Vec<Vec<Data>>>, EvalError> {
+    ) -> Result<Option<WindowData>, EvalError> {
         let ecache = self.engine().cache().clone();
         // Inject the substituted steps.
         let mut injected: Vec<CacheKey> = Vec::new();
@@ -1405,6 +1444,114 @@ impl Request<'_> {
         }
         Ok(out)
     }
+}
+
+/// The result of [`Request::classify`].
+struct Classification {
+    /// Nodes whose tiles are materialised in the tile cache.
+    materialised: BTreeSet<NodeId>,
+    /// Nodes read from a world field, with the ports read.
+    world_fields: BTreeMap<NodeId, BTreeSet<String>>,
+    /// Every node of the target plans in dependency order.
+    order: Vec<NodeId>,
+}
+
+/// The unit of each materialised tile by (node, tx, ty).
+type MaterialisedUnits = BTreeMap<(NodeId, i64, i64), usize>;
+
+/// The outputs of one window: for each unit, one value per port.
+type WindowData = Vec<Vec<Data>>;
+
+/// The outputs of the windows so far.
+struct WindowOutputs {
+    /// The materialised tiles still to be read.
+    cache: TileCache,
+    /// The finished target tiles by tile index.
+    results: Vec<Option<StoredData>>,
+    /// The budget charges of the finished target tiles.
+    result_charges: Vec<Charge>,
+    /// The number of finished target tiles.
+    done: usize,
+}
+
+/// The regions at which the units' plans read node `x` through a substituted step, and the
+/// ports of `x` that other nodes read there.
+fn substituted_reads(units: &[UnitPlan], x: NodeId, px: f64) -> (Vec<Region>, BTreeSet<String>) {
+    let mut needs: Vec<Region> = Vec::new();
+    let mut ports: BTreeSet<String> = BTreeSet::new();
+    for u in units {
+        for p in &u.plans {
+            let sc = Scan::new(p, u.node);
+            for (i, st) in p.steps.iter().enumerate() {
+                if st.node != x || !sc.subst(i, px) {
+                    continue;
+                }
+                needs.push(st.region);
+                for c in &sc.consumers[i] {
+                    if p.steps[*c].node != x {
+                        ports_read(p, *c, i, &mut ports);
+                    }
+                }
+            }
+        }
+    }
+    (needs, ports)
+}
+
+/// The number of units that read each unit.
+fn reference_counts(units: &[UnitPlan]) -> Vec<u32> {
+    let mut refs: Vec<u32> = vec![0; units.len()];
+    for u in units {
+        for d in &u.deps {
+            refs[*d] += 1;
+        }
+    }
+    refs
+}
+
+/// Record the backend of every tile-phase eval step in `stats.backends`.
+fn record_backends(units: &[UnitPlan], stats: &mut TiledStats) {
+    stats.backends.clear();
+    for u in units {
+        for p in &u.plans {
+            let ctx = context_closure(p);
+            for (i, s) in p.steps.iter().enumerate() {
+                if s.kind == StepKind::Eval && !ctx.contains(&i) {
+                    stats
+                        .backends
+                        .entry(s.node)
+                        .or_default()
+                        .insert(s.backend.tag);
+                }
+            }
+        }
+    }
+}
+
+/// The order in which the units run: depth first from the target tiles (the first `targets`
+/// units) in row-major order.
+fn unit_order(units: &[UnitPlan], targets: usize) -> Vec<usize> {
+    let mut seq = Vec::with_capacity(units.len());
+    let mut visited = vec![false; units.len()];
+    for t in 0..targets {
+        post_order(units, t, &mut visited, &mut seq);
+    }
+    seq
+}
+
+/// The next window from `seq[*pos..]`: at most `max` units, and no unit that reads another unit
+/// of the same window. Advances `pos` past the window.
+fn next_window(seq: &[usize], pos: &mut usize, units: &[UnitPlan], max: usize) -> Vec<usize> {
+    let mut win: Vec<usize> = Vec::new();
+    while *pos < seq.len() && win.len() < max {
+        let u = seq[*pos];
+        if units[u].deps.iter().any(|d| win.contains(d)) {
+            break;
+        }
+        win.push(u);
+        *pos += 1;
+    }
+    win
 }
 
 /// Post-order (dependencies first) from unit `u`.

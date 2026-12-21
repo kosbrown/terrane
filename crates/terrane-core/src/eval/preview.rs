@@ -18,13 +18,14 @@ use crate::data::Data;
 use crate::eval::backend::JobSize;
 use crate::eval::engine::Engine;
 use crate::eval::exec::ParallelExecutor;
+use crate::eval::lock_unpoisoned;
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::tiled::{self, TileReady, TiledOpts};
 use crate::graph::{GraphSnapshot, PortRef};
 use crate::region::Region;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -187,7 +188,7 @@ impl PreviewSession {
     fn next_generation(&self) -> u64 {
         let g = self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
         // Latest wins: stop the running ladder now.
-        lock(&self.shared.token).cancel();
+        lock_unpoisoned(&self.shared.token).cancel();
         g
     }
 
@@ -200,20 +201,20 @@ impl PreviewSession {
 
     /// Lock the preview to an output (`None` unlocks) and evaluate the last request again.
     pub fn pin(&self, target: Option<PortRef>) -> u64 {
-        *lock(&self.shared.pinned) = target;
+        *lock_unpoisoned(&self.shared.pinned) = target;
         let g = self.next_generation();
         let _ = self.tx.send(Cmd::Pin(g));
         g
     }
 
     pub fn pinned(&self) -> Option<PortRef> {
-        lock(&self.shared.pinned).clone()
+        lock_unpoisoned(&self.shared.pinned).clone()
     }
 
     /// Cancel the running ladder (no new request).
     pub fn cancel(&self) {
         self.shared.latest.fetch_add(1, Ordering::AcqRel);
-        lock(&self.shared.token).cancel();
+        lock_unpoisoned(&self.shared.token).cancel();
     }
 
     /// The event channel.
@@ -228,7 +229,7 @@ impl PreviewSession {
 
     /// The last rung that succeeded: resolution, target and data.
     pub fn last_good(&self) -> Option<(u32, PortRef, Data)> {
-        lock(&self.shared.last_good).clone()
+        lock_unpoisoned(&self.shared.last_good).clone()
     }
 
     /// Stop the coordinator and wait for it.
@@ -237,7 +238,7 @@ impl PreviewSession {
     }
 
     fn shutdown(&mut self) {
-        lock(&self.shared.token).cancel();
+        lock_unpoisoned(&self.shared.token).cancel();
         let _ = self.tx.send(Cmd::Stop);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
@@ -257,10 +258,6 @@ struct RungOut {
     also: Vec<(String, Data)>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn coordinator(
     engine: Arc<Engine>,
     cfg: PreviewConfig,
@@ -270,113 +267,52 @@ fn coordinator(
 ) {
     let mut pending: Option<(PreviewRequest, u64)> = None;
     let mut last: Option<PreviewRequest> = None;
-    // Returns false on Stop.
-    let take = |c: Cmd,
-                pending: &mut Option<(PreviewRequest, u64)>,
-                last: &Option<PreviewRequest>|
-     -> bool {
-        match c {
-            Cmd::Request(r, g) => *pending = Some((*r, g)),
-            Cmd::Pin(g) => {
-                if let Some(l) = last {
-                    *pending = Some((l.clone(), g));
-                }
-            }
-            Cmd::Stop => return false,
-        }
-        true
-    };
     loop {
-        if pending.is_none() {
-            match rx.recv() {
-                Ok(c) => {
-                    if !take(c, &mut pending, &last) {
-                        return;
-                    }
-                }
-                Err(_) => return,
-            }
-        }
-        // Debounce: wait until no command came for `debounce`.
-        loop {
-            match rx.recv_timeout(cfg.debounce) {
-                Ok(c) => {
-                    if !take(c, &mut pending, &last) {
-                        return;
-                    }
-                }
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
+        if !wait_for_request(&rx, &mut pending, &last, cfg.debounce) {
+            return;
         }
         let Some((req, generation)) = pending.take() else {
             continue;
         };
         last = Some(req.clone());
         let token = CancelToken::new();
-        *lock(&sh.token) = token.clone();
+        *lock_unpoisoned(&sh.token) = token.clone();
         if sh.latest.load(Ordering::Acquire) != generation {
             continue; // a newer request is on its way
         }
-        let target = lock(&sh.pinned).clone().unwrap_or(req.target.clone());
+        let target = lock_unpoisoned(&sh.pinned)
+            .clone()
+            .unwrap_or(req.target.clone());
         let also: &[String] = if target.node == req.target.node {
             &req.also
         } else {
             &[]
         };
         let rungs = ladder(cfg.cap, req.dragging);
-        // One backend choice for the whole ladder: the top direct rung is the largest job.
-        let mut opts = req.opts.clone();
-        if opts.largest_job.is_none()
-            && let Some(top) = rungs.iter().copied().filter(|r| *r <= DIRECT_MAX_PX).max()
-        {
-            let r = opts.world.grid_region(top);
-            opts.largest_job = Some(JobSize::new(r.w, r.h));
-        }
+        let job = RungJob {
+            engine: &engine,
+            req: &req,
+            target: &target,
+            also,
+            opts: ladder_opts(&req.opts, &rungs),
+            token: &token,
+            tx: &tx,
+            generation,
+        };
         let mut complete = true;
         for res in rungs {
-            if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
+            if is_stale(&token, &sh, generation) {
                 complete = false;
                 break;
             }
-            let region = opts.world.grid_region(res);
-            let out = if res > DIRECT_MAX_PX {
-                let exec = ParallelExecutor::new(engine.clone());
-                let (ttx, tt) = (tx.clone(), target.clone());
-                let topts = TiledOpts {
-                    on_tile: Some(Arc::new(move |t: &TileReady| {
-                        let _ = ttx.send(PreviewEvent::Tile {
-                            generation,
-                            res,
-                            target: tt.clone(),
-                            region: t.tile.region,
-                            data: t.data.clone(),
-                            done: t.done,
-                            total: t.total,
-                            attempt: t.attempt,
-                        });
-                    })),
-                    ..TiledOpts::default()
-                };
-                let o = tiled::evaluate(&exec, &req.graph, &target, region, &opts, &topts, &token);
-                (o.result, o.report, Vec::new())
-            } else {
-                let (o, extra) =
-                    engine.evaluate_with_also(&req.graph, &target, also, region, &opts, &token);
-                (o.result, o.report, extra)
-            };
-            let out = RungOut {
-                result: out.0,
-                report: out.1,
-                also: out.2,
-            };
-            if token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation {
+            let out = job.evaluate(res);
+            if is_stale(&token, &sh, generation) {
                 complete = false;
                 break;
             }
             match out.result {
                 Ok(data) => {
-                    *lock(&sh.last_good) = Some((res, target.clone(), data.clone()));
+                    *lock_unpoisoned(&sh.last_good) = Some((res, target.clone(), data.clone()));
                     let _ = tx.send(PreviewEvent::Rung {
                         generation,
                         res,
@@ -400,6 +336,140 @@ fn coordinator(
         }
         if complete {
             let _ = tx.send(PreviewEvent::Finished { generation });
+        }
+    }
+}
+
+/// Take commands into `pending`: block until one comes when nothing is pending, then wait until
+/// no command came for `debounce`. False on `Stop` or when the channel is closed.
+fn wait_for_request(
+    rx: &Receiver<Cmd>,
+    pending: &mut Option<(PreviewRequest, u64)>,
+    last: &Option<PreviewRequest>,
+    debounce: Duration,
+) -> bool {
+    if pending.is_none() {
+        match rx.recv() {
+            Ok(c) => {
+                if !take_command(c, pending, last) {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    loop {
+        match rx.recv_timeout(debounce) {
+            Ok(c) => {
+                if !take_command(c, pending, last) {
+                    return false;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => return true,
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+}
+
+/// Apply one command to `pending`: a request replaces it, a pin repeats the last request with
+/// the new generation. False on `Stop`.
+fn take_command(
+    c: Cmd,
+    pending: &mut Option<(PreviewRequest, u64)>,
+    last: &Option<PreviewRequest>,
+) -> bool {
+    match c {
+        Cmd::Request(r, g) => *pending = Some((*r, g)),
+        Cmd::Pin(g) => {
+            if let Some(l) = last {
+                *pending = Some((l.clone(), g));
+            }
+        }
+        Cmd::Stop => return false,
+    }
+    true
+}
+
+/// The options of a ladder: one backend choice for the whole ladder, so the top direct rung is
+/// the largest job (unless the request sets one).
+fn ladder_opts(opts: &EvalOpts, rungs: &[u32]) -> EvalOpts {
+    let mut opts = opts.clone();
+    if opts.largest_job.is_none()
+        && let Some(top) = rungs.iter().copied().filter(|r| *r <= DIRECT_MAX_PX).max()
+    {
+        let r = opts.world.grid_region(top);
+        opts.largest_job = Some(JobSize::new(r.w, r.h));
+    }
+    opts
+}
+
+/// True when the request was cancelled or a newer one came.
+fn is_stale(token: &CancelToken, sh: &Shared, generation: u64) -> bool {
+    token.is_cancelled() || sh.latest.load(Ordering::Acquire) != generation
+}
+
+/// What every rung of one ladder evaluates with.
+struct RungJob<'a> {
+    engine: &'a Arc<Engine>,
+    req: &'a PreviewRequest,
+    target: &'a PortRef,
+    also: &'a [String],
+    opts: EvalOpts,
+    token: &'a CancelToken,
+    tx: &'a Sender<PreviewEvent>,
+    generation: u64,
+}
+
+impl RungJob<'_> {
+    /// Evaluate the rung at `res` px: tiled above [`DIRECT_MAX_PX`] (each tile is sent as it is
+    /// ready), else direct with the `also` outputs.
+    fn evaluate(&self, res: u32) -> RungOut {
+        let region = self.opts.world.grid_region(res);
+        if res <= DIRECT_MAX_PX {
+            let (o, also) = self.engine.evaluate_with_also(
+                &self.req.graph,
+                self.target,
+                self.also,
+                region,
+                &self.opts,
+                self.token,
+            );
+            return RungOut {
+                result: o.result,
+                report: o.report,
+                also,
+            };
+        }
+        let exec = ParallelExecutor::new(self.engine.clone());
+        let (ttx, tt, generation) = (self.tx.clone(), self.target.clone(), self.generation);
+        let topts = TiledOpts {
+            on_tile: Some(Arc::new(move |t: &TileReady| {
+                let _ = ttx.send(PreviewEvent::Tile {
+                    generation,
+                    res,
+                    target: tt.clone(),
+                    region: t.tile.region,
+                    data: t.data.clone(),
+                    done: t.done,
+                    total: t.total,
+                    attempt: t.attempt,
+                });
+            })),
+            ..TiledOpts::default()
+        };
+        let o = tiled::evaluate(
+            &exec,
+            &self.req.graph,
+            self.target,
+            region,
+            &self.opts,
+            &topts,
+            self.token,
+        );
+        RungOut {
+            result: o.result,
+            report: o.report,
+            also: Vec::new(),
         }
     }
 }
