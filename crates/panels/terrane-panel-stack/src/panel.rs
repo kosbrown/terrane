@@ -11,8 +11,8 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Align2, CornerRadius, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    pos2, vec2,
+    Align2, Color32, CornerRadius, Id, Key, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, pos2, vec2,
 };
 use serde_json::json;
 use terrane_app_core::action::Action;
@@ -22,6 +22,7 @@ use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
+use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model;
 use terrane_panel_graph::quick_add;
 use terrane_ui_kit::fonts::{TextRole, Weight, inter};
@@ -70,6 +71,14 @@ pub mod layout {
     pub const WIDE_ROW: f32 = 420.0;
     /// The title keeps at least this width; side-input chips that do not fit become "+N".
     pub const MIN_TITLE: f32 = 80.0;
+    /// Centre of the grip, from the left edge of a row.
+    pub const ROW_GRIP_X: f32 = 12.0;
+    /// Centre of the category square, from the left edge of a row.
+    pub const ROW_CATEGORY_X: f32 = 28.0;
+    /// Width of the Bypass box with its word, on wide rows.
+    pub const BYPASS_WIDE_W: f32 = 76.0;
+    /// Horizontal padding of a side-input chip around its text (both sides together).
+    pub const CHIP_PAD: f32 = 10.0;
     /// Rows shown in the add pop-up.
     pub const PICK_ROWS: usize = 10;
 
@@ -538,162 +547,24 @@ impl StackPanel {
             egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &title)
         });
         let p = ui.painter().clone();
-        let fill = if selected {
-            t.tint_over(t.card)
-        } else if resp.hovered() || dragged {
-            t.row_hover
-        } else {
-            t.card
-        };
-        let border = if selected {
-            Stroke::new(metrics::BORDER, t.accent)
-        } else {
-            Stroke::new(metrics::BORDER, t.separator)
-        };
-        p.rect(
-            row,
-            CornerRadius::same(metrics::RADIUS_CONTROL),
-            fill,
-            border,
-            StrokeKind::Inside,
-        );
-        controls::focus_ring(ui, row, &resp);
-        // grip (six dots), category square, title
-        let grip = pos2(row.left() + 12.0, row.center().y);
-        controls::paint_grip(&p, grip, 2.5, 1.1, t.text_secondary);
-        let cat = spec.map_or("", |s| s.category);
-        let sq = Rect::from_center_size(
-            pos2(row.left() + 28.0, row.center().y),
-            Vec2::splat(metrics::CATEGORY_SQUARE),
-        );
-        p.rect_filled(sq, CornerRadius::same(2), model::category_color(t, cat));
-        let text_col = if n.bypass { t.text_secondary } else { t.text };
-        let title_x = sq.right() + 8.0;
-        // right side: Bypass box or "Base", status tag, side-input chips (right to left)
-        let mut right = row.right() - 8.0;
+        paint_row_frame(ui, &p, t, row, &resp, selected, dragged);
+        let title_x = paint_grip_and_category(&p, t, row, spec.map_or("", |s| s.category));
+        // right side, right to left: Bypass box or "Base", status, side-input chips
         let has_primary = spec.is_some_and(|s| s.primary.is_some());
-        let mut bypass_rect = None;
         // narrow rows show the Bypass box without its word (tooltip "Bypass")
         let compact = row.width() < WIDE_ROW;
-        if has_primary {
-            let w = if compact { metrics::MIN_TARGET } else { 76.0 };
-            bypass_rect = Some(Rect::from_min_max(
-                pos2(right - w, row.top() + 2.0),
-                pos2(right, row.bottom() - 2.0),
-            ));
-            right -= w + 6.0;
-        } else if k == 0 {
-            let g2 = p.layout_no_wrap("Base".into(), TextRole::Caption.font(), t.text_secondary);
-            p.galley(
-                pos2(right - g2.size().x, row.center().y - g2.size().y / 2.0),
-                g2.clone(),
-                t.text_secondary,
-            );
-            let base = Rect::from_min_size(
-                pos2(right - g2.size().x, row.center().y - g2.size().y / 2.0),
-                g2.size(),
-            );
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::new("Base", HitRole::Label, base).with_pane(PANE),
-            );
-            right -= g2.size().x + 10.0;
-        }
-        if let Some(w) = &word
-            && compact
-        {
-            // narrow rows: a status dot, the word in its tooltip
-            let col = status.map_or(t.text_secondary, |s| t.status_color(s));
-            let dot = Rect::from_center_size(
-                pos2(right - metrics::MIN_TARGET / 2.0, row.center().y),
-                Vec2::splat(metrics::MIN_TARGET),
-            );
-            p.circle_filled(dot.center(), 4.0, col);
-            let dr = ui.interact(
-                dot,
-                Id::unique(("terrane-stack-status", id.0)),
-                Sense::hover(),
-            );
-            let _ = tooltip(dr, w, None);
-            right = dot.left() - 4.0;
-        } else if let Some(w) = &word {
-            let st = status;
-            let (fg, bg, bd) = match st {
-                None => (t.text_secondary, t.card, t.control_border),
-                Some(s) => (
-                    t.status_text(s),
-                    t.status_tint_over(s, t.card),
-                    t.status_color(s).gamma_multiply(0.45),
-                ),
-            };
-            let gal = p.layout_no_wrap(w.clone(), TextRole::Caption.font(), fg);
-            let tag = Rect::from_min_size(
-                pos2(
-                    right - gal.size().x - 12.0,
-                    row.center().y - metrics::ROW_STATIC / 2.0,
-                ),
-                vec2(gal.size().x + 12.0, metrics::ROW_STATIC),
-            );
-            p.rect(
-                tag,
-                CornerRadius::same(metrics::RADIUS_CONTROL),
-                bg,
-                Stroke::new(1.0, bd),
-                StrokeKind::Inside,
-            );
-            p.galley(tag.center() - gal.size() / 2.0, gal, fg);
-            right = tag.left() - 8.0;
-        }
-        // side-input chips, as many as fit next to a title of at least MIN_TITLE
+        let (bypass_rect, right) = bypass_or_base(ui, &p, t, row, has_primary, k == 0, compact);
+        let right = match &word {
+            Some(w) if compact => status_dot(ui, &p, t, row, right, w, status, id),
+            Some(w) => paint_status_tag(&p, t, row, right, w, status),
+            None => right,
+        };
         let min_title = title_x + MIN_TITLE;
-        let sides = chain::side_inputs(g, reg, id);
-        let mut chips: Vec<(Rect, NodeId, String, String)> = Vec::new();
-        let mut hidden = 0usize;
-        for e in &sides {
-            let src = ops::title(g, reg, e.from.node);
-            let text = format!("+ {src}");
-            let gal = p.layout_no_wrap(text.clone(), TextRole::Caption.font(), t.text_secondary);
-            let w = gal.size().x + 10.0;
-            if right - w < min_title || hidden > 0 {
-                hidden += 1;
-                continue;
-            }
-            let chip = Rect::from_min_size(
-                pos2(right - w, row.center().y - metrics::MIN_TARGET / 2.0),
-                vec2(w, metrics::MIN_TARGET),
-            );
-            let input = spec
-                .and_then(|s| s.input(&e.to.port))
-                .map_or(e.to.port.clone(), |i| i.label.to_string());
-            chips.push((chip, e.from.node, text, input));
-            right = chip.left() - 4.0;
-        }
-        if hidden > 0 {
-            let more = format!("+{hidden}");
-            let gal = p.layout_no_wrap(more, TextRole::Caption.font(), t.text_secondary);
-            if right - gal.size().x > min_title {
-                p.galley(
-                    pos2(right - gal.size().x, row.center().y - gal.size().y / 2.0),
-                    gal.clone(),
-                    t.text_secondary,
-                );
-                right -= gal.size().x + 6.0;
-            }
-        }
-        let title_w = (right - title_x).max(20.0);
-        let gal = p.layout(title.clone(), TextRole::Body.font(), text_col, title_w);
-        let clip = Rect::from_min_max(
-            pos2(title_x, row.top()),
-            pos2(title_x + title_w, row.bottom()),
-        );
-        p.with_clip_rect(clip).galley(
-            pos2(
-                title_x,
-                row.center().y - gal.rows.first().map_or(gal.size().y, |r| r.height()) / 2.0,
-            ),
-            gal,
-            text_col,
-        );
+        let (chips, hidden, right) =
+            layout_side_chips(&p, t, g, reg, spec, id, row, right, min_title);
+        let right = paint_hidden_count(&p, t, row, right, hidden, min_title);
+        let text_col = if n.bypass { t.text_secondary } else { t.text };
+        paint_title(&p, row, title_x, right, &title, text_col);
         HitRegistry::register(
             ui.ctx(),
             HitEntry::from_response(title.clone(), HitRole::Node, &resp)
@@ -703,60 +574,29 @@ impl StackPanel {
                 .with_pane(PANE),
         );
         // widgets on top of the row (registered after it, so they take the pointer first)
-        for (chip, src, text, input) in chips {
-            let cr = ui.interact(
-                chip,
-                Id::unique(("terrane-stack-chip", id.0, src.0, &input)),
-                Sense::click(),
-            );
-            if cr.hovered() {
-                p.rect_filled(
-                    chip,
-                    CornerRadius::same(metrics::RADIUS_CONTROL),
-                    t.row_hover,
-                );
-            }
-            p.text(
-                chip.center(),
-                Align2::CENTER_CENTER,
-                &text,
-                TextRole::Caption.font(),
-                t.text_secondary,
-            );
-            let label = format!("{input} from {}", ops::title(g, reg, src));
-            let cr = tooltip(cr, &label, None);
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::from_response(label, HitRole::Button, &cr).with_pane(PANE),
-            );
-            if cr.clicked() {
-                intents.push(Intent::Select(src, false));
-            }
-        }
+        side_chip_widgets(ui, &p, t, g, reg, id, chips, intents);
         if let Some(br) = bypass_rect {
-            let mut b = n.bypass;
-            let cb = if compact {
-                bypass_box(ui, br, id, n.bypass)
-            } else {
-                ui.scope_builder(
-                    UiBuilder::new()
-                        .max_rect(br)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                    |ui| controls::checkbox(ui, &mut b, "Bypass"),
-                )
-                .inner
-            };
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::from_response(format!("Bypass {title}"), HitRole::Toggle, &cb)
-                    .with_selected(n.bypass)
-                    .with_pane(PANE),
-            );
-            if cb.clicked() {
-                intents.push(Intent::Bypass(id));
-            }
+            bypass_widget(ui, br, compact, id, n.bypass, &title, intents);
         }
-        // gestures on the row
+        let at = RowAt {
+            id,
+            stack: si,
+            index: k,
+        };
+        self.row_gestures(ui, &resp, row, at, intents);
+        row_context_menu(ui, &resp, at, s.len(), n.bypass, has_primary, intents);
+    }
+
+    /// Click selects (Ctrl toggles), double-click views, a drag starts and ends a reorder.
+    fn row_gestures(
+        &mut self,
+        ui: &Ui,
+        resp: &egui::Response,
+        row: Rect,
+        at: RowAt,
+        intents: &mut Vec<Intent>,
+    ) {
+        let id = at.id;
         if resp.clicked() {
             let toggle = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
             intents.push(Intent::Select(id, toggle));
@@ -771,9 +611,9 @@ impl StackPanel {
                 .map_or(Vec2::ZERO, |q| q - row.min);
             self.drag = Some(Drag {
                 node: id,
-                stack: si,
-                from: k,
-                target: k,
+                stack: at.stack,
+                from: at.index,
+                target: at.index,
                 grab,
             });
         }
@@ -787,55 +627,6 @@ impl StackPanel {
                 from: d.from,
                 to: d.target,
             });
-        }
-        let n_steps = s.len();
-        let can_up = k + 1 < n_steps;
-        let can_down = k > 0;
-        let clicked = context_menu(ui, &resp, |m| {
-            m.item("View", Some("Double-click"));
-            m.item("Pin", Some("Ctrl+P"));
-            m.item(if n.bypass { "Enable" } else { "Bypass" }, Some("Ctrl+E"));
-            m.separator();
-            if can_up {
-                m.item("Move Up", Some("Alt+Up"));
-            } else {
-                m.disabled("Move Up", Some("Alt+Up"));
-            }
-            if can_down {
-                m.item("Move Down", Some("Alt+Down"));
-            } else {
-                m.disabled("Move Down", Some("Alt+Down"));
-            }
-            m.item("Add Above...", None);
-            if has_primary {
-                m.item("Add Below...", None);
-            } else {
-                m.disabled("Add Below...", None);
-            }
-            m.separator();
-            m.destructive("Delete", Some("Delete"));
-            m.item("Help", Some("F1"));
-        });
-        let at = resp.rect.left_bottom() + vec2(24.0, 2.0);
-        match clicked.as_deref() {
-            Some("View") => intents.push(Intent::View(id)),
-            Some("Pin") => intents.push(Intent::Pin(id)),
-            Some("Bypass" | "Enable") => intents.push(Intent::Bypass(id)),
-            Some("Move Up") => intents.push(Intent::Reorder {
-                stack: si,
-                from: k,
-                to: k + 1,
-            }),
-            Some("Move Down") => intents.push(Intent::Reorder {
-                stack: si,
-                from: k,
-                to: k.saturating_sub(1),
-            }),
-            Some("Add Above...") => intents.push(Intent::Add(id, AddAt::Above, at)),
-            Some("Add Below...") => intents.push(Intent::Add(id, AddAt::Below, at)),
-            Some("Delete") => intents.push(Intent::Delete(id)),
-            Some("Help") => intents.push(Intent::Help(id)),
-            _ => {}
         }
     }
 
@@ -988,11 +779,10 @@ impl StackPanel {
             AddAt::Above => Place::Above(k),
             AddAt::Below => Place::Below(k),
         };
-        let mut list: Vec<(u8, &'static terrane_core::spec::NodeSpec)> =
-            ops::addable(g, reg, &s, place)
-                .into_iter()
-                .filter_map(|sp| quick_add::rank(sp, &pk.query).map(|r| (r, sp)))
-                .collect();
+        let mut list: Vec<(u8, &'static NodeSpec)> = ops::addable(g, reg, &s, place)
+            .into_iter()
+            .filter_map(|sp| quick_add::rank(sp, &pk.query).map(|r| (r, sp)))
+            .collect();
         list.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.label.cmp(b.1.label)));
         let list: Vec<_> = list.into_iter().map(|(_, sp)| sp).collect();
         let t = tokens(ui.ctx());
@@ -1151,6 +941,411 @@ impl StackPanel {
             "adding": self.picker.as_ref().map(|p| p.query.clone()),
         });
         cx.ext.get_or_default::<ScriptProbes>().set("stack", v);
+    }
+}
+
+/// A row of a stack: its node, the stack index and its step index (0 is the base).
+#[derive(Clone, Copy)]
+struct RowAt {
+    id: NodeId,
+    stack: usize,
+    index: usize,
+}
+
+/// A side-input chip of a row: its rectangle, the source node, the text ("+ Source") and the
+/// label of the input it feeds.
+struct SideChip {
+    rect: Rect,
+    src: NodeId,
+    text: String,
+    input: String,
+}
+
+/// The card of a row (tinted when selected, hover colour when hovered or dragged) and its focus
+/// ring.
+fn paint_row_frame(
+    ui: &Ui,
+    p: &Painter,
+    t: &Tokens,
+    row: Rect,
+    resp: &egui::Response,
+    selected: bool,
+    dragged: bool,
+) {
+    let fill = if selected {
+        t.tint_over(t.card)
+    } else if resp.hovered() || dragged {
+        t.row_hover
+    } else {
+        t.card
+    };
+    let border = if selected {
+        Stroke::new(metrics::BORDER, t.accent)
+    } else {
+        Stroke::new(metrics::BORDER, t.separator)
+    };
+    p.rect(
+        row,
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        fill,
+        border,
+        StrokeKind::Inside,
+    );
+    controls::focus_ring(ui, row, resp);
+}
+
+/// The grip and the category square at the left of a row; returns the x where the title starts.
+fn paint_grip_and_category(p: &Painter, t: &Tokens, row: Rect, category: &str) -> f32 {
+    let grip = pos2(row.left() + ROW_GRIP_X, row.center().y);
+    controls::paint_grip(p, grip, 2.5, 1.1, t.text_secondary);
+    let sq = Rect::from_center_size(
+        pos2(row.left() + ROW_CATEGORY_X, row.center().y),
+        Vec2::splat(metrics::CATEGORY_SQUARE),
+    );
+    p.rect_filled(
+        sq,
+        CornerRadius::same(2),
+        model::category_color(t, category),
+    );
+    sq.right() + 8.0
+}
+
+/// The rightmost item of a row: room for the Bypass box of a node with a primary input, or the
+/// "Base" word of the base step. Returns the Bypass rectangle (its widget comes later, on top)
+/// and the right edge left for the next item.
+fn bypass_or_base(
+    ui: &Ui,
+    p: &Painter,
+    t: &Tokens,
+    row: Rect,
+    has_primary: bool,
+    is_base: bool,
+    compact: bool,
+) -> (Option<Rect>, f32) {
+    let right = row.right() - 8.0;
+    if has_primary {
+        let w = if compact {
+            metrics::MIN_TARGET
+        } else {
+            BYPASS_WIDE_W
+        };
+        let rect = Rect::from_min_max(
+            pos2(right - w, row.top() + 2.0),
+            pos2(right, row.bottom() - 2.0),
+        );
+        return (Some(rect), right - (w + 6.0));
+    }
+    if !is_base {
+        return (None, right);
+    }
+    let g2 = p.layout_no_wrap("Base".into(), TextRole::Caption.font(), t.text_secondary);
+    p.galley(
+        pos2(right - g2.size().x, row.center().y - g2.size().y / 2.0),
+        g2.clone(),
+        t.text_secondary,
+    );
+    let base = Rect::from_min_size(
+        pos2(right - g2.size().x, row.center().y - g2.size().y / 2.0),
+        g2.size(),
+    );
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::new("Base", HitRole::Label, base).with_pane(PANE),
+    );
+    (None, right - (g2.size().x + 10.0))
+}
+
+/// The status of a narrow row: a dot, with the word in its tooltip. Returns the new right edge.
+#[allow(clippy::too_many_arguments)]
+fn status_dot(
+    ui: &Ui,
+    p: &Painter,
+    t: &Tokens,
+    row: Rect,
+    right: f32,
+    word: &str,
+    status: Option<Status>,
+    id: NodeId,
+) -> f32 {
+    let col = status.map_or(t.text_secondary, |s| t.status_color(s));
+    let dot = Rect::from_center_size(
+        pos2(right - metrics::MIN_TARGET / 2.0, row.center().y),
+        Vec2::splat(metrics::MIN_TARGET),
+    );
+    p.circle_filled(dot.center(), 4.0, col);
+    let dr = ui.interact(
+        dot,
+        Id::unique(("terrane-stack-status", id.0)),
+        Sense::hover(),
+    );
+    let _ = tooltip(dr, word, None);
+    dot.left() - 4.0
+}
+
+/// The status of a wide row: a tag with the word. Returns the new right edge.
+fn paint_status_tag(
+    p: &Painter,
+    t: &Tokens,
+    row: Rect,
+    right: f32,
+    word: &str,
+    status: Option<Status>,
+) -> f32 {
+    let (fg, bg, bd) = match status {
+        None => (t.text_secondary, t.card, t.control_border),
+        Some(s) => (
+            t.status_text(s),
+            t.status_tint_over(s, t.card),
+            t.status_color(s).gamma_multiply(0.45),
+        ),
+    };
+    let gal = p.layout_no_wrap(word.to_owned(), TextRole::Caption.font(), fg);
+    let tag = Rect::from_min_size(
+        pos2(
+            right - gal.size().x - 12.0,
+            row.center().y - metrics::ROW_STATIC / 2.0,
+        ),
+        vec2(gal.size().x + 12.0, metrics::ROW_STATIC),
+    );
+    p.rect(
+        tag,
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        bg,
+        Stroke::new(1.0, bd),
+        StrokeKind::Inside,
+    );
+    p.galley(tag.center() - gal.size() / 2.0, gal, fg);
+    tag.left() - 8.0
+}
+
+/// The side-input chips that fit (right to left) and still leave `min_title` for the title.
+/// Returns the chips, the number that did not fit and the new right edge.
+#[allow(clippy::too_many_arguments)]
+fn layout_side_chips(
+    p: &Painter,
+    t: &Tokens,
+    g: &GraphDoc,
+    reg: &Registry,
+    spec: Option<&NodeSpec>,
+    id: NodeId,
+    row: Rect,
+    mut right: f32,
+    min_title: f32,
+) -> (Vec<SideChip>, usize, f32) {
+    let mut chips = Vec::new();
+    let mut hidden = 0usize;
+    for e in &chain::side_inputs(g, reg, id) {
+        let src = ops::title(g, reg, e.from.node);
+        let text = format!("+ {src}");
+        let gal = p.layout_no_wrap(text.clone(), TextRole::Caption.font(), t.text_secondary);
+        let w = gal.size().x + CHIP_PAD;
+        if right - w < min_title || hidden > 0 {
+            hidden += 1;
+            continue;
+        }
+        let rect = Rect::from_min_size(
+            pos2(right - w, row.center().y - metrics::MIN_TARGET / 2.0),
+            vec2(w, metrics::MIN_TARGET),
+        );
+        let input = spec
+            .and_then(|s| s.input(&e.to.port))
+            .map_or(e.to.port.clone(), |i| i.label.to_string());
+        chips.push(SideChip {
+            rect,
+            src: e.from.node,
+            text,
+            input,
+        });
+        right = rect.left() - 4.0;
+    }
+    (chips, hidden, right)
+}
+
+/// "+N" for the side inputs that got no chip, when it fits. Returns the new right edge.
+fn paint_hidden_count(
+    p: &Painter,
+    t: &Tokens,
+    row: Rect,
+    right: f32,
+    hidden: usize,
+    min_title: f32,
+) -> f32 {
+    if hidden == 0 {
+        return right;
+    }
+    let gal = p.layout_no_wrap(
+        format!("+{hidden}"),
+        TextRole::Caption.font(),
+        t.text_secondary,
+    );
+    if right - gal.size().x <= min_title {
+        return right;
+    }
+    p.galley(
+        pos2(right - gal.size().x, row.center().y - gal.size().y / 2.0),
+        gal.clone(),
+        t.text_secondary,
+    );
+    right - (gal.size().x + 6.0)
+}
+
+/// The title, clipped to the room between `title_x` and `right` (at least 20 points).
+fn paint_title(p: &Painter, row: Rect, title_x: f32, right: f32, title: &str, color: Color32) {
+    let title_w = (right - title_x).max(20.0);
+    let gal = p.layout(title.to_owned(), TextRole::Body.font(), color, title_w);
+    let clip = Rect::from_min_max(
+        pos2(title_x, row.top()),
+        pos2(title_x + title_w, row.bottom()),
+    );
+    p.with_clip_rect(clip).galley(
+        pos2(
+            title_x,
+            row.center().y - gal.rows.first().map_or(gal.size().y, |r| r.height()) / 2.0,
+        ),
+        gal,
+        color,
+    );
+}
+
+/// The side-input chips as buttons: a click selects the source node.
+#[allow(clippy::too_many_arguments)]
+fn side_chip_widgets(
+    ui: &Ui,
+    p: &Painter,
+    t: &Tokens,
+    g: &GraphDoc,
+    reg: &Registry,
+    id: NodeId,
+    chips: Vec<SideChip>,
+    intents: &mut Vec<Intent>,
+) {
+    for chip in chips {
+        let cr = ui.interact(
+            chip.rect,
+            Id::unique(("terrane-stack-chip", id.0, chip.src.0, &chip.input)),
+            Sense::click(),
+        );
+        if cr.hovered() {
+            p.rect_filled(
+                chip.rect,
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                t.row_hover,
+            );
+        }
+        p.text(
+            chip.rect.center(),
+            Align2::CENTER_CENTER,
+            &chip.text,
+            TextRole::Caption.font(),
+            t.text_secondary,
+        );
+        let label = format!("{} from {}", chip.input, ops::title(g, reg, chip.src));
+        let cr = tooltip(cr, &label, None);
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(label, HitRole::Button, &cr).with_pane(PANE),
+        );
+        if cr.clicked() {
+            intents.push(Intent::Select(chip.src, false));
+        }
+    }
+}
+
+/// The Bypass box in `area` (with its word on wide rows).
+fn bypass_widget(
+    ui: &mut Ui,
+    area: Rect,
+    compact: bool,
+    id: NodeId,
+    bypass: bool,
+    title: &str,
+    intents: &mut Vec<Intent>,
+) {
+    let mut b = bypass;
+    let cb = if compact {
+        bypass_box(ui, area, id, bypass)
+    } else {
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(area)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |ui| controls::checkbox(ui, &mut b, "Bypass"),
+        )
+        .inner
+    };
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::from_response(format!("Bypass {title}"), HitRole::Toggle, &cb)
+            .with_selected(bypass)
+            .with_pane(PANE),
+    );
+    if cb.clicked() {
+        intents.push(Intent::Bypass(id));
+    }
+}
+
+/// The context menu of a row.
+fn row_context_menu(
+    ui: &Ui,
+    resp: &egui::Response,
+    at: RowAt,
+    n_steps: usize,
+    bypass: bool,
+    has_primary: bool,
+    intents: &mut Vec<Intent>,
+) {
+    let RowAt {
+        id,
+        stack: si,
+        index: k,
+    } = at;
+    let can_up = k + 1 < n_steps;
+    let can_down = k > 0;
+    let clicked = context_menu(ui, resp, |m| {
+        m.item("View", Some("Double-click"));
+        m.item("Pin", Some("Ctrl+P"));
+        m.item(if bypass { "Enable" } else { "Bypass" }, Some("Ctrl+E"));
+        m.separator();
+        if can_up {
+            m.item("Move Up", Some("Alt+Up"));
+        } else {
+            m.disabled("Move Up", Some("Alt+Up"));
+        }
+        if can_down {
+            m.item("Move Down", Some("Alt+Down"));
+        } else {
+            m.disabled("Move Down", Some("Alt+Down"));
+        }
+        m.item("Add Above...", None);
+        if has_primary {
+            m.item("Add Below...", None);
+        } else {
+            m.disabled("Add Below...", None);
+        }
+        m.separator();
+        m.destructive("Delete", Some("Delete"));
+        m.item("Help", Some("F1"));
+    });
+    let at = resp.rect.left_bottom() + vec2(24.0, 2.0);
+    match clicked.as_deref() {
+        Some("View") => intents.push(Intent::View(id)),
+        Some("Pin") => intents.push(Intent::Pin(id)),
+        Some("Bypass" | "Enable") => intents.push(Intent::Bypass(id)),
+        Some("Move Up") => intents.push(Intent::Reorder {
+            stack: si,
+            from: k,
+            to: k + 1,
+        }),
+        Some("Move Down") => intents.push(Intent::Reorder {
+            stack: si,
+            from: k,
+            to: k.saturating_sub(1),
+        }),
+        Some("Add Above...") => intents.push(Intent::Add(id, AddAt::Above, at)),
+        Some("Add Below...") => intents.push(Intent::Add(id, AddAt::Below, at)),
+        Some("Delete") => intents.push(Intent::Delete(id)),
+        Some("Help") => intents.push(Intent::Help(id)),
+        _ => {}
     }
 }
 
