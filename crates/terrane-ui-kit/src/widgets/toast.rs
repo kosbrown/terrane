@@ -9,11 +9,15 @@ use crate::hit::{HitEntry, HitRegistry, HitRole};
 use crate::icons::{self, Icon};
 use crate::theme::controls::{Button, IconButton};
 use crate::theme::tokens;
-use crate::tokens::{Status, metrics};
+use crate::tokens::{Status, Tokens, metrics};
 use crate::widgets::banner::status_icon;
 
 /// Default life of a toast, seconds.
 pub const DEFAULT_SECONDS: f64 = 6.0;
+/// Width of a toast card, in points.
+const TOAST_WIDTH_PT: f32 = 340.0;
+/// Horizontal inner margin of a toast card, in points (its content is the width less two).
+const TOAST_MARGIN_X_PT: i8 = 12;
 
 /// One toast.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,62 +146,9 @@ impl Toasts {
             .order(Order::Foreground)
             .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -bottom_inset))
             .show(ctx, |ui| {
-                ui.set_max_width(340.0);
+                ui.set_max_width(TOAST_WIDTH_PT);
                 for toast in self.items.iter().rev() {
-                    let frame = Frame::new()
-                        .fill(t.card)
-                        .stroke(Stroke::new(metrics::BORDER, t.control_border))
-                        .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
-                        .inner_margin(Margin::symmetric(12, 8))
-                        .shadow(ui.visuals().popup_shadow);
-                    let r = frame
-                        .show(ui, |ui| {
-                            ui.set_width(316.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                icons::show(
-                                    ui,
-                                    status_icon(toast.status),
-                                    metrics::ICON,
-                                    t.status_color(toast.status),
-                                );
-                                ui.label(
-                                    egui::RichText::new(toast.status.word())
-                                        .font(fonts::inter(metrics::TEXT_LABEL, Weight::SemiBold))
-                                        .color(t.text),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let close = format!("Close {}", toast.text);
-                                        if ui
-                                            .add(
-                                                IconButton::new(Icon::Close, close.as_str())
-                                                    .tooltip(false),
-                                            )
-                                            .clicked()
-                                        {
-                                            remove.push(ToastEvent::Closed(toast.id));
-                                        }
-                                    },
-                                );
-                            });
-                            ui.add(
-                                egui::Label::new(TextRole::Label.rich(&toast.text).color(t.text))
-                                    .wrap(),
-                            );
-                            if let Some(a) = &toast.action
-                                && ui.add(Button::new(a.as_str()).dense(true)).clicked()
-                            {
-                                remove.push(ToastEvent::Action(toast.id));
-                            }
-                        })
-                        .response;
-                    HitRegistry::register(
-                        ui.ctx(),
-                        HitEntry::new(toast.text.as_str(), HitRole::Toast, r.rect)
-                            .with_value(toast.status.word()),
-                    );
+                    toast_card(ui, &t, toast, &mut remove);
                     ui.add_space(8.0);
                 }
             });
@@ -218,6 +169,55 @@ impl Toasts {
         }
         events
     }
+}
+
+/// One toast card: status icon and word, close button, text and action button. A click on
+/// Close or the action goes to `remove`.
+fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &Toast, remove: &mut Vec<ToastEvent>) {
+    let frame = Frame::new()
+        .fill(t.card)
+        .stroke(Stroke::new(metrics::BORDER, t.control_border))
+        .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
+        .inner_margin(Margin::symmetric(TOAST_MARGIN_X_PT, 8))
+        .shadow(ui.visuals().popup_shadow);
+    let r = frame
+        .show(ui, |ui| {
+            ui.set_width(TOAST_WIDTH_PT - 2.0 * f32::from(TOAST_MARGIN_X_PT));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                icons::show(
+                    ui,
+                    status_icon(toast.status),
+                    metrics::ICON,
+                    t.status_color(toast.status),
+                );
+                ui.label(
+                    egui::RichText::new(toast.status.word())
+                        .font(fonts::inter(metrics::TEXT_LABEL, Weight::SemiBold))
+                        .color(t.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close = format!("Close {}", toast.text);
+                    if ui
+                        .add(IconButton::new(Icon::Close, close.as_str()).tooltip(false))
+                        .clicked()
+                    {
+                        remove.push(ToastEvent::Closed(toast.id));
+                    }
+                });
+            });
+            ui.add(egui::Label::new(TextRole::Label.rich(&toast.text).color(t.text)).wrap());
+            if let Some(a) = &toast.action
+                && ui.add(Button::new(a.as_str()).dense(true)).clicked()
+            {
+                remove.push(ToastEvent::Action(toast.id));
+            }
+        })
+        .response;
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::new(toast.text.as_str(), HitRole::Toast, r.rect).with_value(toast.status.word()),
+    );
 }
 
 #[cfg(test)]
