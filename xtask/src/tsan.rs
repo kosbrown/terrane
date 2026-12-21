@@ -310,12 +310,7 @@ fn nightly_ready() -> Result<(), String> {
 /// Runs the step; returns the summary line (also when it could not run). Never fails CI.
 pub fn run(root: &Path, dry_run: bool) -> String {
     let t0 = Instant::now();
-    for (p, t, why) in EXCLUDED_TARGETS {
-        println!("tsan: left out: {p} test target `{t}`: {why}");
-    }
-    for (p, t, why) in SKIPPED_TESTS {
-        println!("tsan: skipped: {p} test `{t}`: {why}");
-    }
+    print_exclusions();
     let supp = root.join(SUPPRESSIONS);
     let entries = match std::fs::read_to_string(&supp)
         .map_err(|e| format!("{}: {e}", supp.display()))
@@ -330,36 +325,13 @@ pub fn run(root: &Path, dry_run: bool) -> String {
     }
     let env = run_env(root);
     let report_dir = root.join(REPORT_DIR);
-    if !dry_run {
-        // Fresh logs for this run only.
-        let _ = std::fs::remove_dir_all(&report_dir);
-        if let Err(e) = std::fs::create_dir_all(&report_dir) {
-            return format!(
-                "tsan: not run: {}: {e} (does not gate)",
-                report_dir.display()
-            );
-        }
+    if !dry_run && let Err(e) = prepare_report_dir(&report_dir) {
+        return format!("tsan: not run: {e} (does not gate)");
     }
     let mut failed = Vec::new();
     for r in runs(root) {
-        let args = cargo_args(&r);
-        let shown: Vec<String> = env.iter().map(|(k, v)| format!("{k}='{v}'")).collect();
-        println!("$ {} rustup {}", shown.join(" "), args.join(" "));
-        if dry_run {
-            continue;
-        }
-        let mut cmd = Command::new("rustup");
-        cmd.args(&args).current_dir(root);
-        for k in ENV_REMOVED {
-            cmd.env_remove(k);
-        }
-        for (k, v) in &env {
-            cmd.env(k, v);
-        }
-        match cmd.status() {
-            Ok(st) if st.success() => {}
-            Ok(st) => failed.push(format!("{} ({st})", r.package)),
-            Err(e) => failed.push(format!("{} (could not start: {e})", r.package)),
+        if let Some(why) = run_package(root, &r, &env, dry_run) {
+            failed.push(why);
         }
     }
     if dry_run {
@@ -373,6 +345,46 @@ pub fn run(root: &Path, dry_run: bool) -> String {
         println!("tsan: full reports in {}", report_dir.display());
     }
     summary_line(&t, &failed, t0.elapsed().as_secs_f64())
+}
+
+/// One line per test target and test the step leaves out, with the reason.
+fn print_exclusions() {
+    for (p, t, why) in EXCLUDED_TARGETS {
+        println!("tsan: left out: {p} test target `{t}`: {why}");
+    }
+    for (p, t, why) in SKIPPED_TESTS {
+        println!("tsan: skipped: {p} test `{t}`: {why}");
+    }
+}
+
+/// An empty report directory: fresh logs for this run only.
+fn prepare_report_dir(dir: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// Prints the command of one run and, unless `dry_run`, runs it. Returns the failure text
+/// (`<package> (<status>)`) when the tests failed or could not start.
+fn run_package(root: &Path, r: &Run, env: &[(String, String)], dry_run: bool) -> Option<String> {
+    let args = cargo_args(r);
+    let shown: Vec<String> = env.iter().map(|(k, v)| format!("{k}='{v}'")).collect();
+    println!("$ {} rustup {}", shown.join(" "), args.join(" "));
+    if dry_run {
+        return None;
+    }
+    let mut cmd = Command::new("rustup");
+    cmd.args(&args).current_dir(root);
+    for k in ENV_REMOVED {
+        cmd.env_remove(k);
+    }
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    match cmd.status() {
+        Ok(st) if st.success() => None,
+        Ok(st) => Some(format!("{} ({st})", r.package)),
+        Err(e) => Some(format!("{} (could not start: {e})", r.package)),
+    }
 }
 
 #[cfg(test)]
