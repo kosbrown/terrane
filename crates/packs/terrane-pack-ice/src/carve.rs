@@ -68,6 +68,28 @@ pub const MAX_WALL: f64 = 3.0;
 /// `PRESSURE_SHARE * flow_depth` (abrasion grows with the pressure on the bed, Hallet 1979;
 /// thin ice barely cuts).
 pub const PRESSURE_SHARE: f64 = 0.5;
+/// The cut starts to fade in at this share of the full-pressure depth
+/// `PRESSURE_SHARE * flow_depth`.
+const PRESSURE_FADE_START: f64 = 0.25;
+/// A hardness mask of 1 makes the rock `1 + HARDNESS_GAIN` times as hard as the setting.
+const HARDNESS_GAIN: f64 = 3.0;
+/// A cell counts as under the ice for the trough floor above this ice cover (0..1).
+const ICE_COVER_MIN: f64 = 0.5;
+/// The plug speed counts at most this many times the glacier's typical speed (a fast
+/// outlet does not cut without limit).
+const MAX_SPEED_RATIO: f64 = 2.0;
+/// The cut reaches full strength where the blurred ice cover is `1 / EDGE_REACH_GAIN`, so it
+/// fades out over the edge of the ice.
+const EDGE_REACH_GAIN: f64 = 2.0;
+/// No cut where the blurred cover is at most this (outside the ice).
+const MIN_COVER: f64 = 1e-4;
+/// No cut where the blurred ice thickness is at most this, metres (no plug speed).
+const MIN_THICKNESS: f64 = 1e-6;
+/// Width of the moraine ring outside the ice: the Gaussian sigma, pixels at S.
+const MORAINE_RING_PX: f64 = 1.5;
+/// Moraine weight above the equilibrium line (1 below): most moraine is laid down at the
+/// snouts, where the ice melts.
+const ABOVE_ELA_MORAINE_WEIGHT: f64 = 0.25;
 
 static PARAMS: &[ParamSpec] = &[
     int("epochs", "Epochs", 1, 8, 4)
@@ -321,7 +343,7 @@ pub fn carve(
     let ela = ela_for_coverage(bed0, s.coverage);
     let cfg = flow_cfg(s);
     let hard: Vec<f64> = (0..n)
-        .map(|i| s.rock_hardness * (1.0 + 3.0 * hardness.map_or(0.0, |h| h[i] as f64)))
+        .map(|i| s.rock_hardness * (1.0 + HARDNESS_GAIN * hardness.map_or(0.0, |h| h[i] as f64)))
         .collect();
     let mut bed: Vec<f64> = bed0.iter().map(|v| *v as f64).collect();
     let mut wear = vec![0.0f64; n];
@@ -350,76 +372,12 @@ pub fn carve(
             .collect();
         // Everything below is a smooth field (Gaussians of the ice), so the cut has no
         // one-cell steps.
-        // plug flow: the sliding speed averaged inside the ice over `widen`, weighted by the
-        // ice thickness (the shallow ice approximation has no side drag, so its speed peaks
-        // sharply in the middle of a valley)
         let sig = s.widen.max(r.px);
-        let (w, h) = (r.w as usize, r.h as usize);
-        let wh: Vec<f64> = (0..n).map(|i| cover[i] * solved.ice[i]).collect();
-        let wu: Vec<f64> = (0..n).map(|i| wh[i] * solved.sliding[i] as f64).collect();
-        // the floor of the trough: the lowest bed under the ice within `widen`, smoothed
-        let rad = (s.widen / r.px).round().max(1.0) as usize;
-        let neg: Vec<f64> = (0..n)
-            .map(|i| {
-                if cover[i] > 0.5 {
-                    -bed[i]
-                } else {
-                    f64::NEG_INFINITY
-                }
-            })
-            .collect();
-        let floor: Vec<f64> = max_filter(&neg, w, h, rad)
-            .iter()
-            .zip(&bed)
-            .map(|(v, b)| if v.is_finite() { -v } else { *b })
-            .collect();
-        let floor = blur_vec(&floor, r, 0.5 * sig)?;
-        let ws: Vec<f64> = (0..n)
-            .map(|i| cover[i] * (bed[i] + solved.ice[i]))
-            .collect();
-        let b_wh = blur_vec(&wh, r, sig)?;
-        let b_wu = blur_vec(&wu, r, sig)?;
-        let b_ws = blur_vec(&ws, r, 0.5 * sig)?;
-        let b_cov = blur_vec(&cover, r, 0.5 * sig)?;
-        // the glacier's typical sliding speed: the thickness-weighted mean
-        let (su, sh) = (0..n).fold((0.0f64, 0.0f64), |(a, b), i| (a + wu[i], b + wh[i]));
-        let u_ref = if sh > 0.0 && su > 0.0 { su / sh } else { 1.0 };
-        let h0 = PRESSURE_SHARE * s.flow_depth;
-        let cut: Vec<f64> = (0..n)
-            .map(|i| {
-                if b_cov[i] <= 1e-4 || b_wh[i] <= 1e-6 {
-                    return 0.0;
-                }
-                // plug speed, the ice surface and the floor nearby
-                let u = b_wu[i] / b_wh[i];
-                let surf = b_ws[i] / b_cov[i];
-                let floor = floor[i].min(bed[i]);
-                // pressure: the ice over the cell, or the ice next to a wall below its surface
-                let d = solved.ice[i].max(surf - bed[i]).max(0.0);
-                let reach = (2.0 * b_cov[i]).min(1.0);
-                let p = fmath::smoothstep((0.25 * h0) as f32, h0 as f32, d as f32) as f64;
-                // walls under the ice are cut back toward the floor; the cut fades out at
-                // the edge of the ice, so the cross section turns from a V into a U
-                let above = ((bed[i] - floor).min(d) / (WALL_SHARE * h0)).clamp(0.0, MAX_WALL);
-                let speed = (u / u_ref).min(2.0);
-                let c = s.downcutting * speed / hard[i] * reach * p * (FLOOR_SHARE + above);
-                if c.is_finite() {
-                    c.clamp(0.0, MAX_CUT * s.downcutting).min(MAX_CUT_SHARE * d)
-                } else {
-                    0.0
-                }
-            })
-            .collect();
+        let flow = plug_flow(&cover, &solved.ice, &solved.sliding, r, sig)?;
+        let trough = trough_near(&bed, &cover, &solved.ice, r, s.widen, sig)?;
+        let cut = cut_depth(s, &bed, &solved.ice, &hard, &flow, &trough);
         check((base + 1.0) / e_total)?;
-        // moraine: a ring just outside the ice, mostly below the equilibrium line
-        let ring = blur_vec(&cover, r, 1.5 * r.px)?;
-        let weight: Vec<f64> = (0..n)
-            .map(|i| {
-                let w = ring[i] * (1.0 - cover[i]);
-                let below = if bed[i] < ela { 1.0 } else { 0.25 };
-                (w * below).max(0.0)
-            })
-            .collect();
+        let weight = moraine_weight(&bed, &cover, ela, r)?;
         let volume: f64 = cut.iter().sum::<f64>() * s.moraine;
         let wsum: f64 = weight.iter().sum();
         for i in 0..n {
@@ -441,6 +399,138 @@ pub fn carve(
         ela,
         steps,
     })
+}
+
+/// The plug flow of one epoch: the sliding speed averaged inside the ice over `sig` metres,
+/// weighted by the ice thickness (the shallow ice approximation has no side drag, so its
+/// speed peaks sharply in the middle of a valley).
+struct PlugFlow {
+    /// Blurred ice thickness (times cover).
+    thickness: Vec<f64>,
+    /// Blurred thickness times sliding speed; `speed / thickness` is the plug speed.
+    speed: Vec<f64>,
+    /// The glacier's typical sliding speed: the thickness-weighted mean.
+    u_ref: f64,
+}
+
+fn plug_flow(
+    cover: &[f64],
+    ice: &[f64],
+    sliding: &[f32],
+    r: Region,
+    sig: f64,
+) -> Result<PlugFlow, NodeError> {
+    let n = cover.len();
+    let wh: Vec<f64> = (0..n).map(|i| cover[i] * ice[i]).collect();
+    let wu: Vec<f64> = (0..n).map(|i| wh[i] * sliding[i] as f64).collect();
+    let thickness = blur_vec(&wh, r, sig)?;
+    let speed = blur_vec(&wu, r, sig)?;
+    let (su, sh) = (0..n).fold((0.0f64, 0.0f64), |(a, b), i| (a + wu[i], b + wh[i]));
+    let u_ref = if sh > 0.0 && su > 0.0 { su / sh } else { 1.0 };
+    Ok(PlugFlow {
+        thickness,
+        speed,
+        u_ref,
+    })
+}
+
+/// The trough around each cell, from the ice of one epoch.
+struct Trough {
+    /// The floor: the lowest bed under the ice within `widen`, smoothed.
+    floor: Vec<f64>,
+    /// Blurred ice surface height (times cover); `surface / cover` is the surface nearby.
+    surface: Vec<f64>,
+    /// Blurred ice cover.
+    cover: Vec<f64>,
+}
+
+fn trough_near(
+    bed: &[f64],
+    cover: &[f64],
+    ice: &[f64],
+    r: Region,
+    widen: f64,
+    sig: f64,
+) -> Result<Trough, NodeError> {
+    let n = bed.len();
+    let (w, h) = (r.w as usize, r.h as usize);
+    let rad = (widen / r.px).round().max(1.0) as usize;
+    let neg: Vec<f64> = (0..n)
+        .map(|i| {
+            if cover[i] > ICE_COVER_MIN {
+                -bed[i]
+            } else {
+                f64::NEG_INFINITY
+            }
+        })
+        .collect();
+    let floor: Vec<f64> = max_filter(&neg, w, h, rad)
+        .iter()
+        .zip(bed)
+        .map(|(v, b)| if v.is_finite() { -v } else { *b })
+        .collect();
+    let floor = blur_vec(&floor, r, 0.5 * sig)?;
+    let ws: Vec<f64> = (0..n).map(|i| cover[i] * (bed[i] + ice[i])).collect();
+    Ok(Trough {
+        floor,
+        surface: blur_vec(&ws, r, 0.5 * sig)?,
+        cover: blur_vec(cover, r, 0.5 * sig)?,
+    })
+}
+
+/// The cut of one epoch per cell (module docs): plug speed, pressure fade-in and the wall
+/// share, capped.
+fn cut_depth(
+    s: &Settings,
+    bed: &[f64],
+    ice: &[f64],
+    hard: &[f64],
+    flow: &PlugFlow,
+    trough: &Trough,
+) -> Vec<f64> {
+    let h0 = PRESSURE_SHARE * s.flow_depth;
+    (0..bed.len())
+        .map(|i| {
+            if trough.cover[i] <= MIN_COVER || flow.thickness[i] <= MIN_THICKNESS {
+                return 0.0;
+            }
+            // plug speed, the ice surface and the floor nearby
+            let u = flow.speed[i] / flow.thickness[i];
+            let surf = trough.surface[i] / trough.cover[i];
+            let floor = trough.floor[i].min(bed[i]);
+            // pressure: the ice over the cell, or the ice next to a wall below its surface
+            let d = ice[i].max(surf - bed[i]).max(0.0);
+            let reach = (EDGE_REACH_GAIN * trough.cover[i]).min(1.0);
+            let p =
+                fmath::smoothstep((PRESSURE_FADE_START * h0) as f32, h0 as f32, d as f32) as f64;
+            // walls under the ice are cut back toward the floor; the cut fades out at
+            // the edge of the ice, so the cross section turns from a V into a U
+            let above = ((bed[i] - floor).min(d) / (WALL_SHARE * h0)).clamp(0.0, MAX_WALL);
+            let speed = (u / flow.u_ref).min(MAX_SPEED_RATIO);
+            let c = s.downcutting * speed / hard[i] * reach * p * (FLOOR_SHARE + above);
+            if c.is_finite() {
+                c.clamp(0.0, MAX_CUT * s.downcutting).min(MAX_CUT_SHARE * d)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// Where the moraine goes: a ring just outside the ice, mostly below the equilibrium line.
+fn moraine_weight(bed: &[f64], cover: &[f64], ela: f64, r: Region) -> Result<Vec<f64>, NodeError> {
+    let ring = blur_vec(cover, r, MORAINE_RING_PX * r.px)?;
+    Ok((0..bed.len())
+        .map(|i| {
+            let w = ring[i] * (1.0 - cover[i]);
+            let below = if bed[i] < ela {
+                1.0
+            } else {
+                ABOVE_ELA_MORAINE_WEIGHT
+            };
+            (w * below).max(0.0)
+        })
+        .collect())
 }
 
 fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
