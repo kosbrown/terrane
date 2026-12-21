@@ -38,17 +38,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn register_all_fills_the_registry_without_problems() {
+    fn register_all_reports_no_problems() {
         let mut r = Registry::new();
         register_all(&mut r);
         assert!(r.problems().is_empty(), "{:?}", r.problems());
-        // The packs are stubs (no nodes) until their N packages land; with `trial-nodes` the
-        // registry holds exactly the trial pack.
-        #[cfg_attr(not(feature = "trial-nodes"), allow(unused_mut))]
+    }
+
+    #[test]
+    #[cfg(feature = "trial-nodes")]
+    fn register_all_contains_every_trial_node() {
+        let mut r = Registry::new();
+        register_all(&mut r);
         let mut trial_only = Registry::new();
-        #[cfg(feature = "trial-nodes")]
         terrane_pack_trial::register(&mut trial_only);
-        assert!(r.len() >= trial_only.len());
         for n in trial_only.iter() {
             let id = n.spec().type_id;
             assert!(r.get(id).is_some(), "missing {id}");
