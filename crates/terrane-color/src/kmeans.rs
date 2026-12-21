@@ -22,7 +22,7 @@ pub struct Cluster {
 /// Options of [`kmeans_oklab`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KMeansOpts {
-    /// Number of clusters (1..=64).
+    /// Number of clusters (1..=[`MAX_CLUSTERS`]).
     pub k: usize,
     /// Seed of the k-means++ initialisation.
     pub seed: u64,
@@ -110,13 +110,17 @@ fn nearest(p: Oklab, centers: &[Oklab]) -> (usize, f32) {
     best
 }
 
+/// Largest `k` of [`kmeans_oklab`]: the palette tools never need more colours, and the
+/// O(n k) assignment step stays cheap at this size.
+pub const MAX_CLUSTERS: usize = 64;
+
 /// k-means++ in Oklab. Returns at most `k` clusters (fewer when there are fewer distinct
 /// colours), sorted by lightness, weights summing to 1. Errors on no samples or `k` outside
-/// 1..=64. Empty clusters are re-seeded at the sample farthest from its centre.
+/// 1..=[`MAX_CLUSTERS`]. Empty clusters are re-seeded at the sample farthest from its centre.
 pub fn kmeans_oklab(samples: &[Oklab], opts: KMeansOpts) -> Result<Vec<Cluster>> {
-    if !(1..=64).contains(&opts.k) {
+    if !(1..=MAX_CLUSTERS).contains(&opts.k) {
         return Err(ColorError::Empty(format!(
-            "k = {} is outside 1..=64",
+            "k = {} is outside 1..={MAX_CLUSTERS}",
             opts.k
         )));
     }
@@ -128,14 +132,31 @@ pub fn kmeans_oklab(samples: &[Oklab], opts: KMeansOpts) -> Result<Vec<Cluster>>
         return Err(ColorError::Empty("no colour samples".into()));
     }
     let mut rng = SplitMix64::new(opts.seed);
-    // k-means++ seeding
+    let mut centers = seed_kmeans_pp(&pts, opts.k, &mut rng);
+    let mut assign = vec![usize::MAX; pts.len()];
+    for _ in 0..opts.max_iter.max(1) {
+        let reassigned = assign_nearest(&pts, &centers, &mut assign);
+        let reseeded = update_centers(&pts, &assign, &mut centers);
+        if !reassigned && !reseeded {
+            break;
+        }
+    }
+    let mut out = cluster_weights(&pts, centers);
+    sort_clusters(&mut out);
+    Ok(out)
+}
+
+/// k-means++ seeding: the first centre is a uniform sample, each next one a sample drawn with
+/// probability proportional to its squared distance to the nearest centre so far. Stops early
+/// when every sample sits on a centre.
+fn seed_kmeans_pp(pts: &[Oklab], k: usize, rng: &mut SplitMix64) -> Vec<Oklab> {
     let first = ((rng.next_f64() * pts.len() as f64) as usize).min(pts.len() - 1);
     let mut centers = vec![pts[first]];
     let mut d2: Vec<f64> = pts
         .iter()
         .map(|p| f64::from(p.distance_sq(centers[0])))
         .collect();
-    while centers.len() < opts.k {
+    while centers.len() < k {
         let total: f64 = d2.iter().sum();
         if total <= 0.0 {
             break;
@@ -152,61 +173,78 @@ pub fn kmeans_oklab(samples: &[Oklab], opts: KMeansOpts) -> Result<Vec<Cluster>>
         }
         let c = pts[pick];
         centers.push(c);
-        for (d, p) in d2.iter_mut().zip(&pts) {
+        for (d, p) in d2.iter_mut().zip(pts) {
             *d = d.min(f64::from(p.distance_sq(c)));
         }
     }
-    // Lloyd iterations
-    let k = centers.len();
-    let mut assign = vec![usize::MAX; pts.len()];
-    for _ in 0..opts.max_iter.max(1) {
-        let mut changed = false;
-        for (a, p) in assign.iter_mut().zip(&pts) {
-            let (j, _) = nearest(*p, &centers);
-            if *a != j {
-                *a = j;
-                changed = true;
-            }
-        }
-        let mut sum = vec![[0.0f64; 3]; k];
-        let mut cnt = vec![0usize; k];
-        for (a, p) in assign.iter().zip(&pts) {
-            sum[*a][0] += f64::from(p.l);
-            sum[*a][1] += f64::from(p.a);
-            sum[*a][2] += f64::from(p.b);
-            cnt[*a] += 1;
-        }
-        for j in 0..k {
-            if cnt[j] > 0 {
-                let n = cnt[j] as f64;
-                centers[j] = Oklab::new(
-                    (sum[j][0] / n) as f32,
-                    (sum[j][1] / n) as f32,
-                    (sum[j][2] / n) as f32,
-                );
-            } else {
-                // re-seed an empty cluster at the worst-fitting sample
-                let mut worst = (0, -1.0f32);
-                for (i, p) in pts.iter().enumerate() {
-                    let d = p.distance_sq(centers[assign[i]]);
-                    if d > worst.1 {
-                        worst = (i, d);
-                    }
-                }
-                centers[j] = pts[worst.0];
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
+    centers
+}
+
+/// Lloyd assignment step: every sample goes to its nearest centre. Returns whether any
+/// assignment changed.
+fn assign_nearest(pts: &[Oklab], centers: &[Oklab], assign: &mut [usize]) -> bool {
+    let mut changed = false;
+    for (a, p) in assign.iter_mut().zip(pts) {
+        let (j, _) = nearest(*p, centers);
+        if *a != j {
+            *a = j;
+            changed = true;
         }
     }
+    changed
+}
+
+/// Lloyd update step: every centre moves to the mean of its samples (summed in f64). An
+/// empty cluster is re-seeded at the worst-fitting sample, measured against the centres
+/// updated so far in this pass. Returns whether a cluster was re-seeded.
+fn update_centers(pts: &[Oklab], assign: &[usize], centers: &mut [Oklab]) -> bool {
+    let k = centers.len();
+    let mut sum = vec![[0.0f64; 3]; k];
     let mut cnt = vec![0usize; k];
-    for p in &pts {
+    for (a, p) in assign.iter().zip(pts) {
+        sum[*a][0] += f64::from(p.l);
+        sum[*a][1] += f64::from(p.a);
+        sum[*a][2] += f64::from(p.b);
+        cnt[*a] += 1;
+    }
+    let mut reseeded = false;
+    for j in 0..k {
+        if cnt[j] > 0 {
+            let n = cnt[j] as f64;
+            centers[j] = Oklab::new(
+                (sum[j][0] / n) as f32,
+                (sum[j][1] / n) as f32,
+                (sum[j][2] / n) as f32,
+            );
+        } else {
+            centers[j] = pts[worst_fitting_sample(pts, centers, assign)];
+            reseeded = true;
+        }
+    }
+    reseeded
+}
+
+/// Index of the sample farthest from its assigned centre (the first one on a tie).
+fn worst_fitting_sample(pts: &[Oklab], centers: &[Oklab], assign: &[usize]) -> usize {
+    let mut worst = (0, -1.0f32);
+    for (i, p) in pts.iter().enumerate() {
+        let d = p.distance_sq(centers[assign[i]]);
+        if d > worst.1 {
+            worst = (i, d);
+        }
+    }
+    worst.0
+}
+
+/// One cluster per centre that is nearest to at least one sample, weighted by its share of
+/// the samples.
+fn cluster_weights(pts: &[Oklab], centers: Vec<Oklab>) -> Vec<Cluster> {
+    let mut cnt = vec![0usize; centers.len()];
+    for p in pts {
         cnt[nearest(*p, &centers).0] += 1;
     }
     let n = pts.len() as f32;
-    let mut out: Vec<Cluster> = centers
+    centers
         .into_iter()
         .zip(cnt)
         .filter(|(_, c)| *c > 0)
@@ -214,9 +252,7 @@ pub fn kmeans_oklab(samples: &[Oklab], opts: KMeansOpts) -> Result<Vec<Cluster>>
             color,
             weight: c as f32 / n,
         })
-        .collect();
-    sort_clusters(&mut out);
-    Ok(out)
+        .collect()
 }
 
 /// Lightness quantiles: sort samples by Oklab L (stable), split into `n` bands of equal count
