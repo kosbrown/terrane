@@ -32,8 +32,8 @@ use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{GlobalState, Node, SimState};
-use terrane_core::ops::flow::priority_flood::{Grid, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{MfdExponent, Router, mfd_with, route};
+use terrane_core::ops::flow::priority_flood::{Flooded, Grid, Outlets, priority_flood};
+use terrane_core::ops::flow::routing::{Mfd, MfdExponent, Router, mfd_with, route};
 use terrane_core::ops::gradient::slope;
 use terrane_core::ops::{fmath, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
@@ -263,17 +263,43 @@ pub fn route_pigment_with(
     let region = Region::on_grid(px, 0, 0, w, h);
     let hf = Field::from_vec(FieldKind::Height, region, 1, height)?;
     let sl = slope(&hf, region)?;
-    let sl = sl.data();
-    // pick-up share and settle share per cell
+    let pd = pickup_settle_shares(sl.data(), wear, deposit, &flood.lake, cfg, px);
+    cancelled()?;
+    let (mut dep, lost) = transport(&order, &graph, &pd, color, &mut cancelled)?;
+    settle_lakes(&mut dep, &flood, height);
+    cancelled()?;
+    Ok(blend_shares(&dep, &pd, color, lost))
+}
+
+/// Settle rate gain on full deposit ground: the settle rate there is `1 + DEPOSIT_SETTLE_BOOST`
+/// times the rate on bare slopes.
+const DEPOSIT_SETTLE_BOOST: f64 = 9.0;
+
+/// Cells of the routing pass between two cancel checks.
+const CANCEL_STRIDE: usize = 65_536;
+
+/// Cells per parallel chunk of the share pass.
+const CHUNK: usize = 1 << 14;
+
+/// The pick-up share `p` and the settle share `d` of every cell (step 2 and 3 of the module
+/// doc). `slope` is the slope (tan) per cell, `lake` the lake id of the flood.
+fn pickup_settle_shares(
+    slope: &[f32],
+    wear: Option<&[f32]>,
+    deposit: Option<&[f32]>,
+    lake: &[u32],
+    cfg: &PigmentCfg,
+    px: f64,
+) -> Vec<(f32, f64)> {
     let rate0 = px / cfg.travel_m;
-    let parts = par::map_chunks(n, 1 << 14, |r| {
+    let parts = par::map_chunks(slope.len(), CHUNK, |r| {
         r.map(|i| {
-            let s = if sl[i].is_finite() { sl[i] } else { 0.0 };
+            let s = if slope[i].is_finite() { slope[i] } else { 0.0 };
             let wp = match wear {
                 Some(v) => v[i].clamp(0.0, 1.0),
                 None => steep_weight(s, cfg.settle_tan),
             };
-            let wd = if flood.lake[i] != 0 {
+            let wd = if lake[i] != 0 {
                 1.0
             } else {
                 match deposit {
@@ -282,29 +308,41 @@ pub fn route_pigment_with(
                 }
             };
             let p = (cfg.pickup * wp).clamp(0.0, 1.0);
-            let d = 1.0 - fmath::exp64(-rate0 * (1.0 + 9.0 * wd as f64));
+            let d = 1.0 - fmath::exp64(-rate0 * (1.0 + DEPOSIT_SETTLE_BOOST * wd as f64));
             (p, d)
         })
         .collect::<Vec<(f32, f64)>>()
     });
-    let pd: Vec<(f32, f64)> = parts.concat();
-    cancelled()?;
-    let rgb = |i: usize| -> [f64; 3] {
-        let c = color[i];
-        let f = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
-        [f(c[0]), f(c[1]), f(c[2])]
-    };
+    parts.concat()
+}
+
+/// Linear RGB of a colour in f64; non-finite channels count as 0.
+fn rgb(c: [f32; 4]) -> [f64; 3] {
+    let f = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
+    [f(c[0]), f(c[1]), f(c[2])]
+}
+
+/// Carry the loads (mass and colour mass) down the MFD graph in its order. Returns the
+/// settled load per cell and the load lost over the grid edge.
+fn transport(
+    order: &[u32],
+    graph: &Mfd,
+    pd: &[(f32, f64)],
+    color: &[[f32; 4]],
+    cancelled: &mut impl FnMut() -> Result<(), NodeError>,
+) -> Result<(Vec<[f64; 4]>, [f64; 4]), NodeError> {
+    let n = pd.len();
     let mut load = vec![[0.0f64; 4]; n];
     let mut dep = vec![[0.0f64; 4]; n];
     let mut lost = [0.0f64; 4];
     for (k, &c) in order.iter().enumerate() {
-        if k % 65_536 == 0 {
+        if k % CANCEL_STRIDE == 0 {
             cancelled()?;
         }
         let ci = c as usize;
         let (p, d) = pd[ci];
         let inn = load[ci];
-        let col = rgb(ci);
+        let col = rgb(color[ci]);
         let own = [
             p as f64,
             p as f64 * col[0],
@@ -341,38 +379,53 @@ pub fn route_pigment_with(
             }
         }
     }
-    // a lake settles what it receives over its floor, in proportion to the water depth (the
-    // flat routing inside a lake runs in parallel lines, which would show as hatching)
-    if !flood.lakes.is_empty() {
-        let depth = |i: usize| (flood.filled[i] as f64 - height[i] as f64).max(0.0);
-        let mut sum = vec![[0.0f64; 4]; flood.lakes.len()];
-        let mut dsum = vec![0.0f64; flood.lakes.len()];
-        for (i, d) in dep.iter().enumerate() {
-            let id = flood.lake[i] as usize;
-            if id != 0 {
-                for j in 0..4 {
-                    sum[id - 1][j] += d[j];
-                }
-                dsum[id - 1] += depth(i);
+    Ok((dep, lost))
+}
+
+/// A lake settles what it receives over its floor, in proportion to the water depth (the flat
+/// routing inside a lake runs in parallel lines, which would show as hatching).
+fn settle_lakes(dep: &mut [[f64; 4]], flood: &Flooded, height: &[f32]) {
+    if flood.lakes.is_empty() {
+        return;
+    }
+    let depth = |i: usize| (flood.filled[i] as f64 - height[i] as f64).max(0.0);
+    let mut sum = vec![[0.0f64; 4]; flood.lakes.len()];
+    let mut dsum = vec![0.0f64; flood.lakes.len()];
+    for (i, d) in dep.iter().enumerate() {
+        let id = flood.lake[i] as usize;
+        if id != 0 {
+            for j in 0..4 {
+                sum[id - 1][j] += d[j];
             }
+            dsum[id - 1] += depth(i);
         }
-        for (i, d) in dep.iter_mut().enumerate() {
-            let id = flood.lake[i] as usize;
-            if id != 0 && dsum[id - 1] > 0.0 {
-                let f = depth(i) / dsum[id - 1];
-                for j in 0..4 {
-                    d[j] = sum[id - 1][j] * f;
-                }
+    }
+    for (i, d) in dep.iter_mut().enumerate() {
+        let id = flood.lake[i] as usize;
+        if id != 0 && dsum[id - 1] > 0.0 {
+            let f = depth(i) / dsum[id - 1];
+            for j in 0..4 {
+                d[j] = sum[id - 1][j] * f;
             }
         }
     }
-    cancelled()?;
+}
+
+/// The visible result (step 5 of the module doc): the share of moved material and its mean
+/// colour per cell, with the mass totals.
+fn blend_shares(
+    dep: &[[f64; 4]],
+    pd: &[(f32, f64)],
+    color: &[[f32; 4]],
+    lost: [f64; 4],
+) -> PigmentRun {
+    let n = dep.len();
     let mut share = vec![0.0f32; n];
     let mut moved_rgb = vec![[0.0f32; 3]; n];
     let mut total_in = [0.0f64; 4];
     let mut total_kept = [0.0f64; 4];
     for i in 0..n {
-        let col = rgb(i);
+        let col = rgb(color[i]);
         let keep = 1.0 - pd[i].0 as f64;
         let d = dep[i];
         let cin = [1.0, col[0], col[1], col[2]];
@@ -390,13 +443,13 @@ pub fn route_pigment_with(
             ];
         }
     }
-    Ok(PigmentRun {
+    PigmentRun {
         share,
         moved_rgb,
         total_in,
         total_kept,
         lost,
-    })
+    }
 }
 
 /// The `prepare` result: share and moved colour at S (4 channels) and the height they were
