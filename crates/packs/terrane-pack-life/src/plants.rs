@@ -47,6 +47,18 @@ pub const PER_CELL: u32 = 4;
 const SALT_PICK: u32 = 0x7EA5_0001;
 const SALT_SIZE: u32 = 0x7EA5_0002;
 
+/// Slopes (tan) of the flatness estimate of the wetness: ground flatter than the first is
+/// fully wet, steeper than the second fully dry.
+const FLAT_WET_SLOPE: (f32, f32) = (0.03, 0.5);
+/// Gain of the blurred water mask: half-covered surroundings count as next to water.
+const NEAR_WATER_GAIN: f32 = 2.0;
+/// Wetness at which the wetness term adds no moisture.
+const WETNESS_MID: f32 = 0.5;
+/// Metres per kilometre (the lapse rate is per kilometre).
+const M_PER_KM: f32 = 1000.0;
+/// Degrees per radian.
+const DEG_PER_RAD: f32 = 180.0 / core::f32::consts::PI;
+
 /// One species.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Species {
@@ -91,6 +103,17 @@ pub struct Climate {
     pub sea_level: f32,
 }
 
+impl Climate {
+    /// Temperature (degrees Celsius) and moisture (0..1) at height `h` (m) with wetness `wet`
+    /// and nearness to water `near` (both 0..1).
+    pub fn at(&self, h: f32, wet: f32, near: f32) -> (f32, f32) {
+        let t = self.temp_sea - self.lapse * (h - self.sea_level).max(0.0) / M_PER_KM;
+        let m = (self.rainfall + self.wet_gain * (wet - WETNESS_MID) + self.water_gain * near)
+            .clamp(0.0, 1.0);
+        (t, m)
+    }
+}
+
 /// How strongly each cover removes plants (0..1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weights {
@@ -101,6 +124,13 @@ pub struct Weights {
 }
 
 impl Weights {
+    /// The habitat factor of a point from its cover by water, snow, sand and dead ground
+    /// (each 0..1): every cover removes its weight of the plants.
+    pub fn habitat(&self, water: f32, snow: f32, sand: f32, dead: f32) -> f32 {
+        let f = |v: f32, wt: f32| 1.0 - wt * v.clamp(0.0, 1.0);
+        f(water, self.water) * f(snow, self.snow) * f(sand, self.sand) * f(dead, self.dead)
+    }
+
     /// Every cover removes plants fully.
     pub const FULL: Weights = Weights {
         water: 1.0,
@@ -240,7 +270,7 @@ impl Plants {
                 let grown = out.expand_px(halo_px(c.wet_scale, px));
                 let mut flat = slope(hf, grown)?;
                 for v in flat.data_mut() {
-                    *v = 1.0 - ramp(0.03, 0.5, *v);
+                    *v = 1.0 - ramp(FLAT_WET_SLOPE.0, FLAT_WET_SLOPE.1, *v);
                 }
                 gaussian(&flat, out, c.wet_scale)?
             }
@@ -250,7 +280,7 @@ impl Plants {
             Some(w) => {
                 let mut b = gaussian(w, out, c.water_reach)?;
                 for v in b.data_mut() {
-                    *v = (2.0 * *v).clamp(0.0, 1.0);
+                    *v = (NEAR_WATER_GAIN * *v).clamp(0.0, 1.0);
                 }
                 Some(b)
             }
@@ -277,18 +307,15 @@ impl Plants {
                     let habitat = if h < c.sea_level || !h.is_finite() {
                         0.0
                     } else {
-                        let f = |v: f32, wt: f32| 1.0 - wt * v.clamp(0.0, 1.0);
-                        f(get(&water, i), self.weights.water)
-                            * f(get(&snow, i), self.weights.snow)
-                            * f(get(&sand, i), self.weights.sand)
-                            * f(get(&dead, i), self.weights.dead)
+                        self.weights.habitat(
+                            get(&water, i),
+                            get(&snow, i),
+                            get(&sand, i),
+                            get(&dead, i),
+                        )
                     };
-                    let t = c.temp_sea - c.lapse * (h - c.sea_level).max(0.0) / 1000.0;
-                    let m = (c.rainfall
-                        + c.wet_gain * (wet.data()[i] - 0.5)
-                        + c.water_gain * get(&near, i))
-                    .clamp(0.0, 1.0);
-                    let deg = fmath::atan(sl.data()[i]) * (180.0 / core::f32::consts::PI);
+                    let (t, m) = c.at(h, wet.data()[i], get(&near, i));
+                    let deg = fmath::atan(sl.data()[i]) * DEG_PER_RAD;
                     self.point_densities(t, m, deg, habitat, &mut d[..ns]);
                     for (s, v) in d[..ns].iter().enumerate() {
                         o[s][k] = *v;
