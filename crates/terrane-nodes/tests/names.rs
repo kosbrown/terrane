@@ -81,6 +81,18 @@ fn approved_nodes(md: &str) -> BTreeMap<String, String> {
     out
 }
 
+/// `type id -> label` of every approved row of the "Nodes by pack" tables: the nodes that a
+/// pack which registers nodes must have.
+fn pack_table_nodes(md: &str) -> BTreeMap<String, String> {
+    rows(md)
+        .into_iter()
+        .filter(|(h2, _, c)| h2 == "Nodes by pack" && c.len() >= 3 && c[2] == "approved")
+        .map(|(_, _, c)| (c[1].trim_matches('`'), c[0]))
+        .filter(|(id, _)| id.contains('.'))
+        .map(|(id, label)| (id.to_string(), label.to_string()))
+        .collect()
+}
+
 /// `type id -> label` of every node row whose status is still *proposed*: the "Proposed
 /// nodes" table, and any row of "Nodes by pack" that carries a proposed status.
 fn proposed_nodes(md: &str) -> BTreeMap<String, String> {
@@ -184,8 +196,8 @@ fn registry() -> Registry {
 }
 
 /// The problems of the registry against the node rows: a registered node needs an approved
-/// or a proposed row with its label; an approved row of a pack that registers nodes needs its
-/// node. A proposed row needs no node yet (its package may come later).
+/// or a proposed row with its label; an approved "Nodes by pack" row of a pack that registers
+/// nodes needs its node. A row of the HG2 table needs no node yet (its package may come later).
 fn node_errors(md: &str, r: &Registry) -> Vec<String> {
     let approved = approved_nodes(md);
     let proposed = proposed_nodes(md);
@@ -209,7 +221,9 @@ fn node_errors(md: &str, r: &Registry) -> Vec<String> {
             Some(_) => {}
         }
     }
-    for (id, label) in &approved {
+    // Approved rows of the HG2 table may name nodes of later packages (HL, M3 to M5): only
+    // the "Nodes by pack" tables list nodes that must already be registered.
+    for (id, label) in &pack_table_nodes(md) {
         let pack = id.split('.').next().unwrap_or("");
         if packs.contains(pack) && r.get(id).is_none() {
             errors.push(format!("approved node `{id}` ({label}) is not registered"));

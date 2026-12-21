@@ -4,7 +4,7 @@ Status: **approved by the user on 2026-12-18** (all names, no changes; the user'
 
 Rule for later work: do not rename, add or remove a row without a new approval from the user. A new name is added with the status *proposed* until the user approves it.
 
-**2026-12-20:** new rows for the approved ideas of the Hesiod review are at the end of this file, in the section "Proposed names (gate HG2)". Their status is *proposed 2026-12-20, awaiting approval*. They are not approved names yet. Decision N1 of the same day is recorded there too.
+**2026-12-20:** new rows for the approved ideas of the Hesiod review are at the end of this file, in the section "Proposed names (gate HG2)". The user approved all of them on 2026-12-21 ("Approve all names"). Decision N1 of the same day is recorded there too.
 
 ## How to approve
 
@@ -278,7 +278,7 @@ The mockup used a few short demo labels that are not node names in the plan: Mou
 
 ## Proposed names (gate HG2)
 
-Status: **proposed 2026-12-20, awaiting approval.** These rows are for the new milestone M2.5 (packages HR2-HR14) and for the later packages HL1-HL31 (M3 to M5). They are not in the approved tables above. The build agents of M2.5 use these labels until you decide; a rename is cheap until the M2.5 merge. Approve the M2.5 rows before the M2.5 merge. You can approve the HL rows now or before each of those packages merges.
+Status: **approved by the user on 2026-12-21** (all rows, no changes; the user's reply was "Approve all names"). Gate HG2 is open. Before that: These rows are for the new milestone M2.5 (packages HR2-HR14) and for the later packages HL1-HL31 (M3 to M5). They are not in the approved tables above. The build agents of M2.5 use these labels until you decide; a rename is cheap until the M2.5 merge. Approve the M2.5 rows before the M2.5 merge. You can approve the HL rows now or before each of those packages merges.
 
 Each label is a plain description of what the node does. The review suggested Frequency Bands, Mask Morphology, Coastal Fetch, Path Roughen and Coastline Shaper; the other labels were chosen for this plan. No coined label of another tool is used. Please check them against the tools you know, as for G1. `cargo xtask names` (the deny-list scan) passes with these rows. The names test (`crates/terrane-nodes/tests/names.rs`) accepts a registered node or option with a proposed row; its strict check (`TERRANE_NAMES_STRICT=1 cargo test -p terrane-nodes --test names`) fails while any node or option in use still has only a proposed row, and runs at the M2.5 merge. A short table of all proposed names for review is in `docs/dev/m25/names-for-approval.md`.
 
@@ -290,57 +290,57 @@ The user decided to keep the six approved labels that another free terrain tool 
 
 | Pack | Label | Type id | Package | Status |
 |---|---|---|---|---|
-| basic (N01) | Frequency Bands | `basic.frequency_bands` | HR2, M2.5 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Mask Morphology | `basic.mask_morphology` | HR3, M2.5 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Mask Regions | `basic.mask_regions` | HR3, M2.5 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Switch | `basic.switch` | HL14, M3 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Wire Point | `basic.wire_point` | HL14, M3 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Send | `basic.send` | HL14, M3 | proposed 2026-12-20, awaiting approval |
-| basic (N01) | Receive | `basic.receive` | HL14, M3 | proposed 2026-12-20, awaiting approval |
-| path (N03) | Path Roughen | `path.path_roughen` | HR11, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Coastal Fetch | `datamaps.coastal_fetch` | HR5, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Landform Classes | `datamaps.landform_classes` | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Terrain Metrics | `datamaps.terrain_metrics` | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Drainage Metrics | `datamaps.drainage_metrics` | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Map Clusters | `datamaps.map_clusters` | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| datamaps (N16) | Feature Select | `datamaps.feature_select` | HR13, M2.5 | proposed 2026-12-20, awaiting approval |
-| water (N12) | Coastline Shaper | `water.coastline_shaper` | HL3, M3 | proposed 2026-12-20, awaiting approval |
-| water (N12) | Water Flow | `water.water_flow` | HL30, M5 | proposed 2026-12-20, awaiting approval |
-| rock (N07) | Branching Gullies | `rock.branching_gullies` | HL7, M3 | proposed 2026-12-20, awaiting approval |
-| compose (N08) | Point Stamp | `compose.point_stamp` | HL9, M3 | proposed 2026-12-20, awaiting approval |
-| compose (N08) | Seamless Tile | `compose.seamless_tile` | HL20, M3 | proposed 2026-12-20, awaiting approval |
-| compose (N08) | Gradient Blend | `compose.gradient_blend` | HL21, M3 | proposed 2026-12-20, awaiting approval |
-| compose (N08) | Cliff Boost | `compose.cliff_boost` | HL21, M3 | proposed 2026-12-20, awaiting approval |
-| form3d (N10) | Terrain Resynthesis | `form3d.terrain_resynthesis` | HL26, M5 | proposed 2026-12-20, awaiting approval |
-| route (N04) | Road Network | `route.road_network` | HL29, M5 | proposed 2026-12-20, awaiting approval |
+| basic (N01) | Frequency Bands | `basic.frequency_bands` | HR2, M2.5 | approved |
+| basic (N01) | Mask Morphology | `basic.mask_morphology` | HR3, M2.5 | approved |
+| basic (N01) | Mask Regions | `basic.mask_regions` | HR3, M2.5 | approved |
+| basic (N01) | Switch | `basic.switch` | HL14, M3 | approved |
+| basic (N01) | Wire Point | `basic.wire_point` | HL14, M3 | approved |
+| basic (N01) | Send | `basic.send` | HL14, M3 | approved |
+| basic (N01) | Receive | `basic.receive` | HL14, M3 | approved |
+| path (N03) | Path Roughen | `path.path_roughen` | HR11, M2.5 | approved |
+| datamaps (N16) | Coastal Fetch | `datamaps.coastal_fetch` | HR5, M2.5 | approved |
+| datamaps (N16) | Landform Classes | `datamaps.landform_classes` | HR6, M2.5 | approved |
+| datamaps (N16) | Terrain Metrics | `datamaps.terrain_metrics` | HR6, M2.5 | approved |
+| datamaps (N16) | Drainage Metrics | `datamaps.drainage_metrics` | HR6, M2.5 | approved |
+| datamaps (N16) | Map Clusters | `datamaps.map_clusters` | HR6, M2.5 | approved |
+| datamaps (N16) | Feature Select | `datamaps.feature_select` | HR13, M2.5 | approved |
+| water (N12) | Coastline Shaper | `water.coastline_shaper` | HL3, M3 | approved |
+| water (N12) | Water Flow | `water.water_flow` | HL30, M5 | approved |
+| rock (N07) | Branching Gullies | `rock.branching_gullies` | HL7, M3 | approved |
+| compose (N08) | Point Stamp | `compose.point_stamp` | HL9, M3 | approved |
+| compose (N08) | Seamless Tile | `compose.seamless_tile` | HL20, M3 | approved |
+| compose (N08) | Gradient Blend | `compose.gradient_blend` | HL21, M3 | approved |
+| compose (N08) | Cliff Boost | `compose.cliff_boost` | HL21, M3 | approved |
+| form3d (N10) | Terrain Resynthesis | `form3d.terrain_resynthesis` | HL26, M5 | approved |
+| route (N04) | Road Network | `route.road_network` | HL29, M5 | approved |
 
 ### Proposed option names
 
 | Where | Names | Package | Status |
 |---|---|---|---|
-| Landform kinds (new) | Cirque, Valley Head, Badlands, Plate Field, Basalt Columns | HR14, M2.5 | proposed 2026-12-20, awaiting approval |
-| Noise kinds (new) | Damped ridged, Damped turbulence, Exponential | HR12, M2.5 | proposed 2026-12-20, awaiting approval |
-| Noise cellular modes (new) | Exact edge | HR12, M2.5 | proposed 2026-12-20, awaiting approval |
-| Noise kinds (later) | Dendritic, Gabor, Phasor, Wavelet | HL8 and HL22, M3 | proposed 2026-12-20, awaiting approval |
-| Mask Morphology operations | Grow, Shrink, Open, Close, Top-hat (bright), Top-hat (dark) | HR3, M2.5 | proposed 2026-12-20, awaiting approval |
-| Mask Regions modes | Remove small areas, Keep largest areas, Skeleton, Centre distance | HR3, M2.5 | proposed 2026-12-20, awaiting approval |
-| Landform Classes classes | Flat, Peak, Ridge, Shoulder, Spur, Slope, Hollow, Footslope, Valley, Pit | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| Terrain Metrics modes | Position index, Ruggedness index, Rugosity | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| Drainage Metrics outputs | Wetness index, Valley width | HR6, M2.5 | proposed 2026-12-20, awaiting approval |
-| Feature Select modes | Valley, Blob, Facing slope, Seam, Soil and rock | HR13, M2.5 | proposed 2026-12-20, awaiting approval |
-| Path Roughen modes | Fractal, Meander | HR11, M2.5 | proposed 2026-12-20, awaiting approval |
-| Hydraulic Erosion bedrock modes | None, Input, From elevation and slope | HR9, M2.5 | proposed 2026-12-20, awaiting approval |
-| Water Bodies flood options | Fill basins, From point, Below level, Smooth over mask | HR10, M2.5 | proposed 2026-12-20, awaiting approval |
-| Flow spread options | Adaptive, Fixed | HR8, M2.5 | proposed 2026-12-20, awaiting approval |
-| Flow accumulation methods | Routed, Stochastic | HL6, M3 | proposed 2026-12-20, awaiting approval |
-| Hydraulic Erosion routing options | Single receiver, Random per iteration | HL5, M3 | proposed 2026-12-20, awaiting approval |
-| Coastline Shaper modes | Shore profile, Smooth shore | HL3, M3 | proposed 2026-12-20, awaiting approval |
-| Point Stamp shapes and blends | Crater, Cone, Dome, Island, Input; Max, Add | HL9, M3 | proposed 2026-12-20, awaiting approval |
-| Seamless Tile modes | Cross-fade, Best cut | HL20, M3 | proposed 2026-12-20, awaiting approval |
-| Output layouts (new) | Splat RGBA, Normal map, Adaptive mesh, USD scene | HL1, HL10, HL25 | proposed 2026-12-20, awaiting approval |
-| Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | proposed 2026-12-20, awaiting approval |
-| Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | proposed 2026-12-20, awaiting approval |
-| Rock Layers modes (new) | Per block | HL27, M5 | proposed 2026-12-20, awaiting approval |
-| Node actions (new) | Save as preset, Apply preset, Replace with | HL2, HL13, M3 | proposed 2026-12-20, awaiting approval |
+| Landform kinds (new) | Cirque, Valley Head, Badlands, Plate Field, Basalt Columns | HR14, M2.5 | approved |
+| Noise kinds (new) | Damped ridged, Damped turbulence, Exponential | HR12, M2.5 | approved |
+| Noise cellular modes (new) | Exact edge | HR12, M2.5 | approved |
+| Noise kinds (later) | Dendritic, Gabor, Phasor, Wavelet | HL8 and HL22, M3 | approved |
+| Mask Morphology operations | Grow, Shrink, Open, Close, Top-hat (bright), Top-hat (dark) | HR3, M2.5 | approved |
+| Mask Regions modes | Remove small areas, Keep largest areas, Skeleton, Centre distance | HR3, M2.5 | approved |
+| Landform Classes classes | Flat, Peak, Ridge, Shoulder, Spur, Slope, Hollow, Footslope, Valley, Pit | HR6, M2.5 | approved |
+| Terrain Metrics modes | Position index, Ruggedness index, Rugosity | HR6, M2.5 | approved |
+| Drainage Metrics outputs | Wetness index, Valley width | HR6, M2.5 | approved |
+| Feature Select modes | Valley, Blob, Facing slope, Seam, Soil and rock | HR13, M2.5 | approved |
+| Path Roughen modes | Fractal, Meander | HR11, M2.5 | approved |
+| Hydraulic Erosion bedrock modes | None, Input, From elevation and slope | HR9, M2.5 | approved |
+| Water Bodies flood options | Fill basins, From point, Below level, Smooth over mask | HR10, M2.5 | approved |
+| Flow spread options | Adaptive, Fixed | HR8, M2.5 | approved |
+| Flow accumulation methods | Routed, Stochastic | HL6, M3 | approved |
+| Hydraulic Erosion routing options | Single receiver, Random per iteration | HL5, M3 | approved |
+| Coastline Shaper modes | Shore profile, Smooth shore | HL3, M3 | approved |
+| Point Stamp shapes and blends | Crater, Cone, Dome, Island, Input; Max, Add | HL9, M3 | approved |
+| Seamless Tile modes | Cross-fade, Best cut | HL20, M3 | approved |
+| Output layouts (new) | Splat RGBA, Normal map, Adaptive mesh, USD scene | HL1, HL10, HL25 | approved |
+| Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | approved |
+| Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |
+| Rock Layers modes (new) | Per block | HL27, M5 | approved |
+| Node actions (new) | Save as preset, Apply preset, Replace with | HL2, HL13, M3 | approved |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.

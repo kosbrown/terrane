@@ -1,5 +1,7 @@
 # Names for approval (gate HG2, M2.5)
 
+**Approved by the user on 2026-12-21: all names, no changes ("Approve all names"). Gate HG2 is open.**
+
 All rows below have the status *proposed 2026-12-20, awaiting approval* in `docs/names.md` (section "Proposed names (gate HG2)"). None of them is approved yet. The build agents of M2.5 use them from the start; a rename is cheap until the M2.5 merge.
 
 **What I need from you:** for the M2.5 rows (first two tables), write "approved", or give the names you want changed and the new names. The later rows (HL, M3 to M5) can be approved now or before each of those packages merges. Look for any name you know from another terrain, 3D or game tool.
