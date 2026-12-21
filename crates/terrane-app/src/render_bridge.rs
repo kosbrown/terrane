@@ -1056,105 +1056,25 @@ impl RenderBridge {
         }
     }
 
+    /// Take the result of a finished job. Light maps, colours and the sky do not all move the
+    /// renderer's generation, so every result counts as new content.
     fn apply_done(&mut self, d: Done) {
         self.jobs = self.jobs.saturating_sub(1);
-        // light maps, colours and the sky do not all move the renderer's generation
         self.content += 1;
         match d {
-            Done::Prepared { epoch, result } => {
-                if epoch != self.epoch {
-                    return;
-                }
-                let key = self.preparing.take();
-                match result {
-                    Ok((scene, pages)) => {
-                        // The renderer's layout, not the last scene's: a tiled rung may have
-                        // set up its own layout since.
-                        let same =
-                            self.renderer.as_ref().and_then(|r| r.layout()) == Some(&scene.layout);
-                        if !same {
-                            self.resident.clear();
-                            if !self.new_layout(&scene.layout) {
-                                return;
-                            }
-                        }
-                        self.uploads = pages.into();
-                        self.scene = Some(Arc::new(scene));
-                        self.scene_base = self.preparing_base;
-                        self.scene_serial += 1;
-                        self.shown_key = key;
-                        self.message = None;
-                        self.colors = None;
-                        self.light_key = None;
-                        self.light = LightMapState::None;
-                        self.color_uploads.clear();
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.clear_color_pages();
-                            rd.set_light_maps(None, None);
-                        }
-                    }
-                    Err(m) => {
-                        self.message = Some(m);
-                        self.shown_key = key;
-                        self.scene = None;
-                        self.scene_base = false;
-                        self.scene_serial += 1;
-                        self.resident.clear();
-                        self.uploads.clear();
-                        self.color_uploads.clear();
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.clear_terrain();
-                        }
-                    }
-                }
-            }
+            Done::Prepared { epoch, result } => self.apply_prepared(epoch, result),
             Done::Colors {
                 epoch,
                 scene,
                 src,
                 pages,
-            } => {
-                self.color_job = false;
-                if epoch != self.epoch || scene != self.scene_serial {
-                    return;
-                }
-                if let Some(rd) = self.renderer.as_mut() {
-                    rd.clear_color_pages();
-                }
-                // Uploaded a few per frame, coarsest level first (a missing page shows the
-                // next coarser level's colours meanwhile).
-                self.color_uploads = pages.into_iter().rev().collect();
-                self.colors = src;
-            }
+            } => self.apply_colors(epoch, scene, src, pages),
             Done::Light {
                 epoch,
                 scene,
                 key,
                 result,
-            } => {
-                self.light_job = None;
-                if epoch != self.epoch || scene != self.scene_serial {
-                    return;
-                }
-                match result {
-                    Ok((ao, lit)) => {
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.set_light_maps(ao.as_ref(), lit.as_ref());
-                        }
-                        self.light_key = Some(key);
-                        self.light = if key.want == (false, false) {
-                            LightMapState::None
-                        } else {
-                            LightMapState::Ready
-                        };
-                    }
-                    Err(e) => {
-                        self.light_key = Some(key);
-                        self.light = LightMapState::None;
-                        self.error = Some(format!("Light maps: {e}"));
-                    }
-                }
-            }
+            } => self.apply_light(epoch, scene, key, result),
             Done::Sky { key, sky } => {
                 self.sky_job = None;
                 self.sky_base = Some(sky);
@@ -1164,59 +1084,171 @@ impl RenderBridge {
                 epoch,
                 mirror,
                 pages,
-            } => {
-                let Some(f) = self.fill.as_mut() else { return };
-                if epoch != self.epoch {
-                    return;
-                }
-                f.busy = false;
-                f.mirror = Some(mirror);
-                // A tile's pages replace queued copies, after the coarser seed pages.
-                for p in pages {
-                    match self.uploads.iter_mut().find(|(id, _)| *id == p.0) {
-                        Some(q) => *q = p,
-                        None => self.uploads.push_back(p),
-                    }
-                }
-            }
+            } => self.apply_tile(epoch, mirror, pages),
             Done::Overlay {
                 kind,
                 serial,
                 ready,
-            } => {
-                if serial != self.overlay_serial[kind as usize] {
-                    return;
-                }
-                let Some(rd) = self.renderer.as_mut() else {
-                    return;
-                };
-                match ready {
-                    OverlayReady::Water(m) => rd.set_water_map(m),
-                    OverlayReady::Mask(m) => rd.set_overlay_mask_image(m.as_ref()),
-                    OverlayReady::Points(p) => rd.set_prepared_points(p),
-                    OverlayReady::Paths(l) => {
-                        self.path_lines = l;
-                        self.push_lines();
-                    }
-                }
-            }
-            Done::Reference { path, result } => {
-                if self.reference.loading.as_ref() != Some(&path) {
-                    return;
-                }
-                self.reference.loading = None;
-                match result {
-                    Ok((rgba, size)) => {
-                        self.reference.image = Some((path, rgba, size));
-                        self.reference.failed = None;
-                    }
-                    Err(e) => {
-                        crate::log::warn(&format!("reference overlay: {e}"));
-                        self.reference.failed = Some(path);
-                    }
-                }
-            }
+            } => self.apply_overlay(kind, serial, ready),
+            Done::Reference { path, result } => self.apply_reference(path, result),
             Done::Panicked(m) => self.error = Some(m),
+        }
+    }
+
+    /// A prepared rung: its scene replaces the shown one (a new page layout when it changed)
+    /// and its height pages queue for upload; colours and light maps start again. A failed
+    /// preparation clears the terrain and shows its message.
+    fn apply_prepared(&mut self, epoch: u64, result: Result<(Scene, HeightPages), String>) {
+        if epoch != self.epoch {
+            return;
+        }
+        let key = self.preparing.take();
+        match result {
+            Ok((scene, pages)) => {
+                // The renderer's layout, not the last scene's: a tiled rung may have
+                // set up its own layout since.
+                let same = self.renderer.as_ref().and_then(|r| r.layout()) == Some(&scene.layout);
+                if !same {
+                    self.resident.clear();
+                    if !self.new_layout(&scene.layout) {
+                        return;
+                    }
+                }
+                self.uploads = pages.into();
+                self.scene = Some(Arc::new(scene));
+                self.scene_base = self.preparing_base;
+                self.scene_serial += 1;
+                self.shown_key = key;
+                self.message = None;
+                self.colors = None;
+                self.light_key = None;
+                self.light = LightMapState::None;
+                self.color_uploads.clear();
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.clear_color_pages();
+                    rd.set_light_maps(None, None);
+                }
+            }
+            Err(m) => {
+                self.message = Some(m);
+                self.shown_key = key;
+                self.scene = None;
+                self.scene_base = false;
+                self.scene_serial += 1;
+                self.resident.clear();
+                self.uploads.clear();
+                self.color_uploads.clear();
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.clear_terrain();
+                }
+            }
+        }
+    }
+
+    /// The colour pages of the shown scene.
+    fn apply_colors(
+        &mut self,
+        epoch: u64,
+        scene: u64,
+        src: Option<ColorSource>,
+        pages: Vec<(PageId, Vec<u8>)>,
+    ) {
+        self.color_job = false;
+        if epoch != self.epoch || scene != self.scene_serial {
+            return;
+        }
+        if let Some(rd) = self.renderer.as_mut() {
+            rd.clear_color_pages();
+        }
+        // Uploaded a few per frame, coarsest level first (a missing page shows the
+        // next coarser level's colours meanwhile).
+        self.color_uploads = pages.into_iter().rev().collect();
+        self.colors = src;
+    }
+
+    /// The light maps of the shown scene (an error is reported and the terrain stays unlit).
+    fn apply_light(
+        &mut self,
+        epoch: u64,
+        scene: u64,
+        key: LightKey,
+        result: Result<(Option<Field>, Option<Field>), String>,
+    ) {
+        self.light_job = None;
+        if epoch != self.epoch || scene != self.scene_serial {
+            return;
+        }
+        match result {
+            Ok((ao, lit)) => {
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.set_light_maps(ao.as_ref(), lit.as_ref());
+                }
+                self.light_key = Some(key);
+                self.light = if key.want == (false, false) {
+                    LightMapState::None
+                } else {
+                    LightMapState::Ready
+                };
+            }
+            Err(e) => {
+                self.light_key = Some(key);
+                self.light = LightMapState::None;
+                self.error = Some(format!("Light maps: {e}"));
+            }
+        }
+    }
+
+    /// A tile filled into the mirror: its pages replace queued copies, after the coarser seed
+    /// pages.
+    fn apply_tile(&mut self, epoch: u64, mirror: Box<Mirror>, pages: HeightPages) {
+        let Some(f) = self.fill.as_mut() else { return };
+        if epoch != self.epoch {
+            return;
+        }
+        f.busy = false;
+        f.mirror = Some(mirror);
+        for p in pages {
+            match self.uploads.iter_mut().find(|(id, _)| *id == p.0) {
+                Some(q) => *q = p,
+                None => self.uploads.push_back(p),
+            }
+        }
+    }
+
+    /// A prepared overlay, unless a newer job of its kind started since.
+    fn apply_overlay(&mut self, kind: OverlayKind, serial: u64, ready: OverlayReady) {
+        if serial != self.overlay_serial[kind as usize] {
+            return;
+        }
+        let Some(rd) = self.renderer.as_mut() else {
+            return;
+        };
+        match ready {
+            OverlayReady::Water(m) => rd.set_water_map(m),
+            OverlayReady::Mask(m) => rd.set_overlay_mask_image(m.as_ref()),
+            OverlayReady::Points(p) => rd.set_prepared_points(p),
+            OverlayReady::Paths(l) => {
+                self.path_lines = l;
+                self.push_lines();
+            }
+        }
+    }
+
+    /// A loaded reference image, unless another one was asked for since.
+    fn apply_reference(&mut self, path: PathBuf, result: Result<(Arc<Vec<u8>>, [u32; 2]), String>) {
+        if self.reference.loading.as_ref() != Some(&path) {
+            return;
+        }
+        self.reference.loading = None;
+        match result {
+            Ok((rgba, size)) => {
+                self.reference.image = Some((path, rgba, size));
+                self.reference.failed = None;
+            }
+            Err(e) => {
+                crate::log::warn(&format!("reference overlay: {e}"));
+                self.reference.failed = Some(path);
+            }
         }
     }
 
