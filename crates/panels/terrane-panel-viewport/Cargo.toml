@@ -22,3 +22,5 @@ image.workspace = true
 
 [dev-dependencies]
 terrane-pack-trial.workspace = true
+# Water Bodies: its flood point is a world point of the Move tool (tools::transform tests).
+terrane-pack-water.workspace = true

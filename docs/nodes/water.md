@@ -120,8 +120,9 @@ Settings:
     ground. Use it to lay a calm lake over rough ground: paint the lake's area roughly, and the
     shore is where the surface meets the ground.
 - **Flood point** (From point): the point whose hollow fills, in world metres (x, y). It is
-  set in the parameter panel; the viewport's Move tool edits transforms only and does not move
-  it yet.
+  set in the parameter panel, or moved on the ground with the viewport's Move tool (select
+  Water Bodies, press W, drag the centre square or an axis; one drag is one undo step). The
+  Move tool offers the point only while Flood is From point.
 - **Flood level** (Below level): ground below this height is water.
 - **Only joined to the edge** (Below level): see above.
 - **Minimum depth** (Fill basins): hollows shallower than this stay dry.

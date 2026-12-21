@@ -12,7 +12,9 @@
 //!   the active tool, draws its overlay and gives its controls to the options bar. Every gesture
 //!   commits through `Action::Apply` with a coalescing key and ends with `Action::EndGesture`,
 //!   so one drag is one undo step.
-//! - [`MoveTool`]: the gizmo for `Transform2D` / `Transform3D` parameters. W moves, E rotates, R
+//! - [`MoveTool`]: the gizmo for `Transform2D` / `Transform3D` parameters and for the world
+//!   points of [`WORLD_POINTS`] (a `Vec2` in world metres, e.g. the flood point of Water Bodies;
+//!   a point only moves). W moves, E rotates, R
 //!   scales. Translation and scale follow the transformed axes of the placement; the centre square
 //!   moves freely on the ground. Snap (or Ctrl held) rounds moves to a grid step, angles to 15
 //!   degrees and scales to 0.1.
@@ -460,6 +462,20 @@ pub struct ParamTarget {
     pub params: Params,
 }
 
+/// `Vec2` parameters that hold a point in world metres, as `(node type id, parameter id)`: the
+/// Move tool moves them on the ground (HR10: "the point is a Vec2 parameter in world metres,
+/// moved with the Move tool"). Other `Vec2` parameters (ranges, fractions of the world) are not
+/// points, and the node contract has no hint that tells them apart, so the points are listed
+/// here. A point is a target only while it is shown (its `visible_when` holds).
+pub const WORLD_POINTS: &[(&str, &str)] = &[("water.water_bodies", "flood_point")];
+
+/// Whether `param` of the node type `type_id` is a world point the Move tool moves.
+pub fn is_world_point(type_id: &str, param: &str) -> bool {
+    WORLD_POINTS
+        .iter()
+        .any(|(t, p)| *t == type_id && *p == param)
+}
+
 /// Whether a parameter kind is the one a tool edits.
 pub fn tool_wants(tool: Tool, k: &ParamKind) -> bool {
     match tool {
@@ -473,7 +489,7 @@ pub fn tool_wants(tool: Tool, k: &ParamKind) -> bool {
 
 fn kind_word(tool: Tool) -> &'static str {
     match tool {
-        Tool::Move => "transform",
+        Tool::Move => "transform or point",
         Tool::Path => "path",
         Tool::Paint => "paint",
         Tool::Region => "region",
@@ -502,13 +518,6 @@ pub fn find_target(app: &AppState, tool: Tool) -> Result<ParamTarget, String> {
         ));
     };
     let label = n.label.clone().unwrap_or_else(|| spec.label.to_string());
-    let Some(ps) = spec.params.iter().find(|p| tool_wants(tool, &p.kind)) else {
-        return Err(format!(
-            "{}: {} has no {what} parameter.",
-            tool.label(),
-            spec.label
-        ));
-    };
     let params = Params::normalize(spec.params, &n.params).unwrap_or_else(|_| {
         let mut p = Params::defaults(spec.params);
         for (k, v) in n.params.iter() {
@@ -520,6 +529,25 @@ pub fn find_target(app: &AppState, tool: Tool) -> Result<ParamTarget, String> {
         }
         p
     });
+    // A transform (or path, paint, region) parameter first; for Move then a shown world point.
+    let point = |p: &&ParamSpec| {
+        tool == Tool::Move
+            && matches!(p.kind, ParamKind::Vec2 { .. })
+            && is_world_point(&n.type_id, p.id)
+            && p.visible_when.is_none_or(|c| c.eval(&params))
+    };
+    let Some(ps) = spec
+        .params
+        .iter()
+        .find(|p| tool_wants(tool, &p.kind))
+        .or_else(|| spec.params.iter().find(point))
+    else {
+        return Err(format!(
+            "{}: {} has no {what} parameter.",
+            tool.label(),
+            spec.label
+        ));
+    };
     let value = params
         .get(ps.id)
         .cloned()
@@ -612,6 +640,12 @@ pub fn navigate_secondary(ui: &Ui, response: &Response, cam: &mut CameraState) -
 pub enum Xf {
     D2(Transform2D),
     D3(Transform3D),
+    /// A world point (`Vec2` in world metres, [`WORLD_POINTS`]) with the world centre the
+    /// gizmo measures from: it only moves (no turn, no scale).
+    Point {
+        at: [f64; 2],
+        centre: [f64; 2],
+    },
 }
 
 impl Xf {
@@ -624,17 +658,37 @@ impl Xf {
         }
     }
 
+    /// A world point at `at` (world metres) in a world centred on `centre`.
+    pub fn point(at: [f64; 2], centre: DVec2) -> Xf {
+        Xf::Point {
+            at,
+            centre: centre.to_array(),
+        }
+    }
+
+    /// The gizmo's transform of a target's value: a transform, or a world point when the
+    /// value is a `Vec2` of [`WORLD_POINTS`] (`find_target` only returns such a `Vec2`).
+    pub fn of_target(t: &ParamTarget, centre: DVec2) -> Option<Xf> {
+        match (&t.value, &t.spec.kind) {
+            (ParamValue::Vec2(a), ParamKind::Vec2 { .. }) => Some(Xf::point(*a, centre)),
+            (v, _) => Xf::of(v),
+        }
+    }
+
     pub fn value(&self) -> ParamValue {
         match self {
             Xf::D2(t) => ParamValue::Transform2D(*t),
             Xf::D3(t) => ParamValue::Transform3D(*t),
+            Xf::Point { at, .. } => ParamValue::Vec2(*at),
         }
     }
 
+    /// The offset from the world centre (for a point: the point minus the centre).
     pub fn translate(&self) -> DVec3 {
         match self {
             Xf::D2(t) => DVec3::new(t.translate[0], t.translate[1], 0.0),
             Xf::D3(t) => dv(t.translate),
+            Xf::Point { at, centre } => DVec3::new(at[0] - centre[0], at[1] - centre[1], 0.0),
         }
     }
 
@@ -642,6 +696,7 @@ impl Xf {
         match self {
             Xf::D2(t) => t.translate = [v.x, v.y],
             Xf::D3(t) => t.translate = v.to_array(),
+            Xf::Point { at, centre } => *at = [centre[0] + v.x, centre[1] + v.y],
         }
     }
 
@@ -650,6 +705,7 @@ impl Xf {
         match self {
             Xf::D2(t) => t.rotate_deg,
             Xf::D3(t) => t.rotate_deg[2],
+            Xf::Point { .. } => 0.0,
         }
     }
 
@@ -657,6 +713,7 @@ impl Xf {
         match self {
             Xf::D2(t) => t.rotate_deg = a,
             Xf::D3(t) => t.rotate_deg[2] = a,
+            Xf::Point { .. } => {}
         }
     }
 
@@ -664,6 +721,7 @@ impl Xf {
         match self {
             Xf::D2(t) => DVec2::from_array(t.scale),
             Xf::D3(t) => DVec2::new(t.scale[0], t.scale[1]),
+            Xf::Point { .. } => DVec2::ONE,
         }
     }
 
@@ -674,11 +732,17 @@ impl Xf {
                 t.scale[0] = s.x;
                 t.scale[1] = s.y;
             }
+            Xf::Point { .. } => {}
         }
     }
 
     pub fn is_3d(&self) -> bool {
         matches!(self, Xf::D3(_))
+    }
+
+    /// A world point: it only moves.
+    pub fn is_point(&self) -> bool {
+        matches!(self, Xf::Point { .. })
     }
 
     /// The local x and y axes in the world (unit vectors turned by the angle).
@@ -956,11 +1020,16 @@ impl MoveTool {
             }
         };
         self.message = None;
-        let Some(xf) = Xf::of(&target.value) else {
+        let Some(xf) = Xf::of_target(&target, cx.world_centre()) else {
             return;
         };
         self.last = Some((target.node, xf));
-        let mode = cx.app.ui.move_mode;
+        // a point only moves: Rotate and Scale show the move gizmo for it
+        let mode = if xf.is_point() {
+            MoveMode::Translate
+        } else {
+            cx.app.ui.move_mode
+        };
         let Some(layout) = Self::layout(cx, &xf) else {
             return;
         };
@@ -1028,6 +1097,10 @@ impl MoveTool {
         let red = t.error;
         let green = t.ok;
         let blue = Color32::from_rgb(0x4A, 0xA8, 0xE8);
+        if xf.is_point() {
+            self.draw_point(cx, l, xf);
+            return;
+        }
         // the placed world square
         let c = cx.world_centre();
         let wr = cx.app.doc.project.world.rect;
@@ -1145,6 +1218,57 @@ impl MoveTool {
         draw_tag(cx.ui, &painter, l.origin + vec2(14.0, 10.0), &text, t.text);
     }
 
+    /// The gizmo of a world point: the two move axes, the centre square, a ring on the ground
+    /// and a tag with the point in world metres.
+    fn draw_point(&self, cx: &mut ToolCx<'_>, l: &GizmoLayout, xf: &Xf) {
+        let t = tokens(cx.ui.ctx());
+        let painter = cx.painter();
+        let active = self.drag.as_ref().map(|d| d.part).or(self.hover);
+        let w = |p: Part| if active == Some(p) { 3.0 } else { 2.0 };
+        let col = |p: Part, c: Color32| if active == Some(p) { Color32::WHITE } else { c };
+        let mut ring: Vec<Pos2> = l
+            .ring
+            .iter()
+            .map(|p| l.origin + (*p - l.origin) * 0.2)
+            .collect();
+        ring.push(ring[0]);
+        painter.add(egui::Shape::line(
+            ring,
+            Stroke::new(1.5, t.accent.gamma_multiply(0.8)),
+        ));
+        painter.line_segment(
+            [l.origin, l.x_end],
+            Stroke::new(w(Part::AxisX), col(Part::AxisX, t.error)),
+        );
+        painter.line_segment(
+            [l.origin, l.y_end],
+            Stroke::new(w(Part::AxisY), col(Part::AxisY, t.ok)),
+        );
+        arrow_head(&painter, l.origin, l.x_end, col(Part::AxisX, t.error));
+        arrow_head(&painter, l.origin, l.y_end, col(Part::AxisY, t.ok));
+        let sq = Rect::from_center_size(l.origin, vec2(12.0, 12.0));
+        painter.rect(
+            sq,
+            2.0,
+            col(Part::Free, t.accent).gamma_multiply(0.6),
+            Stroke::new(1.5, col(Part::Free, t.accent)),
+            egui::StrokeKind::Middle,
+        );
+        for (label, at) in [
+            ("Gizmo centre", l.origin),
+            ("Gizmo X", l.origin + (l.x_end - l.origin) * 0.8),
+            ("Gizmo Y", l.origin + (l.y_end - l.origin) * 0.8),
+        ] {
+            if cx.map.rect.contains(at) {
+                register_handle(cx.ui, label, at);
+            }
+        }
+        if let Xf::Point { at, .. } = xf {
+            let text = format!("{} m, {} m", fmt_m(at[0]), fmt_m(at[1]));
+            draw_tag(cx.ui, &painter, l.origin + vec2(14.0, 10.0), &text, t.text);
+        }
+    }
+
     /// Apply the bar's choices.
     pub fn after_bar(&mut self, app: &mut AppState) {
         if let Some(m) = self.mode_pick.take() {
@@ -1155,6 +1279,7 @@ impl MoveTool {
         {
             let v = match t.value {
                 ParamValue::Transform3D(_) => ParamValue::Transform3D(Transform3D::default()),
+                ParamValue::Vec2(_) => t.spec.default_value(),
                 _ => ParamValue::Transform2D(Transform2D::default()),
             };
             app.queue(Action::Apply(set_param(
@@ -1175,6 +1300,10 @@ impl MoveTool {
             "node": node,
             "mode": format!("{:?}", self.mode_shown).to_lowercase(),
             "translate": xf.map(|x| x.translate().to_array()),
+            "point": xf.and_then(|x| match x {
+                Xf::Point { at, .. } => Some(at),
+                _ => None,
+            }),
             "rotate": xf.map(|x| x.angle()),
             "scale": xf.map(|x| x.scale().to_array()),
             "dragging": self.drag.as_ref().map(|d| d.part.label()),
@@ -1721,7 +1850,40 @@ mod tests {
         assert!(!tool_wants(Tool::Navigate, &ParamKind::Region));
         assert!(tool_wants(Tool::Region, &ParamKind::Region));
         assert!(tool_wants(Tool::Move, &ParamKind::Transform3D));
+        assert!(!tool_wants(
+            Tool::Move,
+            &ParamKind::Vec2 { default: [0.0; 2] }
+        ));
         assert_eq!(fmt_m(12_345.4), "12,345");
+    }
+
+    /// Every listed world point is a `Vec2` parameter of a registered node, in world metres.
+    #[test]
+    fn world_points_are_vec2_parameters_in_metres() {
+        let mut r = terrane_core::registry::Registry::new();
+        terrane_pack_water::register(&mut r);
+        for (ty, id) in WORLD_POINTS {
+            let spec = r.spec(ty).unwrap_or_else(|| panic!("{ty} not registered"));
+            let p = spec.params.iter().find(|p| p.id == *id).expect("param");
+            assert!(matches!(p.kind, ParamKind::Vec2 { .. }), "{ty}.{id}");
+            assert!(p.help.contains("world metres"), "{ty}.{id}: {}", p.help);
+        }
+        assert!(is_world_point("water.water_bodies", "flood_point"));
+        assert!(!is_world_point("surface.surface_style", "slope_range"));
+    }
+
+    #[test]
+    fn a_point_only_moves() {
+        let c = DVec2::new(8192.0, 8192.0);
+        let mut xf = Xf::point([1000.0, 2000.0], c);
+        assert_eq!(xf.translate(), DVec3::new(-7192.0, -6192.0, 0.0));
+        xf.set_translate(DVec3::new(10.0, -20.0, 5.0));
+        assert_eq!(xf.value(), ParamValue::Vec2([8202.0, 8172.0]));
+        xf.set_angle(30.0);
+        xf.set_scale(DVec2::splat(2.0));
+        assert_eq!(xf.angle(), 0.0);
+        assert_eq!(xf.scale(), DVec2::ONE);
+        assert!(xf.is_point() && !xf.is_3d());
     }
 }
 
@@ -1770,6 +1932,7 @@ mod host_tests {
     fn core() -> AppCore {
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
+        terrane_pack_water::register(&mut r);
         let mut core = AppCore::new(vec![Box::new(ViewportPanel::new())], HostInfo::default())
             .with_state(AppState::new(Arc::new(r)));
         install(core.extensions(), Box::new(Plane));
@@ -2061,6 +2224,72 @@ mod host_tests {
         );
         assert_eq!(core.app().history.len(), 3);
         assert_eq!(core.app().history.undo_label(), Some("Scale"));
+    }
+
+    /// HR10 gap fix: the flood point of Water Bodies (a `Vec2` in world metres) is moved with
+    /// the Move tool while Flood is From point; each drag is one undo step.
+    #[test]
+    fn the_move_tool_moves_a_world_point() {
+        let ctx = Context::default();
+        let mut core = core();
+        let n = add(&mut core, "water.water_bodies");
+        frames(&ctx, &mut core, 2);
+        core.app_mut().queue(Action::CameraPreset(5));
+        frames(&ctx, &mut core, 2);
+        core.set_virtual_clock(Some(10.0));
+        frames(&ctx, &mut core, 2);
+        // Flood is Fill basins: the point is hidden, so the tool has nothing to move
+        core.app_mut().selection.select(n);
+        let e = find_target(core.app(), Tool::Move).unwrap_err();
+        assert!(e.contains("no transform or point parameter"), "{e}");
+        core.app_mut().queue(Action::Tool(Tool::Move));
+        frames(&ctx, &mut core, 3);
+        assert_eq!(core.app().ui.tool, Tool::Navigate);
+        core.app_mut()
+            .doc
+            .project
+            .graph
+            .nodes
+            .get_mut(&n)
+            .unwrap()
+            .params
+            .set("flood", ParamValue::Enum("point".into()));
+        let t = find_target(core.app(), Tool::Move).unwrap();
+        assert_eq!(t.spec.id, "flood_point");
+        start(&mut core, &ctx, n, Tool::Move);
+        let point = |core: &AppCore| match core.app().doc.project.graph.nodes[&n]
+            .params
+            .get("flood_point")
+        {
+            Some(ParamValue::Vec2(a)) => *a,
+            other => panic!("{other:?}"),
+        };
+        let p0 = match t.value {
+            ParamValue::Vec2(a) => a,
+            ref v => panic!("{v:?}"),
+        };
+        let x = handle(&ctx, "Gizmo X");
+        drag(&ctx, &mut core, x, x + vec2(50.0, 0.0), Modifiers::NONE);
+        let p1 = point(&core);
+        assert!(p1[0] > p0[0] + 100.0, "{p0:?} -> {p1:?}");
+        assert!((p1[1] - p0[1]).abs() < 1e-6, "{p0:?} -> {p1:?}");
+        assert_eq!(core.app().history.len(), 1);
+        assert_eq!(core.app().history.undo_label(), Some("Move"));
+        let v = probe(&mut core)["tool"]["detail"].clone();
+        assert_eq!(v["point"][0].as_f64(), Some(p1[0]), "{v}");
+        // Rotate mode: a point has no ring, the move gizmo stays
+        core.app_mut().queue(Action::MoveMode(MoveMode::Rotate));
+        frames(&ctx, &mut core, 3);
+        assert!(HitRegistry::frame(&ctx).by_label("Gizmo ring").is_none());
+        let c = handle(&ctx, "Gizmo centre");
+        drag(&ctx, &mut core, c, c + vec2(0.0, -40.0), Modifiers::NONE);
+        let p2 = point(&core);
+        assert!((p2[0] - p1[0]).abs() < 1e-6, "{p1:?} -> {p2:?}");
+        assert!(p2[1] > p1[1] + 50.0, "{p1:?} -> {p2:?}");
+        assert_eq!(core.app().history.len(), 2);
+        core.app_mut().queue(Action::Undo);
+        frames(&ctx, &mut core, 2);
+        assert_eq!(point(&core), p1);
     }
 
     #[test]
