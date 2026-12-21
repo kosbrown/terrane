@@ -929,34 +929,50 @@ fn run_eval(
         summary["clipped"] = c.to_json();
     }
     if let Data::Masks(_) = &data {
-        if let Some((w, h)) = written.size {
-            summary["size"] = json!([w, h]);
-        }
-        summary["channels"] = written
-            .channels
-            .iter()
-            .map(|(name, r)| match r {
-                Some((lo, hi)) => json!({"name": name, "range": [lo, hi]}),
-                None => json!({"name": name}),
-            })
-            .collect();
+        add_mask_summary(&mut summary, &written);
     }
     if let Data::Field(f) = &data {
-        summary["size"] = json!([f.w(), f.h()]);
-        summary["field_kind"] = json!(format!("{:?}", f.kind));
-        if let Some((lo, hi)) = f.min_max(0) {
-            summary["range"] = json!([lo, hi]);
-        }
+        add_field_summary(&mut summary, f);
         if f.kind == FieldKind::Height && !a.no_hillshade {
-            let hp = a
-                .hillshade
-                .clone()
-                .unwrap_or_else(|| default_hillshade_path(&a.out));
-            export_file(setup, &hp, || hillshade_png(f))?;
-            summary["hillshade"] = json!(hp.display().to_string());
+            summary["hillshade"] = json!(write_hillshade(a, setup, f)?.display().to_string());
         }
     }
     Ok(summary)
+}
+
+/// The size and the channels (name and value range) of a written mask set.
+fn add_mask_summary(summary: &mut Value, written: &Written) {
+    if let Some((w, h)) = written.size {
+        summary["size"] = json!([w, h]);
+    }
+    summary["channels"] = written
+        .channels
+        .iter()
+        .map(|(name, r)| match r {
+            Some((lo, hi)) => json!({"name": name, "range": [lo, hi]}),
+            None => json!({"name": name}),
+        })
+        .collect();
+}
+
+/// The size, kind and value range of a field.
+fn add_field_summary(summary: &mut Value, f: &Field) {
+    summary["size"] = json!([f.w(), f.h()]);
+    summary["field_kind"] = json!(format!("{:?}", f.kind));
+    if let Some((lo, hi)) = f.min_max(0) {
+        summary["range"] = json!([lo, hi]);
+    }
+}
+
+/// Writes the hillshade of a height field to `--hillshade` (default next to `--out`); returns
+/// its path.
+fn write_hillshade(a: &EvalArgs, setup: &Setup, f: &Field) -> Result<PathBuf, CliError> {
+    let hp = a
+        .hillshade
+        .clone()
+        .unwrap_or_else(|| default_hillshade_path(&a.out));
+    export_file(setup, &hp, || hillshade_png(f))?;
+    Ok(hp)
 }
 
 /// Parses `<node>:<action>`; the node part may itself be a label.
