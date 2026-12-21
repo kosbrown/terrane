@@ -40,7 +40,7 @@ use crate::ops::flow::priority_flood::{
     D8, D8_DIST, Flooded, Grid, NONE, Outlets, check_heights, flood_core, is_diagonal,
 };
 use crate::ops::{fmath, hash, par};
-use crate::region::Region;
+use crate::region::{Region, whole_ratio};
 
 /// Cells per chunk of the parallel side work.
 const CHUNK: usize = 1 << 14;
@@ -638,12 +638,11 @@ pub fn inherit(
         ));
     }
     let ratio = parent_region.px / child.px;
-    let f = ratio.round();
-    if !(f >= 1.0 && (ratio - f).abs() < 1e-9 && f <= MAX_REFINE_FACTOR) {
+    let Some(f) = whole_ratio(ratio).filter(|f| *f <= MAX_REFINE_FACTOR) else {
         return Err(NodeError::Contract(format!(
             "inherit: pixel ratio {ratio} is not a whole number >= 1"
         )));
-    }
+    };
     let f = f as u32;
     let want = parent_region.refine(f);
     if want.world_px() != child.world_px() || want.w != child.w || want.h != child.h {

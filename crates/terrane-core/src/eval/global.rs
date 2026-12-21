@@ -12,7 +12,7 @@
 
 use crate::eval::request::EvalOpts;
 use crate::params::{ParamValue, Params};
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, NodeSpec};
 use crate::world::WorldInfo;
 
@@ -68,7 +68,7 @@ pub fn prepare_region(world: &WorldInfo, s: u32) -> Region {
 
 /// True when a request on `req` is finer than S, so `prepare` inputs come from a 2x supersample.
 pub fn supersample(world: &WorldInfo, s: u32, req: &Region) -> bool {
-    req.px < world.px_for_res(s) * (1.0 - 1e-9)
+    req.px < world.px_for_res(s) * (1.0 - PX_RATIO_EPS)
 }
 
 /// Resolution of the coarse inputs (`ctx.coarse`) of a node that is not Global:

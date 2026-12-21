@@ -15,7 +15,8 @@ pub const REFINE_RATIO: u32 = 4;
 /// Extra pixels around a parent level (Catmull-Rom needs 2 taps on each side).
 pub const PARENT_MARGIN_PX: u32 = 2;
 
-const EPS: f64 = 1e-9;
+/// Float noise ignored when a rectangle is snapped to a pixel grid.
+const EPS: f64 = crate::region::PX_RATIO_EPS;
 
 /// The smallest region on the world grid of pixel size `px` that covers `r`'s rectangle.
 pub fn cover(r: &Region, px: f64) -> Region {

@@ -44,7 +44,7 @@
 use crate::error::NodeError;
 use crate::field::Field;
 use crate::ops::{fmath, par, pyramid, resample};
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region, whole_ratio};
 
 /// Largest sigma in pixels that is blurred exactly at full resolution.
 pub const MAX_EXACT_SIGMA_PX: f64 = 48.0;
@@ -81,7 +81,7 @@ pub fn gauss_taps(sigma_px: f64) -> GaussTaps {
             weights: vec![1.0],
         };
     }
-    let radius = (3.0 * sigma_px - 1e-9).ceil().max(0.0) as u32;
+    let radius = (3.0 * sigma_px - PX_RATIO_EPS).ceil().max(0.0) as u32;
     let inv = 1.0 / (2.0 * sigma_px * sigma_px);
     let raw: Vec<f64> = (0..=radius)
         .map(|i| fmath::exp64(-((i as f64) * (i as f64)) * inv))
@@ -267,8 +267,8 @@ pub fn low_pass_lod(coarse: &Field, out: Region, sigma_m: f64) -> Result<Field, 
         ));
     }
     let ratio = coarse.region.px / out.px;
-    let k = ratio.round();
-    if !(k >= 1.0 && (ratio - k).abs() < 1e-9 && (k as u64).is_power_of_two()) {
+    let power_of_two = whole_ratio(ratio).is_some_and(|k| (k as u64).is_power_of_two());
+    if !power_of_two {
         return Err(NodeError::Contract(format!(
             "blur::low_pass_lod: coarse pixel size {} is not a power-of-two multiple of {}",
             coarse.region.px, out.px

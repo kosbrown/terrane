@@ -689,7 +689,7 @@ impl<'a> Planner<'a> {
                     .iter()
                     .any(|o| o.upsample == Upsample::DeltaOf(q.input))
             {
-                region = union(&region, &delta_margin_region(&r, ppx)).align_to(align);
+                region = region.union(&delta_margin_region(&r, ppx)).align_to(align);
             }
             let q = InputRequest { region, ..q };
             let sources = self.sources(id, q.input, q.region, up)?;
@@ -818,20 +818,6 @@ impl<'a> Planner<'a> {
         let last = prev.ok_or(EvalError::BadRegion(r))?;
         self.resample_to(id, spec, last, r, f)
     }
-}
-
-/// The smallest region on `a`'s grid that holds both regions (`a` if the grids differ).
-fn union(a: &Region, b: &Region) -> Region {
-    if !a.same_grid(b) {
-        return *a;
-    }
-    let [ax, ay] = a.world_px();
-    let [bx, by] = b.world_px();
-    let x0 = ax.min(bx);
-    let y0 = ay.min(by);
-    let x1 = (ax + a.w as i64).max(bx + b.w as i64);
-    let y1 = (ay + a.h as i64).max(by + b.h as i64);
-    Region::on_grid(a.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3128,9 +3114,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn error_and_blocked_states() {
-        let r = rig(GB);
+    /// konst -> fail -> add -> add: a chain with a failing node second.
+    fn failing_chain() -> (GraphDoc, [NodeId; 4]) {
         let mut g = GraphDoc::new();
         let c = g.add_node(node("t.konst", &[]));
         let f = g.add_node(node("t.fail", &[]));
@@ -3139,8 +3124,14 @@ mod tests {
         wire(&mut g, c, "height", f, "a");
         wire(&mut g, f, "height", a, "a");
         wire(&mut g, a, "height", a2, "a");
-        let o = EvalOpts::default();
-        let out = eval(&r, &g, a2, reg(1.0, 0, 0, 4, 4), &o);
+        (g, [c, f, a, a2])
+    }
+
+    #[test]
+    fn downstream_of_a_failing_node_is_blocked() {
+        let r = rig(GB);
+        let (g, [c, f, a, a2]) = failing_chain();
+        let out = eval(&r, &g, a2, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         assert_eq!(out.result, Err(EvalError::Blocked { node: a2, by: f }));
         assert_eq!(out.report.status_of(c), Some(&NodeStatus::Done));
         assert_eq!(
@@ -3149,27 +3140,41 @@ mod tests {
         );
         assert_eq!(out.report.status_of(a), Some(&NodeStatus::Blocked(f)));
         assert_eq!(out.report.status_of(a2), Some(&NodeStatus::Blocked(f)));
-        // The failing node as target: a Node error.
-        let out = eval(&r, &g, f, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn failing_target_gives_a_node_error() {
+        let r = rig(GB);
+        let (g, [_, f, _, _]) = failing_chain();
+        let out = eval(&r, &g, f, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         assert!(matches!(out.result, Err(EvalError::Node { node, .. }) if node == f));
-        // A panic is an error, not a crash.
-        let mut g2 = GraphDoc::new();
-        let p = g2.add_node(node("t.panic", &[]));
-        let out = eval(&r, &g2, p, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn node_panic_becomes_an_error_status() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let p = g.add_node(node("t.panic", &[]));
+        let out = eval(&r, &g, p, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         match out.report.status_of(p) {
             Some(NodeStatus::Error(m)) => assert!(m.contains("node bug")),
             s => panic!("{s:?}"),
         }
-        // Unknown type and missing required input are errors of their node.
-        let mut g3 = GraphDoc::new();
-        let u = g3.add_node(node("t.nothing", &[]));
-        let a3 = g3.add_node(node("t.add", &[]));
-        wire(&mut g3, u, "height", a3, "a");
-        let out = eval(&r, &g3, a3, reg(1.0, 0, 0, 4, 4), &o);
-        assert_eq!(out.result, Err(EvalError::Blocked { node: a3, by: u }));
-        let mut g4 = GraphDoc::new();
-        let lone = g4.add_node(node("t.add", &[]));
-        let out = eval(&r, &g4, lone, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn unknown_type_and_missing_input_are_errors_of_their_node() {
+        let r = rig(GB);
+        let o = EvalOpts::default();
+        let mut g = GraphDoc::new();
+        let u = g.add_node(node("t.nothing", &[]));
+        let a = g.add_node(node("t.add", &[]));
+        wire(&mut g, u, "height", a, "a");
+        let out = eval(&r, &g, a, reg(1.0, 0, 0, 4, 4), &o);
+        assert_eq!(out.result, Err(EvalError::Blocked { node: a, by: u }));
+        let mut g = GraphDoc::new();
+        let lone = g.add_node(node("t.add", &[]));
+        let out = eval(&r, &g, lone, reg(1.0, 0, 0, 4, 4), &o);
         assert!(matches!(
             out.result,
             Err(EvalError::Node {
@@ -3177,11 +3182,18 @@ mod tests {
                 ..
             })
         ));
-        // Bad requests.
-        let s4 = snap(&g4);
+    }
+
+    #[test]
+    fn bad_requests_are_refused() {
+        let r = rig(GB);
+        let o = EvalOpts::default();
+        let mut g = GraphDoc::new();
+        let lone = g.add_node(node("t.add", &[]));
+        let s = snap(&g);
         assert_eq!(
             r.engine.plan(
-                &s4,
+                &s,
                 &PortRef::new(NodeId(99), "height"),
                 reg(1.0, 0, 0, 4, 4),
                 &o
@@ -3190,34 +3202,38 @@ mod tests {
         );
         assert!(matches!(
             r.engine
-                .plan(&s4, &PortRef::new(lone, "nope"), reg(1.0, 0, 0, 4, 4), &o),
+                .plan(&s, &PortRef::new(lone, "nope"), reg(1.0, 0, 0, 4, 4), &o),
             Err(EvalError::NoOutput { .. })
         ));
         assert!(matches!(
             r.engine
-                .plan(&s4, &PortRef::new(lone, "height"), reg(1.0, 0, 0, 0, 4), &o),
+                .plan(&s, &PortRef::new(lone, "height"), reg(1.0, 0, 0, 0, 4), &o),
             Err(EvalError::BadRegion(_))
         ));
-        // A hand-made loop is refused.
-        let mut g5 = GraphDoc::new();
-        let x = g5.add_node(node("t.add", &[]));
-        let y = g5.add_node(node("t.add", &[]));
-        g5.edges.push(Edge {
+    }
+
+    #[test]
+    fn hand_made_loop_is_refused() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let x = g.add_node(node("t.add", &[]));
+        let y = g.add_node(node("t.add", &[]));
+        g.edges.push(Edge {
             from: PortRef::new(x, "height"),
             to: PortRef::new(y, "a"),
             slot: 0,
         });
-        g5.edges.push(Edge {
+        g.edges.push(Edge {
             from: PortRef::new(y, "height"),
             to: PortRef::new(x, "a"),
             slot: 0,
         });
         assert_eq!(
             r.engine.plan(
-                &snap(&g5),
+                &snap(&g),
                 &PortRef::new(y, "height"),
                 reg(1.0, 0, 0, 4, 4),
-                &o
+                &EvalOpts::default()
             ),
             Err(EvalError::Cycle)
         );

@@ -33,7 +33,7 @@ use crate::eval::threads::{IoThreads, IoTicket};
 use crate::field::{Field, FieldKind, Unit};
 use crate::ops::par;
 use crate::ops::resample::{Filter, resample};
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 use crate::tile::codec::{self, Codec, CodecError, TileHeader};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -398,7 +398,7 @@ impl StoreManifest {
     /// The finest level whose pixel size is at most `px` (level 0 for finer requests).
     pub fn lod_for_px(&self, px: f64) -> u8 {
         let mut l = 0;
-        while l + 1 < self.lods && self.lod_px(l + 1) <= px * (1.0 + 1e-9) {
+        while l + 1 < self.lods && self.lod_px(l + 1) <= px * (1.0 + PX_RATIO_EPS) {
             l += 1;
         }
         l

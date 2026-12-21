@@ -13,6 +13,17 @@
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
+/// Float noise in pixel sizes and pixel-size ratios that is ignored: 16384 / (16384 / 49) is
+/// 49.000000000000007, not 49.
+pub const PX_RATIO_EPS: f64 = 1e-9;
+
+/// The whole number `ratio` is (within [`PX_RATIO_EPS`]) when it is at least 1, else `None`. For
+/// the ratio of two pixel sizes.
+pub fn whole_ratio(ratio: f64) -> Option<f64> {
+    let k = ratio.round();
+    (k >= 1.0 && (ratio - k).abs() < PX_RATIO_EPS).then_some(k)
+}
+
 /// An axis-aligned rectangle in world metres.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DRect {
@@ -200,6 +211,21 @@ impl Region {
             .then(|| Region::on_grid(self.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
     }
 
+    /// The smallest region on this grid that holds `self` and `o`; `self` when `o` is on another
+    /// grid.
+    pub fn union(&self, o: &Region) -> Region {
+        if !self.same_grid(o) {
+            return *self;
+        }
+        let [ax, ay] = self.world_px();
+        let [bx, by] = o.world_px();
+        let x0 = ax.min(bx);
+        let y0 = ay.min(by);
+        let x1 = (ax + self.w as i64).max(bx + o.w as i64);
+        let y1 = (ay + self.h as i64).max(by + o.h as i64);
+        Region::on_grid(self.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)
+    }
+
     /// The same area at a pixel size `factor` times larger, on the coarse world grid: the smallest
     /// coarse region that covers `self`.
     pub fn coarsen(&self, factor: u32) -> Region {
@@ -239,6 +265,23 @@ fn ceil_to(v: i64, a: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn union_holds_both_regions_on_their_grid() {
+        let a = Region::on_grid(2.0, 0, 0, 4, 4);
+        let b = Region::on_grid(2.0, 3, -2, 4, 2);
+        assert_eq!(a.union(&b), Region::on_grid(2.0, 0, -2, 7, 6));
+        let other_grid = Region::on_grid(3.0, 0, 0, 4, 4);
+        assert_eq!(a.union(&other_grid), a);
+    }
+
+    #[test]
+    fn whole_ratio_ignores_float_noise_only() {
+        assert_eq!(whole_ratio(16384.0 / (16384.0 / 49.0)), Some(49.0));
+        assert_eq!(whole_ratio(2.5), None);
+        assert_eq!(whole_ratio(0.5), None);
+        assert_eq!(whole_ratio(f64::NAN), None);
+    }
 
     #[test]
     fn on_grid_round_trips_world_px() {

@@ -228,7 +228,7 @@ fn delta_cover(hi: &Region, coarse: &Field, dst: &Region) -> Region {
 
 /// The smallest region on the world grid of pixel size `px` that covers `r`'s rectangle.
 fn grid_cover(r: &Region, px: f64) -> Region {
-    const EPS: f64 = 1e-9;
+    const EPS: f64 = crate::region::PX_RATIO_EPS;
     let rect = r.rect();
     let x0 = (rect.min.x / px + EPS).floor() as i64;
     let y0 = (rect.min.y / px + EPS).floor() as i64;

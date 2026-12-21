@@ -17,14 +17,16 @@ use crate::error::NodeError;
 use crate::field::{Field, FieldKind, Unit};
 use crate::ops::blur::check_grid;
 use crate::ops::par;
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 
-/// Halo in pixels of a band of `band_m` metres: `ceil(band_m / px)`.
+/// Halo in pixels of a band of `band_m` metres: `ceil(band_m / px)`, with float noise above a
+/// whole number ignored. Unlike [`crate::node::halo_px`] it also clamps to `u32::MAX / 4` and
+/// gives 0 for a non-finite input; the two differ at exact ratios by design, so they stay apart.
 pub fn halo_px(band_m: f64, px: f64) -> u32 {
     if !(px > 0.0 && px.is_finite() && band_m.is_finite() && band_m > 0.0) {
         return 0;
     }
-    (band_m / px - 1e-9)
+    (band_m / px - PX_RATIO_EPS)
         .ceil()
         .clamp(0.0, u32::MAX as f64 / 4.0) as u32
 }
