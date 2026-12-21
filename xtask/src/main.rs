@@ -65,19 +65,11 @@ fn main() -> ExitCode {
 }
 
 fn run_names() -> Result<(), String> {
-    let f = names::check(&root())?;
-    for x in &f {
-        println!(
-            "{}:{}: deny-listed name `{}`",
-            x.path.display(),
-            x.line,
-            x.name
-        );
-    }
-    if f.is_empty() {
+    let n = names::report(&root())?;
+    if n == 0 {
         println!("names: ok");
         Ok(())
     } else {
-        Err(format!("names: {} deny-listed name(s) found", f.len()))
+        Err(format!("names: {n} deny-listed name(s) found"))
     }
 }
