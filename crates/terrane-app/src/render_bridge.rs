@@ -592,15 +592,15 @@ impl Scene {
     }
 }
 
-/// Build the scene of a rung (in a job): exaggeration applied, levels, output colours, picker.
-/// (Port "": no default display; the app uses [`prepare_scene_for`].)
-#[cfg_attr(not(test), allow(dead_code))]
+/// Test helper: [`prepare_scene_for`] with port "" (no default display).
+#[cfg(test)]
 pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Scene, String> {
     prepare_scene_for(shown, "", caps, exaggeration)
 }
 
-/// [`prepare_scene`] for output port `port`: a flat output takes the port's default display
-/// ([`output_colors_for`]).
+/// Build the scene of a rung of output port `port` (in a job): exaggeration applied, levels,
+/// output colours, picker. A flat output takes the port's default display
+/// ([`output_colors_for`]); port "" has none.
 pub fn prepare_scene_for(
     shown: &Shown,
     port: &str,
@@ -1632,16 +1632,16 @@ impl RenderBridge {
         self.show_rung_of(generation, res, port, data);
     }
 
-    /// Show preview rung `generation` of `res` pixels: prepares it in a job (at most one at a
-    /// time; a rung that arrives meanwhile is taken on a later frame). The app shows rungs
-    /// through [`RenderBridge::show_output`]; tests call this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Test helper: [`Self::show_rung_of`] with port "" (no default display).
+    #[cfg(test)]
     pub fn show_rung(&mut self, generation: u64, res: u32, data: &Data) {
         self.show_rung_of(generation, res, "", data);
     }
 
-    /// [`Self::show_rung`] of output port `port` (a flat output takes the port's default
-    /// display, plan 3.16).
+    /// Show preview rung `generation` of `res` pixels of output port `port`: prepares it in a
+    /// job (at most one at a time; a rung that arrives meanwhile is taken on a later frame). A
+    /// flat output takes the port's default display (plan 3.16). The app shows rungs through
+    /// [`RenderBridge::show_output`].
     pub fn show_rung_of(&mut self, generation: u64, res: u32, port: &str, data: &Data) {
         let key = RungKey {
             generation,
