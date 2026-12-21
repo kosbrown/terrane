@@ -452,9 +452,13 @@ fn lab(hex: u32) -> Oklab {
     Rgba::from_u32_rgb(hex).to_oklab()
 }
 
+/// Margin kept inside [`CONSTRAINTS`] (Oklab L and C units) so that 8-bit quantisation of a
+/// clamped colour stays inside the limits.
+const QUANTISATION_MARGIN: f32 = 0.004;
+
+/// (l_min, l_max, c_max) of a role, set [`QUANTISATION_MARGIN`] inside [`CONSTRAINTS`].
 fn role_limits(role: SwatchRole) -> (f32, f32, f32) {
-    // (l_min, l_max, c_max), set a little inside CONSTRAINTS so 8-bit quantisation stays inside.
-    let m = 0.004;
+    let m = QUANTISATION_MARGIN;
     if role == SwatchRole::Snow {
         (
             CONSTRAINTS.l_min_snow + m,
@@ -474,8 +478,48 @@ fn role_limits(role: SwatchRole) -> (f32, f32, f32) {
 pub fn generated_id(archetype: usize, rock: usize, variation: usize) -> Option<String> {
     let a = ARCHETYPES.get(archetype)?;
     let r = ROCK_FAMILIES.get(rock)?;
-    (variation < VARIATION_COUNT).then(|| format!("gen.{}.{}.{:02}", a.id, r.id, variation + 1))
+    (variation < VARIATION_COUNT).then(|| palette_id(a, r, variation))
 }
+
+/// `gen.<archetype>.<rock>.<01..10>`; the variation is shown one-based.
+fn palette_id(a: &Archetype, r: &RockFamily, variation: usize) -> String {
+    format!("gen.{}.{}.{:02}", a.id, r.id, variation + 1)
+}
+
+// Tuning of the variations. Hand-picked by eye (no data source): large enough that the ten
+// variations of one archetype and rock family look different, small enough that each stays
+// recognisable as its archetype.
+
+/// Middle of the variation index range 0..=9: variation 4.5 would have no lightness shift.
+const VARIATION_MID: f32 = 4.5;
+/// Oklab L shift of the first and last variation (the systematic step per variation).
+const VARIATION_L_STEP: f32 = 0.045;
+/// Largest seeded hue shift of a whole palette, degrees.
+const HUE_JITTER_GLOBAL_DEG: f32 = 8.0;
+/// Seeded chroma scale of a whole palette: `CHROMA_SCALE_MIN + CHROMA_SCALE_RANGE * u`, u in 0..1.
+const CHROMA_SCALE_MIN: f32 = 0.85;
+/// See [`CHROMA_SCALE_MIN`].
+const CHROMA_SCALE_RANGE: f32 = 0.3;
+/// Largest seeded Oklab L shift of one role colour.
+const ROLE_L_JITTER: f32 = 0.025;
+/// Largest seeded Oklab C shift of one role colour.
+const ROLE_C_JITTER: f32 = 0.01;
+/// Largest seeded hue shift of one role colour, degrees.
+const ROLE_HUE_JITTER_DEG: f32 = 6.0;
+/// Snow takes only this share of the lightness shifts, so it stays near white.
+const SNOW_JITTER_SCALE: f32 = 0.3;
+
+// Rock family mix weights (parent material). Hand-picked: rock and scree are mostly the
+// family colour; soil, sediment and sand are mostly the archetype colour with a rock tint.
+
+/// Share of the archetype's rock colour mixed into the family rock colour.
+const ROCK_MIX_ROCK: f32 = 0.25;
+/// Share of the archetype's scree colour mixed into the family scree colour.
+const ROCK_MIX_SCREE: f32 = 0.3;
+/// Share of the family rock colour mixed into soil and sediment.
+const ROCK_MIX_SOIL: f32 = 0.2;
+/// Share of the family scree colour mixed into sand.
+const ROCK_MIX_SAND: f32 = 0.15;
 
 /// Generate one palette. Errors when an index is out of range.
 pub fn generate(archetype: usize, rock: usize, variation: usize) -> Result<Palette> {
@@ -485,39 +529,62 @@ pub fn generate(archetype: usize, rock: usize, variation: usize) -> Result<Palet
         variation < VARIATION_COUNT,
     ) else {
         return Err(ColorError::Empty(format!(
-            "no generated palette ({archetype}, {rock}, {variation}); ranges are 24 x 10 x 10"
+            "no generated palette ({archetype}, {rock}, {variation}); ranges are \
+             {ARCHETYPE_COUNT} x {ROCK_FAMILY_COUNT} x {VARIATION_COUNT}"
         )));
     };
     let mut rng = SplitMix64::new(hash3(archetype as u64, rock as u64, variation as u64));
-    // Systematic lightness step per variation (keeps the ten variations apart), plus seeded
-    // global hue shift and chroma scale.
-    let dl_global = (variation as f32 - 4.5) / 4.5 * 0.045;
-    let dh_global = 8.0 * rng.signed() as f32;
-    let c_scale = 0.85 + 0.3 * rng.next_f64() as f32;
+    let colors = role_colors(a, r, variation, &mut rng);
+    assemble_palette(a, r, variation, colors)
+}
+
+/// The eight role colours, in [`SwatchRole::ALL`] order: the archetype colours mixed with the
+/// rock family, shifted by the variation (a systematic lightness step plus a seeded global
+/// hue shift and chroma scale) and a seeded per-role jitter, clamped to the role limits,
+/// gamut-clipped and quantised to 8-bit sRGB.
+fn role_colors(a: &Archetype, r: &RockFamily, variation: usize, rng: &mut SplitMix64) -> [Rgba; 8] {
+    let dl_global = (variation as f32 - VARIATION_MID) / VARIATION_MID * VARIATION_L_STEP;
+    let dh_global = HUE_JITTER_GLOBAL_DEG * rng.signed() as f32;
+    let c_scale = CHROMA_SCALE_MIN + CHROMA_SCALE_RANGE * rng.next_f64() as f32;
     let rock_rock = lab(r.rock);
     let rock_scree = lab(r.scree);
     let mut colors = [Rgba::BLACK; 8];
     for (k, role) in SwatchRole::ALL.iter().enumerate() {
         let base = lab(a.roles[k]);
         let mixed = match role {
-            SwatchRole::Rock => rock_rock.lerp(base, 0.25),
-            SwatchRole::Scree => rock_scree.lerp(base, 0.3),
-            SwatchRole::Soil | SwatchRole::Sediment => base.lerp(rock_rock, 0.2),
-            SwatchRole::Sand => base.lerp(rock_scree, 0.15),
+            SwatchRole::Rock => rock_rock.lerp(base, ROCK_MIX_ROCK),
+            SwatchRole::Scree => rock_scree.lerp(base, ROCK_MIX_SCREE),
+            SwatchRole::Soil | SwatchRole::Sediment => base.lerp(rock_rock, ROCK_MIX_SOIL),
+            SwatchRole::Sand => base.lerp(rock_scree, ROCK_MIX_SAND),
             _ => base,
         };
         let lch = mixed.to_oklch();
         let (l_min, l_max, c_max) = role_limits(*role);
-        let dl = 0.025 * rng.signed() as f32;
-        let dc = 0.01 * rng.signed() as f32;
-        let dh = 6.0 * rng.signed() as f32;
-        let snow_scale = if *role == SwatchRole::Snow { 0.3 } else { 1.0 };
+        let dl = ROLE_L_JITTER * rng.signed() as f32;
+        let dc = ROLE_C_JITTER * rng.signed() as f32;
+        let dh = ROLE_HUE_JITTER_DEG * rng.signed() as f32;
+        let snow_scale = if *role == SwatchRole::Snow {
+            SNOW_JITTER_SCALE
+        } else {
+            1.0
+        };
         let l = (lch.l + (dl_global + dl) * snow_scale).clamp(l_min, l_max);
         let c = (lch.c * c_scale + dc).clamp(0.0, c_max);
         let h = lch.h + dh_global + dh;
         let clipped = gamut_clip(Oklch::new(l, c, h).to_oklab());
         colors[k] = Rgba::from_srgb8(oklab_to_rgba_clipped(clipped, 1.0).to_srgb8());
     }
+    colors
+}
+
+/// The palette of the role colours: the archetype's ramp as gradient, the id, name,
+/// description and tags, and one swatch per role.
+fn assemble_palette(
+    a: &Archetype,
+    r: &RockFamily,
+    variation: usize,
+    colors: [Rgba; 8],
+) -> Result<Palette> {
     let stops: Vec<GradientStop> = a
         .ramp
         .stops()
@@ -525,9 +592,8 @@ pub fn generate(archetype: usize, rock: usize, variation: usize) -> Result<Palet
         .map(|&(role, pos)| GradientStop::new(pos, colors[role.index()]))
         .collect();
     let gradient = Gradient::new(stops)?;
-    let id = format!("gen.{}.{}.{:02}", a.id, r.id, variation + 1);
     let mut p = Palette::new(
-        id,
+        palette_id(a, r, variation),
         format!("{} on {} {}", a.name, r.name, variation + 1),
         gradient,
     );
