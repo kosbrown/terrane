@@ -27,7 +27,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::cost::StaticCost;
 use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{
-    ComputePolicy, GpuError, GpuExecutor, GpuKernel, GpuSetup, SelfTest,
+    ComputePolicy, GpuError, GpuExecutor, GpuKernel, GpuKernelSpec, GpuSetup, SelfTest,
 };
 use terrane_core::node::{Node, plan_inputs};
 use terrane_core::region::Region;
@@ -76,6 +76,26 @@ pub struct KernelResult {
     pub record: SelfTestRecord,
     /// True if the probe ran now; false if the result came from the store.
     pub ran: bool,
+}
+
+impl KernelResult {
+    /// The result of kernel `ks` for the node labelled `label`.
+    pub fn new(
+        ks: &GpuKernelSpec,
+        label: String,
+        outcome: Outcome,
+        record: SelfTestRecord,
+        ran: bool,
+    ) -> Self {
+        KernelResult {
+            type_id: ks.type_id.to_string(),
+            kernel_version: ks.kernel_version,
+            label,
+            outcome,
+            record,
+            ran,
+        }
+    }
 }
 
 /// The self-test of every attached kernel on one adapter and driver.
@@ -201,6 +221,18 @@ pub fn probe_backend(
     Ok(b)
 }
 
+/// Two backends with the same probe inputs: one for the CPU node, one for the GPU kernel.
+pub fn probe_backends(
+    node: &dyn Node,
+    region: Region,
+    wanted: &[&str],
+) -> Result<(MemBackend, MemBackend), String> {
+    Ok((
+        probe_backend(node, region, wanted)?,
+        probe_backend(node, region, wanted)?,
+    ))
+}
+
 /// Pixel size ratio of the `prepare` grid of a Global node's probe to the probe's own.
 pub const PROBE_PREPARE_RATIO: i64 = 4;
 
@@ -265,6 +297,15 @@ fn probe_setup(exec: &Arc<dyn GpuExecutor>) -> GpuSetup {
     .with_strict(true)
 }
 
+/// Why a probe run of a kernel on the device gave no outputs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProbeRunError {
+    /// The device or the kernel reported a GPU error (cancel included).
+    Gpu(GpuError),
+    /// The kernel did not run (it declined the job); the text says why.
+    NotRun(String),
+}
+
 /// Run `kernel` once on the device for `backend` (strict). `Ok` when it set its outputs.
 pub fn run_gpu(
     exec: &Arc<dyn GpuExecutor>,
@@ -272,14 +313,14 @@ pub fn run_gpu(
     node: &dyn Node,
     backend: &mut MemBackend,
     wanted: usize,
-) -> Result<(), Result<GpuError, String>> {
+) -> Result<(), ProbeRunError> {
     let setup = probe_setup(exec);
     let reserve = reserve_bytes(node.spec(), kernel.spec(), backend_region(backend), wanted);
     match attempt(&setup, kernel, node.spec(), backend, reserve) {
         AttemptOutcome::Done => Ok(()),
-        AttemptOutcome::Strict(e) => Err(Ok(e)),
-        AttemptOutcome::Cancelled => Err(Ok(GpuError::Cancelled)),
-        AttemptOutcome::Failed(n) => Err(Err(n.text)),
+        AttemptOutcome::Strict(e) => Err(ProbeRunError::Gpu(e)),
+        AttemptOutcome::Cancelled => Err(ProbeRunError::Gpu(GpuError::Cancelled)),
+        AttemptOutcome::Failed(n) => Err(ProbeRunError::NotRun(n.text)),
     }
 }
 
@@ -307,34 +348,69 @@ pub fn probe(
     side: u32,
 ) -> KernelResult {
     let ks = kernel.spec();
-    let result = |outcome: Outcome, rec: SelfTestRecord| KernelResult {
-        type_id: ks.type_id.to_string(),
-        kernel_version: ks.kernel_version,
-        label: node.spec().label.to_string(),
-        outcome,
-        record: rec,
-        ran: true,
+    let result = |outcome: Outcome, rec: SelfTestRecord| {
+        KernelResult::new(ks, node.spec().label.to_string(), outcome, rec, true)
     };
     let not_tested =
         |why: String| result(Outcome::NotTested, record(Outcome::NotTested, side, why));
     let failed = |why: String| result(Outcome::Failed, record(Outcome::Failed, side, why));
+    let wanted = match precheck(exec, node, kernel) {
+        Ok(w) => w,
+        Err(why) => return not_tested(why),
+    };
+    let (mut cpu, mut gpu) = match probe_backends(node, probe_region(side), &wanted) {
+        Ok(b) => b,
+        Err(e) => return not_tested(format!("no probe input: {e}")),
+    };
+    if let Err(e) = cpu.run(node) {
+        return not_tested(format!("the CPU node failed on the probe: {e}"));
+    }
+    match run_gpu(exec, kernel, node, &mut gpu, wanted.len()) {
+        Ok(()) => {}
+        Err(ProbeRunError::Gpu(
+            e @ (GpuError::Validation(_) | GpuError::NonFinite | GpuError::Unsupported),
+        )) => {
+            return failed(format!("GPU error: {e}"));
+        }
+        Err(ProbeRunError::Gpu(e)) => {
+            return not_tested(format!("GPU error, tried again later: {e}"));
+        }
+        Err(ProbeRunError::NotRun(text)) => return not_tested(text),
+    }
+    let rec = compare_outputs(ks, &wanted, &cpu, &gpu, side);
+    let outcome = match rec.state {
+        SelfTest::Failed => Outcome::Failed,
+        _ => Outcome::Passed,
+    };
+    result(outcome, rec)
+}
+
+/// The checks before a probe: the kernel belongs to this node and version, has outputs the node
+/// has, and supports the default parameters. Returns the outputs to compare, or why the kernel
+/// is not tested.
+fn precheck(
+    exec: &Arc<dyn GpuExecutor>,
+    node: &dyn Node,
+    kernel: &'static dyn GpuKernel,
+) -> Result<Vec<&'static str>, String> {
+    let ks = kernel.spec();
     if node.spec().type_id != ks.type_id {
-        return not_tested(format!(
+        return Err(format!(
             "node {} is not {}",
             node.spec().type_id,
             ks.type_id
         ));
     }
     if node.spec().impl_version != ks.for_impl_version {
-        return not_tested("the kernel is stale (other node version)".into());
+        return Err("the kernel is stale (other node version)".into());
     }
     let wanted = probe_outputs(node, kernel);
     if wanted.is_empty() {
-        return not_tested("the kernel has no output of the node".into());
+        return Err("the kernel has no output of the node".into());
     }
-    let region = probe_region(side);
     let params = terrane_core::params::Params::defaults(node.spec().params);
     let caps = exec.caps().clone();
+    // a kernel that panics in `supports` counts as not supporting the parameters
     let supported = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         kernel.supports(
             &params,
@@ -345,26 +421,20 @@ pub fn probe(
     }))
     .unwrap_or(false);
     if !supported {
-        return not_tested("the kernel does not support the default parameters".into());
+        return Err("the kernel does not support the default parameters".into());
     }
-    let (mut cpu, mut gpu) = match (
-        probe_backend(node, region, &wanted),
-        probe_backend(node, region, &wanted),
-    ) {
-        (Ok(c), Ok(g)) => (c, g),
-        (Err(e), _) | (_, Err(e)) => return not_tested(format!("no probe input: {e}")),
-    };
-    if let Err(e) = cpu.run(node) {
-        return not_tested(format!("the CPU node failed on the probe: {e}"));
-    }
-    match run_gpu(exec, kernel, node, &mut gpu, wanted.len()) {
-        Ok(()) => {}
-        Err(Ok(e @ (GpuError::Validation(_) | GpuError::NonFinite | GpuError::Unsupported))) => {
-            return failed(format!("GPU error: {e}"));
-        }
-        Err(Ok(e)) => return not_tested(format!("GPU error, tried again later: {e}")),
-        Err(Err(text)) => return not_tested(text),
-    }
+    Ok(wanted)
+}
+
+/// Compares the `wanted` outputs of the CPU and the GPU run at the kernel's tolerances. The
+/// record is `Passed` when all are within tolerance, else `Failed` with the problems in `detail`.
+fn compare_outputs(
+    ks: &GpuKernelSpec,
+    wanted: &[&str],
+    cpu: &MemBackend,
+    gpu: &MemBackend,
+    side: u32,
+) -> SelfTestRecord {
     let world = WorldInfo::default();
     let span = world.height_range.1 - world.height_range.0;
     let mut rec = record(Outcome::Passed, side, "within tolerance".into());
@@ -398,13 +468,11 @@ pub fn probe(
             ));
         }
     }
-    if problems.is_empty() {
-        result(Outcome::Passed, rec)
-    } else {
+    if !problems.is_empty() {
         rec.state = SelfTest::Failed;
         rec.detail = problems.join("; ");
-        result(Outcome::Failed, rec)
     }
+    rec
 }
 
 /// The self-test of every attached kernel: stored results are reused, missing ones are probed
@@ -437,26 +505,18 @@ pub fn run(
                 SelfTest::Failed => Outcome::Failed,
                 SelfTest::Pending => Outcome::NotTested,
             };
-            results.push(KernelResult {
-                type_id: ks.type_id.to_string(),
-                kernel_version: ks.kernel_version,
-                label,
-                outcome,
-                record: r.clone(),
-                ran: false,
-            });
+            results.push(KernelResult::new(ks, label, outcome, r.clone(), false));
             continue;
         }
         let res = match nodes.get(ks.type_id) {
             Some(node) => probe(exec, node.as_ref(), k, PROBE_SIDE),
-            None => KernelResult {
-                type_id: ks.type_id.to_string(),
-                kernel_version: ks.kernel_version,
+            None => KernelResult::new(
+                ks,
                 label,
-                outcome: Outcome::NotTested,
-                record: record(Outcome::NotTested, PROBE_SIDE, "node not registered".into()),
-                ran: true,
-            },
+                Outcome::NotTested,
+                record(Outcome::NotTested, PROBE_SIDE, "node not registered".into()),
+                true,
+            ),
         };
         if res.outcome != Outcome::NotTested {
             rec.set_selftest(ks.type_id, ks.kernel_version, res.record.clone());
