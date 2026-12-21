@@ -707,6 +707,8 @@ pub struct Noises {
 /// The kind's character: the landform height at one pixel as a share of `height` (before the
 /// kind's sign). `n` is the footprint-frame position over the radii, x after asymmetry: Scarp's
 /// cliff runs across x, Cirque and Valley Head open towards +x.
+///
+/// The gains inside the per-kind functions are visual tuning of each kind's look.
 #[allow(clippy::too_many_arguments)]
 pub fn character(
     kind: Kind,
@@ -718,124 +720,202 @@ pub fn character(
     sharp: f32,
     curve: Option<&CurveTable>,
 ) -> f32 {
-    let r = sat(rough);
-    let pf = |x: f32| profile(prof, x, curve);
-    let rd = ridge01(nz.detail, sharp);
-    let rr = ridge01(nz.radial, sharp);
+    let px = Pixel {
+        prof,
+        curve,
+        u,
+        n,
+        nz,
+        r: sat(rough),
+        sharp,
+        rd: ridge01(nz.detail, sharp),
+        rr: ridge01(nz.radial, sharp),
+    };
+    let (u, r) = (px.u, px.r);
     match kind {
-        Kind::Peak | Kind::Range => {
-            let f = if kind == Kind::Range {
-                // a soft foot and a crest that rises and falls along the axis
-                pf(u) * smooth01(u / 0.35) * (0.8 + 0.2 * nz.along)
-            } else {
-                pf(u)
-            };
-            let k = if kind == Kind::Range { 0.65 } else { 0.45 };
-            let ridges = if kind == Kind::Peak {
-                // broad spurs from the summit, faded in away from it
-                let w = smooth01((nz.radial_w - 0.3) / 0.7);
-                rd + (ridge01(nz.radial, 0.0) - rd) * 0.35 * w
-            } else {
-                rd
-            };
-            f * (1.0 - k * r * (1.0 - ridges)) + 0.1 * r * f * nz.fine
-        }
-        Kind::Cone => {
-            const CR: f32 = 0.16;
-            let f = if u <= 1.0 - CR || prof != Profile::Cone {
-                pf(u)
-            } else {
-                let v = (u - (1.0 - CR)) / CR;
-                pf(1.0 - CR) - 0.3 * (1.0 - (1.0 - v) * (1.0 - v))
-            };
-            let env = 4.0 * u * (1.0 - u);
-            f - 0.14 * r * (1.0 - rr) * env * nz.radial_w + 0.03 * r * nz.detail * f
-        }
-        Kind::Tableland => {
-            let u2 = sat(u + 0.12 * r * nz.detail);
-            let f = pf(u2);
-            let t = if f < 1.0 {
-                f + (terrace(f, 3.0, sharp) - f) * 0.6
-            } else {
-                f
-            };
-            t * (1.0 + 0.03 * r * nz.detail)
-        }
-        Kind::Gorge => {
-            let f = pf(u);
-            let t = f + (terrace(f, 5.0, sharp) - f) * 0.7;
-            t * (1.0 + 0.08 * r * nz.detail)
-        }
-        Kind::Basin => {
-            let f = pf(u);
-            f * (1.0 + 0.15 * r * nz.detail)
-        }
-        Kind::Impact => {
-            let h = pf(u);
-            // rays on the ejecta blanket: zero at the edge and inside the rim (u = 0.45)
-            let outside = smooth01(u / 0.2) * smooth01((0.47 - u) / 0.06);
-            h + 0.06 * r * rr * nz.radial_w * outside + 0.03 * r * nz.detail * h.abs()
-        }
-        Kind::Rolling => {
-            let f = pf(u);
-            let hills = sat(0.5 * (nz.detail + 1.0));
-            f * (1.0 - (0.5 + 0.45 * r) * (1.0 - hills))
-        }
-        Kind::Isle => {
-            const SHELF: f32 = 0.08;
-            let shelf = 0.03 * smooth01(u / SHELF);
-            let inner = pf(((u - SHELF) / (1.0 - SHELF)).max(0.0));
-            let f = shelf + 0.97 * inner;
-            f * (1.0 - 0.6 * r * (1.0 - rd) * smooth01(u / 0.3))
-        }
-        Kind::Scarp => {
-            let e = n[0] + 0.15 * r * nz.detail;
-            let w = 0.03 + 0.2 * (1.0 - sat(sharp));
-            let step = smooth01((w - e) / (2.0 * w));
-            let top = 1.0 - 0.35 * sat(-e);
-            let h = step * top;
-            let h = h + (terrace(h, 6.0, sharp) - h) * 0.5 * (1.0 - sat((-e - w) / 0.3));
-            h * pf(u) * (1.0 + 0.04 * r * nz.detail)
-        }
-        Kind::Dome => {
-            let f = pf(u);
-            f * (1.0 + 0.05 * r * nz.detail)
-        }
-        Kind::Spire => {
-            let f = pf(u);
-            let t = f + (terrace(f, 8.0, sharp) - f) * 0.5;
-            t * (1.0 - 0.35 * r * nz.radial_w * (1.0 - rr)) + 0.03 * r * nz.detail * t
-        }
+        Kind::Peak => px.peak(),
+        Kind::Range => px.range(),
+        Kind::Cone => px.cone(),
+        Kind::Tableland => px.tableland(),
+        Kind::Gorge => px.gorge(),
+        Kind::Basin => px.scaled_by_detail(0.15),
+        Kind::Impact => px.impact(),
+        Kind::Rolling => px.rolling(),
+        Kind::Isle => px.isle(),
+        Kind::Scarp => px.scarp(),
+        Kind::Dome => px.scaled_by_detail(0.05),
+        Kind::Spire => px.spire(),
         Kind::Cirque => {
-            let outer = pf((u + 0.04 * r * nz.detail) / CIRQUE_CREST_U);
+            let outer = px.pf((u + 0.04 * r * nz.detail) / CIRQUE_CREST_U);
             cirque(outer, u, n, nz, r, sharp)
         }
-        Kind::ValleyHead => valley_head(pf(u), n, nz, r, sharp),
-        Kind::Badlands => {
-            let f = pf(u);
-            // dense rills (ridged detail), turned down the slope by the radial streaks
-            let rills = ridge01(nz.detail, sharp);
-            let downslope = smooth01((nz.radial_w - 0.3) / 0.7);
-            let crests = rills + (ridge01(nz.radial, sharp) - rills) * 0.5 * downslope;
-            f * (1.0 - (0.4 + 0.45 * r) * (1.0 - crests)) + 0.08 * r * f * nz.fine
-        }
-        Kind::PlateField => {
-            let f = pf(u);
-            let spread = 0.4 + 0.6 * r;
-            let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
-            f * top * (1.0 + 0.01 * r * nz.detail)
-        }
-        Kind::BasaltColumns => {
-            let f = pf(u);
-            let spread = 0.1 + 0.3 * r;
-            let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
-            let groove = COLUMN_GROOVE * (1.0 - nz.cell.rim) * nz.cell.fade;
-            f * (top - groove)
-        }
-        Kind::Custom => {
-            let f = pf(u);
-            f * (1.0 + 0.2 * r * nz.detail)
-        }
+        Kind::ValleyHead => valley_head(px.pf(u), n, nz, r, sharp),
+        Kind::Badlands => px.badlands(),
+        Kind::PlateField => px.plate_field(),
+        Kind::BasaltColumns => px.basalt_columns(),
+        Kind::Custom => px.scaled_by_detail(0.2),
+    }
+}
+
+/// Range: the share of `u` over which the soft foot rises.
+const RANGE_FOOT_U: f32 = 0.35;
+/// Peak and Badlands: the radial weight from which the spurs and streaks fade in (over the
+/// remaining 0.7).
+const SPUR_START: f32 = 0.3;
+/// Cone: the share of `u` at the top that the crater takes (Cone profile only).
+const CONE_CRATER_U: f32 = 0.16;
+/// Isle: the share of `u` of the shallow shelf around the island.
+const ISLE_SHELF_U: f32 = 0.08;
+
+/// The inputs of [`character`] at one pixel.
+struct Pixel<'a> {
+    prof: Profile,
+    curve: Option<&'a CurveTable>,
+    u: f32,
+    n: [f32; 2],
+    nz: &'a Noises,
+    /// Roughness, saturated.
+    r: f32,
+    sharp: f32,
+    /// Ridged detail and ridged radial noise (0..1).
+    rd: f32,
+    rr: f32,
+}
+
+impl Pixel<'_> {
+    /// The side-view profile at `x`.
+    fn pf(&self, x: f32) -> f32 {
+        profile(self.prof, x, self.curve)
+    }
+
+    /// Basin, Dome, Custom: the profile scaled by the detail noise with gain `gain`.
+    fn scaled_by_detail(&self, gain: f32) -> f32 {
+        let f = self.pf(self.u);
+        f * (1.0 + gain * self.r * self.nz.detail)
+    }
+
+    /// Peak: ridged detail with broad spurs from the summit, faded in away from it.
+    fn peak(&self) -> f32 {
+        let (r, nz, rd) = (self.r, self.nz, self.rd);
+        let f = self.pf(self.u);
+        let w = smooth01((nz.radial_w - SPUR_START) / 0.7);
+        let ridges = rd + (ridge01(nz.radial, 0.0) - rd) * 0.35 * w;
+        f * (1.0 - 0.45 * r * (1.0 - ridges)) + 0.1 * r * f * nz.fine
+    }
+
+    /// Range: a soft foot and a crest that rises and falls along the axis.
+    fn range(&self) -> f32 {
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let f = self.pf(u) * smooth01(u / RANGE_FOOT_U) * (0.8 + 0.2 * nz.along);
+        f * (1.0 - 0.65 * r * (1.0 - self.rd)) + 0.1 * r * f * nz.fine
+    }
+
+    /// Cone: a crater at the top (Cone profile) and radial gullies on the flanks.
+    fn cone(&self) -> f32 {
+        const CR: f32 = CONE_CRATER_U;
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let f = if u <= 1.0 - CR || self.prof != Profile::Cone {
+            self.pf(u)
+        } else {
+            let v = (u - (1.0 - CR)) / CR;
+            self.pf(1.0 - CR) - 0.3 * (1.0 - (1.0 - v) * (1.0 - v))
+        };
+        let env = 4.0 * u * (1.0 - u);
+        f - 0.14 * r * (1.0 - self.rr) * env * nz.radial_w + 0.03 * r * nz.detail * f
+    }
+
+    /// Tableland: three terraces below a ragged edge.
+    fn tableland(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let u2 = sat(self.u + 0.12 * r * nz.detail);
+        let f = self.pf(u2);
+        let t = if f < 1.0 {
+            f + (terrace(f, 3.0, self.sharp) - f) * 0.6
+        } else {
+            f
+        };
+        t * (1.0 + 0.03 * r * nz.detail)
+    }
+
+    /// Gorge: five terraces on the walls.
+    fn gorge(&self) -> f32 {
+        let f = self.pf(self.u);
+        let t = f + (terrace(f, 5.0, self.sharp) - f) * 0.7;
+        t * (1.0 + 0.08 * self.r * self.nz.detail)
+    }
+
+    /// Impact: rays on the ejecta blanket, zero at the edge and inside the rim (u = 0.45).
+    fn impact(&self) -> f32 {
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let h = self.pf(u);
+        let outside = smooth01(u / 0.2) * smooth01((0.47 - u) / 0.06);
+        h + 0.06 * r * self.rr * nz.radial_w * outside + 0.03 * r * nz.detail * h.abs()
+    }
+
+    /// Rolling hills: the detail noise cuts the profile into hills.
+    fn rolling(&self) -> f32 {
+        let f = self.pf(self.u);
+        let hills = sat(0.5 * (self.nz.detail + 1.0));
+        f * (1.0 - (0.5 + 0.45 * self.r) * (1.0 - hills))
+    }
+
+    /// Isle: a shallow shelf around a ridged island.
+    fn isle(&self) -> f32 {
+        const SHELF: f32 = ISLE_SHELF_U;
+        let u = self.u;
+        let shelf = 0.03 * smooth01(u / SHELF);
+        let inner = self.pf(((u - SHELF) / (1.0 - SHELF)).max(0.0));
+        let f = shelf + 0.97 * inner;
+        f * (1.0 - 0.6 * self.r * (1.0 - self.rd) * smooth01(u / 0.3))
+    }
+
+    /// Scarp: a terraced cliff across x.
+    fn scarp(&self) -> f32 {
+        let (r, nz, sharp) = (self.r, self.nz, self.sharp);
+        let e = self.n[0] + 0.15 * r * nz.detail;
+        let w = 0.03 + 0.2 * (1.0 - sat(sharp));
+        let step = smooth01((w - e) / (2.0 * w));
+        let top = 1.0 - 0.35 * sat(-e);
+        let h = step * top;
+        let h = h + (terrace(h, 6.0, sharp) - h) * 0.5 * (1.0 - sat((-e - w) / 0.3));
+        h * self.pf(self.u) * (1.0 + 0.04 * r * nz.detail)
+    }
+
+    /// Spire: eight terraces with radial grooves.
+    fn spire(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let f = self.pf(self.u);
+        let t = f + (terrace(f, 8.0, self.sharp) - f) * 0.5;
+        t * (1.0 - 0.35 * r * nz.radial_w * (1.0 - self.rr)) + 0.03 * r * nz.detail * t
+    }
+
+    /// Badlands: dense rills (ridged detail), turned down the slope by the radial streaks.
+    fn badlands(&self) -> f32 {
+        let (r, nz, sharp) = (self.r, self.nz, self.sharp);
+        let f = self.pf(self.u);
+        let rills = ridge01(nz.detail, sharp);
+        let downslope = smooth01((nz.radial_w - SPUR_START) / 0.7);
+        let crests = rills + (ridge01(nz.radial, sharp) - rills) * 0.5 * downslope;
+        f * (1.0 - (0.4 + 0.45 * r) * (1.0 - crests)) + 0.08 * r * f * nz.fine
+    }
+
+    /// Plate Field: plates of the cell lattice at their own levels.
+    fn plate_field(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let f = self.pf(self.u);
+        let spread = 0.4 + 0.6 * r;
+        let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
+        f * top * (1.0 + 0.01 * r * nz.detail)
+    }
+
+    /// Basalt Columns: columns of the cell lattice with a bevel groove at their rims.
+    fn basalt_columns(&self) -> f32 {
+        let nz = self.nz;
+        let f = self.pf(self.u);
+        let spread = 0.1 + 0.3 * self.r;
+        let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
+        let groove = COLUMN_GROOVE * (1.0 - nz.cell.rim) * nz.cell.fade;
+        f * (top - groove)
     }
 }
 
