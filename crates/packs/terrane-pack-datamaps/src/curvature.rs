@@ -461,6 +461,31 @@ mod tests {
         assert!(curvature_with_step(&s1, r, Kind::General, 5).is_err());
     }
 
+    /// Why `impl_version` is 2 (the plan expected 1 for HR13; the M2.5 terrain verifier's
+    /// stencil changed the results): the node's output above 16 px of sigma is not the
+    /// one-pixel stencil any more, and below it is, bit for bit.
+    #[test]
+    fn impl_version_2_because_wide_scales_changed() {
+        assert_eq!(SPEC.impl_version, 2);
+        let a = 5.0e-5;
+        for (px, sigma, changed) in [(3.5, 150.0, true), (4.0, 50.0, false)] {
+            let r = Region::on_grid(px, 0, 0, 48, 48);
+            let c = r.rect().center();
+            let mut h = paraboloid(r.expand_px(curvature_halo_px(sigma, px)), a, a, [c.x, c.y]);
+            for v in h.data_mut() {
+                *v += 1000.0;
+            }
+            let (_, node) = run(&params("general", sigma), h.clone(), r);
+            let s1 = smoothed_surface(&h, r, sigma).unwrap();
+            let old = gradient::curvature(&s1, r, Kind::General).unwrap();
+            assert_eq!(
+                !node.bits_eq(&old),
+                changed,
+                "px {px}, sigma {sigma} m: changed must be {changed}"
+            );
+        }
+    }
+
     #[test]
     fn saddle_profile_and_plan_differ() {
         // z = a x^2 - a y^2: general 0; along the x axis (gradient along x) profile 2a, plan -2a.
