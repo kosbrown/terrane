@@ -131,7 +131,7 @@ Settings:
 - **Stream width**: width of a stream where it starts. Streams widen downstream.
 - **Stream depth**: water depth of a stream where it starts.
 - **Flow spread**: how water divides among the lower neighbours in the `flow` map (it changes
-  only that output).
+  only that output and the `flow` mask of the mask set).
   - *Adaptive* (default since M2.5, HR8): the exponent of the multiple-flow split follows the
     steepest downhill slope of each cell, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007).
     On steep ground the flow keeps to the steepest way down and the flow lines are sharp; on
