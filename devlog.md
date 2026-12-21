@@ -89,6 +89,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-21
 
+- **20:16** `81beac1` Names: the user approved all HG2 names (gate HG2 open) (3 files)
+  - All 47 rows of the HG2 table change from proposed to approved; the user's reply was "Approve all names". The names test requires a registered node only for approved rows of the Nodes by pack tables; HG2 rows may name nodes of later packages. Strict check TERRANE_NAMES_STRICT=1: 10 of 10 pass.
 - **15:47** `32f960e` Clean code: cleanup report (2 files)
   - Report of the clean-code work (1674db54..d5f4f4e): method, before and after numbers per area, review findings, CI and UI test results, skipped items and open items with owners. The HTML is self-contained (no external requests).
 - **13:32** `d5f4f4e` Clean code: review fixes (13 files)
