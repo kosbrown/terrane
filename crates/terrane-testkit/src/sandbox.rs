@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Set in the child: the `type_id` of the node whose rule-6 evaluations it runs.
@@ -324,66 +324,118 @@ pub fn run_child(type_id: &str, prior: &str) -> ChildOutcome {
         }
         Err(e) => return ChildOutcome::NotChecked(format!("current_exe: {e}")),
     };
-    let base = match tempfile::Builder::new().prefix("terrane-rule6-").tempdir() {
-        Ok(b) => b,
-        Err(e) => return ChildOutcome::NotChecked(format!("temporary directory: {e}")),
+    let dirs = match SandboxDirs::prepare(prior) {
+        Ok(d) => d,
+        Err(why) => return ChildOutcome::NotChecked(why),
     };
-    let root = base.path().join("sandbox");
-    let io = base.path().join("io");
-    let cwd = root.join("cwd");
-    let env = sandbox_env(&root);
-    for d in env
-        .iter()
-        .map(|(_, p)| p.as_path())
-        .chain([cwd.as_path(), io.as_path()])
-    {
-        if let Err(e) = std::fs::create_dir_all(d) {
-            return ChildOutcome::NotChecked(format!("{}: {e}", d.display()));
-        }
-    }
-    let out = io.join("result");
-    let prior_file = io.join("prior.json");
-    if let Err(e) = std::fs::write(&prior_file, prior) {
-        return ChildOutcome::NotChecked(format!("{}: {e}", prior_file.display()));
-    }
     let (Ok(so), Ok(se)) = (
-        std::fs::File::create(io.join("stdout")),
-        std::fs::File::create(io.join("stderr")),
+        std::fs::File::create(dirs.io.join("stdout")),
+        std::fs::File::create(dirs.io.join("stderr")),
     ) else {
         return ChildOutcome::NotChecked("cannot create the child's output files".into());
     };
-    let mut cmd = Command::new(&exe);
-    cmd.args(["--exact", &name, "--include-ignored", "--test-threads=1"])
-        .current_dir(&cwd)
-        .env(CHILD_ENV, type_id)
-        .env(OUT_ENV, &out)
-        .env(ROOT_ENV, &root)
-        .env(PRIOR_ENV, &prior_file)
-        .env_remove(FILES_ENV)
-        .stdin(Stdio::null())
-        .stdout(so)
-        .stderr(se);
-    for (k, v) in &env {
-        cmd.env(k, v);
-    }
-    let mut child = match cmd.spawn() {
+    let mut cmd = child_command(&exe, &name, type_id, &dirs);
+    cmd.stdout(so).stderr(se);
+    let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return ChildOutcome::NotChecked(format!("spawn {}: {e}", exe.display())),
     };
+    match wait_with_timeout(child) {
+        Ok(status) => read_outcome(&dirs, status),
+        Err(outcome) => outcome,
+    }
+}
+
+/// How often the parent looks whether the child has ended.
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Lines of the child's stderr quoted when it did not reach the node.
+const STDERR_TAIL_LINES: usize = 3;
+
+/// The directories of one child run, inside a temporary directory that is removed on drop:
+/// `sandbox/` (the child's cwd and environment directories, watched for files) and `io/`
+/// (the prior reports, the result and the child's output, not watched).
+struct SandboxDirs {
+    _base: tempfile::TempDir,
+    root: PathBuf,
+    io: PathBuf,
+    cwd: PathBuf,
+    env: Vec<(&'static str, PathBuf)>,
+    out: PathBuf,
+    prior_file: PathBuf,
+}
+
+impl SandboxDirs {
+    /// Makes the directories and writes `prior` to the prior file.
+    fn prepare(prior: &str) -> Result<SandboxDirs, String> {
+        let base = tempfile::Builder::new()
+            .prefix("terrane-rule6-")
+            .tempdir()
+            .map_err(|e| format!("temporary directory: {e}"))?;
+        let root = base.path().join("sandbox");
+        let io = base.path().join("io");
+        let cwd = root.join("cwd");
+        let env = sandbox_env(&root);
+        for d in env
+            .iter()
+            .map(|(_, p)| p.as_path())
+            .chain([cwd.as_path(), io.as_path()])
+        {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        let out = io.join("result");
+        let prior_file = io.join("prior.json");
+        std::fs::write(&prior_file, prior).map_err(|e| format!("{}: {e}", prior_file.display()))?;
+        Ok(SandboxDirs {
+            _base: base,
+            root,
+            io,
+            cwd,
+            env,
+            out,
+            prior_file,
+        })
+    }
+}
+
+/// The child command: this test binary, only the test `name`, in the sandbox, told which node
+/// to run and where to write. stdout and stderr are set by the caller.
+fn child_command(exe: &Path, name: &str, type_id: &str, dirs: &SandboxDirs) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.args(["--exact", name, "--include-ignored", "--test-threads=1"])
+        .current_dir(&dirs.cwd)
+        .env(CHILD_ENV, type_id)
+        .env(OUT_ENV, &dirs.out)
+        .env(ROOT_ENV, &dirs.root)
+        .env(PRIOR_ENV, &dirs.prior_file)
+        .env_remove(FILES_ENV)
+        .stdin(Stdio::null());
+    for (k, v) in &dirs.env {
+        cmd.env(k, v);
+    }
+    cmd
+}
+
+/// Waits for the child; kills it after [`CHILD_TIMEOUT`].
+fn wait_with_timeout(mut child: Child) -> Result<ExitStatus, ChildOutcome> {
     let t0 = Instant::now();
-    let status = loop {
+    loop {
         match child.try_wait() {
-            Ok(Some(st)) => break st,
+            Ok(Some(status)) => return Ok(status),
             Ok(None) if t0.elapsed() > CHILD_TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return ChildOutcome::TimedOut;
+                return Err(ChildOutcome::TimedOut);
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return ChildOutcome::NotChecked(format!("wait: {e}")),
+            Ok(None) => std::thread::sleep(POLL_INTERVAL),
+            Err(e) => return Err(ChildOutcome::NotChecked(format!("wait: {e}"))),
         }
-    };
-    match std::fs::read_to_string(&out)
+    }
+}
+
+/// The outcome from the child's result file, or the tail of its stderr when it wrote none.
+fn read_outcome(dirs: &SandboxDirs, status: ExitStatus) -> ChildOutcome {
+    match std::fs::read_to_string(&dirs.out)
         .ok()
         .as_deref()
         .and_then(decode_result)
@@ -391,16 +443,8 @@ pub fn run_child(type_id: &str, prior: &str) -> ChildOutcome {
         Some(Ok(changes)) => ChildOutcome::Checked(changes),
         Some(Err(why)) => ChildOutcome::NotChecked(format!("the child process: {why}")),
         None => {
-            let err = std::fs::read_to_string(io.join("stderr")).unwrap_or_default();
-            let tail: String = err
-                .lines()
-                .rev()
-                .take(3)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect::<Vec<_>>()
-                .join(" / ");
+            let err = std::fs::read_to_string(dirs.io.join("stderr")).unwrap_or_default();
+            let tail = stderr_tail(&err, STDERR_TAIL_LINES);
             ChildOutcome::NotChecked(format!(
                 "the child process did not reach the node ({status}){}",
                 if tail.is_empty() {
@@ -411,6 +455,13 @@ pub fn run_child(type_id: &str, prior: &str) -> ChildOutcome {
             ))
         }
     }
+}
+
+/// The last `lines` lines of `text`, joined with ` / `.
+fn stderr_tail(text: &str, lines: usize) -> String {
+    let mut tail: Vec<&str> = text.lines().rev().take(lines).collect();
+    tail.reverse();
+    tail.join(" / ")
 }
 
 #[cfg(test)]
