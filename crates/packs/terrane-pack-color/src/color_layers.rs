@@ -13,7 +13,8 @@
 //!
 //! The evaluator works tile by tile, so in tiled mode only one tile of each layer is in memory.
 
-use crate::common::{chan, color_field, opt_input_on, unit01};
+use crate::common::{chan, color_field, on_region, opt_input_on, unit01};
+use std::borrow::Cow;
 use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
@@ -22,6 +23,7 @@ use terrane_core::field::Field;
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Most layers one node blends.
@@ -206,6 +208,74 @@ pub fn drawn(items: &[LayerItem]) -> Vec<usize> {
         .collect()
 }
 
+/// A layer to draw: its settings, colour and optional mask, on the output region.
+type DrawnLayer<'a> = (LayerItem, Cow<'a, Field>, Option<Cow<'a, Field>>);
+
+/// The drawn layers (see [`drawn`]) with their masks, on `r`.
+fn drawn_layers_on<'a>(
+    r: &Region,
+    layers: &'a [Arc<Field>],
+    masks: &'a [Arc<Field>],
+    items: &[LayerItem],
+) -> Result<Vec<DrawnLayer<'a>>, NodeError> {
+    let mut draw = Vec::new();
+    for k in drawn(items) {
+        let l = on_region(&layers[k], r)?;
+        let m = match masks.get(k) {
+            Some(m) => Some(on_region(m, r)?),
+            None => None,
+        };
+        draw.push((items[k], l, m));
+    }
+    Ok(draw)
+}
+
+/// The base colour on `r`: the `base` input (a non-colour base gives grey from channel 0), or
+/// clear.
+fn base_on(ctx: &EvalCtx, r: Region) -> Result<Field, NodeError> {
+    Ok(match opt_input_on(ctx, "base", &r)? {
+        Some(b) if b.channels == 4 => b.into_owned(),
+        Some(b) => {
+            let mut o = color_field(r);
+            let ch = b.channels as usize;
+            for (d, s) in o
+                .data_mut()
+                .chunks_exact_mut(4)
+                .zip(b.data().chunks_exact(ch))
+            {
+                d.copy_from_slice(&[s[0], s[0], s[0], 1.0]);
+            }
+            o
+        }
+        None => color_field(r),
+    })
+}
+
+/// Composites the layers over `out`, bottom first; a one- or two-channel layer is grey.
+fn composite_layers(out: &mut Field, draw: &[DrawnLayer]) {
+    let w = out.region.w as usize;
+    par::for_rows_mut(out, |rows, band| {
+        let start = rows.start as usize * w;
+        for (k, px) in band.chunks_exact_mut(4).enumerate() {
+            let i = start + k;
+            for (it, l, m) in draw {
+                let lc = l.channels as usize;
+                let s = &l.data()[i * lc..(i + 1) * lc];
+                let lp = if lc >= 3 {
+                    [s[0], s[1], s[2], chan(s, 3, 1.0)]
+                } else {
+                    [s[0], s[0], s[0], 1.0]
+                };
+                let mv = m
+                    .as_ref()
+                    .map_or(1.0, |m| unit01(m.data()[i * m.channels as usize]));
+                let a = unit01(lp[3]) * it.opacity * mv;
+                composite(px, lp, a, it.blend);
+            }
+        }
+    });
+}
+
 /// The Color Layers node.
 pub struct ColorLayers;
 
@@ -228,59 +298,10 @@ impl Node for ColorLayers {
         let list = ctx.p().list("layers")?.to_vec();
         let n = layers.len().min(MAX_LAYERS);
         let items: Vec<LayerItem> = (0..n).map(|i| item(&list, i)).collect::<Result<_, _>>()?;
-        let mut draw = Vec::new();
-        for k in drawn(&items) {
-            let l = if layers[k].region == r {
-                layers[k].clone()
-            } else {
-                Arc::new(layers[k].crop(&r)?)
-            };
-            let m = match masks.get(k) {
-                Some(m) if m.region == r => Some(m.clone()),
-                Some(m) => Some(Arc::new(m.crop(&r)?)),
-                None => None,
-            };
-            draw.push((items[k], l, m));
-        }
-        let mut out = match opt_input_on(ctx, "base", &r)? {
-            Some(b) if b.channels == 4 => b.into_owned(),
-            Some(b) => {
-                // a non-colour base: grey from channel 0
-                let mut o = color_field(r);
-                let ch = b.channels as usize;
-                for (d, s) in o
-                    .data_mut()
-                    .chunks_exact_mut(4)
-                    .zip(b.data().chunks_exact(ch))
-                {
-                    d.copy_from_slice(&[s[0], s[0], s[0], 1.0]);
-                }
-                o
-            }
-            None => color_field(r),
-        };
+        let draw = drawn_layers_on(&r, &layers, &masks, &items)?;
+        let mut out = base_on(ctx, r)?;
         ctx.cancelled()?;
-        let w = r.w as usize;
-        par::for_rows_mut(&mut out, |rows, band| {
-            let start = rows.start as usize * w;
-            for (k, px) in band.chunks_exact_mut(4).enumerate() {
-                let i = start + k;
-                for (it, l, m) in &draw {
-                    let lc = l.channels as usize;
-                    let s = &l.data()[i * lc..(i + 1) * lc];
-                    let lp = if lc >= 3 {
-                        [s[0], s[1], s[2], chan(s, 3, 1.0)]
-                    } else {
-                        [s[0], s[0], s[0], 1.0]
-                    };
-                    let mv = m
-                        .as_ref()
-                        .map_or(1.0, |m| unit01(m.data()[i * m.channels as usize]));
-                    let a = unit01(lp[3]) * it.opacity * mv;
-                    composite(px, lp, a, it.blend);
-                }
-            }
-        });
+        composite_layers(&mut out, &draw);
         ctx.cancelled()?;
         ctx.set("color", out);
         Ok(())
