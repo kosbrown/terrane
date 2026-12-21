@@ -28,7 +28,7 @@
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
 use crate::data::{Data, Resource, ResourceId};
-use crate::error::NodeError;
+use crate::error::{NodeError, guarded_result};
 use crate::eval::backend::{
     AttemptOutcome, BackendDecision, BackendSnapshot, BackendTag, JobSize, NodeQuery, Purpose,
     attempt, reserve_bytes,
@@ -59,7 +59,6 @@ use crate::spec::{Locality, NodeSpec, Upsample};
 use crate::world::WorldInfo;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::ThreadId;
 use std::time::Instant;
@@ -1029,14 +1028,7 @@ impl StepBackend<'_> {
 /// Run planner-time node code (`halo_m`, `align_px`, `input_regions`); a panic becomes
 /// [`NodeError::Panic`].
 fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, NodeError> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|p| NodeError::Panic(panic_text(p.as_ref())))
-}
-
-fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "unknown panic".into())
+    guarded_result(|| Ok(f()))
 }
 
 /// A zero value of an output kind on a region (bypass).
@@ -1763,11 +1755,10 @@ impl Engine {
         // Prepare.
         if st.kind == StepKind::Prepare {
             b.thread = Some(std::thread::current().id());
-            let r = catch_unwind(AssertUnwindSafe(|| {
+            let r = guarded_result(|| {
                 let mut ctx = PrepareCtx::new(&mut b);
                 node.prepare(&mut ctx)
-            }))
-            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))));
+            });
             release(&b);
             self.collect(st.node, &mut b, report);
             let s = r.map_err(StepFail::Node)?;
@@ -1805,11 +1796,10 @@ impl Engine {
         let r = if done {
             Ok(())
         } else {
-            catch_unwind(AssertUnwindSafe(|| {
+            guarded_result(|| {
                 let mut ctx = EvalCtx::new(&mut b);
                 node.eval(&mut ctx)
-            }))
-            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))))
+            })
         };
         b.thread = None;
         release(&b);

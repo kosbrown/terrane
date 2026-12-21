@@ -19,7 +19,7 @@
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, Quality};
 use crate::data::{Data, Resource, ResourceId};
-use crate::error::NodeError;
+use crate::error::{NodeError, guarded_result, panic_message};
 use crate::field::{Field, FieldKind};
 use crate::gpu::types::{
     ComputePolicy, GpuBind, GpuBuf, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob, GpuKernel,
@@ -610,16 +610,6 @@ impl CtxBackend for Holding<'_> {
     }
 }
 
-fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = p.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = p.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "unknown panic".to_string()
-    }
-}
-
 /// Run `kernel` for the request in `backend` on the GPU lane (the calling thread).
 ///
 /// The kernel's outputs are held back; they reach `backend` only when the job succeeded, every
@@ -652,7 +642,7 @@ pub fn attempt(
             .unwrap_or_else(|p| {
                 Err(GpuError::Validation(format!(
                     "kernel panicked: {}",
-                    panic_text(p.as_ref())
+                    panic_message(p.as_ref())
                 )))
             })
         };
@@ -663,7 +653,7 @@ pub fn attempt(
         .unwrap_or_else(|p| {
             Err(GpuError::Validation(format!(
                 "executor panicked: {}",
-                panic_text(p.as_ref())
+                panic_message(p.as_ref())
             )))
         })
     };
@@ -768,11 +758,10 @@ pub fn run_node(
             "GPU re-plan did not reach the CPU".into(),
         )));
     }
-    let r = catch_unwind(AssertUnwindSafe(|| {
+    let r = guarded_result(|| {
         let mut ctx = EvalCtx::new(&mut *backend);
         node.eval(&mut ctx)
-    }))
-    .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))));
+    });
     if let Err(e) = r {
         backend.discard_outputs();
         return Err(RunError::Node(e));

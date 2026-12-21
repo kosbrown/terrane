@@ -29,6 +29,7 @@
 //! models in `tests/sched_loom.rs` can check them with loom's atomics without a `cfg(loom)` build
 //! of the whole crate.
 
+use crate::error::panic_message;
 use std::collections::HashMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -1107,16 +1108,6 @@ struct Launch<O> {
     ctx: JobCtx<O>,
     scratch: Option<Pin>,
     out_pin: Option<Pin>,
-}
-
-fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = p.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = p.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "unknown panic".to_string()
-    }
 }
 
 impl<'a> Scheduler<'a> {

@@ -49,6 +49,20 @@ impl NodeError {
     }
 }
 
+/// The text of a caught panic payload: the `&str` or `String` it carries, else "unknown panic".
+pub(crate) fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".into())
+}
+
+/// Run node code that returns a `Result`; a panic becomes [`NodeError::Panic`].
+pub(crate) fn guarded_result<T>(f: impl FnOnce() -> Result<T, NodeError>) -> Result<T, NodeError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|p| Err(NodeError::Panic(panic_message(p.as_ref()))))
+}
+
 impl From<std::io::Error> for NodeError {
     fn from(e: std::io::Error) -> Self {
         NodeError::Io(e.to_string())

@@ -9,7 +9,7 @@
 //! the engine calls [`CtxBackend::discard_outputs`].
 
 use crate::data::{Data, Resource, ResourceId};
-use crate::error::NodeError;
+use crate::error::{NodeError, guarded_result};
 use crate::field::{Field, FieldKind};
 use crate::graph::{GraphDoc, NodeId};
 use crate::maskset::MaskSet;
@@ -22,7 +22,6 @@ use crate::region::Region;
 use crate::spec::NodeSpec;
 use crate::world::WorldInfo;
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -584,11 +583,10 @@ impl MemBackend {
     /// error the outputs are discarded.
     pub fn run(&mut self, node: &dyn Node) -> Result<(), NodeError> {
         self.eval_thread = Some(std::thread::current().id());
-        let r = catch_unwind(AssertUnwindSafe(|| {
+        let r = guarded_result(|| {
             let mut ctx = EvalCtx::new(self);
             node.eval(&mut ctx)
-        }))
-        .unwrap_or_else(|p| Err(NodeError::Panic(panic_message(p.as_ref()))))
+        })
         .and_then(|()| self.validate_outputs());
         self.eval_thread = None;
         if r.is_err() {
@@ -599,11 +597,10 @@ impl MemBackend {
 
     /// Run `node.prepare` inside `catch_unwind`.
     pub fn run_prepare(&mut self, node: &dyn Node) -> Result<GlobalState, NodeError> {
-        catch_unwind(AssertUnwindSafe(|| {
+        guarded_result(|| {
             let mut ctx = PrepareCtx::new(self);
             node.prepare(&mut ctx)
-        }))
-        .unwrap_or_else(|p| Err(NodeError::Panic(panic_message(p.as_ref()))))
+        })
     }
 
     /// Run an action inside `catch_unwind`; errors if the spec does not list it.
@@ -618,22 +615,14 @@ impl MemBackend {
             return Err(NodeError::Contract(format!("unknown action `{id}`")));
         }
         let target = self.action_target.clone();
-        catch_unwind(AssertUnwindSafe(|| {
+        guarded_result(|| {
             let mut ctx = ActionCtx::new(self);
             ctx.view = view;
             ctx.out_dir = out_dir;
             ctx.target = target;
             node.run_action(id, &mut ctx)
-        }))
-        .unwrap_or_else(|p| Err(NodeError::Panic(panic_message(p.as_ref()))))
+        })
     }
-}
-
-fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "unknown panic".into())
 }
 
 static NO_FIELDS: [Arc<Field>; 0] = [];
@@ -760,6 +749,7 @@ mod tests {
     use crate::ops::hash;
     use crate::params::{ParamSpec, ParamValue};
     use crate::spec::{ActionNeeds, ActionSpec, InputSpec, Locality, OutputSpec, Upsample};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     // ---- A hand-written Pointwise node: out = height + amp * (hash noise per world cell) ----
     struct Jitter;
