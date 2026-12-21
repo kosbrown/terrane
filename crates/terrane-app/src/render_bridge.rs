@@ -16,8 +16,9 @@
 //! - **Display modes** map onto the renderer's knobs: Lit (light maps, the output's colour),
 //!   Albedo (no light maps), Height ramp, Slope and Normal (colour pages made from the heights),
 //!   AO and Shadow (one light map on a white albedo), LOD levels (the renderer's level tint);
-//!   Mask overlay, Contour overlay and Flat 2D (with the tiling preview) are the renderer's own
-//!   V2 modes.
+//!   Topographic, Mask overlay, Contour overlay and Flat 2D (with the tiling preview and the
+//!   map look) are the renderer's own V2 modes. Topographic draws the ground below the world's
+//!   sea level as sea.
 //! - **V2 overlays** ([`overlay_of`]): a viewed output that is not a terrain is drawn on the
 //!   height terrain on screen instead of replacing it: points as discs, paths as draped lines,
 //!   a water depth (`water_depth`, with View > Water) as the water surface, a mask (in the Mask
@@ -102,8 +103,9 @@ pub fn to_view_camera(c: &CameraState) -> Camera {
     }
 }
 
-/// The renderer's settings for a look; `min_z` is the lowest terrain height (fog base).
-pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
+/// The renderer's settings for a look; `min_z` is the lowest terrain height (fog base),
+/// `sea_level` the world's sea level (metres, before the exaggeration).
+pub fn view_settings(v: &ViewOptions, min_z: f32, sea_level: f32) -> ViewSettings {
     let mut s = ViewSettings {
         fog_density: (v.fog * 3e-4) as f32,
         fog_base: min_z,
@@ -117,9 +119,12 @@ pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
     s.display.mode = render_mode(v.mode);
     s.display.water = v.water;
     s.display.reference = v.reference;
-    let tiling = v.tiling && v.mode == DisplayMode::Flat2d;
+    let flat = v.mode == DisplayMode::Flat2d;
+    let tiling = v.tiling && flat;
     s.display.tiling.repeat = tiling;
     s.display.tiling.borders = tiling;
+    s.display.map_look = v.map_look && flat;
+    s.display.sea_level_m = sea_level * v.exaggeration as f32;
     s
 }
 
@@ -127,6 +132,7 @@ pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
 /// modes are drawn as Lit with the knobs and colour pages of the bridge.
 pub fn render_mode(m: DisplayMode) -> RenderMode {
     match m {
+        DisplayMode::Topographic => RenderMode::Topographic,
         DisplayMode::MaskOverlay => RenderMode::MaskOverlay,
         DisplayMode::ContourOverlay => RenderMode::ContourOverlay,
         DisplayMode::Flat2d => RenderMode::Flat2d,
@@ -321,9 +327,11 @@ pub fn mode_lighting(base: &SkyLighting, mode: DisplayMode) -> SkyLighting {
     l
 }
 
-/// Which light maps a look uses: (ao, lit).
+/// Which light maps a look uses: (ao, lit). Topographic shades with the normal and a little
+/// AO, never with the sun's shadows.
 pub fn light_maps_for(v: &ViewOptions) -> (bool, bool) {
     match v.mode {
+        DisplayMode::Topographic => (v.ao, false),
         DisplayMode::Albedo
         | DisplayMode::HeightRamp
         | DisplayMode::Slope
@@ -345,13 +353,14 @@ pub enum ColorSource {
     Normal,
 }
 
-/// The colour source for a look on a terrain that has (`has_color`) its own colours.
+/// The colour source for a look on a terrain that has (`has_color`) its own colours
+/// (Topographic colours the terrain in the shader).
 pub fn color_source(mode: DisplayMode, has_color: bool) -> Option<ColorSource> {
     match mode {
         DisplayMode::HeightRamp => Some(ColorSource::HeightRamp),
         DisplayMode::Slope => Some(ColorSource::Slope),
         DisplayMode::Normal => Some(ColorSource::Normal),
-        DisplayMode::Ao | DisplayMode::Shadow => None,
+        DisplayMode::Ao | DisplayMode::Shadow | DisplayMode::Topographic => None,
         _ if has_color => Some(ColorSource::Output),
         _ => None,
     }
@@ -927,6 +936,8 @@ pub struct RenderBridge {
     /// Bounds the grid lines were made for (`None`: no grid).
     grid_key: Option<[u64; 4]>,
     reference: RefState,
+    /// The document's world sea level (metres; the Topographic sea).
+    sea_level: f32,
 }
 
 impl RenderBridge {
@@ -1007,6 +1018,7 @@ impl RenderBridge {
             grid_lines: Vec::new(),
             grid_key: None,
             reference: RefState::default(),
+            sea_level: 0.0,
         }
     }
 
@@ -1896,6 +1908,7 @@ impl ViewportBackend for RenderBridge {
             self.apply_done(d);
         }
         self.set_view(view);
+        self.sea_level = app.doc.project.world.sea_level;
         // HA1: with View > Water the preview asks for the water next to the viewed height
         if app.bridge.set_water_wanted(view.water, &app.doc) {
             app.schedule_preview(false);
@@ -1924,7 +1937,7 @@ impl ViewportBackend for RenderBridge {
         }
         let rd = self.renderer.as_mut()?;
         let bounds = rd.scene_bounds();
-        let settings = view_settings(&req.view, bounds.min.z as f32);
+        let settings = view_settings(&req.view, bounds.min.z as f32, self.sea_level);
         let key = RenderKey {
             camera: req.camera,
             settings,
@@ -2337,14 +2350,14 @@ mod tests {
         assert_eq!(light_maps_for(&v), (false, true));
         v.mode = DisplayMode::Ao;
         assert_eq!(light_maps_for(&v), (true, false));
-        assert_eq!(view_settings(&v, 0.0).albedo, [0.75, 0.75, 0.75]);
+        assert_eq!(view_settings(&v, 0.0, 0.0).albedo, [0.75, 0.75, 0.75]);
         v.mode = DisplayMode::Albedo;
         assert_eq!(light_maps_for(&v), (false, false));
         v.mode = DisplayMode::LodLevels;
-        assert!(view_settings(&v, 0.0).lod_tint);
+        assert!(view_settings(&v, 0.0, 0.0).lod_tint);
         v.mode = DisplayMode::Lit;
         v.fog = 1.0;
-        let s = view_settings(&v, 12.0);
+        let s = view_settings(&v, 12.0, 0.0);
         assert!(s.fog_density > 0.0);
         assert_eq!(s.fog_base, 12.0);
         assert_eq!(color_source(DisplayMode::Lit, false), None);
@@ -2623,7 +2636,7 @@ mod tests {
 
     #[test]
     fn v2_options_map_onto_the_renderer() {
-        let s = view_settings(&ViewOptions::default(), 0.0);
+        let s = view_settings(&ViewOptions::default(), 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Lit);
         assert!(!s.display.water && !s.display.reference && !s.display.tiling.repeat);
         for (m, r) in [
@@ -2641,7 +2654,7 @@ mod tests {
             tiling: true,
             ..ViewOptions::default()
         };
-        let s = view_settings(&v, 0.0);
+        let s = view_settings(&v, 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Flat2d);
         assert!(s.display.water && s.display.reference);
         assert!(s.display.tiling.repeat && s.display.tiling.borders);
@@ -2652,8 +2665,45 @@ mod tests {
                 ..v
             },
             0.0,
+            0.0,
         );
         assert!(!s.display.tiling.repeat);
+    }
+
+    #[test]
+    fn topographic_maps_onto_the_renderer_with_the_sea_level() {
+        assert_eq!(
+            render_mode(DisplayMode::Topographic),
+            RenderMode::Topographic
+        );
+        let v = ViewOptions {
+            mode: DisplayMode::Topographic,
+            exaggeration: 2.0,
+            ..ViewOptions::default()
+        };
+        let s = view_settings(&v, 0.0, 15.0);
+        assert_eq!(s.display.mode, RenderMode::Topographic);
+        // the sea level follows the exaggeration of the shown heights
+        assert_eq!(s.display.sea_level_m, 30.0);
+        assert_eq!(light_maps_for(&v), (true, false));
+        assert_eq!(color_source(DisplayMode::Topographic, true), None);
+    }
+
+    #[test]
+    fn the_map_look_belongs_to_flat_2d() {
+        let v = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            map_look: true,
+            ..ViewOptions::default()
+        };
+        let s = view_settings(&v, 0.0, 0.0);
+        assert!(s.display.map_look);
+        assert_eq!(s.display.shading(), RenderMode::Topographic);
+        let lit = ViewOptions {
+            mode: DisplayMode::Lit,
+            ..v
+        };
+        assert!(!view_settings(&lit, 0.0, 0.0).display.map_look);
     }
 
     #[test]

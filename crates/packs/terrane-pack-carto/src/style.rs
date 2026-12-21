@@ -2,8 +2,11 @@
 //!
 //! A style is a set of colours (written here as sRGB hex, used as linear RGB) and a few
 //! weights: how strongly the elevation tint shows, how strongly the hillshade shows, whether the
-//! tint is stepped in bands, and the colours of contours, water, sea, grid and text.
+//! tint is stepped in bands, and the colours of contours, water, sea, grid and text. The
+//! Topographic colours live in `terrane_color::topographic`, shared with the viewport's
+//! Topographic display mode.
 
+use terrane_color::topographic as topo;
 use terrane_color::{Gradient, GradientLut, Rgba};
 use terrane_core::error::NodeError;
 
@@ -66,23 +69,23 @@ impl Style {
         Ok(match id {
             "topographic" => Style {
                 id: "topographic",
-                paper: c(0xf4f1e8),
-                land: lut(&[0xa9c79a, 0xd3dba3, 0xe6d6a6, 0xd2b48f, 0xc4b3a4, 0xf2f2f0])?,
-                tint_mix: 0.55,
+                paper: c(topo::PAPER),
+                land: lut(&topo::LAND)?,
+                tint_mix: topo::TINT_MIX,
                 stepped: false,
-                sea: lut(&[0xbfe0f2, 0x8ec0e4])?,
+                sea: lut(&topo::SEA)?,
                 relief: 1.0,
-                contour: c(0x9b6a3c),
-                contour_alpha: 0.75,
-                index: c(0x7a4a22),
-                index_alpha: 0.95,
-                depth: c(0x4f8cc4),
-                coast: c(0x2b6aa8),
-                water: c(0x9ec9e9),
-                water_line: c(0x3b7bb8),
-                grid: c(0x48698a),
+                contour: c(topo::CONTOUR),
+                contour_alpha: topo::CONTOUR_ALPHA,
+                index: c(topo::INDEX_CONTOUR),
+                index_alpha: topo::INDEX_CONTOUR_ALPHA,
+                depth: c(topo::DEPTH_CONTOUR),
+                coast: c(topo::COAST),
+                water: c(topo::WATER),
+                water_line: c(topo::WATER_LINE),
+                grid: c(topo::GRID),
                 grid_alpha: 0.35,
-                text: c(0x3a2a1a),
+                text: c(topo::TEXT),
             },
             "hypsometric" => Style {
                 id: "hypsometric",

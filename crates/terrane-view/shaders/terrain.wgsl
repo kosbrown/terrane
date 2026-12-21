@@ -383,5 +383,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(col, fog_col, 1.0 - exp(-max(amount, 0.0)));
     }
     // Display modes, overlays and the draped reference image (V2, shaders/overlay.wgsl).
-    return v2_finish(pos, n, albedo, ao, lit, col, in.level, in.cell);
+    return v2_finish(pos, n, nl, albedo, ao, lit, col, in.level, in.cell);
 }

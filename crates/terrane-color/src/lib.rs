@@ -14,6 +14,7 @@ pub mod library;
 pub mod oklab;
 pub mod palette;
 mod rng;
+pub mod topographic;
 
 pub use error::{ColorError, Result};
 pub use gradient::{DEFAULT_LUT_SIZE, Gradient, GradientLut, GradientStop};

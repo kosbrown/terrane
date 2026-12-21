@@ -529,6 +529,59 @@ fn display_mode_goldens() {
     assert!(p[2] > p[0] && p[2] > p[1], "{p:?}");
 }
 
+/// Pixels that read as map blue (blue clearly above red).
+fn blue_pixels(px: &[u8]) -> usize {
+    px.chunks(4)
+        .filter(|p| p[2] > p[0].saturating_add(24))
+        .count()
+}
+
+/// A camera looking straight down at the whole terrain, north up (the Top preset).
+fn top(r: &ViewRenderer) -> Camera {
+    let mut c = iso(r);
+    c.azimuth_deg = 0.0;
+    c.elevation_deg = 90.0;
+    c.frame(r.scene_bounds(), SIZE[0] as f64 / SIZE[1] as f64);
+    c
+}
+
+#[test]
+fn topographic_goldens() {
+    let g = gpu();
+    let (mut r, h) = scene(&g, Terrain::Rolling);
+    let (lo, hi) = range(&h);
+    let mut topo = with_mode(DisplayMode::Topographic);
+    // Sea over the lowest fifth of the terrain: islands in a pale blue sea.
+    topo.display.sea_level_m = lo + 0.2 * (hi - lo);
+    let lit = render_cam(&g, &mut r, iso, &ViewSettings::default());
+    let iso_map = render_cam(&g, &mut r, iso, &topo);
+    assert!(
+        diff(&lit, &iso_map, 8).1 > 1000,
+        "Topographic differs from Lit"
+    );
+    check_golden(&g, "topographic_iso", &iso_map);
+    let top_map = render_cam(&g, &mut r, top, &topo);
+    check_golden(&g, "topographic_top", &top_map);
+    // With the sea level under the terrain there is no sea: fewer blue pixels (the sky stays).
+    let mut dry = topo;
+    dry.display.sea_level_m = lo - 100.0;
+    let sea = blue_pixels(&top_map);
+    let no_sea = blue_pixels(&render_cam(&g, &mut r, top, &dry));
+    assert!(
+        sea > no_sea + 2000,
+        "the sea shows in blue: {sea} vs {no_sea}"
+    );
+    // Flat 2D with the map look: the same map, flat; without it Flat 2D is unchanged (Lit).
+    let mut flat = topo;
+    flat.display.mode = DisplayMode::Flat2d;
+    let flat_lit = render_cam(&g, &mut r, top, &flat);
+    flat.display.map_look = true;
+    let flat_map = render_cam(&g, &mut r, top, &flat);
+    assert!(diff(&flat_lit, &flat_map, 8).1 > 1000);
+    assert!(blue_pixels(&flat_map) > blue_pixels(&flat_lit) + 2000);
+    check_golden(&g, "flat2d_map_look", &flat_map);
+}
+
 #[test]
 fn flat_2d_with_tiling_preview() {
     let g = gpu();

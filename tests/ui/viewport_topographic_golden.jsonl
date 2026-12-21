@@ -1,0 +1,26 @@
+# The Topographic display mode (picked from the View tab) in the isometric and the top preset,
+# against goldens (same rules as viewport_presets_golden.jsonl: at most 1% of the pixels may
+# differ by more than 12 in a channel). Goldens per tier in
+# tests/ui/golden/viewport_topographic/<a|b>/. Write them with:
+#   TERRANE_BLESS=1 tests/ui/_harness/run.sh tests/ui/viewport_topographic_golden.jsonl
+{"caption": "Open the landscape fixture and show the Stack node", "seconds": 1}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"action": "window.view_tab"}
+{"wait": {"idle": true}, "timeout": 240}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
+{"caption": "View > Display mode > Topographic", "seconds": 1}
+{"click": {"label": "Display mode"}}
+{"wait": {"frames": 3}}
+{"click": {"label": "Topographic"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/mode", "eq": "Topographic"}}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"golden": "${script_dir}/golden/viewport_topographic/${TERRANE_UI_TIER}/topographic_isometric.png", "pane": "viewport"}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"assert": {"golden": "${script_dir}/golden/viewport_topographic/${TERRANE_UI_TIER}/topographic_top.png", "pane": "viewport"}}

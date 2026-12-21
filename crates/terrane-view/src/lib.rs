@@ -11,4 +11,5 @@ pub mod pages;
 pub mod points;
 pub mod reference;
 pub mod renderer;
+pub mod topographic;
 pub mod water;
