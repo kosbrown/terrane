@@ -5,101 +5,31 @@
 //! Owner: V2. Run with `tools/agent-env.sh V2 app -- cargo test -p terrane-view --test features
 //! -- --test-threads=1` (`LP_NUM_THREADS=2` from agent-env).
 //!
-//! Goldens live in `tests/golden/v2/` with their own `manifest.json` (the adapter's driver
-//! string and `LP_NUM_THREADS`). A golden whose driver differs is skipped (printed), not failed
-//! (plan 2.7). `TERRANE_BLESS=1` writes goldens and manifest; on a mismatch the actual image is
-//! written next to the golden as `<name>.actual.png`. `TERRANE_V2_SHOTS=<dir>` also writes every
-//! golden render as `<dir>/m2-V2-<name>.png`.
+//! Goldens live in `tests/golden/v2/` ([`GoldenSet::V2`]; the check, the manifest and
+//! `TERRANE_V2_SHOTS` are described in `tests/common/mod.rs`).
 
-use std::path::PathBuf;
+mod common;
+
 use std::sync::Arc;
 
 use glam::{DMat4, DVec2, DVec3};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::points::{Point, PointSet};
-use terrane_core::region::{DRect, Region};
-use terrane_core::world::WorldInfo;
-use terrane_light::horizon::{HorizonParams, horizon_scan};
-use terrane_light::sky::Atmosphere;
-use terrane_light::sun_pos::SunDir;
-use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
-use terrane_testkit::fixtures::{Terrain, terrain};
-use terrane_testkit::golden::bless_requested;
-use terrane_testkit::images::encode_png;
+use terrane_core::region::DRect;
+use terrane_testkit::fixtures::Terrain;
 use terrane_view::camera::{Camera, Projection};
-use terrane_view::lighting::SkyLighting;
 use terrane_view::lines::{LineVertex, drape_polyline};
 use terrane_view::mesh_proxy::{MeshProxy, box_mesh};
 use terrane_view::modes::{DisplayMode, DisplaySettings, FlatView, TilingPreview};
 use terrane_view::overlay::DEFAULT_MASK_COLOR;
 use terrane_view::points::{PointLayer, PointZ, SOFTWARE_POINT_LIMIT};
 use terrane_view::reference::ReferenceImage;
-use terrane_view::renderer::{
-    Caps, OffscreenTarget, ViewRenderer, ViewSettings, device_descriptor,
+use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+
+use common::{
+    FORMAT, GoldenSet, Gpu, SIZE, WORLD_M, diff, gpu, height, iso, light_maps, region, render,
+    renderer_with, sun,
 };
-
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const SIZE: [u32; 2] = [320, 200];
-const WORLD_M: f64 = 16384.0;
-
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    info: wgpu::AdapterInfo,
-}
-
-fn gpu() -> Gpu {
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN;
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::None,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        ..Default::default()
-    }))
-    .expect("a Vulkan adapter (lavapipe: VK_ICD_FILENAMES)");
-    let info = adapter.get_info();
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&device_descriptor())).expect("device");
-    Gpu {
-        device,
-        queue,
-        info,
-    }
-}
-
-fn world() -> WorldInfo {
-    WorldInfo {
-        rect: DRect::new(DVec2::ZERO, DVec2::splat(WORLD_M)),
-        ..WorldInfo::default()
-    }
-}
-
-fn region() -> Region {
-    Region::on_grid(64.0, 0, 0, 256, 256)
-}
-
-fn height(t: Terrain) -> Field {
-    terrain(t, 3, &world(), region())
-}
-
-fn sun() -> SunDir {
-    SunDir::new(300.0, 35.0)
-}
-
-fn light_maps(h: &Field) -> (Field, Field) {
-    let hp = HorizonParams::for_quality(terrane_core::ctx::Quality::Preview, 2000.0);
-    let ao = horizon_scan(h, h.region, None, &hp, None).expect("ao").ao;
-    let lit = sun_shadow(h, h.region, None, &SunShadowParams::new(sun()), None).expect("lit");
-    (ao, lit)
-}
-
-fn renderer_with(g: &Gpu, caps: Caps) -> ViewRenderer {
-    let mut r = ViewRenderer::new(&g.device, &g.queue, FORMAT, caps);
-    r.set_lighting(SkyLighting::new(sun(), Atmosphere::default()));
-    r
-}
 
 /// Hardware caps without MSAA, 128-px pages, a terrain with its light maps.
 fn scene(g: &Gpu, t: Terrain) -> (ViewRenderer, Field) {
@@ -110,15 +40,9 @@ fn scene(g: &Gpu, t: Terrain) -> (ViewRenderer, Field) {
     let mut r = renderer_with(g, caps);
     let h = height(t);
     r.set_terrain_field(&h).expect("terrain");
-    let (ao, lit) = light_maps(&h);
+    let (ao, lit) = light_maps(&h, sun());
     r.set_light_maps(Some(&ao), Some(&lit));
     (r, h)
-}
-
-fn render(g: &Gpu, r: &mut ViewRenderer, cam: &Camera, s: &ViewSettings) -> Vec<u8> {
-    let t = OffscreenTarget::new(&g.device, FORMAT, SIZE);
-    r.render(cam, s, &t.view, t.size);
-    t.read_rgba8(&g.device, &g.queue).expect("readback")
 }
 
 fn render_cam(
@@ -129,10 +53,6 @@ fn render_cam(
 ) -> Vec<u8> {
     let c = cam(r);
     render(g, r, &c, s)
-}
-
-fn iso(r: &ViewRenderer) -> Camera {
-    Camera::isometric(r.scene_bounds(), SIZE[0] as f64 / SIZE[1] as f64)
 }
 
 fn perspective(r: &ViewRenderer) -> Camera {
@@ -155,93 +75,13 @@ fn with_mode(mode: DisplayMode) -> ViewSettings {
     }
 }
 
-fn diff(a: &[u8], b: &[u8], tol: u8) -> (u8, usize) {
-    let mut max = 0u8;
-    let mut n = 0;
-    for (p, q) in a.chunks(4).zip(b.chunks(4)) {
-        let d = p
-            .iter()
-            .zip(q)
-            .map(|(x, y)| x.abs_diff(*y))
-            .max()
-            .unwrap_or(0);
-        max = max.max(d);
-        if d > tol {
-            n += 1;
-        }
-    }
-    (max, n)
-}
-
 fn pixel(px: &[u8], x: u32, y: u32) -> [u8; 4] {
     let i = ((y * SIZE[0] + x) * 4) as usize;
     [px[i], px[i + 1], px[i + 2], px[i + 3]]
 }
 
-fn golden_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/v2")
-}
-
-fn driver(g: &Gpu) -> String {
-    format!(
-        "{} | {} | {}",
-        g.info.name, g.info.driver, g.info.driver_info
-    )
-}
-
-fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let d = png::Decoder::new(std::io::Cursor::new(bytes));
-    let mut r = d.read_info().ok()?;
-    let mut buf = vec![0; r.output_buffer_size()?];
-    let info = r.next_frame(&mut buf).ok()?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return None;
-    }
-    buf.truncate(info.buffer_size());
-    Some((info.width, info.height, buf))
-}
-
-/// Compares an image with its golden; `false` if skipped (driver mismatch).
 fn check_golden(g: &Gpu, name: &str, px: &[u8]) -> bool {
-    let png_bytes = encode_png(SIZE[0], SIZE[1], 4, px).expect("png");
-    if let Ok(dir) = std::env::var("TERRANE_V2_SHOTS") {
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(
-            PathBuf::from(dir).join(format!("m2-V2-{name}.png")),
-            &png_bytes,
-        );
-    }
-    let dir = golden_dir();
-    let man = dir.join("manifest.json");
-    let drv = driver(g);
-    let lp = std::env::var("LP_NUM_THREADS").unwrap_or_default();
-    let png_path = dir.join(format!("{name}.png"));
-    if bless_requested() {
-        std::fs::create_dir_all(&dir).expect("golden dir");
-        let m = format!(
-            "{{\n  \"driver\": {drv:?},\n  \"lp_num_threads\": {lp:?},\n  \"note\": \"viewport goldens are skipped when the driver differs (plan 2.7)\"\n}}\n"
-        );
-        std::fs::write(&man, m).expect("manifest");
-        std::fs::write(&png_path, &png_bytes).expect("golden");
-        println!("blessed {name}");
-        return true;
-    }
-    let m = std::fs::read_to_string(&man).expect("tests/golden/v2/manifest.json (bless first)");
-    if !m.contains(&format!("\"driver\": {drv:?}")) {
-        println!("SKIPPED golden {name}: driver `{drv}` differs from the manifest");
-        return false;
-    }
-    let bytes = std::fs::read(&png_path).expect("golden png (run with TERRANE_BLESS=1)");
-    let (w, h, gold) = decode_png(&bytes).expect("golden is RGBA8 PNG");
-    assert_eq!([w, h], SIZE, "golden size");
-    let (max, n) = diff(px, &gold, 2);
-    if n > 0 {
-        let actual = dir.join(format!("{name}.actual.png"));
-        let _ = std::fs::write(&actual, &png_bytes);
-        panic!("golden {name}: {n} pixels differ by more than 2/255 (max {max}); see {actual:?}");
-    }
-    println!("golden {name}: match (max difference {max}/255)");
-    true
+    common::check_golden(g, GoldenSet::V2, name, px)
 }
 
 /// Water depth of a lake filling the terrain up to `level` metres.

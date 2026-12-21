@@ -3,120 +3,33 @@
 //! Owner: V1. Run with `tools/agent-env.sh V1 app -- cargo test -p terrane-view --test render
 //! -- --test-threads=1` (one device per test; `LP_NUM_THREADS=2` from agent-env).
 //!
-//! Goldens live in `tests/golden/` with `manifest.json` (the adapter's driver string, e.g. the
-//! Mesa version, and `LP_NUM_THREADS`). A test whose driver differs from the manifest is skipped
-//! (printed), not failed (plan 2.7). `TERRANE_BLESS=1` writes the goldens and the manifest.
-//! On a mismatch the actual image is written next to the golden as `<name>.actual.png`.
+//! Goldens live in `tests/golden/` ([`GoldenSet::V1`]; the check and the manifest are described
+//! in `tests/common/mod.rs`).
 
-use std::path::PathBuf;
+mod common;
+
 use std::time::Instant;
 
 use glam::{DVec2, DVec3};
 use terrane_core::field::Field;
-use terrane_core::region::{DRect, Region};
-use terrane_core::world::WorldInfo;
-use terrane_light::horizon::{HorizonParams, horizon_scan};
+use terrane_core::region::Region;
 use terrane_light::pick::Picker;
-use terrane_light::sky::Atmosphere;
-use terrane_light::sun_pos::SunDir;
-use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 use terrane_testkit::fixtures::{Terrain, terrain};
-use terrane_testkit::golden::bless_requested;
-use terrane_testkit::images::encode_png;
 use terrane_view::camera::{Camera, Projection};
-use terrane_view::lighting::SkyLighting;
 use terrane_view::pages::PageId;
 use terrane_view::renderer::{
     Caps, OffscreenTarget, ViewRenderer, ViewSettings, device_descriptor,
 };
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const SIZE: [u32; 2] = [320, 200];
-
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    info: wgpu::AdapterInfo,
-}
-
-/// The first Vulkan adapter (lavapipe here) with the viewport's device descriptor.
-fn gpu() -> Gpu {
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN;
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::None,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        ..Default::default()
-    }))
-    .expect("a Vulkan adapter (lavapipe: VK_ICD_FILENAMES)");
-    let info = adapter.get_info();
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&device_descriptor())).expect("device");
-    Gpu {
-        device,
-        queue,
-        info,
-    }
-}
-
-fn world() -> WorldInfo {
-    WorldInfo {
-        rect: DRect::new(DVec2::ZERO, DVec2::splat(16384.0)),
-        ..WorldInfo::default()
-    }
-}
-
-fn height(t: Terrain) -> Field {
-    terrain(t, 3, &world(), Region::on_grid(64.0, 0, 0, 256, 256))
-}
-
-/// Sun shadow and sky visibility of a field (terrane-light CPU kernels), as the viewport panel
-/// computes them.
-fn light_maps(h: &Field, sun: SunDir) -> (Field, Field) {
-    let hp = HorizonParams::for_quality(terrane_core::ctx::Quality::Preview, 2000.0);
-    let ao = horizon_scan(h, h.region, None, &hp, None).expect("ao").ao;
-    let lit = sun_shadow(h, h.region, None, &SunShadowParams::new(sun), None).expect("lit");
-    (ao, lit)
-}
-
-fn sun() -> SunDir {
-    SunDir::new(300.0, 35.0)
-}
+use common::{
+    FORMAT, GoldenSet, Gpu, SIZE, diff, driver, gpu, height, iso, light_maps, render,
+    renderer_with, sun, world,
+};
 
 fn renderer(g: &Gpu, page_px: u32) -> ViewRenderer {
     let caps = Caps::hardware().with_page_px(page_px);
     let caps = Caps { msaa: 1, ..caps };
-    let mut r = ViewRenderer::new(&g.device, &g.queue, FORMAT, caps);
-    r.set_lighting(SkyLighting::new(sun(), Atmosphere::default()));
-    r
-}
-
-fn render(g: &Gpu, r: &mut ViewRenderer, cam: &Camera, s: &ViewSettings) -> Vec<u8> {
-    let t = OffscreenTarget::new(&g.device, FORMAT, SIZE);
-    r.render(cam, s, &t.view, t.size);
-    let px = t.read_rgba8(&g.device, &g.queue).expect("readback");
-    // TERRANE_VIEW_DUMP=<dir> writes every render (debugging).
-    if let Ok(dir) = std::env::var("TERRANE_VIEW_DUMP") {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let name = std::thread::current()
-            .name()
-            .unwrap_or("render")
-            .replace("::", "_");
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(
-            PathBuf::from(dir).join(format!("{name}_{n:03}.png")),
-            encode_png(SIZE[0], SIZE[1], 4, &px).expect("png"),
-        );
-    }
-    px
-}
-
-fn iso(r: &ViewRenderer) -> Camera {
-    Camera::isometric(r.scene_bounds(), SIZE[0] as f64 / SIZE[1] as f64)
+    renderer_with(g, caps)
 }
 
 fn perspective(r: &ViewRenderer) -> Camera {
@@ -129,86 +42,8 @@ fn perspective(r: &ViewRenderer) -> Camera {
     c
 }
 
-/// Largest channel difference and the number of pixels differing by more than `tol`.
-fn diff(a: &[u8], b: &[u8], tol: u8) -> (u8, usize) {
-    let mut max = 0u8;
-    let mut n = 0;
-    for (p, q) in a.chunks(4).zip(b.chunks(4)) {
-        let d = p
-            .iter()
-            .zip(q)
-            .map(|(x, y)| x.abs_diff(*y))
-            .max()
-            .unwrap_or(0);
-        max = max.max(d);
-        if d > tol {
-            n += 1;
-        }
-    }
-    (max, n)
-}
-
-fn golden_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
-}
-
-fn manifest_driver(g: &Gpu) -> String {
-    format!(
-        "{} | {} | {}",
-        g.info.name, g.info.driver, g.info.driver_info
-    )
-}
-
-fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let d = png::Decoder::new(std::io::Cursor::new(bytes));
-    let mut r = d.read_info().ok()?;
-    let mut buf = vec![0; r.output_buffer_size()?];
-    let info = r.next_frame(&mut buf).ok()?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return None;
-    }
-    buf.truncate(info.buffer_size());
-    Some((info.width, info.height, buf))
-}
-
-/// Compares an image with its golden; `false` if skipped (driver mismatch).
 fn check_golden(g: &Gpu, name: &str, px: &[u8]) -> bool {
-    let dir = golden_dir();
-    let man = dir.join("manifest.json");
-    let driver = manifest_driver(g);
-    let lp = std::env::var("LP_NUM_THREADS").unwrap_or_default();
-    let png_path = dir.join(format!("{name}.png"));
-    if bless_requested() {
-        std::fs::create_dir_all(&dir).expect("golden dir");
-        let m = serde_manifest(&driver, &lp);
-        std::fs::write(&man, m).expect("manifest");
-        std::fs::write(&png_path, encode_png(SIZE[0], SIZE[1], 4, px).expect("png"))
-            .expect("golden");
-        println!("blessed {name}");
-        return true;
-    }
-    let m = std::fs::read_to_string(&man).expect("tests/golden/manifest.json (bless first)");
-    if !m.contains(&format!("\"driver\": {:?}", driver)) {
-        println!("SKIPPED golden {name}: driver `{driver}` differs from the manifest");
-        return false;
-    }
-    let bytes = std::fs::read(&png_path).expect("golden png (run with TERRANE_BLESS=1)");
-    let (w, h, gold) = decode_png(&bytes).expect("golden is RGBA8 PNG");
-    assert_eq!([w, h], SIZE, "golden size");
-    let (max, n) = diff(px, &gold, 2);
-    if n > 0 {
-        let actual = dir.join(format!("{name}.actual.png"));
-        let _ = std::fs::write(&actual, encode_png(SIZE[0], SIZE[1], 4, px).expect("png"));
-        panic!("golden {name}: {n} pixels differ by more than 2/255 (max {max}); see {actual:?}");
-    }
-    println!("golden {name}: match (max difference {max}/255)");
-    true
-}
-
-fn serde_manifest(driver: &str, lp: &str) -> String {
-    format!(
-        "{{\n  \"driver\": {driver:?},\n  \"lp_num_threads\": {lp:?},\n  \"note\": \"viewport goldens are skipped when the driver differs (plan 2.7)\"\n}}\n"
-    )
+    common::check_golden(g, GoldenSet::V1, name, px)
 }
 
 fn distinct_colours(px: &[u8]) -> usize {
@@ -228,7 +63,7 @@ fn device_creation_requests_no_optional_feature() {
     );
     println!(
         "adapter: {} ({:?}, {:?})",
-        manifest_driver(&g),
+        driver(&g),
         g.info.device_type,
         g.info.backend
     );
