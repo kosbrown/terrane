@@ -116,94 +116,116 @@ pub fn trace(
     if levels.len() > MAX_LEVELS {
         return Err(NodeError::bad_param("interval", "too many contour levels"));
     }
-    let (w, h) = (f.w() as usize, f.h() as usize);
-    if w < 2 || h < 2 || levels.is_empty() {
+    if f.w() < 2 || f.h() < 2 || levels.is_empty() {
         return Ok(Vec::new());
     }
+    let lv: Vec<f32> = levels.iter().map(|&l| l as f32).collect();
+    let segs = march_cells(f, &lv, cancel);
+    if cancel() {
+        return Err(NodeError::Cancelled);
+    }
+    let incidence = Incidence::new(&segs);
+    let mut out = stitch_chains(f, &segs, &incidence, &lv);
+    out.sort_by_key(|c| c.level);
+    Ok(out)
+}
+
+/// Marching squares: the segments of every cell and level, in row band order.
+fn march_cells(f: &Field, lv: &[f32], cancel: &(dyn Fn() -> bool + Sync)) -> Vec<Seg> {
+    let (w, h) = (f.w() as usize, f.h() as usize);
     let ch = f.channels.max(1) as usize;
     let data = f.data();
     let at = |x: usize, y: usize| data[(y * w + x) * ch];
-    let lv: Vec<f32> = levels.iter().map(|&l| l as f32).collect();
-    let cells_h = h - 1;
     let wu = w as u64;
-    let bands = par::map_chunks(cells_h, par::BAND_ROWS as usize, |rows| {
+    let bands = par::map_chunks(h - 1, par::BAND_ROWS as usize, |rows| {
         let mut out = Vec::new();
         if cancel() {
             return out;
         }
         for y in rows {
             for x in 0..w - 1 {
-                let v00 = at(x, y);
-                let v10 = at(x + 1, y);
-                let v01 = at(x, y + 1);
-                let v11 = at(x + 1, y + 1);
-                let (lo, hi) = cell_range(v00, v10, v01, v11);
-                // Levels with a crossing: lo < level <= hi (finite corners only; a NaN corner
-                // is low, so the range of the finite ones plus "below everything").
-                let first = lv.partition_point(|&l| l <= lo);
-                for (li, &l) in lv.iter().enumerate().skip(first) {
-                    if l > hi {
-                        break;
-                    }
-                    cell_segments(
-                        [v00, v10, v01, v11],
-                        l,
-                        [
-                            h_edge(wu, x as u64, y as u64),
-                            v_edge(wu, x as u64 + 1, y as u64),
-                            h_edge(wu, x as u64, y as u64 + 1),
-                            v_edge(wu, x as u64, y as u64),
-                        ],
-                        li as u32,
-                        &mut out,
-                    );
-                }
+                let corners = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
+                let (x, y) = (x as u64, y as u64);
+                let edges = [
+                    h_edge(wu, x, y),
+                    v_edge(wu, x + 1, y),
+                    h_edge(wu, x, y + 1),
+                    v_edge(wu, x, y),
+                ];
+                cell_level_segments(corners, edges, lv, &mut out);
             }
         }
         out
     });
-    if cancel() {
-        return Err(NodeError::Cancelled);
+    bands.into_iter().flatten().collect()
+}
+
+/// The segments of one cell (corners `[v00, v10, v01, v11]`, edges bottom, right, top, left)
+/// for every level it crosses.
+fn cell_level_segments(corners: [f32; 4], edges: [u64; 4], lv: &[f32], out: &mut Vec<Seg>) {
+    let [v00, v10, v01, v11] = corners;
+    let (lo, hi) = cell_range(v00, v10, v01, v11);
+    // Levels with a crossing: lo < level <= hi (finite corners only; a NaN corner is low, so
+    // the range of the finite ones plus "below everything").
+    let first = lv.partition_point(|&l| l <= lo);
+    for (li, &l) in lv.iter().enumerate().skip(first) {
+        if l > hi {
+            break;
+        }
+        cell_segments(corners, l, edges, li as u32, out);
     }
-    let segs: Vec<Seg> = bands.into_iter().flatten().collect();
-    // Edge incidence, sorted by (level, edge, segment).
-    let mut inc: Vec<(u32, u64, u32)> = Vec::with_capacity(segs.len() * 2);
-    for (i, s) in segs.iter().enumerate() {
-        inc.push((s.level, s.a, i as u32));
-        inc.push((s.level, s.b, i as u32));
+}
+
+/// Which segments touch each (level, edge): incidences sorted by (level, edge, segment).
+struct Incidence {
+    sorted: Vec<(u32, u64, u32)>,
+}
+
+impl Incidence {
+    fn new(segs: &[Seg]) -> Self {
+        let mut sorted = Vec::with_capacity(segs.len() * 2);
+        for (i, s) in segs.iter().enumerate() {
+            sorted.push((s.level, s.a, i as u32));
+            sorted.push((s.level, s.b, i as u32));
+        }
+        sorted.sort_unstable();
+        Incidence { sorted }
     }
-    inc.sort_unstable();
-    // For each incidence: the other segment on the same (level, edge), if any.
-    let find = |level: u32, edge: u64, not: u32| -> Option<u32> {
-        let start = inc.partition_point(|e| (e.0, e.1) < (level, edge));
-        inc[start..]
+
+    /// The incidences of one (level, edge).
+    fn run(&self, level: u32, edge: u64) -> impl Iterator<Item = &(u32, u64, u32)> {
+        let start = self.sorted.partition_point(|e| (e.0, e.1) < (level, edge));
+        self.sorted[start..]
             .iter()
-            .take_while(|e| e.0 == level && e.1 == edge)
-            .find(|e| e.2 != not)
-            .map(|e| e.2)
-    };
-    let degree = |level: u32, edge: u64| -> usize {
-        let start = inc.partition_point(|e| (e.0, e.1) < (level, edge));
-        inc[start..]
-            .iter()
-            .take_while(|e| e.0 == level && e.1 == edge)
-            .count()
-    };
-    let point = |edge: u64, level: f32| -> [f64; 2] { edge_point(f, edge, level) };
+            .take_while(move |e| e.0 == level && e.1 == edge)
+    }
+
+    /// The other segment on the same (level, edge) as segment `not`, if any.
+    fn other(&self, level: u32, edge: u64, not: u32) -> Option<u32> {
+        self.run(level, edge).find(|e| e.2 != not).map(|e| e.2)
+    }
+
+    /// The number of segments on (level, edge): 1 on the border, 2 inside the grid.
+    fn degree(&self, level: u32, edge: u64) -> usize {
+        self.run(level, edge).count()
+    }
+}
+
+/// Joins the segments into polylines by their shared edges. Open chains first (they start at a
+/// border edge, degree 1), then loops; both in incidence order, so the result is deterministic.
+fn stitch_chains(f: &Field, segs: &[Seg], incidence: &Incidence, lv: &[f32]) -> Vec<Contour> {
     let mut used = vec![false; segs.len()];
     let mut out = Vec::new();
-    // Open chains first (start at a border edge, degree 1), then loops; both in incidence
-    // order, so the result is deterministic.
     for pass in 0..2 {
-        for &(level, edge, si) in &inc {
+        for &(level, edge, si) in &incidence.sorted {
             if used[si as usize] {
                 continue;
             }
-            if pass == 0 && degree(level, edge) != 1 {
+            if pass == 0 && incidence.degree(level, edge) != 1 {
                 continue;
             }
             let l = lv[level as usize];
-            let mut pts = vec![point(edge, l)];
+            let mut pts = vec![edge_point(f, edge, l)];
             let mut cur = si;
             let mut entry = edge;
             let start_edge = edge;
@@ -216,8 +238,8 @@ pub fn trace(
                     closed = true;
                     break;
                 }
-                pts.push(point(exit, l));
-                match find(level, exit, cur) {
+                pts.push(edge_point(f, exit, l));
+                match incidence.other(level, exit, cur) {
                     Some(n) if !used[n as usize] => {
                         cur = n;
                         entry = exit;
@@ -232,8 +254,7 @@ pub fn trace(
             });
         }
     }
-    out.sort_by_key(|c| c.level);
-    Ok(out)
+    out
 }
 
 /// The finite min and max of a cell's corners (NaN corners ignored; all NaN gives an empty
