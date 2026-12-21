@@ -303,67 +303,104 @@ mod tests {
         assert!(decode_field(b"{}\n").is_err());
     }
 
-    #[test]
-    fn bless_flow_for_fields() {
+    const RAMP: &str = "sub/ramp";
+
+    /// A golden store in a fresh directory (bless off) that holds [`field`] as `sub/ramp`.
+    fn blessed_golden() -> (tempfile::TempDir, Golden, Field) {
         let dir = tempfile::tempdir().unwrap();
         let g = Golden::new(dir.path()).with_bless(false);
         let f = field();
-        // missing without bless
-        match g.check_field("sub/ramp", &f, 0.0) {
+        let b = g.clone().with_bless(true);
+        assert_eq!(
+            b.check_field(RAMP, &f, 0.0).unwrap(),
+            GoldenOutcome::Blessed
+        );
+        (dir, g, f)
+    }
+
+    /// `f` with one value raised by 0.01.
+    fn nudged(f: &Field) -> Field {
+        let mut h = f.clone();
+        h.data_mut()[3] += 0.01;
+        h
+    }
+
+    #[test]
+    fn missing_golden_without_bless_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = Golden::new(dir.path()).with_bless(false);
+        match g.check_field(RAMP, &field(), 0.0) {
             Err(GoldenError::Missing { path }) => assert!(path.ends_with("sub/ramp.tgf")),
             other => panic!("{other:?}"),
         }
-        // bless writes
-        let b = g.clone().with_bless(true);
-        assert!(b.bless());
-        assert_eq!(
-            b.check_field("sub/ramp", &f, 0.0).unwrap(),
-            GoldenOutcome::Blessed
-        );
-        assert!(g.field_path("sub/ramp").exists());
-        // then it matches
-        assert_eq!(
-            g.check_field("sub/ramp", &f, 0.0).unwrap(),
-            GoldenOutcome::Match
-        );
-        // a small change fails bit-exact, passes with a tolerance
-        let mut h = f.clone();
-        h.data_mut()[3] += 0.01;
+    }
+
+    #[test]
+    fn bless_writes_then_matches() {
+        let (_dir, g, f) = blessed_golden();
+        assert!(g.clone().with_bless(true).bless());
+        assert!(g.field_path(RAMP).exists());
+        assert_eq!(g.check_field(RAMP, &f, 0.0).unwrap(), GoldenOutcome::Match);
+    }
+
+    #[test]
+    fn small_change_needs_a_tolerance() {
+        let (_dir, g, f) = blessed_golden();
+        let h = nudged(&f);
         assert!(matches!(
-            g.check_field("sub/ramp", &h, 0.0),
+            g.check_field(RAMP, &h, 0.0),
             Err(GoldenError::Mismatch { .. })
         ));
-        assert_eq!(
-            g.check_field("sub/ramp", &h, 1e-3).unwrap(),
-            GoldenOutcome::Match
-        );
-        // another region or unit is a mismatch
+        assert_eq!(g.check_field(RAMP, &h, 1e-3).unwrap(), GoldenOutcome::Match);
+    }
+
+    #[test]
+    fn other_region_or_unit_is_a_mismatch() {
+        let (_dir, g, f) = blessed_golden();
         let mut moved = f.clone();
         moved.region = Region::on_grid(2.0, -2, 7, 5, 4);
         assert!(matches!(
-            g.check_field("sub/ramp", &moved, 1.0),
+            g.check_field(RAMP, &moved, 1.0),
             Err(GoldenError::Mismatch { .. })
         ));
         assert!(matches!(
-            g.check_field("sub/ramp", &f.clone().with_unit(Unit::Ratio), 1.0),
+            g.check_field(RAMP, &f.clone().with_unit(Unit::Ratio), 1.0),
             Err(GoldenError::Mismatch { .. })
         ));
-        // re-bless replaces
+    }
+
+    #[test]
+    fn rebless_replaces() {
+        let (_dir, g, f) = blessed_golden();
+        let h = nudged(&f);
         assert_eq!(
-            b.check_field("sub/ramp", &h, 0.0).unwrap(),
+            g.clone()
+                .with_bless(true)
+                .check_field(RAMP, &h, 0.0)
+                .unwrap(),
             GoldenOutcome::Blessed
         );
-        assert_eq!(
-            g.check_field("sub/ramp", &h, 0.0).unwrap(),
-            GoldenOutcome::Match
-        );
-        // corrupt file
-        std::fs::write(g.field_path("sub/ramp"), b"junk").unwrap();
+        assert_eq!(g.check_field(RAMP, &h, 0.0).unwrap(), GoldenOutcome::Match);
+    }
+
+    #[test]
+    fn corrupt_file_is_a_format_error() {
+        let (_dir, g, f) = blessed_golden();
+        std::fs::write(g.field_path(RAMP), b"junk").unwrap();
         assert!(matches!(
-            g.check_field("sub/ramp", &h, 0.0),
+            g.check_field(RAMP, &f, 0.0),
             Err(GoldenError::Format { .. })
         ));
-        // no temporary files left
+    }
+
+    #[test]
+    fn bless_leaves_no_temporary_files() {
+        let (dir, g, f) = blessed_golden();
+        let b = g.clone().with_bless(true);
+        assert_eq!(
+            b.check_field(RAMP, &nudged(&f), 0.0).unwrap(),
+            GoldenOutcome::Blessed
+        );
         let left: Vec<_> = std::fs::read_dir(dir.path().join("sub"))
             .unwrap()
             .map(|e| e.unwrap().file_name())
