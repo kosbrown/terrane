@@ -362,6 +362,14 @@ impl ExportSettings {
     /// they can be written).
     pub fn problems(&self) -> Vec<String> {
         let mut v = Vec::new();
+        self.name_problems(&mut v);
+        self.format_problems(&mut v);
+        self.naming_problems(&mut v);
+        v
+    }
+
+    /// The file name may use only letters, digits, dashes, dots and underscores.
+    fn name_problems(&self, v: &mut Vec<String>) {
         let name = self.name_or_default();
         if !name
             .chars()
@@ -372,6 +380,10 @@ impl ExportSettings {
                 "The name `{name}` may use only letters, digits, dashes, dots and underscores."
             ));
         }
+    }
+
+    /// The format must suit the port, and the bit depth must suit the format.
+    fn format_problems(&self, v: &mut Vec<String>) {
         let fmt_ok = match self.port {
             Port::Points => matches!(self.format, Format::Csv | Format::PlyPoints),
             Port::Height => !matches!(self.format, Format::Webp | Format::Csv | Format::PlyPoints),
@@ -390,33 +402,37 @@ impl ExportSettings {
                 label_of(PORTS, self.port.id()),
                 label_of(FORMATS, self.format.id())
             ));
-        } else {
-            let depths = self.depths();
-            if !depths.is_empty() && !depths.contains(&self.depth) {
-                v.push(format!(
-                    "{} cannot hold {} values here; use {}.",
-                    label_of(FORMATS, self.format.id()),
-                    label_of(DEPTHS, self.depth.id()),
-                    depths
-                        .iter()
-                        .map(|d| label_of(DEPTHS, d.id()))
-                        .collect::<Vec<_>>()
-                        .join(" or ")
-                ));
-            }
+            return;
         }
+        let depths = self.depths();
+        if !depths.is_empty() && !depths.contains(&self.depth) {
+            v.push(format!(
+                "{} cannot hold {} values here; use {}.",
+                label_of(FORMATS, self.format.id()),
+                label_of(DEPTHS, self.depth.id()),
+                depths
+                    .iter()
+                    .map(|d| label_of(DEPTHS, d.id()))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            ));
+        }
+    }
+
+    /// Tiles need a raster port and a naming pattern with position tokens; no naming pattern
+    /// may name folders or unknown tokens.
+    fn naming_problems(&self, v: &mut Vec<String>) {
+        let n = self.naming_or_default();
         if self.layout == Layout::Tiles {
             if self.is_mesh() || self.port == Port::Points {
                 v.push("Meshes and points are written as one file, not as tiles.".into());
             }
-            let n = self.naming_or_default();
             let xy = n.contains("{x}") && n.contains("{y}");
             let rc = n.contains("{row}") && n.contains("{col}");
             if !(xy || rc) {
                 v.push("Tile names need {x} and {y}, or {row} and {col}.".into());
             }
         }
-        let n = self.naming_or_default();
         if n.contains('/') || n.contains('\\') || n.contains("..") {
             v.push("The naming pattern must not contain folders.".into());
         }
@@ -430,7 +446,6 @@ impl ExportSettings {
                 NAMING_TOKENS.join(" ")
             ));
         }
-        v
     }
 
     /// The file name (without extension) of a tile or of the single file: the template with
