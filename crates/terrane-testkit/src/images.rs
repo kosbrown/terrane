@@ -50,6 +50,10 @@ fn north_up_index(w: usize, h: usize, x: usize, y: usize) -> usize {
 /// Lambert hillshade of channel 0 (heights in metres, pixel size from the region): one byte per
 /// pixel, north-up, `255 * max(0, n . l)`. Slopes use central differences (one-sided at the
 /// edges). Non-finite heights give 0.
+///
+/// The CLI has its own hillshade (`terrane-cli` `cmd::eval::hillshade`: fixed sun as exact
+/// constants, no libm). The two are kept apart on purpose: merging them would change the bits
+/// of the testkit goldens or of the CLI hillshade PNG.
 pub fn hillshade(f: &Field, o: ShadeOpts) -> Vec<u8> {
     let (w, h) = (f.region.w as usize, f.region.h as usize);
     let ch = f.channels as usize;

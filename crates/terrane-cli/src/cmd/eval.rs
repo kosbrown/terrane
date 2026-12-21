@@ -842,6 +842,10 @@ const SUN: [f64; 3] = [-0.5, 0.5, std::f64::consts::FRAC_1_SQRT_2];
 /// Lambert shading of the surface normal from central differences (one-sided at the borders,
 /// clamped), sun from the north-west at 45 degrees; flat ground is `round(255 / sqrt 2)` = 180.
 /// Only `+ - * / sqrt` in f64: the same bits on every machine.
+///
+/// `terrane_testkit::images::hillshade` is a separate Lambert shade for test images (settable
+/// sun, std trig). They are not merged: this one must stay libm-free with its exact sun, and
+/// merging would change the bits of the CLI hillshade PNG or of the testkit goldens.
 pub fn hillshade(f: &Field) -> Vec<u8> {
     let (w, h) = (f.w() as i64, f.h() as i64);
     let px = f.region.px;
@@ -1706,9 +1710,11 @@ mod tests {
         setup.compute = Some(gs.with_strict(true));
         assert!(setup.backend_name().starts_with("gpu/"));
         // the PNG tolerance: the kernel's, plus one 16-bit quantisation step
+        /// One step of a 16-bit PNG over the normalised range 0..1.
+        const PNG16_STEP: f32 = 1.0 / 65535.0;
         let png_tol = GpuTol {
-            max_abs: GpuTol::SMOOTH.max_abs + 1.0 / 65535.0,
-            rms: GpuTol::SMOOTH.rms + 1.0 / 65535.0,
+            max_abs: GpuTol::SMOOTH.max_abs + PNG16_STEP,
+            rms: GpuTol::SMOOTH.rms + PNG16_STEP,
             outlier_fraction: 0.0,
         };
         let p = landscape();
