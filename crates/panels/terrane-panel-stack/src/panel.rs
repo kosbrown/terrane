@@ -560,16 +560,7 @@ impl StackPanel {
         controls::focus_ring(ui, row, &resp);
         // grip (six dots), category square, title
         let grip = pos2(row.left() + 12.0, row.center().y);
-        for (dx, dy) in [
-            (-2.5, -4.0),
-            (2.5, -4.0),
-            (-2.5, 0.0),
-            (2.5, 0.0),
-            (-2.5, 4.0),
-            (2.5, 4.0),
-        ] {
-            p.circle_filled(grip + vec2(dx, dy), 1.1, t.text_secondary);
-        }
+        controls::paint_grip(&p, grip, 2.5, 1.1, t.text_secondary);
         let cat = spec.map_or("", |s| s.category);
         let sq = Rect::from_center_size(
             pos2(row.left() + 28.0, row.center().y),

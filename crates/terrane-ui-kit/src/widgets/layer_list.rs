@@ -21,14 +21,14 @@
 //! field); and `Add layer` (button).
 
 use egui::{
-    Align, CornerRadius, DragValue, EventFilter, Key, Layout, Pos2, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, CornerRadius, DragValue, EventFilter, Id, Key, Layout, Pos2, Rect, Response, Role,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
 use crate::fonts::TextRole;
 use crate::hit::{HitEntry, HitRegistry, HitRole};
 use crate::icons::{self, Icon};
-use crate::theme::controls::{Button, focus_ring};
+use crate::theme::controls::{Button, focus_ring, paint_grip};
 use crate::theme::tokens;
 use crate::tokens::metrics;
 use crate::widgets::context_menu::context_menu;
@@ -227,7 +227,6 @@ impl<'a> LayerList<'a> {
 
         let out = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = ROW_GAP;
-            let w = ui.available_width().max(200.0);
             let n = rows.len();
             if n == 0 {
                 if let Some(b) = EmptyState::new(Icon::Layers, "No layers", "Add a layer to start.")
@@ -241,17 +240,7 @@ impl<'a> LayerList<'a> {
                 }
                 return;
             }
-            // Reserve the rows, then interact.
-            let mut rects = Vec::with_capacity(n);
-            for _ in 0..n {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(w, ROW_HEIGHT), Sense::hover());
-                rects.push(r);
-            }
-            let mut row_resp: Vec<Response> = Vec::with_capacity(n);
-            for (pos, r) in rects.iter().enumerate() {
-                let i = flip(n, pos, top_is_last);
-                row_resp.push(ui.interact(*r, base.with(("row", i)), Sense::click_and_drag()));
-            }
+            let (rects, row_resp) = reserve_rows(ui, base, n, top_is_last);
             if let Some(f) = st.focus_next.take()
                 && f < n
             {
@@ -292,179 +281,27 @@ impl<'a> LayerList<'a> {
                         });
                     }
                 }
-                if resp.has_focus() {
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            resp.id,
-                            EventFilter {
-                                vertical_arrows: true,
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    let (up, down, alt, del) = ui.input(|inp| {
-                        (
-                            inp.key_pressed(Key::ArrowUp),
-                            inp.key_pressed(Key::ArrowDown),
-                            inp.modifiers.alt,
-                            inp.key_pressed(Key::Delete),
-                        )
-                    });
-                    if up || down {
-                        if let Some(j) = step_index(n, i, up, top_is_last) {
-                            if alt {
-                                action = Some(Action::Move(i, j));
-                            } else {
-                                *selected = Some(j);
-                                events.push(LayerEvent::Selected(j));
-                                st.focus_next = Some(j);
-                            }
-                        }
-                    } else if del {
-                        action = Some(Action::Remove(i));
+                match row_keys(ui, resp, n, i, top_is_last) {
+                    Some(RowKey::Select(j)) => {
+                        *selected = Some(j);
+                        events.push(LayerEvent::Selected(j));
+                        st.focus_next = Some(j);
                     }
+                    Some(RowKey::Act(a)) => action = Some(a),
+                    None => {}
                 }
-                let _ = context_menu(ui, resp, |menu| {
-                    let up = step_index(n, i, true, top_is_last);
-                    let down = step_index(n, i, false, top_is_last);
-                    if let Some(j) = up {
-                        if menu.item("Move up", Some("Alt Up")).clicked() {
-                            action = Some(Action::Move(i, j));
-                        }
-                    } else {
-                        menu.disabled("Move up", Some("Alt Up"));
-                    }
-                    if let Some(j) = down {
-                        if menu.item("Move down", Some("Alt Down")).clicked() {
-                            action = Some(Action::Move(i, j));
-                        }
-                    } else {
-                        menu.disabled("Move down", Some("Alt Down"));
-                    }
-                    if n < max {
-                        if menu.item("Duplicate", None).clicked() {
-                            action = Some(Action::Duplicate(i));
-                        }
-                    } else {
-                        menu.disabled("Duplicate", None);
-                    }
-                    if menu.item("Show source", None).clicked() {
-                        action = Some(Action::ShowSource(i));
-                    }
-                    menu.separator();
-                    if menu.destructive("Delete", Some("Delete")).clicked() {
-                        action = Some(Action::Remove(i));
-                    }
-                });
+                if let Some(a) = row_menu(ui, resp, n, i, top_is_last, max) {
+                    action = Some(a);
+                }
             }
 
-            // Rows: background, then controls in a child UI.
             for (pos, r) in rects.iter().enumerate() {
                 let i = flip(n, pos, top_is_last);
                 let resp = &row_resp[pos];
                 let sel = *selected == Some(i);
                 let dragging = st.dragging == Some(i) && resp.dragged();
-                let fill = if dragging || sel {
-                    t.tint_over(t.card)
-                } else if resp.hovered() {
-                    t.row_hover
-                } else {
-                    t.card
-                };
-                let border = if sel { t.accent } else { t.separator };
-                ui.painter().rect(
-                    *r,
-                    CornerRadius::same(metrics::RADIUS_CONTROL),
-                    fill,
-                    Stroke::new(metrics::BORDER, border),
-                    StrokeKind::Inside,
-                );
-                if resp.has_focus() {
-                    focus_ring(ui, *r, resp);
-                }
-                // Grip: two columns of three dots.
-                let g = Pos2::new(r.left() + 10.0, r.center().y);
-                for dx in [-2.0, 2.0] {
-                    for dy in [-4.0, 0.0, 4.0] {
-                        ui.painter()
-                            .circle_filled(g + Vec2::new(dx, dy), 1.2, t.text_secondary);
-                    }
-                }
-                let row = &mut rows[i];
-                let inner = Rect::from_min_max(
-                    Pos2::new(r.left() + 20.0, r.top()),
-                    Pos2::new(r.right() - 4.0, r.bottom()),
-                );
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(Align::Center)),
-                );
-                child.spacing_mut().item_spacing.x = 4.0;
-                let mut row_changed = false;
-                // Visible.
-                let vl = format!("{} visible", row.name);
-                if small_toggle(&mut child, &vl, &mut row.visible, Glyph::Eye) {
-                    row_changed = true;
-                }
-                // Solo.
-                let sl = format!("{} solo", row.name);
-                if small_toggle(&mut child, &sl, &mut row.solo, Glyph::Solo) {
-                    row_changed = true;
-                }
-                // Right part first (right-to-left), then the name in what is left.
-                let name = row.name.clone();
-                child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let ol = format!("{name} opacity");
-                    let o = ui
-                        .add_sized(
-                            Vec2::new(44.0, metrics::MIN_TARGET),
-                            DragValue::new(&mut row.opacity)
-                                .range(0.0..=100.0)
-                                .speed(1.0)
-                                .fixed_decimals(0),
-                        )
-                        .accessible_name(ol.as_str());
-                    if o.changed() {
-                        row_changed = true;
-                    }
-                    HitRegistry::register(
-                        ui.ctx(),
-                        HitEntry::from_response(ol.as_str(), HitRole::NumberField, &o)
-                            .with_value(format!("{:.0}", row.opacity)),
-                    );
-                    if !blend_modes.is_empty() {
-                        let bl = format!("{name} blend");
-                        if ui
-                            .add(PopupMenu::new(bl, &mut row.blend, blend_modes).width(88.0))
-                            .changed()
-                        {
-                            row_changed = true;
-                        }
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        let color = if row.visible {
-                            t.text
-                        } else {
-                            t.text_secondary
-                        };
-                        let g = ui.painter().layout(
-                            name.clone(),
-                            TextRole::Body.font(),
-                            color,
-                            ui.available_width().max(8.0),
-                        );
-                        let y = r.center().y - g.size().y * 0.5;
-                        let x = ui.max_rect().left() + 4.0;
-                        ui.painter().with_clip_rect(ui.max_rect()).galley(
-                            Pos2::new(x, y),
-                            g,
-                            color,
-                        );
-                    });
-                });
-                if row_changed {
+                paint_row_background(ui, *r, resp, sel, dragging);
+                if row_controls(ui, *r, &mut rows[i], blend_modes) {
                     events.push(LayerEvent::Changed(i));
                 }
                 resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, sel, &rows[i].name));
@@ -484,29 +321,9 @@ impl<'a> LayerList<'a> {
                     Stroke::new(2.0, t.accent),
                 );
             }
-
-            // Footer.
-            ui.horizontal(|ui| {
-                let add = ui.add_enabled(
-                    n < max,
-                    Button::new("Add layer").icon(Icon::Plus).dense(true),
-                );
-                if add.clicked() {
-                    action = Some(Action::Add);
-                }
-                let note = if top_is_last {
-                    format!("{n} of {max} · top is last")
-                } else {
-                    format!("{n} of {max}")
-                };
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(TextRole::Caption.rich(&note).color(t.text_secondary))
-                            .selectable(false),
-                    );
-                });
-            });
-
+            if footer_ui(ui, n, max, top_is_last) {
+                action = Some(Action::Add);
+            }
             if let Some(a) = action {
                 apply(a, rows, selected, &mut events, &mut st, max);
             }
@@ -518,6 +335,243 @@ impl<'a> LayerList<'a> {
         }
         LayerListOutput { response, events }
     }
+}
+
+/// Reserve the rectangles of the `n` rows (top to bottom), then make each one interactive with
+/// the id of the item it shows.
+fn reserve_rows(ui: &mut Ui, base: Id, n: usize, top_is_last: bool) -> (Vec<Rect>, Vec<Response>) {
+    let w = ui.available_width().max(200.0);
+    let mut rects = Vec::with_capacity(n);
+    for _ in 0..n {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(w, ROW_HEIGHT), Sense::hover());
+        rects.push(r);
+    }
+    let mut row_resp: Vec<Response> = Vec::with_capacity(n);
+    for (pos, r) in rects.iter().enumerate() {
+        let i = flip(n, pos, top_is_last);
+        row_resp.push(ui.interact(*r, base.with(("row", i)), Sense::click_and_drag()));
+    }
+    (rects, row_resp)
+}
+
+/// What a key on a focused row asks for.
+enum RowKey {
+    /// Up or Down: select (and focus) another item.
+    Select(usize),
+    /// Alt Up, Alt Down or Delete: move or remove the item.
+    Act(Action),
+}
+
+/// The keys of the focused row `i` (the arrows stay with the row, not the focus order).
+fn row_keys(ui: &Ui, resp: &Response, n: usize, i: usize, top_is_last: bool) -> Option<RowKey> {
+    if !resp.has_focus() {
+        return None;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            resp.id,
+            EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        )
+    });
+    let (up, down, alt, del) = ui.input(|inp| {
+        (
+            inp.key_pressed(Key::ArrowUp),
+            inp.key_pressed(Key::ArrowDown),
+            inp.modifiers.alt,
+            inp.key_pressed(Key::Delete),
+        )
+    });
+    if up || down {
+        let j = step_index(n, i, up, top_is_last)?;
+        Some(if alt {
+            RowKey::Act(Action::Move(i, j))
+        } else {
+            RowKey::Select(j)
+        })
+    } else if del {
+        Some(RowKey::Act(Action::Remove(i)))
+    } else {
+        None
+    }
+}
+
+/// The context menu of row `i`: Move up, Move down, Duplicate, Show source and Delete.
+fn row_menu(
+    ui: &Ui,
+    resp: &Response,
+    n: usize,
+    i: usize,
+    top_is_last: bool,
+    max: usize,
+) -> Option<Action> {
+    let mut action = None;
+    let _ = context_menu(ui, resp, |menu| {
+        let up = step_index(n, i, true, top_is_last);
+        let down = step_index(n, i, false, top_is_last);
+        if let Some(j) = up {
+            if menu.item("Move up", Some("Alt Up")).clicked() {
+                action = Some(Action::Move(i, j));
+            }
+        } else {
+            menu.disabled("Move up", Some("Alt Up"));
+        }
+        if let Some(j) = down {
+            if menu.item("Move down", Some("Alt Down")).clicked() {
+                action = Some(Action::Move(i, j));
+            }
+        } else {
+            menu.disabled("Move down", Some("Alt Down"));
+        }
+        if n < max {
+            if menu.item("Duplicate", None).clicked() {
+                action = Some(Action::Duplicate(i));
+            }
+        } else {
+            menu.disabled("Duplicate", None);
+        }
+        if menu.item("Show source", None).clicked() {
+            action = Some(Action::ShowSource(i));
+        }
+        menu.separator();
+        if menu.destructive("Delete", Some("Delete")).clicked() {
+            action = Some(Action::Remove(i));
+        }
+    });
+    action
+}
+
+/// The card of a row (tinted when selected or dragged), its focus ring and its grip.
+fn paint_row_background(ui: &Ui, r: Rect, resp: &Response, sel: bool, dragging: bool) {
+    let t = tokens(ui.ctx());
+    let fill = if dragging || sel {
+        t.tint_over(t.card)
+    } else if resp.hovered() {
+        t.row_hover
+    } else {
+        t.card
+    };
+    let border = if sel { t.accent } else { t.separator };
+    ui.painter().rect(
+        r,
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        fill,
+        Stroke::new(metrics::BORDER, border),
+        StrokeKind::Inside,
+    );
+    if resp.has_focus() {
+        focus_ring(ui, r, resp);
+    }
+    paint_grip(
+        ui.painter(),
+        Pos2::new(r.left() + 10.0, r.center().y),
+        2.0,
+        1.2,
+        t.text_secondary,
+    );
+}
+
+/// The controls of a row in a child UI: Visible and Solo on the left; opacity and blend mode on
+/// the right (laid out first, right to left); the name in what is left. Returns whether a
+/// control changed the row.
+fn row_controls(ui: &mut Ui, r: Rect, row: &mut LayerRow, blend_modes: &[&str]) -> bool {
+    let t = tokens(ui.ctx());
+    let inner = Rect::from_min_max(
+        Pos2::new(r.left() + 20.0, r.top()),
+        Pos2::new(r.right() - 4.0, r.bottom()),
+    );
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 4.0;
+    let mut row_changed = false;
+    let vl = format!("{} visible", row.name);
+    if small_toggle(&mut child, &vl, &mut row.visible, Glyph::Eye) {
+        row_changed = true;
+    }
+    let sl = format!("{} solo", row.name);
+    if small_toggle(&mut child, &sl, &mut row.solo, Glyph::Solo) {
+        row_changed = true;
+    }
+    let name = row.name.clone();
+    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let ol = format!("{name} opacity");
+        let o = ui
+            .add_sized(
+                Vec2::new(44.0, metrics::MIN_TARGET),
+                DragValue::new(&mut row.opacity)
+                    .range(0.0..=100.0)
+                    .speed(1.0)
+                    .fixed_decimals(0),
+            )
+            .accessible_name(ol.as_str());
+        if o.changed() {
+            row_changed = true;
+        }
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(ol.as_str(), HitRole::NumberField, &o)
+                .with_value(format!("{:.0}", row.opacity)),
+        );
+        if !blend_modes.is_empty() {
+            let bl = format!("{name} blend");
+            if ui
+                .add(PopupMenu::new(bl, &mut row.blend, blend_modes).width(88.0))
+                .changed()
+            {
+                row_changed = true;
+            }
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let color = if row.visible {
+                t.text
+            } else {
+                t.text_secondary
+            };
+            let g = ui.painter().layout(
+                name.clone(),
+                TextRole::Body.font(),
+                color,
+                ui.available_width().max(8.0),
+            );
+            let y = r.center().y - g.size().y * 0.5;
+            let x = ui.max_rect().left() + 4.0;
+            ui.painter()
+                .with_clip_rect(ui.max_rect())
+                .galley(Pos2::new(x, y), g, color);
+        });
+    });
+    row_changed
+}
+
+/// The footer: "Add layer" (disabled at the limit) and the count. Returns whether Add was
+/// clicked.
+fn footer_ui(ui: &mut Ui, n: usize, max: usize, top_is_last: bool) -> bool {
+    let t = tokens(ui.ctx());
+    ui.horizontal(|ui| {
+        let add = ui.add_enabled(
+            n < max,
+            Button::new("Add layer").icon(Icon::Plus).dense(true),
+        );
+        let note = if top_is_last {
+            format!("{n} of {max} · top is last")
+        } else {
+            format!("{n} of {max}")
+        };
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(
+                egui::Label::new(TextRole::Caption.rich(&note).color(t.text_secondary))
+                    .selectable(false),
+            );
+        });
+        add.clicked()
+    })
+    .inner
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
