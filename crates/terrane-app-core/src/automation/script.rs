@@ -408,54 +408,15 @@ pub fn parse_step(v: &Value) -> Result<(StepKind, f64), String> {
         }
         "click" => {
             extra(&["button", "count", "modifiers", "force"])?;
-            let count = match o.get("count") {
-                None => 1,
-                Some(c) => c
-                    .as_u64()
-                    .filter(|c| (1..=3).contains(c))
-                    .ok_or("`count` must be 1, 2 or 3")? as u32,
-            };
-            StepKind::Click {
-                target: parse_target(body)?,
-                button: parse_button(o.get("button"))?,
-                count,
-                modifiers: parse_modifiers(o.get("modifiers"))?,
-                force: o.get("force").and_then(Value::as_bool).unwrap_or(false),
-            }
+            parse_click(o, body)?
         }
         "drag" => {
             extra(&[])?;
-            let b = body.as_object().ok_or("`drag` must be an object")?;
-            for k in b.keys() {
-                if !["from", "to", "button", "steps", "modifiers"].contains(&k.as_str()) {
-                    return Err(format!("`drag`: unknown key `{k}`"));
-                }
-            }
-            let steps = match b.get("steps") {
-                None => 8,
-                Some(s) => s
-                    .as_u64()
-                    .filter(|s| (1..=1000).contains(s))
-                    .ok_or("`drag.steps` must be 1 ... 1000")? as u32,
-            };
-            StepKind::Drag {
-                from: parse_target(b.get("from").ok_or("`drag` needs `from`")?)?,
-                to: parse_target(b.get("to").ok_or("`drag` needs `to`")?)?,
-                button: parse_button(b.get("button"))?,
-                steps,
-                modifiers: parse_modifiers(b.get("modifiers"))?,
-            }
+            parse_drag(body)?
         }
         "key" => {
             extra(&[])?;
-            let s = body
-                .as_str()
-                .ok_or("`key` must be a chord like \"Ctrl+Z\"")?;
-            let chord = Chord::parse(s).ok_or_else(|| format!("`key`: unknown chord {s:?}"))?;
-            StepKind::Key {
-                chord,
-                text: s.to_string(),
-            }
+            parse_key(body)?
         }
         "type" => {
             extra(&[])?;
@@ -463,18 +424,7 @@ pub fn parse_step(v: &Value) -> Result<(StepKind, f64), String> {
         }
         "scroll" => {
             extra(&[])?;
-            let b = body.as_object().ok_or("`scroll` must be an object")?;
-            let at = match b.get("at") {
-                Some(t) => parse_target(t)?,
-                None => return Err("`scroll` needs `at` (a target)".into()),
-            };
-            let delta = parse_vec2(b.get("delta").ok_or("`scroll` needs `delta` [dx, dy]")?)
-                .ok_or("`scroll.delta` must be [dx, dy] in points")?;
-            StepKind::Scroll {
-                at,
-                delta,
-                modifiers: parse_modifiers(b.get("modifiers"))?,
-            }
+            parse_scroll(body)?
         }
         "wait" => {
             extra(&[])?;
@@ -494,17 +444,7 @@ pub fn parse_step(v: &Value) -> Result<(StepKind, f64), String> {
         }
         "caption" => {
             extra(&["seconds"])?;
-            let seconds = match o.get("seconds") {
-                None => 3.0,
-                Some(s) => s
-                    .as_f64()
-                    .filter(|s| s.is_finite() && *s >= 0.0)
-                    .ok_or("`seconds` must be 0 or more")?,
-            };
-            StepKind::Caption {
-                text: body.as_str().ok_or("`caption` must be text")?.to_string(),
-                seconds,
-            }
+            parse_caption(o, body)?
         }
         "assert" => {
             extra(&[])?;
@@ -513,6 +453,91 @@ pub fn parse_step(v: &Value) -> Result<(StepKind, f64), String> {
         _ => unreachable!("key is one of STEP_KEYS"),
     };
     Ok((kind, timeout))
+}
+
+/// A `click` step: the target in `body`, `button`, `count` (1 to 3), `modifiers` and `force`.
+fn parse_click(o: &Map<String, Value>, body: &Value) -> Result<StepKind, String> {
+    let count = match o.get("count") {
+        None => 1,
+        Some(c) => c
+            .as_u64()
+            .filter(|c| (1..=3).contains(c))
+            .ok_or("`count` must be 1, 2 or 3")? as u32,
+    };
+    Ok(StepKind::Click {
+        target: parse_target(body)?,
+        button: parse_button(o.get("button"))?,
+        count,
+        modifiers: parse_modifiers(o.get("modifiers"))?,
+        force: o.get("force").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// A `drag` step: `{"from", "to", "button", "steps", "modifiers"}`.
+fn parse_drag(body: &Value) -> Result<StepKind, String> {
+    let b = body.as_object().ok_or("`drag` must be an object")?;
+    for k in b.keys() {
+        if !["from", "to", "button", "steps", "modifiers"].contains(&k.as_str()) {
+            return Err(format!("`drag`: unknown key `{k}`"));
+        }
+    }
+    let steps = match b.get("steps") {
+        None => 8,
+        Some(s) => s
+            .as_u64()
+            .filter(|s| (1..=1000).contains(s))
+            .ok_or("`drag.steps` must be 1 ... 1000")? as u32,
+    };
+    Ok(StepKind::Drag {
+        from: parse_target(b.get("from").ok_or("`drag` needs `from`")?)?,
+        to: parse_target(b.get("to").ok_or("`drag` needs `to`")?)?,
+        button: parse_button(b.get("button"))?,
+        steps,
+        modifiers: parse_modifiers(b.get("modifiers"))?,
+    })
+}
+
+/// A `key` step: a chord like "Ctrl+Z".
+fn parse_key(body: &Value) -> Result<StepKind, String> {
+    let s = body
+        .as_str()
+        .ok_or("`key` must be a chord like \"Ctrl+Z\"")?;
+    let chord = Chord::parse(s).ok_or_else(|| format!("`key`: unknown chord {s:?}"))?;
+    Ok(StepKind::Key {
+        chord,
+        text: s.to_string(),
+    })
+}
+
+/// A `scroll` step: `{"at": target, "delta": [dx, dy], "modifiers"}`.
+fn parse_scroll(body: &Value) -> Result<StepKind, String> {
+    let b = body.as_object().ok_or("`scroll` must be an object")?;
+    let at = match b.get("at") {
+        Some(t) => parse_target(t)?,
+        None => return Err("`scroll` needs `at` (a target)".into()),
+    };
+    let delta = parse_vec2(b.get("delta").ok_or("`scroll` needs `delta` [dx, dy]")?)
+        .ok_or("`scroll.delta` must be [dx, dy] in points")?;
+    Ok(StepKind::Scroll {
+        at,
+        delta,
+        modifiers: parse_modifiers(b.get("modifiers"))?,
+    })
+}
+
+/// A `caption` step: the text in `body` and `seconds` (default 3).
+fn parse_caption(o: &Map<String, Value>, body: &Value) -> Result<StepKind, String> {
+    let seconds = match o.get("seconds") {
+        None => 3.0,
+        Some(s) => s
+            .as_f64()
+            .filter(|s| s.is_finite() && *s >= 0.0)
+            .ok_or("`seconds` must be 0 or more")?,
+    };
+    Ok(StepKind::Caption {
+        text: body.as_str().ok_or("`caption` must be text")?.to_string(),
+        seconds,
+    })
 }
 
 fn parse_wait(v: &Value) -> Result<Wait, String> {
@@ -654,16 +679,8 @@ pub const ROLE_NAMES: [&str; 23] = [
 /// entry exists).
 pub fn parse_condition(v: &Value) -> Result<Condition, String> {
     let o = v.as_object().ok_or("a condition must be an object")?;
-    let only = |allowed: &[&str]| -> Result<(), String> {
-        for k in o.keys() {
-            if !allowed.contains(&k.as_str()) {
-                return Err(format!("condition: unexpected key `{k}`"));
-            }
-        }
-        Ok(())
-    };
     if let Some(a) = o.get("all").or_else(|| o.get("any")) {
-        only(&["all", "any"])?;
+        only_keys(o, &["all", "any"])?;
         let list = a
             .as_array()
             .ok_or("`all` / `any` must be a list of conditions")?
@@ -677,11 +694,11 @@ pub fn parse_condition(v: &Value) -> Result<Condition, String> {
         });
     }
     if let Some(n) = o.get("not") {
-        only(&["not"])?;
+        only_keys(o, &["not"])?;
         return Ok(Condition::Not(Box::new(parse_condition(n)?)));
     }
     if let Some(i) = o.get("idle") {
-        only(&["idle"])?;
+        only_keys(o, &["idle"])?;
         return match i.as_bool() {
             Some(true) => Ok(Condition::Idle),
             Some(false) => Ok(Condition::Not(Box::new(Condition::Idle))),
@@ -689,80 +706,114 @@ pub fn parse_condition(v: &Value) -> Result<Condition, String> {
         };
     }
     if let Some(p) = o.get("state") {
-        only(&[
-            "state", "eq", "ne", "gt", "ge", "lt", "le", "contains", "exists",
-        ])?;
-        let pointer = p
-            .as_str()
-            .ok_or("`state` must be a JSON pointer like \"/doc/nodes\"")?;
-        if !(pointer.is_empty() || pointer.starts_with('/')) {
-            return Err("`state` must be a JSON pointer starting with /".into());
-        }
-        return Ok(Condition::State {
-            pointer: pointer.to_string(),
-            compare: parse_compare(o)?,
-        });
+        return parse_state_condition(o, p);
     }
     if let Some(g) = o.get("golden") {
-        only(&["golden", "pane", "tolerance", "max_differ"])?;
-        let path = g
-            .as_str()
-            .filter(|p| !p.is_empty())
-            .ok_or("`golden` must be the path of a PNG")?;
-        let pane = match o.get("pane") {
-            None => None,
-            Some(p) => Some(p.as_str().ok_or("`pane` must be a pane name")?.to_string()),
-        };
-        let tolerance = match o.get("tolerance") {
-            None => super::golden::DEFAULT_TOLERANCE,
-            Some(t) => t
-                .as_u64()
-                .filter(|t| *t <= 255)
-                .ok_or("`tolerance` must be 0 ... 255")? as u8,
-        };
-        let max_differ = match o.get("max_differ") {
-            None => super::golden::DEFAULT_MAX_DIFFER,
-            Some(m) => m
-                .as_f64()
-                .filter(|m| (0.0..=1.0).contains(m))
-                .ok_or("`max_differ` must be a share of the pixels, 0 ... 1")?,
-        };
-        return Ok(Condition::Golden {
-            path: PathBuf::from(path),
-            pane,
-            tolerance,
-            max_differ,
-        });
+        return parse_golden_condition(o, g);
     }
     if let Some(t) = o.get("pixel") {
-        only(&["pixel", "eq", "ne", "tolerance"])?;
-        let colour = |k: &str| -> Result<Option<Rgba>, String> {
-            o.get(k)
-                .map(|c| {
-                    c.as_str()
-                        .and_then(parse_colour)
-                        .ok_or_else(|| format!("`{k}` must be a colour like \"#121316\""))
-                })
-                .transpose()
-        };
-        let (eq, ne) = (colour("eq")?, colour("ne")?);
-        if eq.is_none() == ne.is_none() {
-            return Err("`pixel` takes exactly one of eq, ne".into());
-        }
-        let tolerance = match o.get("tolerance") {
-            None => 2,
-            Some(t) => t
-                .as_u64()
-                .filter(|t| *t <= 255)
-                .ok_or("`tolerance` must be 0 ... 255")? as u8,
-        };
-        return Ok(Condition::Pixel {
-            at: parse_target(t)?,
-            eq,
-            ne,
-            tolerance,
-        });
+        return parse_pixel_condition(o, t);
     }
+    parse_target_condition(o, v)
+}
+
+/// Fail on a key of the condition object `o` that is not in `allowed`.
+fn only_keys(o: &Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
+    for k in o.keys() {
+        if !allowed.contains(&k.as_str()) {
+            return Err(format!("condition: unexpected key `{k}`"));
+        }
+    }
+    Ok(())
+}
+
+/// `{"state": pointer, <compare>: value}`.
+fn parse_state_condition(o: &Map<String, Value>, p: &Value) -> Result<Condition, String> {
+    only_keys(
+        o,
+        &[
+            "state", "eq", "ne", "gt", "ge", "lt", "le", "contains", "exists",
+        ],
+    )?;
+    let pointer = p
+        .as_str()
+        .ok_or("`state` must be a JSON pointer like \"/doc/nodes\"")?;
+    if !(pointer.is_empty() || pointer.starts_with('/')) {
+        return Err("`state` must be a JSON pointer starting with /".into());
+    }
+    Ok(Condition::State {
+        pointer: pointer.to_string(),
+        compare: parse_compare(o)?,
+    })
+}
+
+/// `{"golden": path, "pane"?, "tolerance"?, "max_differ"?}`.
+fn parse_golden_condition(o: &Map<String, Value>, g: &Value) -> Result<Condition, String> {
+    only_keys(o, &["golden", "pane", "tolerance", "max_differ"])?;
+    let path = g
+        .as_str()
+        .filter(|p| !p.is_empty())
+        .ok_or("`golden` must be the path of a PNG")?;
+    let pane = match o.get("pane") {
+        None => None,
+        Some(p) => Some(p.as_str().ok_or("`pane` must be a pane name")?.to_string()),
+    };
+    let tolerance = match o.get("tolerance") {
+        None => super::golden::DEFAULT_TOLERANCE,
+        Some(t) => t
+            .as_u64()
+            .filter(|t| *t <= 255)
+            .ok_or("`tolerance` must be 0 ... 255")? as u8,
+    };
+    let max_differ = match o.get("max_differ") {
+        None => super::golden::DEFAULT_MAX_DIFFER,
+        Some(m) => m
+            .as_f64()
+            .filter(|m| (0.0..=1.0).contains(m))
+            .ok_or("`max_differ` must be a share of the pixels, 0 ... 1")?,
+    };
+    Ok(Condition::Golden {
+        path: PathBuf::from(path),
+        pane,
+        tolerance,
+        max_differ,
+    })
+}
+
+/// `{"pixel": target, "eq" | "ne": colour, "tolerance"?}`.
+fn parse_pixel_condition(o: &Map<String, Value>, t: &Value) -> Result<Condition, String> {
+    only_keys(o, &["pixel", "eq", "ne", "tolerance"])?;
+    let colour = |k: &str| -> Result<Option<Rgba>, String> {
+        o.get(k)
+            .map(|c| {
+                c.as_str()
+                    .and_then(parse_colour)
+                    .ok_or_else(|| format!("`{k}` must be a colour like \"#121316\""))
+            })
+            .transpose()
+    };
+    let (eq, ne) = (colour("eq")?, colour("ne")?);
+    if eq.is_none() == ne.is_none() {
+        return Err("`pixel` takes exactly one of eq, ne".into());
+    }
+    let tolerance = match o.get("tolerance") {
+        None => 2,
+        Some(t) => t
+            .as_u64()
+            .filter(|t| *t <= 255)
+            .ok_or("`tolerance` must be 0 ... 255")? as u8,
+    };
+    Ok(Condition::Pixel {
+        at: parse_target(t)?,
+        eq,
+        ne,
+        tolerance,
+    })
+}
+
+/// A target condition: `{"target": target, "exists"?, "enabled"?, "selected"?, "focused"?,
+/// "value"?}`, or the short form, a target object itself (the entry exists).
+fn parse_target_condition(o: &Map<String, Value>, v: &Value) -> Result<Condition, String> {
     let (target, props) = if let Some(t) = o.get("target") {
         (parse_target(t)?, true)
     } else if o.contains_key("label") || o.contains_key("node") || o.contains_key("pane") {
@@ -773,9 +824,12 @@ pub fn parse_condition(v: &Value) -> Result<Condition, String> {
         );
     };
     if props {
-        only(&[
-            "target", "exists", "enabled", "selected", "focused", "value",
-        ])?;
+        only_keys(
+            o,
+            &[
+                "target", "exists", "enabled", "selected", "focused", "value",
+            ],
+        )?;
     }
     let flag = |k: &str| -> Result<Option<bool>, String> {
         match o.get(k) {
