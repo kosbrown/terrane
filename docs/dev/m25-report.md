@@ -59,8 +59,18 @@ The handoff notes in `docs/dev/handoff/` (`HR2.md` ... `HA2.md`, `HG2.md`) give 
 The node pages `docs/nodes/basic.md`, `datamaps.md`, `erosion.md`, `water.md`, `path.md`,
 `landform.md` and `weather.md` describe every new node and option.
 
-Also on the branch (not an M2.5 package): the viewport's Topographic display mode and its
-review fixes.
+Also on the branch (not M2.5 packages, asked for by the user during the check):
+
+- **Class colours** (`d60f61b`): the `class` output of Landform Classes and Map Clusters showed as
+  grey relief. Each class now has one fixed colour (`Display::Categories` in
+  `terrane-pack-datamaps/src/display.rs`), in the viewport and in the inspector thumbnails. The
+  thumbnails of every data map now use the default display instead of grey. Fixed; a legend is
+  not there yet.
+- **Topographic display mode** (`a19dbd0`, review fixes `fc57f5a`): View > Display mode >
+  Topographic gives soft height tints, brown contours with every fifth line darker, a light
+  hillshade and pale blue below sea level. Flat 2D gets it with the "Map look" checkbox. The
+  colours are shared with the Map Sheet in `terrane-color/src/topographic.rs`; Map Sheet output is
+  unchanged. Every older renderer golden still matches. See `docs/dev/handoff/topographic.md`.
 
 ### Changed results: `impl_version` raises and goldens
 

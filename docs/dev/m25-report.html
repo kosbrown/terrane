@@ -316,6 +316,15 @@
 </section>
 
 <section>
+  <h2>Also on the branch</h2>
+  <p>Not M2.5 packages; asked for by the user during the check.</p>
+  <ul>
+    <li><b>Class colours</b> (<code>d60f61b</code>): the <code>class</code> output of Landform Classes and Map Clusters showed as grey relief. Each class now has one fixed colour, in the viewport and in the inspector thumbnails; data-map thumbnails use their default display. Fixed; no legend yet.</li>
+    <li><b>Topographic display mode</b> (<code>a19dbd0</code>, <code>fc57f5a</code>): soft height tints, brown contours with every fifth line darker, light hillshade, pale blue below sea level. Flat 2D gets it with the &ldquo;Map look&rdquo; checkbox. Colours shared with the Map Sheet; older renderer goldens unchanged.</li>
+  </ul>
+</section>
+
+<section>
   <h2>Known issues and their owners</h2>
   <div class="wrap"><table><thead><tr><th class="">Issue</th><th class="o">Owner</th></tr></thead><tbody><tr><td class="">Memory: tiled 4608 px evaluations of the alpine chain peak at 6-12 GB (Water Bodies about 5-6.5 GB at S 4096; Coastal Fetch, Mask Regions, Palette 11-12 GB).</td><td class="o">N12, HR5, HR3, E4</td></tr><tr><td class="">Hydraulic Erosion with sim_res 0 solves at S 4096 for a 1024 px request (3.1 GB, 50 s per iteration); creep roughly triples it and allocates 5 buffers per step.</td><td class="o">N11, HR4</td></tr><tr><td class="">The coarse path (halo above 512 px) upsamples with unclamped Catmull-Rom: masks overshoot 0..1.</td><td class="o">E2 / E4</td></tr><tr><td class="">Straight 45 degree and axis lines on filled flats in flow and erosion results (see the Flow spread images). Pre-existing.</td><td class="o">N11 / E4</td></tr><tr><td class="">River Channel creases inside bends tighter than the valley width; Meander reaches them easily; no cut-offs.</td><td class="o">N12, HR11</td></tr><tr><td class="">Coastal Fetch about 5 us/px per core; faint far-field arcs about 256 px from a coast.</td><td class="o">HR5</td></tr><tr><td class="">Landform Classes about 1.2 us/px per core; Plate Field 631 ns/px.</td><td class="o">HR6, HR14</td></tr><tr><td class="">Feature Select Blob and Valley saturate on strong relief at the default threshold.</td><td class="o">HR13</td></tr><tr><td class="">Flood point in world metres; Feature Select point is a 0..1 fraction.</td><td class="o">HR10, HR13</td></tr><tr><td class="">Mask and class outputs lie flat in the viewport (as since M1); path outputs have no preview.</td><td class="o">A7 / V2</td></tr><tr><td class="">Rule 5 (cancel within 100 ms) can fail under heavy load or when tests share the evaluation pool.</td><td class="o">E1 (testkit)</td></tr><tr><td class="">Undo back to the saved state still counts as unsaved.</td><td class="o">A1</td></tr><tr><td class="">At 50 % the card titles are drawn but small (about 6 px).</td><td class="o">HA2</td></tr><tr><td class="">viewport_presets_golden.jsonl fails in tiers A and B (old goldens with box side walls).</td><td class="o">Viewport</td></tr></tbody></table></div>
 </section>

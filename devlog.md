@@ -87,8 +87,119 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-21
+
+- **05:55** `bddd828` M2.5 final: M2.5 report (45 files)
+  - Final check of M2.5: cargo xtask ci --all (2546 passed after one rerun of a load-dependent cancel test, 0 failed, 30 ignored), full-tier conformance of basic, datamaps, erosion, water, path, landform (30 of 30), rule 12 of the noise kernel (3 of 3). Report in Markdown and self-contained HTML, five app screenshots and a gallery of 38 images of the new nodes, kinds and options.
+- **03:23** `feee610` M2.5 gaps: handoff note of gap fixer round 2 batch 2 (1 files)
+- **03:21** `020f661` M2.5 gaps: Water Bodies golden hillshades and goldens of From point, Below level, Smooth over mask (12 files)
+  - Hillshade of the default golden's water surface; water_surface and water_depth goldens with hillshades for the three new flood options.
+- **03:20** `b5e6f1c` M2.5 gaps: handoff note of gap fixer round 2 batch 1 (1 files)
+- **03:18** `1cf0fe5` M2.5 gaps: draft M2.5 report closes the M2 known issues fixed by HA1 and HA2 (3 files)
+  - docs/dev/m25-report.md is a draft (the lead completes it at the merge) with the section that closes the two M2 known issues; HA1 and HA2 handoffs point to it; HA2 deviation (notice not in the status bar) marked closed.
+- **03:16** `edb5b20` M2.5 gaps: goldens of Coastal Fetch (17 files)
+  - far_field.rs coastal_fetch_goldens: 256 px goldens (tgf, hillshade, false colour) of the HR5 archipelago and of fetch and exposure without wind and with a west wind.
+- **03:15** `cf4b3e5` M2.5 gaps: the status bar shows the graph's 'larger than the view' notice (5 files)
+  - New StatusNotices in terrane-app-core (panel messages for the status bar, live one pass after posting). The graph panel posts LARGER_NOTICE there instead of drawing it in the canvas; the status bar shows live notices in the warning colour, registers them as labels and in the statusbar probe. Tests: app-core unit test, graph_panel, sidebar_ui the_status_bar_says_when_the_graph_is_larger_than_the_vi
+- **03:14** `6214308` M2.5 gaps: goldens of the new Noise kinds, Exact edge and Octave Fade (17 files)
+  - tests/noise_goldens.rs: Damped ridged, Damped turbulence, Exponential, Exact edge (HR12) and the fade on fBm/Ridged at 256 px and fBm at 64 px (HR7), each with a hillshade.
+- **03:13** `c7a8557` M2.5 gaps: rule 4 of Mask Morphology runs through check_pack (5 % RMS bound) (3 files)
+  - Thresholded edges move by half a pixel between resolutions; measured 3.7 % on the harness pattern. New test rule_4_runs_through_check_pack; the structural test stays.
+- **02:25** `ca96229` M2.5 gaps: handoff note of gap fixer round 1 batch 1 (1 files)
+  - What was fixed (names test for approved M2.5 options, HR8 CPU/GPU stream mask test, Move tool for the flood point) and what needs the user or the lead (approvals, golden reviews, M2.5 report text for HA1/HA2).
+- **02:24** `d2578ce` M2.5 gaps: the Move tool moves the flood point of Water Bodies (5 files)
+  - HR10 scope: the flood point is a Vec2 in world metres moved with the Move tool. The viewport lists world-point Vec2 parameters (WORLD_POINTS: water.water_bodies flood_point); find_target offers one while it is shown (Flood = From point), Xf::Point moves it (no turn or scale). Tests: kittest drag of the X axis and the centre, one undo step each; unit tests of Xf::Point and of the list. Dev-dependen
+- **02:22** `2b8f42f` M2.5 gaps: water_view UI script asserts golden screenshots; gap handoff r1-b2 (6 files)
+  - Goldens for Water off/on in tiers A and B, looked at; both tiers pass without bless.
+- **02:21** `03eb896` M2.5 gaps: test that the erosion stream mask is bit-equal for CPU and forced GPU (1 files)
+  - HR8 DoD: the noise -> Hydraulic Erosion graph of tests/fixtures/m25/HR8.terrane is evaluated with --compute cpu and --compute gpu --gpu-allow-software (lavapipe); the erosion flow output (f32 EXR, 256 px) must match bit for bit and the noise must have run on the GPU. Skips only with TERRANE_GPU_TESTS=skip.
+- **02:15** `2c472f5` M2.5 gaps: names test checks approved M2.5 option rows against the nodes (1 files)
+  - HR14/HG2: once an M2.5 option row of the proposed table is approved in place, every name must be an option, output, action or class label of its node(s). The test also runs on a copy with all M2.5 rows approved (all names are used today) and reports a planted misspelt name.
+- **02:14** `79ac24e` M2.5 gaps: Curvature impl_version 2 is tested, HR13 handoff no longer says it stays 1 (2 files)
+  - b65b2c0 changed results for sigma above 16 px; the new test shows the node output differs from the one-pixel stencil there and is bit-identical below.
+- **02:14** `f5aa899` M2.5 gaps: strict names check sees Landform Classes classes and bracketed option names (1 files)
+  - The proposed-option parser cut every cell at the first ' (' so Top-hat (bright)/(dark) were never checked; names are now split outside brackets and only remark brackets are dropped. used_labels also collects the class labels of datamaps.landform_classes (CLASSES). Strict run now lists 64 names (was 52).
+- **01:22** `d5cb506` M2.5 verify crosspack: CI test steps run with --no-fail-fast (1 files)
+  - The quick tier over all crates stopped at the first failing test binary: a load-dependent rule-11 speed failure in terrane-pack-basic left the tests of the 30 headless crates after it (landform, path, water, weather, panels, ...) unrun. The test steps now pass --no-fail-fast; test test_steps_run_every_crate_after_a_failure.
+- **00:49** `fc57f5a` Viewport: Topographic mode review fixes (19 files)
+  - - Map lines and tints follow a height blended between two page levels (fractional pixel level through height_lod), so contours no longer break or jump at level seams in perspective. - Line widths and crowd thresholds in screen pixels (the uniform carries the render scale), lines drawn by pixel coverage: in software mode the plain contours show as thin lines at the whole-terrain framing instead of 
+- **00:17** `a19dbd0` Viewport: Topographic display mode (24 files)
+  - A new display mode after Height ramp: soft hypsometric tints (the Map Sheet's topographic colours, now shared in terrane_color::topographic), brown contours with darker major lines, a soft hillshade and the sea below the world sea level in pale blue. Flat 2D gets a Map look option with the same shading. Renderer and UI goldens for the new look; existing goldens unchanged.
+- **00:00** `6efb782` M2.5 verify crosspack: Water Bodies docs, Flow spread also changes the flow mask (1 files)
+  - Compared every output of the M2 fixtures (tests/fixtures/m2/N*.terrane, 128 px) between the M2 merge build and HEAD: only Water Bodies flow and its mask set (key flow) differ, as HR8 intends. The page said Flow spread changes only the flow output.
+
 ### 2026-12-20
 
+- **23:30** `ed39429` M2.5 verify contract: rule 12 of the noise kernel over the ported kinds (1 files)
+  - With the HR12 kinds in the option list, random parameter sets 1 and 3 drew Exponential, which the kernel declines, so rule 12 checked only sets 0 and 2. New test rule_12_with_the_ported_kinds_runs_every_set_on_the_gpu runs rule 12 on the node with the CPU-only kind and cell value options removed (same type id and version), asserts no set is declined for its kind, and that set 1 now runs on the GPU
+- **23:27** `d60f61b` Class maps show one fixed colour per class; inspector thumbnails use the default display (5 files)
+  - Landform Classes and Map Clusters (output "class") were drawn as grey values in the viewport and the inspector. The datamaps display now has a categorical mode: class id n takes colour n of CLASS_COLORS (crests warm, valleys cool), id 0 and non-finite values a dark no-class grey. The inspector thumbnails now use the same default display as the viewport (the app passes display_rgba), so the data ma
+- **23:25** `66aece6` M2.5 verify contract: the no-f64 noise source check covers damped.rs and exponential.rs (1 files)
+  - The HR12 noise files were not in noise::value::tests::no_f64_in_noise_sources (the plan's no-f64 rule for noise/). They pass; the list now includes them so a later f64 is caught.
+- **23:21** `524781e` M2.5 verify contract: Noise test wrappers declare the documented cost of the slow kinds (1 files)
+  - new_kinds_pass_conformance failed rule 11 (101-102 ns per pixel against the 100 ns guideline) for Cellular Exact edge (94 ns on a quiet machine) and Damped turbulence (82-98 ns) whenever anything else ran. The wrappers of those two settings now set max_ns_per_px to 2x the guideline, as plan 2.3 rule 11 asks for documented slower settings; test slow_kinds_declare_their_documented_cost.
+- **22:32** `a1a5a47` M2.5 verify app: handoff note (1 files)
+  - What the app verifier checked, the six fixes with their tests, and what is reported as not fixed.
+- **22:26** `15fd33c` M2.5 verify app: Creep slider shows and reaches the useful values (2 files)
+  - Hydraulic Erosion's Creep slider ran 0 to 1 with two decimals, so the HR4 fixture's 0.003 showed as 0.00 and the slider could not set the useful 0.002-0.01 band. Soft range is now 0 to 0.05 in 0.0005 steps; hard range and default unchanged, typed values up to 100 still work. Test: creep_slider_covers_the_useful_values.
+- **22:26** `3f7e2ef` M2.5 verify terrain: fixtures and handoff (7 files)
+  - Realistic M2.5 chains used to verify the terrain lens, and the handoff note with the findings.
+- **22:16** `b65b2c0` M2.5 verify terrain: curvature samples wide-smoothed ground sigma/8 apart (3 files)
+  - At fine pixels (3.5 m) with 150 m smoothing, the f32 rounding of the blur dominated 1-px second differences, so Feature Select Valley/Soil and rock and multi-scale Curvature masks were salt-and-pepper noise. The stencil is now sigma/8 above 16 px of sigma (bowl error 33% -> 1.3%). It is bit-identical below that. impl_version 2, and the halo grows by the stencil.
+- **22:14** `9538761` M2.5 verify app: HR4, HR8 and HR9 fixture cards no longer overlap (4 files)
+  - Hydraulic Erosion cards (about 210 px tall) were 160 px apart in HR4 and HR9, and the Water Bodies cards of HR8 150 px apart, so the fixtures opened in the app with cards on top of each other. Positions only; the HR4 and HR9 builders in the erosion tests carry the same positions (creep_fixture_and_golden and bedrock_fixture_and_goldens pass: the files equal the built graphs, goldens unchanged).
+- **22:04** `5fe1d8d` M2.5 verify app: HR10 fixture cards no longer overlap (1 files)
+  - The five Water Bodies cards (about 300 px tall) were 200 px apart and Smooth Area / Smooth Area Mask 150 px apart, so opening tests/fixtures/m25/HR10.terrane in the app showed cards on top of each other. Only node positions change (a column 330 px apart); evaluation and goldens are untouched.
+- **21:57** `7a2de0c` M2.5 verify app: Feature Select Seam without Height B says why (2 files)
+  - Switching Feature Select to Seam with only Height wired gave a black mask and no word in the app (Issues 0). The node now warns 'Seam compares Height with Height B: connect Height B, or the mask stays empty.' Results are unchanged. Test feature_select::tests::seam_without_b_gives_a_notice; pack conformance passes.
+- **21:42** `f0a94e4` M2.5 verify terrain: Path Roughen meander checks cancel after every bend (1 files)
+  - With an amplitude far above the wavelength (amplitude 1000 m, wavelength 10 m, both inside the hard ranges) one bend takes up to tens of ms and the old check every 256 bends gave about 1.5 s cancel latency on a 14 km line (rule 5: 100 ms). Test meander_with_tiny_bends_cancels_quickly.
+- **21:36** `2c7cae3` M2.5 verify app: two-line output captions are not covered (1 files)
+  - Thumbnail captions wrap at the 56 px image width (Drainage Metrics 'Wetness index' and 'Valley width', Water Bodies 'Water surface'), but the widget reserved one 16 px line, so the eye button below covered the second line. The widget now reserves the caption's whole height. Test thumbnail::tests::a_two_line_caption_gets_its_whole_height.
+- **21:21** `6e9beca` M2.5 verify app: parameter dropdowns open on click (2 files)
+  - Every Enum parameter in the inspector (Mask Morphology Operation, Mask Regions and Feature Select Mode, Landform Kind, Noise Kind, ...) is a PopupMenu with the row's context menu on the same response. egui's Popup::context_menu uses the same default popup id and closes it on every primary click, so the list never opened. The pointer context menu now has its own id. Test widgets::dropdown_with_a_co
+- **20:53** `b7b8cbd` README: M2.5 status and what M2.5 adds (1 files)
+- **20:12** `a085fc1` M2.5 HR8: handoff note (1 files)
+  - Handoff note of HR8: API, verification, bench, deviations.
+- **19:42** `1d9f800` M2.5 HR8: Adaptive MFD exponent in ops::flow (12 files)
+  - ops::flow::routing gets MfdExponent (Fixed, Adaptive after Qin et al. 2007) and mfd_with; mfd keeps its bits. Water Bodies, Pigment Transport and Drainage Metrics get the parameter Flow spread (Adaptive default, Fixed = old result) and impl_version 2. Drainage Metrics wetness goldens re-blessed (Fixed was checked bit-equal against the old goldens first). Bench row mfd_adaptive_accumulate; fixture 
+- **18:21** `4dbcdf8` M2.5 HA2: Graph frame all keeps node titles readable (6 files)
+  - Frame all never zooms below the title zoom (50 %). A larger graph is shown around the viewed node with a notice; Ctrl +/-/0 over the graph zoom the canvas. Card titles are registered in the HitRegistry. Tests for 5/20/60-node graphs, UI script steps on N12 and chain-alpine (tiers A and B).
+- **18:10** `dc1c41c` M2.5 HR14: New Landform kinds (17 files)
+  - Cirque (Evans and Cox 1974 proportions), Valley Head, Badlands, Plate Field and Basalt Columns as additive Landform kinds; seam-free cell lattices (jittered plates, hex columns), goldens for the new kinds (old goldens unchanged), Cirque slope and column count tests, contact sheet of all 18 kinds, fixture project and docs.
+- **17:58** `45ffd5c` M2.5 HR9: Bedrock floor and painted outlet mask in Hydraulic Erosion (11 files)
+  - Hydraulic Erosion gets bedrock_mode (None, Input, From elevation and slope), the optional inputs bedrock and outlets, and the soil parameters of the automatic bedrock. No step cuts below min(bedrock, input); painted outlets join the priority-flood outlets. Defaults keep the old bits (impl_version 2, old goldens unchanged). Tests, fixture tests/fixtures/m25/HR9.terrane, goldens hydraulic_bedrock an
+- **17:38** `7a26876` M2.5 HR11: Path Roughen node (fractal and meander) (14 files)
+  - New Vector node path.path_roughen: Fractal (midpoint displacement, Fournier, Fussell and Carpenter 1982) and Meander (hashed half-sine bends). Hash keyed on arc length, ends fixed, knot values interpolated, self-crossing pieces halved up to 4 times. Fixture tests/fixtures/m25/HR11.terrane with goldens, docs/nodes/path.md, handoff.
+- **17:17** `4a753f5` M2.5 HR10: Flood tools in Water Bodies (8 files)
+  - Water Bodies gets the flood parameter: Fill basins (default, same bits), From point (the priority-flood lake under a world point), Below level (pointwise, or joined to the edge as a fine-flooded body) and Smooth over mask (Laplace surface over a new optional flood_mask input). New terrane_core::ops::laplace: multigrid Laplace solve with fixed cells, thread-count invariant. Tests, per-option confor
+- **16:07** `59d1b07` M2.5 HR10: Water Bodies goldens before the flood options (7 files)
+  - Bit-exact goldens of the default Water Bodies outputs (two basins, sea, a lake shape), blessed with the code before the flood parameter.
+- **16:04** `d146027` M2.5 HR13: Feature Select node and multi-scale curvature (24 files)
+  - New datamaps.feature_select (Valley, Blob, Facing slope, Seam, Soil and rock; Lindeberg 1998, Koenderink and van Doorn 1992) and a scales parameter for Curvature (default 1 keeps the old bits, checked against the earlier goldens). Tests, goldens, HR13 fixture, docs and handoff note.
+- **15:56** `412adf9` M2.5 HR7: Noise octave fade by pixel size (opt-in) (8 files)
+  - New Noise parameter octave_fade (default off, old results bit-equal, impl_version stays 1): octaves below 2 pixels of the request fade out (smoothstep(1, 2, period in px)), those of 1 pixel or less are skipped, and the faded part of ridged and billow terms is replaced by the term's mean (clamping, Norton, Rockwood and Skolmoski 1982). FbmPlan gains bias, with_octave_weights and faded. The GPU nois
+- **15:45** `be316d4` M2.5 HR13: Curvature goldens before the scales parameter (5 files)
+  - Bit-exact goldens of Curvature (default, plan/convex) on the testkit Ridges terrain, blessed with the unchanged HR6 code, so the one-scale result can be checked after HR13.
+- **15:41** `00a49c2` M2.5 HR6: Landform classes and terrain metrics (30 files)
+  - Four datamaps nodes: Landform Classes (geomorphons, Jasiewicz and Stepinski 2013, with pre-smoothing), Terrain Metrics (position index, ruggedness index, rugosity at an exact radius), Drainage Metrics (Global: wetness index from MFD accumulation at S, valley width) and Map Clusters (Global: k-means++ with hashed seeds at S, nearest centre per pixel). Analytic tests, class agreement test for rule 4
+- **15:19** `44abe6f` M2.5 HR12: More noise kinds, first set (9 files)
+  - Noise kinds Damped ridged, Damped turbulence (derivative damping, de Carpentier and Bidarra 2009), Exponential (exponential gradient sizes, Parberry 2015) and the cellular value Exact edge (exact Voronoi edge distance). CPU only: the GPU kernel declines them. Old kinds keep their bits; conformance rules 1-11 pass in both tiers; docs, fixture project and handoff note.
+- **14:59** `3f2fbaf` M2.5 HR5: Coastal Fetch data map (7 files)
+  - New node datamaps.coastal_fetch: effective fetch (Shore Protection Manual 1984) from rays walked over a world-aligned land pyramid, interleaved 4x4 ray rotation with a masked 5x5 average, shore band from the nearest water cell, far field through the coarse context field as in Occlusion. Outputs fetch (m) and exposure. Analytic tests, far-field tile test, fixture project tests/fixtures/m25/HR5.terr
+- **14:16** `065a5ad` M2.5 HR4: handoff note, full-tier results (1 files)
+- **14:02** `ce9865b` M2.5 HR3: Mask Morphology and Mask Regions nodes (19 files)
+  - Mask Morphology (Halo): grow, shrink, open, close and both top-hats by a disc (Serra 1982) on the exact EDT of ops::distance, with a feather. Mask Regions (Global): remove small areas, keep largest areas, Zhang-Suen 1984 skeleton with staircase removal and side-branch pruning, centre distance; decided at S, edges from the full-resolution mask. Goldens, CLI fixture tests/fixtures/m25/HR3.terrane, d
+- **13:46** `53622b0` M2.5 HR4: Nonlinear hillslope creep in Hydraulic Erosion (10 files)
+  - New creep kernel (Roering, Kirchner and Dietrich 1999; Roering et al. 2001): explicit flux-form steps of q = K S / (1 - (S/Sc)^2) between the channels in every solve iteration, outlets take the export. Hydraulic Erosion gains creep (m^2/yr, default 0 = off, bit-equal to before) and critical_slope (35 deg). Analytic, volume, thread and rule 3b tests; fixture tests/fixtures/m25/HR4.terrane and golde
+- **13:21** `d43fac9` M2.5 HR2: Frequency Bands node (band equalizer) (16 files)
+  - New node basic.frequency_bands (Pull): an undecimated, world-anchored Laplacian pyramid (Burt and Adelson 1983) with up to 8 weighted bands, optional mask, outputs height and removed. Exact Gaussians up to 48 px, coarse LOD levels above. Goldens of three presets, spectral test, 4096 px whole vs 2048 px tiles, conformance quick and full, CLI fixture tests/fixtures/m25/HR2.terrane, docs page section
+- **12:57** `ee28c95` M2.5 HA1: Water shows with the height view (View > Water) (10 files)
+  - With View > Water on, viewing the height of a node that has a water_depth output (or a mask set) asks for it in the same preview request; the engine runs the node once per rung and returns both outputs, the render bridge draws the water on the height. View tab names the source; probe backend/water_nodes. Tests: core preview, engine bridge, render bridge GPU, view tab, UI script water_view (tiers A
+- **12:36** `107c0a7` Agents: clean, readable code rules (user request) (1 files)
+- **12:32** `92e1f4d` M2.5 HG2: Names for the new nodes (name gate) (4 files)
+  - Names test accepts proposed rows; strict check TERRANE_NAMES_STRICT=1 fails while a used node or option is only proposed (planted-row test). Approval table docs/dev/m25/names-for-approval.md. No name marked approved.
+- **12:26** `47934e2` Research: approval checklist of the Hesiod ideas (all approved 2026-12-20); devlog (2 files)
 - **12:26** `81b7d59` Plan check: coverage rows, M2.5 and M3 crate order, HL6 option names (4 files)
   - - plan.html: add the 7 'Added by the user' coverage rows that the page never showed, with a filter button; counts now equal plan.json (112 features: 66 from the list and 46 approved ideas; 66 in v1, 36 reduced, 10 later). - HR8 now depends on HR13 too: both work in the datamaps crate, and HR8 re-blesses the datamaps goldens. - M3: HL10 after HL1 (both change the Output node), HL20 after HL9 and HL
 - **12:22** `7ea9a2b` Plan page: build progress, milestone M2.5 and later ideas (1 files)
