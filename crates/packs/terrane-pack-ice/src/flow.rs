@@ -36,6 +36,16 @@ pub const MARGIN_FADE: (f32, f32) = (0.5, 4.0);
 pub const CREVASSE_ICE: (f32, f32) = (8.0, 30.0);
 /// Hash salt of the crevasse lattice.
 const SALT_CREVASSE: u32 = 0x1CE_F10;
+/// Crevasses fade in as their spacing grows from the first to the second value, in pixels:
+/// closer stripes would alias.
+const CREVASSE_FADE_PX: (f32, f32) = (2.5, 5.0);
+/// The stripe value (-1..1) is a crevasse from the first value, fully from the second: narrow
+/// cracks between wide ridges.
+const CREVASSE_VALUE_BAND: (f32, f32) = (0.55, 0.85);
+/// A crevasse cuts at most this share of the ice depth.
+const MAX_CREVASSE_SHARE: f32 = 0.5;
+/// Rows per parallel chunk of the tile phase.
+const CHUNK_ROWS: usize = 32;
 
 static PARAMS: &[ParamSpec] = &[
     metres(
@@ -273,7 +283,6 @@ pub struct Solved {
 }
 
 /// Grows and flows ice on `bed` (a grid on `r`), from `ice` (or none).
-#[allow(clippy::too_many_arguments)]
 pub fn solve(
     r: Region,
     bed: &[f64],
@@ -412,65 +421,18 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let hin = input(ctx, "height")?;
     let bed = onto_linear(hin, r);
     let bed = finite_copy(&bed);
-    let ice_s = onto_smooth(&st.ice, r);
-    let surf = onto_smooth(&st.surface, r);
-    let strain = onto_linear(&st.strain, r);
     let speed = onto_linear(&st.speed, r);
+    let (ice, crev) = ice_and_crevasses(&s, &st, r, &bed);
     ctx.cancelled()?;
     let n = r.pixel_count() as usize;
-    let w = r.w as usize;
-    let [ix, iy] = r.world_px();
-    let fade = fmath::smoothstep(2.5, 5.0, (s.crevasse_spacing / r.px) as f32);
-    let thr = s.crevasse_strain.max(1e-9);
-    let cv = Crevasses {
-        spacing: s.crevasse_spacing,
-        seed: s.seed,
-    };
-    // per pixel: ice, crevasse mask
-    let parts: Vec<(Vec<f32>, Vec<f32>)> = par::map_chunks(r.h as usize, 32, |rows| {
-        let mut ice = Vec::with_capacity(rows.len() * w);
-        let mut crev = Vec::with_capacity(rows.len() * w);
-        for y in rows {
-            for x in 0..w {
-                let i = y * w + x;
-                let hs = ice_s.data()[i].max(0.0);
-                let wgt = fmath::smoothstep(MARGIN_FADE.0, MARGIN_FADE.1, hs);
-                let d = wgt * (surf.data()[i] - bed[i]).max(0.0);
-                let d = if d.is_finite() { d } else { 0.0 };
-                let mut m = 0.0f32;
-                if fade > 0.0 && d > CREVASSE_ICE.0 {
-                    let e = strain.data()[i];
-                    let k = fmath::smoothstep(thr, 2.0 * thr, e)
-                        * fmath::smoothstep(CREVASSE_ICE.0, CREVASSE_ICE.1, d)
-                        * fade;
-                    if k > 0.0 {
-                        let px = (ix + x as i64) as f64 * r.px + 0.5 * r.px;
-                        let py = (iy + y as i64) as f64 * r.px + 0.5 * r.px;
-                        let v = crevasse_value(&cv, &st.axis, px, py);
-                        m = k * fmath::smoothstep(0.55, 0.85, v);
-                    }
-                }
-                ice.push(d);
-                crev.push(m);
-            }
-        }
-        (ice, crev)
-    });
-    let mut ice = Vec::with_capacity(n);
-    let mut crev = Vec::with_capacity(n);
-    for (a, b) in parts {
-        ice.extend(a);
-        crev.extend(b);
-    }
-    ctx.cancelled()?;
     let height: Vec<f32> = (0..n)
         .map(|i| {
-            let cut = (s.crevasse_depth * crev[i]).min(0.5 * ice[i]);
+            let cut = crevasse_cut(s.crevasse_depth, crev[i], ice[i]);
             bed[i] + ice[i] - cut
         })
         .collect();
     let depth: Vec<f32> = (0..n)
-        .map(|i| (ice[i] - (s.crevasse_depth * crev[i]).min(0.5 * ice[i])).max(0.0))
+        .map(|i| (ice[i] - crevasse_cut(s.crevasse_depth, crev[i], ice[i])).max(0.0))
         .collect();
     let mask: Vec<f32> = depth
         .iter()
@@ -503,6 +465,69 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     ctx.set("crevasses", field_of(FieldKind::Mask, r, crev)?);
     ctx.set("masks", masks);
     Ok(())
+}
+
+/// The depth a crevasse of strength `crev` (0..1) cuts into ice `ice` metres thick.
+#[inline]
+fn crevasse_cut(crevasse_depth: f32, crev: f32, ice: f32) -> f32 {
+    (crevasse_depth * crev).min(MAX_CREVASSE_SHARE * ice)
+}
+
+/// Per pixel of `r`: the ice depth over the fine `bed` (faded out at the margin) and the
+/// crevasse mask.
+fn ice_and_crevasses(s: &Settings, st: &FlowState, r: Region, bed: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let ice_s = onto_smooth(&st.ice, r);
+    let surf = onto_smooth(&st.surface, r);
+    let strain = onto_linear(&st.strain, r);
+    let n = r.pixel_count() as usize;
+    let w = r.w as usize;
+    let [ix, iy] = r.world_px();
+    let fade = fmath::smoothstep(
+        CREVASSE_FADE_PX.0,
+        CREVASSE_FADE_PX.1,
+        (s.crevasse_spacing / r.px) as f32,
+    );
+    let thr = s.crevasse_strain.max(1e-9);
+    let cv = Crevasses {
+        spacing: s.crevasse_spacing,
+        seed: s.seed,
+    };
+    let parts: Vec<(Vec<f32>, Vec<f32>)> = par::map_chunks(r.h as usize, CHUNK_ROWS, |rows| {
+        let mut ice = Vec::with_capacity(rows.len() * w);
+        let mut crev = Vec::with_capacity(rows.len() * w);
+        for y in rows {
+            for x in 0..w {
+                let i = y * w + x;
+                let hs = ice_s.data()[i].max(0.0);
+                let wgt = fmath::smoothstep(MARGIN_FADE.0, MARGIN_FADE.1, hs);
+                let d = wgt * (surf.data()[i] - bed[i]).max(0.0);
+                let d = if d.is_finite() { d } else { 0.0 };
+                let mut m = 0.0f32;
+                if fade > 0.0 && d > CREVASSE_ICE.0 {
+                    let e = strain.data()[i];
+                    let k = fmath::smoothstep(thr, 2.0 * thr, e)
+                        * fmath::smoothstep(CREVASSE_ICE.0, CREVASSE_ICE.1, d)
+                        * fade;
+                    if k > 0.0 {
+                        let px = (ix + x as i64) as f64 * r.px + 0.5 * r.px;
+                        let py = (iy + y as i64) as f64 * r.px + 0.5 * r.px;
+                        let v = crevasse_value(&cv, &st.axis, px, py);
+                        m = k * fmath::smoothstep(CREVASSE_VALUE_BAND.0, CREVASSE_VALUE_BAND.1, v);
+                    }
+                }
+                ice.push(d);
+                crev.push(m);
+            }
+        }
+        (ice, crev)
+    });
+    let mut ice = Vec::with_capacity(n);
+    let mut crev = Vec::with_capacity(n);
+    for (a, b) in parts {
+        ice.extend(a);
+        crev.extend(b);
+    }
+    (ice, crev)
 }
 
 /// Ice Flow.
