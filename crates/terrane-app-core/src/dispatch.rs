@@ -21,7 +21,7 @@ use crate::edits::{Edit, Transaction};
 use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
-use crate::state::prefs::{UI_SCALE_STEP, clamp_scale};
+use crate::state::prefs::{PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
 use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
 
 /// Clipboard format id of copied nodes.
@@ -186,20 +186,58 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
         };
     }
     match action {
-        // ---- File
+        New | NewWindow | OpenDialog | Open(_) | OpenRecent(_) | Save | SaveAsDialog
+        | SaveTo(_) | Revert | Recover(_) | Close | Quit => file_action(state, action),
+        Undo | Redo | Copy | Cut | Paste | Duplicate | Delete | SelectAll | Escape
+        | SetPrefs(_) | Apply(_) => edit_action(state, action),
+        ToggleSidebar | ToggleInspector | ShowGraph | ShowStack | ZoomIn | ZoomOut | ZoomReset
+        | ToggleTheme | NextPane | PrevPane => view_action(state, action),
+        InsertNode { .. }
+        | ToggleBypass
+        | PinPreview
+        | ViewNode(_)
+        | ResetParams
+        | Select(_)
+        | SetParam { .. }
+        | EndGesture
+        | Connect(_)
+        | Disconnect(_)
+        | MoveNodes { .. }
+        | DeleteNodes(_)
+        | SetResolution { .. }
+        | RunNodeAction { .. } => graph_action(state, action),
+        // ---- Terrain
+        Action::Tool(_) => {
+            // Navigate (the others are forwarded to the viewport above)
+            state.ui.tool = crate::action::Tool::Navigate;
+            Outcome::Done
+        }
+        PreviewRes(r) => set_preview_res(state, r),
+        CommandPalette | SidebarTab(_) | InspectorTab(_) | Panel(..) => {
+            window_action(state, action)
+        }
+        // Forwarded above; listed so the match stays complete.
+        other => not_routed(other),
+    }
+}
+
+/// The answer to an action that a group function got but does not handle. [`dispatch`] routes
+/// every action to the group that handles it, so this is only the fallback of a complete match.
+fn not_routed(action: Action) -> Outcome {
+    Outcome::NotAvailable(action.label())
+}
+
+/// The File actions: new, open, save, revert, recover, close and quit.
+fn file_action(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    match action {
         New => {
             if may_discard(state, ConfirmThen::New) {
                 state.replace_document(Document::new("Untitled"));
             }
             Outcome::Done
         }
-        NewWindow => match std::env::current_exe() {
-            Ok(exe) => match std::process::Command::new(exe).spawn() {
-                Ok(_) => Outcome::Done,
-                Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
-            },
-            Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
-        },
+        NewWindow => spawn_new_window(),
         OpenDialog => {
             if may_discard(state, ConfirmThen::OpenDialog) {
                 state.ui.file_request = Some(FileRequest::Open);
@@ -244,28 +282,51 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             }
             None => Outcome::Refused("The document has not been saved yet.".into()),
         },
-        Recover(p) => {
-            if !may_discard(state, ConfirmThen::Recover(p.clone())) {
-                return Outcome::Done;
-            }
-            match crate::state::autosave::recover(&p) {
-                Ok((doc, warnings)) => {
-                    state.replace_document(doc);
-                    for w in warnings {
-                        state.toast(Status::Warning, w);
-                    }
-                    Outcome::Done
-                }
-                Err(e) => Outcome::Failed(e),
-            }
-        }
+        Recover(p) => recover_from(state, p),
         Close | Quit => {
             if may_discard(state, ConfirmThen::Quit) {
                 state.ui.quit = true;
             }
             Outcome::Done
         }
-        // ---- Edit
+        other => not_routed(other),
+    }
+}
+
+/// Start a second instance of the app in its own process.
+fn spawn_new_window() -> Outcome {
+    match std::env::current_exe() {
+        Ok(exe) => match std::process::Command::new(exe).spawn() {
+            Ok(_) => Outcome::Done,
+            Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
+        },
+        Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
+    }
+}
+
+/// Replace the document with the one recovered from the autosave file `p` (after asking to
+/// discard unsaved changes); the recovery warnings become toasts.
+fn recover_from(state: &mut AppState, p: PathBuf) -> Outcome {
+    if !may_discard(state, ConfirmThen::Recover(p.clone())) {
+        return Outcome::Done;
+    }
+    match crate::state::autosave::recover(&p) {
+        Ok((doc, warnings)) => {
+            state.replace_document(doc);
+            for w in warnings {
+                state.toast(Status::Warning, w);
+            }
+            Outcome::Done
+        }
+        Err(e) => Outcome::Failed(e),
+    }
+}
+
+/// The Edit actions: undo and redo, the clipboard, delete, select all, Escape, preferences and
+/// transactions.
+fn edit_action(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    match action {
         Undo => match state.history.undo(&mut state.doc) {
             Ok(Some(_)) => after_history(state),
             Ok(None) => Outcome::Done,
@@ -307,23 +368,18 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             Outcome::Done
         }
         Apply(tx) => tx_outcome(state, tx),
-        // ---- View
-        ToggleSidebar => {
-            state.ui.sidebar_visible = !state.ui.sidebar_visible;
-            Outcome::Done
-        }
-        ToggleInspector => {
-            state.ui.inspector_visible = !state.ui.inspector_visible;
-            Outcome::Done
-        }
-        ShowGraph => {
-            state.ui.editor_tab = "graph";
-            Outcome::Done
-        }
-        ShowStack => {
-            state.ui.editor_tab = "stack";
-            Outcome::Done
-        }
+        other => not_routed(other),
+    }
+}
+
+/// The View actions: panel visibility, the editor tab, UI zoom, theme and pane focus.
+fn view_action(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    match action {
+        ToggleSidebar => state.ui.sidebar_visible = !state.ui.sidebar_visible,
+        ToggleInspector => state.ui.inspector_visible = !state.ui.inspector_visible,
+        ShowGraph => state.ui.editor_tab = "graph",
+        ShowStack => state.ui.editor_tab = "stack",
         ZoomIn | ZoomOut | ZoomReset => {
             let s = state.prefs.ui.scale;
             state.prefs.ui.scale = match action {
@@ -332,7 +388,6 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
                 _ => 1.0,
             };
             save_prefs(state);
-            Outcome::Done
         }
         ToggleTheme => {
             state.prefs.ui.theme = if state.prefs.ui.theme == "light" {
@@ -341,30 +396,25 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
                 "light".into()
             };
             save_prefs(state);
-            Outcome::Done
         }
-        NextPane => {
-            state.ui.pane = (state.ui.pane + 1) % PANES.len();
-            Outcome::Done
-        }
-        PrevPane => {
-            state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len();
-            Outcome::Done
-        }
-        // ---- Graph
+        NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
+        PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
+        other => return not_routed(other),
+    }
+    Outcome::Done
+}
+
+/// The Graph actions: node edits, selection, gestures, connections and node actions.
+fn graph_action(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    match action {
         InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
-        ToggleBypass => {
-            let mut tx = Transaction::new("Bypass");
-            for id in selected(state) {
-                if let Some(n) = state.doc.project.graph.nodes.get(&id) {
-                    tx.push(Edit::SetBypass {
-                        node: id,
-                        bypass: !n.bypass,
-                    });
-                }
-            }
-            tx_outcome(state, tx)
-        }
+        ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
+            vec![Edit::SetBypass {
+                node: id,
+                bypass: !n.bypass,
+            }]
+        }),
         PinPreview => {
             state.pinned = match (state.pinned.take(), state.selection.primary()) {
                 (Some(p), Some(n)) if p.node == n => None,
@@ -382,21 +432,16 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             }
             None => Outcome::Refused("This node has no output to view.".into()),
         },
-        ResetParams => {
-            let mut tx = Transaction::new("Reset parameters");
-            for id in selected(state) {
-                if let Some(n) = state.doc.project.graph.nodes.get(&id) {
-                    for (k, _) in n.params.iter() {
-                        tx.push(Edit::SetParam {
-                            node: id,
-                            param: k.to_string(),
-                            value: None,
-                        });
-                    }
-                }
-            }
-            tx_outcome(state, tx)
-        }
+        ResetParams => edit_selected_nodes(state, "Reset parameters", |id, n| {
+            n.params
+                .iter()
+                .map(|(k, _)| Edit::SetParam {
+                    node: id,
+                    param: k.to_string(),
+                    value: None,
+                })
+                .collect()
+        }),
         Select(ids) => {
             let g = &state.doc.project.graph;
             let ids: Vec<NodeId> = ids
@@ -411,15 +456,11 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             param,
             value,
             drag,
-        } => {
-            let mut tx = Transaction::single(Edit::SetParam { node, param, value });
-            if let Some(d) = drag {
-                tx = tx.coalescing(d);
-            } else {
-                state.history.seal();
-            }
-            tx_outcome(state, tx)
-        }
+        } => gesture_tx(
+            state,
+            Transaction::single(Edit::SetParam { node, param, value }),
+            drag,
+        ),
         EndGesture => {
             state.history.seal();
             if std::mem::take(&mut state.dragging) {
@@ -431,13 +472,7 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
         Connect(e) => connect(state, e),
         Disconnect(e) => tx_outcome(state, Transaction::single(Edit::Disconnect(e))),
         MoveNodes { moves, drag } => {
-            let mut tx = Transaction::single(Edit::MoveNodes(moves));
-            if let Some(d) = drag {
-                tx = tx.coalescing(d);
-            } else {
-                state.history.seal();
-            }
-            tx_outcome(state, tx)
+            gesture_tx(state, Transaction::single(Edit::MoveNodes(moves)), drag)
         }
         DeleteNodes(ids) => delete_nodes(state, ids, "Delete"),
         SetResolution { node, res } => tx_outcome(
@@ -449,21 +484,14 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             action,
             out_dir,
         } => run_node_action(state, node, action, out_dir),
-        // ---- Terrain
-        Action::Tool(_) => {
-            // Navigate (the others are forwarded to the viewport above)
-            state.ui.tool = crate::action::Tool::Navigate;
-            Outcome::Done
-        }
-        PreviewRes(r) => {
-            state.prefs.preview.res_cap = r.clamp(256, 8192);
-            let (perf, prev) = (state.prefs.perf.clone(), state.prefs.preview.clone());
-            state.bridge.set_prefs(&perf, &prev);
-            state.schedule_preview(false);
-            save_prefs(state);
-            Outcome::Done
-        }
-        // ---- Window
+        other => not_routed(other),
+    }
+}
+
+/// The Window actions: the command palette, the sidebar and inspector tabs and panel actions.
+fn window_action(state: &mut AppState, action: Action) -> Outcome {
+    use Action::*;
+    match action {
         CommandPalette => {
             state.ui.palette_open = !state.ui.palette_open;
             Outcome::Done
@@ -489,9 +517,49 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
                 }
             }
         },
-        // Forwarded above; listed so the match stays complete.
-        other => Outcome::NotAvailable(other.label()),
+        other => not_routed(other),
     }
+}
+
+/// Set the preview resolution cap (clamped to [`PREVIEW_RES_RANGE`]), pass it to the engine
+/// bridge, schedule a new preview and save the preferences.
+fn set_preview_res(state: &mut AppState, r: u32) -> Outcome {
+    state.prefs.preview.res_cap = r.clamp(PREVIEW_RES_RANGE.0, PREVIEW_RES_RANGE.1);
+    let (perf, prev) = (state.prefs.perf.clone(), state.prefs.preview.clone());
+    state.bridge.set_prefs(&perf, &prev);
+    state.schedule_preview(false);
+    save_prefs(state);
+    Outcome::Done
+}
+
+/// Commit the transaction of one step of a gesture: with a `drag` key, the steps of one drag
+/// coalesce into one undo step; without one, the transaction is an undo step of its own.
+fn gesture_tx(state: &mut AppState, tx: Transaction, drag: Option<String>) -> Outcome {
+    let tx = match drag {
+        Some(d) => tx.coalescing(d),
+        None => {
+            state.history.seal();
+            tx
+        }
+    };
+    tx_outcome(state, tx)
+}
+
+/// Commit one transaction named `label` with the edits `edits` gives for each selected node.
+fn edit_selected_nodes(
+    state: &mut AppState,
+    label: &str,
+    edits: impl Fn(NodeId, &NodeDoc) -> Vec<Edit>,
+) -> Outcome {
+    let mut tx = Transaction::new(label);
+    for id in selected(state) {
+        if let Some(n) = state.doc.project.graph.nodes.get(&id) {
+            for e in edits(id, n) {
+                tx.push(e);
+            }
+        }
+    }
+    tx_outcome(state, tx)
 }
 
 fn after_history(state: &mut AppState) -> Outcome {
