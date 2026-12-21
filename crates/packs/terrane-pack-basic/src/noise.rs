@@ -326,6 +326,60 @@ pub struct NoiseSettings {
     pub octave_fade: bool,
 }
 
+impl NoiseKind {
+    /// The kind of a `kind` option id.
+    fn from_id(id: &str) -> Result<Self, NodeError> {
+        Ok(match id {
+            "fbm" => NoiseKind::Fbm,
+            "ridged" => NoiseKind::Ridged,
+            "billow" => NoiseKind::Billow,
+            "cellular" => NoiseKind::Cellular,
+            "damped_ridged" => NoiseKind::DampedRidged,
+            "damped_turbulence" => NoiseKind::DampedTurbulence,
+            "exponential" => NoiseKind::Exponential,
+            k => return Err(NodeError::bad_param("kind", format!("unknown kind `{k}`"))),
+        })
+    }
+}
+
+impl CellValue {
+    /// The cell value of a `cell_value` option id.
+    fn from_id(id: &str) -> Result<Self, NodeError> {
+        Ok(match id {
+            "nearest" => CellValue::Nearest,
+            "second" => CellValue::Second,
+            "edge" => CellValue::Edge,
+            "exact_edge" => CellValue::ExactEdge,
+            c => {
+                return Err(NodeError::bad_param(
+                    "cell_value",
+                    format!("unknown cell value `{c}`"),
+                ));
+            }
+        })
+    }
+}
+
+/// Lacunarity of the warp fBm.
+const WARP_LACUNARITY: f32 = 2.0;
+/// Roughness (gain per octave) of the warp fBm.
+const WARP_ROUGHNESS: f32 = 0.5;
+
+/// The domain warp of `warp_m` metres from the noise key `key` and `period` (module doc,
+/// step 2).
+fn warp_of(key: NoiseKey, period: f32, warp_m: f32) -> Result<Warp, NodeError> {
+    let wf = Fbm::new(
+        key.with_salt(WARP_SALT),
+        Basis::Gradient,
+        FbmMode::Standard,
+        period,
+        WARP_OCTAVES,
+        WARP_LACUNARITY,
+        WARP_ROUGHNESS,
+    )?;
+    Warp::new(&wf, warp_m, 1)
+}
+
 fn basis(s: &str) -> Result<Basis, NodeError> {
     match s {
         "gradient" => Ok(Basis::Gradient),
@@ -341,16 +395,7 @@ fn basis(s: &str) -> Result<Basis, NodeError> {
 impl NoiseSettings {
     /// Read the settings; `node_seed` is `ctx.seed()`.
     pub fn from_params(p: &Params, node_seed: u64) -> Result<Self, NodeError> {
-        let kind = match p.choice("kind")? {
-            "fbm" => NoiseKind::Fbm,
-            "ridged" => NoiseKind::Ridged,
-            "billow" => NoiseKind::Billow,
-            "cellular" => NoiseKind::Cellular,
-            "damped_ridged" => NoiseKind::DampedRidged,
-            "damped_turbulence" => NoiseKind::DampedTurbulence,
-            "exponential" => NoiseKind::Exponential,
-            k => return Err(NodeError::bad_param("kind", format!("unknown kind `{k}`"))),
-        };
+        let kind = NoiseKind::from_id(p.choice("kind")?)?;
         let mode = match kind {
             NoiseKind::Ridged => FbmMode::Ridged,
             NoiseKind::Billow => FbmMode::Billow,
@@ -368,30 +413,10 @@ impl NoiseSettings {
             p.float32("lacunarity")?,
             p.float32("roughness")?,
         )?;
-        let cell_value = match p.choice("cell_value")? {
-            "nearest" => CellValue::Nearest,
-            "second" => CellValue::Second,
-            "edge" => CellValue::Edge,
-            "exact_edge" => CellValue::ExactEdge,
-            c => {
-                return Err(NodeError::bad_param(
-                    "cell_value",
-                    format!("unknown cell value `{c}`"),
-                ));
-            }
-        };
+        let cell_value = CellValue::from_id(p.choice("cell_value")?)?;
         let warp_m = p.float32("warp")?;
         let warp = if warp_m > 0.0 {
-            let wf = Fbm::new(
-                key.with_salt(WARP_SALT),
-                Basis::Gradient,
-                FbmMode::Standard,
-                period,
-                WARP_OCTAVES,
-                2.0,
-                0.5,
-            )?;
-            Some(Warp::new(&wf, warp_m, 1)?)
+            Some(warp_of(key, period, warp_m)?)
         } else {
             None
         };
