@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrane M2.5 report: refinements</title>
+<style>
+  :root {
+    --bg-base: #17181b; --panel: #1f2024; --panel-2: #26282d; --field-fill: #141518; --canvas: #121316;
+    --line: #2e3036; --line-strong: #3d4048; --ink: #e7e8eb; --ink-dim: #9a9ea7;
+    --accent: #3d8bfd; --accent-dim: #2f6fd0; --accent-tint: #3d8bfd26;
+    --ok: #58c27d; --danger: #f0685f; --warn: #e5a73b;
+    --font-text: "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body { margin: 0; background: var(--bg-base); color: var(--ink); font: 14px/1.5 var(--font-text); }
+  .page { max-width: 1280px; margin: 0 auto; padding: 32px 32px 48px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 12px; }
+  h3 { font-size: 11px; font-weight: 600; margin: 18px 0 8px; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 0 0 8px; }
+  a { color: var(--accent); }
+  .dim { color: var(--ink-dim); }
+  code { font-family: var(--font-num); font-size: 12px; background: var(--field-fill); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px 22px; margin-top: 20px; }
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+  .hero { display: grid; grid-template-columns: 1fr 1.6fr; gap: 24px; align-items: start; }
+  .hero > * { min-width: 0; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); border-color: #58c27d66; background: #58c27d1a; }
+  .tag.warn { color: var(--warn); border-color: #e5a73b66; background: #e5a73b1a; }
+  .tag.acc { color: var(--accent); border-color: #3d8bfd66; background: var(--accent-tint); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi .v { font-family: var(--font-num); font-size: 22px; font-weight: 500; line-height: 1.2; }
+  .kpi .v.ok { color: var(--ok); } .kpi .v.warn { color: var(--warn); }
+  .kpi .l { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-dim); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.n, th.n { text-align: right; font-family: var(--font-num); font-size: 12px; white-space: nowrap; }
+  td.id { font-family: var(--font-num); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  td.o { font-family: var(--font-num); font-size: 12px; color: var(--accent); white-space: nowrap; }
+  td.d { color: var(--ink-dim); font-size: 12.5px; }
+  tr.total td { font-weight: 600; border-top: 1px solid var(--line-strong); }
+  .good { color: var(--ok); } .bad { color: var(--danger); } .amber { color: var(--warn); }
+  .wrap { overflow-x: auto; }
+  .diagram { width: 100%; height: auto; display: block; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid2 > * { min-width: 0; }
+  figure { margin: 0; min-width: 0; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--canvas); }
+  figcaption { font-size: 12.5px; color: var(--ink-dim); margin-top: 6px; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .gal { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .gal figcaption { font-size: 11.5px; }
+  ul.plain { margin: 0; padding-left: 18px; } ul.plain li { margin: 3px 0; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--ink-dim); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<section class="hero" style="margin-top:0">
+  <div>
+    <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap"><span class="tag ok">M2.5 built</span><span class="tag warn">Names await approval</span><span class="tag acc">Refinements</span></div>
+    <h1>Terrane M2.5 report</h1>
+    <p class="dim">Refinements from the clean-room review: 16 packages, 10 new nodes, new options in Noise, Landform,
+      Hydraulic Erosion, Water Bodies and Curvature, adaptive flow spread, and two app fixes.</p>
+    <p class="dim" style="font-family:var(--font-num); font-size:12px">2026-12-21 · branch claude/terrane-refinements · 4 cores, no GPU (lavapipe, Xvfb) · Rust 1.97.0</p>
+    <p class="dim">Markdown version: <a href="m25-report.md">m25-report.md</a>. Names for approval: <a href="m25/names-for-approval.md">m25/names-for-approval.md</a>.</p>
+  </div>
+  <div class="kpis"><div class="card kpi"><div class="v ok">2546</div><div class="l">tests passed in <code>cargo xtask ci --all</code> after one rerun (0 failed, 30 ignored, 7959 s)</div></div><div class="card kpi"><div class="v ">84</div><div class="l">nodes registered (74 + 10 new) in 19 packs</div></div><div class="card kpi"><div class="v ok">30 / 30</div><div class="l">conformance tests of the 6 changed packs pass rules 1-11, full tier</div></div><div class="card kpi"><div class="v ok">3 / 3</div><div class="l">rule-12 noise tests pass, full tier on lavapipe</div></div><div class="card kpi"><div class="v ">16 / 16</div><div class="l">M2.5 packages built and committed</div></div><div class="card kpi"><div class="v warn">64</div><div class="l">proposed names await the user's approval (HG2)</div></div></div>
+</section>
+
+<section>
+  <h2>From review idea to package to pack</h2>
+  <p class="dim">Each review idea the user approved on 2026-12-20 became one package (prefix H, review number kept). Blue lines show which pack or part of the app each package changes. Packs never depend on each other; shared kernels live in <code>terrane-core::ops</code>.</p>
+  <svg class="diagram" viewBox="0 0 1200 642" role="img" aria-label="Review ideas, the M2.5 packages that build them, and the packs and app parts they change">
+<style>.bx{fill:#26282d;stroke:#3d4048;stroke-width:1}.t{fill:#e7e8eb;font:600 13px Inter,system-ui,sans-serif}.s{fill:#9a9ea7;font:11.5px Inter,system-ui,sans-serif}.m{fill:#9a9ea7;font:11px "JetBrains Mono",ui-monospace,monospace}.h{fill:#9a9ea7;font:600 11px Inter,system-ui,sans-serif;letter-spacing:.04em}.ln{stroke:#3d4048;stroke-width:1.2;fill:none}.la{stroke:#3d8bfd;stroke-width:1.3;fill:none;opacity:.75}.pk{fill:#1f2024;stroke:#3d8bfd;stroke-width:1.2}.pt{fill:#e7e8eb;font:600 12px "JetBrains Mono",ui-monospace,monospace}</style>
+<text class="h" x="20" y="30">REVIEW IDEA</text>
+<text class="h" x="450" y="30">M2.5 PACKAGE</text>
+<text class="h" x="850" y="30">PACK OR PART CHANGED</text>
+<path class="la" d="M560,74.0 C705.0,74.0 705.0,84.8 850,84.8"/>
+<line class="ln" x1="320" y1="74.0" x2="450" y2="74.0"/>
+<path class="la" d="M560,110.0 C705.0,110.0 705.0,84.8 850,84.8"/>
+<line class="ln" x1="320" y1="110.0" x2="450" y2="110.0"/>
+<path class="la" d="M560,146.0 C705.0,146.0 705.0,200.0 850,200.0"/>
+<line class="ln" x1="320" y1="146.0" x2="450" y2="146.0"/>
+<path class="la" d="M560,182.0 C705.0,182.0 705.0,142.4 850,142.4"/>
+<line class="ln" x1="320" y1="182.0" x2="450" y2="182.0"/>
+<path class="la" d="M560,218.0 C705.0,218.0 705.0,142.4 850,142.4"/>
+<line class="ln" x1="320" y1="218.0" x2="450" y2="218.0"/>
+<path class="la" d="M560,254.0 C705.0,254.0 705.0,84.8 850,84.8"/>
+<path class="la" d="M560,254.0 C705.0,254.0 705.0,488.0 850,488.0"/>
+<line class="ln" x1="320" y1="254.0" x2="450" y2="254.0"/>
+<path class="la" d="M560,290.0 C705.0,290.0 705.0,488.0 850,488.0"/>
+<path class="la" d="M560,290.0 C705.0,290.0 705.0,257.6 850,257.6"/>
+<path class="la" d="M560,290.0 C705.0,290.0 705.0,315.2 850,315.2"/>
+<path class="la" d="M560,290.0 C705.0,290.0 705.0,142.4 850,142.4"/>
+<line class="ln" x1="320" y1="290.0" x2="450" y2="290.0"/>
+<path class="la" d="M560,326.0 C705.0,326.0 705.0,200.0 850,200.0"/>
+<line class="ln" x1="320" y1="326.0" x2="450" y2="326.0"/>
+<path class="la" d="M560,362.0 C705.0,362.0 705.0,257.6 850,257.6"/>
+<path class="la" d="M560,362.0 C705.0,362.0 705.0,488.0 850,488.0"/>
+<path class="la" d="M560,362.0 C705.0,362.0 705.0,545.6 850,545.6"/>
+<line class="ln" x1="320" y1="362.0" x2="450" y2="362.0"/>
+<path class="la" d="M560,398.0 C705.0,398.0 705.0,372.8 850,372.8"/>
+<line class="ln" x1="320" y1="398.0" x2="450" y2="398.0"/>
+<path class="la" d="M560,434.0 C705.0,434.0 705.0,84.8 850,84.8"/>
+<path class="la" d="M560,434.0 C705.0,434.0 705.0,488.0 850,488.0"/>
+<line class="ln" x1="320" y1="434.0" x2="450" y2="434.0"/>
+<path class="la" d="M560,470.0 C705.0,470.0 705.0,142.4 850,142.4"/>
+<line class="ln" x1="320" y1="470.0" x2="450" y2="470.0"/>
+<path class="la" d="M560,506.0 C705.0,506.0 705.0,430.4 850,430.4"/>
+<line class="ln" x1="320" y1="506.0" x2="450" y2="506.0"/>
+<path class="la" d="M560,542.0 C705.0,542.0 705.0,545.6 850,545.6"/>
+<line class="ln" x1="320" y1="542.0" x2="450" y2="542.0"/>
+<path class="la" d="M560,578.0 C705.0,578.0 705.0,545.6 850,545.6"/>
+<line class="ln" x1="320" y1="578.0" x2="450" y2="578.0"/>
+<path class="la" d="M560,614.0 C705.0,614.0 705.0,603.2 850,603.2"/>
+<line class="ln" x1="320" y1="614.0" x2="450" y2="614.0"/>
+<rect class="bx" x="20" y="60" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="78">R2</text>
+<text class="t" x="72" y="78">Frequency Bands</text>
+<rect class="pk" x="450" y="60" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="78" text-anchor="middle">HR2</text>
+<rect class="bx" x="20" y="96" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="114">R3</text>
+<text class="t" x="72" y="114">Mask Morphology</text>
+<rect class="pk" x="450" y="96" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="114" text-anchor="middle">HR3</text>
+<rect class="bx" x="20" y="132" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="150">R4</text>
+<text class="t" x="72" y="150">Hillslope creep</text>
+<rect class="pk" x="450" y="132" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="150" text-anchor="middle">HR4</text>
+<rect class="bx" x="20" y="168" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="186">R5</text>
+<text class="t" x="72" y="186">Coastal Fetch</text>
+<rect class="pk" x="450" y="168" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="186" text-anchor="middle">HR5</text>
+<rect class="bx" x="20" y="204" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="222">R6</text>
+<text class="t" x="72" y="222">Landform classes, metrics</text>
+<rect class="pk" x="450" y="204" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="222" text-anchor="middle">HR6</text>
+<rect class="bx" x="20" y="240" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="258">R7</text>
+<text class="t" x="72" y="258">Octave fade</text>
+<rect class="pk" x="450" y="240" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="258" text-anchor="middle">HR7</text>
+<rect class="bx" x="20" y="276" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="294">R8</text>
+<text class="t" x="72" y="294">Adaptive MFD exponent</text>
+<rect class="pk" x="450" y="276" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="294" text-anchor="middle">HR8</text>
+<rect class="bx" x="20" y="312" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="330">R9</text>
+<text class="t" x="72" y="330">Bedrock floor, outlets</text>
+<rect class="pk" x="450" y="312" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="330" text-anchor="middle">HR9</text>
+<rect class="bx" x="20" y="348" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="366">R10</text>
+<text class="t" x="72" y="366">Flood tools</text>
+<rect class="pk" x="450" y="348" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="366" text-anchor="middle">HR10</text>
+<rect class="bx" x="20" y="384" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="402">R11</text>
+<text class="t" x="72" y="402">Path Roughen</text>
+<rect class="pk" x="450" y="384" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="402" text-anchor="middle">HR11</text>
+<rect class="bx" x="20" y="420" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="438">R12</text>
+<text class="t" x="72" y="438">More noise kinds</text>
+<rect class="pk" x="450" y="420" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="438" text-anchor="middle">HR12</text>
+<rect class="bx" x="20" y="456" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="474">R13</text>
+<text class="t" x="72" y="474">Feature Select, curvature</text>
+<rect class="pk" x="450" y="456" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="474" text-anchor="middle">HR13</text>
+<rect class="bx" x="20" y="492" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="510">R14</text>
+<text class="t" x="72" y="510">New Landform kinds</text>
+<rect class="pk" x="450" y="492" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="510" text-anchor="middle">HR14</text>
+<rect class="bx" x="20" y="528" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="546">A1</text>
+<text class="t" x="72" y="546">Water with the height</text>
+<rect class="pk" x="450" y="528" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="546" text-anchor="middle">HA1</text>
+<rect class="bx" x="20" y="564" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="582">A2</text>
+<text class="t" x="72" y="582">Frame all readable</text>
+<rect class="pk" x="450" y="564" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="582" text-anchor="middle">HA2</text>
+<rect class="bx" x="20" y="600" width="300" height="28" rx="5"/>
+<text class="m" x="30" y="618">N1</text>
+<text class="t" x="72" y="618">Names (gate)</text>
+<rect class="pk" x="450" y="600" width="110" height="28" rx="5"/>
+<text class="pt" x="505.0" y="618" text-anchor="middle">HG2</text>
+<rect class="bx" x="850" y="62.8" width="330" height="44.0" rx="6"/>
+<rect x="850" y="62.8" width="4" height="44.0" rx="2" fill="#9a9ea7"/>
+<text class="t" x="866" y="81.8">basic</text>
+<text class="s" x="866" y="97.8">4 nodes changed or new</text>
+<rect class="bx" x="850" y="120.4" width="330" height="44.0" rx="6"/>
+<rect x="850" y="120.4" width="4" height="44.0" rx="2" fill="#e5a73b"/>
+<text class="t" x="866" y="139.4">datamaps</text>
+<text class="s" x="866" y="155.4">7 new or changed</text>
+<rect class="bx" x="850" y="178.0" width="330" height="44.0" rx="6"/>
+<rect x="850" y="178.0" width="4" height="44.0" rx="2" fill="#d9895b"/>
+<text class="t" x="866" y="197.0">erosion</text>
+<text class="s" x="866" y="213.0">Hydraulic Erosion</text>
+<rect class="bx" x="850" y="235.6" width="330" height="44.0" rx="6"/>
+<rect x="850" y="235.6" width="4" height="44.0" rx="2" fill="#4aa8e8"/>
+<text class="t" x="866" y="254.6">water</text>
+<text class="s" x="866" y="270.6">Water Bodies</text>
+<rect class="bx" x="850" y="293.2" width="330" height="44.0" rx="6"/>
+<rect x="850" y="293.2" width="4" height="44.0" rx="2" fill="#b9c4d6"/>
+<text class="t" x="866" y="312.2">weather</text>
+<text class="s" x="866" y="328.2">Pigment Transport</text>
+<rect class="bx" x="850" y="350.8" width="330" height="44.0" rx="6"/>
+<rect x="850" y="350.8" width="4" height="44.0" rx="2" fill="#c78bf0"/>
+<text class="t" x="866" y="369.8">path</text>
+<text class="s" x="866" y="385.8">Path Roughen</text>
+<rect class="bx" x="850" y="408.4" width="330" height="44.0" rx="6"/>
+<rect x="850" y="408.4" width="4" height="44.0" rx="2" fill="#8fb86a"/>
+<text class="t" x="866" y="427.4">landform</text>
+<text class="s" x="866" y="443.4">5 new kinds</text>
+<rect class="bx" x="850" y="466.0" width="330" height="44.0" rx="6"/>
+<rect x="850" y="466.0" width="4" height="44.0" rx="2" fill="#3d8bfd"/>
+<text class="t" x="866" y="485.0">terrane-core ops</text>
+<text class="s" x="866" y="501.0">flow, laplace; GPU noise v2</text>
+<rect class="bx" x="850" y="523.6" width="330" height="44.0" rx="6"/>
+<rect x="850" y="523.6" width="4" height="44.0" rx="2" fill="#58c27d"/>
+<text class="t" x="866" y="542.6">app</text>
+<text class="s" x="866" y="558.6">viewport, graph, status bar</text>
+<rect class="bx" x="850" y="581.2" width="330" height="44.0" rx="6"/>
+<rect x="850" y="581.2" width="4" height="44.0" rx="2" fill="#f0685f"/>
+<text class="t" x="866" y="600.2">docs/names.md</text>
+<text class="s" x="866" y="616.2">64 proposed names</text>
+</svg>
+</section>
+
+<section>
+  <h2>What M2.5 contains, per package</h2>
+  <p class="dim">Clean room: no Hesiod or HighMap code, docs text or distinctive label was read or copied. Methods come from the papers below or are Terrane's own design.</p>
+  <div class="wrap"><table><thead><tr><th class="id">Idea</th><th class="o">Package</th><th class="">Nodes and options</th><th class="d">Papers and sources</th></tr></thead><tbody><tr><td class="id">R2</td><td class="o">HR2</td><td class="">New node <b>Frequency Bands</b> <code>basic.frequency_bands</code>: up to 8 world-anchored bands, weight 0-3 each, low-pass rest, optional mask.</td><td class="d">Burt and Adelson 1983</td></tr><tr><td class="id">R3</td><td class="o">HR3</td><td class="">New nodes <b>Mask Morphology</b> (Grow, Shrink, Open, Close, Top-hat bright and dark) and <b>Mask Regions</b> (Remove small areas, Keep largest areas, Skeleton, Centre distance).</td><td class="d">Serra 1982; Felzenszwalb and Huttenlocher; Zhang and Suen 1984</td></tr><tr><td class="id">R4</td><td class="o">HR4</td><td class="">Hydraulic Erosion: Creep (K) and Critical slope (Sc). Off by default.</td><td class="d">Roering, Kirchner and Dietrich 1999; Roering et al. 2001</td></tr><tr><td class="id">R5</td><td class="o">HR5</td><td class="">New node <b>Coastal Fetch</b>: 8-32 rays, wind direction; fetch (m) and exposure.</td><td class="d">US Army Corps of Engineers, Shore Protection Manual 1984</td></tr><tr><td class="id">R6</td><td class="o">HR6</td><td class="">New nodes <b>Landform Classes</b> (10 classes), <b>Terrain Metrics</b>, <b>Drainage Metrics</b>, <b>Map Clusters</b>.</td><td class="d">Jasiewicz and Stepinski 2013; Weiss 2001; Riley et al. 1999; Jenness 2004; Beven and Kirkby 1979; Lloyd 1982</td></tr><tr><td class="id">R7</td><td class="o">HR7</td><td class="">Noise: Octave fade (Bool, off by default). GPU noise kernel version 2.</td><td class="d">Norton, Rockwood and Skolmoski 1982; Lagae et al. 2010</td></tr><tr><td class="id">R8</td><td class="o">HR8</td><td class=""><code>MfdExponent::Adaptive</code>; Flow spread (Adaptive, Fixed) in Water Bodies, Pigment Transport, Drainage Metrics.</td><td class="d">Qin et al. 2007; Freeman 1991; Quinn et al. 1991</td></tr><tr><td class="id">R9</td><td class="o">HR9</td><td class="">Hydraulic Erosion: inputs Bedrock and Outlets; Bedrock mode None, Input, From elevation and slope.</td><td class="d">Own design</td></tr><tr><td class="id">R10</td><td class="o">HR10</td><td class="">Water Bodies: Flood = Fill basins, From point, Below level, Smooth over mask. <code>ops::laplace</code>; the Move tool moves the point.</td><td class="d">Barnes, Lehman and Mulla 2014; Briggs, Henson and McCormick</td></tr><tr><td class="id">R11</td><td class="o">HR11</td><td class="">New node <b>Path Roughen</b> <code>path.path_roughen</code>: Fractal, Meander.</td><td class="d">Fournier, Fussell and Carpenter 1982</td></tr><tr><td class="id">R12</td><td class="o">HR12</td><td class="">Noise: Damped ridged, Damped turbulence, Exponential; cellular Exact edge.</td><td class="d">de Carpentier and Bidarra 2009; Parberry 2015</td></tr><tr><td class="id">R13</td><td class="o">HR13</td><td class="">New node <b>Feature Select</b>: Valley, Blob, Facing slope, Seam, Soil and rock. Curvature: Scales 1-4.</td><td class="d">Lindeberg 1998; Koenderink and van Doorn 1992</td></tr><tr><td class="id">R14</td><td class="o">HR14</td><td class="">Landform: Cirque, Valley Head, Badlands, Plate Field, Basalt Columns.</td><td class="d">Evans and Cox 1974; own hex lattice</td></tr><tr><td class="id">A1</td><td class="o">HA1</td><td class="">View &gt; Water shows the water of Water Bodies and River Channel on their height view; one evaluation per rung.</td><td class="d">App fix</td></tr><tr><td class="id">A2</td><td class="o">HA2</td><td class="">Frame all stops at 50 % (titles drawn); larger graphs centre on the viewed node; status bar notice.</td><td class="d">App fix</td></tr><tr><td class="id">N1</td><td class="o">HG2</td><td class="">Name gate: 64 proposed names; strict check <code>TERRANE_NAMES_STRICT=1</code>.</td><td class="d">-</td></tr></tbody></table></div>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>impl_version raises and goldens</h2>
+    <div class="wrap"><table><thead><tr><th class="id">Node</th><th class="n">impl</th><th class="">Why</th><th class="d">Goldens</th></tr></thead><tbody><tr><td class="id">Water Bodies</td><td class="n">1 &rarr; 2</td><td class="">HR8: default Flow spread Adaptive changes <code>flow</code>.</td><td class="d">Unchanged (no <code>flow</code> golden); new flood goldens</td></tr><tr><td class="id">Pigment Transport</td><td class="n">1 &rarr; 2</td><td class="">HR8: Adaptive changes both outputs.</td><td class="d">No image goldens; Fixed = old bits (test)</td></tr><tr><td class="id">Curvature</td><td class="n">1 &rarr; 2</td><td class="">Verifier: stencil sigma/8 above 16 px of sigma (removes salt-and-pepper noise).</td><td class="d">Unchanged (bit-identical below 16 px)</td></tr><tr><td class="id">Drainage Metrics (new)</td><td class="n">2</td><td class="">HR8 added Flow spread after HR6.</td><td class="d"><code>wetness.*</code> re-blessed after Fixed matched the old golden</td></tr><tr><td class="id">Feature Select (new)</td><td class="n">2</td><td class="">Same stencil fix, before the merge.</td><td class="d">Blessed with the fixed code</td></tr></tbody></table></div>
+    <p class="dim" style="margin-top:10px">Noise, Hydraulic Erosion and Landform keep their impl_version: their defaults give the old bits (the 13 old Landform goldens are byte-for-byte unchanged).</p>
+  </div>
+  <div>
+    <h2>Measured speeds</h2>
+    <div class="wrap"><table><thead><tr><th class="">Node or option</th><th class="n">Speed</th></tr></thead><tbody><tr><td class="">Frequency Bands, 6 bands</td><td class="n">92-100 ns/px (test build)</td></tr><tr><td class="">Mask Morphology</td><td class="n">40-128 ns/px by operation (test build)</td></tr><tr><td class="">Noise new kinds, 8 octaves</td><td class="n">48-215 ns/px (release)</td></tr><tr><td class="">Noise Octave fade, 16 octaves, 256 m px</td><td class="n">193 &rarr; 41 ns/px</td></tr><tr><td class="">Coastal Fetch, 16 directions</td><td class="n">4894 ns/px (1 thread), 1542 (4 threads)</td></tr><tr><td class="">Landform Classes / Terrain Metrics</td><td class="n">1224 / 59-116 ns/px</td></tr><tr><td class="">Drainage Metrics / Map Clusters, S 1024</td><td class="n">1.2 s / 1.0 s (4 threads)</td></tr><tr><td class="">Feature Select</td><td class="n">19-110 ns/px by mode</td></tr><tr><td class="">Hydraulic Erosion with creep 0.003</td><td class="n">about 22 s (16 s without), CLI fixture</td></tr><tr><td class="">Water Bodies flood options, 1024 px</td><td class="n">0.33-0.51 s</td></tr><tr><td class="">Path Roughen, Fractal defaults</td><td class="n">2,241 points in 1.4 ms</td></tr><tr><td class="">Landform new kinds</td><td class="n">206-631 ns/px (1 thread)</td></tr><tr><td class="">MFD accumulate 1024 px, Adaptive / Fixed</td><td class="n">119 / 118 ms (4 threads)</td></tr></tbody></table></div>
+    <p class="dim" style="margin-top:10px">One thread unless stated. Costs above the 100 ns/px guideline are documented in the node pages.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Test results</h2>
+  <h3>cargo xtask ci --all (quick tier, debug profile)</h3>
+  <div class="wrap"><table><thead><tr><th class="">Step</th><th class="">Result</th><th class="n">Time</th></tr></thead><tbody><tr><td class="">fmt, names, clippy config copies, one wgpu, no wgpu in headless crates</td><td class=""><span class=good>ok</span></td><td class="n">7 s</td></tr><tr><td class="">clippy -D warnings: headless, app, GPU, trial GPU kernels, CLI</td><td class=""><span class=good>ok</span></td><td class="n">394 s</td></tr><tr><td class="">tests, headless crates (153 binaries)</td><td class="">2154 passed, <span class=amber>1 failed</span> (load, passed on rerun), 26 ignored</td><td class="n">6532 s</td></tr><tr><td class="">tests, app crates (8 binaries)</td><td class=""><span class=good>161 passed</span></td><td class="n">565 s</td></tr><tr><td class="">tests, GPU crates on lavapipe (17 binaries)</td><td class=""><span class=good>218 passed</span>, 4 ignored</td><td class="n">346 s</td></tr><tr><td class="">trial GPU kernels (rule 12)</td><td class=""><span class=good>2 passed</span></td><td class="n">72 s</td></tr><tr><td class="">CLI binary tests</td><td class=""><span class=good>10 passed</span></td><td class="n">42 s</td></tr><tr class="total"><td class=""><b>Total, after the rerun</b></td><td class=""><b class=good>2546 passed, 0 failed, 30 ignored</b></td><td class="n">7959 s</td></tr></tbody></table></div>
+  <p class="dim" style="margin-top:8px">The one failure: Noise with the octave fade (Billow) returned 190 ms after the cancel (bound 100 ms) while the machine load was about 11 on 4 cores. The node checks cancel before every row (under 1 ms per row). It passed 3 times alone, the whole basic lib binary passed again (97 of 97), and it passes in the full tier. No code change. 274 more tests than the M2 exit check (2272). Before this run the disk was full; incremental caches and stale build files were deleted and CI ran from the start.</p>
+  <h3>Conformance of the changed packs, full tier (release)</h3>
+  <div class="wrap"><table><thead><tr><th class="">Run</th><th class="d">Tests</th><th class="">Result</th><th class="n">Time</th></tr></thead><tbody><tr><td class="">basic</td><td class="d">check_pack (14 nodes); Frequency Bands, Mask Morphology, Mask Regions alone; Noise new kinds; octave fade</td><td class=""><span class=good>6 / 6 pass</span></td><td class="n">443 s</td></tr><tr><td class="">path</td><td class="d">check_pack (9 nodes); Path Roughen alone</td><td class=""><span class=good>2 / 2 pass</span></td><td class="n">199 s</td></tr><tr><td class="">landform</td><td class="d">check_pack; every kind (18), with and without conform</td><td class=""><span class=good>2 / 2 pass</span></td><td class="n">467 s</td></tr><tr><td class="">datamaps</td><td class="d">check_pack (13 nodes); HR6 and HR13 nodes alone; Coastal Fetch far field</td><td class=""><span class=good>4 / 4 pass</span></td><td class="n">644 s</td></tr><tr><td class="">water</td><td class="d">River Channel; Water Bodies; each flood option</td><td class=""><span class=good>6 / 6 pass</span></td><td class="n">1167 s</td></tr><tr><td class="">erosion</td><td class="d">6 nodes; Hydraulic Erosion with creep, bedrock Input, bedrock auto</td><td class=""><span class=good>9 / 9 pass</span></td><td class="n">2569 s</td></tr><tr class="total"><td class=""><b>Total</b></td><td class="d"></td><td class=""><b class=good>30 / 30 pass</b></td><td class="n">5489 s</td></tr></tbody></table></div>
+  <p class="dim" style="margin-top:8px">Rules 1-11 of plan 2.3: determinism, thread-count independence, direct vs tiled (exact halo), cancel latency, speed bound or documented cost, no file writes outside the context.</p>
+  <h3>Rule 12, noise kernel, full tier on lavapipe</h3>
+  <p><span class="good">3 of 3 pass</span> in 26.6 s (<code>rule_12</code>, with the octave fade at 256/512/1024 px, every ported kind). Worst difference 6.1e-4 m on a 4096 m scale (1.5e-7; tolerance 2e-5). 0 outliers.</p>
+</section>
+
+<section>
+  <h2>Screenshots</h2>
+  <p class="dim">Real window under xvfb-run (1600x1000), llvmpipe for the window, lavapipe for compute, release build, driven by scripts.</p>
+  <div class="shots">
+    <figure><img src="m25/m25-final-chain.png" alt="Alpine chain in the isometric view" width="1600" height="1000"><figcaption>A chain with the new nodes, isometric: Frequency Bands at the end of cirque, badlands, Hydraulic Erosion with creep over an automatic bedrock.</figcaption></figure>
+    <figure><img src="m25/m25-final-water.png" alt="Water Bodies height view with water" width="1600" height="1000"><figcaption>HA1: the height of Water Bodies (Flood = From point) with View &gt; Water on. The View tab says "Water from Flood Point".</figcaption></figure>
+    <figure><img src="m25/m25-final-frame-all.png" alt="Graph after frame all" width="1600" height="1000"><figcaption>HA2: frame all on 17 nodes stays at 50 % with titles; the status bar says the graph is larger than the view.</figcaption></figure>
+    <figure><img src="m25/m25-final-library.png" alt="Node library with new nodes" width="1600" height="1000"><figcaption>Node library: Path Roughen, Mask Morphology, Mask Regions; the inspector shows Frequency Bands.</figcaption></figure>
+    <figure><img src="m25/m25-final-library-datamaps.png" alt="Datamaps group of the node library" width="1600" height="1000"><figcaption>Datamaps group: Coastal Fetch, Drainage Metrics, Feature Select, Landform Classes, Map Clusters (Terrain Metrics below).</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Gallery: one image per new node, kind or option</h2>
+  <p class="dim">Release CLI, fixtures <code>tests/fixtures/m25/HR*.terrane</code>, 1024 px (landform kinds at 4096 px, cropped). Heights: muted ramp with hillshade. Masks: green over the terrain. Scalars: blue-yellow; signed: blue-red; classes: one colour each; water: blue. 512 px PNGs.</p>
+  <div class="gal"><figure><img src="m25/gallery/frequency_bands.png" alt="Frequency Bands: sharp detail" width="512" height="512" loading="lazy"><figcaption>Frequency Bands: sharp detail</figcaption></figure><figure><img src="m25/gallery/frequency_bands_big.png" alt="Frequency Bands: big shapes" width="512" height="512" loading="lazy"><figcaption>Frequency Bands: big shapes</figcaption></figure><figure><img src="m25/gallery/mask_morphology.png" alt="Mask Morphology: Close" width="512" height="512" loading="lazy"><figcaption>Mask Morphology: Close</figcaption></figure><figure><img src="m25/gallery/mask_morphology_tophat.png" alt="Mask Morphology: Top-hat" width="512" height="512" loading="lazy"><figcaption>Mask Morphology: Top-hat</figcaption></figure><figure><img src="m25/gallery/mask_regions_largest.png" alt="Mask Regions: largest areas" width="512" height="512" loading="lazy"><figcaption>Mask Regions: largest areas</figcaption></figure><figure><img src="m25/gallery/mask_regions_skeleton.png" alt="Mask Regions: skeleton" width="512" height="512" loading="lazy"><figcaption>Mask Regions: skeleton</figcaption></figure><figure><img src="m25/gallery/mask_regions_centre.png" alt="Mask Regions: centre distance" width="512" height="512" loading="lazy"><figcaption>Mask Regions: centre distance</figcaption></figure><figure><img src="m25/gallery/noise_damped_ridged.png" alt="Noise: damped ridged" width="512" height="512" loading="lazy"><figcaption>Noise: damped ridged</figcaption></figure><figure><img src="m25/gallery/noise_damped_turbulence.png" alt="Noise: damped turbulence" width="512" height="512" loading="lazy"><figcaption>Noise: damped turbulence</figcaption></figure><figure><img src="m25/gallery/noise_exponential.png" alt="Noise: exponential" width="512" height="512" loading="lazy"><figcaption>Noise: exponential</figcaption></figure><figure><img src="m25/gallery/noise_exact_edge.png" alt="Noise: exact edge" width="512" height="512" loading="lazy"><figcaption>Noise: exact edge</figcaption></figure><figure><img src="m25/gallery/noise_octave_fade.png" alt="Noise: octave fade" width="512" height="512" loading="lazy"><figcaption>Noise: octave fade</figcaption></figure><figure><img src="m25/gallery/coastal_fetch.png" alt="Coastal Fetch: west wind" width="512" height="512" loading="lazy"><figcaption>Coastal Fetch: west wind</figcaption></figure><figure><img src="m25/gallery/landform_classes.png" alt="Landform Classes" width="512" height="512" loading="lazy"><figcaption>Landform Classes</figcaption></figure><figure><img src="m25/gallery/terrain_metrics_tpi.png" alt="Terrain Metrics: position index" width="512" height="512" loading="lazy"><figcaption>Terrain Metrics: position index</figcaption></figure><figure><img src="m25/gallery/terrain_metrics_rugosity.png" alt="Terrain Metrics: rugosity" width="512" height="512" loading="lazy"><figcaption>Terrain Metrics: rugosity</figcaption></figure><figure><img src="m25/gallery/drainage_metrics.png" alt="Drainage Metrics: wetness" width="512" height="512" loading="lazy"><figcaption>Drainage Metrics: wetness</figcaption></figure><figure><img src="m25/gallery/map_clusters.png" alt="Map Clusters" width="512" height="512" loading="lazy"><figcaption>Map Clusters</figcaption></figure><figure><img src="m25/gallery/feature_select_valley.png" alt="Feature Select: valley" width="512" height="512" loading="lazy"><figcaption>Feature Select: valley</figcaption></figure><figure><img src="m25/gallery/feature_select_blob.png" alt="Feature Select: blob" width="512" height="512" loading="lazy"><figcaption>Feature Select: blob</figcaption></figure><figure><img src="m25/gallery/feature_select_facing.png" alt="Feature Select: facing slope" width="512" height="512" loading="lazy"><figcaption>Feature Select: facing slope</figcaption></figure><figure><img src="m25/gallery/feature_select_soil_rock.png" alt="Feature Select: soil and rock" width="512" height="512" loading="lazy"><figcaption>Feature Select: soil and rock</figcaption></figure><figure><img src="m25/gallery/curvature_scales.png" alt="Curvature: 3 scales" width="512" height="512" loading="lazy"><figcaption>Curvature: 3 scales</figcaption></figure><figure><img src="m25/gallery/landform_cirque.png" alt="Landform: Cirque" width="512" height="512" loading="lazy"><figcaption>Landform: Cirque</figcaption></figure><figure><img src="m25/gallery/landform_valley_head.png" alt="Landform: Valley Head" width="512" height="512" loading="lazy"><figcaption>Landform: Valley Head</figcaption></figure><figure><img src="m25/gallery/landform_badlands.png" alt="Landform: Badlands" width="512" height="512" loading="lazy"><figcaption>Landform: Badlands</figcaption></figure><figure><img src="m25/gallery/landform_plate_field.png" alt="Landform: Plate Field" width="512" height="512" loading="lazy"><figcaption>Landform: Plate Field</figcaption></figure><figure><img src="m25/gallery/landform_basalt_columns.png" alt="Landform: Basalt Columns" width="512" height="512" loading="lazy"><figcaption>Landform: Basalt Columns</figcaption></figure><figure><img src="m25/gallery/path_roughen_meander.png" alt="Path Roughen: Meander (river)" width="512" height="512" loading="lazy"><figcaption>Path Roughen: Meander (river)</figcaption></figure><figure><img src="m25/gallery/path_roughen_fractal.png" alt="Path Roughen: Fractal (road)" width="512" height="512" loading="lazy"><figcaption>Path Roughen: Fractal (road)</figcaption></figure><figure><img src="m25/gallery/hydraulic_creep.png" alt="Hydraulic Erosion: creep" width="512" height="512" loading="lazy"><figcaption>Hydraulic Erosion: creep</figcaption></figure><figure><img src="m25/gallery/hydraulic_bedrock.png" alt="Hydraulic Erosion: bedrock" width="512" height="512" loading="lazy"><figcaption>Hydraulic Erosion: bedrock</figcaption></figure><figure><img src="m25/gallery/hydraulic_outlets.png" alt="Hydraulic Erosion: outlets" width="512" height="512" loading="lazy"><figcaption>Hydraulic Erosion: outlets</figcaption></figure><figure><img src="m25/gallery/water_flood_point.png" alt="Water Bodies: From point" width="512" height="512" loading="lazy"><figcaption>Water Bodies: From point</figcaption></figure><figure><img src="m25/gallery/water_flood_level.png" alt="Water Bodies: Below level" width="512" height="512" loading="lazy"><figcaption>Water Bodies: Below level</figcaption></figure><figure><img src="m25/gallery/water_flood_mask.png" alt="Water Bodies: Smooth over mask" width="512" height="512" loading="lazy"><figcaption>Water Bodies: Smooth over mask</figcaption></figure><figure><img src="m25/gallery/flow_spread_adaptive.png" alt="Flow spread: Adaptive" width="512" height="512" loading="lazy"><figcaption>Flow spread: Adaptive</figcaption></figure><figure><img src="m25/gallery/flow_spread_fixed.png" alt="Flow spread: Fixed" width="512" height="512" loading="lazy"><figcaption>Flow spread: Fixed</figcaption></figure></div>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>Names awaiting approval (gate HG2)</h2>
+    <p>10 node labels with type ids and 13 rows of option names, 64 names in use, are <i>proposed 2026-12-20, awaiting approval</i>. The table for the user: <a href="m25/names-for-approval.md">m25/names-for-approval.md</a>.</p>
+    <ul class="plain">
+      <li>The plain names test passes; <code>cargo xtask names</code> passes.</li>
+      <li>The strict check (<code>TERRANE_NAMES_STRICT=1</code>) fails by design until the approval.</li>
+      <li>Type ids are stored in project files and cannot change after the merge.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Open items of the definition of done</h2>
+    <div class="wrap"><table><thead><tr><th class="">Item</th><th class="o">Who</th></tr></thead><tbody><tr><td class="">Approve or rename the 64 proposed names; the strict names check must then pass.</td><td class="o">User</td></tr><tr><td class="">Look at the golden hillshades of the new tests (lead review step).</td><td class="o">Lead</td></tr><tr><td class="">Accept the documented deviations (HR7 fade range, HR13 Curvature impl_version 2, HR6 Scale parameter, HA2 Ctrl - over the graph).</td><td class="o">Lead</td></tr><tr><td class="">plan.json names the report <code>m2.5-report.md</code>; this report is <code>m25-report.md</code>.</td><td class="o">Lead</td></tr></tbody></table></div>
+  </div>
+</section>
+
+<section>
+  <h2>M2 known issues closed in M2.5</h2>
+  <div class="wrap"><table><thead><tr><th class="">M2 known issue</th><th class="">Closed by</th><th class="d">Evidence</th></tr></thead><tbody><tr><td class="">Water is drawn only when the <code>water_depth</code> output itself is viewed.</td><td class=""><b>HA1</b>: with View &gt; Water on, the height view asks for the water depth in the same request (one evaluation, two outputs).</td><td class="d"><code>tests/water_view.rs</code>, engine-bridge tests, UI script <code>water_view.jsonl</code> (tiers A and B)</td></tr><tr><td class="">Graph frame all can zoom to 28-41 %, where titles are not drawn.</td><td class=""><b>HA2</b>: frame all never goes below 50 %; larger graphs centre on the viewed node; status bar notice.</td><td class="d"><code>graph_panel.rs</code>, <code>sidebar_ui.rs</code>, UI script <code>graph_edit_undo.jsonl</code> (tiers A and B)</td></tr></tbody></table></div>
+</section>
+
+<section>
+  <h2>Known issues and their owners</h2>
+  <div class="wrap"><table><thead><tr><th class="">Issue</th><th class="o">Owner</th></tr></thead><tbody><tr><td class="">Memory: tiled 4608 px evaluations of the alpine chain peak at 6-12 GB (Water Bodies about 5-6.5 GB at S 4096; Coastal Fetch, Mask Regions, Palette 11-12 GB).</td><td class="o">N12, HR5, HR3, E4</td></tr><tr><td class="">Hydraulic Erosion with sim_res 0 solves at S 4096 for a 1024 px request (3.1 GB, 50 s per iteration); creep roughly triples it and allocates 5 buffers per step.</td><td class="o">N11, HR4</td></tr><tr><td class="">The coarse path (halo above 512 px) upsamples with unclamped Catmull-Rom: masks overshoot 0..1.</td><td class="o">E2 / E4</td></tr><tr><td class="">Straight 45 degree and axis lines on filled flats in flow and erosion results (see the Flow spread images). Pre-existing.</td><td class="o">N11 / E4</td></tr><tr><td class="">River Channel creases inside bends tighter than the valley width; Meander reaches them easily; no cut-offs.</td><td class="o">N12, HR11</td></tr><tr><td class="">Coastal Fetch about 5 us/px per core; faint far-field arcs about 256 px from a coast.</td><td class="o">HR5</td></tr><tr><td class="">Landform Classes about 1.2 us/px per core; Plate Field 631 ns/px.</td><td class="o">HR6, HR14</td></tr><tr><td class="">Feature Select Blob and Valley saturate on strong relief at the default threshold.</td><td class="o">HR13</td></tr><tr><td class="">Flood point in world metres; Feature Select point is a 0..1 fraction.</td><td class="o">HR10, HR13</td></tr><tr><td class="">Mask and class outputs lie flat in the viewport (as since M1); path outputs have no preview.</td><td class="o">A7 / V2</td></tr><tr><td class="">Rule 5 (cancel within 100 ms) can fail under heavy load or when tests share the evaluation pool.</td><td class="o">E1 (testkit)</td></tr><tr><td class="">Undo back to the saved state still counts as unsaved.</td><td class="o">A1</td></tr><tr><td class="">At 50 % the card titles are drawn but small (about 6 px).</td><td class="o">HA2</td></tr><tr><td class="">viewport_presets_golden.jsonl fails in tiers A and B (old goldens with box side walls).</td><td class="o">Viewport</td></tr></tbody></table></div>
+</section>
+
+<section>
+  <h2>What is next</h2>
+  <ul class="plain">
+    <li>The user approves the M2.5 names (or renames them). The rows in <code>docs/names.md</code> become approved; the strict check must pass.</li>
+    <li>The lead looks at the golden hillshades and accepts the documented deviations.</li>
+    <li>Merge M2.5 to <code>main</code>.</li>
+    <li>M3: builds and export (B2, B3, B4, A9, N20, GP5, GP6) and the M3 packages of the review ideas (HL1-HL22, HL28).</li>
+  </ul>
+</section>
+
+<footer>Terrane M2.5 final check, 2026-12-21. Self-contained page: no external requests; images are relative paths into <code>docs/dev/m25/</code>.</footer>
+</div>
+</body>
+</html>
