@@ -267,6 +267,41 @@ pub struct FragmentOp {
     pub seed: u64,
 }
 
+/// The fixed settings of a Rock Scatter preset (the parameters Scatter Fragments exposes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RockPreset {
+    /// `None` for a mix of the three shapes.
+    shape: Option<Shape>,
+    /// Height as a part of the width.
+    flatness: f64,
+    distribution: Distribution,
+    /// Friction angle (degrees): rocks roll until the ground is less steep.
+    friction_deg: f64,
+    /// Longest roll (metres).
+    roll_m: f64,
+}
+
+impl RockPreset {
+    /// Scree below cliffs: a mix of shapes that start on steep ground and come to rest at the
+    /// angle of repose of loose rock.
+    const TALUS: RockPreset = RockPreset {
+        shape: None,
+        flatness: 0.7,
+        distribution: Distribution::Steep,
+        friction_deg: 33.0,
+        roll_m: 40.0,
+    };
+
+    /// Stream boulders: flatter round boulders in the hollows, which roll only a little.
+    const CHANNEL: RockPreset = RockPreset {
+        shape: Some(Shape::Boulder),
+        flatness: 0.5,
+        distribution: Distribution::Channel,
+        friction_deg: 12.0,
+        roll_m: 15.0,
+    };
+}
+
 /// One placed fragment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fragment {
@@ -326,21 +361,21 @@ impl FragmentOp {
 
     /// Rock Scatter settings from its params (the talus or channel preset).
     pub fn rock(p: &Params, world_seed: u64) -> Result<Self, NodeError> {
-        let channel = p.choice("setting")? == "channel";
+        let preset = if p.choice("setting")? == "channel" {
+            RockPreset::CHANNEL
+        } else {
+            RockPreset::TALUS
+        };
         let op = Self {
             spacing: p.float("spacing")?,
             amount: p.float32("amount")?,
             size: p.float("size")?,
             variation: p.float("size_variation")?,
-            shape: if channel { Some(Shape::Boulder) } else { None },
-            flatness: if channel { 0.5 } else { 0.7 },
-            distribution: if channel {
-                Distribution::Channel
-            } else {
-                Distribution::Steep
-            },
-            tan_friction: fmath::tan64(fmath::to_radians64(if channel { 12.0 } else { 33.0 })),
-            roll: if channel { 15.0 } else { 40.0 },
+            shape: preset.shape,
+            flatness: preset.flatness,
+            distribution: preset.distribution,
+            tan_friction: fmath::tan64(fmath::to_radians64(preset.friction_deg)),
+            roll: preset.roll_m,
             embed: p.float32("embed")?,
             color_a: p.color("color_a")?,
             color_b: p.color("color_b")?,
