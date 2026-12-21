@@ -68,6 +68,7 @@
 //! sends jobs of at least 512 x 512 px (`MIN_PX_SOURCE`) to the GPU until GP2's calibration
 //! measures the real costs.
 
+use crate::invalid;
 use terrane_core::ctx::{EvalCtx, LevelInfo, Quality};
 use terrane_core::error::NodeError;
 use terrane_core::field::{FieldKind, Unit};
@@ -169,14 +170,27 @@ pub enum Kind {
     Cellular = 3,
 }
 
+/// The value of a cellular cell (option ids of the node's `cell_value`; header word
+/// [`H_CELL_VALUE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellValue {
+    /// Distance to the nearest feature point.
+    Nearest = 0,
+    /// Distance to the second nearest feature point.
+    Second = 1,
+    /// Distance to the edge between the two nearest cells.
+    Edge = 2,
+    /// The exact edge distance: CPU only, never sent to the GPU.
+    ExactEdge = 3,
+}
+
 /// The settings the kernel reads from the node's parameters, the same way the node reads them
 /// (`terrane_pack_basic::noise::NoiseSettings::from_params`; the tests compare both).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub kind: Kind,
     pub fbm: Fbm,
-    /// 0 nearest, 1 second nearest, 2 edge (3 exact edge: CPU only, never sent to the GPU).
-    pub cell_value: u32,
+    pub cell_value: CellValue,
     pub jitter: f32,
     pub warp: Option<Warp>,
     pub amplitude: f32,
@@ -189,27 +203,70 @@ fn bad(id: &str, v: &str) -> NodeError {
     NodeError::bad_param(id, format!("unknown option `{v}`"))
 }
 
+/// Lacunarity of the warp fBm: the same value as `warp_fbm` of `terrane_pack_basic::noise`.
+const WARP_LACUNARITY: f32 = 2.0;
+/// Roughness (gain per octave) of the warp fBm: the same value as `warp_fbm` of
+/// `terrane_pack_basic::noise`.
+const WARP_ROUGHNESS: f32 = 0.5;
+
+fn parse_kind(p: &Params) -> Result<Kind, NodeError> {
+    Ok(match p.choice("kind")? {
+        "fbm" => Kind::Fbm,
+        "ridged" => Kind::Ridged,
+        "billow" => Kind::Billow,
+        "cellular" => Kind::Cellular,
+        k => return Err(bad("kind", k)),
+    })
+}
+
+fn parse_basis(p: &Params) -> Result<Basis, NodeError> {
+    Ok(match p.choice("basis")? {
+        "gradient" => Basis::Gradient,
+        "value" => Basis::Value,
+        "simplex" => Basis::Simplex,
+        b => return Err(bad("basis", b)),
+    })
+}
+
+fn parse_cell_value(p: &Params) -> Result<CellValue, NodeError> {
+    Ok(match p.choice("cell_value")? {
+        "nearest" => CellValue::Nearest,
+        "second" => CellValue::Second,
+        "edge" => CellValue::Edge,
+        // CPU only: `supports` declines it for the cellular kind before the WGSL could
+        // see it; other kinds ignore the cell value
+        "exact_edge" => CellValue::ExactEdge,
+        c => return Err(bad("cell_value", c)),
+    })
+}
+
+/// The domain warp of `warp_m` metres (`None` when it is off), as the node builds it.
+fn warp_settings(key: NoiseKey, period: f32, warp_m: f32) -> Result<Option<Warp>, NodeError> {
+    if warp_m <= 0.0 {
+        return Ok(None);
+    }
+    let wf = Fbm::new(
+        key.with_salt(WARP_SALT),
+        Basis::Gradient,
+        FbmMode::Standard,
+        period,
+        WARP_OCTAVES,
+        WARP_LACUNARITY,
+        WARP_ROUGHNESS,
+    )?;
+    Ok(Some(Warp::new(&wf, warp_m, 1)?))
+}
+
 impl Settings {
     /// Reads the settings; `node_seed` is `ctx.seed()`.
     pub fn from_params(p: &Params, node_seed: u64) -> Result<Self, NodeError> {
-        let kind = match p.choice("kind")? {
-            "fbm" => Kind::Fbm,
-            "ridged" => Kind::Ridged,
-            "billow" => Kind::Billow,
-            "cellular" => Kind::Cellular,
-            k => return Err(bad("kind", k)),
-        };
+        let kind = parse_kind(p)?;
         let mode = match kind {
             Kind::Ridged => FbmMode::Ridged,
             Kind::Billow => FbmMode::Billow,
             _ => FbmMode::Standard,
         };
-        let basis = match p.choice("basis")? {
-            "gradient" => Basis::Gradient,
-            "value" => Basis::Value,
-            "simplex" => Basis::Simplex,
-            b => return Err(bad("basis", b)),
-        };
+        let basis = parse_basis(p)?;
         let key = NoiseKey::new(combine_seeds(node_seed, p.seed("seed")?), SALT);
         let period = p.float32("period")?;
         let octaves = p.int("octaves")?.clamp(1, MAX_OCTAVES) as u32;
@@ -222,30 +279,8 @@ impl Settings {
             p.float32("lacunarity")?,
             p.float32("roughness")?,
         )?;
-        let cell_value = match p.choice("cell_value")? {
-            "nearest" => 0,
-            "second" => 1,
-            "edge" => 2,
-            // CPU only: `supports` declines it for the cellular kind before the WGSL could
-            // see it; other kinds ignore the cell value
-            "exact_edge" => 3,
-            c => return Err(bad("cell_value", c)),
-        };
-        let warp_m = p.float32("warp")?;
-        let warp = if warp_m > 0.0 {
-            let wf = Fbm::new(
-                key.with_salt(WARP_SALT),
-                Basis::Gradient,
-                FbmMode::Standard,
-                period,
-                WARP_OCTAVES,
-                2.0,
-                0.5,
-            )?;
-            Some(Warp::new(&wf, warp_m, 1)?)
-        } else {
-            None
-        };
+        let cell_value = parse_cell_value(p)?;
+        let warp = warp_settings(key, period, p.float32("warp")?)?;
         let amplitude = p.float32("amplitude")?;
         let base = p.float32("base")?;
         if !(amplitude.is_finite() && base.is_finite()) {
@@ -302,43 +337,65 @@ pub fn warp_error(s: &Settings, plan: &FbmPlan) -> f32 {
     w.amp_m.abs() * WARP_POS_ERR * slope
 }
 
+// Word offsets of the uniform header: the `H_*` constants of `NoiseHeader` in the WGSL.
+/// First of the two words of the first sample's x index (i64).
+const H_IX0: usize = 0;
+/// First of the two words of the first sample's y index (i64).
+const H_IY0: usize = 2;
+/// First of the two words of the pixel size (Q32.32 metres).
+const H_PXQ: usize = 4;
+const H_KIND: usize = 6;
+const H_BASIS: usize = 7;
+const H_OCTAVES: usize = 8;
+const H_NORM: usize = 9;
+const H_AMPLITUDE: usize = 10;
+const H_BASE: usize = 11;
+const H_JITTER: usize = 12;
+const H_CELL_VALUE: usize = 13;
+/// 1 when the warp is on.
+const H_WARP: usize = 14;
+const H_WARP_AMP: usize = 15;
+const H_WARP_OCTAVES: usize = 16;
+const H_WARP_NORM_X: usize = 17;
+const H_WARP_NORM_Y: usize = 18;
+const H_G2: usize = 19;
+const H_SIMPLEX_SCALE: usize = 20;
+const H_GRADIENT_SCALE: usize = 21;
+const H_CELL_F2_SCALE: usize = 22;
+const H_SALT_Y: usize = 23;
+const H_BIAS: usize = 24;
+
 /// The uniform header (28 words; the layout of `NoiseHeader` in the WGSL; words 25..28 unused).
 pub fn header(s: &Settings, plan: &FbmPlan, grid: &Grid) -> [u32; HEADER_WORDS] {
     let mut h = [0u32; HEADER_WORDS];
-    let [x0, x1] = u64_words(grid.ix0 as u64);
-    let [y0, y1] = u64_words(grid.iy0 as u64);
-    let [p0, p1] = u64_words(grid.px_q);
-    h[0] = x0;
-    h[1] = x1;
-    h[2] = y0;
-    h[3] = y1;
-    h[4] = p0;
-    h[5] = p1;
-    h[6] = s.kind as u32;
-    h[7] = match s.fbm.basis {
+    h[H_IX0..H_IX0 + 2].copy_from_slice(&u64_words(grid.ix0 as u64));
+    h[H_IY0..H_IY0 + 2].copy_from_slice(&u64_words(grid.iy0 as u64));
+    h[H_PXQ..H_PXQ + 2].copy_from_slice(&u64_words(grid.px_q));
+    h[H_KIND] = s.kind as u32;
+    h[H_BASIS] = match s.fbm.basis {
         Basis::Value => 0,
         Basis::Gradient => 1,
         Basis::Simplex => 2,
     };
-    h[8] = plan.octaves.len() as u32;
-    h[9] = plan.norm.to_bits();
-    h[10] = s.amplitude.to_bits();
-    h[11] = s.base.to_bits();
-    h[12] = s.jitter.to_bits();
-    h[13] = s.cell_value;
+    h[H_OCTAVES] = plan.octaves.len() as u32;
+    h[H_NORM] = plan.norm.to_bits();
+    h[H_AMPLITUDE] = s.amplitude.to_bits();
+    h[H_BASE] = s.base.to_bits();
+    h[H_JITTER] = s.jitter.to_bits();
+    h[H_CELL_VALUE] = s.cell_value as u32;
     if let Some(w) = &s.warp {
-        h[14] = 1;
-        h[15] = w.amp_m.to_bits();
-        h[16] = w.x.octaves.len() as u32;
-        h[17] = w.x.norm.to_bits();
-        h[18] = w.y.norm.to_bits();
+        h[H_WARP] = 1;
+        h[H_WARP_AMP] = w.amp_m.to_bits();
+        h[H_WARP_OCTAVES] = w.x.octaves.len() as u32;
+        h[H_WARP_NORM_X] = w.x.norm.to_bits();
+        h[H_WARP_NORM_Y] = w.y.norm.to_bits();
     }
-    h[19] = simplex::G2.to_bits();
-    h[20] = simplex::SCALE2.to_bits();
-    h[21] = gradient::SCALE2.to_bits();
-    h[22] = CELL_F2_SCALE.to_bits();
-    h[23] = cellular::SALT_Y;
-    h[24] = plan.bias.to_bits();
+    h[H_G2] = simplex::G2.to_bits();
+    h[H_SIMPLEX_SCALE] = simplex::SCALE2.to_bits();
+    h[H_GRADIENT_SCALE] = gradient::SCALE2.to_bits();
+    h[H_CELL_F2_SCALE] = CELL_F2_SCALE.to_bits();
+    h[H_SALT_Y] = cellular::SALT_Y;
+    h[H_BIAS] = plan.bias.to_bits();
     h
 }
 
@@ -388,10 +445,6 @@ pub fn table(s: &Settings, plan: &FbmPlan) -> Vec<u32> {
 
 fn header_bytes(h: &[u32; HEADER_WORDS]) -> Vec<u8> {
     h.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-fn invalid(e: impl std::fmt::Display) -> GpuError {
-    GpuError::Validation(e.to_string())
 }
 
 /// The noise on `r` on the GPU: one dispatch over the region, then the readback.

@@ -117,6 +117,14 @@ pub fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The serial lock and the shared device, in that order: the set-up of a GPU test. `None` when
+/// the device is missing and GPU tests may be skipped (see [`device`]).
+pub fn serial_device() -> Option<(MutexGuard<'static, ()>, Arc<WgpuExecutor>)> {
+    let guard = serial();
+    let device = device()?;
+    Some((guard, device))
+}
+
 /// The cancel hook for the shared executor: stops the running job at its next strip
 /// (`WgpuExecutor::cancel_current`), because `GpuExecutor::run` has no cancel flag yet (GP1a
 /// contract change request 1).

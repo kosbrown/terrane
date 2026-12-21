@@ -68,6 +68,7 @@
 //! The static cost rule sends jobs of at least 1024 x 1024 px (`MIN_PX_FILTER`) to the GPU
 //! until GP2's calibration measures the real costs.
 
+use crate::invalid;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, LevelInfo, Quality};
 use terrane_core::error::NodeError;
@@ -353,10 +354,6 @@ impl Window<'_> {
     }
 }
 
-fn invalid(e: impl std::fmt::Display) -> GpuError {
-    GpuError::Validation(e.to_string())
-}
-
 /// The buffers of a finished run on the device.
 struct Ran {
     cur: (GpuBuf, GpuBuf),
@@ -373,15 +370,8 @@ fn words_of(v: &[i64], off: i64) -> Vec<u32> {
     v.iter().map(|x| (x - off) as i32 as u32).collect()
 }
 
-/// Uploads the layers and runs `steps` steps of the two-layer kernel on the GPU.
-fn steps_on_gpu(
-    gx: &mut dyn GpuCtx,
-    win: &Window,
-    cfg: &Cfg,
-    bed: &[i64],
-    deb: &[i64],
-    steps: u32,
-) -> Result<Ran, GpuError> {
+/// Checks that the layers and the masks have one value per cell of the window.
+fn validate_window(win: &Window, bed: &[i64], deb: &[i64]) -> Result<(), GpuError> {
     let n = win.cells();
     if n == 0 {
         return Err(invalid("thermal: empty window"));
@@ -396,7 +386,13 @@ fn steps_on_gpu(
             )));
         }
     }
-    // the offset of the window and the 32-bit check
+    Ok(())
+}
+
+/// The offset subtracted from the heights so they fit in 32-bit words (the middle of their
+/// range). `Unsupported` when the debris or the range of the window is wider than
+/// [`MAX_SPAN_Q`].
+fn window_offset(bed: &[i64], deb: &[i64]) -> Result<i64, GpuError> {
     let mut lo = i64::MAX;
     let mut hi = i64::MIN;
     for (b, d) in bed.iter().zip(deb) {
@@ -410,12 +406,11 @@ fn steps_on_gpu(
     if hi - lo > MAX_SPAN_Q {
         return Err(GpuError::Unsupported);
     }
-    let off = lo + (hi - lo) / 2;
-    let s0: Vec<u32> = bed
-        .iter()
-        .zip(deb)
-        .map(|(b, d)| (b + d - off) as i32 as u32)
-        .collect();
+    Ok(lo + (hi - lo) / 2)
+}
+
+/// The flag word of the uniforms: bedrock erosion, area mask, removal mask.
+fn run_flags(cfg: &Cfg, win: &Window) -> u32 {
     let mut flags = 0;
     if cfg.erode_bedrock {
         flags |= FLAG_ERODE;
@@ -426,7 +421,26 @@ fn steps_on_gpu(
     if win.removal.is_some() {
         flags |= FLAG_REMOVAL;
     }
-    let u = uniforms(win.w, win.h, flags);
+    flags
+}
+
+/// Uploads the layers and runs `steps` steps of the two-layer kernel on the GPU.
+fn steps_on_gpu(
+    gx: &mut dyn GpuCtx,
+    win: &Window,
+    cfg: &Cfg,
+    bed: &[i64],
+    deb: &[i64],
+    steps: u32,
+) -> Result<Ran, GpuError> {
+    validate_window(win, bed, deb)?;
+    let off = window_offset(bed, deb)?;
+    let s0: Vec<u32> = bed
+        .iter()
+        .zip(deb)
+        .map(|(b, d)| (b + d - off) as i32 as u32)
+        .collect();
+    let u = uniforms(win.w, win.h, run_flags(cfg, win));
     let bits = |m: &[f32]| m.iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
     let tab = gx.upload_raw(&table(cfg, win.px))?;
     let area = gx.upload_raw(&win.area.map_or(vec![0], bits))?;
@@ -668,6 +682,19 @@ struct State<'a> {
     soil: &'a Field,
 }
 
+impl<'a> State<'a> {
+    /// The four fields of the `prepare` state.
+    fn from_ctx(ctx: &'a EvalCtx) -> Result<Self, GpuError> {
+        let field = |id: &str| ctx.global_field(id).ok_or_else(|| missing("prepare state"));
+        Ok(State {
+            delta: field("delta")?,
+            debris: field("debris")?,
+            wear: field("wear")?,
+            soil: field("soil")?,
+        })
+    }
+}
+
 /// One level of the local pyramid made on the host: window, set-up and the start layers.
 struct LevelSetup {
     wj: Region,
@@ -797,20 +824,7 @@ fn missing(what: &str) -> GpuError {
 
 fn compute(ctx: &EvalCtx, gx: &mut dyn GpuCtx, s: &Settings) -> Result<Outputs, GpuError> {
     let r = ctx.region();
-    let st = State {
-        delta: ctx
-            .global_field("delta")
-            .ok_or_else(|| missing("prepare state"))?,
-        debris: ctx
-            .global_field("debris")
-            .ok_or_else(|| missing("prepare state"))?,
-        wear: ctx
-            .global_field("wear")
-            .ok_or_else(|| missing("prepare state"))?,
-        soil: ctx
-            .global_field("soil")
-            .ok_or_else(|| missing("prepare state"))?,
-    };
+    let st = State::from_ctx(ctx)?;
     let hin = ctx
         .field("height")
         .ok_or_else(|| missing("input `height`"))?;

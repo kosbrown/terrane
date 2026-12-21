@@ -214,15 +214,6 @@ fn compare(label: &str, cpu: &Field, gpu: &Field, span: f32) -> f32 {
     rep.max_abs / span
 }
 
-fn device() -> Option<(
-    std::sync::MutexGuard<'static, ()>,
-    Arc<terrane_gpu::executor::WgpuExecutor>,
-)> {
-    let g = runner::serial();
-    let d = runner::device()?;
-    Some((g, d))
-}
-
 // ---- tests ----------------------------------------------------------------------------------
 
 /// Rule 12 through the testkit runner (all ten checks, tier from `TERRANE_TIER`).
@@ -247,7 +238,9 @@ fn rule_12() {
 
 #[test]
 fn every_setting_matches_the_cpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let span = WorldInfo::default().height_span();
     // odd size and offset, 8 m pixels
     let r = Region::on_grid(8.0, -77, 131, 203, 97);
@@ -283,7 +276,9 @@ fn exec_caps(exec: &Arc<terrane_gpu::executor::WgpuExecutor>) -> terrane_core::g
 
 #[test]
 fn far_corner_of_a_256k_grid() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let span = world.height_span();
     let far = far_corner_region(&world, GRID_256K, 256);
@@ -332,7 +327,9 @@ fn row_stats(f: &Field) -> (usize, f32) {
 
 #[test]
 fn gpu_tiles_equal_gpu_whole() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let whole = Region::on_grid(4.0, 1001, -333, 150, 110);
     for (label, p) in settings() {
         let w = gpu(&exec, &p, whole);
@@ -352,7 +349,9 @@ fn gpu_tiles_equal_gpu_whole() {
 
 #[test]
 fn a_4096_request_in_2048_tiles_has_no_seam() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let span = world.height_span();
     let p = set(params(), "kind", e("ridged"));
@@ -470,7 +469,9 @@ fn stale_kernel_is_refused() {
 #[test]
 #[ignore = "speed table, run by hand"]
 fn speed_table() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let r = Region::on_grid(16.0, 0, 0, 1024, 1024);
     let rows: Vec<(String, Params)> = vec![
         ("defaults (gradient, 8 octaves)".into(), params()),
@@ -520,7 +521,9 @@ impl GpuKernel for AlwaysNoise {
 #[ignore = "calibration table, run by hand"]
 fn warp_error_calibration() {
     use terrane_gpu_kernels::noise::{Settings, warp_error};
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let r = Region::on_grid(2.0, 5000, -7000, 384, 384);
     let mut worst = 0.0f32;
     for kind in ["fbm", "ridged", "billow", "cellular"] {
@@ -631,7 +634,9 @@ fn rule_12_with_the_octave_fade_at_three_pixel_sizes() {
 /// some octaves and most octaves faded), strict GPU against the CPU.
 #[test]
 fn every_setting_with_the_octave_fade_matches_the_cpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let span = WorldInfo::default().height_span();
     for px in [8.0, 32.0, 128.0] {
         let r = Region::on_grid(px, -77, 131, 203, 97);

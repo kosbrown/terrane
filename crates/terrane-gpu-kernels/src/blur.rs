@@ -51,6 +51,7 @@
 //! The static cost rule sends jobs of at least 1024 x 1024 px (`MIN_PX_FILTER`) to the GPU
 //! until GP2's calibration measures the real costs.
 
+use crate::invalid;
 use terrane_core::ctx::{EvalCtx, LevelInfo, Quality};
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::gpu::registry::GpuRegistry;
@@ -142,10 +143,6 @@ fn channel0(f: &Field) -> Field {
         *d = s[0];
     }
     o
-}
-
-fn invalid(e: impl std::fmt::Display) -> GpuError {
-    GpuError::Validation(e.to_string())
 }
 
 /// The Gaussian blur of channel 0 of `src` by `sigma_m` metres on `out`, on the GPU: two
