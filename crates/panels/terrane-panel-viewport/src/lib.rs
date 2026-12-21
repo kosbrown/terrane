@@ -396,20 +396,86 @@ impl Panel for ViewportPanel {
         let rect = ui.available_rect_before_wrap();
         let ppp = ui.ctx().pixels_per_point();
         let size = picking::pixel_size(rect, ppp);
-        let aspect = f64::from(size[0]) / f64::from(size[1]);
         let now = cx.app.clock();
-        let dur = if cx.host.no_animations || ui.style().animation_time <= 0.0 {
-            0.0
-        } else {
-            PRESET_ANIM_S
-        };
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Viewport"));
         ui.painter().rect_filled(rect, 0.0, t.canvas);
 
         let mut slot = cx.ext.remove::<BackendSlot>();
         self.sync_document(cx.app);
-        // The inspector's View tab may have changed the shared state.
+        self.sync_view_state(cx, now);
+        self.update_backend(cx.app, slot.as_mut());
+        let f = FrameInfo {
+            rect,
+            ppp,
+            size,
+            aspect: f64::from(size[0]) / f64::from(size[1]),
+            now,
+            dur: if cx.host.no_animations || ui.style().animation_time <= 0.0 {
+                0.0
+            } else {
+                PRESET_ANIM_S
+            },
+            bounds: self.current_bounds(cx.app, slot.as_ref()),
+        };
+        self.frame_first_terrain(slot.as_ref(), &f);
+        self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
+        self.handle_forwarded(cx.app, &f);
+        self.handle_preset_keys(ui, &response, cx.app, &f);
+        self.navigate(ui, &response, cx, slot.as_ref(), &f);
+        self.render_image(ui, cx, slot.as_mut(), &f);
+
+        // Tools (A8): input and overlays on the image.
+        let keys = keys_active(ui, response.hovered(), cx.app);
+        let mut view = self.view;
+        self.tools.frame(
+            ui,
+            &response,
+            tools::transform::ScreenMap::new(self.ctrl.camera, rect, ppp),
+            slot.as_ref().map(|b| &*b.0),
+            cx.app,
+            &mut view,
+            f.bounds,
+            keys,
+        );
+        self.view = view;
+
+        self.header_chips_ui(ui, cx.app, &f);
+        self.compass_ui(ui, cx.app, &f);
+        overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
+        overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
+        self.options_bar_ui(ui, &response, cx.app, rect, keys);
+        self.context_menu_ui(ui, &response, cx.app, &f);
+        self.finish_frame(ui, cx, rect, slot);
+    }
+}
+
+/// What one frame of the viewport knows about its image and time.
+struct FrameInfo {
+    /// The viewport rectangle in points.
+    rect: Rect,
+    /// Pixels per point.
+    ppp: f32,
+    /// The image size in physical pixels.
+    size: [u32; 2],
+    /// Width over height of the image.
+    aspect: f64,
+    /// The app clock, in seconds.
+    now: f64,
+    /// Length of a camera animation, in seconds (0 when animations are off).
+    dur: f64,
+    /// The scene bounds (the world when there is no terrain yet).
+    bounds: Bounds,
+}
+
+impl ViewportPanel {
+    /// Handle one view action with the camera and bounds of this frame.
+    fn act(&mut self, a: &Action, f: &FrameInfo, app: &mut AppState) {
+        self.handle_action(a, f.bounds, f.aspect, f.now, f.dur, app);
+    }
+
+    /// Take over the view and camera when the inspector's View tab changed the shared state.
+    fn sync_view_state(&mut self, cx: &AppCtx<'_>, now: f64) {
         if let Some(s) = cx.ext.get::<ViewState>().copied()
             && Some(s) != self.shared
         {
@@ -418,8 +484,12 @@ impl Panel for ViewportPanel {
                 self.ctrl.go_to(s.camera, now, 0.0);
             }
         }
-        if let Some(b) = slot.as_mut() {
-            b.0.update(cx.app, &self.view);
+    }
+
+    /// Give the backend the document and view of this frame, and take its status.
+    fn update_backend(&mut self, app: &mut AppState, slot: Option<&mut BackendSlot>) {
+        if let Some(b) = slot {
+            b.0.update(app, &self.view);
             self.status = b.0.status();
         } else {
             self.status = BackendStatus {
@@ -427,51 +497,74 @@ impl Panel for ViewportPanel {
                 ..BackendStatus::default()
             };
         }
-        let bounds = self.current_bounds(cx.app, slot.as_ref());
-        // First terrain of a document without a saved camera: the Isometric view framing it.
-        if !self.ctrl.framed && slot.as_ref().and_then(|b| b.0.scene_bounds()).is_some() {
+    }
+
+    /// The first terrain of a document without a saved camera: the Isometric view framing it.
+    fn frame_first_terrain(&mut self, slot: Option<&BackendSlot>, f: &FrameInfo) {
+        if !self.ctrl.framed && slot.and_then(|b| b.0.scene_bounds()).is_some() {
             let mut c = self.ctrl.camera;
-            c.frame(bounds, aspect);
+            c.frame(f.bounds, f.aspect);
             self.ctrl.camera = c;
             self.ctrl.framed = true;
             self.ctrl.unsaved = true;
         }
-        self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
+    }
 
-        // Forwarded actions (Frame, Top view, Perspective, presets; tools of A8).
-        for a in cx.app.take_panel_actions(PANEL_ID) {
-            if let Ok(f) = a.into_any().downcast::<Forwarded>()
-                && !self.tools.handle_action(&f.action, cx.app)
+    /// Forwarded actions (Frame, Top view, Perspective, presets; tools of A8).
+    fn handle_forwarded(&mut self, app: &mut AppState, f: &FrameInfo) {
+        for a in app.take_panel_actions(PANEL_ID) {
+            if let Ok(fw) = a.into_any().downcast::<Forwarded>()
+                && !self.tools.handle_action(&fw.action, app)
             {
-                self.handle_action(&f.action, bounds, aspect, now, dur, cx.app);
+                self.act(&fw.action, f, app);
             }
         }
-        // Keys: 0-9 presets, O projection.
-        if keys_active(ui, response.hovered(), cx.app) {
-            let (digit, o) = ui.input(|i| {
-                (
-                    DIGITS
-                        .iter()
-                        .find(|(k, _)| plain_key_pressed(i, *k))
-                        .map(|(_, n)| *n),
-                    plain_key_pressed(i, Key::O),
-                )
-            });
-            if let Some(n) = digit {
-                self.handle_action(&Action::CameraPreset(n), bounds, aspect, now, dur, cx.app);
-            }
-            if o {
-                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
-            }
-        }
+    }
 
-        // Navigate gestures; an active tool (A8) owns the primary button, then only the middle
-        // button, Alt + drag and the wheel navigate.
+    /// Keys over the viewport: 0-9 presets, O projection.
+    fn handle_preset_keys(
+        &mut self,
+        ui: &Ui,
+        response: &egui::Response,
+        app: &mut AppState,
+        f: &FrameInfo,
+    ) {
+        if !keys_active(ui, response.hovered(), app) {
+            return;
+        }
+        let (digit, o) = ui.input(|i| {
+            (
+                DIGITS
+                    .iter()
+                    .find(|(k, _)| plain_key_pressed(i, *k))
+                    .map(|(_, n)| *n),
+                plain_key_pressed(i, Key::O),
+            )
+        });
+        if let Some(n) = digit {
+            self.act(&Action::CameraPreset(n), f, app);
+        }
+        if o {
+            self.act(&Action::ToggleProjection, f, app);
+        }
+    }
+
+    /// Navigate gestures; an active tool (A8) owns the primary button, then only the middle
+    /// button, Alt + drag and the wheel navigate. A double click sets the pivot to the picked
+    /// point.
+    fn navigate(
+        &mut self,
+        ui: &mut Ui,
+        response: &egui::Response,
+        cx: &mut AppCtx<'_>,
+        slot: Option<&BackendSlot>,
+        f: &FrameInfo,
+    ) {
         let mut cam = self.ctrl.camera;
         let nav = if self.tools.claims_primary(cx.app, ui) {
-            tools::transform::navigate_secondary(ui, &response, &mut cam)
+            tools::transform::navigate_secondary(ui, response, &mut cam)
         } else {
-            tools::navigate::navigate(ui, &response, &mut cam)
+            tools::navigate::navigate(ui, response, &mut cam)
         };
         if nav.changed {
             self.ctrl.stop();
@@ -480,29 +573,40 @@ impl Panel for ViewportPanel {
             self.ctrl.framed = true;
         }
         self.interacting = nav.interacting;
-        if let (Some(p), Some(b)) = (nav.pivot_at, slot.as_ref())
-            && let Some(hit) = picking::pick_at(b.0.as_ref(), &self.ctrl.camera, rect, p, ppp)
+        if let (Some(p), Some(b)) = (nav.pivot_at, slot)
+            && let Some(hit) = picking::pick_at(b.0.as_ref(), &self.ctrl.camera, f.rect, p, f.ppp)
         {
             let mut to = self.ctrl.camera;
             to.set_pivot(hit);
-            self.ctrl.go_to(to, now, dur);
+            self.ctrl.go_to(to, f.now, f.dur);
         }
-        if self.ctrl.tick(now) {
+        if self.ctrl.tick(f.now) {
             ui.ctx().request_repaint();
             cx.requests.repaint = true;
         }
+    }
 
-        // Render and paint.
+    /// Render the image and paint it; without one, an empty state says why. A backend message
+    /// is drawn over it.
+    fn render_image(
+        &mut self,
+        ui: &mut Ui,
+        cx: &AppCtx<'_>,
+        mut slot: Option<&mut BackendSlot>,
+        f: &FrameInfo,
+    ) {
+        let t = tokens(ui.ctx());
+        let rect = f.rect;
         let lost = cx.gpu.device_lost.is_some();
         self.image = slot.as_mut().filter(|_| !lost).and_then(|b| {
             b.0.render(&FrameRequest {
-                size,
+                size: f.size,
                 camera: self.ctrl.camera,
                 view: self.view,
                 interacting: self.interacting,
             })
         });
-        if let Some(b) = slot.as_ref() {
+        if let Some(b) = slot {
             self.status = b.0.status();
         }
         match (self.image, &cx.gpu.device_lost) {
@@ -539,33 +643,21 @@ impl Panel for ViewportPanel {
                 t.text_secondary,
             );
         }
+    }
 
-        // Tools (A8): input and overlays on the image.
-        let keys = keys_active(ui, response.hovered(), cx.app);
-        let mut view = self.view;
-        self.tools.frame(
-            ui,
-            &response,
-            tools::transform::ScreenMap::new(self.ctrl.camera, rect, ppp),
-            slot.as_ref().map(|b| &*b.0),
-            cx.app,
-            &mut view,
-            bounds,
-            keys,
-        );
-        self.view = view;
-
-        // Header chips.
-        let chips = self.header_chips(cx.app);
+    /// The header chips: the pinned chip unpins, the display mode chip opens the View popover,
+    /// the projection chip toggles the projection.
+    fn header_chips_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
+        let chips = self.header_chips(app);
         let rs = overlay::chips(
             ui,
-            rect.min + vec2(overlay::MARGIN, overlay::MARGIN),
+            f.rect.min + vec2(overlay::MARGIN, overlay::MARGIN),
             &chips,
         );
         for (c, r) in chips.iter().zip(rs.iter()) {
             if c.accent && r.clicked() {
-                cx.app.pinned = None;
-                cx.app.schedule_preview(false);
+                app.pinned = None;
+                app.schedule_preview(false);
             } else if c.text == self.view.mode.label() {
                 let _ = popover(r, "View", 280.0, |ui| {
                     let mut v = self.view;
@@ -574,36 +666,40 @@ impl Panel for ViewportPanel {
                     }
                 });
             } else if c.button && r.clicked() && c.text == self.ctrl.camera.projection.label() {
-                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
+                self.act(&Action::ToggleProjection, f, app);
             }
         }
-        // Compass.
-        match overlay::compass(ui, rect, &self.ctrl.camera) {
+    }
+
+    /// The compass: a face picks a preset, the projection button toggles the projection.
+    fn compass_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
+        match overlay::compass(ui, f.rect, &self.ctrl.camera) {
             Some(CompassAction::Preset(p)) => {
-                self.handle_action(
-                    &Action::CameraPreset(p.number()),
-                    bounds,
-                    aspect,
-                    now,
-                    dur,
-                    cx.app,
-                );
+                self.act(&Action::CameraPreset(p.number()), f, app);
             }
             Some(CompassAction::Projection(p)) if p != self.ctrl.camera.projection => {
-                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app);
+                self.act(&Action::ToggleProjection, f, app);
             }
             Some(CompassAction::Projection(_)) => {}
             None => {}
         }
-        // Captions.
-        overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
-        overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
-        // Tool options bar (Navigate: hints while hovered). Escape over the viewport belongs to
-        // the tool: it deselects first, then ends the tool; it never clears the node selection.
-        let tool = cx.app.ui.tool;
+    }
+
+    /// The tool options bar (Navigate: hints while hovered) and the tool cards. Escape over the
+    /// viewport belongs to the tool: it deselects first, then ends the tool; it never clears the
+    /// node selection.
+    fn options_bar_ui(
+        &mut self,
+        ui: &mut Ui,
+        response: &egui::Response,
+        app: &mut AppState,
+        rect: Rect,
+        keys: bool,
+    ) {
+        let tool = app.ui.tool;
         if tool != Tool::Navigate && keys && ui.input(|i| i.key_pressed(Key::Escape)) {
-            tools::transform::strip_queued(cx.app, |a| matches!(a, Action::Escape));
-            if self.tools.escape(cx.app) {
+            tools::transform::strip_queued(app, |a| matches!(a, Action::Escape));
+            if self.tools.escape(app) {
                 ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
             }
         }
@@ -614,15 +710,25 @@ impl Panel for ViewportPanel {
             self.tools.options(tool),
             response.hovered() && !self.interacting && tool == Tool::Navigate,
         );
-        self.tools.after_bar(cx.app);
+        self.tools.after_bar(app);
         if bar.done {
-            cx.app.queue(Action::Tool(Tool::Navigate));
+            app.queue(Action::Tool(Tool::Navigate));
         }
-        self.tools.cards(ui, rect, cx.app, &mut self.view);
-        // Context menu.
+        self.tools.cards(ui, rect, app, &mut self.view);
+    }
+
+    /// The context menu: Frame, Top view, Isometric, the other projection and the display
+    /// modes.
+    fn context_menu_ui(
+        &mut self,
+        ui: &Ui,
+        response: &egui::Response,
+        app: &mut AppState,
+        f: &FrameInfo,
+    ) {
         let mut picked = None;
         let modes = DisplayMode::available_modes();
-        let clicked = context_menu(ui, &response, |m| {
+        let clicked = context_menu(ui, response, |m| {
             m.item("Frame", Some("F"));
             m.item("Top view", Some("5"));
             m.item("Isometric", Some("1"));
@@ -646,19 +752,25 @@ impl Panel for ViewportPanel {
             self.view.mode = md;
         }
         match clicked.as_deref() {
-            Some("Frame") => self.handle_action(&Action::Frame, bounds, aspect, now, dur, cx.app),
-            Some("Top view") => {
-                self.handle_action(&Action::TopView, bounds, aspect, now, dur, cx.app)
-            }
-            Some("Isometric") => {
-                self.handle_action(&Action::CameraPreset(1), bounds, aspect, now, dur, cx.app)
-            }
+            Some("Frame") => self.act(&Action::Frame, f, app),
+            Some("Top view") => self.act(&Action::TopView, f, app),
+            Some("Isometric") => self.act(&Action::CameraPreset(1), f, app),
             Some("Perspective") | Some("Orthographic") => {
-                self.handle_action(&Action::ToggleProjection, bounds, aspect, now, dur, cx.app)
+                self.act(&Action::ToggleProjection, f, app)
             }
             _ => {}
         }
+    }
 
+    /// The end of a frame: register the image, keep repainting while busy, save the camera and
+    /// view, share them with the inspector, publish the probes and give the backend back.
+    fn finish_frame(
+        &mut self,
+        ui: &Ui,
+        cx: &mut AppCtx<'_>,
+        rect: Rect,
+        slot: Option<BackendSlot>,
+    ) {
         HitRegistry::register(
             ui.ctx(),
             HitEntry::new("Viewport image", HitRole::Label, rect)
