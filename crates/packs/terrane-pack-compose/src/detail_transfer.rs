@@ -200,8 +200,7 @@ pub fn transferred_detail(
     cancel: &Cancel,
 ) -> Result<Field, NodeError> {
     let sigma = s.scale_m;
-    let r1 = blur::halo_px(sigma, out.px);
-    let rm = out.expand_px(r1);
+    let rm = out.expand_px(blur::halo_px(sigma, out.px));
     let check = || {
         if cancel.is_set() {
             Err(NodeError::Cancelled)
@@ -210,54 +209,60 @@ pub fn transferred_detail(
         }
     };
     let md = if s.uses_statistics() {
-        let r2 = blur::halo_px(2.0 * sigma, out.px);
-        let rd = rm.expand_px(r2);
-        let ds = combine(
-            rd,
-            FieldKind::Scalar,
-            [source, &blur::gaussian(source, rd, sigma)?],
-            |[a, b]| a - b,
-        )?;
-        check()?;
-        let dt = combine(
-            rd,
-            FieldKind::Scalar,
-            [target, &blur::gaussian(target, rd, sigma)?],
-            |[a, b]| a - b,
-        )?;
-        check()?;
-        let sq = |d: &Field| combine(rd, FieldKind::Scalar, [d], |[v]| v * v);
-        let var_s = blur::gaussian(&sq(&ds)?, rm, 2.0 * sigma)?;
-        let var_t = blur::gaussian(&sq(&dt)?, rm, 2.0 * sigma)?;
-        check()?;
-        let slope = gradient::slope(target, rd)?;
-        let mean_slope = blur::gaussian(&slope, rm, 2.0 * sigma)?;
-        check()?;
-        let (ma, sa) = (s.match_amplitude, s.slope_adapt);
-        combine(
-            rm,
-            FieldKind::Scalar,
-            [&ds, &var_s, &var_t, &slope, &mean_slope],
-            |[d, vs, vt, sl, msl]| {
-                let amp_s = vs.max(0.0).sqrt().max(MIN_AMPLITUDE_M);
-                let amp_t = vt.max(0.0).sqrt();
-                let ratio = (amp_t / amp_s).min(MAX_AMPLITUDE_RATIO);
-                let a = 1.0 + ma * (ratio - 1.0);
-                let m = (a * (1.0 + sa * (sl - msl))).max(0.0);
-                m * d
-            },
-        )?
+        amplitude_modulated(s, source, target, rm, &check)?
     } else {
-        combine(
-            rm,
-            FieldKind::Scalar,
-            [source, &blur::gaussian(source, rm, sigma)?],
-            |[a, b]| a - b,
-        )?
+        high_pass(source, rm, sigma)?
     };
     check()?;
-    let lp = blur::gaussian(&md, out, sigma)?;
-    combine(out, FieldKind::Scalar, [&md, &lp], |[a, b]| a - b)
+    high_pass(&md, out, sigma)
+}
+
+/// `f` minus its Gaussian blur of `sigma_m` metres, on `region`.
+fn high_pass(f: &Field, region: Region, sigma_m: f64) -> Result<Field, NodeError> {
+    combine(
+        region,
+        FieldKind::Scalar,
+        [f, &blur::gaussian(f, region, sigma_m)?],
+        |[a, b]| a - b,
+    )
+}
+
+/// The detail of `source` on `rm`, scaled to the local amplitude of the target's detail
+/// (`match_amplitude`) and by the target's slope against its mean (`slope_adapt`).
+fn amplitude_modulated(
+    s: &Settings,
+    source: &Field,
+    target: &Field,
+    rm: Region,
+    check: &dyn Fn() -> Result<(), NodeError>,
+) -> Result<Field, NodeError> {
+    let sigma = s.scale_m;
+    let rd = rm.expand_px(blur::halo_px(2.0 * sigma, rm.px));
+    let ds = high_pass(source, rd, sigma)?;
+    check()?;
+    let dt = high_pass(target, rd, sigma)?;
+    check()?;
+    let sq = |d: &Field| combine(rd, FieldKind::Scalar, [d], |[v]| v * v);
+    let var_s = blur::gaussian(&sq(&ds)?, rm, 2.0 * sigma)?;
+    let var_t = blur::gaussian(&sq(&dt)?, rm, 2.0 * sigma)?;
+    check()?;
+    let slope = gradient::slope(target, rd)?;
+    let mean_slope = blur::gaussian(&slope, rm, 2.0 * sigma)?;
+    check()?;
+    let (ma, sa) = (s.match_amplitude, s.slope_adapt);
+    combine(
+        rm,
+        FieldKind::Scalar,
+        [&ds, &var_s, &var_t, &slope, &mean_slope],
+        |[d, vs, vt, sl, msl]| {
+            let amp_s = vs.max(0.0).sqrt().max(MIN_AMPLITUDE_M);
+            let amp_t = vt.max(0.0).sqrt();
+            let ratio = (amp_t / amp_s).min(MAX_AMPLITUDE_RATIO);
+            let a = 1.0 + ma * (ratio - 1.0);
+            let m = (a * (1.0 + sa * (sl - msl))).max(0.0);
+            m * d
+        },
+    )
 }
 
 /// The Detail Transfer node.
