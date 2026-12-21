@@ -25,8 +25,12 @@ pub const CONTOUR_ALPHA: f32 = 0.75;
 /// Index (major) contour lines, darker than the plain ones, and their opacity.
 pub const INDEX_CONTOUR: u32 = 0x7a4a22;
 pub const INDEX_CONTOUR_ALPHA: f32 = 0.95;
-/// Contours under the sea (depth lines).
+/// Contours under the sea (depth lines) and their opacity.
 pub const DEPTH_CONTOUR: u32 = 0x4f8cc4;
+pub const DEPTH_CONTOUR_ALPHA: f32 = 0.8;
+/// The sea tint reaches its deep end at least this many contour intervals under the sea level,
+/// so a shallow sea stays pale.
+pub const MIN_DEPTH_SPAN_INTERVALS: f32 = 4.0;
 /// The coastline (the sea-level contour).
 pub const COAST: u32 = 0x2b6aa8;
 /// Lakes and rivers (a water mask or depth).
@@ -42,6 +46,13 @@ pub const TEXT: u32 = 0x3a2a1a;
 pub fn linear(hex: u32) -> [f32; 3] {
     let c = Rgba::from_u32_rgb(hex);
     [c.r, c.g, c.b]
+}
+
+/// Depth (metres) at the deep end of the sea tint for a terrain whose lowest point is
+/// `lowest`, with contours every `interval` metres: the deepest point, at least
+/// [`MIN_DEPTH_SPAN_INTERVALS`] intervals.
+pub fn depth_span(sea_level: f32, lowest: f32, interval: f32) -> f32 {
+    (sea_level - lowest).max(MIN_DEPTH_SPAN_INTERVALS * interval)
 }
 
 /// The land tint as a gradient over 0 (lowest land) ... 1 (highest), before the paper mix.
@@ -65,6 +76,13 @@ mod tests {
         for i in 0..=10 {
             assert!(lum(g.sample(i as f32 / 10.0)) <= lum(high) + 1e-6);
         }
+    }
+
+    #[test]
+    fn a_shallow_sea_spans_at_least_four_intervals() {
+        assert_eq!(depth_span(0.0, -2000.0, 100.0), 2000.0);
+        assert_eq!(depth_span(0.0, -50.0, 100.0), 400.0);
+        assert_eq!(depth_span(10.0, 200.0, 5.0), 20.0);
     }
 
     #[test]

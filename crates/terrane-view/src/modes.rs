@@ -555,6 +555,8 @@ pub(crate) struct Frame<'a> {
     pub point_limit: usize,
     /// Triangle budget (the mesh proxy above it draws as a box).
     pub triangle_budget: u64,
+    /// Render pixels per screen pixel (Topographic line widths are in screen pixels).
+    pub render_scale: f32,
 }
 
 impl Features {
@@ -683,7 +685,9 @@ impl Features {
             clear: f.clear,
             mesh_color: self.mesh.color(),
             misc: [if f.flat.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
-            topo: self.topographic.uniform(range, s.sea_level_m, interval),
+            topo: self
+                .topographic
+                .uniform(range, s.sea_level_m, interval, f.render_scale),
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         if water {
@@ -938,6 +942,17 @@ mod tests {
             (DisplayMode::Topographic, "MODE_TOPOGRAPHIC"),
         ] {
             let decl = format!("const {name}: u32 = {}u;", m.shader_id());
+            assert!(SCENE_WGSL.contains(&decl), "{decl}");
+        }
+    }
+
+    #[test]
+    fn shader_land_table_matches_the_uniform() {
+        let stops = crate::topographic::LAND_STOPS;
+        for decl in [
+            format!("const TOPO_LAND_STOPS: u32 = {stops}u;"),
+            format!("land: array<vec4<f32>, {stops}>,"),
+        ] {
             assert!(SCENE_WGSL.contains(&decl), "{decl}");
         }
     }

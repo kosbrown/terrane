@@ -23,6 +23,7 @@
 
 use crate::glyphs;
 use crate::sheet::{Label, Settings, Shape, Sheet, grid_spacing};
+use terrane_color::topographic as topo;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::ops::{fmath, gradient, par};
@@ -134,9 +135,7 @@ pub fn render(
     let (lo, hi) = sheet.height_range;
     let land_lo = if s.sea { lo.max(sheet.sea_level) } else { lo } as f32;
     let land_span = ((hi as f32) - land_lo).max(1e-6);
-    let depth_span = (sheet.sea_level as f32 - lo as f32)
-        .max(4.0 * interval)
-        .max(1e-6);
+    let depth_span = topo::depth_span(sea_level, lo as f32, interval).max(1e-6);
     let has_sea = s.sea && (lo as f32) < sea_level;
     let gsp = grid_spacing(s, sheet);
     let relief = s.hillshade * st.relief;
@@ -222,7 +221,7 @@ pub fn render(
                     let d = (h - level).abs() / gl;
                     let fade = fmath::smoothstep(1.5 * lw, 3.0 * lw, spacing);
                     let (col, a) = if under(level) {
-                        (st.depth, 0.8)
+                        (st.depth, topo::DEPTH_CONTOUR_ALPHA)
                     } else {
                         (st.contour, st.contour_alpha)
                     };

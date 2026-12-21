@@ -326,7 +326,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let pos = in.pos;
     // Per-pixel normal from the page level matching the projected pixel size.
     let ps = pixel_size(pos);
-    let nl = u32(clamp(floor(log2(max(ps, 1e-12)) + g.levels.w), g.levels.x, g.levels.y));
+    let pixel_level = log2(max(ps, 1e-12)) + g.levels.w;
+    let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
     let d = level_px(nl);
     let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
     let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
@@ -383,5 +384,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(col, fog_col, 1.0 - exp(-max(amount, 0.0)));
     }
     // Display modes, overlays and the draped reference image (V2, shaders/overlay.wgsl).
-    return v2_finish(pos, n, nl, albedo, ao, lit, col, in.level, in.cell);
+    return v2_finish(pos, n, pixel_level, albedo, ao, lit, col, in.level, in.cell);
 }

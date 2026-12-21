@@ -1620,6 +1620,7 @@ impl ViewRenderer {
                 nodes: &nodes,
                 point_limit: crate::points::point_limit(&self.caps),
                 triangle_budget: self.caps.triangle_budget,
+                render_scale: self.caps.render_scale,
             };
             self.v2.prepare(&self.device, &self.queue, &frame);
         }

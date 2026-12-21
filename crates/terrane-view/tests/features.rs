@@ -545,14 +545,20 @@ fn top(r: &ViewRenderer) -> Camera {
     c
 }
 
-#[test]
-fn topographic_goldens() {
-    let g = gpu();
-    let (mut r, h) = scene(&g, Terrain::Rolling);
+/// Topographic settings over the rolling terrain with the sea over its lowest fifth (islands
+/// in a pale blue sea); returns them with the terrain's lowest height.
+fn topographic_scene(g: &Gpu) -> (ViewRenderer, ViewSettings, f32) {
+    let (r, h) = scene(g, Terrain::Rolling);
     let (lo, hi) = range(&h);
     let mut topo = with_mode(DisplayMode::Topographic);
-    // Sea over the lowest fifth of the terrain: islands in a pale blue sea.
     topo.display.sea_level_m = lo + 0.2 * (hi - lo);
+    (r, topo, lo)
+}
+
+#[test]
+fn topographic_iso_and_top_goldens() {
+    let g = gpu();
+    let (mut r, topo, _) = topographic_scene(&g);
     let lit = render_cam(&g, &mut r, iso, &ViewSettings::default());
     let iso_map = render_cam(&g, &mut r, iso, &topo);
     assert!(
@@ -560,17 +566,28 @@ fn topographic_goldens() {
         "Topographic differs from Lit"
     );
     check_golden(&g, "topographic_iso", &iso_map);
-    let top_map = render_cam(&g, &mut r, top, &topo);
-    check_golden(&g, "topographic_top", &top_map);
+    check_golden(&g, "topographic_top", &render_cam(&g, &mut r, top, &topo));
+}
+
+#[test]
+fn topographic_shows_the_sea_below_sea_level() {
+    let g = gpu();
+    let (mut r, topo, lo) = topographic_scene(&g);
+    let sea = blue_pixels(&render_cam(&g, &mut r, top, &topo));
     // With the sea level under the terrain there is no sea: fewer blue pixels (the sky stays).
     let mut dry = topo;
     dry.display.sea_level_m = lo - 100.0;
-    let sea = blue_pixels(&top_map);
     let no_sea = blue_pixels(&render_cam(&g, &mut r, top, &dry));
     assert!(
         sea > no_sea + 2000,
         "the sea shows in blue: {sea} vs {no_sea}"
     );
+}
+
+#[test]
+fn flat_2d_map_look_golden() {
+    let g = gpu();
+    let (mut r, topo, _) = topographic_scene(&g);
     // Flat 2D with the map look: the same map, flat; without it Flat 2D is unchanged (Lit).
     let mut flat = topo;
     flat.display.mode = DisplayMode::Flat2d;

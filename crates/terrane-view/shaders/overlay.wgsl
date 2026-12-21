@@ -194,9 +194,9 @@ fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32) -> vec3<f32> {
 }
 
 // The terrain's final colour: display mode, overlays, encoding. `col` is the lit linear colour
-// (after aerial perspective and fog), `albedo` the surface colour, `nl` the page level of the
-// normal.
-fn v2_finish(pos: vec3<f32>, n: vec3<f32>, nl: u32, albedo: vec3<f32>, ao: f32, lit: f32, col: vec3<f32>, level: u32, cell: vec2<f32>) -> vec4<f32> {
+// (after aerial perspective and fog), `albedo` the surface colour, `pixel_level` the fractional
+// page level of the pixel's size (the normal's level is its floor).
+fn v2_finish(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, albedo: vec3<f32>, ao: f32, lit: f32, col: vec3<f32>, level: u32, cell: vec2<f32>) -> vec4<f32> {
     // Derivatives first, in uniform control flow.
     let dh = fwidth(pos.z);
     let dcell = fwidth(cell);
@@ -238,7 +238,7 @@ fn v2_finish(pos: vec3<f32>, n: vec3<f32>, nl: u32, albedo: vec3<f32>, ao: f32, 
             c = mix(c, vec3<f32>(0.02), (1.0 - smoothstep(0.5, 1.5, fb)) * 0.85);
         }
         case 8u: {
-            c = v2_topographic(pos, n, nl, ao);
+            c = v2_topographic(pos, n, pixel_level, ao);
         }
         default: {}
     }
@@ -277,7 +277,8 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
         inside = true;
     }
     // Page level of the map's pixel size, normal from that level.
-    let nl = u32(clamp(floor(log2(max(mpp, 1e-12)) + g.levels.w), g.levels.x, g.levels.y));
+    let pixel_level = log2(max(mpp, 1e-12)) + g.levels.w;
+    let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
     let d = level_px(nl);
     let h = height_from(nl, xy);
     let hx0 = height_from(nl, xy - vec2<f32>(d, 0.0));
@@ -302,7 +303,7 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
     var c = v2_tone(col);
     // The map look of Flat 2D (DisplaySettings::map_look).
     if (fx.mode.x == MODE_TOPOGRAPHIC) {
-        c = v2_topographic(vec3<f32>(xy, h), n, nl, ao);
+        c = v2_topographic(vec3<f32>(xy, h), n, pixel_level, ao);
     }
     c = v2_overlays(c, vec3<f32>(xy, h), dh);
     if (border) {
