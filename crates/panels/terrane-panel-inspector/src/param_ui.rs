@@ -8,6 +8,7 @@ use egui::{Align, CornerRadius, DragValue, Layout, Rect, Response, Sense, Stroke
 use terrane_app_core::action::Tool;
 use terrane_app_core::edits::Edit;
 use terrane_core::data::ResourceId;
+use terrane_core::field::Unit;
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params, Transform3D};
 use terrane_core::paths::{Knot, PathCurve, PathSet};
@@ -268,7 +269,28 @@ fn widget_ui(
 ) -> Out {
     let label = spec.label;
     match (&spec.kind, value) {
-        (ParamKind::Float { .. }, ParamValue::Float(x)) => float_ui(ui, spec, w, *x),
+        (
+            ParamKind::Float {
+                min,
+                max,
+                soft_min,
+                soft_max,
+                step,
+                unit,
+                ..
+            },
+            ParamValue::Float(x),
+        ) => {
+            let range = FloatRange {
+                min: *min,
+                max: *max,
+                soft_min: *soft_min,
+                soft_max: *soft_max,
+                step: *step,
+                unit: *unit,
+            };
+            float_ui(ui, label, w, &range, *x)
+        }
         (ParamKind::Int { min, max, .. }, ParamValue::Int(i)) => {
             int_ui(ui, label, w, *min, *max, *i)
         }
@@ -353,22 +375,26 @@ fn widget_ui(
     }
 }
 
+/// The range, step and unit of a Float parameter, as the Float widget needs them.
+struct FloatRange {
+    min: f64,
+    max: f64,
+    soft_min: f64,
+    soft_max: f64,
+    step: f64,
+    unit: Unit,
+}
+
 /// A Float: a drag value, an angle dial or (the default) a slider over the soft range.
-fn float_ui(ui: &mut Ui, spec: &ParamSpec, w: WidgetKind, x: f64) -> Out {
-    let ParamKind::Float {
+fn float_ui(ui: &mut Ui, label: &str, w: WidgetKind, range: &FloatRange, x: f64) -> Out {
+    let FloatRange {
         min,
         max,
         soft_min,
         soft_max,
         step,
         unit,
-        ..
-    } = &spec.kind
-    else {
-        // unreachable: the dispatcher matched a Float
-        return invalid(ui, spec);
-    };
-    let label = spec.label;
+    } = range;
     let mut v = x;
     let dec = decimals_for(*step, *soft_min, *soft_max);
     let r = if w == WidgetKind::Drag {

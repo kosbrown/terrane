@@ -174,8 +174,7 @@ pub fn answer_confirm(state: &mut AppState, confirmed: bool) {
 }
 
 /// Run one action.
-pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
-    use Action::*;
+pub fn dispatch(state: &mut AppState, mut action: Action) -> Outcome {
     if let Some(p) = owner_panel(&action) {
         let label = action.label();
         return if state.has_panel(p) {
@@ -185,52 +184,36 @@ pub fn dispatch(state: &mut AppState, action: Action) -> Outcome {
             Outcome::NotAvailable(label)
         };
     }
-    match action {
-        New | NewWindow | OpenDialog | Open(_) | OpenRecent(_) | Save | SaveAsDialog
-        | SaveTo(_) | Revert | Recover(_) | Close | Quit => file_action(state, action),
-        Undo | Redo | Copy | Cut | Paste | Duplicate | Delete | SelectAll | Escape
-        | SetPrefs(_) | Apply(_) => edit_action(state, action),
-        ToggleSidebar | ToggleInspector | ShowGraph | ShowStack | ZoomIn | ZoomOut | ZoomReset
-        | ToggleTheme | NextPane | PrevPane => view_action(state, action),
-        InsertNode { .. }
-        | ToggleBypass
-        | PinPreview
-        | ViewNode(_)
-        | ResetParams
-        | Select(_)
-        | SetParam { .. }
-        | EndGesture
-        | Connect(_)
-        | Disconnect(_)
-        | MoveNodes { .. }
-        | DeleteNodes(_)
-        | SetResolution { .. }
-        | RunNodeAction { .. } => graph_action(state, action),
-        // ---- Terrain
-        Action::Tool(_) => {
-            // Navigate (the others are forwarded to the viewport above)
-            state.ui.tool = crate::action::Tool::Navigate;
-            Outcome::Done
+    for route in ROUTES {
+        match route(state, action) {
+            Routed::Handled(outcome) => return outcome,
+            Routed::NotMine(not_mine) => action = not_mine,
         }
-        PreviewRes(r) => set_preview_res(state, r),
-        CommandPalette | SidebarTab(_) | InspectorTab(_) | Panel(..) => {
-            window_action(state, action)
-        }
-        // Forwarded above; listed so the match stays complete.
-        other => not_routed(other),
     }
-}
-
-/// The answer to an action that a group function got but does not handle. [`dispatch`] routes
-/// every action to the group that handles it, so this is only the fallback of a complete match.
-fn not_routed(action: Action) -> Outcome {
+    // No group handles it; the panel-owned actions were forwarded above.
     Outcome::NotAvailable(action.label())
 }
 
+/// What a group function returns: the outcome, or the action back when it is not in its group.
+enum Routed {
+    Handled(Outcome),
+    NotMine(Action),
+}
+
+/// The group functions [`dispatch`] tries in turn. The groups do not overlap.
+const ROUTES: [fn(&mut AppState, Action) -> Routed; 6] = [
+    file_action,
+    edit_action,
+    view_action,
+    graph_action,
+    terrain_action,
+    window_action,
+];
+
 /// The File actions: new, open, save, revert, recover, close and quit.
-fn file_action(state: &mut AppState, action: Action) -> Outcome {
+fn file_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
-    match action {
+    Routed::Handled(match action {
         New => {
             if may_discard(state, ConfirmThen::New) {
                 state.replace_document(Document::new("Untitled"));
@@ -246,10 +229,10 @@ fn file_action(state: &mut AppState, action: Action) -> Outcome {
         }
         Open(path) => {
             if !may_discard(state, ConfirmThen::Open(path.clone())) {
-                return Outcome::Done;
+                return Routed::Handled(Outcome::Done);
             }
             let Some(io) = state.io() else {
-                return Outcome::Failed("File threads are not running.".into());
+                return Routed::Handled(Outcome::Failed("File threads are not running.".into()));
             };
             let t = Project::load_on(io, path.clone());
             state.io_jobs.push(IoJob::Open(path, t));
@@ -289,8 +272,8 @@ fn file_action(state: &mut AppState, action: Action) -> Outcome {
             }
             Outcome::Done
         }
-        other => not_routed(other),
-    }
+        not_mine => return Routed::NotMine(not_mine),
+    })
 }
 
 /// Start a second instance of the app in its own process.
@@ -324,9 +307,9 @@ fn recover_from(state: &mut AppState, p: PathBuf) -> Outcome {
 
 /// The Edit actions: undo and redo, the clipboard, delete, select all, Escape, preferences and
 /// transactions.
-fn edit_action(state: &mut AppState, action: Action) -> Outcome {
+fn edit_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
-    match action {
+    Routed::Handled(match action {
         Undo => match state.history.undo(&mut state.doc) {
             Ok(Some(_)) => after_history(state),
             Ok(None) => Outcome::Done,
@@ -368,12 +351,12 @@ fn edit_action(state: &mut AppState, action: Action) -> Outcome {
             Outcome::Done
         }
         Apply(tx) => tx_outcome(state, tx),
-        other => not_routed(other),
-    }
+        not_mine => return Routed::NotMine(not_mine),
+    })
 }
 
 /// The View actions: panel visibility, the editor tab, UI zoom, theme and pane focus.
-fn view_action(state: &mut AppState, action: Action) -> Outcome {
+fn view_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     match action {
         ToggleSidebar => state.ui.sidebar_visible = !state.ui.sidebar_visible,
@@ -399,15 +382,15 @@ fn view_action(state: &mut AppState, action: Action) -> Outcome {
         }
         NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
         PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
-        other => return not_routed(other),
+        not_mine => return Routed::NotMine(not_mine),
     }
-    Outcome::Done
+    Routed::Handled(Outcome::Done)
 }
 
 /// The Graph actions: node edits, selection, gestures, connections and node actions.
-fn graph_action(state: &mut AppState, action: Action) -> Outcome {
+fn graph_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
-    match action {
+    Routed::Handled(match action {
         InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
@@ -484,14 +467,28 @@ fn graph_action(state: &mut AppState, action: Action) -> Outcome {
             action,
             out_dir,
         } => run_node_action(state, node, action, out_dir),
-        other => not_routed(other),
-    }
+        not_mine => return Routed::NotMine(not_mine),
+    })
+}
+
+/// The Terrain actions handled here: the tool and the preview resolution.
+fn terrain_action(state: &mut AppState, action: Action) -> Routed {
+    use Action::*;
+    Routed::Handled(match action {
+        Action::Tool(_) => {
+            // Navigate (the others are forwarded to the viewport in `dispatch`)
+            state.ui.tool = crate::action::Tool::Navigate;
+            Outcome::Done
+        }
+        PreviewRes(r) => set_preview_res(state, r),
+        not_mine => return Routed::NotMine(not_mine),
+    })
 }
 
 /// The Window actions: the command palette, the sidebar and inspector tabs and panel actions.
-fn window_action(state: &mut AppState, action: Action) -> Outcome {
+fn window_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
-    match action {
+    Routed::Handled(match action {
         CommandPalette => {
             state.ui.palette_open = !state.ui.palette_open;
             Outcome::Done
@@ -517,8 +514,8 @@ fn window_action(state: &mut AppState, action: Action) -> Outcome {
                 }
             }
         },
-        other => not_routed(other),
-    }
+        not_mine => return Routed::NotMine(not_mine),
+    })
 }
 
 /// Set the preview resolution cap (clamped to [`PREVIEW_RES_RANGE`]), pass it to the engine

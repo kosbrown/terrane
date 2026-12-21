@@ -48,26 +48,25 @@ pub enum Kind {
     Weave,
 }
 
-/// The kind of each option of [`KINDS`], in the same order.
-const KIND_OF: [Kind; 8] = [
-    Kind::Masonry,
-    Kind::Planks,
-    Kind::Rings,
-    Kind::Cells,
-    Kind::Hex,
-    Kind::Stripes,
-    Kind::Studs,
-    Kind::Weave,
-];
-
 impl Kind {
     /// The kind of an option id of [`KINDS`].
     pub fn from_id(id: &str) -> Result<Self, NodeError> {
-        KINDS
-            .iter()
-            .position(|(option, _)| *option == id)
-            .map(|i| KIND_OF[i])
-            .ok_or_else(|| NodeError::bad_param("pattern", format!("unknown pattern `{id}`")))
+        Ok(match id {
+            "masonry" => Kind::Masonry,
+            "planks" => Kind::Planks,
+            "rings" => Kind::Rings,
+            "cells" => Kind::Cells,
+            "hex" => Kind::Hex,
+            "stripes" => Kind::Stripes,
+            "studs" => Kind::Studs,
+            "weave" => Kind::Weave,
+            other => {
+                return Err(NodeError::bad_param(
+                    "pattern",
+                    format!("unknown pattern `{other}`"),
+                ));
+            }
+        })
     }
 }
 

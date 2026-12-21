@@ -79,8 +79,27 @@ pub struct KernelResult {
 }
 
 impl KernelResult {
-    /// The result of kernel `ks` for the node labelled `label`.
-    pub fn new(
+    /// The result of a probe of kernel `ks` (node labelled `label`) that ran now.
+    pub fn ran_now(
+        ks: &GpuKernelSpec,
+        label: String,
+        outcome: Outcome,
+        record: SelfTestRecord,
+    ) -> Self {
+        Self::new(ks, label, outcome, record, true)
+    }
+
+    /// The result of kernel `ks` (node labelled `label`) read from the store.
+    pub fn from_store(
+        ks: &GpuKernelSpec,
+        label: String,
+        outcome: Outcome,
+        record: SelfTestRecord,
+    ) -> Self {
+        Self::new(ks, label, outcome, record, false)
+    }
+
+    fn new(
         ks: &GpuKernelSpec,
         label: String,
         outcome: Outcome,
@@ -349,7 +368,7 @@ pub fn probe(
 ) -> KernelResult {
     let ks = kernel.spec();
     let result = |outcome: Outcome, rec: SelfTestRecord| {
-        KernelResult::new(ks, node.spec().label.to_string(), outcome, rec, true)
+        KernelResult::ran_now(ks, node.spec().label.to_string(), outcome, rec)
     };
     let not_tested =
         |why: String| result(Outcome::NotTested, record(Outcome::NotTested, side, why));
@@ -505,17 +524,16 @@ pub fn run(
                 SelfTest::Failed => Outcome::Failed,
                 SelfTest::Pending => Outcome::NotTested,
             };
-            results.push(KernelResult::new(ks, label, outcome, r.clone(), false));
+            results.push(KernelResult::from_store(ks, label, outcome, r.clone()));
             continue;
         }
         let res = match nodes.get(ks.type_id) {
             Some(node) => probe(exec, node.as_ref(), k, PROBE_SIDE),
-            None => KernelResult::new(
+            None => KernelResult::ran_now(
                 ks,
                 label,
                 Outcome::NotTested,
                 record(Outcome::NotTested, PROBE_SIDE, "node not registered".into()),
-                true,
             ),
         };
         if res.outcome != Outcome::NotTested {

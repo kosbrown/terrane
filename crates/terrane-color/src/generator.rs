@@ -492,8 +492,9 @@ fn palette_id(a: &Archetype, r: &RockFamily, variation: usize) -> String {
 
 /// Middle of the variation index range 0..=9: variation 4.5 would have no lightness shift.
 const VARIATION_MID: f32 = 4.5;
-/// Oklab L shift of the first and last variation (the systematic step per variation).
-const VARIATION_L_STEP: f32 = 0.045;
+/// Largest Oklab L shift, of the first (-) and last (+) variation; the variations are spread
+/// evenly between them.
+const VARIATION_L_MAX: f32 = 0.045;
 /// Largest seeded hue shift of a whole palette, degrees.
 const HUE_JITTER_GLOBAL_DEG: f32 = 8.0;
 /// Seeded chroma scale of a whole palette: `CHROMA_SCALE_MIN + CHROMA_SCALE_RANGE * u`, u in 0..1.
@@ -543,7 +544,7 @@ pub fn generate(archetype: usize, rock: usize, variation: usize) -> Result<Palet
 /// hue shift and chroma scale) and a seeded per-role jitter, clamped to the role limits,
 /// gamut-clipped and quantised to 8-bit sRGB.
 fn role_colors(a: &Archetype, r: &RockFamily, variation: usize, rng: &mut SplitMix64) -> [Rgba; 8] {
-    let dl_global = (variation as f32 - VARIATION_MID) / VARIATION_MID * VARIATION_L_STEP;
+    let dl_global = (variation as f32 - VARIATION_MID) / VARIATION_MID * VARIATION_L_MAX;
     let dh_global = HUE_JITTER_GLOBAL_DEG * rng.signed() as f32;
     let c_scale = CHROMA_SCALE_MIN + CHROMA_SCALE_RANGE * rng.next_f64() as f32;
     let rock_rock = lab(r.rock);

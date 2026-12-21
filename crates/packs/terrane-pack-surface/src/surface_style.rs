@@ -123,24 +123,23 @@ pub enum Style {
     DesertRock,
 }
 
-/// The style of each option of [`STYLES`], in the same order.
-const STYLE_OF: [Style; 6] = [
-    Style::LayeredRock,
-    Style::JointedRock,
-    Style::Weathered,
-    Style::SedimentSoft,
-    Style::Alpine,
-    Style::DesertRock,
-];
-
 impl Style {
     /// The style of an option id of [`STYLES`].
     pub fn from_id(id: &str) -> Result<Self, NodeError> {
-        STYLES
-            .iter()
-            .position(|(option, _)| *option == id)
-            .map(|i| STYLE_OF[i])
-            .ok_or_else(|| NodeError::bad_param("style", format!("unknown style `{id}`")))
+        Ok(match id {
+            "layered_rock" => Style::LayeredRock,
+            "jointed_rock" => Style::JointedRock,
+            "weathered" => Style::Weathered,
+            "sediment_soft" => Style::SedimentSoft,
+            "alpine" => Style::Alpine,
+            "desert_rock" => Style::DesertRock,
+            other => {
+                return Err(NodeError::bad_param(
+                    "style",
+                    format!("unknown style `{other}`"),
+                ));
+            }
+        })
     }
 }
 

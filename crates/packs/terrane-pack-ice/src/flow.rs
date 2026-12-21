@@ -422,6 +422,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let bed = onto_linear(hin, r);
     let bed = finite_copy(&bed);
     let speed = onto_linear(&st.speed, r);
+    ctx.cancelled()?;
     let (ice, crev) = ice_and_crevasses(&s, &st, r, &bed);
     ctx.cancelled()?;
     let n = r.pixel_count() as usize;

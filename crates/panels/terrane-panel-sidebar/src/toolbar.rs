@@ -231,24 +231,26 @@ impl Panel for ToolbarPanel {
         self.width = width;
         let lay = layout_for(width);
         let mut profile = *cx.ext.get_or_default::<BuildProfileChoice>();
-        let mut tools_enabled = serde_json::Map::new();
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            left_group(ui, cx, lay.labels);
-            controls::separator(ui);
-            tools_enabled = tool_buttons(ui, cx, lay.labels);
-            controls::separator(ui);
-            if !lay.overflow.contains(&Overflow::PreviewRes) {
-                preview_res_menu(ui, cx, lay.labels);
-            }
-            if !lay.overflow.contains(&Overflow::Pin) {
-                pin_button(ui, cx, lay.labels);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let tools_enabled = ui
+            .horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                right_group(ui, cx, &lay, &mut profile);
-            });
-        });
+                left_group(ui, cx, lay.labels);
+                controls::separator(ui);
+                let tools_enabled = tool_buttons(ui, cx, lay.labels);
+                controls::separator(ui);
+                if !lay.overflow.contains(&Overflow::PreviewRes) {
+                    preview_res_menu(ui, cx, lay.labels);
+                }
+                if !lay.overflow.contains(&Overflow::Pin) {
+                    pin_button(ui, cx, lay.labels);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    right_group(ui, cx, &lay, &mut profile);
+                });
+                tools_enabled
+            })
+            .inner;
         *cx.ext.get_or_default::<BuildProfileChoice>() = profile;
         let probe = serde_json::json!({
             "width": width,

@@ -207,7 +207,7 @@ fn unkey(k: u32) -> f32 {
 }
 
 /// The in-bounds 4-neighbours of `(x, y)` in a `w x h` grid, as indices, in the order east,
-/// south, west, north.
+/// north, west, south (+x, +y, -x, -y; +y is north).
 fn neighbours4(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item = usize> {
     [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)]
         .into_iter()
@@ -724,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn neighbours4_go_east_south_west_north_inside_the_grid() {
+    fn neighbours4_go_east_north_west_south_inside_the_grid() {
         assert_eq!(
             neighbours4(1, 1, 3, 3).collect::<Vec<_>>(),
             vec![5, 7, 3, 1]

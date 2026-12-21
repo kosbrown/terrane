@@ -3,7 +3,8 @@
 //! Quick tier (default): `cargo fmt --check`; name deny-list; clippy config copies in step;
 //! one wgpu in Cargo.lock and in `cargo tree -d`; no wgpu in the normal dependency tree of
 //! terrane-core, terrane-light, terrane-gpu-kernels, terrane-color, every pack and the CLI
-//! without its `gpu` feature; then clippy `-D warnings` and tests of the crates changed against the base ref.
+//! without its `gpu` feature; then clippy `-D warnings` and tests of the crates changed against
+//! the base ref.
 //! Full tier (`--full`): the same checks, clippy and tests of all crates in the release
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
 //! `--tsan`: ThreadSanitizer on the terrane-core tests and the terrane-gpu unit tests with the

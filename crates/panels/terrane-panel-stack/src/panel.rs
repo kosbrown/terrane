@@ -554,15 +554,16 @@ impl StackPanel {
         // narrow rows show the Bypass box without its word (tooltip "Bypass")
         let compact = row.width() < WIDE_ROW;
         let (bypass_rect, right) = bypass_or_base(ui, &p, t, row, has_primary, k == 0, compact);
+        let cx = RowPaint { p: &p, t, row };
+        let node = RowNode { g, reg, id };
         let right = match &word {
-            Some(w) if compact => status_dot(ui, &p, t, row, right, w, status, id),
-            Some(w) => paint_status_tag(&p, t, row, right, w, status),
+            Some(w) if compact => status_dot(ui, cx, right, w, status, id),
+            Some(w) => paint_status_tag(cx, right, w, status),
             None => right,
         };
         let min_title = title_x + MIN_TITLE;
-        let (chips, hidden, right) =
-            layout_side_chips(&p, t, g, reg, spec, id, row, right, min_title);
-        let right = paint_hidden_count(&p, t, row, right, hidden, min_title);
+        let (chips, hidden, right) = layout_side_chips(cx, node, spec, right, min_title);
+        let right = paint_hidden_count(cx, right, hidden, min_title);
         let text_col = if n.bypass { t.text_secondary } else { t.text };
         paint_title(&p, row, title_x, right, &title, text_col);
         HitRegistry::register(
@@ -574,7 +575,7 @@ impl StackPanel {
                 .with_pane(PANE),
         );
         // widgets on top of the row (registered after it, so they take the pointer first)
-        side_chip_widgets(ui, &p, t, g, reg, id, chips, intents);
+        side_chip_widgets(ui, cx, node, chips, intents);
         if let Some(br) = bypass_rect {
             bypass_widget(ui, br, compact, id, n.bypass, &title, intents);
         }
@@ -1055,18 +1056,32 @@ fn bypass_or_base(
     (None, right - (g2.size().x + 10.0))
 }
 
+/// What the painters of one row share: the painter, the theme tokens and the row rectangle.
+#[derive(Clone, Copy)]
+struct RowPaint<'a> {
+    p: &'a Painter,
+    t: &'a Tokens,
+    row: Rect,
+}
+
+/// The node of one row and the graph and registry to look up its side inputs.
+#[derive(Clone, Copy)]
+struct RowNode<'a> {
+    g: &'a GraphDoc,
+    reg: &'a Registry,
+    id: NodeId,
+}
+
 /// The status of a narrow row: a dot, with the word in its tooltip. Returns the new right edge.
-#[allow(clippy::too_many_arguments)]
 fn status_dot(
     ui: &Ui,
-    p: &Painter,
-    t: &Tokens,
-    row: Rect,
+    cx: RowPaint<'_>,
     right: f32,
     word: &str,
     status: Option<Status>,
     id: NodeId,
 ) -> f32 {
+    let RowPaint { p, t, row } = cx;
     let col = status.map_or(t.text_secondary, |s| t.status_color(s));
     let dot = Rect::from_center_size(
         pos2(right - metrics::MIN_TARGET / 2.0, row.center().y),
@@ -1083,14 +1098,8 @@ fn status_dot(
 }
 
 /// The status of a wide row: a tag with the word. Returns the new right edge.
-fn paint_status_tag(
-    p: &Painter,
-    t: &Tokens,
-    row: Rect,
-    right: f32,
-    word: &str,
-    status: Option<Status>,
-) -> f32 {
+fn paint_status_tag(cx: RowPaint<'_>, right: f32, word: &str, status: Option<Status>) -> f32 {
+    let RowPaint { p, t, row } = cx;
     let (fg, bg, bd) = match status {
         None => (t.text_secondary, t.card, t.control_border),
         Some(s) => (
@@ -1120,18 +1129,15 @@ fn paint_status_tag(
 
 /// The side-input chips that fit (right to left) and still leave `min_title` for the title.
 /// Returns the chips, the number that did not fit and the new right edge.
-#[allow(clippy::too_many_arguments)]
 fn layout_side_chips(
-    p: &Painter,
-    t: &Tokens,
-    g: &GraphDoc,
-    reg: &Registry,
+    cx: RowPaint<'_>,
+    node: RowNode<'_>,
     spec: Option<&NodeSpec>,
-    id: NodeId,
-    row: Rect,
     mut right: f32,
     min_title: f32,
 ) -> (Vec<SideChip>, usize, f32) {
+    let RowPaint { p, t, row } = cx;
+    let RowNode { g, reg, id } = node;
     let mut chips = Vec::new();
     let mut hidden = 0usize;
     for e in &chain::side_inputs(g, reg, id) {
@@ -1162,14 +1168,8 @@ fn layout_side_chips(
 }
 
 /// "+N" for the side inputs that got no chip, when it fits. Returns the new right edge.
-fn paint_hidden_count(
-    p: &Painter,
-    t: &Tokens,
-    row: Rect,
-    right: f32,
-    hidden: usize,
-    min_title: f32,
-) -> f32 {
+fn paint_hidden_count(cx: RowPaint<'_>, right: f32, hidden: usize, min_title: f32) -> f32 {
+    let RowPaint { p, t, row } = cx;
     if hidden == 0 {
         return right;
     }
@@ -1208,17 +1208,15 @@ fn paint_title(p: &Painter, row: Rect, title_x: f32, right: f32, title: &str, co
 }
 
 /// The side-input chips as buttons: a click selects the source node.
-#[allow(clippy::too_many_arguments)]
 fn side_chip_widgets(
     ui: &Ui,
-    p: &Painter,
-    t: &Tokens,
-    g: &GraphDoc,
-    reg: &Registry,
-    id: NodeId,
+    cx: RowPaint<'_>,
+    node: RowNode<'_>,
     chips: Vec<SideChip>,
     intents: &mut Vec<Intent>,
 ) {
+    let RowPaint { p, t, .. } = cx;
+    let RowNode { g, reg, id } = node;
     for chip in chips {
         let cr = ui.interact(
             chip.rect,
