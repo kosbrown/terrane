@@ -332,20 +332,53 @@ pub fn read_rgba8(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
 ) -> Result<Vec<u8>, ViewError> {
-    use wgpu::TextureFormat as F;
-    let bgra = match texture.format() {
-        F::Rgba8Unorm | F::Rgba8UnormSrgb => false,
-        F::Bgra8Unorm | F::Bgra8UnormSrgb => true,
-        f => {
-            return Err(ViewError::Readback(format!(
-                "format {f:?} is not RGBA8/BGRA8"
-            )));
-        }
-    };
+    let order = ChannelOrder::of(texture.format())?;
     let (w, h) = (texture.width(), texture.height());
     let row = w * 4;
     let padded =
         row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buf = copy_to_staging(device, queue, texture, padded);
+    let slice = buf.slice(..);
+    map_blocking(device, &slice)?;
+    let data = slice.get_mapped_range().map_err(readback_err)?;
+    let out = unpad_rows(&data, row, padded, h, order);
+    drop(data);
+    buf.unmap();
+    Ok(out)
+}
+
+/// The channel order of a readable colour texture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChannelOrder {
+    Rgba,
+    Bgra,
+}
+
+impl ChannelOrder {
+    fn of(format: wgpu::TextureFormat) -> Result<Self, ViewError> {
+        use wgpu::TextureFormat as F;
+        match format {
+            F::Rgba8Unorm | F::Rgba8UnormSrgb => Ok(ChannelOrder::Rgba),
+            F::Bgra8Unorm | F::Bgra8UnormSrgb => Ok(ChannelOrder::Bgra),
+            f => Err(ViewError::Readback(format!(
+                "format {f:?} is not RGBA8/BGRA8"
+            ))),
+        }
+    }
+}
+
+fn readback_err(e: impl std::fmt::Display) -> ViewError {
+    ViewError::Readback(e.to_string())
+}
+
+/// Copies `texture` into a new mappable buffer with rows of `padded` bytes and submits the copy.
+fn copy_to_staging(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    padded: u32,
+) -> wgpu::Buffer {
+    let (w, h) = (texture.width(), texture.height());
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("terrane-view-readback"),
         size: u64::from(padded) * u64::from(h),
@@ -375,34 +408,36 @@ pub fn read_rgba8(
         },
     );
     queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
+    buf
+}
+
+/// Maps `slice` for reading and waits until the device is done.
+fn map_blocking(device: &wgpu::Device, slice: &wgpu::BufferSlice<'_>) -> Result<(), ViewError> {
     let (tx, rx) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
     device
         .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
-    rx.recv()
-        .map_err(|e| ViewError::Readback(e.to_string()))?
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
-    let data = slice
-        .get_mapped_range()
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
+        .map_err(readback_err)?;
+    rx.recv().map_err(readback_err)?.map_err(readback_err)
+}
+
+/// The `h` rows of `row` bytes from `data` (rows of `padded` bytes), as RGBA.
+fn unpad_rows(data: &[u8], row: u32, padded: u32, h: u32, order: ChannelOrder) -> Vec<u8> {
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         let r = &data[y * padded as usize..y * padded as usize + row as usize];
-        if bgra {
-            for p in r.chunks_exact(4) {
-                out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+        match order {
+            ChannelOrder::Bgra => {
+                for p in r.chunks_exact(4) {
+                    out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+                }
             }
-        } else {
-            out.extend_from_slice(r);
+            ChannelOrder::Rgba => out.extend_from_slice(r),
         }
     }
-    drop(data);
-    buf.unmap();
-    Ok(out)
+    out
 }
 
 #[repr(C)]
