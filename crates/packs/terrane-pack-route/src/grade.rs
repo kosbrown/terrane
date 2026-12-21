@@ -636,6 +636,52 @@ pub fn render_rows(
     ctx.cancelled()
 }
 
+/// The raster outputs of Route Grade, in the order `render_rows` fills them.
+const RASTER_OUTPUTS: [(&str, FieldKind); 5] = [
+    ("height", FieldKind::Height),
+    ("surface", FieldKind::Mask),
+    ("shoulder", FieldKind::Mask),
+    ("cut", FieldKind::Mask),
+    ("fill", FieldKind::Mask),
+];
+
+/// The warnings of a solved road: no whole-world height, no curve, and pin pairs too steep
+/// for Max grade.
+fn road_notes(road: &Road, coarse_missing: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    if coarse_missing {
+        notes.push("Route Grade: no whole-world height, the road profile uses sea level".into());
+    }
+    if road.lines.is_empty() {
+        notes.push(
+            "Route Grade: the route has no curve with two knots, the height passes through"
+                .to_string(),
+        );
+    }
+    for l in &road.lines {
+        for c in &l.profile.conflicts {
+            notes.push(format!(
+                "Route Grade: two knot elevations {:.0} m apart along the route need a grade of {:.1} %, more than Max grade",
+                l.profile.s[c.to.max(c.from)] - l.profile.s[c.to.min(c.from)],
+                c.grade * 100.0
+            ));
+        }
+    }
+    notes
+}
+
+/// Cut and fill volumes (m3) of the profiles at road width `width`, and the steepest grade.
+fn road_stats(road: &Road, width: f64) -> (f64, f64, f64) {
+    let (mut cut, mut fill, mut grade) = (0.0, 0.0, 0.0f64);
+    for l in &road.lines {
+        let (c, f) = l.profile.balance(width);
+        cut += c;
+        fill += f;
+        grade = grade.max(l.profile.max_grade());
+    }
+    (cut, fill, grade)
+}
+
 /// The Route Grade node.
 pub struct RouteGrade;
 
@@ -657,44 +703,17 @@ impl Node for RouteGrade {
             .paths("route")
             .cloned()
             .ok_or_else(|| NodeError::MissingInput("route".into()))?;
-        let mut notes = Vec::new();
-        let road = {
-            let coarse = ctx.coarse("height");
-            if coarse.is_none() {
-                notes.push(
-                    "Route Grade: no whole-world height, the road profile uses sea level".into(),
-                );
-            }
-            solve_road(&set, coarse, &s)?
-        };
+        let coarse = ctx.coarse("height");
+        let coarse_missing = coarse.is_none();
+        let road = solve_road(&set, coarse, &s)?;
         ctx.cancelled()?;
-        if road.lines.is_empty() {
-            notes.push(
-                "Route Grade: the route has no curve with two knots, the height passes through"
-                    .to_string(),
-            );
-        }
-        for l in &road.lines {
-            for c in &l.profile.conflicts {
-                notes.push(format!(
-                    "Route Grade: two knot elevations {:.0} m apart along the route need a grade of {:.1} %, more than Max grade",
-                    l.profile.s[c.to.max(c.from)] - l.profile.s[c.to.min(c.from)],
-                    c.grade * 100.0
-                ));
-            }
-        }
-        for n in notes {
+        for n in road_notes(&road, coarse_missing) {
             ctx.warn(n);
         }
-        let names = ["height", "surface", "shoulder", "cut", "fill"];
-        let kinds = [
-            FieldKind::Height,
-            FieldKind::Mask,
-            FieldKind::Mask,
-            FieldKind::Mask,
-            FieldKind::Mask,
-        ];
-        let mut fields: Vec<Field> = kinds.iter().map(|&k| Field::new(k, r)).collect();
+        let mut fields: Vec<Field> = RASTER_OUTPUTS
+            .iter()
+            .map(|&(_, k)| Field::new(k, r))
+            .collect();
         {
             let mut refs: Vec<&mut Field> = fields.iter_mut().collect();
             let w = r.w as usize;
@@ -716,20 +735,14 @@ impl Node for RouteGrade {
                 }
             })?;
         }
-        let (mut cut, mut fill, mut grade) = (0.0, 0.0, 0.0f64);
-        for l in &road.lines {
-            let (c, f) = l.profile.balance(s.width);
-            cut += c;
-            fill += f;
-            grade = grade.max(l.profile.max_grade());
-        }
+        let (cut, fill, grade) = road_stats(&road, s.width);
         ctx.stat("profile_cut_m3", cut);
         ctx.stat("profile_fill_m3", fill);
         ctx.stat("max_grade_pct", grade * 100.0);
         if ctx.wants("route_out") {
             ctx.set("route_out", road.route_out());
         }
-        for (name, f) in names.iter().zip(fields) {
+        for ((name, _), f) in RASTER_OUTPUTS.iter().zip(fields) {
             if ctx.wants(name) {
                 ctx.set(name, f);
             }
