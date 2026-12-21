@@ -4,7 +4,7 @@
 //! [`crate::renderer::ViewSettings`]) holds the mode and the options of the overlays, the water
 //! look and the tiling preview. All V2 shaders are composed with V1's `terrain.wgsl` into one
 //! module ([`SCENE_WGSL`]) so they share its page look-ups; their resources are bind group 1
-//! ([`Features`]).
+//! ([`FeaturePasses`]).
 //!
 //! Modes: Lit (sun, sky, light maps), Albedo (the surface colour, unlit), Height ramp,
 //! Topographic (a topographic map draped on the terrain, [`crate::topographic`]), Slope (degrees
@@ -371,38 +371,18 @@ pub(crate) mod flag {
     pub const WATER_TINT: u32 = 64;
 }
 
-fn tex_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
-}
-
 /// The layout of bind group 1: the feature uniform, the mask (R8Unorm, filtered), the reference
 /// image (RGBA8 sRGB, filtered) and the water depth (R32Float, read with `textureLoad`).
 pub(crate) fn feature_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    use crate::renderer::{tex_entry, uniform_entry};
+    use wgpu::TextureViewDimension::D2;
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("terrane-features"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            tex_entry(1, true),
-            tex_entry(2, true),
-            tex_entry(3, false),
+            uniform_entry(0),
+            tex_entry(1, true, D2, None),
+            tex_entry(2, true, D2, None),
+            tex_entry(3, false, D2, None),
         ],
     })
 }
@@ -521,7 +501,7 @@ impl PipelineEnv<'_> {
 }
 
 /// Everything V2 adds to the renderer: bind group 1, its images and the extra passes.
-pub(crate) struct Features {
+pub(crate) struct FeaturePasses {
     bgl: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     bind_group: Option<wgpu::BindGroup>,
@@ -535,7 +515,7 @@ pub(crate) struct Features {
     topographic: TopographicLook,
 }
 
-/// What [`Features::prepare`] needs from the renderer.
+/// What [`FeaturePasses::prepare`] needs from the renderer.
 pub(crate) struct Frame<'a> {
     pub settings: &'a DisplaySettings,
     pub flat: Option<FlatView>,
@@ -559,7 +539,7 @@ pub(crate) struct Frame<'a> {
     pub render_scale: f32,
 }
 
-impl Features {
+impl FeaturePasses {
     /// The V2 state for a renderer whose scene pipelines use `layout` (bind groups 0 and 1)
     /// and `module` ([`SCENE_WGSL`]).
     pub fn new(
@@ -567,7 +547,7 @@ impl Features {
         queue: &wgpu::Queue,
         bgl: wgpu::BindGroupLayout,
         env: &PipelineEnv<'_>,
-    ) -> Features {
+    ) -> FeaturePasses {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrane-features"),
             size: std::mem::size_of::<FeatureUniform>() as u64,
@@ -584,7 +564,7 @@ impl Features {
             wgpu::CompareFunction::Always,
             None,
         );
-        Features {
+        FeaturePasses {
             bgl,
             uniform,
             bind_group: None,
@@ -604,8 +584,17 @@ impl Features {
         self.bind_group = None;
     }
 
-    /// Writes the uniform and the per-frame buffers; returns bind group 1.
+    /// Writes the uniform and the per-frame buffers and makes bind group 1 if it is missing.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame<'_>) {
+        let (flags, water) = self.feature_flags(f);
+        let u = self.frame_uniform(f, flags);
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+        self.prepare_passes(device, queue, f, water);
+        self.ensure_bind_group(device);
+    }
+
+    /// The shader flags of this frame ([`flag`]) and whether the water pass draws.
+    fn feature_flags(&self, f: &Frame<'_>) -> (u32, bool) {
         let s = f.settings;
         let mut flags = 0;
         if s.shows_mask() && self.mask.present() {
@@ -627,10 +616,16 @@ impl Features {
         if s.tiling.borders {
             flags |= flag::TILE_BORDERS;
         }
-        let shading = s.shading();
-        if shading == DisplayMode::Topographic && s.water && self.water.present() {
+        if s.shading() == DisplayMode::Topographic && s.water && self.water.present() {
             flags |= flag::WATER_TINT;
         }
+        (flags, water)
+    }
+
+    /// The feature uniform of this frame.
+    fn frame_uniform(&self, f: &Frame<'_>, flags: u32) -> FeatureUniform {
+        let s = f.settings;
+        let shading = s.shading();
         let range = s.height_range.unwrap_or(f.heights);
         let rel = |r: Option<terrane_core::region::DRect>| match r {
             Some(r) => [
@@ -656,7 +651,7 @@ impl Features {
         };
         let wsize = self.water.size();
         let interval = s.contour_interval(range);
-        let u = FeatureUniform {
+        FeatureUniform {
             view_proj: crate::camera::to_f32_cols(&vp),
             mode: [shading.shader_id(), flags, s.contours.major_every, 0],
             heights: [range.0, range.1, s.slope_max_deg, interval],
@@ -688,8 +683,18 @@ impl Features {
             topo: self
                 .topographic
                 .uniform(range, s.sea_level_m, interval, f.render_scale),
-        };
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+        }
+    }
+
+    /// Prepares the per-frame buffers of the water, points, mesh proxy and lines passes.
+    fn prepare_passes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        f: &Frame<'_>,
+        water: bool,
+    ) {
+        let s = f.settings;
         if water {
             self.water.prepare(device, queue, f.nodes);
         } else {
@@ -706,6 +711,10 @@ impl Features {
         };
         self.lines.set_extra(outline);
         self.lines.prepare(device, queue, f.origin);
+    }
+
+    /// Makes bind group 1 if it is missing (after [`FeaturePasses::invalidate`]).
+    fn ensure_bind_group(&mut self, device: &wgpu::Device) {
         if self.bind_group.is_none() {
             self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("terrane-features"),
@@ -732,7 +741,7 @@ impl Features {
         }
     }
 
-    /// Bind group 1 (after [`Features::prepare`]).
+    /// Bind group 1 (after [`FeaturePasses::prepare`]).
     pub fn bind_group(&self) -> Option<&wgpu::BindGroup> {
         self.bind_group.as_ref()
     }
