@@ -53,13 +53,18 @@ pub struct PointLayer {
     pub seed: u64,
 }
 
+/// Radius of a point disc in screen pixels by default (and for a radius that is not finite).
+pub const DEFAULT_POINT_RADIUS_PX: f32 = 3.0;
+/// Smallest and largest drawn point radius in screen pixels.
+const POINT_RADIUS_RANGE_PX: (f32, f32) = (0.5, 32.0);
+
 impl PointLayer {
     /// A draped layer of `points` in one colour, 3-pixel discs.
     pub fn new(points: Arc<PointSet>, color: [u8; 4]) -> PointLayer {
         PointLayer {
             points,
             color: Some(color),
-            radius_px: 3.0,
+            radius_px: DEFAULT_POINT_RADIUS_PX,
             z: PointZ::Draped,
             seed: 0,
         }
@@ -131,9 +136,10 @@ impl PreparedPoints {
                 order.sort_unstable();
                 let mut out = PreparedLayer {
                     radius_px: if l.radius_px.is_finite() {
-                        l.radius_px.clamp(0.5, 32.0)
+                        l.radius_px
+                            .clamp(POINT_RADIUS_RANGE_PX.0, POINT_RADIUS_RANGE_PX.1)
                     } else {
-                        3.0
+                        DEFAULT_POINT_RADIUS_PX
                     },
                     absolute: l.z == PointZ::Absolute,
                     ..PreparedLayer::default()
