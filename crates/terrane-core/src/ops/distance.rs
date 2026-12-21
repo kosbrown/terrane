@@ -44,6 +44,9 @@ fn check_band(band_m: f64) -> Result<(), NodeError> {
 
 /// Squared distance (in pixels^2) from every pixel of `out` to the nearest pixel of `src` for
 /// which `seed(value)` holds, `None` where there is no seed within `band_px`.
+///
+/// Felzenszwalb and Huttenlocher (2012): a column pass gives the distance to the nearest seed in
+/// each column, then a row pass takes the lower envelope of the parabolas of those distances.
 fn edt_squared(
     src: &Field,
     out: Region,
@@ -52,7 +55,6 @@ fn edt_squared(
 ) -> Vec<Option<u64>> {
     let work = out.expand_px(band_px);
     let ww = work.w as usize;
-    let wh = work.h as usize;
     let [wx, wy] = work.world_px();
     let [sx, sy] = src.region.world_px();
     let sch = src.channels as usize;
@@ -64,8 +66,34 @@ fn edt_squared(
         }
         seed(src.row(gy as u32)[gx as usize * sch])
     };
-    // Column pass into a transposed scratch field: row x holds column x (wh values).
-    const NONE: f32 = -1.0;
+    let cols = column_distances(&work, is_seed);
+    // Row pass: lower envelope of parabolas (q - v)^2 + g(v)^2 over the work columns, evaluated
+    // at out's columns.
+    let ow = out.w as usize;
+    let b = band_px as usize;
+    let band2 = (band_px as u64) * (band_px as u64);
+    let rows: Vec<Vec<Vec<Option<u64>>>> =
+        par::map_chunks(out.h as usize, par::BAND_ROWS as usize, |ys| {
+            let mut res = Vec::with_capacity(ys.len());
+            let mut envelope = LowerEnvelope::with_capacity(ww);
+            for y in ys {
+                envelope.build(&cols, y + b, ww);
+                res.push(envelope.sample_row(ow, b, band2));
+            }
+            res
+        });
+    rows.into_iter().flatten().flatten().collect()
+}
+
+/// A column without a seed in [`column_distances`].
+const NO_SEED: f32 = -1.0;
+
+/// The column pass: for each pixel of `work`, the distance in pixels to the nearest seed in its
+/// column ([`NO_SEED`] for a column without one). The result is transposed: row x holds column
+/// x (`work.h` values).
+fn column_distances(work: &Region, is_seed: impl Fn(usize, usize) -> bool + Sync) -> Field {
+    let ww = work.w as usize;
+    let wh = work.h as usize;
     let mut cols = Field::with_channels(
         FieldKind::Scalar,
         Region::on_grid(1.0, 0, 0, wh as u32, ww as u32),
@@ -79,7 +107,7 @@ fn edt_squared(
                 if is_seed(x as usize, y) {
                     last = Some(y);
                 }
-                *v = last.map_or(NONE, |l| (y - l) as f32);
+                *v = last.map_or(NO_SEED, |l| (y - l) as f32);
             }
             let mut next: Option<usize> = None;
             for y in (0..wh).rev() {
@@ -88,77 +116,98 @@ fn edt_squared(
                 }
                 if let Some(n) = next {
                     let d = (n - y) as f32;
-                    if col[y] == NONE || d < col[y] {
+                    if col[y] == NO_SEED || d < col[y] {
                         col[y] = d;
                     }
                 }
             }
         }
     });
-    // Row pass: lower envelope of parabolas (q - v)^2 + g(v)^2 over the work columns, evaluated
-    // at out's columns.
-    let ow = out.w as usize;
-    let b = band_px as usize;
-    let band2 = (band_px as u64) * (band_px as u64);
-    let rows: Vec<Vec<Vec<Option<u64>>>> =
-        par::map_chunks(out.h as usize, par::BAND_ROWS as usize, |ys| {
-            let mut res = Vec::with_capacity(ys.len());
-            let mut v: Vec<i64> = Vec::with_capacity(ww);
-            let mut f: Vec<i64> = Vec::with_capacity(ww);
-            let mut z: Vec<f64> = Vec::with_capacity(ww + 1);
-            for y in ys {
-                let wyrow = y + b;
-                v.clear();
-                f.clear();
-                z.clear();
-                for q in 0..ww {
-                    let g = cols.row(q as u32)[wyrow];
-                    if g == NONE {
-                        continue;
-                    }
-                    let fq = (g as i64) * (g as i64);
-                    let qi = q as i64;
-                    // Pop parabolas hidden by the new one.
-                    while let Some(&p) = v.last() {
-                        let fp = *f.last().unwrap_or(&0);
-                        let s = ((fq + qi * qi) - (fp + p * p)) as f64 / (2 * (qi - p)) as f64;
-                        let zl = *z.last().unwrap_or(&f64::NEG_INFINITY);
-                        if s <= zl {
-                            v.pop();
-                            f.pop();
-                            z.pop();
-                        } else {
-                            z.push(s);
-                            break;
-                        }
-                    }
-                    if v.is_empty() {
-                        z.clear();
-                        z.push(f64::NEG_INFINITY);
-                    }
-                    v.push(qi);
-                    f.push(fq);
-                }
-                let mut row = vec![None; ow];
-                if !v.is_empty() {
-                    let mut k = 0usize;
-                    for (x, slot) in row.iter_mut().enumerate() {
-                        let q = (x + b) as i64;
-                        while k + 1 < v.len() && z[k + 1] < q as f64 {
-                            k += 1;
-                        }
-                        let d = q - v[k];
-                        let d2 = (d * d + f[k]) as u64;
-                        if d2 <= band2 {
-                            *slot = Some(d2);
-                        }
-                    }
-                }
-                res.push(row);
+    cols
+}
+
+/// The lower envelope of the parabolas `(q - apex_x)^2 + apex_height` of one work row (the
+/// paper's `v`, `f` and `z`).
+struct LowerEnvelope {
+    /// The column of each parabola's apex (`v`).
+    apex_x: Vec<i64>,
+    /// The squared column distance at each apex (`f`).
+    apex_height: Vec<i64>,
+    /// Where each parabola starts to be the lowest (`z`); the first is minus infinity.
+    boundary_x: Vec<f64>,
+}
+
+impl LowerEnvelope {
+    fn with_capacity(columns: usize) -> Self {
+        Self {
+            apex_x: Vec::with_capacity(columns),
+            apex_height: Vec::with_capacity(columns),
+            boundary_x: Vec::with_capacity(columns + 1),
+        }
+    }
+
+    /// Build the envelope of work row `wyrow` from the transposed column distances `cols`.
+    fn build(&mut self, cols: &Field, wyrow: usize, ww: usize) {
+        let (v, f, z) = (
+            &mut self.apex_x,
+            &mut self.apex_height,
+            &mut self.boundary_x,
+        );
+        v.clear();
+        f.clear();
+        z.clear();
+        for q in 0..ww {
+            let g = cols.row(q as u32)[wyrow];
+            if g == NO_SEED {
+                continue;
             }
-            res
-        });
-    rows.into_iter().flatten().flatten().collect()
+            let fq = (g as i64) * (g as i64);
+            let qi = q as i64;
+            // Pop parabolas hidden by the new one.
+            while let Some(&p) = v.last() {
+                let fp = *f.last().unwrap_or(&0);
+                let s = ((fq + qi * qi) - (fp + p * p)) as f64 / (2 * (qi - p)) as f64;
+                let zl = *z.last().unwrap_or(&f64::NEG_INFINITY);
+                if s <= zl {
+                    v.pop();
+                    f.pop();
+                    z.pop();
+                } else {
+                    z.push(s);
+                    break;
+                }
+            }
+            if v.is_empty() {
+                z.clear();
+                z.push(f64::NEG_INFINITY);
+            }
+            v.push(qi);
+            f.push(fq);
+        }
+    }
+
+    /// The squared distances of the `ow` output columns (work column `x + b`); `None` above
+    /// `band2` or without a seed.
+    fn sample_row(&self, ow: usize, b: usize, band2: u64) -> Vec<Option<u64>> {
+        let (v, f, z) = (&self.apex_x, &self.apex_height, &self.boundary_x);
+        let mut row = vec![None; ow];
+        if v.is_empty() {
+            return row;
+        }
+        let mut k = 0usize;
+        for (x, slot) in row.iter_mut().enumerate() {
+            let q = (x + b) as i64;
+            while k + 1 < v.len() && z[k + 1] < q as f64 {
+                k += 1;
+            }
+            let d = q - v[k];
+            let d2 = (d * d + f[k]) as u64;
+            if d2 <= band2 {
+                *slot = Some(d2);
+            }
+        }
+        row
+    }
 }
 
 /// Distance in metres from each pixel centre of `out` to the nearest seed centre (channel 0 of
