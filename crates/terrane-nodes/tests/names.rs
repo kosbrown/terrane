@@ -684,6 +684,104 @@ fn approved_option_names_are_used_by_the_nodes() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
+/// `where -> names` of every M2.5 row of the proposed option table that the user approved in
+/// place (status `approved ...`; the Package cell names M2.5). Rows of later packages (HL)
+/// are left out: their nodes may not exist yet when they are approved.
+fn approved_m25_options(md: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for (h2, h3, c) in rows(md) {
+        if h2 != PROPOSED_SECTION || h3 != "Proposed option names" || c.len() < 4 {
+            continue;
+        }
+        if c[0] != "Where" && c[2].contains("M2.5") && c[3].starts_with("approved") {
+            out.insert(c[0].to_string(), split_names(c[1]));
+        }
+    }
+    out
+}
+
+/// Every name of an approved M2.5 option row that no target node uses (HG2, HR14: the names
+/// test checks the new options once they are approved, not only the old approved rows).
+fn approved_option_errors(md: &str, r: &Registry, targets: &[(&str, Target)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (row, names) in approved_m25_options(md) {
+        let Some((_, target)) = targets.iter().find(|(w, _)| *w == row) else {
+            out.push(format!(
+                "approved option row `{row}` has no target in this test"
+            ));
+            continue;
+        };
+        let Target::Nodes(ids, param) = *target else {
+            continue;
+        };
+        let ids: Vec<&str> = if ids.is_empty() {
+            r.iter().map(|n| n.spec().type_id).collect()
+        } else {
+            ids.to_vec()
+        };
+        let mut used = BTreeSet::new();
+        for id in ids {
+            used.extend(used_labels(r, id, param));
+        }
+        for name in names {
+            if !used.contains(&name) {
+                out.push(format!(
+                    "approved option `{name}` ({row}) is not used by its node(s)"
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `md` with the status of every M2.5 option row set to `approved`, as the user's approval
+/// will set it.
+fn approve_m25_option_rows(md: &str) -> String {
+    md.lines()
+        .map(|l| match row_cells(l) {
+            Some(c) if c.len() >= 4 && c[2].contains("M2.5") && is_proposed(c[3]) => {
+                l.replace(c[3], "approved")
+            }
+            _ => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// HR14 and HG2: once an M2.5 option row is approved, each of its names must be an option
+/// (or output, action, class label) of its node(s). Checked on docs/names.md as it is, and on a
+/// copy with every M2.5 option row approved (so the check already runs before the approval);
+/// a misspelt approved name is reported.
+#[test]
+fn approved_m25_option_names_are_used_by_the_nodes() {
+    let md = names_md();
+    let r = registry();
+    let errors = approved_option_errors(&md, &r, OPTION_TARGETS);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let approved = approve_m25_option_rows(&md);
+    let rows = approved_m25_options(&approved);
+    for row in [
+        "Landform kinds (new)",
+        "Mask Morphology operations",
+        "Landform Classes classes",
+    ] {
+        assert!(
+            rows.contains_key(row),
+            "`{row}` not approved in the copy: {rows:?}"
+        );
+    }
+    let errors = approved_option_errors(&approved, &r, OPTION_TARGETS);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let planted = approved.replace("Cirque, Valley Head,", "Cirque, Valley Hed,");
+    let errors = approved_option_errors(&planted, &r, OPTION_TARGETS);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("`Valley Hed` (Landform kinds (new))")),
+        "{errors:?}"
+    );
+}
+
 #[test]
 fn every_node_has_its_docs() {
     let r = registry();
