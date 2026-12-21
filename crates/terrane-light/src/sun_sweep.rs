@@ -41,13 +41,14 @@
 //! one f32 per sample (three for the coarse sweep).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::ops::{fmath, par};
 use terrane_core::region::Region;
 
+use crate::cancelled;
 use crate::sun_pos::SunDir;
 
 /// Angular radius of the sun disc in degrees.
@@ -136,10 +137,10 @@ impl CoarseShadow {
             window_px: u32::MAX,
         };
         p.validate()?;
-        let g = sweep(coarse, &p, None, true, cancel)?;
+        let g = sweep(coarse, &p, None, SweepOutput::WithShadowHeights, cancel)?;
         let mut out = Field::with_channels(FieldKind::Scalar, coarse.region, 2);
         out.unit = Unit::Metres;
-        resample_back(&g, &mut out, &[1, 2], NO_SHADOW_M);
+        resample_back(&g, &mut out, &[S_UPPER, S_LOWER], NO_SHADOW_M);
         Ok(CoarseShadow {
             heights: out,
             sun,
@@ -191,7 +192,7 @@ struct RotGrid {
     j0: i64,
     ni: usize,
     nj: usize,
-    /// Channels per sample: 0 lit (NaN = no sample), then optionally 1 S_upper, 2 S_lower.
+    /// Channels per sample: [`LIT`] (NaN = no sample), then optionally [`S_UPPER`], [`S_LOWER`].
     ch: usize,
     data: Vec<f32>,
 }
@@ -203,22 +204,81 @@ fn frame(sun: &SunDir) -> ([f64; 2], [f64; 2]) {
     (a, b)
 }
 
-fn sweep(
-    height: &Field,
-    p: &SunShadowParams,
-    coarse: Option<&CoarseShadow>,
-    keep_s: bool,
-    cancel: Option<&AtomicBool>,
-) -> Result<RotGrid, NodeError> {
-    if height.region.is_empty() {
-        return Err(NodeError::Contract("sun sweep: empty height field".into()));
+/// Grid channel of the lit fraction (NaN where the grid has no sample).
+const LIT: usize = 0;
+/// Grid channel of the upper limb's shadow height (metres), with
+/// [`SweepOutput::WithShadowHeights`].
+const S_UPPER: usize = 1;
+/// Grid channel of the lower limb's shadow height (metres), with
+/// [`SweepOutput::WithShadowHeights`].
+const S_LOWER: usize = 2;
+
+/// What a sweep stores per sample.
+#[derive(Clone, Copy, PartialEq)]
+enum SweepOutput {
+    /// The lit fraction only ([`LIT`]).
+    LitOnly,
+    /// The lit fraction and both limbs' shadow heights ([`S_UPPER`], [`S_LOWER`]).
+    WithShadowHeights,
+}
+
+impl SweepOutput {
+    fn channels(self) -> usize {
+        match self {
+            SweepOutput::LitOnly => 1,
+            SweepOutput::WithShadowHeights => 3,
+        }
     }
-    let (a, b) = frame(&p.sun);
-    let [fx0, fy0] = height.region.world_px();
-    let fw = height.region.w as i64;
-    let fh = height.region.h as i64;
-    let px = height.region.px;
-    // Lattice bounds from the corners of the field's pixel-centre rectangle.
+}
+
+/// Bilinear heights (f64) of a field's channel 0 at world pixel positions.
+struct HeightSampler<'a> {
+    data: &'a [f32],
+    field_x0: i64,
+    field_y0: i64,
+    w: i64,
+    h: i64,
+    channels: usize,
+}
+
+impl<'a> HeightSampler<'a> {
+    fn new(height: &'a Field) -> Self {
+        let [field_x0, field_y0] = height.region.world_px();
+        HeightSampler {
+            data: height.data(),
+            field_x0,
+            field_y0,
+            w: height.region.w as i64,
+            h: height.region.h as i64,
+            channels: height.channels as usize,
+        }
+    }
+
+    /// The bilinear height at world pixel position `(x, y)` (pixel centres at integers), `None`
+    /// outside the field or where a corner has no height.
+    fn bilinear_height(&self, x: f64, y: f64) -> Option<f64> {
+        let xf = x.floor();
+        let yf = y.floor();
+        let xi = xf as i64 - self.field_x0;
+        let yi = yf as i64 - self.field_y0;
+        if xi < 0 || yi < 0 || xi + 1 >= self.w || yi + 1 >= self.h {
+            return None;
+        }
+        let tx = x - xf;
+        let ty = y - yf;
+        let at = |x: i64, y: i64| self.data[(y * self.w + x) as usize * self.channels] as f64;
+        let v = (at(xi, yi) * (1.0 - tx) + at(xi + 1, yi) * tx) * (1.0 - ty)
+            + (at(xi, yi + 1) * (1.0 - tx) + at(xi + 1, yi + 1) * tx) * ty;
+        v.is_finite().then_some(v)
+    }
+}
+
+/// Bounds of the sun-aligned lattice that covers the pixel centres of `region`: first indices
+/// `(i0, j0)` and counts `(ni, nj)`, with one sample of margin on every side.
+fn lattice_bounds(region: Region, a: [f64; 2], b: [f64; 2]) -> (i64, i64, usize, usize) {
+    let [fx0, fy0] = region.world_px();
+    let fw = region.w as i64;
+    let fh = region.h as i64;
     let corners = [
         [fx0 as f64, fy0 as f64],
         [(fx0 + fw - 1) as f64, fy0 as f64],
@@ -240,109 +300,185 @@ fn sweep(
     let j0 = jmin.floor() as i64 - 1;
     let ni = (imax.ceil() as i64 + 1 - i0 + 1) as usize;
     let nj = (jmax.ceil() as i64 + 1 - j0 + 1) as usize;
-    let ch = if keep_s { 3 } else { 1 };
-    let [tan_u, tan_l] = p.limb_tans();
-    let step = [px * tan_u, px * tan_l];
-    let window = p.window_px as i64;
-    let use_seed = coarse.is_some() && p.window_px != u32::MAX;
-    let hch = height.channels as usize;
-    let hdata = height.data();
-    let sample_h = |x: f64, y: f64| -> Option<f64> {
-        let xf = x.floor();
-        let yf = y.floor();
-        let xi = xf as i64 - fx0;
-        let yi = yf as i64 - fy0;
-        if xi < 0 || yi < 0 || xi + 1 >= fw || yi + 1 >= fh {
-            return None;
+    (i0, j0, ni, nj)
+}
+
+/// The windowed running maximum of `g(k) = h(k) + k * step` of one limb along a sweep row
+/// (a monotonic deque of `(k, g(k))`).
+struct LimbWindow {
+    deque: VecDeque<(i64, f64)>,
+    /// `px * tan(limb elevation)`: the drop of the shadow height per sample.
+    step: f64,
+}
+
+impl LimbWindow {
+    fn new(step: f64) -> Self {
+        LimbWindow {
+            deque: VecDeque::new(),
+            step,
         }
-        let tx = x - xf;
-        let ty = y - yf;
-        let at = |x: i64, y: i64| hdata[(y * fw + x) as usize * hch] as f64;
-        let v = (at(xi, yi) * (1.0 - tx) + at(xi + 1, yi) * tx) * (1.0 - ty)
-            + (at(xi, yi + 1) * (1.0 - tx) + at(xi + 1, yi + 1) * tx) * ty;
-        v.is_finite().then_some(v)
+    }
+
+    fn clear(&mut self) {
+        self.deque.clear();
+    }
+
+    /// Shadow height at sample `i` with height `h` (from the last `window` samples and the
+    /// coarse `seed`), and the tangent of the elevation of the dominant occluder (`None` where
+    /// the seed dominates or nothing casts a shadow). Then adds sample `i` to the window.
+    fn push_and_shadow(
+        &mut self,
+        i: i64,
+        h: f64,
+        window: i64,
+        seed: Option<f64>,
+        px: f64,
+    ) -> (f64, Option<f64>) {
+        let q = &mut self.deque;
+        while q.front().is_some_and(|&(ki, _)| ki < i - window) {
+            q.pop_front();
+        }
+        let front = q.front().copied();
+        let win = front
+            .map(|(_, g)| g - i as f64 * self.step)
+            .unwrap_or(f64::NEG_INFINITY);
+        let s = match seed {
+            Some(sd) => win.max(sd),
+            None => win,
+        };
+        let mut occ = None;
+        if let Some((ki, g)) = front
+            && win >= s
+        {
+            let hk = g - ki as f64 * self.step;
+            occ = Some((hk - h) / ((i - ki) as f64 * px));
+        }
+        let g = h + i as f64 * self.step;
+        while q.back().is_some_and(|&(_, gb)| gb <= g) {
+            q.pop_back();
+        }
+        q.push_back((i, g));
+        (s, occ)
+    }
+}
+
+/// The fixed inputs of one sweep, shared by all rows.
+struct Sweeper<'a> {
+    heights: HeightSampler<'a>,
+    a: [f64; 2],
+    b: [f64; 2],
+    i0: i64,
+    px: f64,
+    /// Tangents of the upper and lower limb elevations.
+    tans: [f64; 2],
+    window: i64,
+    /// The coarse sweep that seeds each window (finite windows only).
+    seed: Option<&'a CoarseShadow>,
+    output: SweepOutput,
+}
+
+impl Sweeper<'_> {
+    /// Resamples row `j` of the lattice into `row_heights`.
+    fn resample_row(&self, j: i64, row_heights: &mut [Option<f64>]) {
+        let (a, b) = (self.a, self.b);
+        for (k, h) in row_heights.iter_mut().enumerate() {
+            let i = (self.i0 + k as i64) as f64;
+            let jf = j as f64;
+            *h = self
+                .heights
+                .bilinear_height(i * a[0] + jf * b[0], i * a[1] + jf * b[1]);
+        }
+    }
+
+    /// Both limbs' start heights from the coarse sweep for the window of sample `(i, j)`.
+    fn coarse_seed(&self, i: i64, j: i64) -> Option<[f64; 2]> {
+        let c = self.seed?;
+        let (a, b) = (self.a, self.b);
+        let step = [self.px * self.tans[0], self.px * self.tans[1]];
+        let ii = (i - self.window) as f64;
+        let jf = j as f64;
+        let sd = c.seed(ii * a[0] + jf * b[0], ii * a[1] + jf * b[1], self.px);
+        Some([
+            sd[0] - self.window as f64 * step[0],
+            sd[1] - self.window as f64 * step[1],
+        ])
+    }
+
+    /// Sweeps row `j` and writes its samples into `out` (`ni` samples of
+    /// [`SweepOutput::channels`] each; samples without a height stay NaN).
+    fn sweep_row(
+        &self,
+        j: i64,
+        row_heights: &mut [Option<f64>],
+        limbs: &mut [LimbWindow; 2],
+        out: &mut [f32],
+    ) {
+        let ch = self.output.channels();
+        self.resample_row(j, row_heights);
+        limbs[0].clear();
+        limbs[1].clear();
+        for (k, h) in row_heights.iter().enumerate() {
+            let i = self.i0 + k as i64;
+            let Some(h) = *h else { continue };
+            let mut s = [0.0f64; 2];
+            // Tangent of the elevation of each limb's dominant occluder (None: the coarse
+            // seed dominates, so its distance is unknown).
+            let mut occluder_tan: [Option<f64>; 2] = [None, None];
+            let seed = self.coarse_seed(i, j);
+            for (l, limb) in limbs.iter_mut().enumerate() {
+                (s[l], occluder_tan[l]) =
+                    limb.push_and_shadow(i, h, self.window, seed.map(|sd| sd[l]), self.px);
+            }
+            let o = k * ch;
+            out[o + LIT] = lit_fraction(h - s[0], h - s[1], occluder_tan, self.tans) as f32;
+            if self.output == SweepOutput::WithShadowHeights {
+                out[o + S_UPPER] = s[0].max(NO_SHADOW_M as f64) as f32;
+                out[o + S_LOWER] = s[1].max(NO_SHADOW_M as f64) as f32;
+            }
+        }
+    }
+}
+
+fn sweep(
+    height: &Field,
+    p: &SunShadowParams,
+    coarse: Option<&CoarseShadow>,
+    output: SweepOutput,
+    cancel: Option<&AtomicBool>,
+) -> Result<RotGrid, NodeError> {
+    if height.region.is_empty() {
+        return Err(NodeError::Contract("sun sweep: empty height field".into()));
+    }
+    let (a, b) = frame(&p.sun);
+    let (i0, j0, ni, nj) = lattice_bounds(height.region, a, b);
+    let ch = output.channels();
+    let use_seed = coarse.is_some() && p.window_px != u32::MAX;
+    let sweeper = Sweeper {
+        heights: HeightSampler::new(height),
+        a,
+        b,
+        i0,
+        px: height.region.px,
+        tans: p.limb_tans(),
+        window: p.window_px as i64,
+        seed: if use_seed { coarse } else { None },
+        output,
     };
+    let step = [sweeper.px * sweeper.tans[0], sweeper.px * sweeper.tans[1]];
     let chunks = par::map_chunks(nj, ROWS_PER_CHUNK, |rows| {
         let mut out = vec![f32::NAN; rows.len() * ni * ch];
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        if cancelled(cancel) {
             return out;
         }
-        let mut hs: Vec<Option<f64>> = vec![None; ni];
-        let mut dq: [VecDeque<(i64, f64)>; 2] = [VecDeque::new(), VecDeque::new()];
+        let mut row_heights: Vec<Option<f64>> = vec![None; ni];
+        let mut limb_windows = [LimbWindow::new(step[0]), LimbWindow::new(step[1])];
         for (r, jr) in rows.enumerate() {
-            let j = j0 + jr as i64;
-            for (k, h) in hs.iter_mut().enumerate() {
-                let i = (i0 + k as i64) as f64;
-                let jf = j as f64;
-                *h = sample_h(i * a[0] + jf * b[0], i * a[1] + jf * b[1]);
-            }
-            dq[0].clear();
-            dq[1].clear();
-            for (k, h) in hs.iter().enumerate() {
-                let i = i0 + k as i64;
-                let Some(h) = *h else { continue };
-                let mut s = [0.0f64; 2];
-                // Tangent of the elevation of each limb's dominant occluder (None: the coarse
-                // seed dominates, so its distance is unknown).
-                let mut occ: [Option<f64>; 2] = [None, None];
-                let seed = if use_seed {
-                    let ii = (i - window) as f64;
-                    let jf = j as f64;
-                    coarse.map(|c| {
-                        let sd = c.seed(ii * a[0] + jf * b[0], ii * a[1] + jf * b[1], px);
-                        [
-                            sd[0] - window as f64 * step[0],
-                            sd[1] - window as f64 * step[1],
-                        ]
-                    })
-                } else {
-                    None
-                };
-                for l in 0..2 {
-                    let q = &mut dq[l];
-                    while q.front().is_some_and(|&(ki, _)| ki < i - window) {
-                        q.pop_front();
-                    }
-                    let front = q.front().copied();
-                    let win = front
-                        .map(|(_, g)| g - i as f64 * step[l])
-                        .unwrap_or(f64::NEG_INFINITY);
-                    s[l] = match seed {
-                        Some(sd) => win.max(sd[l]),
-                        None => win,
-                    };
-                    if let Some((ki, g)) = front
-                        && win >= s[l]
-                    {
-                        let hk = g - ki as f64 * step[l];
-                        occ[l] = Some((hk - h) / ((i - ki) as f64 * px));
-                    }
-                    let g = h + i as f64 * step[l];
-                    while q.back().is_some_and(|&(_, gb)| gb <= g) {
-                        q.pop_back();
-                    }
-                    q.push_back((i, g));
-                }
-                let du = h - s[0];
-                let dl = h - s[1];
-                let lit = if dl >= 0.0 {
-                    1.0
-                } else if du <= 0.0 {
-                    0.0
-                } else {
-                    partial_lit(du, dl, occ, [tan_u, tan_l])
-                };
-                let o = (r * ni + k) * ch;
-                out[o] = lit as f32;
-                if keep_s {
-                    out[o + 1] = s[0].max(NO_SHADOW_M as f64) as f32;
-                    out[o + 2] = s[1].max(NO_SHADOW_M as f64) as f32;
-                }
-            }
+            let row_out = &mut out[r * ni * ch..(r + 1) * ni * ch];
+            sweeper.sweep_row(j0 + jr as i64, &mut row_heights, &mut limb_windows, row_out);
         }
         out
     });
-    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+    if cancelled(cancel) {
         return Err(NodeError::Cancelled);
     }
     let mut data = Vec::with_capacity(ni * nj * ch);
@@ -359,6 +495,18 @@ fn sweep(
         ch,
         data,
     })
+}
+
+/// Lit fraction of a sample from `du = h - S_upper` and `dl = h - S_lower`: 1 above the lower
+/// limb's shadow, 0 below the upper limb's, else [`partial_lit`].
+fn lit_fraction(du: f64, dl: f64, occ: [Option<f64>; 2], tans: [f64; 2]) -> f64 {
+    if dl >= 0.0 {
+        1.0
+    } else if du <= 0.0 {
+        0.0
+    } else {
+        partial_lit(du, dl, occ, tans)
+    }
 }
 
 /// Lit fraction of a partly shadowed sample (`du > 0 > dl`): the visible part of the sun disc
@@ -411,7 +559,7 @@ fn resample_back(g: &RotGrid, out: &mut Field, chans: &[usize], empty: f32) {
                             continue;
                         }
                         let base = (jj as usize * g.ni + ii as usize) * g.ch;
-                        if g.data[base].is_nan() {
+                        if g.data[base + LIT].is_nan() {
                             continue;
                         }
                         wsum += wgt;
@@ -458,8 +606,8 @@ pub fn sun_shadow(
     if p.sun.elevation_deg + p.disc_radius_deg <= 0.0 {
         return Ok(lit);
     }
-    let g = sweep(height, p, coarse, false, cancel)?;
-    resample_back(&g, &mut lit, &[0], 1.0);
+    let g = sweep(height, p, coarse, SweepOutput::LitOnly, cancel)?;
+    resample_back(&g, &mut lit, &[LIT], 1.0);
     Ok(lit)
 }
 

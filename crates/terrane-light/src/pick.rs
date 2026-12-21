@@ -83,120 +83,21 @@ impl Picker {
         if !(origin.is_finite() && dir.is_finite()) || dir.length_squared() == 0.0 {
             return None;
         }
+        let (o, d) = self.to_patch_space(origin, dir);
         let r = self.heights.region;
-        let px = r.px;
-        // Patch coordinates: u = (x - origin.x) / px - 0.5 (pixel centres at integers).
-        let o = DVec3::new(
-            (origin.x - r.origin.x) / px - 0.5,
-            (origin.y - r.origin.y) / px - 0.5,
-            origin.z,
-        );
-        let d = DVec3::new(dir.x / px, dir.y / px, dir.z);
-        let pw = (r.w - 1) as f64;
-        let ph = (r.h - 1) as f64;
         let zmax = self.pyr.global_max() as f64;
         if !zmax.is_finite() {
             return None;
         }
-        // Clip to the box [0, pw] x [0, ph] x [-inf, zmax].
-        let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
-        for (oc, dc, lo, hi) in [(o.x, d.x, 0.0, pw), (o.y, d.y, 0.0, ph)] {
-            if dc.abs() < 1e-300 {
-                if oc < lo || oc > hi {
-                    return None;
-                }
-            } else {
-                let a = (lo - oc) / dc;
-                let b = (hi - oc) / dc;
-                t0 = t0.max(a.min(b));
-                t1 = t1.min(a.max(b));
-            }
-        }
-        if d.z.abs() < 1e-300 {
-            if o.z > zmax {
-                return None;
-            }
-        } else {
-            let tz = (zmax - o.z) / d.z;
-            if d.z > 0.0 {
-                if o.z > zmax {
-                    return None;
-                }
-                t1 = t1.min(tz);
-            } else {
-                t0 = t0.max(tz);
-            }
-        }
-        if t0.is_nan() || t1.is_nan() || t0 > t1 {
-            return None;
-        }
-        let top = self.pyr.len() - 1;
-        let mut level = top;
-        let mut t = t0;
-        let mut guard = 0u64;
-        let limit = 64 * (r.w as u64 + r.h as u64) * (top as u64 + 2);
-        while t <= t1 {
-            guard += 1;
-            if guard > limit {
-                return None;
-            }
-            let p = o + d * t;
-            let cs = (1u64 << level) as f64;
-            // Cell containing p, biased in the ray direction so a point on an edge goes forward.
-            let cell = |c: f64, dc: f64| -> i64 {
-                let f = (c / cs).floor();
-                if dc < 0.0 && (c / cs) == f {
-                    f as i64 - 1
-                } else {
-                    f as i64
-                }
-            };
-            let cx = cell(p.x, d.x);
-            let cy = cell(p.y, d.y);
-            // Exit of the ray from the cell.
-            let exit = |c: i64, oc: f64, dc: f64| -> f64 {
-                if dc > 0.0 {
-                    (((c + 1) as f64) * cs - oc) / dc
-                } else if dc < 0.0 {
-                    ((c as f64) * cs - oc) / dc
-                } else {
-                    f64::INFINITY
-                }
-            };
-            let te = exit(cx, o.x, d.x).min(exit(cy, o.y, d.y)).min(t1).max(t);
-            let m = self
-                .pyr
-                .cell_max(level, cx, cy)
-                .unwrap_or(f32::NEG_INFINITY) as f64;
-            let zmin = (o.z + d.z * t).min(o.z + d.z * te);
-            if zmin > m {
-                // The ray passes above everything in this cell.
-                if !te.is_finite() {
-                    return None;
-                }
-                t = next_t(te);
-                level = (level + 1).min(top);
-                continue;
-            }
-            if level > 0 {
-                level -= 1;
-                continue;
-            }
-            if let Some(th) = self.hit_patch(cx, cy, o, d, t, te) {
-                let pos = origin + dir * th;
-                let pp = o + d * th;
-                return Some(PickHit {
-                    pos: DVec3::new(pos.x, pos.y, self.height_at(pp.x, pp.y)),
-                    t: th,
-                    pixel: [pp.x, pp.y],
-                });
-            }
-            if !te.is_finite() {
-                return None;
-            }
-            t = next_t(te);
-        }
-        None
+        let (t0, t1) = clip_to_bounds(o, d, (r.w - 1) as f64, (r.h - 1) as f64, zmax)?;
+        let th = self.traverse(o, d, t0, t1)?;
+        let pos = origin + dir * th;
+        let pp = o + d * th;
+        Some(PickHit {
+            pos: DVec3::new(pos.x, pos.y, self.height_at(pp.x, pp.y)),
+            t: th,
+            pixel: [pp.x, pp.y],
+        })
     }
 
     /// The bilinear surface height at patch coordinates (pixel centres at integers), clamped
@@ -262,10 +163,142 @@ impl Picker {
         }
         best.map(|t| t.clamp(ta, tb))
     }
+
+    /// The ray in patch space: `u = (x - region origin) / px - 0.5` (pixel centres at
+    /// integers), the same in y; z stays in metres.
+    fn to_patch_space(&self, origin: DVec3, dir: DVec3) -> (DVec3, DVec3) {
+        let r = self.heights.region;
+        let px = r.px;
+        let o = DVec3::new(
+            (origin.x - r.origin.x) / px - 0.5,
+            (origin.y - r.origin.y) / px - 0.5,
+            origin.z,
+        );
+        let d = DVec3::new(dir.x / px, dir.y / px, dir.z);
+        (o, d)
+    }
+
+    /// The ray parameter of the first hit in `t0 ..= t1`: a walk down and up the max pyramid
+    /// that skips every cell the ray passes above, solving the patch equation in level-0 cells.
+    fn traverse(&self, o: DVec3, d: DVec3, t0: f64, t1: f64) -> Option<f64> {
+        let r = self.heights.region;
+        let top = self.pyr.len() - 1;
+        let mut level = top;
+        let mut t = t0;
+        let mut guard = 0u64;
+        let limit = MAX_STEPS_PER_CELL * (r.w as u64 + r.h as u64) * (top as u64 + 2);
+        while t <= t1 {
+            guard += 1;
+            if guard > limit {
+                return None;
+            }
+            let p = o + d * t;
+            let cs = (1u64 << level) as f64;
+            let cx = cell_index(p.x, d.x, cs);
+            let cy = cell_index(p.y, d.y, cs);
+            let te = cell_exit(cx, o.x, d.x, cs)
+                .min(cell_exit(cy, o.y, d.y, cs))
+                .min(t1)
+                .max(t);
+            let m = self
+                .pyr
+                .cell_max(level, cx, cy)
+                .unwrap_or(f32::NEG_INFINITY) as f64;
+            let zmin = (o.z + d.z * t).min(o.z + d.z * te);
+            if zmin > m {
+                // The ray passes above everything in this cell.
+                if !te.is_finite() {
+                    return None;
+                }
+                t = next_t(te);
+                level = (level + 1).min(top);
+                continue;
+            }
+            if level > 0 {
+                level -= 1;
+                continue;
+            }
+            if let Some(th) = self.hit_patch(cx, cy, o, d, t, te) {
+                return Some(th);
+            }
+            if !te.is_finite() {
+                return None;
+            }
+            t = next_t(te);
+        }
+        None
+    }
 }
 
 fn next_t(te: f64) -> f64 {
     te + 1e-9 * (1.0 + te.abs())
+}
+
+/// A direction component smaller than this (in magnitude) counts as 0: the ray is parallel to
+/// that axis.
+const PARALLEL_EPS: f64 = 1e-300;
+/// Guard of the traversal: at most this many steps per boundary pixel and pyramid level, so a
+/// ray that makes no progress (rounding) ends instead of looping.
+const MAX_STEPS_PER_CELL: u64 = 64;
+
+/// The ray interval `(t0, t1)` inside the box `[0, pw] x [0, ph] x [-inf, zmax]` (patch space),
+/// `None` if the ray misses it.
+fn clip_to_bounds(o: DVec3, d: DVec3, pw: f64, ph: f64, zmax: f64) -> Option<(f64, f64)> {
+    let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+    for (oc, dc, lo, hi) in [(o.x, d.x, 0.0, pw), (o.y, d.y, 0.0, ph)] {
+        if dc.abs() < PARALLEL_EPS {
+            if oc < lo || oc > hi {
+                return None;
+            }
+        } else {
+            let a = (lo - oc) / dc;
+            let b = (hi - oc) / dc;
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+        }
+    }
+    if d.z.abs() < PARALLEL_EPS {
+        if o.z > zmax {
+            return None;
+        }
+    } else {
+        let tz = (zmax - o.z) / d.z;
+        if d.z > 0.0 {
+            if o.z > zmax {
+                return None;
+            }
+            t1 = t1.min(tz);
+        } else {
+            t0 = t0.max(tz);
+        }
+    }
+    if t0.is_nan() || t1.is_nan() || t0 > t1 {
+        return None;
+    }
+    Some((t0, t1))
+}
+
+/// The index of the cell of size `cell_size` that holds coordinate `c`, biased in the ray
+/// direction `dc` so that a point on an edge goes forward.
+fn cell_index(c: f64, dc: f64, cell_size: f64) -> i64 {
+    let f = (c / cell_size).floor();
+    if dc < 0.0 && (c / cell_size) == f {
+        f as i64 - 1
+    } else {
+        f as i64
+    }
+}
+
+/// The ray parameter where the ray (origin `oc`, direction `dc` on one axis) leaves cell `c`
+/// of size `cell_size` on that axis.
+fn cell_exit(c: i64, oc: f64, dc: f64, cell_size: f64) -> f64 {
+    if dc > 0.0 {
+        (((c + 1) as f64) * cell_size - oc) / dc
+    } else if dc < 0.0 {
+        ((c as f64) * cell_size - oc) / dc
+    } else {
+        f64::INFINITY
+    }
 }
 
 #[cfg(test)]
