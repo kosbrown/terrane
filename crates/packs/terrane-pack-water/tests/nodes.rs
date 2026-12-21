@@ -801,3 +801,105 @@ fn conformance_flood_below_level_joined_to_the_edge() {
 fn conformance_flood_smooth_over_mask() {
     conformance_with(&[flood_default("mask")]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Hillshade images of the goldens, and goldens of the three new flood options (M2.5 gap fixer,
+// round 2), so they can be looked at: the hillshade of `water_surface` (the ground where dry,
+// the water level where wet) with a vertical exaggeration of 10 (the synthetic terrains are a
+// few hundred metres high over 16 km).
+
+/// Golden tolerance of the new flood goldens (plan 9: 2/65535 of the range).
+const FLOOD_GOLDEN_TOL: f32 = 2.0 / 65535.0;
+
+fn water_hillshade_png(surface: &Field) -> Vec<u8> {
+    use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
+    let o = ShadeOpts {
+        z_scale: 10.0,
+        ..ShadeOpts::default()
+    };
+    encode_png(
+        surface.region.w,
+        surface.region.h,
+        1,
+        &hillshade(surface, o),
+    )
+    .unwrap()
+}
+
+/// Checks `water_surface` and `water_depth` of `e` against `<prefix>_<id>.tgf` and the
+/// hillshade of the surface against `<prefix>_water_surface.hillshade.png`.
+fn check_flood_goldens(prefix: &str, e: &MemBackend) {
+    let goldens = terrane_testkit::golden::Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    for id in ["water_surface", "water_depth"] {
+        goldens
+            .check_field(&format!("{prefix}_{id}"), out(e, id), FLOOD_GOLDEN_TOL)
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    goldens
+        .check_bytes(
+            &format!("{prefix}_water_surface.hillshade.png"),
+            &water_hillshade_png(out(e, "water_surface")),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+#[test]
+fn hillshade_of_the_default_golden() {
+    let run = golden_run();
+    let g = run.prepare();
+    let e = run.eval(&g, Region::on_grid(64.0, 0, 0, 256, 256));
+    let goldens = terrane_testkit::golden::Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    goldens
+        .check_bytes(
+            "bodies_default_water_surface.hillshade.png",
+            &water_hillshade_png(out(&e, "water_surface")),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+/// From point in the east basin of the two basins: only that basin holds water, at 170 m.
+#[test]
+fn golden_of_flood_from_point() {
+    let run = Run::new(128, two_basins).with(&[
+        ("flood", ParamValue::Enum("point".into())),
+        ("flood_point", point(11000.0, 8000.0)),
+    ]);
+    let g = run.prepare();
+    let e = run.eval(&g, Region::on_grid(64.0, 0, 0, 256, 256));
+    let depth = out(&e, "water_depth");
+    let [wx, wy] = Region::on_grid(64.0, 0, 0, 256, 256).world_px();
+    let at = |x: f64, y: f64| {
+        let (i, j) = ((x / 64.0) as i64 - wx, (y / 64.0) as i64 - wy);
+        depth.data()[(j * 256 + i) as usize]
+    };
+    assert!(at(11000.0, 8000.0) > 0.0, "the chosen basin is dry");
+    assert_eq!(at(5000.0, 8000.0), 0.0, "the other basin is wet");
+    check_flood_goldens("bodies_point", &e);
+}
+
+/// Below level 100 m on the plane with a pit: the low west strip and the pit are wet.
+#[test]
+fn golden_of_flood_below_level() {
+    let run = Run::new(128, plane_with_pit).with(&[
+        ("flood", ParamValue::Enum("level".into())),
+        ("flood_level", ParamValue::Float(100.0)),
+    ]);
+    let g = run.prepare();
+    let e = run.eval(&g, Region::on_grid(64.0, 0, 0, 256, 256));
+    let wet = out(&e, "lakes").data().iter().filter(|v| **v > 0.5).count();
+    assert!(wet > 1000, "{wet} wet pixels");
+    check_flood_goldens("bodies_level", &e);
+}
+
+/// Smooth over mask on the tilted dip with the disc mask, on a 3.2 km square at 16 m.
+#[test]
+fn golden_of_flood_smooth_over_mask() {
+    let mut run =
+        Run::new(256, dip_in_plane(0.01)).with(&[("flood", ParamValue::Enum("mask".into()))]);
+    run.flood_mask = Some(Arc::new(disc_mask));
+    let g = run.prepare();
+    let r = Region::on_grid(16.0, (8192 - 1600) / 16, (8192 - 1600) / 16, 200, 200);
+    let e = run.eval(&g, r);
+    assert!(out(&e, "water_depth").data().iter().any(|d| *d > 0.0));
+    check_flood_goldens("bodies_mask", &e);
+}
