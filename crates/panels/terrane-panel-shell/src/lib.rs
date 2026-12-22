@@ -1,3 +1,32 @@
-//! Panel `shell`: shell polish: settings, about, issues.
+//! Panel `shell` (A11): the shell's dialogs and polish.
 //!
-//! Owner: A11 (the whole crate). egui only, no wgpu.
+//! - [`settings`]: the Settings window (Appearance, Performance, Shortcuts), opened by
+//!   Edit > Settings..., Ctrl+, and the status bar's compute chip.
+//! - [`help`]: Help > Node reference (and F1 on a selected node), Help > About Terrane, and
+//!   Help > Keyboard shortcuts (the Shortcuts page of Settings).
+//! - [`issues`]: the Issues popover over the status bar.
+//!
+//! The windows float over the main window and never block it (HIG checklist item 11); each is
+//! drawn from its panel's `tick`, registers its controls by label in the `HitRegistry` and a pane
+//! of its own for scripts, and reports its state as a script probe. egui only, no wgpu.
+
+pub mod frame;
+pub mod gpu_tools;
+pub mod help;
+pub mod issues;
+pub mod settings;
+
+use terrane_app_core::panel::Panel;
+
+pub use help::HelpPanel;
+pub use issues::IssuesPopover;
+pub use settings::SettingsPanel;
+
+/// The panels of this crate, for the app's registration list.
+pub fn panels() -> Vec<Box<dyn Panel>> {
+    vec![
+        Box::new(SettingsPanel::new()),
+        Box::new(HelpPanel::new()),
+        Box::new(IssuesPopover::default()),
+    ]
+}

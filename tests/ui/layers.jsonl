@@ -1,0 +1,62 @@
+# A11 layer list (HIG checklist items 2, 5 and 10 on the Layer List widget): an empty list shows
+# an empty state with one primary button, "Add layer", and adding is one undo step each (trial
+# fixture); on a real Layer Stack (N08 fixture) each row has a labelled visibility and solo
+# toggle, a blend pop-up and an opacity field, all at least 24 x 24; hiding a layer is one undo
+# step; the discard sheet between the two documents keeps the focus on Cancel (Enter does not
+# discard); light and dark theme.
+# Run: tests/ui/_harness/run.sh tests/ui/layers.jsonl (tiers A and B).
+{"caption": "An empty layer list: an empty state with one primary button", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [20]}}
+{"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "layer_list"}}, "timeout": 5}
+{"assert": {"all": [{"label": "No layers", "role": "label", "pane": "inspector"}, {"label": "Add layer", "role": "button", "pane": "inspector"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "layers_empty_dark.png"}
+{"click": {"label": "Add layer", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Layer 1", "role": "row", "pane": "inspector"}}, "timeout": 5}
+{"click": {"label": "Add layer", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Layer 2", "role": "row", "pane": "inspector"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"label": "Layer 1 visible", "role": "toggle"}, {"label": "Layer 1 solo", "role": "toggle"}, {"label": "Layer 1 opacity", "role": "number_field"}]}}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"label": "No layers", "role": "label", "pane": "inspector"}}, "timeout": 5}
+{"caption": "A Layer Stack with three layers", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N08.terrane"}}
+{"caption": "The discard sheet: Cancel has the focus, Enter does not discard", "seconds": 2}
+{"wait": {"until": {"label": "Discard changes to Trial params?", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"screenshot": "discard_sheet_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/confirm", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/doc/nodes", "eq": 23}}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N08.terrane"}}
+{"wait": {"until": {"label": "Discard changes", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 7}}
+{"action": "graph.select", "args": {"nodes": [7]}}
+{"wait": {"until": {"label": "Ridges", "role": "row", "pane": "inspector"}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"all": [{"label": "Ridges visible", "role": "toggle"}, {"label": "Ridges solo", "role": "toggle"}, {"label": "Ridges blend", "role": "menu_button"}, {"label": "Ridges opacity", "role": "number_field"}, {"label": "Domes visible", "role": "toggle"}, {"label": "Grit visible", "role": "toggle"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "layer_stack_dark.png"}
+{"dump_ui": "layer_stack_dark.json"}
+{"caption": "Hide Grit: one undo step", "seconds": 2}
+{"click": {"label": "Grit visible", "role": "toggle"}}
+{"wait": {"until": {"target": {"label": "Grit visible", "role": "toggle"}, "selected": false}}, "timeout": 5}
+{"assert": {"state": "/history/len", "eq": 1}}
+{"wait": {"idle": true}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"screenshot": "layer_stack_grit_hidden_dark.png"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "layer_stack_grit_hidden_light.png"}
+{"action": "view.theme"}
+{"caption": "Undo shows Grit again", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"target": {"label": "Grit visible", "role": "toggle"}, "selected": true}}, "timeout": 5}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 5}

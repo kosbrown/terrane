@@ -33,6 +33,10 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     );
     // the Build menu's actions and the build child runner (A9); its face is the Build tab
     put(&mut v, Box::new(terrane_panel_build::BuildPanel));
+    // Settings, the Help windows and the Issues popover (A11)
+    for p in terrane_panel_shell::panels() {
+        put(&mut v, p);
+    }
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }

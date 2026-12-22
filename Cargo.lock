@@ -4368,8 +4368,11 @@ name = "terrane-panel-shell"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde_json",
  "terrane-app-core",
  "terrane-core",
+ "terrane-panel-build",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 

@@ -1,0 +1,50 @@
+# A11 errors without a sheet (HIG checklist items 10 and 11): opening a project file that does not
+# exist leaves the open document as it was and says why in a toast; an import node whose file is
+# missing shows the error in the inspector's banner, counts in the status bar's Issues and lists
+# in the Issues popover, whose Select button selects the node; undo brings the file back and the
+# issue goes away.
+# Run: tests/ui/_harness/run.sh tests/ui/error_missing_file.jsonl (tiers A and B).
+{"caption": "Open the import fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 90}
+{"caption": "A project file that does not exist: a toast, no sheet", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${out}/no-such-project.terrane"}}
+{"wait": {"until": {"state": "/toasts/0", "contains": "Cannot open"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 8}, {"state": "/ui/confirm", "eq": false}, {"state": "/title", "contains": "N09"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "missing_project_toast.png"}
+{"caption": "An import node whose file is missing", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 0, "param": "file", "value": {"t": "FilePath", "v": "tests/fixtures/m2/N09-files/no-such-heightmap.png"}}}
+{"action": "graph.view_node", "args": {"node": 0}}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"wait": {"until": {"state": "/panels/statusbar/issues", "ge": 1}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/banner", "ne": null}}, "timeout": 30}
+{"wait": {"frames": 3}}
+{"screenshot": "missing_file_banner.png"}
+{"caption": "The Issues popover lists it; Select selects the node", "seconds": 2}
+{"action": "edit.escape"}
+{"wait": {"until": {"state": "/selection/nodes", "eq": []}}, "timeout": 5}
+{"click": {"label": "Issues", "role": "button"}}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": true}}, "timeout": 5}
+{"assert": {"label": "Issues", "role": "popover"}}
+{"wait": {"frames": 3}}
+{"screenshot": "issues_popover.png"}
+{"dump_ui": "issues_popover.json"}
+{"click": {"label": "Select", "role": "button", "index": 0}}
+{"wait": {"until": {"state": "/selection/primary", "eq": 0}}, "timeout": 5}
+{"caption": "A second click on Issues closes the popover", "seconds": 1}
+{"click": {"label": "Issues", "role": "button"}}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": false}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/issues/open", "eq": false}}
+{"caption": "Light theme", "seconds": 1}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "missing_file_banner_light.png"}
+{"action": "view.theme"}
+{"caption": "Undo brings the file back; the issue goes away", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/statusbar/issues", "eq": 0}}, "timeout": 60}

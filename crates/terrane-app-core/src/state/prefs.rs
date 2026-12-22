@@ -11,6 +11,7 @@ use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
 use terrane_core::project::resources::write_atomic;
 use terrane_ui_kit::theme::{ThemeMode, ThemeSettings};
+use terrane_ui_kit::tokens::AccentPreset;
 
 /// File name inside the config folder.
 pub const PREFS_FILE: &str = "prefs.json";
@@ -66,6 +67,9 @@ pub struct UiPrefs {
     pub scale: f32,
     pub reduce_motion: bool,
     pub increase_contrast: bool,
+    /// Accent preset by its label (`Blue`, `Purple` ...); `None` keeps the host's accent. Added
+    /// by A11 (Settings > Appearance > Accent).
+    pub accent: Option<String>,
 }
 
 impl Default for UiPrefs {
@@ -75,6 +79,7 @@ impl Default for UiPrefs {
             scale: 1.0,
             reduce_motion: false,
             increase_contrast: false,
+            accent: None,
         }
     }
 }
@@ -99,15 +104,23 @@ impl UiPrefs {
         .into();
     }
 
+    /// The accent preset named by `accent` (any case); `None` when unset or unknown.
+    pub fn accent_preset(&self) -> Option<AccentPreset> {
+        let name = self.accent.as_deref()?;
+        AccentPreset::ALL
+            .into_iter()
+            .find(|a| a.label().eq_ignore_ascii_case(name.trim()))
+    }
+
     /// `base` with the appearance of these prefs (mode, scale, Reduce motion, Increase
-    /// contrast); the accent stays that of `base`.
+    /// contrast, accent); without a known accent the accent stays that of `base`.
     pub fn apply_to(&self, base: ThemeSettings) -> ThemeSettings {
         ThemeSettings {
+            accent: self.accent_preset().unwrap_or(base.accent),
             mode: self.theme_mode(),
             ui_scale: clamp_scale(self.scale),
             reduce_motion: self.reduce_motion,
             increase_contrast: self.increase_contrast,
-            ..base
         }
     }
 }
@@ -311,6 +324,7 @@ mod tests {
             scale: 1.1,
             reduce_motion: true,
             increase_contrast: true,
+            accent: None,
         };
         let base = ThemeSettings {
             ui_scale: 1.7,
@@ -326,6 +340,21 @@ mod tests {
             ..UiPrefs::default()
         };
         assert_eq!(wild.apply_to(base).ui_scale, 1.0);
+    }
+
+    #[test]
+    fn a_named_accent_replaces_the_hosts_accent() {
+        let base = ThemeSettings::default();
+        let green = UiPrefs {
+            accent: Some("green".into()),
+            ..UiPrefs::default()
+        };
+        assert_eq!(green.apply_to(base).accent, AccentPreset::Green);
+        let unknown = UiPrefs {
+            accent: Some("teal".into()),
+            ..UiPrefs::default()
+        };
+        assert_eq!(unknown.apply_to(base).accent, base.accent);
     }
 
     #[test]

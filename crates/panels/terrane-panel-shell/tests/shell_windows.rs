@@ -1,0 +1,235 @@
+//! The shell's windows in an app core without a GPU: Edit > Settings opens the Settings window,
+//! every control of each page has a label and the minimum target size, a change of Threads and
+//! Compute reaches the preferences, the Help actions open their windows, and the Issues button of
+//! the status bar opens the popover.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use egui::{Context, Event, PointerButton, RawInput, Rect, pos2, vec2};
+use terrane_app_core::action::Action;
+use terrane_app_core::core::{AppCore, shell_panels};
+use terrane_app_core::ctx::{GpuHandles, HostInfo};
+use terrane_app_core::panel::Panel;
+use terrane_core::eval::threads::ThreadSetting;
+use terrane_core::gpu::types::ComputePolicy;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry};
+
+/// The app's shell panels with the sidebar's (status bar, Welcome) and this crate's.
+fn panels() -> Vec<Box<dyn Panel>> {
+    let mut v = terrane_panel_sidebar::with_shell(shell_panels());
+    v.extend(terrane_panel_shell::panels());
+    v
+}
+
+struct Harness {
+    core: AppCore,
+    ctx: Context,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let mut core = AppCore::new(panels(), HostInfo::default());
+        core.app_mut().prefs.extra.insert(
+            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+            serde_json::Value::Bool(false),
+        );
+        Self {
+            core,
+            ctx: Context::default(),
+        }
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            events,
+            ..RawInput::default()
+        };
+        let core = &mut self.core;
+        let mut out = self.ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.frame(Vec::new());
+        }
+    }
+
+    fn act(&mut self, a: Action) {
+        self.core.app_mut().queue(a);
+        self.frames(3);
+    }
+
+    fn registry(&self) -> HitRegistry {
+        HitRegistry::frame(&self.ctx)
+    }
+
+    /// Click the entry `label` (with `role`) inside the pane `pane`.
+    fn click(&mut self, label: &str, role: &str, pane: Option<&str>) {
+        let reg = self.registry();
+        let area = pane.map(|p| reg.pane(p).unwrap_or_else(|| panic!("pane {p}")).rect);
+        let at = reg
+            .all_by_label(label)
+            .into_iter()
+            .filter(|e| e.role.name() == role)
+            .rfind(|e| area.is_none_or(|r| r.contains(e.center())))
+            .unwrap_or_else(|| panic!("{label} ({role})"))
+            .center();
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frames(3);
+    }
+
+    /// The interactive entries inside the pane `pane`.
+    fn controls_in(&self, pane: &str) -> Vec<HitEntry> {
+        let reg = self.registry();
+        let rect = reg.pane(pane).unwrap_or_else(|| panic!("pane {pane}")).rect;
+        reg.entries()
+            .iter()
+            .filter(|e| e.role.is_interactive() && rect.contains(e.center()))
+            .cloned()
+            .collect()
+    }
+}
+
+fn assert_labelled_and_large_enough(controls: &[HitEntry], page: &str) {
+    assert!(!controls.is_empty(), "{page}: no controls");
+    for c in controls {
+        assert!(
+            !c.label.trim().is_empty(),
+            "{page}: a {:?} without a label",
+            c.role
+        );
+        assert!(
+            c.rect.width() >= 23.999 && c.rect.height() >= 23.999,
+            "{page}: {} is {:?}",
+            c.label,
+            c.rect.size()
+        );
+    }
+}
+
+#[test]
+fn every_settings_control_has_a_label_and_the_minimum_target() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.act(Action::Settings);
+    assert!(
+        h.registry().pane("settings").is_some(),
+        "the window is open"
+    );
+    for page in ["Appearance", "Performance", "Shortcuts"] {
+        h.click(page, "segment", Some("settings"));
+        let controls = h.controls_in("settings");
+        assert_labelled_and_large_enough(&controls, page);
+    }
+    let labels: Vec<String> = {
+        h.click("Performance", "segment", Some("settings"));
+        h.controls_in("settings")
+            .into_iter()
+            .map(|e| e.label)
+            .collect()
+    };
+    for want in [
+        "Threads",
+        "Low-priority builds",
+        "CPU only",
+        "GPU adapter",
+        "GPU memory budget",
+        "Run self-test",
+        "Run benchmark",
+        "Close",
+    ] {
+        assert!(labels.iter().any(|l| l == want), "{want} in {labels:?}");
+    }
+}
+
+#[test]
+fn threads_and_compute_reach_the_preferences() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.act(Action::Settings);
+    h.click("Performance", "segment", Some("settings"));
+    h.click("CPU only", "segment", Some("settings"));
+    assert_eq!(h.core.app().prefs.perf.compute, ComputePolicy::CpuOnly);
+    h.click("Threads", "menu_button", Some("settings"));
+    h.click("1", "menu_item", None);
+    assert_eq!(h.core.app().prefs.perf.threads, ThreadSetting::Count(1));
+    assert_eq!(h.core.app().bridge.effective_threads(), 1);
+}
+
+#[test]
+fn the_theme_switch_changes_the_whole_window() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.act(Action::Settings);
+    h.click("Light", "segment", Some("settings"));
+    assert_eq!(h.core.app().prefs.ui.theme, "light");
+    h.frames(2);
+    assert!(!terrane_ui_kit::theme::tokens(&h.ctx).dark, "light tokens");
+    h.click("Green", "segment", Some("settings"));
+    assert_eq!(h.core.app().prefs.ui.accent.as_deref(), Some("Green"));
+}
+
+#[test]
+fn escape_and_close_shut_the_window() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.act(Action::Settings);
+    h.click("Close", "button", Some("settings"));
+    assert!(h.registry().pane("settings").is_none());
+    h.act(Action::Settings);
+    let esc = Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    h.frame(vec![esc]);
+    h.frames(2);
+    assert!(h.registry().pane("settings").is_none());
+}
+
+#[test]
+fn help_actions_open_their_windows_and_shortcuts_opens_settings() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.act(Action::NodeReference);
+    assert!(h.registry().pane("node_reference").is_some());
+    assert!(
+        h.registry()
+            .by_label("Find in the node reference")
+            .is_some()
+    );
+    h.act(Action::About);
+    assert!(h.registry().pane("about").is_some());
+    h.act(Action::Shortcuts);
+    h.frames(2);
+    assert!(h.registry().pane("settings").is_some());
+    let controls = h.controls_in("settings");
+    assert_labelled_and_large_enough(&controls, "Shortcuts");
+}
+
+#[test]
+fn the_issues_button_opens_the_popover_with_an_empty_state() {
+    let mut h = Harness::new();
+    h.frames(2);
+    h.click("Issues", "button", Some("statusbar"));
+    let reg = h.registry();
+    assert!(
+        reg.all_by_label("Issues")
+            .iter()
+            .any(|e| e.role.name() == "popover"),
+        "the popover is open"
+    );
+    assert!(reg.by_label("No issues").is_some(), "the empty state");
+}
