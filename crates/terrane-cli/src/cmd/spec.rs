@@ -130,10 +130,10 @@ fn make(a: &MakeArgs, reg: &Registry) -> Result<(), CliError> {
     }
     let mut spec = GraphSpec::parse(&read_spec(&a.spec)?).map_err(|p| refused(&a.spec, &p))?;
     let problems = spec.validate(reg);
-    report(&a.spec, &problems);
     if problems.iter().any(SpecProblem::is_error) {
         return Err(refused(&a.spec, &problems));
     }
+    report(&a.spec, &problems);
     if spec.name.is_none() {
         spec.name = project_name(&a.out);
     }

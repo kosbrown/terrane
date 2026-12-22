@@ -679,3 +679,101 @@ fn plan_names_gpu_backends_and_labels_uncalibrated_gpu_times() {
     ok(&r);
     assert_eq!(stdout_json(&r)["outcome"], "complete");
 }
+
+/// Sets parameters of the Output node that [`with_output`] added.
+fn set_output_params(project: &Path, params: &[(&str, Value)]) {
+    let mut v: Value = serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    let out = v["graph"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|n| n["type"] == "basic.output")
+        .unwrap();
+    for (id, value) in params {
+        out["params"][*id] = value.clone();
+    }
+    std::fs::write(project, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+/// The Tiles layout of an Output node (verify build): a 16-bit PNG tile set with shared edges
+/// reassembles to the single file, neighbours repeat their border row and column, and the
+/// manifest places every tile.
+#[test]
+fn tile_layout_builds_a_shared_edge_tile_set_equal_to_the_single_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = with_output(tmp.path(), "canyon", "Canyon");
+    let single = tmp.path().join("single");
+    ok(&build(&project, &single, &small("128", "64")));
+    let whole = terrane_core::io::image_in::read_image(&single.join("canyon.png")).unwrap();
+    set_output_params(
+        &project,
+        &[
+            ("layout", json!({"t": "Enum", "v": "tiles"})),
+            ("tile_size", json!({"t": "Int", "v": 33})),
+            ("shared_edge", json!({"t": "Bool", "v": true})),
+        ],
+    );
+    let tiles = tmp.path().join("tiles");
+    ok(&build(&project, &tiles, &small("128", "64")));
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(tiles.join("manifest.json")).unwrap()).unwrap();
+    let files = manifest["files"].as_array().unwrap();
+    // tiles start every 32 px (0, 32, 64, 96): 3 columns of 33 px and a last of 32 px
+    assert_eq!(files.len(), 16, "{files:?}");
+    for f in files {
+        let m = &f["meta"];
+        let px = |k: &str| m[k].as_u64().unwrap() as u32;
+        let tile = terrane_core::io::image_in::read_image(&tiles.join(f["path"].as_str().unwrap()))
+            .unwrap();
+        assert_eq!((tile.w, tile.h), (px("w"), px("h")));
+        for y in 0..tile.h {
+            for x in 0..tile.w {
+                assert_eq!(
+                    tile.get(x, y, 0),
+                    whole.get(px("x") + x, px("y") + y, 0),
+                    "{f}"
+                );
+            }
+        }
+    }
+    let a = terrane_core::io::image_in::read_image(&tiles.join("canyon_0_0.png")).unwrap();
+    let b = terrane_core::io::image_in::read_image(&tiles.join("canyon_1_0.png")).unwrap();
+    for y in 0..33 {
+        assert_eq!(a.get(32, y, 0), b.get(0, y, 0), "shared column, row {y}");
+    }
+}
+
+/// An Output name with folders would write outside the output folder: refused before the
+/// sweep with exit code 1, nothing written.
+#[test]
+fn an_output_name_with_folders_is_refused_before_the_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = with_output(tmp.path(), "canyon", "Canyon");
+    set_output_params(
+        &project,
+        &[("name", json!({"t": "Text", "v": "../escaped"}))],
+    );
+    let out = tmp.path().join("deep").join("out");
+    let o = build(&project, &out, &small("64", "64"));
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("folders"), "{}", stderr(&o));
+    assert!(!tmp.path().join("deep").join("escaped.png").exists());
+}
+
+/// `terrane spec make` prints each problem of a refused spec once (it printed them twice).
+#[test]
+fn spec_make_reports_each_problem_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let spec = tmp.path().join("bad.tspec");
+    std::fs::write(&spec, "terrane-spec 1\nn: basic.noise\n  bogus = 1\n").unwrap();
+    let out = tmp.path().join("bad.terrane");
+    let o = run(&["spec", "make", &s(&spec), "--out", &s(&out)]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        stderr(&o).matches("no parameter `bogus`").count(),
+        1,
+        "{}",
+        stderr(&o)
+    );
+    assert!(!out.exists());
+}
