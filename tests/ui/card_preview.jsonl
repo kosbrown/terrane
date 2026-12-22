@@ -1,0 +1,83 @@
+# HL19 previews on node cards: the card menu's "Card preview" puts a picture of the node's output
+# in its card (one undo step "Card preview", saved as the document setting graph.card_previews);
+# the five modes are picked from the same menu. The pictures come from a background job at
+# 256 px (nodes on the viewed path from the preview cache, others evaluated at low priority),
+# so the probe /panels/graph/card_previews/nodes/<id>/ready turns true some frames later. An edit
+# upstream makes the pictures again. Tier A and tier B; dark and light screenshots.
+{"caption": "Open the alpine chain and view Thermal Erosion", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/chain-alpine.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "Card preview on four selected cards at once: Hillshade for height outputs", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0, 1, 2, 3]}}
+{"click": {"node": 1}, "button": "secondary"}
+{"wait": {"until": {"label": "Card preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Card preview", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Card preview"}, {"state": "/panels/graph/card_previews/nodes/1/mode", "eq": "Hillshade"}, {"state": "/panels/graph/card_previews/nodes/3/mode", "eq": "Hillshade"}]}}
+{"caption": "Pick a mode per card from the same menu", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"click": {"node": 0}, "button": "secondary"}
+{"wait": {"until": {"label": "Histogram", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Histogram", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"click": {"node": 2}, "button": "secondary"}
+{"wait": {"until": {"label": "Color ramp", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Color ramp", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"click": {"node": 3}, "button": "secondary"}
+{"wait": {"until": {"label": "Slope and elevation", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Slope and elevation", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"caption": "Nodes off the viewed path get their own 256 px evaluation", "seconds": 2}
+{"click": {"node": 5}, "button": "secondary"}
+{"wait": {"until": {"label": "Card preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Card preview", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"click": {"node": 5}, "button": "secondary"}
+{"wait": {"until": {"label": "Grey", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Grey", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"click": {"node": 7}, "button": "secondary"}
+{"wait": {"until": {"label": "Card preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Card preview", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/card_previews/nodes/0/mode", "eq": "Histogram"}, {"state": "/panels/graph/card_previews/nodes/2/mode", "eq": "Color ramp"}, {"state": "/panels/graph/card_previews/nodes/3/mode", "eq": "Slope and elevation"}, {"state": "/panels/graph/card_previews/nodes/5/mode", "eq": "Grey"}, {"state": "/panels/graph/card_previews/nodes/7/mode", "eq": "Grey"}]}}
+{"caption": "Tidy makes room for the taller cards", "seconds": 2}
+{"action": "graph.tidy"}
+{"wait": {"frames": 3}}
+{"click": {"pane": "editor", "uv": [0.985, 0.97]}, "button": "secondary"}
+{"wait": {"until": {"label": "Frame All", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/0/ready", "eq": true}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/3/ready", "eq": true}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/5/ready", "eq": true}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/7/ready", "eq": true}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/busy", "eq": false}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/drawn/text", "eq": true}, {"target": {"label": "Node preview", "role": "label", "pane": "editor"}, "exists": true}, {"state": "/panels/graph/card_previews/nodes/3/summary", "contains": "hypsometric integral"}, {"state": "/panels/graph/card_previews/nodes/0/summary", "contains": "Histogram"}]}}
+{"screenshot": "card_preview_dark.png"}
+{"dump_ui": "card_preview_dark.json"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "card_preview_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"caption": "An edit upstream makes the pictures again", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 0, "param": "amplitude", "value": {"t": "Float", "v": 1200.0}}}
+{"wait": {"frames": 2}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/busy", "eq": false}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/0/ready", "eq": true}}, "timeout": 900}
+{"assert": {"state": "/panels/graph/card_previews/nodes/0/summary", "contains": "1,"}}
+{"screenshot": "card_preview_after_edit.png"}
+{"caption": "Undo the edit and the tidy, then the preview of the last card", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/card_previews/nodes/7", "exists": false}, {"state": "/panels/graph/card_previews/nodes/5/mode", "eq": "Grey"}, {"state": "/history/undo_label", "eq": "Card preview"}]}}

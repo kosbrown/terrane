@@ -4,7 +4,8 @@
 //! double-click to view, Delete with auto-bridge, duplicate/copy/paste (A1's JSON clipboard),
 //! tidy layout, frames, context menus, culling and level of detail. The card menu also has
 //! Replace with..., Copy parameters, Paste parameters and the node note (HL13, [`crate::replace`]
-//! and [`crate::note`]).
+//! and [`crate::note`]). **Card preview** shows a picture of the node's output in its card
+//! (HL19, [`crate::card_preview`]); such a card is taller, everywhere its rectangle is used.
 //!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
@@ -38,7 +39,9 @@ use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::context_menu::context_menu;
+use terrane_ui_kit::widgets::popup_menu::MenuItem;
 
+use crate::card_preview::{self, CardPreviews, PreviewMode};
 use crate::card_timing::{self, CardTiming};
 use crate::frames;
 use crate::model::{self, PortShape, Side};
@@ -168,6 +171,8 @@ pub struct GraphPanel {
     params_clip: Option<ParamClipboard>,
     /// The open note field (HL13).
     note_editor: Option<NoteEditor>,
+    /// The card previews and their background job (HL19).
+    previews: CardPreviews,
     issues: (u64, BTreeMap<NodeId, String>),
     timer: FrameTimer,
     stats: DrawStats,
@@ -194,6 +199,7 @@ impl GraphPanel {
             renaming: None,
             params_clip: None,
             note_editor: None,
+            previews: CardPreviews::default(),
             issues: (u64::MAX, BTreeMap::new()),
             timer: FrameTimer::new(),
             stats: DrawStats::default(),
@@ -239,6 +245,11 @@ impl GraphPanel {
         (self.framed() == Some(Framed::Larger)).then_some(LARGER_NOTICE)
     }
 
+    /// The card previews (HL19).
+    pub fn card_previews(&self) -> &CardPreviews {
+        &self.previews
+    }
+
     /// The last refusal shown to the user ("This would create a loop" ...).
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
@@ -250,6 +261,8 @@ impl GraphPanel {
         let rect = ui.available_rect_before_wrap();
         let resp = ui.allocate_rect(rect, Sense::click_and_drag());
         self.sync_document(app);
+        let gesture = !matches!(self.gesture, Gesture::None);
+        self.previews.update(ui.ctx(), app, gesture);
         self.take_forwarded(ui, rect, app);
         self.intercept_queue(ui, rect, app);
         if self.frame_all {
@@ -386,10 +399,11 @@ impl GraphPanel {
         }
         let reg = app.registry();
         let g = &app.doc.project.graph;
+        let previews = self.previews.modes();
         let card = |id: &NodeId| {
             g.nodes
                 .get(id)
-                .map(|n| model::card_rect(n, reg.spec(&n.type_id)))
+                .map(|n| previews.card_rect(*id, n, reg.spec(&n.type_id)))
         };
         let b = model::bounds(g.nodes.keys().filter_map(card));
         // the focus when the graph is larger than the view: the node the viewport shows (pinned,
@@ -413,7 +427,7 @@ impl GraphPanel {
 
     fn tidy(&mut self, app: &mut AppState, only: Option<&BTreeSet<NodeId>>) {
         let reg = app.registry().clone();
-        let moves = tidy::tidy(&app.doc.project.graph, &reg, only);
+        let moves = tidy::tidy(&app.doc.project.graph, &reg, only, self.previews.modes());
         if !moves.is_empty() {
             app.history.seal();
             app.queue(Action::Apply(
@@ -460,7 +474,7 @@ impl GraphPanel {
             .iter()
             .map(|(id, n)| {
                 let spec = reg.spec(&n.type_id);
-                let r = model::card_rect(n, spec);
+                let r = self.previews.modes().card_rect(*id, n, spec);
                 // ports stick out by half a hit target
                 let grown = [r[0] - PORT_HIT, r[1], r[2] + PORT_HIT, r[3]];
                 Card {
@@ -830,8 +844,12 @@ impl GraphPanel {
                 let ids: Vec<NodeId> = g
                     .nodes
                     .iter()
-                    .filter(|(_, n)| {
-                        model::overlaps(model::card_rect(n, reg.spec(&n.type_id)), sel)
+                    .filter(|(id, n)| {
+                        let r = self
+                            .previews
+                            .modes()
+                            .card_rect(**id, n, reg.spec(&n.type_id));
+                        model::overlaps(r, sel)
                     })
                     .map(|(id, _)| *id)
                     .collect();
@@ -1035,7 +1053,17 @@ impl GraphPanel {
                     .nodes
                     .get(&n)
                     .and_then(|d| d.note.clone());
-                let lines: Vec<String> = [problem, timing, note].into_iter().flatten().collect();
+                // HL19: what the card preview shows
+                let preview = self
+                    .previews
+                    .shown(n)
+                    .filter(|_| self.previews.modes().get(n).is_some())
+                    .and_then(|s| s.picture.as_ref().ok())
+                    .map(|p| p.summary.clone());
+                let lines: Vec<String> = [problem, timing, note, preview]
+                    .into_iter()
+                    .flatten()
+                    .collect();
                 if lines.is_empty() {
                     return;
                 }
@@ -1070,11 +1098,16 @@ impl GraphPanel {
             _ => false,
         };
         let paste_params = self.params_clip.is_some();
+        let preview_mode = match &target {
+            Hit::Node(n) | Hit::Port { node: n, .. } => self.previews.modes().get(*n),
+            _ => None,
+        };
         let clicked = context_menu(ui, resp, |m| match &target {
             Hit::Node(_) | Hit::Port { .. } => {
                 m.item("View", Some("Double-click"));
                 m.item("Pin", Some("Ctrl+P"));
                 m.item("Bypass", Some("Ctrl+E"));
+                preview_menu(m, preview_mode);
                 m.separator();
                 m.item("Duplicate", Some("Ctrl+D"));
                 m.item("Copy", Some("Ctrl+C"));
@@ -1153,6 +1186,18 @@ impl GraphPanel {
             (replace::PASTE_LABEL, Hit::Node(n) | Hit::Port { node: n, .. }) => {
                 self.paste_params(app, reg, *n);
             }
+            (card_preview::MENU_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+                let mode = match preview_mode {
+                    Some(_) => None,
+                    None => Some(card_preview::default_mode(&app.doc.project.graph, reg, *n)),
+                };
+                self.set_card_preview(app, *n, mode);
+            }
+            (l, Hit::Node(n) | Hit::Port { node: n, .. })
+                if PreviewMode::from_label(l).is_some() =>
+            {
+                self.set_card_preview(app, *n, PreviewMode::from_label(l));
+            }
             ("Reset", _) => app.queue(Action::ResetParams),
             ("Help", _) => app.queue(Action::NodeHelp),
             ("Add frame", _) => self.add_frame(app),
@@ -1223,6 +1268,21 @@ impl GraphPanel {
         }
     }
 
+    /// Set the card preview of the right-clicked node, or of the selection when the node is part
+    /// of it (HL19): `mode`, or no preview for `None`. One undo step.
+    fn set_card_preview(&mut self, app: &mut AppState, clicked: NodeId, mode: Option<PreviewMode>) {
+        let targets: Vec<NodeId> = if app.selection.contains(clicked) {
+            app.selection.nodes().iter().copied().collect()
+        } else {
+            vec![clicked]
+        };
+        let modes = self.previews.modes().with(&targets, mode);
+        app.history.seal();
+        app.queue(Action::Apply(
+            Transaction::new(card_preview::MENU_ITEM).with(modes.store()),
+        ));
+    }
+
     /// Paste the copied parameters on the right-clicked node, or on the selection when the node
     /// is part of it (HL13). Another type is refused with a message.
     fn paste_params(&mut self, app: &mut AppState, reg: &Registry, clicked: NodeId) {
@@ -1254,7 +1314,8 @@ impl GraphPanel {
             return;
         };
         let spec = reg.spec(&n.type_id);
-        let card = self.view.rect_to_screen(rect, model::card_rect(n, spec));
+        let card_rect = self.previews.modes().card_rect(ed.node, n, spec);
+        let card = self.view.rect_to_screen(rect, card_rect);
         match ed.show(ui, note::field_pos(card, self.view.zoom)) {
             NoteOutcome::Open => self.note_editor = Some(ed),
             NoteOutcome::Cancel => {}
@@ -1463,7 +1524,10 @@ impl GraphPanel {
             let (Some(a), Some(b)) = (
                 self.port_screen(rect, g, reg, &e.from, Side::Out),
                 g.nodes.get(&e.to.node).map(|n| {
-                    let r = model::card_rect(n, reg.spec(&n.type_id));
+                    let r = self
+                        .previews
+                        .modes()
+                        .card_rect(e.to.node, n, reg.spec(&n.type_id));
                     self.view.to_screen(rect, [r[0], (r[1] + r[3]) * 0.5])
                 }),
             ) else {
@@ -1734,6 +1798,12 @@ impl GraphPanel {
             if let Some(text) = n.note.as_deref().filter(|_| !editing) {
                 note::paint(ui, painter, r, z, text, c.id);
             }
+            if self.previews.modes().get(c.id).is_some() {
+                let area = self
+                    .view
+                    .rect_to_screen(rect, card_preview::preview_rect(c.rect));
+                card_preview::paint(ui, painter, t, area, z, c.id, self.previews.shown(c.id));
+            }
         } else if let Some(s) = status {
             // a status dot at low zoom (the word is in the tooltip and the dump)
             painter.circle_filled(
@@ -1971,6 +2041,7 @@ impl GraphPanel {
             "note_editing": self.note_editor.as_ref().map(|e| e.node.0),
             "notes": notes,
             "selected_params": selected_params,
+            "card_previews": self.previews.probe(),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -2009,6 +2080,23 @@ impl Panel for GraphPanel {
         }
         if !matches!(self.gesture, Gesture::None) || self.quick_add.is_some() {
             cx.requests.repaint = true;
+        }
+    }
+}
+
+/// The card menu's Card preview check item and, while it is on, the five modes (HL19).
+fn preview_menu(
+    m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>,
+    mode: Option<PreviewMode>,
+) {
+    let label = card_preview::MENU_ITEM;
+    m.add(MenuItem::new(label).checked(mode.is_some()), label);
+    if let Some(mode) = mode {
+        for each in PreviewMode::ALL {
+            m.add(
+                MenuItem::new(each.label()).checked(each == mode),
+                each.label(),
+            );
         }
     }
 }

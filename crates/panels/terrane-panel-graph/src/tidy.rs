@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
 
+use crate::card_preview::PreviewModes;
 use crate::model::{self, CARD_W};
 
 /// Horizontal distance between columns.
@@ -16,10 +17,12 @@ pub const ROW_GAP: f32 = 32.0;
 
 /// New positions for the nodes of `only` (every node when `None`); nodes that already sit at
 /// their place are left out. The layout starts at the top-left corner of the nodes laid out.
+/// Cards with a preview (`previews`, HL19) take their extra height.
 pub fn tidy(
     g: &GraphDoc,
     reg: &Registry,
     only: Option<&BTreeSet<NodeId>>,
+    previews: &PreviewModes,
 ) -> Vec<(NodeId, [f32; 2])> {
     let ids: Vec<NodeId> = g
         .nodes
@@ -100,7 +103,7 @@ pub fn tidy(
             if pos(id) != p {
                 out.push((*id, p));
             }
-            y += model::card_size(spec)[1] + ROW_GAP;
+            y += model::card_size(spec)[1] + previews.extra_height(*id) + ROW_GAP;
         }
     }
     out
@@ -144,7 +147,7 @@ mod tests {
         wire(&mut g, a, b);
         wire(&mut g, b, c);
         wire(&mut g, a, d);
-        let m = tidy(&g, &r, None);
+        let m = tidy(&g, &r, None, &PreviewModes::default());
         apply(&mut g, &m);
         let x = |id| g.nodes[&id].pos[0];
         assert!(x(a) < x(b) && x(b) < x(c));
@@ -160,7 +163,7 @@ mod tests {
             }
         }
         // a second tidy changes nothing
-        assert!(tidy(&g, &r, None).is_empty());
+        assert!(tidy(&g, &r, None, &PreviewModes::default()).is_empty());
     }
 
     #[test]
@@ -173,12 +176,12 @@ mod tests {
         wire(&mut g, ids[0], ids[1]);
         wire(&mut g, ids[0], ids[2]);
         wire(&mut g, ids[2], ids[3]);
-        let a = tidy(&g, &r, None);
-        let b = tidy(&g.clone(), &r, None);
+        let a = tidy(&g, &r, None, &PreviewModes::default());
+        let b = tidy(&g.clone(), &r, None, &PreviewModes::default());
         assert_eq!(a, b);
         let only = BTreeSet::from([ids[4], ids[5]]);
-        let m = tidy(&g, &r, Some(&only));
+        let m = tidy(&g, &r, Some(&only), &PreviewModes::default());
         assert!(m.iter().all(|(id, _)| only.contains(id)));
-        assert!(tidy(&GraphDoc::new(), &r, None).is_empty());
+        assert!(tidy(&GraphDoc::new(), &r, None, &PreviewModes::default()).is_empty());
     }
 }
