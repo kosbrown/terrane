@@ -23,7 +23,10 @@ fn volume_rule_nodes_do_not_offer_the_group() {
         .filter(|n| n.conformance().volume && adjust::supports(n.spec()))
         .map(|n| n.spec().type_id)
         .collect();
-    assert!(offending.is_empty(), "volume-rule nodes with the group: {offending:?}");
+    assert!(
+        offending.is_empty(),
+        "volume-rule nodes with the group: {offending:?}"
+    );
 }
 
 #[test]

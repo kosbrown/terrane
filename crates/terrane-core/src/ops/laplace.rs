@@ -833,10 +833,20 @@ mod tests {
         let fixed = vec![false; v.len()];
         let rep = solve_poisson(n, n, &mut v, &fixed, &rhs, &LaplaceCfg::default(), None).unwrap();
         assert!(rep.change < 1e-3 / CHANGE_PER_ERROR, "{rep:?}");
-        let truth: Vec<f32> = (0..n).flat_map(|y| (0..n).map(move |x| cliff(x, y))).collect();
+        let truth: Vec<f32> = (0..n)
+            .flat_map(|y| (0..n).map(move |x| cliff(x, y)))
+            .collect();
         let offset = (mean(&v) - mean(&truth)) as f32;
-        let err = v.iter().zip(&truth).map(|(a, t)| (a - t - offset).abs()).fold(0.0, f32::max);
-        assert!(err < 5e-3, "largest error {err} m after {} cycles", rep.cycles);
+        let err = v
+            .iter()
+            .zip(&truth)
+            .map(|(a, t)| (a - t - offset).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            err < 5e-3,
+            "largest error {err} m after {} cycles",
+            rep.cycles
+        );
     }
 
     #[test]
