@@ -84,7 +84,7 @@
 {"screenshot": "region_build_resumed_dark.png"}
 {"action": "build.cancel"}
 {"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "cancelled"}}, "timeout": 120}
-{"assert": {"state": "/panels/build/can_resume", "eq": true}}
+{"wait": {"until": {"state": "/panels/build/can_resume", "eq": true}}, "timeout": 30, "comment": "once the child has exited"}
 {"caption": "Light theme", "seconds": 2}
 {"action": "view.theme"}
 {"wait": {"frames": 5}}
