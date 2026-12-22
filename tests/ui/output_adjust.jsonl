@@ -17,7 +17,7 @@
 {"wait": {"frames": 3}}
 {"screenshot": "output_adjust_collapsed.png"}
 {"caption": "Open it: seven rows on a node with a height input", "seconds": 2}
-{"click": {"label": "Adjust", "role": "button"}}
+{"click": {"label": "Adjust", "role": "disclosure"}}
 {"wait": {"until": {"state": "/panels/inspector/adjust/open", "eq": true}}, "timeout": 5}
 {"assert": {"all": [{"target": {"label": "Invert", "role": "toggle"}, "exists": true}, {"target": {"label": "Mix with input", "role": "label"}, "exists": true}]}}
 {"wait": {"frames": 3}}
@@ -40,6 +40,10 @@
 {"key": "Ctrl+Z"}
 {"wait": {"until": {"state": "/panels/inspector/adjust/active", "eq": false}}, "timeout": 5}
 {"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 30}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "output_adjust_undone.png"}
+{"dump_ui": "output_adjust_undone.json"}
 {"caption": "A source node has no mix row", "seconds": 2}
 {"action": "graph.select", "args": {"nodes": [0]}}
 {"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.noise"}}, "timeout": 10}
