@@ -1,0 +1,83 @@
+# HL2 per-node presets: the Presets menu on the inspector's Node tab. Apply a built-in preset
+# (one undo step "Apply preset"; the seed, which the preset does not hold, keeps its value), save
+# the node's parameters as a user preset by name, apply it after an edit and undo it, look at the
+# menu and the sheets in dark and light theme, Show folder, and delete the preset.
+# /panels/inspector/presets: built_in, user, warnings, notice, sheet, folder.
+# Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run); every run has
+# its own empty XDG_DATA_HOME, so it starts without user presets.
+{"caption": "Open the HL12 fixture and select the Noise node", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/HL12.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 0}}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"action": "window.node_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.noise"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/inspector/presets/built_in", "eq": ["Rolling hills", "Sharp ridges", "Branching valleys"]}, {"state": "/panels/inspector/presets/user", "eq": []}, {"state": "/panels/inspector/values/amplitude/v", "eq": 2400.0}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "The Presets menu lists the built-in presets of Noise", "seconds": 2}
+{"click": {"label": "Presets", "role": "button"}}
+{"wait": {"until": {"target": {"label": "Rolling hills", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"assert": {"all": [{"target": {"label": "Save as preset...", "role": "menu_item"}, "exists": true}, {"target": {"label": "Show folder", "role": "menu_item"}, "exists": true}]}}
+{"screenshot": "node_presets_menu_dark.png"}
+{"caption": "Apply a built-in preset: one undo step", "seconds": 2}
+{"click": {"label": "Rolling hills", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Apply preset"}, {"state": "/history/len", "eq": 1}, {"state": "/panels/inspector/values/amplitude/v", "eq": 900.0}, {"state": "/panels/inspector/values/period/v", "eq": 6000.0}, {"state": "/panels/inspector/values/seed/v", "eq": 7}, {"state": "/panels/inspector/presets/notice", "eq": null}, {"target": {"label": "Rolling hills", "role": "menu_item"}, "exists": false}]}}
+{"action": "edit.undo"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/inspector/values/amplitude/v", "eq": 2400.0}, {"state": "/panels/inspector/values/period/v", "eq": 4000.0}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "Save the node's parameters as a preset", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 0, "param": "period", "value": {"t": "Float", "v": 7000.0}}}
+{"wait": {"frames": 2}}
+{"click": {"label": "Presets", "role": "button"}}
+{"wait": {"until": {"target": {"label": "Save as preset...", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"click": {"label": "Save as preset...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/inspector/presets/sheet", "eq": "save"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"click": {"label": "Preset name", "role": "text_field"}}
+{"type": "Tall hills"}
+{"wait": {"frames": 2}}
+{"screenshot": "node_presets_save_dark.png"}
+{"click": {"label": "Save", "role": "button"}}
+{"wait": {"until": {"state": "/panels/inspector/presets/user", "eq": ["Tall hills"]}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/presets/sheet", "eq": null}, {"state": "/panels/inspector/presets/warnings", "eq": []}]}}
+{"caption": "Edit the node, then apply the saved preset and undo it", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 0, "param": "amplitude", "value": {"t": "Float", "v": 500.0}}}
+{"action": "graph.set_param", "args": {"node": 0, "param": "period", "value": {"t": "Float", "v": 3000.0}}}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/history/len", "eq": 3}}
+{"click": {"label": "Presets", "role": "button"}}
+{"wait": {"until": {"target": {"label": "Tall hills", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"click": {"label": "Tall hills", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Apply preset"}, {"state": "/history/len", "eq": 4}, {"state": "/panels/inspector/values/amplitude/v", "eq": 2400.0}, {"state": "/panels/inspector/values/period/v", "eq": 7000.0}]}}
+{"action": "edit.undo"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/inspector/values/amplitude/v", "eq": 500.0}, {"state": "/panels/inspector/values/period/v", "eq": 3000.0}, {"state": "/history/len", "eq": 3}, {"state": "/history/can_redo", "eq": true}]}}
+{"caption": "The menu with a saved preset, in light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"click": {"label": "Presets", "role": "button"}}
+{"wait": {"until": {"target": {"label": "Tall hills", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "node_presets_menu_light.png"}
+{"caption": "Show folder opens the preset folder of Noise", "seconds": 2}
+{"click": {"label": "Show folder", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/inspector/presets/folder", "contains": "terrane/presets/basic.noise"}}, "timeout": 5}
+{"caption": "Delete the saved preset (built-in presets cannot be deleted)", "seconds": 2}
+{"click": {"label": "Presets", "role": "button"}}
+{"wait": {"until": {"target": {"label": "Delete preset...", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"click": {"label": "Delete preset...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/inspector/presets/sheet", "eq": "delete"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"assert": {"target": {"label": "Preset to delete", "role": "menu_button"}, "exists": true}}
+{"screenshot": "node_presets_delete_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "node_presets_delete_dark.png"}
+{"click": {"label": "Delete", "role": "button"}}
+{"wait": {"until": {"state": "/panels/inspector/presets/user", "eq": []}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/presets/sheet", "eq": null}, {"state": "/panels/inspector/presets/built_in", "eq": ["Rolling hills", "Sharp ridges", "Branching valleys"]}, {"state": "/panels/inspector/values/amplitude/v", "eq": 500.0}]}}
+{"dump_ui": "node_presets.json"}

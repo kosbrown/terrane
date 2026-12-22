@@ -1,8 +1,9 @@
 //! The Node tab: header (name, kind, status, backend), the "Last run" timing row (HL11),
-//! Resolution and Preview simulation pop-ups, error banner with a fix button, parameter groups, mask inputs with "Paint...",
-//! action buttons from `NodeSpec.actions`, outputs with thumbnails and an eye button. Several
-//! selected nodes of one type edit together; nodes of different types get a short list; with
-//! nothing selected the tab shows the document's properties. Owner: A5.
+//! the Presets menu (HL2), Resolution and Preview simulation pop-ups, error banner with a fix
+//! button, parameter groups, mask inputs with "Paint...", action buttons from `NodeSpec.actions`,
+//! outputs with thumbnails and an eye button. Several selected nodes of one type edit together;
+//! nodes of different types get a short list; with nothing selected the tab shows the
+//! document's properties. Owner: A5.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -270,6 +271,7 @@ impl InspectorPanel {
             }
             return probe;
         };
+        self.presets_ui(ui, cx, spec, id, &nd, &mut probe);
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
         if let Some(b) = banner_ui(ui, cx, spec, id, &nd, status.as_ref(), &issues) {
             probe["banner"] = json!(b.text);

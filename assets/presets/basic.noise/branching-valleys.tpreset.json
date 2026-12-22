@@ -1,0 +1,33 @@
+{
+  "format": "terrane.preset",
+  "version": 1,
+  "type_id": "basic.noise",
+  "impl_version": 1,
+  "name": "Branching valleys",
+  "params": {
+    "amplitude": {
+      "t": "Float",
+      "v": 1600.0
+    },
+    "kind": {
+      "t": "Enum",
+      "v": "dendritic"
+    },
+    "octaves": {
+      "t": "Int",
+      "v": 6
+    },
+    "period": {
+      "t": "Float",
+      "v": 8000.0
+    },
+    "ridges": {
+      "t": "Bool",
+      "v": false
+    },
+    "roughness": {
+      "t": "Float",
+      "v": 0.5
+    }
+  }
+}

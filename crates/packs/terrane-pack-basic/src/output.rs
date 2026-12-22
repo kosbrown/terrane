@@ -242,7 +242,7 @@ static PARAMS: &[ParamSpec] = &[
             default: "single",
         },
     )
-    .ui(UiHint::Segmented)
+    .ui(UiHint::Dropdown)
     .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), or a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ)."),
     ParamSpec::new(
         "tile_size",
