@@ -329,10 +329,18 @@ fn info_and_exit_codes() {
     assert_eq!(run(&["eval"]).status.code(), Some(1));
     assert_eq!(run(&["no-such-command"]).status.code(), Some(1));
     assert_eq!(run(&["--help"]).status.code(), Some(0));
-    // stubs exit 1 and name their package
-    let r = run(&["gpu", "info"]);
+    // stubs exit 1 and name their package (`gpu info` was one until GP6 built it)
+    let r = run(&[
+        "export",
+        "tempestarium",
+        &fixture("trial-landscape.terrane"),
+        "--node",
+        "0",
+        "--out",
+        "unused",
+    ]);
     assert_eq!(r.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&r.stderr).contains("GP6"));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("X1"));
     // bad input file
     let r = run(&[
         "eval",
