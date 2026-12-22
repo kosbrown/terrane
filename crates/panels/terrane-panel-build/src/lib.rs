@@ -16,8 +16,8 @@
 //!   notices, and during a build the tile grid, Cancel, Show log and Open folder;
 //! - the modules below: [`launch`] (command line, threads, compute and the memory and GPU
 //!   budget split), [`child`] (the process and its output), [`progress`] (the JSON lines),
-//!   [`editor`] (profiles, saved in the document), [`memory`] (resident memory samples) and
-//!   [`state`] (what ties them together).
+//!   [`editor`] (profiles, saved in the document), [`memory`] (resident memory samples),
+//!   [`variants`] (seed variants, HL15) and [`state`] (what ties them together).
 //!
 //! Scripts read `/panels/build` (see [`state::BuildState`]) and drag on the area map
 //! ([`tab::AREA_MAP_LABEL`]).
@@ -29,6 +29,7 @@ pub mod memory;
 pub mod progress;
 pub mod state;
 pub mod tab;
+pub mod variants;
 
 use egui::Ui;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};

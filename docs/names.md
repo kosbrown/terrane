@@ -272,6 +272,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Build profiles | Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K, Region x4 | approved |
 | Compute settings | Auto, CPU only, GPU preferred, Auto after benchmark | approved |
 | Build profile settings (A9, Build tab) | On GPU failure: Default, Recompute, Stop; Area: Whole terrain, Region | proposed |
+| Build tab seed variants (HL15) | Variants (field of the Output section); output folders variant-01, variant-02 ... | proposed |
 
 ## Note on the mockup
 

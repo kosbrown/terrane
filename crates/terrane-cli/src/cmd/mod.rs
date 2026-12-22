@@ -12,3 +12,4 @@ pub mod nodes;
 pub mod palette;
 pub mod plan;
 pub mod render;
+pub mod variants;

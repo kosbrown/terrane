@@ -37,6 +37,7 @@ use crate::editor::{ProfileEditor, region_fractions, saved_profiles};
 use crate::launch::{AppFacts, ChildMode, ChildSettings, child_args, find_cli, resolve_out_dir};
 use crate::memory::{RssPeaks, rss_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary};
+use crate::variants::{VariantProgress, Variants};
 
 /// Wait after the last change before the estimate is planned again.
 pub const PLAN_DEBOUNCE: Duration = Duration::from_millis(800);
@@ -66,6 +67,8 @@ pub enum PlanState {
 pub struct BuildRun {
     pub run: ChildRun,
     pub progress: BuildProgress,
+    /// The variant that runs (seed variants, HL15).
+    pub variant: VariantProgress,
     pub out_dir: PathBuf,
     pub threads: u32,
     pub log: Vec<String>,
@@ -89,6 +92,8 @@ impl BuildRun {
 #[derive(Default)]
 pub struct BuildState {
     pub editor: ProfileEditor,
+    /// Seed variants of the next build (HL15).
+    pub variants: Variants,
     pub plan: PlanState,
     pub build: Option<BuildRun>,
     /// Builds started in this session.
@@ -272,6 +277,7 @@ impl BuildState {
         Ok(BuildRun {
             run,
             progress: BuildProgress::default(),
+            variant: VariantProgress::default(),
             out_dir,
             threads,
             log: Vec::new(),
@@ -316,7 +322,10 @@ impl BuildState {
         let profile_json = serde_json::to_string_pretty(p)
             .map_err(|e| format!("The build profile could not be written: {e}"))?;
         let profile_path = dir.join(PROFILE_FILE);
-        let args = child_args(mode, &project, &profile_path, &out_dir, &settings);
+        let mut args = child_args(mode, &project, &profile_path, &out_dir, &settings);
+        if mode == ChildMode::Build {
+            args.extend(self.variants.args());
+        }
         let run = ChildRun::start(ChildSpec {
             program,
             args,
@@ -421,6 +430,7 @@ impl BuildState {
             "area": if p.region.is_some() { "region" } else { "whole" },
             "region": region,
             "out_dir_template": p.out_dir,
+            "variants": self.variants.count,
             "edited": self.editor.edited,
             "builds_started": self.builds_started,
             "message": self.message.as_ref().map(|m| m.1.clone()),
@@ -439,6 +449,7 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
         ChildEvent::Line(l) => {
             let phase = b.progress.phase.clone();
             b.progress.apply_line(&l);
+            b.variant.apply_line(&l);
             if b.progress.phase != phase {
                 push_log(&mut b.log, format!("phase: {}", b.progress.phase));
             }
@@ -537,6 +548,7 @@ fn build_probe(b: &BuildRun) -> Value {
         "manifest_complete": b.manifest_complete,
         "exit_code": b.exit_code,
         "out_dir": b.out_dir.display().to_string(),
+        "variant": b.variant.to_json(),
         "notices": p.notices,
         "fallbacks": p.fallbacks,
         "child_threads": b.threads,

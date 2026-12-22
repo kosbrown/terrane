@@ -32,6 +32,7 @@ use crate::editor::{
 };
 use crate::progress::{Outcome, PlanSummary, TileState};
 use crate::state::{BuildRun, BuildState, PlanState};
+use crate::variants::VARIANTS_LABEL;
 
 /// Width of the label column in points.
 const LABEL_WIDTH: f32 = 104.0;
@@ -419,6 +420,8 @@ fn output_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         "{project}-{profile}",
     );
     caption(ui, st.out_dir(cx.app).display().to_string());
+    field_row(ui, VARIANTS_LABEL, |ui| st.variants.stepper(ui));
+    caption(ui, st.variants.caption());
     let outputs = BuildState::output_nodes(cx.app);
     if outputs.is_empty() {
         caption(ui, "The document has no Output node.");
@@ -608,6 +611,9 @@ fn run_section(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun) {
                 remaining
             ),
         );
+    }
+    if let Some(text) = b.variant.label() {
+        caption(ui, text);
     }
     tile_grid(ui, b);
     run_buttons(ui, cx, b);

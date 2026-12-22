@@ -12,6 +12,9 @@
 //! build (`terrane_core::build::plan`) and runs the driver (`terrane_core::build::driver`).
 //! [`prepare`] is shared with `terrane plan`, so both print and build the same plan.
 //!
+//! Seed variants (`--variants N [--vary NODE,...]`, HL15) are built by `cmd::variants`, which
+//! re-plans the prepared build for each variant ([`replan`]) and runs it with [`run_one`].
+//!
 //! Progress: with `--progress json` every driver event is one JSON object per line on stdout
 //! ([`event_json`]: `start`, `phase`, `tile`, `notice`, then `done` or `error`); without it a
 //! percentage line goes to stderr and the summary JSON to stdout. Log lines (threads, backend)
@@ -26,6 +29,7 @@
 //! report is stored for the adapter; otherwise the build runs on the CPU with one log line.
 //! Without a usable adapter `--compute gpu` also runs on the CPU with one log line (exit 0).
 
+use crate::cmd::variants::{VariantArgs, build_variants};
 use crate::{CliError, EvalFlags, Setup, emit, parse_size, registry};
 use clap::Args;
 use serde_json::{Value, json};
@@ -115,6 +119,8 @@ pub struct BuildArgs {
     #[arg(long)]
     pub accept_driver_change: bool,
     #[command(flatten)]
+    pub variants: VariantArgs,
+    #[command(flatten)]
     pub flags: EvalFlags,
 }
 
@@ -149,9 +155,34 @@ fn build(a: &BuildArgs, json: bool) -> Result<(), CliError> {
     let cancel = CancelToken::new();
     cancel_on_signals(&cancel)?;
     let sink = if json { json_sink() } else { text_sink() };
+    if let Some(count) = a.variants.variants {
+        let mut p = p;
+        return build_variants(&mut p, a, count, &sink, json, &cancel);
+    }
+    let report = run_one(&p, a, &sink, json, &cancel)?;
+    let summary = summary_json(&p, &report);
+    if json {
+        let mut done = summary.clone();
+        done["event"] = json!("done");
+        print_line(&done);
+    } else {
+        emit(&format!("{summary}\n"))?;
+    }
+    outcome_result(&report.outcome)
+}
+
+/// Runs one planned build: the plan phase, the `start` line and the plan notices, then the
+/// driver into `p.out_dir`.
+pub fn run_one(
+    p: &Prepared,
+    a: &BuildArgs,
+    sink: &EventSink,
+    json: bool,
+    cancel: &CancelToken,
+) -> Result<BuildReport, CliError> {
     sink(&BuildEvent::Phase("plan"));
     if json {
-        print_line(&start_json(&p));
+        print_line(&start_json(p));
     }
     for n in &p.plan.notices {
         sink(&BuildEvent::Notice(n.clone()));
@@ -162,19 +193,9 @@ fn build(a: &BuildArgs, json: bool) -> Result<(), CliError> {
         force: a.force,
         accept_driver_change: a.accept_driver_change,
         keep_scratch: false,
-        on_event: Some(sink),
+        on_event: Some(sink.clone()),
     };
-    let report =
-        run_build(&p.setup.exec, &p.graph, &p.plan, &opts, &cancel).map_err(build_error)?;
-    let summary = summary_json(&p, &report);
-    if json {
-        let mut done = summary.clone();
-        done["event"] = json!("done");
-        print_line(&done);
-    } else {
-        emit(&format!("{summary}\n"))?;
-    }
-    outcome_result(&report.outcome)
+    run_build(&p.setup.exec, &p.graph, &p.plan, &opts, cancel).map_err(build_error)
 }
 
 /// Loads the project, resolves the profile and the setup, and plans the build.
@@ -190,26 +211,17 @@ pub fn prepare(
     let reg = registry();
     let mut setup = Setup::from_flags(&effective_flags(flags, &profile), &reg)?;
     apply_bench_rule(&mut setup, flags, &profile);
-    let budget = profile.mem_budget.unwrap_or_else(default_limit);
-    setup.exec.engine().budget().set_limit(budget);
-    let graph = GraphSnapshot::new(project.graph.clone(), 0);
+    setup
+        .exec
+        .engine()
+        .budget()
+        .set_limit(build_budget(&profile));
     if setup.compute.is_some() {
         for node in output_nodes(&project, &reg, &profile) {
             crate::cmd::eval::selftest_kernels(&project, &setup, node);
         }
     }
-    let plan = BuildPlan::new(&BuildInput {
-        engine: setup.exec.engine(),
-        graph: &graph,
-        world: project.world.clone(),
-        resources: project.resource_table(),
-        profile: &profile,
-        threads: setup.threads,
-        compute: setup.compute.clone(),
-        budget,
-        variant: 0,
-    })
-    .map_err(|e| CliError::Usage(format!("{}: {e}", project_path.display())))?;
+    let (graph, plan) = plan_project(&project, &profile, &setup, project_path)?;
     let out_dir = out_dir(project_path, &profile, pargs.out.as_deref());
     Ok(Prepared {
         project,
@@ -219,6 +231,51 @@ pub fn prepare(
         plan,
         out_dir,
     })
+}
+
+/// The memory budget of a build: the profile's, else half the RAM.
+fn build_budget(profile: &BuildProfile) -> u64 {
+    profile.mem_budget.unwrap_or_else(default_limit)
+}
+
+/// The graph snapshot and the build plan of a project with a resolved profile and setup.
+fn plan_project(
+    project: &Project,
+    profile: &BuildProfile,
+    setup: &Setup,
+    project_path: &Path,
+) -> Result<(GraphSnapshot, BuildPlan), CliError> {
+    let graph = GraphSnapshot::new(project.graph.clone(), 0);
+    let plan = BuildPlan::new(&BuildInput {
+        engine: setup.exec.engine(),
+        graph: &graph,
+        world: project.world.clone(),
+        resources: project.resource_table(),
+        profile,
+        threads: setup.threads,
+        compute: setup.compute.clone(),
+        budget: build_budget(profile),
+        variant: 0,
+    })
+    .map_err(|e| CliError::Usage(format!("{}: {e}", project_path.display())))?;
+    Ok((graph, plan))
+}
+
+/// Plans `project` (a seed variant of the prepared one) with the prepared profile and setup,
+/// to be built into `out_dir`. The kernel self-test of [`prepare`] still holds: a variant has
+/// the same node types.
+pub fn replan(
+    p: &mut Prepared,
+    project: Project,
+    out_dir: PathBuf,
+    project_path: &Path,
+) -> Result<(), CliError> {
+    let (graph, plan) = plan_project(&project, &p.profile, &p.setup, project_path)?;
+    p.project = project;
+    p.graph = graph;
+    p.plan = plan;
+    p.out_dir = out_dir;
+    Ok(())
 }
 
 /// Reads a project file. The CLI loads it on the main thread, before the setup exists, because
@@ -482,7 +539,7 @@ pub fn summary_json(p: &Prepared, r: &BuildReport) -> Value {
 
 /// Writes one JSON object as a line on stdout. A failed write (a closed pipe) is reported once
 /// on stderr; the build goes on, because the journal and the manifest hold the result.
-fn print_line(v: &Value) {
+pub fn print_line(v: &Value) {
     let mut out = std::io::stdout().lock();
     if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
         static WARNED: AtomicU64 = AtomicU64::new(0);
