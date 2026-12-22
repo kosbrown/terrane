@@ -176,6 +176,7 @@ fn build(r: &Rig, doc: &Project, p: &BuildPlan, out: &Path, resume: bool) -> Bui
     let opts = BuildOptions {
         out_dir: out.to_path_buf(),
         resume,
+        keep_scratch: std::env::var("B2_KEEP").is_ok(),
         ..BuildOptions::default()
     };
     let rep = run_build(&r.exec, &g, p, &opts, &CancelToken::new()).unwrap();
@@ -348,10 +349,12 @@ fn build_size() {
     let secs = t0.elapsed().as_secs_f64();
     let e = &p.estimate;
     eprintln!(
-        "B2 {name} {res}: {secs:.1} s (estimate {:.1} s), tiles {} ({} blocks, direct {}), \
+        "B2 {name} {res}: {secs:.1} s (estimate {:.1} s), {} requests, {} prepares, tiles {} ({} blocks, direct {}), \
          workers {}, peak RSS {} MiB (estimate {} MiB, budget {} MiB), scratch peak {} MiB \
          (estimate {} MiB), output {} MiB (estimate {} MiB)",
         e.seconds,
+        rep.requests,
+        rep.prepares,
         rep.tiles_total,
         p.blocks.len(),
         p.direct,
@@ -426,8 +429,24 @@ fn resume_case() -> (Project, Rig, BuildPlan) {
     let doc = chain_with_outputs("alpine");
     let g = GraphSnapshot::new(doc.graph.clone(), 0);
     let r = rig(cores(), 4096 * MIB);
-    let p = plan(&r, &doc, &g, &profile(4096, 1024, 2048)).with_block_px(2048);
+    let res = env_u32("B2_RES", 2048);
+    let p = plan(
+        &r,
+        &doc,
+        &g,
+        &profile(res, env_u32("B2_TILE", res / 4), env_u32("B2_CTX", 1024)),
+    )
+    .with_block_px(env_u32("B2_BLOCK", res / 2));
     (doc, r, p)
+}
+
+/// Runs [`kill_child`] in a new process that builds into `out`.
+fn child_build(out: &Path) -> std::process::Child {
+    std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "kill_child", "--nocapture"])
+        .env("B2_CHILD_OUT", out)
+        .spawn()
+        .unwrap()
 }
 
 fn journal_tiles(out: &Path) -> usize {
@@ -441,21 +460,19 @@ fn journal_tiles(out: &Path) -> usize {
 #[ignore = "kills a child build mid-way and resumes it; see the module docs"]
 fn kill_and_resume() {
     let tmp = tempfile::tempdir().unwrap();
-    let whole = tmp.path().join("whole");
-    let killed = tmp.path().join("killed");
-    let (doc, r, p) = resume_case();
+    let dir = std::env::var("B2_KEEP").map_or_else(|_| tmp.path().to_path_buf(), PathBuf::from);
+    let whole = dir.join("whole");
+    let killed = dir.join("killed");
+    // Both first builds run in child processes, so only one build holds memory at a time.
     let t0 = Instant::now();
-    build(&r, &doc, &p, &whole, false);
+    let status = child_build(&whole).wait().unwrap();
+    assert!(status.success(), "the uninterrupted build failed");
     eprintln!(
-        "B2 uninterrupted 4096 build: {:.1} s",
+        "B2 uninterrupted build: {:.1} s",
         t0.elapsed().as_secs_f64()
     );
-
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "kill_child", "--nocapture"])
-        .env("B2_CHILD_OUT", &killed)
-        .spawn()
-        .unwrap();
+    let (doc, _, p) = resume_case();
+    let mut child = child_build(&killed);
     let total = p.tiles.len() * 3;
     let deadline = Instant::now() + Duration::from_secs(1800);
     while journal_tiles(&killed) < total / 2 {
@@ -480,4 +497,37 @@ fn kill_and_resume() {
     );
     assert!(rep.tiles_skipped as usize >= before.saturating_sub(1));
     assert_eq!(manifest_files(&whole), manifest_files(&killed));
+}
+
+#[test]
+#[ignore = "measurement: cancel latency on the alpine chain"]
+fn cancel_latency() {
+    let doc = chain_with_outputs("alpine");
+    let g = GraphSnapshot::new(doc.graph.clone(), 0);
+    let r = rig(cores(), 4096 * MIB);
+    let p = plan(&r, &doc, &g, &profile(1024, 256, 1024));
+    let tmp = tempfile::tempdir().unwrap();
+    let opts = BuildOptions {
+        out_dir: tmp.path().join("out"),
+        ..BuildOptions::default()
+    };
+    let mut worst = Duration::ZERO;
+    for wait in [2, 6, 12] {
+        let cancel = CancelToken::new();
+        let c = cancel.clone();
+        let fired = std::thread::scope(|s| {
+            let h = s.spawn(|| run_build(&r.exec, &g, &p, &opts, &cancel));
+            std::thread::sleep(Duration::from_secs(wait));
+            let t0 = Instant::now();
+            c.cancel();
+            let rep = h.join().unwrap().unwrap();
+            (t0.elapsed(), rep.outcome)
+        });
+        eprintln!(
+            "B2 cancel after {wait} s: returned in {:?} ({:?})",
+            fired.0, fired.1
+        );
+        worst = worst.max(fired.0);
+    }
+    assert!(worst <= Duration::from_millis(250), "worst {worst:?}");
 }

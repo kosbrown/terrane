@@ -150,6 +150,8 @@ pub struct BuildReport {
     pub tiles_written: u64,
     pub tiles_skipped: u64,
     pub requests: u64,
+    /// `prepare` steps computed (context passes); cache hits are not counted.
+    pub prepares: u64,
     pub files: Vec<WrittenFile>,
     pub manifest: Option<PathBuf>,
     pub notices: Vec<String>,
@@ -243,6 +245,7 @@ impl<'a> Run<'a> {
                 tiles_written: 0,
                 tiles_skipped: 0,
                 requests: 0,
+                prepares: 0,
                 files: Vec::new(),
                 manifest: None,
                 notices: plan.notices.clone(),
@@ -480,6 +483,12 @@ impl<'a> Run<'a> {
             self.cancel,
         );
         self.report.peak_reserved = self.report.peak_reserved.max(out.stats.peak_reserved);
+        self.report.prepares += out
+            .report
+            .timings
+            .iter()
+            .filter(|t| t.what == "prepare" && !t.cached)
+            .count() as u64;
         let failed_gpu: BTreeSet<String> = out
             .report
             .gpu_notices
