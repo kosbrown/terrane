@@ -1085,69 +1085,8 @@ impl GraphPanel {
         reg: &Registry,
     ) {
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
-        let has_sel = !app.selection.is_empty();
-        let paste = app.clipboard.is_some();
-        let has_note = match &target {
-            Hit::Node(n) | Hit::Port { node: n, .. } => app
-                .doc
-                .project
-                .graph
-                .nodes
-                .get(n)
-                .is_some_and(|d| d.note.is_some()),
-            _ => false,
-        };
-        let paste_params = self.params_clip.is_some();
-        let preview_mode = match &target {
-            Hit::Node(n) | Hit::Port { node: n, .. } => self.previews.modes().get(*n),
-            _ => None,
-        };
-        let clicked = context_menu(ui, resp, |m| match &target {
-            Hit::Node(_) | Hit::Port { .. } => {
-                m.item("View", Some("Double-click"));
-                m.item("Pin", Some("Ctrl+P"));
-                m.item("Bypass", Some("Ctrl+E"));
-                preview_menu(m, preview_mode);
-                m.separator();
-                m.item("Duplicate", Some("Ctrl+D"));
-                m.item("Copy", Some("Ctrl+C"));
-                m.item(REPLACE_ITEM, None);
-                m.item(note::menu_item(has_note), None);
-                m.item("Add frame", None);
-                m.destructive("Delete", Some("Delete"));
-                m.separator();
-                m.item(COPY_PARAMS_ITEM, None);
-                if paste_params {
-                    m.item(replace::PASTE_LABEL, None);
-                } else {
-                    m.disabled(replace::PASTE_LABEL, None);
-                }
-                m.item("Reset", None);
-                m.item("Help", Some("F1"));
-            }
-            Hit::Wire(_) => {
-                m.item("Insert Node", None);
-                m.destructive("Delete", Some("Delete"));
-            }
-            Hit::FrameTitle(_) => {
-                m.item("Rename", None);
-                m.item("Fit to nodes", None);
-                m.destructive("Delete frame", None);
-            }
-            Hit::Canvas => {
-                m.item("Add Node", Some("Tab"));
-                if paste {
-                    m.item("Paste", Some("Ctrl+V"));
-                } else {
-                    m.disabled("Paste", Some("Ctrl+V"));
-                }
-                m.item("Tidy", Some("Ctrl+L"));
-                m.item("Frame All", Some("F"));
-                if has_sel {
-                    m.item("Add frame", None);
-                }
-            }
-        });
+        let state = self.menu_state(&target, app);
+        let clicked = context_menu(ui, resp, |m| fill_menu(m, &target, &state));
         let Some(label) = clicked else {
             return;
         };
@@ -1155,7 +1094,41 @@ impl GraphPanel {
             .interact_pointer_pos()
             .or_else(|| ui.ctx().pointer_latest_pos())
             .unwrap_or(rect.center());
-        match (label.as_str(), &target) {
+        self.run_menu_item(&label, &target, state.preview_mode, (rect, at), app, reg);
+        self.menu = None;
+    }
+
+    /// What the context menu of `target` shows enabled or checked.
+    fn menu_state(&self, target: &Hit, app: &AppState) -> MenuState {
+        let node = match target {
+            Hit::Node(n) | Hit::Port { node: n, .. } => Some(*n),
+            _ => None,
+        };
+        MenuState {
+            has_selection: !app.selection.is_empty(),
+            can_paste: app.clipboard.is_some(),
+            has_note: node
+                .and_then(|n| app.doc.project.graph.nodes.get(&n))
+                .is_some_and(|d| d.note.is_some()),
+            can_paste_params: self.params_clip.is_some(),
+            preview_mode: node.and_then(|n| self.previews.modes().get(n)),
+        }
+    }
+
+    /// Runs the context-menu item `label` on `target`; `place` is the canvas rect and the
+    /// pointer (where a node added from the menu goes).
+    fn run_menu_item(
+        &mut self,
+        label: &str,
+        target: &Hit,
+        preview_mode: Option<PreviewMode>,
+        place: (Rect, Pos2),
+        app: &mut AppState,
+        reg: &Registry,
+    ) {
+        let (rect, at) = place;
+        match (label, target) {
+            (_, Hit::FrameTitle(id)) => self.run_frame_item(label, *id, app, reg),
             ("View", Hit::Node(n) | Hit::Port { node: n, .. }) => app.queue(Action::ViewNode(*n)),
             ("Pin", _) => app.queue(Action::PinPreview),
             ("Bypass", _) => app.queue(Action::ToggleBypass),
@@ -1212,17 +1185,28 @@ impl GraphPanel {
             ("Insert Node", Hit::Wire(e)) => {
                 self.open_quick_add(rect, at, Pending::Wire(e.clone()))
             }
-            ("Rename", Hit::FrameTitle(id)) => {
+            ("Add Node", _) => self.open_quick_add(rect, at, Pending::None),
+            ("Paste", _) => app.queue(Action::Paste),
+            ("Tidy", _) => self.tidy(app, None),
+            ("Frame All", _) => self.frame_all = true,
+            _ => {}
+        }
+    }
+
+    /// Runs the item `label` of the context menu of frame `id`.
+    fn run_frame_item(&mut self, label: &str, id: u64, app: &mut AppState, reg: &Registry) {
+        match label {
+            "Rename" => {
                 let title = frames::load(&app.doc.project)
                     .into_iter()
-                    .find(|f| f.id == *id)
+                    .find(|f| f.id == id)
                     .map(|f| f.title)
                     .unwrap_or_default();
-                self.renaming = Some((*id, title));
+                self.renaming = Some((id, title));
             }
-            ("Fit to nodes", Hit::FrameTitle(id)) => {
+            "Fit to nodes" => {
                 let mut fr = frames::load(&app.doc.project);
-                if let Some(f) = fr.iter_mut().find(|f| f.id == *id)
+                if let Some(f) = fr.iter_mut().find(|f| f.id == id)
                     && let Some(r) = frames::fit(&app.doc.project, reg, f)
                 {
                     f.rect = r;
@@ -1232,19 +1216,14 @@ impl GraphPanel {
                     ));
                 }
             }
-            ("Delete frame", Hit::FrameTitle(id)) => {
-                if let Some(tx) = frames::remove_frame(&app.doc.project, *id) {
+            "Delete frame" => {
+                if let Some(tx) = frames::remove_frame(&app.doc.project, id) {
                     app.history.seal();
                     app.queue(Action::Apply(tx));
                 }
             }
-            ("Add Node", _) => self.open_quick_add(rect, at, Pending::None),
-            ("Paste", _) => app.queue(Action::Paste),
-            ("Tidy", _) => self.tidy(app, None),
-            ("Frame All", _) => self.frame_all = true,
             _ => {}
         }
-        self.menu = None;
     }
 
     /// Replace node `id` with a node of `type_id`, one undo step (HL13).
@@ -2082,6 +2061,72 @@ impl Panel for GraphPanel {
             cx.requests.repaint = true;
         }
     }
+}
+
+/// What the graph's context menu shows enabled or checked for its target.
+struct MenuState {
+    has_selection: bool,
+    can_paste: bool,
+    has_note: bool,
+    can_paste_params: bool,
+    preview_mode: Option<PreviewMode>,
+}
+
+/// The items of the context menu of `target`.
+fn fill_menu(
+    m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>,
+    target: &Hit,
+    state: &MenuState,
+) {
+    match target {
+        Hit::Node(_) | Hit::Port { .. } => node_menu(m, state),
+        Hit::Wire(_) => {
+            m.item("Insert Node", None);
+            m.destructive("Delete", Some("Delete"));
+        }
+        Hit::FrameTitle(_) => {
+            m.item("Rename", None);
+            m.item("Fit to nodes", None);
+            m.destructive("Delete frame", None);
+        }
+        Hit::Canvas => {
+            m.item("Add Node", Some("Tab"));
+            if state.can_paste {
+                m.item("Paste", Some("Ctrl+V"));
+            } else {
+                m.disabled("Paste", Some("Ctrl+V"));
+            }
+            m.item("Tidy", Some("Ctrl+L"));
+            m.item("Frame All", Some("F"));
+            if state.has_selection {
+                m.item("Add frame", None);
+            }
+        }
+    }
+}
+
+/// The items of a node's context menu.
+fn node_menu(m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>, state: &MenuState) {
+    m.item("View", Some("Double-click"));
+    m.item("Pin", Some("Ctrl+P"));
+    m.item("Bypass", Some("Ctrl+E"));
+    preview_menu(m, state.preview_mode);
+    m.separator();
+    m.item("Duplicate", Some("Ctrl+D"));
+    m.item("Copy", Some("Ctrl+C"));
+    m.item(REPLACE_ITEM, None);
+    m.item(note::menu_item(state.has_note), None);
+    m.item("Add frame", None);
+    m.destructive("Delete", Some("Delete"));
+    m.separator();
+    m.item(COPY_PARAMS_ITEM, None);
+    if state.can_paste_params {
+        m.item(replace::PASTE_LABEL, None);
+    } else {
+        m.disabled(replace::PASTE_LABEL, None);
+    }
+    m.item("Reset", None);
+    m.item("Help", Some("F1"));
 }
 
 /// The card menu's Card preview check item and, while it is on, the five modes (HL19).
