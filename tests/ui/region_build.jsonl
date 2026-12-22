@@ -1,7 +1,8 @@
 # A9 Build tab: draw a region on the area map, plan it, build it in a child process, wait for
 # the end and find the output files; then start a larger build and cancel it, which leaves an
-# incomplete manifest. While a child runs the app previews with one evaluation thread
-# (/panels/build/app_eval_threads), stays responsive (largest frame gap) and app plus child
+# incomplete manifest, and Resume continues it from its journal (the finished tiles are skipped).
+# While a child runs the app previews with one evaluation thread (/panels/build/app_eval_threads),
+# stays responsive (largest frame gap) and app plus child
 # stay under the shared memory budget (/panels/build/build/rss).
 # Needs the terrane command: TERRANE_CLI=<path to terrane> (or a terrane next to terrane-app).
 # Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run). The cancel
@@ -73,6 +74,17 @@
 {"wait": {"frames": 3}}
 {"screenshot": "region_build_cancelled_dark.png"}
 {"dump_ui": "region_build_cancelled.json"}
+{"caption": "Resume continues the cancelled build: the journal's tiles are skipped", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/build/can_resume", "eq": true}, {"target": {"label": "Resume", "role": "button", "pane": "inspector"}, "exists": true}]}}
+{"click": {"label": "Resume", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "running"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/build/build/tiles_skipped", "ge": 16}}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/build/can_resume", "eq": false}, {"state": "/panels/build/build/tiles_finished", "ge": 16}]}}
+{"wait": {"frames": 2}}
+{"screenshot": "region_build_resumed_dark.png"}
+{"action": "build.cancel"}
+{"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "cancelled"}}, "timeout": 120}
+{"assert": {"state": "/panels/build/can_resume", "eq": true}}
 {"caption": "Light theme", "seconds": 2}
 {"action": "view.theme"}
 {"wait": {"frames": 5}}

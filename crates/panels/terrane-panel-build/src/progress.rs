@@ -193,6 +193,11 @@ impl TileGrid {
         }
     }
 
+    /// Finished tiles taken from the journal of an earlier run (a resume).
+    pub fn skipped_tiles(&self) -> usize {
+        self.skipped.iter().filter(|&&s| s).count()
+    }
+
     /// Tiles whose every layer is finished.
     pub fn finished_tiles(&self) -> usize {
         self.finished_layers
@@ -434,6 +439,8 @@ mod tests {
         assert_eq!(g.state(0, 1), TileState::Skipped);
         assert_eq!(g.state(9, 9), TileState::Pending);
         assert_eq!(g.finished_tiles(), 1);
+        g.finish(1, 1, false);
+        assert_eq!((g.finished_tiles(), g.skipped_tiles()), (2, 1));
     }
 
     #[test]

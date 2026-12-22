@@ -225,3 +225,118 @@ fn a_build_without_the_command_is_refused_with_a_message() {
         "{p:#}"
     );
 }
+
+#[test]
+fn a_cancelled_build_resumes_with_its_journal_and_a_new_build_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 300));
+    assert_eq!(
+        probe(&mut core)["can_resume"],
+        false,
+        "nothing to resume yet"
+    );
+    core.app_mut().queue(Action::Build);
+    run_until(&mut core, &ctx, |p| p["build"]["phase"] == "sweep");
+    assert_eq!(probe(&mut core)["can_resume"], false, "not while it runs");
+    core.app_mut().queue(Action::CancelBuild);
+    let cancelled = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    assert_eq!(cancelled["can_resume"], true);
+    core.extensions()
+        .get_or_default::<BuildState>()
+        .request_resume();
+    run_until(&mut core, &ctx, |p| p["build"]["phase"] == "sweep");
+    core.app_mut().queue(Action::CancelBuild);
+    run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    let builds: Vec<&str> = args.lines().filter(|l| l.starts_with("build ")).collect();
+    assert_eq!(builds.len(), 2, "{args}");
+    assert!(!builds[0].contains("--resume"), "{}", builds[0]);
+    assert!(builds[1].contains("--resume"), "{}", builds[1]);
+}
+
+#[test]
+fn a_resume_into_another_output_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 300));
+    core.app_mut().queue(Action::Build);
+    run_until(&mut core, &ctx, |p| p["build"]["phase"] == "sweep");
+    core.app_mut().queue(Action::CancelBuild);
+    run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    let st = core.extensions().get_or_default::<BuildState>();
+    st.editor.profile.out_dir = dir.path().join("elsewhere").display().to_string();
+    st.request_resume();
+    frame(&mut core, &ctx);
+    let p = probe(&mut core);
+    assert_eq!(p["can_resume"], false);
+    assert_eq!(p["state"], "finished", "no new child: {p:#}");
+    assert!(
+        p["message"].as_str().unwrap_or("").contains("resume"),
+        "{p:#}"
+    );
+}
+
+#[test]
+fn a_built_in_profile_picked_in_the_tab_shows_in_the_toolbar() {
+    use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    let final_8k = PROFILES.iter().position(|n| *n == "Final 8K").unwrap();
+    // a document without saved profiles: the pop-up lists the built-in ones
+    let app = AppState::new(Arc::new(Registry::new()));
+    let mut st = core.extensions().remove::<BuildState>().unwrap();
+    st.pick_profile(&app, core.extensions(), final_8k);
+    core.extensions().insert(st);
+    frame(&mut core, &ctx);
+    assert_eq!(
+        probe(&mut core)["profile"],
+        "Final 8K",
+        "the next frame keeps it"
+    );
+    assert_eq!(
+        core.extensions().get_or_default::<BuildProfileChoice>().0,
+        final_8k
+    );
+}
+
+#[test]
+fn a_saved_profile_missing_from_the_next_document_falls_back_to_the_toolbars() {
+    use terrane_core::build::profile::BuildProfile;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    let mut mine = BuildProfile::built_in().swap_remove(0);
+    mine.name = "Mine".into();
+    mine.tile = 256;
+    core.app_mut().doc.project.settings.insert(
+        "build_profiles".into(),
+        serde_json::json!([serde_json::to_value(&mine).unwrap()]),
+    );
+    frame(&mut core, &ctx);
+    let saved_index = BuildProfile::built_in().len();
+    let mut st = core.extensions().remove::<BuildState>().unwrap();
+    st.select_profile(core.app(), saved_index);
+    core.extensions().insert(st);
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["profile"], "Mine");
+    // another document without saved profiles
+    let project = Project::load(&fixture()).unwrap().project;
+    core.app_mut().doc = Document::from_project(project, None);
+    frame(&mut core, &ctx);
+    let p = probe(&mut core);
+    assert_eq!(
+        p["profile"], "Draft 1K",
+        "the toolbar's profile, not another one: {p:#}"
+    );
+    assert_ne!(
+        core.extensions()
+            .get_or_default::<BuildState>()
+            .editor
+            .selected,
+        saved_index
+    );
+}

@@ -22,13 +22,14 @@ use terrane_app_core::action::Action;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::home_dir;
 use terrane_app_core::panel::AppCtx;
+use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
 use terrane_core::build::export::OUTPUT_TAG;
 use terrane_core::build::profile::{BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::NodeId;
-use terrane_panel_sidebar::toolbar::BuildProfileChoice;
+use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
 use terrane_ui_kit::tokens::Status;
 
 use crate::PANEL_ID;
@@ -51,6 +52,18 @@ pub const REPAINT_WHILE_RUNNING: Duration = Duration::from_millis(200);
 pub const LOG_LINES: usize = 400;
 /// Folder under the system's temporary folder for the document snapshots.
 pub const SNAPSHOT_DIR: &str = "terrane-build";
+
+/// The command's flag that continues a cancelled build from its journal.
+pub const RESUME_FLAG: &str = "--resume";
+
+/// How a build child starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    /// A new build (an earlier journal in the output folder is removed by the command).
+    Fresh,
+    /// Continue the journal of a cancelled or stopped build.
+    Resume,
+}
 
 /// The estimate shown in the tab.
 #[derive(Default)]
@@ -86,6 +99,16 @@ impl BuildRun {
     pub fn running(&self) -> bool {
         !self.run.finished()
     }
+
+    /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
+    /// can continue it (plan 2.5 "Journal and resume").
+    pub fn resumable(&self) -> bool {
+        !self.running()
+            && matches!(
+                self.progress.outcome,
+                Some(Outcome::Cancelled | Outcome::Stopped(_))
+            )
+    }
 }
 
 /// The Build tab's state (one per window, in `Extensions`).
@@ -100,6 +123,8 @@ pub struct BuildState {
     pub builds_started: u64,
     /// The toolbar's profile choice seen last.
     seen_choice: Option<usize>,
+    /// The names of the profile pop-up seen last (they change with the document's saved ones).
+    seen_names: Vec<String>,
     /// What the estimate was planned for: (document revision, profile).
     planned_for: Option<(u64, BuildProfile)>,
     /// When the inputs of the estimate last changed.
@@ -107,6 +132,8 @@ pub struct BuildState {
     pub(crate) tab_drawn_at: Option<Instant>,
     last_frame: Option<Instant>,
     last_rss: Option<Instant>,
+    /// Resume was asked for (the tab's button); taken by the next tick.
+    resume_requested: bool,
     /// A message for the tab (a refusal or a start failure).
     pub message: Option<(Status, String)>,
     /// The `terrane` command, looked up once.
@@ -117,6 +144,7 @@ impl BuildState {
     /// The per-frame work (see the module documentation).
     pub fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
         self.follow_toolbar(cx);
+        self.follow_saved_profiles(cx);
         self.take_actions(cx);
         self.poll_plan();
         self.poll_build(cx);
@@ -160,9 +188,51 @@ impl BuildState {
         self.editor.load(&saved, index, app.prefs.perf.low_priority);
     }
 
+    /// The tab's profile pop-up picked entry `index`: load it and, when the toolbar lists a
+    /// profile of that name (the built-in ones), show it there too, so the toolbar never names
+    /// another profile than the one Build uses.
+    pub fn pick_profile(&mut self, app: &AppState, ext: &mut Extensions, index: usize) {
+        self.select_profile(app, index);
+        if let Some(i) = PROFILES.iter().position(|n| *n == self.editor.profile.name) {
+            *ext.get_or_default::<BuildProfileChoice>() = BuildProfileChoice(i);
+            self.seen_choice = Some(i);
+        }
+    }
+
     /// Start a build with the edited profile (refused with a message when it cannot start).
+    /// A fresh build removes the journal of an earlier unfinished build in the output folder.
     pub fn start_build(&mut self, cx: &mut AppCtx<'_>) {
-        match self.launch_build(cx) {
+        self.launch(cx, Launch::Fresh);
+    }
+
+    /// Whether the last build of this session can be resumed: it was cancelled or stopped, no
+    /// build runs and the edited profile still writes into its output folder.
+    pub fn can_resume(&self, app: &AppState) -> bool {
+        self.build
+            .as_ref()
+            .is_some_and(|b| b.resumable() && b.out_dir == self.out_dir(app))
+    }
+
+    /// Ask for [`Self::resume_build`] on the next frame (the tab's Resume button).
+    pub fn request_resume(&mut self) {
+        self.resume_requested = true;
+    }
+
+    /// Continue the last cancelled or stopped build (`terrane build --resume`): the finished
+    /// tiles in its journal are kept. The command refuses when the document or the profile
+    /// changed since (another build key).
+    pub fn resume_build(&mut self, cx: &mut AppCtx<'_>) {
+        if !self.can_resume(cx.app) {
+            let msg = "There is no cancelled build in this output folder to resume.".to_string();
+            cx.app.toast(Status::Warning, msg.clone());
+            self.message = Some((Status::Warning, msg));
+            return;
+        }
+        self.launch(cx, Launch::Resume);
+    }
+
+    fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
+        match self.launch_build(cx, how) {
             Ok(run) => {
                 self.builds_started += 1;
                 self.build = Some(run);
@@ -188,7 +258,7 @@ impl BuildState {
         let revision = cx.app.doc.revision();
         self.planned_for = Some((revision, self.editor.profile.clone()));
         self.changed_at = None;
-        self.plan = match self.spawn_child(cx, ChildMode::Plan) {
+        self.plan = match self.spawn_child(cx, ChildMode::Plan, Launch::Fresh) {
             Ok((run, _, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
             Err(msg) => PlanState::Failed(msg),
         };
@@ -247,7 +317,37 @@ impl BuildState {
         self.seen_choice = Some(choice);
     }
 
+    /// The document's saved profiles changed (another document, or an undone save): keep the
+    /// edited saved profile selected by its name, or go back to the toolbar's profile when the
+    /// document has no profile of that name. Without this the pop-up's index would point at
+    /// another profile (a missing entry was shown as the last built-in one, Region x4).
+    fn follow_saved_profiles(&mut self, cx: &mut AppCtx<'_>) {
+        let saved = saved_profiles(&cx.app.doc.project.settings);
+        let names = ProfileEditor::names(&saved);
+        if names == self.seen_names {
+            return;
+        }
+        self.seen_names = names;
+        if self.editor.selected < BuildProfile::built_in().len() {
+            return;
+        }
+        match self
+            .seen_names
+            .iter()
+            .position(|n| *n == self.editor.profile.name)
+        {
+            Some(i) => self.editor.selected = i,
+            None => {
+                let choice = cx.ext.get_or_default::<BuildProfileChoice>().0;
+                self.select_profile(cx.app, choice);
+            }
+        }
+    }
+
     fn take_actions(&mut self, cx: &mut AppCtx<'_>) {
+        if std::mem::take(&mut self.resume_requested) {
+            self.resume_build(cx);
+        }
         for a in cx.app.take_panel_actions(PANEL_ID) {
             let Ok(f) = a.into_any().downcast::<Forwarded>() else {
                 continue;
@@ -262,7 +362,7 @@ impl BuildState {
         }
     }
 
-    fn launch_build(&mut self, cx: &mut AppCtx<'_>) -> Result<BuildRun, String> {
+    fn launch_build(&mut self, cx: &mut AppCtx<'_>, how: Launch) -> Result<BuildRun, String> {
         if self.building() {
             return Err("A build is already running.".into());
         }
@@ -273,7 +373,7 @@ impl BuildState {
         if Self::output_nodes(cx.app).is_empty() {
             return Err("The document has no Output node. Add one to choose what to build.".into());
         }
-        let (run, out_dir, threads) = self.spawn_child(cx, ChildMode::Build)?;
+        let (run, out_dir, threads) = self.spawn_child(cx, ChildMode::Build, how)?;
         Ok(BuildRun {
             run,
             progress: BuildProgress::default(),
@@ -295,6 +395,7 @@ impl BuildState {
         &mut self,
         cx: &mut AppCtx<'_>,
         mode: ChildMode,
+        how: Launch,
     ) -> Result<(ChildRun, PathBuf, u32), String> {
         let program = self.cli().ok_or_else(|| {
             format!(
@@ -325,6 +426,9 @@ impl BuildState {
         let mut args = child_args(mode, &project, &profile_path, &out_dir, &settings);
         if mode == ChildMode::Build {
             args.extend(self.variants.args());
+            if how == Launch::Resume {
+                args.push(RESUME_FLAG.into());
+            }
         }
         let run = ChildRun::start(ChildSpec {
             program,
@@ -436,6 +540,7 @@ impl BuildState {
             "message": self.message.as_ref().map(|m| m.1.clone()),
             "plan": plan_probe(&self.plan),
             "plan_current": self.plan_is_current(app.doc.revision()),
+            "can_resume": self.can_resume(app),
             "build": self.build.as_ref().map(build_probe),
             "app_eval_threads": app.bridge.effective_threads(),
             "app_build_mode": app.bridge.build_running(),
@@ -500,7 +605,8 @@ fn outcome_toast(b: &BuildRun) -> (Status, String) {
         ),
         Some(Outcome::Cancelled) => (
             Status::Warning,
-            "Build cancelled. Finished tiles are kept for a resume.".into(),
+            "Build cancelled. Resume continues it with the finished tiles; Build starts again."
+                .into(),
         ),
         Some(Outcome::Stopped(m)) => (Status::Warning, format!("Build stopped: {m}")),
         Some(Outcome::Failed(m)) => (Status::Error, format!("Build failed: {m}")),
@@ -541,6 +647,7 @@ fn build_probe(b: &BuildRun) -> Value {
         "total": p.total,
         "percent": (p.fraction() * 100.0).round(),
         "tiles_finished": p.grid.finished_tiles(),
+        "tiles_skipped": p.grid.skipped_tiles(),
         "grid": [p.grid.cols, p.grid.rows],
         "outcome": p.outcome.as_ref().map(Outcome::name),
         "files": p.files,

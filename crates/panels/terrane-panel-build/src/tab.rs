@@ -67,8 +67,11 @@ pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
 
 /// The sections of the tab, top to bottom.
 fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
+    let can_resume = st.can_resume(cx.app);
     if let Some(b) = &st.build {
-        run_section(ui, cx, b);
+        if run_section(ui, cx, b, can_resume) {
+            st.request_resume();
+        }
         ui.add_space(SECTION_GAP);
     }
     if let Some((status, msg)) = st.message.clone() {
@@ -167,7 +170,7 @@ fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) -> boo
     });
     let loaded = picked != st.editor.selected;
     if loaded {
-        st.select_profile(cx.app, picked);
+        st.pick_profile(cx.app, cx.ext, picked);
     }
     text_row(ui, "Name", &mut st.editor.profile.name, "Profile name");
     let can_save = st.editor.can_save() && st.editor.edited;
@@ -585,8 +588,9 @@ fn build_button(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &BuildState) {
     }
 }
 
-/// The running or last build: progress, tile grid and its buttons.
-fn run_section(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun) {
+/// The running or last build: progress, tile grid and its buttons. Returns whether Resume was
+/// clicked.
+fn run_section(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool) -> bool {
     controls::section_header(ui, "Build");
     let p = &b.progress;
     if let Some(o) = &p.outcome {
@@ -616,8 +620,9 @@ fn run_section(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun) {
         caption(ui, text);
     }
     tile_grid(ui, b);
-    run_buttons(ui, cx, b);
+    let resume = run_buttons(ui, cx, b, can_resume);
     log_disclosure(ui, b);
+    resume
 }
 
 fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
@@ -632,7 +637,8 @@ fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
         ),
         Outcome::Cancelled => (
             Status::Warning,
-            "Build cancelled. Finished tiles are kept for a resume.".into(),
+            "Build cancelled. Resume continues it with the finished tiles; Build starts again."
+                .into(),
         ),
         Outcome::Stopped(m) => (Status::Warning, format!("Build stopped: {m}")),
         Outcome::Failed(m) => (Status::Error, format!("Build failed: {m}")),
@@ -641,8 +647,17 @@ fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
     ui.add_space(4.0);
 }
 
-fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun) {
+/// Cancel (while running), Resume (after a cancel or stop) and Open folder. Returns whether
+/// Resume was clicked.
+fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool) -> bool {
+    let mut resume = false;
     ui.horizontal(|ui| {
+        if can_resume {
+            let r = ui
+                .add(Button::new("Resume").icon(Icon::Play).dense(true))
+                .on_hover_text("Continue this build; its finished tiles are kept.");
+            resume = r.clicked();
+        }
         if b.running() {
             let r = ui.add(
                 Button::new("Cancel")
@@ -663,6 +678,7 @@ fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun) {
             cx.app.queue(Action::OpenBuildFolder);
         }
     });
+    resume
 }
 
 fn log_disclosure(ui: &mut Ui, b: &BuildRun) {
