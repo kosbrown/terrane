@@ -152,10 +152,8 @@
 {"wait": {"frames": 2}}
 {"assert": {"state": "/panels/graph/zoom", "eq": 100}}
 {"caption": "A larger graph: frame all stays at 50 % around the viewed node", "seconds": 2}
-{"assert": {"state": "/doc/dirty", "eq": true}, "comment": "undone edits still count as changes"}
+{"assert": {"all": [{"state": "/doc/dirty", "eq": false}, {"state": "/title", "eq": "Trial landscape - Terrane"}]}, "comment": "every edit undone: back to the opened state, no unsaved mark (HIG item 1)"}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m2/N12.terrane"}}
-{"wait": {"until": {"target": {"label": "Discard changes", "role": "button"}}}, "timeout": 5}
-{"click": {"label": "Discard changes", "role": "button"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
 {"wait": {"frames": 3}}
 {"assert": {"all": [{"state": "/panels/graph/zoom", "ge": 50}, {"state": "/panels/graph/drawn/text", "eq": true}, {"state": "/panels/graph/titles", "gt": 0}]}}
