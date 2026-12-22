@@ -134,13 +134,15 @@ the run report or the manifest that the kernel really ran on the GPU.
 ### A6. Cost model (`gpu::cost`)
 
 - `trait CostModel: Send + Sync { fn prefers_gpu(&self, k: &GpuKernelSpec, ref_px: u64, bytes_up: u64, bytes_down: u64) -> bool; }`
+  and `fn gpu_ns(&self, k, px, bytes_up, bytes_down) -> Option<f64>` (default `None`; B2, M3): the GPU
+  time of a job in nanoseconds for the build time estimate.
 - `StaticCost`: `ref_px >= min_px^2` (`StaticCost::qualifies`).
 - `CostTable { kernels: BTreeMap<"type_id@kernel_version", KernelCost { gpu_ns_per_px, cpu_wall_ns_per_px }>,
   up_rate, down_rate (bytes/s), t_fixed_ns }` (serde). `times(k, px, up, down) -> Option<(t_gpu, t_cpu)>`
   with `t_gpu = t_fixed + up/up_rate + px*gpu_ns_per_px + down/down_rate`, `t_cpu = px*cpu_wall_ns_per_px`.
   Its `CostModel` impl: `t_gpu < GPU_ADVANTAGE (0.7) * t_cpu`; the static rule for a kernel without a
-  usable calibration. GP2 fills a `CostTable` from the calibration; B2 reads costs only through
-  `CostModel`.
+  usable calibration; its `gpu_ns` is the `t_gpu` of `times`. GP2 fills a `CostTable` from the
+  calibration; B2 reads costs only through `CostModel`.
 
 ### A7. Executor (`gpu::types`)
 
@@ -335,3 +337,7 @@ of each for tests.
   (B2.1). Target of plan 2.10 for the horizon scan confirmed on lavapipe: 2/255 at most, no
   outlier (measured max 1.2e-7). With GP4b merged, part B is **FROZEN**: only additive changes
   from now on, through I0 (plan 2.10).
+- 2026-12-22 B2 (recorded by the M3 cross-pack verifier): part A gets `CostModel::gpu_ns` with a
+  default (`None`), implemented by `CostTable` as `t_gpu` of `times`; the build planner reads the
+  GPU time of a tile through it (plan 2.5 "Build time"). Additive: every existing `CostModel` keeps
+  compiling and deciding as before.
