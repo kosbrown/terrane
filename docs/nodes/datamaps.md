@@ -310,6 +310,13 @@ resolution S (the project's context resolution, at most 2048 px across the world
     ground the flow keeps to the steepest way down, so wet lines in gullies are sharp; on flat
     ground it spreads widely.
   - *Fixed*: exponent 1.1 everywhere (Freeman 1991; the result of this node before HR8).
+- **Flow accumulation** (M3, HL6): how the upslope area adds up the water (it changes only the
+  Wetness index).
+  - *Routed* (default): exact accumulation in topological order; the result before M3.
+  - *Stochastic*: the mean of random walks along the same multiple-flow split
+    (`ops::flow::stochastic`, after McDonald and Cordonnier 2026, ACM TOG 45(4)); on average
+    the same area, with grainy, braided wet lines that change with the seed. Slower (seconds at
+    S = 1024).
 
 Input: **Height**. Outputs:
 

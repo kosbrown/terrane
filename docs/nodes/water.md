@@ -139,6 +139,17 @@ Settings:
     On steep ground the flow keeps to the steepest way down and the flow lines are sharp; on
     flat ground it spreads widely.
   - *Fixed*: exponent 1.1 everywhere (Freeman 1991), the result before M2.5 bit for bit.
+- **Flow accumulation** (M3, HL6): how the `flow` map adds up the water from upslope.
+  - *Routed* (default): every cell passes its water on exactly along the multiple-flow split,
+    in topological order; the result before M3 bit for bit.
+  - *Stochastic*: random walks along the same split (`ops::flow::stochastic`, after McDonald
+    and Cordonnier 2026, "Stochastic Geomorphological Transport for Terrain Erosion
+    Simulation", ACM TOG 45(4)). Walks start in every 4 x 4 pixel block of the simulation grid
+    (4 per block, the start cell picked by rain weight), step to one lower neighbour picked
+    with the split's probabilities, and deposit their water on every cell they pass. The sum
+    divided by the walk count has the Routed map as its mean; the map is grainy and braided
+    and changes with the seed. Slower: the work grows with the length of the flow paths
+    (seconds at S = 1024).
 - **Shore band**: shore distance is measured up to this far from the water line (at most
   63 pixels).
 - **Simulation resolution**.

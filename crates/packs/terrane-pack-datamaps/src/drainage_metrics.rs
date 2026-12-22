@@ -9,7 +9,9 @@
 //!   flood, outlets at the edges), routes the flow with multiple flow directions (Freeman 1991;
 //!   Flow spread Adaptive: exponent per cell from the steepest downslope gradient, Qin, Zhu,
 //!   Pei, Li, Zhou and Yang 2007, IJGIS 21(4), `ops::flow::routing::MfdExponent`; Fixed:
-//!   exponent 1.1, the result before HR8) and accumulates it: `a = cells * px` (the area of the cells upstream, the
+//!   exponent 1.1, the result before HR8) and accumulates it (Flow accumulation Routed: exactly
+//!   in topological order; Stochastic: the mean of random walks along the same graph, HL6,
+//!   `ops::flow::stochastic`, McDonald and Cordonnier 2026, ACM TOG 45(4)): `a = cells * px` (the area of the cells upstream, the
 //!   cell itself included, over the cell width). A filled depression takes the largest area of
 //!   its cells everywhere (the flow across a filled flat is an artefact of the fill). `eval` samples `ln a` bilinearly at each pixel
 //!   and takes the slope from the full-resolution height (Horn gradient, halo 1 px), so slopes
@@ -34,6 +36,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::flow::priority_flood::{Flooded, Grid, Outlets, priority_flood};
 use terrane_core::ops::flow::routing::{MFD_EXPONENT, MfdExponent, Router, mfd_with, route};
+use terrane_core::ops::flow::stochastic::{Accumulation, StochasticKey};
 use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::ops::{fmath, gradient, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -99,10 +102,22 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .help("How water divides among the lower neighbours. Adaptive: the steeper the ground, the more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: the same moderate spread everywhere (the result before this option existed)."),
+    ParamSpec::new(
+        "flow_accumulation",
+        "Flow accumulation",
+        ParamKind::Enum {
+            options: FLOW_ACCUMULATIONS,
+            default: "routed",
+        },
+    )
+    .help("How the upslope area adds up the water from upslope. Routed: every cell passes its water on exactly, split among its lower neighbours (smooth; the result before this option existed). Stochastic: water drops start all over the map and each runs down one random way, likelier down steeper ground; the area is their sum. On average it is the same as Routed, with a grainy, braided look that changes with the seed."),
 ];
 
 /// Options of `flow_spread` (HR8; names in docs/names.md).
 static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
+/// Options of `flow_accumulation` (HL6; names in docs/names.md).
+static FLOW_ACCUMULATIONS: &[(&str, &str)] = &[("routed", "Routed"), ("stochastic", "Stochastic")];
 
 pub static SPEC: NodeSpec = NodeSpec {
     // 2: HR8, adaptive MFD exponent by default.
@@ -135,6 +150,8 @@ pub struct Settings {
     pub max_width_m: f64,
     /// MFD exponent law of the upslope area.
     pub spread: MfdExponent,
+    /// The upslope area sums random walks (HL6) instead of the exact MFD accumulation.
+    pub stochastic: bool,
 }
 
 impl Settings {
@@ -158,6 +175,7 @@ impl Settings {
             depth_m,
             max_width_m,
             spread,
+            stochastic: p.choice("flow_accumulation")? == "stochastic",
         })
     }
 }
@@ -207,7 +225,12 @@ impl Node for DrainageMetrics {
             .field("height")
             .ok_or_else(|| NodeError::MissingInput("height".into()))?;
         let height = finite_heights(&channel0(height));
-        let ln_area = upslope_ln_area(&height, settings.spread)?;
+        let accumulation = if settings.stochastic {
+            Accumulation::Stochastic(StochasticKey::for_region(ctx.seed(), &height.region))
+        } else {
+            Accumulation::Routed
+        };
+        let ln_area = upslope_ln_area(&height, settings.spread, accumulation)?;
         ctx.cancelled()?;
         let valley_width = valley_width(&settings, &height, || ctx.cancelled())?;
         Ok(GlobalState::new(DrainageState {
@@ -252,18 +275,21 @@ fn finite_heights(height: &Field) -> Field {
 
 /// `ln a` on the grid of `height`: depressions filled, MFD flow (exponent law `spread`:
 /// [`MfdExponent::ADAPTIVE`] by default, `Fixed(`[`MFD_EXPONENT`]`)` for the result before HR8)
-/// accumulated from one cell each, `a = cells * px`. Every cell of a filled
+/// accumulated from one cell each with `accumulation` (exact or stochastic, HL6), `a = cells * px`. Every cell of a filled
 /// depression (a lake of the flood) gets the largest area of its lake: the routing across the
 /// flat lake surface is an artefact of the fill (straight parallel lines), while the water of
 /// the whole lake is the water that reaches it.
-pub fn upslope_ln_area(height: &Field, spread: MfdExponent) -> Result<Field, NodeError> {
+pub fn upslope_ln_area(
+    height: &Field,
+    spread: MfdExponent,
+    accumulation: Accumulation,
+) -> Result<Field, NodeError> {
     let region = height.region;
     let grid = Grid::of(&region)?;
     let flooded = priority_flood(height.data(), grid, &Outlets::EDGES)?;
     let (single, _) = route(&flooded.filled, grid, &Outlets::EDGES, &Router::D8)?;
     let graph = mfd_with(&flooded.filled, &single, &Outlets::EDGES, spread, region.px)?;
-    let order = graph.order()?;
-    let mut cells = graph.accumulate(&order, None)?;
+    let mut cells = accumulation.run(&graph, None)?;
     spread_over_lakes(&flooded, &mut cells);
     let px = region.px;
     let ln_area: Vec<f32> = cells
@@ -427,6 +453,7 @@ mod tests {
             depth_m,
             max_width_m,
             spread: MfdExponent::ADAPTIVE,
+            stochastic: false,
         }
     }
 
@@ -460,7 +487,7 @@ mod tests {
         let r = Region::on_grid(10.0, 0, 0, 20, 20);
         let h = Field::from_fn(FieldKind::Height, r, |_, y, _| y as f32);
         for spread in [MfdExponent::ADAPTIVE, MfdExponent::Fixed(MFD_EXPONENT)] {
-            let a = upslope_ln_area(&h, spread).unwrap();
+            let a = upslope_ln_area(&h, spread, Accumulation::Routed).unwrap();
             let col = |y| a.get(10, y, 0).unwrap();
             assert!(
                 col(2) > col(10) && col(10) > col(17),
@@ -486,6 +513,37 @@ mod tests {
             Settings::from_params(&p).unwrap().spread,
             MfdExponent::Fixed(MFD_EXPONENT)
         );
+    }
+
+    /// HL6: Stochastic is read; its upslope area grows downstream like the routed one and has
+    /// about the same mean.
+    #[test]
+    fn stochastic_flow_accumulation_matches_routed_on_average() {
+        use terrane_core::params::ParamValue;
+        let raw = Params::new().with("flow_accumulation", ParamValue::Enum("stochastic".into()));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        assert!(Settings::from_params(&p).unwrap().stochastic);
+        let r = Region::on_grid(10.0, 0, 0, 40, 40);
+        let h = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            y as f32 + 0.3 * (x as f32 - 20.0).abs()
+        });
+        let key = StochasticKey::for_region(5, &r);
+        let routed = upslope_ln_area(&h, MfdExponent::ADAPTIVE, Accumulation::Routed).unwrap();
+        let stoch =
+            upslope_ln_area(&h, MfdExponent::ADAPTIVE, Accumulation::Stochastic(key)).unwrap();
+        assert_ne!(routed.data(), stoch.data());
+        let col = |y| stoch.get(20, y, 0).unwrap();
+        assert!(col(2) > col(20) && col(20) > col(37));
+        // The mean of the area (not of its logarithm: single walks make `ln a` grainy).
+        let mean = |f: &Field| {
+            f.data()
+                .iter()
+                .map(|&v| fmath::exp64(v as f64))
+                .sum::<f64>()
+                / 1600.0
+        };
+        let (a, b) = (mean(&routed), mean(&stoch));
+        assert!((a / b - 1.0).abs() < 0.05, "{a} vs {b}");
     }
 
     #[test]
