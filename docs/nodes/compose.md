@@ -1,13 +1,14 @@
 # Pack compose (N08)
 
-Nodes that put terrains together: stack layers, move a field, and move detail from one terrain
-onto another. All nodes run on the CPU; the CPU result is the reference.
+Nodes that put terrains together: stack layers, move a field, move detail from one terrain
+onto another, and stamp shapes at many points. All nodes run on the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Speed (1 thread, test build) | Notes |
 |---|---|---|---|---|
 | Layer Stack | `compose.layer_stack` | Pull | about 90 ns/px per layer (125 with 8 layers) | outputs `height`, `coverage_0..7` |
 | Placement | `compose.placement` | Pull | about 60 ns/px per connected input (bicubic), 35 bilinear, 30 nearest | inputs `height`, `mask`, `scalar`, `color` |
 | Detail Transfer | `compose.detail_transfer` | Halo | 65 ns/px plain, 210 with Match amplitude or Slope adapt, 650 at a 30 px detail scale | keeps the target volume in Add mode |
+| Point Stamp | `compose.point_stamp` | Pull | at most about 50 ns/px with the fixture's stamps (release CLI, 1 thread, 2048 px, PNG writing included) | inputs `height`, `points`, `path`, `shape` |
 
 Speeds: 1024 x 1024 pixels of 16 m on the 4-core development machine, one thread
 (`cargo test -p terrane-pack-compose --test speed -- --ignored --nocapture`). The nodes are not
@@ -115,3 +116,58 @@ the border can move volume across it.
 Reach (halo): `2 r + r2 + 1` pixels with `r = ceil(3 * scale / px)` and `r2` the same for twice
 the scale; `2 r` when Match amplitude and Slope adapt are 0. Above 512 pixels the node runs on a
 coarser grid and its change is added back onto the full-resolution target (`DeltaOf(target)`).
+
+## Point Stamp
+
+Stamps a shape at many points: a crater field, a chain of islands, a field of cones, or any
+height you connect to **Shape**. The stamps go on top of the **Height** input (0 when nothing
+is connected).
+
+Where the stamps go:
+
+- **Points** connected: one stamp per point. The point's scale multiplies the radius and the
+  height (so the shape keeps its proportions), and its yaw turns an Input shape. Fragment Scatter
+  gives its fragment size in metres as the scale, so use a small Radius with it.
+- **Path** connected: one stamp every **Spacing** metres along each curve, from its start.
+- Both connected: both sets of stamps.
+- Neither connected: the node scatters its own points, at least **Spacing** apart (the shared
+  hash-grid Poisson scatter of `ops::scatter`, after Bridson 2007).
+
+Path and scatter stamps get a size between `1 - Size variation` and 1 of full size, from a hash
+of the stamp (**Seed** changes it).
+
+Parameters:
+
+- **Shape**: **Crater** is a bowl with a raised rim at half the radius and a blanket of ejecta
+  that thins out to the full radius. **Cone** (`1 - t`), **Dome** (`1 - t^2`) and **Island**
+  (`(1 - t^2)^3`, flat shores and a round top) are hills; `t` is the distance from the centre
+  over the radius. **Input** stamps the **Shape** input (see below).
+- **Blend**: **Max** keeps the highest raise and the deepest cut of all stamps at a place
+  (`max(0, s) + min(0, s)` over the stamps); the order of the points never matters, and two
+  stamps meet in a crease. **Add** sums the stamps, so overlapping hills grow together smoothly;
+  they are added in a fixed order (by a hash of the stamp centre), so the order of the points
+  does not matter here either.
+- **Radius**: radius of a stamp of scale 1, in metres.
+- **Height**: top of a hill, or the depth from the rim crest to the floor of a crater, for scale
+  1 (not shown for Input). Negative values turn the shape upside down (a crater becomes a
+  ring-walled mound, a cone a pit).
+- **Spacing**: stamp distance along a path and the smallest distance of the own scatter.
+- **Size variation**, **Seed**: see above.
+- **Source** (Input only): centre of the part of the Shape input that is stamped, in metres
+  from the world centre.
+
+The crater follows the shape of fresh simple craters: the rim stands 0.18 of the depth above the
+ground (Pike 1977: rim height about 0.036 D, depth about 0.196 D) and the ejecta thins with
+`(r / R)^-3` (McGetchin, Settle and Head 1973). A natural crater's rim diameter is about 5 times its
+depth; with the rim at half the Radius, that is a Radius of about 5 x Height.
+
+**Input shape.** The Shape input is read in a disc of **Radius** around the **Source** point and
+copied onto every stamp, moved to the point, turned by its yaw and scaled by its scale (the
+values too are multiplied by the scale). The outer 30 % of the disc fades to 0, so a stamp never
+leaves a step at its edge. The window is read on a level of at most 1024 pixels across, so a
+very fine request reads the shape somewhat coarser.
+
+Reach: the base height is read on the request region only; the Shape input on its source window,
+which does not depend on the request. Points and paths are whole-world data, and the own scatter
+is tile-invariant, so tiles give the same bits as the whole. A request may meet at most about a
+million stamps; a clear error asks for a larger Spacing or a smaller Radius beyond that.

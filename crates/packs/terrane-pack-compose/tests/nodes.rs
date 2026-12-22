@@ -5,18 +5,24 @@
 //! fixed layer list, so every rule (determinism, tiles at an odd offset, declared regions,
 //! cancel, finite at the far corner of a 256K grid ...) runs on a rotated placement. The random
 //! parameter sets of the harness still vary the edge mode, the filter and the z values.
+//!
+//! HL9: Point Stamp with a fixed shape and blend, and once without its Points and Path inputs
+//! (the harness connects every input of a spec, so only a spec without them runs the node's own
+//! scatter through every rule).
 
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
+use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
+use terrane_core::node::InputRequest;
 use terrane_core::node::{ConformanceCfg, InputPlan, Node};
 use terrane_core::params::{ParamValue, Params, Transform2D};
 use terrane_core::region::Region;
-use terrane_core::spec::NodeSpec;
+use terrane_core::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
-use terrane_pack_compose::{detail_transfer, layer_stack, placement};
+use terrane_pack_compose::{detail_transfer, layer_stack, placement, point_stamp};
 use terrane_testkit::cfg::Tier;
 use terrane_testkit::conformance::{Checker, Rule};
 
@@ -25,7 +31,24 @@ enum Which {
     Placement,
     Stack,
     Detail,
+    Stamp,
+    StampScatter,
 }
+
+/// Point Stamp without the Points and Path inputs: it stamps at its own scatter.
+static STAMP_SCATTER_SPEC: NodeSpec = NodeSpec {
+    help: "Point Stamp at its own scatter (test wrapper).",
+    params: point_stamp::PARAMS,
+    inputs: &[
+        InputSpec::new("height", "Height", PortKind::Height).optional(),
+        InputSpec::new("shape", "Shape", PortKind::Height).optional(),
+    ],
+    outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+    locality: Locality::Pull,
+    maskable: true,
+    primary: Some(("height", "height")),
+    ..NodeSpec::new("compose.point_stamp", "Point Stamp", "Compose")
+};
 
 /// The node `which` with `fix` applied to its parameters.
 struct Fixed {
@@ -47,6 +70,8 @@ impl Node for Fixed {
             Which::Placement => &placement::SPEC,
             Which::Stack => &layer_stack::SPEC,
             Which::Detail => &detail_transfer::SPEC,
+            Which::Stamp => &point_stamp::SPEC,
+            Which::StampScatter => &STAMP_SCATTER_SPEC,
         }
     }
 
@@ -63,6 +88,11 @@ impl Node for Fixed {
             Which::Placement => placement::Placement.input_regions(&p, out, w),
             Which::Stack => layer_stack::LayerStack.input_regions(&p, out, w),
             Which::Detail => detail_transfer::DetailTransfer.input_regions(&p, out, w),
+            Which::Stamp => point_stamp::PointStamp.input_regions(&p, out, w),
+            Which::StampScatter => match point_stamp::PointStamp.input_regions(&p, out, w) {
+                InputPlan::Explicit(v) => InputPlan::Explicit(own_inputs(v)),
+                plan => plan,
+            },
         }
     }
 
@@ -72,6 +102,7 @@ impl Node for Fixed {
             Which::Placement => placement::eval_with(ctx, &p),
             Which::Stack => layer_stack::eval_with(ctx, &p),
             Which::Detail => detail_transfer::eval_with(ctx, &p),
+            Which::Stamp | Which::StampScatter => point_stamp::eval_with(ctx, &p),
         }
     }
 
@@ -81,6 +112,13 @@ impl Node for Fixed {
             _ => ConformanceCfg::for_locality(self.spec().locality),
         }
     }
+}
+
+/// The requests of the inputs [`STAMP_SCATTER_SPEC`] has.
+fn own_inputs(v: Vec<InputRequest>) -> Vec<InputRequest> {
+    v.into_iter()
+        .filter(|q| STAMP_SCATTER_SPEC.inputs.iter().any(|i| i.id == q.input))
+        .collect()
 }
 
 fn t2(translate: [f64; 2], rotate_deg: f64, scale: [f64; 2]) -> ParamValue {
@@ -217,4 +255,44 @@ fn detail_transfer_keeps_volume_with_match_and_slope_adapt() {
     println!("Detail Transfer, match 1, slope adapt 1\n{}", rep.summary());
     assert!(rep.is_ok(), "{}", rep.summary());
     assert!(rep.passed(Rule::Volume), "{}", rep.summary());
+}
+
+/// HL9: craters joined by Max at the fixture points and along the fixture paths.
+#[test]
+fn point_stamp_craters_with_max() {
+    check(
+        Which::Stamp,
+        |p| {
+            p.set("shape", e("crater"));
+            p.set("blend", e("max"));
+        },
+        "Point Stamp: crater, max",
+    );
+}
+
+/// HL9: the Shape input stamped with Add (fixed order) at points and along paths.
+#[test]
+fn point_stamp_input_shape_with_add() {
+    check(
+        Which::Stamp,
+        |p| {
+            p.set("shape", e("input"));
+            p.set("blend", e("add"));
+            p.set("source", ParamValue::Vec2([-1500.0, 2200.0]));
+        },
+        "Point Stamp: input shape, add",
+    );
+}
+
+/// HL9: islands at the node's own scatter (no Points or Path input).
+#[test]
+fn point_stamp_islands_at_its_own_scatter() {
+    check(
+        Which::StampScatter,
+        |p| {
+            p.set("shape", e("island"));
+            p.set("blend", e("max"));
+        },
+        "Point Stamp: islands at its own scatter",
+    );
 }
