@@ -3,3 +3,4 @@
 pub mod format;
 pub mod migrate;
 pub mod resources;
+pub mod spec;

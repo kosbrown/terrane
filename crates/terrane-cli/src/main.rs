@@ -440,6 +440,9 @@ pub enum Command {
     /// Exports for other programs.
     #[command(subcommand)]
     Export(ExportCommand),
+    /// The compact graph spec for scripts: write, check, make a project (HL16).
+    #[command(subcommand)]
+    Spec(cmd::spec::SpecCommand),
 }
 
 #[derive(Subcommand, Debug)]
@@ -518,6 +521,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Palette(PaletteCommand::Extract(a)) => cmd::palette::main(&a),
         Command::Render(a) => cmd::render::main(&a),
         Command::Gpu(c) => cmd::gpu::main(&c),
+        Command::Spec(c) => cmd::spec::main(&c),
         Command::Export(ExportCommand::Tempestarium { .. }) => not_yet("export tempestarium", "X1"),
     }
 }
