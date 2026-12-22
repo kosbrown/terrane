@@ -446,12 +446,17 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
             layers.push(OutputLayer::new(id, "color", FieldKind::Color));
         }
     }
-    Ok(PlannedOutput {
+    let planned = PlannedOutput {
         node: id,
         label: doc.label.clone().unwrap_or_else(|| spec.label.to_string()),
         settings,
         layers,
-    })
+    };
+    // Refused before the sweep, not after hours of evaluation.
+    match planned.unavailable() {
+        Some(msg) => Err(PlanError::Output { node: id, msg }),
+        None => Ok(planned),
+    }
 }
 
 /// Point sets are evaluated once on the build region, coarsened to at most 8192 pixels per

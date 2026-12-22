@@ -11,10 +11,10 @@
 //! their stable ids, listed in `terrane-pack-basic/src/output.rs`. terrane-core cannot depend on
 //! a pack, so the typed form is repeated here; the ids and option ids are the interface.
 //!
-//! Tile-set layouts are written by B3's tile-set writer (`io/tiles_out.rs`); until it exists
-//! this module refuses them with [`ExportError::NotAvailable`]. The Splat RGBA and Normal map
-//! layouts (HL1) are written by [`crate::build::export_splat`], the Adaptive mesh layout (HL10)
-//! by [`crate::build::export_mesh`].
+//! Tile-set layouts are written by B3's tile-set writer (`io/tiles_out.rs`) straight from the
+//! scratch store, in the pool and IO threads of [`ExportSource::threads`]. The Splat RGBA and
+//! Normal map layouts (HL1) are written by [`crate::build::export_splat`], the Adaptive mesh
+//! layout (HL10) by [`crate::build::export_mesh`].
 
 use crate::build::export_mesh::export_adaptive_mesh;
 use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
@@ -25,9 +25,13 @@ use crate::io::image_out::{
     ExrPrecision, FieldEncoding, PngLayout, PngRowWriter, encode_field, rgba8_from_field,
     u8_from_field, u16_from_field, write_tiff_u8,
 };
+use crate::io::manifest::ExportManifest;
 use crate::io::mesh_out::{GridMesh, GridMeshOptions};
 use crate::io::points_out::{write_points_csv, write_points_ply};
 use crate::io::raw::{RawFormat, RawSidecar, RawWriter};
+use crate::io::tiles_out::{
+    ExportFormat, ExportThreads, NamingTemplate, Samples, StoreSource, TileSetSpec, export_tile_set,
+};
 use crate::ops::resample::Filter;
 use crate::params::Params;
 use crate::points::PointSet;
@@ -158,6 +162,17 @@ fn option<T>(p: &Params, id: &str, parse: fn(&str) -> Option<T>) -> Result<T, St
     parse(s).ok_or_else(|| format!("unknown option `{s}` of `{id}`"))
 }
 
+/// A file name part (`name`, `naming`): a folder separator or `..` could write outside the
+/// output folder, so both are refused.
+fn file_part(id: &str, value: String) -> Result<String, String> {
+    if value.contains(['/', '\\', '\0']) || value.contains("..") {
+        return Err(format!(
+            "`{id}` must not contain folders or `..`: {value:?}"
+        ));
+    }
+    Ok(value)
+}
+
 /// An option that graphs saved before HL1 do not carry: absent means `default`.
 fn option_or<T>(
     p: &Params,
@@ -180,20 +195,21 @@ fn float_or(p: &Params, id: &str, default: f64) -> Result<f64, String> {
 }
 
 impl OutputSettings {
-    /// Read the settings from the normalised parameters of an Output node.
+    /// Read the settings from the normalised parameters of an Output node. A name or naming
+    /// pattern that would place files outside the output folder is refused.
     pub fn from_params(p: &Params) -> Result<Self, String> {
         let text = |id: &str| p.text(id).map(str::to_string).map_err(|e| e.to_string());
         let flag = |id: &str| p.bool(id).map_err(|e| e.to_string());
         Ok(Self {
             port: option(p, "port", OutPort::parse)?,
-            name: text("name")?,
+            name: file_part("name", text("name")?)?,
             format: option(p, "format", OutFormat::parse)?,
             depth: option(p, "depth", OutDepth::parse)?,
             layout: option(p, "layout", OutLayout::parse)?,
             tile_size: p.int("tile_size").map_err(|e| e.to_string())?.max(1) as u32,
             shared_edge: flag("shared_edge")?,
             y_up: flag("y_up")?,
-            naming: text("naming")?,
+            naming: file_part("naming", text("naming")?)?,
             normalization: option(p, "normalization", OutNorm::parse)?,
             skirt: flag("skirt")?,
             splat_preset: option_or(p, "splat_preset", SplatPreset::parse, SplatPreset::Unity)?,
@@ -369,14 +385,11 @@ impl PlannedOutput {
     /// Why this output cannot be written by this version (`None` when it can).
     pub fn unavailable(&self) -> Option<String> {
         let s = &self.settings;
-        if s.layout == OutLayout::Tiles {
-            return Some("tile sets are written by the tile-set writer, which is not part of this build yet; use a single file".into());
+        if s.layout == OutLayout::Tiles && (self.is_points() || s.is_mesh()) {
+            return Some("tile sets hold images; write meshes and points as a single file".into());
         }
         if s.format == OutFormat::Glb && s.layout != OutLayout::AdaptiveMesh {
             return Some("GLB mesh is written with the Adaptive mesh layout".into());
-        }
-        if s.format == OutFormat::Tiff && s.port == OutPort::Color {
-            return Some("colour TIFF is not written; use PNG, WebP or OpenEXR".into());
         }
         None
     }
@@ -398,6 +411,8 @@ pub struct ExportSource<'a> {
     /// The build region (the store's level 0).
     pub region: Region,
     pub out_dir: &'a Path,
+    /// The evaluation pool and IO threads the tile-set writer encodes and writes with.
+    pub threads: ExportThreads<'a>,
 }
 
 /// Write one Output node. `points` is the evaluated point set of a points output.
@@ -417,7 +432,8 @@ pub fn export_output(
         OutLayout::Splat => return export_splat(src, out),
         OutLayout::NormalMap => return export_normal_map(src, out),
         OutLayout::AdaptiveMesh => return export_adaptive_mesh(src, out),
-        OutLayout::Single | OutLayout::Tiles => {}
+        OutLayout::Tiles => return write_tile_set(src, out),
+        OutLayout::Single => {}
     }
     let rel = out.settings.file_name();
     let path = src.out_dir.join(&rel);
@@ -701,6 +717,9 @@ fn write_in_memory(
         (OutFormat::Webp, _) => {
             encode_field(&as_rgba(&f, norm)?, FieldEncoding::WebP { dither: true })?
         }
+        (OutFormat::Tiff, OutDepth::U8) if s.port == OutPort::Color => {
+            ExportFormat::Tiff(Samples::Rgba8 { dither: true }).encode_file(&f)?
+        }
         (OutFormat::Tiff, OutDepth::U8) => {
             let mut c = std::io::Cursor::new(Vec::new());
             write_tiff_u8(&mut c, f.w(), f.h(), &u8_from_field(&f, 0, norm, true)?)?;
@@ -731,6 +750,95 @@ fn write_in_memory(
     Ok(())
 }
 
+// ---- tile sets ----
+
+/// The naming template of a tile set when the Output node's `naming` is empty.
+pub const DEFAULT_TILE_NAMING: &str = "{name}_{x}_{y}";
+
+/// The tile-set writer's format for the Output node's format and depth (B3 handoff, "Mapping
+/// from ExportSettings"); the samples are quantised as in single files.
+fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportError> {
+    let s = &out.settings;
+    let colour = s.port == OutPort::Color;
+    Ok(match (s.format, s.depth) {
+        (OutFormat::Png, _) if colour => ExportFormat::PngRgba8 { dither: true },
+        (OutFormat::Png, OutDepth::U8) => ExportFormat::Png8 { norm, dither: true },
+        (OutFormat::Png, OutDepth::U16) => ExportFormat::Png16 { norm },
+        (OutFormat::Webp, _) => ExportFormat::WebP { dither: true },
+        (OutFormat::Exr, OutDepth::F16) => ExportFormat::Exr {
+            precision: ExrPrecision::F16,
+        },
+        (OutFormat::Exr, OutDepth::F32) => ExportFormat::Exr {
+            precision: ExrPrecision::F32,
+        },
+        (OutFormat::Tiff, _) if colour => ExportFormat::Tiff(Samples::Rgba8 { dither: true }),
+        (OutFormat::Tiff, OutDepth::U8) => ExportFormat::Tiff(Samples::U8 { norm, dither: true }),
+        (OutFormat::Tiff, OutDepth::U16) => ExportFormat::Tiff(Samples::U16 { norm }),
+        (OutFormat::Tiff, OutDepth::F32) => ExportFormat::Tiff(Samples::F32),
+        (OutFormat::Raw, OutDepth::U16) => ExportFormat::Raw {
+            format: RawFormat::R16,
+            norm,
+        },
+        (OutFormat::Raw, OutDepth::F32) => ExportFormat::Raw {
+            format: RawFormat::R32,
+            norm,
+        },
+        (fmt, d) => {
+            return Err(settings_error(
+                out,
+                format!("{} tiles cannot hold {} values", fmt.id(), d.id()),
+            ));
+        }
+    })
+}
+
+/// The Tiles layout: the stored layer cut into files by B3's tile-set writer. Every tile is
+/// listed with its placement (`col`, `row`, `x`, `y`, `w`, `h` in file pixels, `y` from the
+/// north), the node and the value range.
+fn write_tile_set(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+) -> Result<Vec<WrittenFile>, ExportError> {
+    let layer = out
+        .layers
+        .first()
+        .ok_or_else(|| settings_error(out, "no raster layer"))?;
+    let norm = raster_norm(src, out, &layer.layer)?;
+    let s = &out.settings;
+    let naming = match s.naming.trim() {
+        "" => DEFAULT_TILE_NAMING,
+        n => n,
+    };
+    let spec = TileSetSpec {
+        name: s.name_or_default().to_string(),
+        channel: s.port.id().to_string(),
+        naming: NamingTemplate::parse(naming)?,
+        tile_px: s.tile_size,
+        shared_edge: s.shared_edge,
+        y_up: s.y_up,
+        format: tile_format(out, norm)?,
+    };
+    let store_src = StoreSource::new(src.store, &layer.layer, 0)?.with_region(src.region)?;
+    let mut manifest = ExportManifest::default();
+    export_tile_set(&store_src, &spec, src.out_dir, src.threads, &mut manifest)?;
+    Ok(manifest
+        .files
+        .into_iter()
+        .map(|f| {
+            let mut meta = vec![
+                ("node".to_string(), serde_json::json!(out.node.0)),
+                ("range".to_string(), serde_json::json!([norm.lo, norm.hi])),
+            ];
+            meta.extend(f.meta);
+            WrittenFile {
+                rel: f.path,
+                format: f.format,
+                meta,
+            }
+        })
+        .collect())
+}
+
 /// A mask as an RGBA grey image (WebP is RGBA only); colour passes through.
 fn as_rgba(f: &Field, norm: Norm) -> Result<Field, ExportError> {
     if f.channels == 4 {
@@ -751,6 +859,7 @@ fn as_rgba(f: &Field, norm: Norm) -> Result<Field, ExportError> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::eval::threads::{EVAL_PREFIX, EvalPool, IoThreads};
     use crate::params::ParamValue;
     use crate::tile::codec::Codec;
     use crate::tile::store::{LayerSpec, StoreManifest, StoreOptions};
@@ -795,6 +904,16 @@ mod tests {
                 .is_err()
         );
         assert!(OutputSettings::from_params(&Params::new()).is_err());
+        for (id, bad) in [
+            ("name", "../escaped"),
+            ("name", "/tmp/abs"),
+            ("name", "a\\b"),
+            ("naming", "{name}/{x}_{y}"),
+            ("naming", "..{name}"),
+        ] {
+            let p = params(&[(id, ParamValue::Text(bad.into()))]);
+            assert!(OutputSettings::from_params(&p).is_err(), "{id} = {bad}");
+        }
         for f in [
             "png",
             "webp",
@@ -818,12 +937,14 @@ mod tests {
             vec![
                 LayerSpec::new("n1-height", FieldKind::Height, Codec::F32Lz4),
                 LayerSpec::new("n1-mask", FieldKind::Mask, Codec::F32Lz4),
+                LayerSpec::new("n1-color", FieldKind::Color, Codec::F32Lz4),
             ],
         );
         let store = TileStore::create(dir, m, StoreOptions::default()).unwrap();
         for (layer, kind) in [
             ("n1-height", FieldKind::Height),
             ("n1-mask", FieldKind::Mask),
+            ("n1-color", FieldKind::Color),
         ] {
             for ty in 0..store.manifest().tiles_y(0) {
                 for tx in 0..store.manifest().tiles_x(0) {
@@ -839,6 +960,13 @@ mod tests {
             }
         }
         store
+    }
+
+    fn threads() -> (EvalPool, IoThreads) {
+        (
+            EvalPool::new(EVAL_PREFIX, 2, 0).unwrap(),
+            IoThreads::start().unwrap(),
+        )
     }
 
     fn planned(pairs: &[(&str, ParamValue)], mask: bool) -> PlannedOutput {
@@ -862,11 +990,16 @@ mod tests {
         let store = store_with(&tmp.path().join("s"), region, |x, y| (x * 3 + y) as f32);
         let world = WorldInfo::default();
         let out_dir = tmp.path().join("out");
+        let (pool, io) = threads();
         let src = ExportSource {
             store: &store,
             world: &world,
             region,
             out_dir: &out_dir,
+            threads: ExportThreads {
+                pool: &pool,
+                io: &io,
+            },
         };
         let e = |s: &str| ParamValue::Enum(s.into());
         let cases: Vec<(Vec<(&str, ParamValue)>, bool)> = vec![
@@ -921,16 +1054,21 @@ mod tests {
         let region = Region::on_grid(4.0, 0, 0, 16, 16);
         let store = store_with(&tmp.path().join("s"), region, |x, _| x as f32);
         let world = WorldInfo::default();
+        let (pool, io) = threads();
         let src = ExportSource {
             store: &store,
             world: &world,
             region,
             out_dir: tmp.path(),
+            threads: ExportThreads {
+                pool: &pool,
+                io: &io,
+            },
         };
         let e = |s: &str| ParamValue::Enum(s.into());
-        let tiles = planned(&[("layout", e("tiles"))], false);
+        let mesh_tiles = planned(&[("layout", e("tiles")), ("format", e("obj"))], false);
         assert!(matches!(
-            export_output(&src, &tiles, None),
+            export_output(&src, &mesh_tiles, None),
             Err(ExportError::NotAvailable { .. })
         ));
         let bad = planned(&[("depth", e("f16"))], false);
@@ -955,5 +1093,107 @@ mod tests {
         let store = store_with(tmp.path(), region, |x, y| x as f32 - y as f32);
         let n = measured_range(&store, "n1-height").unwrap();
         assert_eq!((n.lo, n.hi), (-23.0, 39.0));
+    }
+
+    /// The Tiles layout writes B3 tile sets from the store; reassembled they equal the single
+    /// file, shared edges repeat the border column, and colour TIFF is RGBA.
+    #[test]
+    fn tile_sets_reassemble_to_the_single_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let region = Region::on_grid(4.0, 32, 16, 40, 24);
+        let store = store_with(&tmp.path().join("s"), region, |x, y| (x * 7 + y * 3) as f32);
+        let world = WorldInfo::default();
+        let out_dir = tmp.path().join("out");
+        let (pool, io) = threads();
+        let src = ExportSource {
+            store: &store,
+            world: &world,
+            region,
+            out_dir: &out_dir,
+            threads: ExportThreads {
+                pool: &pool,
+                io: &io,
+            },
+        };
+        let e = |s: &str| ParamValue::Enum(s.into());
+        let text = |s: &str| ParamValue::Text(s.into());
+        let single = planned(&[("format", e("raw")), ("depth", e("f32"))], false);
+        export_output(&src, &single, None).unwrap();
+        let whole = crate::io::raw::read_raw(&out_dir.join("terrain.r32"))
+            .unwrap()
+            .image;
+        let tiles = planned(
+            &[
+                ("format", e("raw")),
+                ("depth", e("f32")),
+                ("layout", e("tiles")),
+                ("tile_size", ParamValue::Int(16)),
+                ("shared_edge", ParamValue::Bool(true)),
+                ("name", text("t")),
+            ],
+            false,
+        );
+        let files = export_output(&src, &tiles, None).unwrap();
+        let images: Vec<&WrittenFile> = files.iter().filter(|f| f.format == "r32").collect();
+        // shared edge: tiles start every 15 px, so 3 columns and 2 rows
+        assert_eq!(images.len(), 6);
+        let meta = |f: &WrittenFile, k: &str| {
+            f.meta
+                .iter()
+                .find(|(m, _)| m == k)
+                .unwrap()
+                .1
+                .as_u64()
+                .unwrap() as u32
+        };
+        for f in &images {
+            let tile = crate::io::raw::read_raw(&out_dir.join(&f.rel))
+                .unwrap()
+                .image;
+            let (x, y, w, h) = (meta(f, "x"), meta(f, "y"), meta(f, "w"), meta(f, "h"));
+            assert_eq!((tile.w, tile.h), (w, h), "{}", f.rel);
+            for ty in 0..h {
+                for tx in 0..w {
+                    assert_eq!(
+                        tile.get(tx, ty, 0),
+                        whole.get(x + tx, y + ty, 0),
+                        "{} at {tx},{ty}",
+                        f.rel
+                    );
+                }
+            }
+        }
+        assert!(out_dir.join("t_1_0.r32").exists());
+        assert!(out_dir.join("t_1_0.r32.json").exists());
+        for layout in ["tiles", "single"] {
+            let mut colour = planned(
+                &[
+                    ("port", e("color")),
+                    ("format", e("tiff")),
+                    ("depth", e("u8")),
+                    ("layout", e(layout)),
+                    ("tile_size", ParamValue::Int(32)),
+                    ("name", text("c")),
+                ],
+                false,
+            );
+            colour.layers = vec![OutputLayer::new(NodeId(1), "color", FieldKind::Color)];
+            let files = export_output(&src, &colour, None).unwrap();
+            assert_eq!(files.len(), if layout == "tiles" { 2 } else { 1 });
+        }
+        let rgba = crate::io::image_in::read_image(&out_dir.join("c.tif")).unwrap();
+        assert_eq!((rgba.w, rgba.h, rgba.channels), (40, 24, 4));
+        let png = planned(
+            &[
+                ("layout", e("tiles")),
+                ("tile_size", ParamValue::Int(20)),
+                ("naming", text("{name}-{row}-{col}")),
+                ("name", text("p")),
+            ],
+            false,
+        );
+        let files = export_output(&src, &png, None).unwrap();
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(rels, ["p-0-0.png", "p-0-1.png", "p-1-0.png", "p-1-1.png"]);
     }
 }

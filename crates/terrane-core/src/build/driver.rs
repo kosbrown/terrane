@@ -37,12 +37,13 @@ use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, EvalError};
-use crate::eval::threads::enter_low_priority;
+use crate::eval::threads::{IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
 use crate::field::Field;
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::io::common::IoError;
 use crate::io::manifest::ExportManifest;
+use crate::io::tiles_out::ExportThreads;
 use crate::points::PointSet;
 use crate::region::Region;
 use crate::tile::codec::Codec;
@@ -669,11 +670,21 @@ impl<'a> Run<'a> {
     fn export_all(&mut self) -> Result<(), BuildError> {
         self.emit(BuildEvent::Phase("export"));
         let points = self.evaluate_points()?;
+        let pool = self
+            .exec
+            .engine()
+            .pool(self.plan.threads)
+            .map_err(|e| BuildError::Internal(e.to_string()))?;
+        let io = IoThreads::start().map_err(|e| BuildError::Internal(e.to_string()))?;
         let src = ExportSource {
             store: &self.store,
             world: &self.plan.opts.world,
             region: self.plan.region,
             out_dir: &self.opts.out_dir,
+            threads: ExportThreads {
+                pool: &pool,
+                io: &io,
+            },
         };
         let mut files = Vec::new();
         for out in &self.plan.outputs {

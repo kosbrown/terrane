@@ -150,7 +150,11 @@ pub fn scratch_bytes(pixels: u64, channels: u64, tiles: u64) -> u64 {
 pub fn free_disk_bytes(path: &Path) -> Option<u64> {
     let mut p = path;
     while !p.exists() {
-        p = p.parent()?;
+        // A relative path ends in the empty path, which means the working directory.
+        p = match p.parent()? {
+            q if q.as_os_str().is_empty() => Path::new("."),
+            q => q,
+        };
     }
     let out = std::process::Command::new("df")
         .args(["-B1", "--output=avail"])
@@ -262,6 +266,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let free = free_disk_bytes(&tmp.path().join("not/yet")).unwrap();
         assert!(free > 0);
+        // a relative folder that does not exist yet is measured in the working directory
+        assert!(free_disk_bytes(Path::new("not-yet-built/out")).is_some());
+        let huge_rel = Estimate {
+            output_bytes: u64::MAX / 4,
+            ..Estimate::default()
+        };
+        assert!(matches!(
+            preflight(&huge_rel, Path::new("not-yet-built"), false),
+            Preflight::Refused { .. }
+        ));
         let small = Estimate::default();
         assert!(matches!(
             preflight(&small, tmp.path(), false),
