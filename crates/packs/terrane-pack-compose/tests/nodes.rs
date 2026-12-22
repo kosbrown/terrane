@@ -9,20 +9,22 @@
 //! HL9: Point Stamp with a fixed shape and blend, and once without its Points and Path inputs
 //! (the harness connects every input of a spec, so only a spec without them runs the node's own
 //! scatter through every rule).
+//!
+//! HL20: Seamless Tile once per mode (rules 3b and 4 included: it is a Global node).
 
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
-use terrane_core::ctx::EvalCtx;
+use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::node::InputRequest;
-use terrane_core::node::{ConformanceCfg, InputPlan, Node};
+use terrane_core::node::{ConformanceCfg, GlobalState, InputPlan, Node};
 use terrane_core::params::{ParamValue, Params, Transform2D};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
-use terrane_pack_compose::{detail_transfer, layer_stack, placement, point_stamp};
+use terrane_pack_compose::{detail_transfer, layer_stack, placement, point_stamp, seamless_tile};
 use terrane_testkit::cfg::Tier;
 use terrane_testkit::conformance::{Checker, Rule};
 
@@ -295,4 +297,68 @@ fn point_stamp_islands_at_its_own_scatter() {
         },
         "Point Stamp: islands at its own scatter",
     );
+}
+
+/// HL20: Seamless Tile with a fixed mode (the harness randomises border and feather). The node
+/// runs as it is (it has a `prepare`), so the mode is fixed through a wrapper that forwards
+/// every method.
+struct SeamlessFixed(&'static str);
+
+impl SeamlessFixed {
+    fn params(&self, p: &Params) -> Params {
+        let mut p = p.clone();
+        p.set("mode", e(self.0));
+        p
+    }
+}
+
+impl Node for SeamlessFixed {
+    fn spec(&self) -> &'static NodeSpec {
+        &seamless_tile::SPEC
+    }
+
+    fn input_regions(&self, p: &Params, out: Region, w: &WorldInfo) -> InputPlan {
+        seamless_tile::SeamlessTile.input_regions(&self.params(p), out, w)
+    }
+
+    fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+        let p = self.params(ctx.p());
+        let settings = seamless_tile::Settings::from_params(&p)?;
+        seamless_tile::prepare_with(ctx, &settings)
+    }
+
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        seamless_tile::SeamlessTile.eval(ctx)
+    }
+
+    fn conformance(&self) -> ConformanceCfg {
+        seamless_tile::SeamlessTile.conformance()
+    }
+}
+
+fn check_seamless(mode: &'static str) {
+    let node: Arc<dyn Node> = Arc::new(SeamlessFixed(mode));
+    let rep = Checker::new(node).tier(Tier::from_env()).run();
+    println!("Seamless Tile: {mode}\n{}", rep.summary());
+    assert!(rep.is_ok(), "{mode}\n{}", rep.summary());
+    for r in [
+        Rule::Determinism,
+        Rule::TilesA,
+        Rule::TilesB,
+        Rule::Coherence,
+        Rule::DeclaredRegions,
+        Rule::Finite,
+    ] {
+        assert!(rep.passed(r), "{mode}: rule {r:?} did not run");
+    }
+}
+
+#[test]
+fn seamless_tile_cross_fade() {
+    check_seamless("cross_fade");
+}
+
+#[test]
+fn seamless_tile_best_cut() {
+    check_seamless("best_cut");
 }

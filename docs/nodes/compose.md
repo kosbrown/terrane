@@ -1,7 +1,7 @@
 # Pack compose (N08)
 
 Nodes that put terrains together: stack layers, move a field, move detail from one terrain
-onto another, and stamp shapes at many points. All nodes run on the CPU; the CPU result is the reference.
+onto another, stamp shapes at many points, and make a field tile. All nodes run on the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Speed (1 thread, test build) | Notes |
 |---|---|---|---|---|
@@ -9,6 +9,7 @@ onto another, and stamp shapes at many points. All nodes run on the CPU; the CPU
 | Placement | `compose.placement` | Pull | about 60 ns/px per connected input (bicubic), 35 bilinear, 30 nearest | inputs `height`, `mask`, `scalar`, `color` |
 | Detail Transfer | `compose.detail_transfer` | Halo | 65 ns/px plain, 210 with Match amplitude or Slope adapt, 650 at a 30 px detail scale | keeps the target volume in Add mode |
 | Point Stamp | `compose.point_stamp` | Pull | at most about 50 ns/px with the fixture's stamps (release CLI, 1 thread, 2048 px, PNG writing included) | inputs `height`, `points`, `path`, `shape` |
+| Seamless Tile | `compose.seamless_tile` | Global | about 50 ns/px tile phase (release, ramp input in memory); `prepare` at S = 1024 about 30 ms; reads the input on up to 4 x the request area | inputs `height`, `mask`, `scalar`, `color`; the output repeats with the world size |
 
 Speeds: 1024 x 1024 pixels of 16 m on the 4-core development machine, one thread
 (`cargo test -p terrane-pack-compose --test speed -- --ignored --nocapture`). The nodes are not
@@ -171,3 +172,41 @@ Reach: the base height is read on the request region only; the Shape input on it
 which does not depend on the request. Points and paths are whole-world data, and the own scatter
 is tile-invariant, so tiles give the same bits as the whole. A request may meet at most about a
 million stamps; a clear error asks for a larger Spacing or a smaller Radius beyond that.
+
+## Seamless Tile
+
+Makes a field tile: the result repeats in x and y without a seam, so copies of it can be laid
+side by side (a texture, a game tile, a terrain that wraps round). Connect a **Height**, a
+**Mask**, a **Scalar** map or a **Color** map; every connected field is tiled with the same
+join. The join is found on the height, or on the first connected field when no height is
+connected.
+
+How it works. The node uses four versions of the field: the field itself, and the field moved
+by half the world in x, in y, and in both (what leaves at one edge comes back at the other).
+A moved version runs on smoothly across the world edge and has its seam in the middle of the
+world instead. Near the left and right edges the node uses the x-moved versions, near the bottom
+and top edges the y-moved ones, and in the middle the field itself. So the result at the right
+edge continues exactly into the result at the left edge, and the middle is unchanged.
+
+- **Mode**: **Cross-fade** blends the moved and the unmoved field smoothly across the whole
+  border band (a straight join; where the two differ a lot, the band looks softer and a little
+  flatter). **Best cut** joins them along the path where they differ least, found by dynamic
+  programming over the band, after Efros and Freeman 2001 ("Image Quilting for Texture
+  Synthesis and Transfer", SIGGRAPH). The path closes round the edge (it ends where it starts),
+  so the corners tile too. The join is softened over **Feather** on both sides of the path.
+- **Border Width (%)**: width of the band at every edge in which the field is changed, in per
+  cent of the world width (left and right edges) or height (bottom and top edges); 2 to 45.
+  Wider bands hide the join better but change more of the field.
+- **Feather (%)** (Best cut only): half the width of the soft join across the cut, in per cent
+  of the border width.
+- **Simulation resolution**: grid on which the cut is found (0: the project setting).
+
+The outer 5 % of every band uses the moved field alone, so the pixels at an edge carry nothing
+of the unmoved field, whose values jump across the edge. The output depends only on the world
+pixel modulo the world size: a request beyond the world edge shows the next copy, with the same
+bits (the period is the world size rounded to whole pixels at the request resolution).
+
+Reach: Global. The cut is found once at the simulation resolution, so its course is no finer
+than one pixel of that grid; the blend itself works at full resolution. Each request reads the
+input at the request region and at the region moved by half the world (at most four pieces per
+axis, so at most four times the request area); tiles give the same bits as the whole.

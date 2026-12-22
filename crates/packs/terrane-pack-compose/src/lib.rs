@@ -9,6 +9,7 @@
 //! | `compose.placement` | Placement | Pull | `height`, `mask`, `scalar`, `color` |
 //! | `compose.detail_transfer` | Detail Transfer | Halo, volume | `height` |
 //! | `compose.point_stamp` | Point Stamp | Pull | `height` |
+//! | `compose.seamless_tile` | Seamless Tile | Global | `height`, `mask`, `scalar`, `color` |
 //!
 //! [`xform`] holds the shared placement maths: the inverse transform, edge modes, filters, the
 //! declared source region and the sampler.
@@ -18,12 +19,13 @@ pub mod detail_transfer;
 pub mod layer_stack;
 pub mod placement;
 pub mod point_stamp;
+pub mod seamless_tile;
 pub mod xform;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 4;
+pub const NODE_COUNT: usize = 5;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -31,6 +33,7 @@ pub fn register(r: &mut Registry) {
     r.add(placement::Placement);
     r.add(detail_transfer::DetailTransfer);
     r.add(point_stamp::PointStamp);
+    r.add(seamless_tile::SeamlessTile);
 }
 
 #[cfg(test)]
@@ -90,6 +93,7 @@ mod tests {
             ("Placement", "compose.placement"),
             ("Detail Transfer", "compose.detail_transfer"),
             ("Point Stamp", "compose.point_stamp"),
+            ("Seamless Tile", "compose.seamless_tile"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }
