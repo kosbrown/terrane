@@ -358,6 +358,7 @@ impl AppCore {
         self.begin_frame_a1(&ctx, gpu);
         self.apply_theme(&ctx);
         self.handle_device_loss(gpu);
+        self.tick_panels(&ctx, gpu);
         self.frames += 1;
         let t = tokens(&ctx);
         ui.painter().rect_filled(ui.max_rect(), 0.0, t.window);
@@ -480,6 +481,22 @@ impl AppCore {
             .show(ui);
         if r.action {
             self.requests.close = true;
+        }
+    }
+
+    /// [`Panel::tick`] of every panel, drawn or not.
+    fn tick_panels(&mut self, ctx: &egui::Context, gpu: &GpuHandles) {
+        for panel in &mut self.panels {
+            let mut cx = AppCtx {
+                gpu,
+                host: &self.host,
+                requests: &mut self.requests,
+                toasts: &mut self.toasts,
+                ext: &mut self.ext,
+                files: &mut self.files,
+                app: &mut self.app,
+            };
+            panel.tick(ctx, &mut cx);
         }
     }
 

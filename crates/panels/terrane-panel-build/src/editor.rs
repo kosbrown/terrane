@@ -1,0 +1,367 @@
+//! The profile editor of the Build tab (plan 5 "Build tab", "Profiles").
+//!
+//! The editor holds one [`BuildProfile`] and the choices its pop-ups offer. Profiles come from
+//! two places: the built-in profiles of B2 (Draft 1K ... Region x4) and the profiles saved in
+//! the document under the setting [`SETTINGS_KEY`], which `terrane build --profile NAME` reads
+//! too (B4). Saving writes that setting in one undoable transaction.
+
+use serde_json::{Map, Value};
+use terrane_app_core::edits::{Edit, Transaction};
+use terrane_core::build::profile::{BuildProfile, OnGpuFailure, ProfileCompute};
+use terrane_core::eval::threads::ThreadSetting;
+use terrane_core::region::DRect;
+use terrane_core::world::WorldInfo;
+
+/// Document setting with the saved profiles (an array of profile objects; B4 reads the same).
+pub const SETTINGS_KEY: &str = "build_profiles";
+/// Resolutions offered (pixels across the world, plan 5: 1024 ... 262144).
+pub const RESOLUTIONS: [u32; 9] = [
+    1024, 2048, 4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144,
+];
+/// Tile edges offered in pixels (B2 default 2048; the store accepts 16 ... 16384).
+pub const TILES: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
+/// Context resolutions offered (plan 2.5: G is at most 8192).
+pub const CONTEXT_RES: [u32; 5] = [512, 1024, 2048, 4096, 8192];
+/// Above this resolution a build is always tiled (plan 5).
+pub const ALWAYS_TILED_ABOVE: u32 = 4096;
+/// Labels of the Area choice.
+pub const AREA_LABELS: [&str; 2] = ["Whole terrain", "Region"];
+/// Labels of the Compute choice (approved names, docs/names.md "Compute settings").
+pub const COMPUTE_LABELS: [&str; 5] = [
+    "Inherit",
+    "Auto after benchmark",
+    "Auto",
+    "CPU only",
+    "GPU preferred",
+];
+/// Labels of the On GPU failure choice; Default is B2's rule (recompute up to 256 tiles).
+pub const GPU_FAILURE_LABELS: [&str; 3] = ["Default", "Recompute", "Stop"];
+/// Smallest side of a drawn region as a fraction of the world (a click is not a region).
+pub const MIN_REGION_FRACTION: f64 = 1.0 / 256.0;
+/// Bytes in a GiB (the memory budget field is in GiB).
+pub const GIB: f64 = (1u64 << 30) as f64;
+
+/// The profile being edited and where it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProfileEditor {
+    pub profile: BuildProfile,
+    /// The profile pop-up shows this entry (index into [`ProfileEditor::names`]).
+    pub selected: usize,
+    /// Changed since it was loaded or saved.
+    pub edited: bool,
+}
+
+impl Default for ProfileEditor {
+    fn default() -> Self {
+        Self {
+            profile: BuildProfile::built_in().swap_remove(0),
+            selected: 0,
+            edited: false,
+        }
+    }
+}
+
+impl ProfileEditor {
+    /// Every profile the pop-up offers: the built-in ones, then the saved ones.
+    pub fn all(saved: &[BuildProfile]) -> Vec<BuildProfile> {
+        let mut v = BuildProfile::built_in();
+        v.extend(saved.iter().cloned());
+        v
+    }
+
+    /// The names of [`ProfileEditor::all`].
+    pub fn names(saved: &[BuildProfile]) -> Vec<String> {
+        Self::all(saved).into_iter().map(|p| p.name).collect()
+    }
+
+    /// Load entry `index` of [`ProfileEditor::all`]; `low_priority` is the app's preference
+    /// (plan 2.9: on for builds started from the app), used for built-in profiles.
+    pub fn load(&mut self, saved: &[BuildProfile], index: usize, low_priority: bool) {
+        let all = Self::all(saved);
+        let Some(p) = all.get(index) else { return };
+        self.profile = p.clone();
+        if index < BuildProfile::built_in().len() {
+            self.profile.low_priority = low_priority;
+        }
+        self.selected = index;
+        self.edited = false;
+    }
+
+    /// Index of the resolution in [`RESOLUTIONS`] (the nearest one).
+    pub fn res_index(&self) -> usize {
+        nearest(&RESOLUTIONS, self.profile.res)
+    }
+
+    pub fn tile_index(&self) -> usize {
+        nearest(&TILES, self.profile.tile)
+    }
+
+    pub fn context_index(&self) -> usize {
+        nearest(&CONTEXT_RES, self.profile.context_res)
+    }
+
+    /// The Area choice: 0 whole terrain, 1 region.
+    pub fn area_index(&self) -> usize {
+        usize::from(self.profile.region.is_some())
+    }
+
+    /// Switch between the whole terrain and a region (the middle quarter of the world when no
+    /// region was drawn yet).
+    pub fn set_area(&mut self, index: usize, world: &WorldInfo) {
+        if index == self.area_index() {
+            return;
+        }
+        self.profile.region = (index == 1).then(|| centre_quarter(&world.rect));
+        self.edited = true;
+    }
+
+    /// The thread labels: Inherit, Auto, 1 ... cores.
+    pub fn thread_labels(cores: u32) -> Vec<String> {
+        let mut v = vec!["Inherit".to_string(), "Auto".to_string()];
+        v.extend((1..=cores.max(1)).map(|n| n.to_string()));
+        v
+    }
+
+    pub fn threads_index(&self, cores: u32) -> usize {
+        match self.profile.threads {
+            ThreadSetting::Inherit => 0,
+            ThreadSetting::Auto => 1,
+            ThreadSetting::Count(n) => 1 + n.clamp(1, cores.max(1)) as usize,
+        }
+    }
+
+    pub fn set_threads_index(&mut self, index: usize) {
+        self.profile.threads = match index {
+            0 => ThreadSetting::Inherit,
+            1 => ThreadSetting::Auto,
+            n => ThreadSetting::Count(u32::try_from(n - 1).unwrap_or(1)),
+        };
+    }
+
+    pub fn compute_index(&self) -> usize {
+        COMPUTE_CHOICES
+            .iter()
+            .position(|c| *c == self.profile.compute)
+            .unwrap_or(0)
+    }
+
+    pub fn set_compute_index(&mut self, index: usize) {
+        if let Some(c) = COMPUTE_CHOICES.get(index) {
+            self.profile.compute = *c;
+        }
+    }
+
+    pub fn gpu_failure_index(&self) -> usize {
+        match self.profile.on_gpu_failure {
+            None => 0,
+            Some(OnGpuFailure::Recompute) => 1,
+            Some(OnGpuFailure::Stop) => 2,
+        }
+    }
+
+    pub fn set_gpu_failure_index(&mut self, index: usize) {
+        self.profile.on_gpu_failure = match index {
+            1 => Some(OnGpuFailure::Recompute),
+            2 => Some(OnGpuFailure::Stop),
+            _ => None,
+        };
+    }
+
+    /// Metres per pixel of the profile in `world`.
+    pub fn metres_per_px(&self, world: &WorldInfo) -> f64 {
+        let w = world.rect.max.x - world.rect.min.x;
+        w / f64::from(self.profile.res.max(1))
+    }
+
+    /// Whether the profile can be saved under its name (a built-in name is refused).
+    pub fn can_save(&self) -> bool {
+        let name = self.profile.name.trim();
+        !name.is_empty() && BuildProfile::built_in_named(name).is_none()
+    }
+}
+
+/// The Compute choices in the order of [`COMPUTE_LABELS`].
+const COMPUTE_CHOICES: [ProfileCompute; 5] = [
+    ProfileCompute::Inherit,
+    ProfileCompute::AutoAfterBenchmark,
+    ProfileCompute::Auto,
+    ProfileCompute::CpuOnly,
+    ProfileCompute::GpuPreferred,
+];
+
+/// The profiles saved in the document settings; entries that do not parse are skipped (as the
+/// command does).
+pub fn saved_profiles(settings: &Map<String, Value>) -> Vec<BuildProfile> {
+    let Some(Value::Array(items)) = settings.get(SETTINGS_KEY) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|v| serde_json::from_value(v.clone()).ok())
+        .collect()
+}
+
+/// The transaction that saves `profile` into the document (replacing one of the same name).
+pub fn save_tx(saved: &[BuildProfile], profile: &BuildProfile) -> Transaction {
+    let mut list: Vec<BuildProfile> = saved
+        .iter()
+        .filter(|p| p.name != profile.name)
+        .cloned()
+        .collect();
+    list.push(profile.clone());
+    let value = serde_json::to_value(&list).ok();
+    Transaction::new("Save build profile").with(Edit::SetSetting {
+        key: SETTINGS_KEY.into(),
+        value,
+    })
+}
+
+/// The middle quarter of a world rectangle (the first region before one is drawn).
+pub fn centre_quarter(world: &DRect) -> DRect {
+    let size = world.max - world.min;
+    DRect::new(world.min + size * 0.25, world.min + size * 0.75)
+}
+
+/// A region from two points given as fractions of the world (x east, y north), clamped to the
+/// world; `None` when it is smaller than [`MIN_REGION_FRACTION`] on a side.
+pub fn region_from_fractions(world: &DRect, a: [f64; 2], b: [f64; 2]) -> Option<DRect> {
+    let clamp = |v: f64| v.clamp(0.0, 1.0);
+    let (x0, x1) = (clamp(a[0].min(b[0])), clamp(a[0].max(b[0])));
+    let (y0, y1) = (clamp(a[1].min(b[1])), clamp(a[1].max(b[1])));
+    if x1 - x0 < MIN_REGION_FRACTION || y1 - y0 < MIN_REGION_FRACTION {
+        return None;
+    }
+    let size = world.max - world.min;
+    let at = |fx: f64, fy: f64| world.min + glam::DVec2::new(fx * size.x, fy * size.y);
+    Some(DRect::new(at(x0, y0), at(x1, y1)))
+}
+
+/// A region as fractions of the world: `[x0, y0, x1, y1]`.
+pub fn region_fractions(world: &DRect, region: &DRect) -> [f64; 4] {
+    let size = world.max - world.min;
+    let fx = |x: f64| ((x - world.min.x) / size.x.max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+    let fy = |y: f64| ((y - world.min.y) / size.y.max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+    [
+        fx(region.min.x),
+        fy(region.min.y),
+        fx(region.max.x),
+        fy(region.max.y),
+    ]
+}
+
+/// Index of the entry of `options` nearest to `value`.
+fn nearest(options: &[u32], value: u32) -> usize {
+    options
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, o)| o.abs_diff(value))
+        .map_or(0, |(i, _)| i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::DVec2;
+
+    fn world() -> WorldInfo {
+        WorldInfo::default()
+    }
+
+    #[test]
+    fn loading_a_built_in_profile_takes_the_apps_low_priority() {
+        let mut e = ProfileEditor::default();
+        assert_eq!(e.profile.name, "Draft 1K");
+        e.load(&[], 1, true);
+        assert_eq!(e.profile.name, "Preview 4K");
+        assert!(e.profile.low_priority);
+        assert_eq!(RESOLUTIONS[e.res_index()], 4096);
+        assert_eq!(CONTEXT_RES[e.context_index()], 2048);
+        assert_eq!(TILES[e.tile_index()], 2048);
+        e.load(&[], 99, false);
+        assert_eq!(e.profile.name, "Preview 4K", "a bad index changes nothing");
+    }
+
+    #[test]
+    fn saved_profiles_round_trip_through_the_document_setting() {
+        let mut p = BuildProfile::new("Mine", 2048, 1024);
+        p.threads = ThreadSetting::Count(2);
+        p.compute = ProfileCompute::CpuOnly;
+        let tx = save_tx(&[], &p);
+        let Some(Edit::SetSetting { key, value }) = tx.edits.first() else {
+            panic!("one setting edit");
+        };
+        assert_eq!(key, SETTINGS_KEY);
+        let mut settings = Map::new();
+        settings.insert(SETTINGS_KEY.into(), value.clone().expect("value"));
+        settings
+            .get_mut(SETTINGS_KEY)
+            .and_then(Value::as_array_mut)
+            .expect("array")
+            .push(serde_json::json!("not a profile"));
+        let saved = saved_profiles(&settings);
+        assert_eq!(saved, [p.clone()]);
+        // saving again under the same name replaces it
+        let mut q = p.clone();
+        q.res = 4096;
+        let Some(Edit::SetSetting { value, .. }) = save_tx(&saved, &q).edits.first().cloned()
+        else {
+            panic!("edit");
+        };
+        assert_eq!(value.and_then(|v| v.as_array().map(Vec::len)), Some(1));
+        let names = ProfileEditor::names(&saved);
+        assert_eq!(names.last().map(String::as_str), Some("Mine"));
+        assert_eq!(names.len(), 8);
+    }
+
+    #[test]
+    fn built_in_names_cannot_be_overwritten() {
+        let mut e = ProfileEditor::default();
+        assert!(!e.can_save());
+        e.profile.name = "  ".into();
+        assert!(!e.can_save());
+        e.profile.name = "Ridge test".into();
+        assert!(e.can_save());
+    }
+
+    #[test]
+    fn thread_compute_and_failure_choices_map_to_the_profile() {
+        let mut e = ProfileEditor::default();
+        assert_eq!(
+            ProfileEditor::thread_labels(4),
+            ["Inherit", "Auto", "1", "2", "3", "4"]
+        );
+        e.set_threads_index(4);
+        assert_eq!(e.profile.threads, ThreadSetting::Count(3));
+        assert_eq!(e.threads_index(4), 4);
+        e.set_threads_index(1);
+        assert_eq!(e.profile.threads, ThreadSetting::Auto);
+        for i in 0..COMPUTE_LABELS.len() {
+            e.set_compute_index(i);
+            assert_eq!(e.compute_index(), i);
+        }
+        assert_eq!(e.profile.compute, ProfileCompute::GpuPreferred);
+        for i in 0..GPU_FAILURE_LABELS.len() {
+            e.set_gpu_failure_index(i);
+            assert_eq!(e.gpu_failure_index(), i);
+        }
+        assert_eq!(e.profile.on_gpu_failure, Some(OnGpuFailure::Stop));
+        assert_eq!(e.metres_per_px(&world()), 16.0);
+    }
+
+    #[test]
+    fn regions_are_drawn_in_world_fractions() {
+        let w = world().rect;
+        let r = region_from_fractions(&w, [0.75, 0.5], [0.25, -1.0]).expect("region");
+        assert_eq!(r.min, DVec2::new(4096.0, 0.0));
+        assert_eq!(r.max, DVec2::new(12_288.0, 8192.0));
+        assert_eq!(region_fractions(&w, &r), [0.25, 0.0, 0.75, 0.5]);
+        assert!(region_from_fractions(&w, [0.5, 0.5], [0.5, 0.9]).is_none());
+        let mut e = ProfileEditor::default();
+        e.set_area(1, &world());
+        assert_eq!(e.area_index(), 1);
+        assert_eq!(e.profile.region, Some(centre_quarter(&w)));
+        assert!(e.edited);
+        e.set_area(0, &world());
+        assert_eq!(e.profile.region, None);
+    }
+}

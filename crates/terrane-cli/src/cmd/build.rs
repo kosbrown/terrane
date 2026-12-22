@@ -447,6 +447,7 @@ fn start_json(p: &Prepared) -> Value {
         "profile": p.profile.name,
         "res": p.profile.res,
         "tile": p.plan.tile_px,
+        "region_px": [p.plan.region.w, p.plan.region.h],
         "tiles": p.plan.tiles.len(),
         "layers": p.plan.layers().count(),
         "threads": p.setup.threads,

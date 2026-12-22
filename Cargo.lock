@@ -4302,8 +4302,13 @@ name = "terrane-panel-build"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 

@@ -59,6 +59,7 @@ code lives.
 | rayon global pool | `terrane-global` | 1 | `init_global_pool` |
 | IO | `terrane-io-0`, `terrane-io-1` | 2 | `IoThreads::start` |
 | UI, coordinator, GPU lane | `terrane-ui`, `terrane-coord`, `terrane-gpu` | owned by the app, the scheduler and the GPU runtime |
+| Build child runner (app only, while a plan or build child runs) | `terrane-build-o` (starts the child, reads its output), `terrane-build-e` (reads its error output) | 2 per child (at most a plan and a build child at once), end with it | `terrane-panel-build` `child::ChildRun::start` (A9) |
 | GPU self-test (app, at start, only when the executor may be used) | `terrane-gpu-selftest` (shows as `terrane-gpu-sel`) | 0 or 1, ends when the probes are done | `terrane-app` `gpu::open_compute`, `terrane_gpu::selftest::spawn_background` |
 
 Evaluation threads have 8 MB stacks. A test (`only_named_threads_exist`) checks that a process
