@@ -40,6 +40,16 @@
 //!   `TERRANE_BLESS=1` rewrites both. The steady slope-area relation is checked on the solve
 //!   itself (`stream::tests`).
 //!
+//! HL5 (random receivers per iteration in Hydraulic Erosion):
+//!
+//! - `routing` Single receiver gives the bits of the default node (the old goldens pass
+//!   unchanged);
+//! - with Random per iteration, 1 and 4 threads give the same bits (tile phase at 4x included)
+//!   and rules 2, 3a and 3b (tiled = whole) pass with it in set 0;
+//! - the fixture `tests/fixtures/m3/HL5.terrane` (the same mountains eroded with both options)
+//!   equals the built project (`TERRANE_BLESS=1` rewrites it). The mean discharge on a cone and
+//!   the straight runs are checked on the solve itself (`stream::tests`).
+//!
 //! The terrain comes from `basic.noise` (a dev-dependency only); the HR9 cliff, bowl and disc
 //! come from a test-only source node (`test.hr9_shape`).
 
@@ -1466,4 +1476,150 @@ fn uplift_fixture_and_golden() {
     golden
         .check_bytes("hydraulic_uplift/height.hillshade.png", &png)
         .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// Plan HL5: Single receiver set explicitly gives the bits of the default node.
+#[test]
+fn routing_single_gives_the_bits_of_the_default() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    let (single, _, sid) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("routing", ParamValue::Enum("single".into())),
+        ],
+    );
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 128, 128);
+    for port in ["height", "flow", "flow_dir", "deposit"] {
+        let a = eval_on(&doc, id, port, r, 1024, None);
+        let b = eval_on(&single, sid, port, r, 1024, None);
+        assert!(a.bits_eq(&b), "`{port}` changed with Single receiver");
+    }
+}
+
+/// Plan HL5: with Random per iteration, 1 and 4 threads give the same bits, also 4x finer
+/// than S (tile phase), and the result differs from Single receiver.
+#[test]
+fn routing_random_one_and_four_threads_give_the_same_bits() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("routing", ParamValue::Enum("random".into())),
+        ],
+    );
+    let (plain, _, pid) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 192, 192);
+    for port in ["height", "flow"] {
+        let a = eval_on(&doc, id, port, r, 1024, Some(1));
+        let b = eval_on(&doc, id, port, r, 1024, Some(4));
+        assert!(a.all_finite());
+        assert!(
+            a.bits_eq(&b),
+            "random routing `{port}`: 1 and 4 threads differ"
+        );
+    }
+    let a = eval_on(&doc, id, "height", r, 1024, None);
+    let c = eval_on(&plain, pid, "height", r, 1024, None);
+    assert!(!a.bits_eq(&c), "random routing changed nothing");
+}
+
+/// Plan HL5: tiled = whole (rule 3b, with 2 and 3a) with Random per iteration in set 0.
+#[test]
+fn routing_random_passes_rules_2_and_3_of_the_harness() {
+    use terrane_testkit::conformance::{Checker, Rule};
+    let rep = Checker::new(Arc::new(WithDefault(spec_with("routing", "random"))))
+        .tier(terrane_testkit::cfg::Tier::from_env())
+        .only(&[Rule::Determinism, Rule::TilesA, Rule::TilesB])
+        .run();
+    println!("{}", rep.summary());
+    assert!(rep.is_ok(), "{}", rep.summary());
+    assert!(rep.passed(Rule::TilesB), "{}", rep.summary());
+}
+
+fn hl5_fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m3/HL5.terrane")
+}
+
+/// The HL5 fixture: ridged mountains ("Mountains", as in the N11 checks) eroded at S = 1024
+/// with 60 iterations at erosion 2 with Single receiver ("Hydraulic Erosion") and with Random
+/// per iteration ("Random Receivers").
+pub fn routing_project() -> Project {
+    let mut p = Project::new("HL5 random receivers per iteration");
+    let g = &mut p.graph;
+    let mut add = |t: &str, label: &str, pos: [f32; 2], set: &[(&str, ParamValue)]| {
+        let mut n = NodeDoc::new(t);
+        n.label = Some(label.to_string());
+        n.pos = pos;
+        for (k, v) in set {
+            n.params.set(*k, v.clone());
+        }
+        g.add_node(n)
+    };
+    let mountains = add(
+        "basic.noise",
+        "Mountains",
+        [0.0, 0.0],
+        &[
+            ("kind", ParamValue::Enum("ridged".into())),
+            ("seed", ParamValue::Seed(23)),
+            ("period", ParamValue::Float(7000.0)),
+            ("warp", ParamValue::Float(800.0)),
+            ("amplitude", ParamValue::Float(2200.0)),
+            ("base", ParamValue::Float(300.0)),
+        ],
+    );
+    let solve = [
+        ("sim_res", ParamValue::Int(1024)),
+        ("iterations", ParamValue::Int(60)),
+        ("erosion", ParamValue::Float(2.0)),
+    ];
+    let single = add(
+        "erosion.hydraulic_erosion",
+        "Hydraulic Erosion",
+        [300.0, 0.0],
+        &solve,
+    );
+    let mut set = solve.to_vec();
+    set.push(("routing", ParamValue::Enum("random".into())));
+    let random = add(
+        "erosion.hydraulic_erosion",
+        "Random Receivers",
+        [300.0, 280.0],
+        &set,
+    );
+    wire(g, mountains, "height", single, "height");
+    wire(g, mountains, "height", random, "height");
+    p
+}
+
+/// HL5 fixture: the file equals the built project and checks against the registry.
+/// `TERRANE_BLESS=1` rewrites it.
+#[test]
+fn routing_fixture_matches_the_built_project() {
+    use terrane_testkit::golden::bless_requested;
+    let path = hl5_fixture_path();
+    let built = routing_project();
+    if bless_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        built.save(&path).unwrap();
+    }
+    let doc = Project::load(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (TERRANE_BLESS=1 writes it)", path.display()))
+        .project;
+    assert_eq!(
+        doc.graph, built.graph,
+        "the file differs from the built project"
+    );
+    assert!(doc.graph.check(&registry()).is_empty());
 }

@@ -43,6 +43,8 @@
 //!   TOG 42(5)). The wear and deposit masks, Preserve volume and the deposit detail of the tile
 //!   phase measure the change against the uplifted input. Without the input the result is the
 //!   same bits as before.
+//! - Routing (HL5, Hydraulic Erosion only): Single receiver (default, the result before HL5) or
+//!   Random per iteration ([`crate::stream::Routing`]; Schott et al. 2023, ACM TOG 42(5)).
 
 use crate::common::{
     AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
@@ -53,7 +55,7 @@ use crate::common::{
 use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg};
 use crate::incise::incise;
-use crate::stream::{self, StreamCfg, StreamExtra, StreamIn, StreamOut, Uplift};
+use crate::stream::{self, Routing, StreamCfg, StreamExtra, StreamIn, StreamOut, Uplift};
 use crate::talus::Grid;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
@@ -111,6 +113,12 @@ static BEDROCK_MODES: &[(&str, &str)] = &[
     ("auto", "From elevation and slope"),
 ];
 
+/// Options of `routing` (HL5; names in docs/names.md).
+static ROUTINGS: &[(&str, &str)] = &[
+    ("single", "Single receiver"),
+    ("random", "Random per iteration"),
+];
+
 /// Upper end of the Creep slider (m² per year); typed values go up to 100.
 pub const CREEP_SLIDER_MAX: f64 = 0.05;
 
@@ -154,6 +162,21 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     number("droplets", "Droplets", (0.0, 1.0), (0.0, 1.0), 0.5)
         .group("Detail")
         .help("Amount of small rills from droplets above the simulation resolution. 0 is off."),
+    ParamSpec::new(
+        "routing",
+        "Routing",
+        ParamKind::Enum {
+            options: ROUTINGS,
+            default: "single",
+        },
+    )
+    .group("Solve")
+    .help(
+        "How water finds its way down in the solve. Single receiver: every cell drains to its \
+         steepest neighbour. Random per iteration: every step each cell drains to a lower \
+         neighbour picked at random, steeper ones more often, so rivers wander less straight \
+         along the pixel grid.",
+    ),
     flag("preserve_volume", "Preserve volume", false)
         .group("Solve")
         .help("Scales the deposits so they hold exactly the worn material."),
@@ -457,6 +480,8 @@ struct Settings {
     bedrock: BedrockMode,
     /// Total uplift (m) where the uplift mask is 1: rate times duration (HL4).
     uplift_m: f64,
+    /// Receiver choice of the solve (HL5).
+    routing: Routing,
 }
 
 /// The bedrock mode of the params (`sea_level` of the world, m).
@@ -492,6 +517,7 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
         critical: 1.0,
         bedrock: BedrockMode::None,
         uplift_m: 0.0,
+        routing: Routing::Single,
     };
     Ok(match v {
         Variant::Hydraulic => Settings {
@@ -504,6 +530,10 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
             bedrock: bedrock_mode(p, sea)?,
             uplift_m: finite_or_zero(p.float("uplift_rate")?).clamp(0.0, 0.1)
                 * finite_or_zero(p.float("duration")?).clamp(0.0, 1e8),
+            routing: match p.choice("routing")? {
+                "random" => Routing::RandomPerIteration,
+                _ => Routing::Single,
+            },
             ..common
         },
         Variant::CutDeepen => Settings {
@@ -620,6 +650,7 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
                 mask,
                 total_m: s.uplift_m,
             }),
+        routing: s.routing,
     };
     let out = {
         let c = &*ctx;

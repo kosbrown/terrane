@@ -39,6 +39,12 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   no added detail above S.
 - **Incision** (Detail): strength of the fine channel cutting above S.
 - **Droplets** (Detail): amount of droplet rills above S. 0 is off.
+- **Routing** (Solve, option id `routing`): how water finds its way down in the solve.
+  **Single receiver** (default): every cell drains to its steepest neighbour (Rho8).
+  **Random per iteration**: in every solve step each cell drains to one lower neighbour picked
+  at random, steeper neighbours more often, so the rivers follow multiple-flow routing on
+  average and wander less straight along the pixel grid. See "Random receivers per iteration"
+  below.
 - **Preserve volume** (Solve): scales every deposit so the total deposit equals the total wear
   (within 1e-4 over the simulated area). Off: what leaves the map is lost; the change of volume
   is reported as the statistic `volume_delta` (m³).
@@ -176,6 +182,49 @@ Graphics Forum 35(2)) and Schott et al. (2023, ACM TOG 42(5)):
   mask the land rises by 917 m on average (323 to 1000 m: valleys cut into it), the plain away
   from the mask changes by a median of 0.7 m, and dendritic valleys run off both flanks of the
   range. Golden `tests/golden/hydraulic_uplift/height` (+ hillshade), a centre crop at S.
+
+### Random receivers per iteration (HL5)
+
+Single-receiver routing sends all water of a cell to one neighbour, so a river on an even slope
+runs in long straight lines along the eight grid directions. With **Routing** set to **Random
+per iteration** every step of the solve draws a new random receiver for each cell, after
+Schott, Paris, Fournier, Guerin and Galin (2023, ACM TOG 42(5), "Large-scale terrain
+authoring through interactive erosion simulation"):
+
+- **How**: each step floods the heights as before; then every cell with lower neighbours on
+  the filled surface takes one of them at random, neighbour `k` with the probability
+  `w_k / sum w`, `w_k = tan_k^p L_k` (the multiple-flow weights of Freeman 1991 with the
+  contour lengths `L` of Quinn et al. 1991, `p` = 1.1). Flat cells and outlets keep their
+  receiver. Each choice is independent of the water arriving at the cell, so the expected
+  drainage area of a step is exactly the multiple-flow (MFD) accumulation: over the steps the
+  valleys follow MFD routing, while each single step is still a tree for the implicit
+  stream-power and deposition passes.
+- **Levels and stable structure**: the last step of every level routes as Single receiver
+  (Rho8 at the base level, inherited receivers above), so the network handed to the finer
+  levels and to the outputs keeps the stable structure of plan 2.5 (the same main drainage at
+  S = 1024 and 4096). On the finer levels the random choice stays inside the corridor of the
+  inherited routing (the cell's own parent cell and that cell's receiver); free choices there
+  cut channels across the parent network, which the inherited routing of the last step then
+  reads as lakes (seen in a first version: large dark areas in the Flow output).
+- **Random numbers**: a hash of the node seed, the level, the step and the world cell of the
+  level's lattice (which refines the base-level world cell), so they do not depend on the
+  prepare region, the tile or the thread count. The random number is per level cell, not per
+  base-level cell: one number for a whole 8 x 8 block would make the choices of the block
+  correlated.
+- **Old projects**: Single receiver is the default and runs no new code: the old goldens pass
+  unchanged; `impl_version` stays 2.
+- **Checks** (`stream::tests`, `tests/nodes.rs`): on a cone (31 px) the mean drainage area of
+  32,000 random draws is within 2.5 % of the MFD accumulation in every cell (the error falls
+  like `1 / sqrt(draws)`: 9.1 % at 4000 on a 41 px cone); on a tilted bumpy plane the straight
+  runs of the channels shrink (one level: mean 2.38 to 2.14 cells, runs of 8 cells or more
+  27 to 14; four levels: mean 3.20 to 3.01, runs of 4 or more 28 % to 26 %); 1 and 4 threads
+  give the same bits (solve and tile phase 4x above S); rules 2, 3a and 3b (tiled = whole)
+  pass with Random per iteration as the default.
+- **Fixture**: `tests/fixtures/m3/HL5.terrane`: ridged mountains (as in the N11 checks) at
+  S = 1024 with 60 iterations at erosion 2, with Single receiver ("Hydraulic Erosion") and with
+  Random per iteration ("Random Receivers"). The difference is subtle: Rho8 already breaks most
+  grid-aligned runs, and the random steps mostly soften the long straight grooves (fewer
+  parallel diagonal cuts, a little more winding channels); the network is the same.
 
 ### Hillslope creep (HR4)
 
@@ -352,6 +401,11 @@ iterations, one thread, release CLI, load 5) "Hydraulic Erosion" 22.7 s and "Wit
 21.8 s for the whole world including the noise sources; peak memory 258 MB (4 threads). No
 Uplift input costs nothing.
 
+Random receivers (HL5) add a random draw per cell and step (one hash and up to eight
+powers): on the HL5 fixture (S = 1024, 60 iterations, whole 1024 world including the noise
+source, one thread, release CLI, load 2 to 4 from other agents) "Hydraulic Erosion" 11.5 s
+and "Random Receivers" 20.1 s, peak memory 216 and 219 MB. Single receiver costs nothing.
+
 ## Limits
 
 - Rivers that cross a plain that a lake filled with sediment follow the flat routing of the
@@ -379,5 +433,9 @@ Uplift input costs nothing.
   angle on its flanks (the relaxation limits it). The two time scales (Duration for the
   uplift, 10,000 years per step for the creep) are independent. A few divide cells cycle
   between two receivers instead of settling (see Checks).
+- Random receivers (HL5): the effect is modest after Rho8 routing and limited to the solve at
+  S; the finer levels choose only inside the inherited corridor. The flat routing of lake
+  plains is unchanged, so its straight diagonal grooves stay. The random steps cost about
+  75 % more time on the fixture (8.6 s of 20.1 s at S = 1024, one thread).
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.
