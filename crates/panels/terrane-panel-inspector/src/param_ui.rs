@@ -1,8 +1,11 @@
 //! One parameter row: the label (right-click: Reset, Copy value, Paste value) and the widget of
 //! its kind (plan 4 "Widget per ParamKind"). A row never changes the document itself: it returns
-//! a [`Change`] and [`Request`]s that the node tab turns into actions. Owner: A5.
+//! a [`Change`] and [`Request`]s that the node tab turns into actions. The Low and High sliders
+//! of a range node draw the histogram of the node's input above their track (HL12,
+//! [`HistogramStrip`]). Owner: A5.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::{Align, CornerRadius, DragValue, Layout, Rect, Response, Sense, Stroke, Ui, vec2};
 use terrane_app_core::action::Tool;
@@ -26,8 +29,9 @@ use terrane_ui_kit::widgets::dial::AngleDial;
 use terrane_ui_kit::widgets::gradient_editor::{GradientEditor, paint_gradient};
 use terrane_ui_kit::widgets::layer_list::{LayerEvent, LayerList};
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::range_histogram::{Band, Histogram, RangeHistogram};
 use terrane_ui_kit::widgets::segmented::Segmented;
-use terrane_ui_kit::widgets::slider_field::SliderField;
+use terrane_ui_kit::widgets::slider_field::{SliderField, track_width, value_field_width};
 use terrane_ui_kit::widgets::stepper_field::StepperField;
 use terrane_ui_kit::widgets::table_editor::{TableEditor, TableEvent};
 
@@ -35,6 +39,7 @@ use crate::convert::{
     can_paste, color_of, copy_value, decimals_for, gradient_of, gradient_value, next_seed,
     paste_value, rgba_of, slider_step, unit_suffix,
 };
+use crate::input_histogram::RangeNode;
 use crate::model::{
     LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
     knot_cells, knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows,
@@ -87,6 +92,15 @@ pub struct PaintInfo {
     pub damaged: bool,
 }
 
+/// The input histogram of a range node, drawn above its Low and High sliders (HL12).
+#[derive(Clone, Debug)]
+pub struct HistogramStrip {
+    pub histogram: Arc<Histogram>,
+    pub range: &'static RangeNode,
+    /// The chosen band (the node's current Low and High).
+    pub band: Band,
+}
+
 /// What rows need besides the value.
 pub struct Env<'a> {
     pub node: NodeId,
@@ -102,6 +116,8 @@ pub struct Env<'a> {
     pub requests: Vec<Request>,
     /// The time, to salt the dice.
     pub now: u64,
+    /// The input histogram of the node, when it is a range node with preview data.
+    pub histogram: Option<HistogramStrip>,
 }
 
 impl Env<'_> {
@@ -289,7 +305,11 @@ fn widget_ui(
                 step: *step,
                 unit: *unit,
             };
-            float_ui(ui, label, w, &range, *x)
+            let strip = env
+                .histogram
+                .as_ref()
+                .filter(|s| s.range.is_range_param(spec.id));
+            float_ui(ui, label, w, &range, *x, strip)
         }
         (ParamKind::Int { min, max, .. }, ParamValue::Int(i)) => {
             int_ui(ui, label, w, *min, *max, *i)
@@ -385,8 +405,16 @@ struct FloatRange {
     unit: Unit,
 }
 
-/// A Float: a drag value, an angle dial or (the default) a slider over the soft range.
-fn float_ui(ui: &mut Ui, label: &str, w: WidgetKind, range: &FloatRange, x: f64) -> Out {
+/// A Float: a drag value, an angle dial or (the default) a slider over the soft range, with the
+/// input histogram above the slider's track when `strip` is given.
+fn float_ui(
+    ui: &mut Ui,
+    label: &str,
+    w: WidgetKind,
+    range: &FloatRange,
+    x: f64,
+    strip: Option<&HistogramStrip>,
+) -> Out {
     let FloatRange {
         min,
         max,
@@ -425,6 +453,10 @@ fn float_ui(ui: &mut Ui, label: &str, w: WidgetKind, range: &FloatRange, x: f64)
     } else {
         let lo = soft_min.min(v).max(*min);
         let hi = soft_max.max(v).min(*max);
+        if let Some(strip) = strip {
+            let field_w = value_field_width(ui, v, dec, unit_suffix(*unit));
+            histogram_strip(ui, label, strip, lo..=hi, field_w, dec, unit_suffix(*unit));
+        }
         ui.add(
             SliderField::new(label, &mut v, lo..=hi)
                 .step(slider_step(*step, *soft_min, *soft_max))
@@ -434,6 +466,30 @@ fn float_ui(ui: &mut Ui, label: &str, w: WidgetKind, range: &FloatRange, x: f64)
         )
     };
     plain((v != x).then_some(ParamValue::Float(v)), r)
+}
+
+/// The histogram strip above the slider of `label`: its value axis is the slider's range `axis`,
+/// and it ends where the slider's track ends (left of its value field, `field_w` wide).
+fn histogram_strip(
+    ui: &mut Ui,
+    label: &str,
+    strip: &HistogramStrip,
+    axis: std::ops::RangeInclusive<f64>,
+    field_w: f32,
+    decimals: usize,
+    suffix: &str,
+) {
+    let h = &strip.histogram;
+    let tooltip = format!(
+        "Input values from {:.decimals$}{suffix} to {:.decimals$}{suffix}",
+        h.min(),
+        h.max()
+    );
+    ui.add(
+        RangeHistogram::new(label, h, axis, strip.band)
+            .track_width(track_width(ui.available_width(), field_w))
+            .tooltip(tooltip),
+    );
 }
 
 /// An Int: a slider or (the default) a stepper field.
@@ -1204,6 +1260,7 @@ fn layer_list_ui(
                 memory: env.memory,
                 requests: Vec::new(),
                 now: env.now,
+                histogram: None,
             };
             let c = ui
                 .push_id(("item", s), |ui| {

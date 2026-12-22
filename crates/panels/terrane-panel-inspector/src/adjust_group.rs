@@ -113,6 +113,7 @@ impl InspectorPanel {
             memory: &mut self.memory,
             requests: Vec::new(),
             now: 0,
+            histogram: None,
         };
         let mut changes = Vec::new();
         for p in rows {

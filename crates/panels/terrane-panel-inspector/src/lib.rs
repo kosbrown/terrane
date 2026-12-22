@@ -14,15 +14,19 @@
 //!   choices, multi-selection, "Paint...", banner, layer/table/knot mappings).
 //! - [`convert`]: value conversions for the K2 editors, formats, the value clipboard.
 //! - [`thumbs`]: output thumbnails.
+//! - [`input_histogram`]: the input histogram above the Low and High sliders of Remap, Clamp and
+//!   Band Select, made off the UI thread from the preview (HL12).
 //!
 //! Scripts read `/panels/inspector/...`: `tab`, `mode` (`node`, `multi`, `document`), `node`,
 //! `type`, `rows` (id, label, group, kind, widget, visible), `values` (param id to the value's
 //! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
-//! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`.
+//! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`,
+//! `histogram` (`null`, or `bins`, `counts`, `values`, `min`, `max`, `res` and `busy`).
 
 pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
+pub mod input_histogram;
 pub mod model;
 pub mod node_tab;
 pub mod panel;

@@ -190,6 +190,7 @@ impl InspectorPanel {
         let world = cx.app.doc.project.world.rect;
         let clipboard = self.clipboard.clone();
         let now = ui.input(|i| (i.time * 1000.0) as u64);
+        let histogram = self.histogram_strip(ui.ctx(), cx, spec, ids, &eff);
         let mut changes: Vec<(String, Change)> = Vec::new();
         let mut env = Env {
             node: ids[0],
@@ -201,6 +202,7 @@ impl InspectorPanel {
             memory: &mut self.memory,
             requests: Vec::new(),
             now,
+            histogram,
         };
         for grp in groups(spec.params) {
             let visible: Vec<&ParamSpec> = grp
@@ -278,6 +280,7 @@ impl InspectorPanel {
         let none = std::collections::BTreeSet::new();
         self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
         probe["rows"] = rows_probe(spec, &nd);
+        probe["histogram"] = self.histogram_probe();
         probe["values"] = values_probe(spec, &nd);
 
         self.adjust_group_ui(ui, cx, spec, id, &nd, &mut probe);
@@ -349,6 +352,7 @@ impl InspectorPanel {
             memory: &mut self.memory,
             requests: Vec::new(),
             now: 0,
+            histogram: None,
         };
         let c = param_row(ui, &MASK_STRENGTH, &v, changed, false, &mut env);
         let reqs = std::mem::take(&mut env.requests);
