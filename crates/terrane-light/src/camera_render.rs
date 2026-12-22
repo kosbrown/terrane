@@ -1009,9 +1009,14 @@ mod tests {
         let stem = std::env::var("TERRANE_L2_SCENE").expect("TERRANE_L2_SCENE");
         let review = ReviewScene::load(&stem);
         let threads = std::env::var("TERRANE_L2_THREADS").map_or(4, |t| t.parse().unwrap());
-        EvalPool::new("review", threads, 0).unwrap().install(|| review.run());
+        EvalPool::new("review", threads, 0)
+            .unwrap()
+            .install(|| review.run());
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap_or("VmHWM ?");
+        let peak = status
+            .lines()
+            .find(|l| l.starts_with("VmHWM"))
+            .unwrap_or("VmHWM ?");
         eprintln!("{threads} threads; peak memory {peak}");
     }
 
