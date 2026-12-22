@@ -34,6 +34,8 @@
 //!   without an error or a notice. A port is possible: their sums use the same fixed-point
 //!   lattice steps; the damped turbulence adds a per-octave displacement and the exact edge a
 //!   second pass over the cells.
+//! - **The kind Dendritic of HL8** (in [`CPU_ONLY_KINDS`]): a network of links built from
+//!   per-cell caches; no port is planned.
 //! - **Strong warp on fine detail.** A warp moves the position by `warp x n`, where `n` is a
 //!   noise in `-1..1` computed in f32. A difference of a few last bits of `n` moves the
 //!   position by up to about `warp x 2^-20` metres, and the height then changes by that distance
@@ -106,8 +108,13 @@ pub const MAX_OCTAVES: i64 = 16;
 /// Scale of F2 for the `second` cellular value (`terrane_pack_basic::noise::CELL_F2_SCALE`).
 pub const CELL_F2_SCALE: f32 = 0.625;
 
-/// Kinds of the node that the kernel declines (HR12: CPU only).
-pub const CPU_ONLY_KINDS: &[&str] = &["damped_ridged", "damped_turbulence", "exponential"];
+/// Kinds of the node that the kernel declines (HR12 and HL8: CPU only).
+pub const CPU_ONLY_KINDS: &[&str] = &[
+    "damped_ridged",
+    "damped_turbulence",
+    "exponential",
+    "dendritic",
+];
 /// Cell values of the cellular kind that the kernel declines (HR12: CPU only).
 pub const CPU_ONLY_CELL_VALUES: &[&str] = &["exact_edge"];
 
@@ -617,7 +624,7 @@ mod tests {
             let fbm = params("fbm", 0.0).with("cell_value", ParamValue::Enum((*cv).into()));
             assert!(NOISE_KERNEL.supports(&fbm, q, l, &c), "{cv}");
         }
-        assert_eq!(options("kind").len(), 7);
+        assert_eq!(options("kind").len(), 8);
         assert_eq!(options("cell_value").len(), 4);
     }
 

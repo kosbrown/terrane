@@ -33,6 +33,7 @@ pub mod clamp;
 pub mod common;
 pub mod constant;
 pub mod convert;
+pub mod dendritic;
 pub mod field_math;
 pub mod frequency_bands;
 pub mod invert;

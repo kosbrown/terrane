@@ -13,7 +13,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 
 | Node | Type id | Locality | Speed (release) | Notes |
 |---|---|---|---|---|
-| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only, option names awaiting approval |
+| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only; kind Dendritic: M3 (HL8), CPU only, about 420 ns/px |
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
@@ -45,11 +45,20 @@ world positions, so it does not move when you change the resolution or build in 
   - **Damped turbulence**: round hills (billows) whose fine detail fades on steep slopes and is
     bent along them.
   - **Exponential**: many gentle slopes and a few steep ones, as in real terrain.
-- **Basis** (not for Cellular and Exponential): the noise inside each octave. Gradient is
-  smooth, Value is blockier, Simplex has fewer grid lines.
-- **Period**: size of the largest features in metres.
+
+  Kind **Dendritic** (M3, HL8) also runs on the CPU only: branching valleys like a river
+  network, or branching ridges. Main valleys about Period apart, with side valleys that join
+  them along their length, smaller side valleys joining those, and so on.
+- **Basis** (not for Cellular, Exponential and Dendritic): the noise inside each octave.
+  Gradient is smooth, Value is blockier, Simplex has fewer grid lines.
+- **Period**: size of the largest features in metres. For Dendritic: the spacing of the main
+  valleys.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
-  much smaller each layer is, and how strong it is.
+  much smaller each layer is, and how strong it is. Dendritic uses at most 6 octaves (levels of
+  side valleys, each half as far apart as the level before) and no Lacunarity; its Roughness
+  sets how deep the side valleys are against the main valleys.
+- **Ridges** (Dendritic only, off by default): turns the branching valleys into branching
+  ridges (the result turned upside down inside Base .. Base + Amplitude).
 - **Octave Fade** (M2.5, HR7; fBm, Ridged, Billow and Exponential; off by default): fades out the
   octaves that are smaller than two pixels of the current request and skips those of one pixel
   or less. Zoomed-out views and small previews get faster (16 octaves on 64 m pixels: 3 to 6
@@ -97,6 +106,37 @@ The kinds of HR12 (module docs of `terrane_core::noise::damped`, `noise::exponen
   the pixel are enough unless a farther point could still be nearer (then more rings are
   searched), so the result is exact: 0 on a border, changing by at most one lattice unit per
   lattice unit. `u = min(1.5 d, 1)`.
+
+**Dendritic** (HL8; module docs of `crates/packs/terrane-pack-basic/src/dendritic.rs`). After
+Gaillard, Benes, Guerin, Galin, Rohmer and Cani 2019, "Dendry: a procedural model for dendritic
+patterns" (ACM I3D): a local, multi-resolution construction, so no global solve and every pixel
+is computed on its own. Our design on the paper's idea:
+
+- Levels `k = 0 .. min(octaves, 6) - 1` with cells of `period / 2^k`, exactly nested. Each cell
+  holds one hashed point (jitter 0.9).
+- The height of a point is the "terrain so far": `0.35 c + 0.65 (1 - sum_{j<k} w_j p(d_j))`,
+  with `c` a smooth control function (gradient fBm of 16 periods, 2 octaves, in 0..1), `d_j`
+  the distance to the nearest link of level `j` (in cells of that level), `p(t) = (1 - min(t /
+  0.5, 1))^2` a V-shaped valley half a cell wide, and level weights `w_j` falling by
+  `roughness^1.5` per level (normalised).
+- Links: a point of level 1 or finer within one cell of a coarser link links straight to its
+  nearest point (the paper's attachment: tributaries join the stem along its length); any
+  other point links to its lowest lower neighbour of 8 (steepest descent). Points near a
+  coarser valley lie low, so their chains run into it. Each link is a cubic Hermite curve that
+  leaves along its chord and arrives along the outflow of its end point (rivers bend smoothly
+  through the points, tributaries join along the stem), at most 0.25 cells from its chord,
+  drawn as 3 segments.
+- Output: `u` = the terrain so far of all levels at the pixel (valleys), or `1 - u` (Ridges).
+
+Only links that start in the 5 x 5 cells around a pixel's cell can come within half a cell of
+it (a link reaches at most 1.25 cells from its start), so the clamped distance is exact: the
+result is continuous across cell borders, and tiles equal the whole bit for bit. Caches of
+heights, links and per-cell link lists are kept per band of rows; they change no bits.
+The finer levels form tributaries: in the test
+`dendritic::tests::finer_chains_end_on_the_coarser_network` all 1600 chains of links that start
+at level-2 points end on a coarser link. Where the control function has a pit, the level-0
+links of its basin meet in a star (visible in the renders of `tests/fixtures/m3/HL8.terrane`
+with a period of 1500 m).
 
 These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
 inspector shows "the GPU kernel does not support these settings"), with the same result.
@@ -169,6 +209,13 @@ a quiet machine, `cargo test --release -p terrane-pack-basic --lib noise::tests:
 | Exponential | 48 | 44 |
 | Cellular, Exact edge, period 4000 m | 94 | 96 |
 
+Kind Dendritic (HL8), defaults (6 levels, period 4000 m, 16 m pixels), release, one thread, under
+load from other builds: **416** ns per pixel (about 250 for the distances at each pixel, the
+rest for building the network near each band of rows). The cost grows with the number of
+levels and when the finest cells shrink toward the pixel size (small Period at coarse pixels).
+The node's conformance bound for this kind is 10 times the guideline (1000 ns release, 2500 ns
+test build).
+
 Octave Fade, fBm gradient, period 4000 m, 256 x 256 px, release, one thread, ns per pixel
 (`cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored
 --nocapture`; measured while another agent was building, so the figures vary by about 1.4x; the
@@ -186,7 +233,7 @@ octaves on 64 m pixels and measured 182 against 30 ns):
 | 16 octaves, 64 m pixels | 190 | 61 |
 | 16 octaves, 256 m pixels | 193 | 41 |
 
-So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
+Kind Dendritic is always above the guideline (see above). So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
 small pixel sizes, any Warp, and Damped
 turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
 gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,
