@@ -10,13 +10,20 @@
 //! | `name` | text | base file name (letters, digits, `-`, `_`, `.`, no path) |
 //! | `format` | enum | `png`, `webp`, `tiff`, `exr`, `raw`, `obj`, `ply_mesh`, `csv`, `ply_points` |
 //! | `depth` | enum | `u8`, `u16`, `f16`, `f32` |
-//! | `layout` | enum | `single`, `tiles` |
+//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map) |
 //! | `tile_size` | int | 16 ..= 16384 pixels (2^n + 1 sizes allowed) |
 //! | `shared_edge` | bool | neighbouring tiles share their edge row and column |
 //! | `y_up` | bool | tile row 0 is the southern row |
 //! | `naming` | text | file name template, tokens `{name} {channel} {x} {y} {row} {col} {lod}` |
 //! | `normalization` | enum | `world` (the world height range), `measured` (the range found) |
 //! | `skirt` | bool | meshes get a skirt down to the lowest height |
+//! | `splat_preset` | enum | `unity`, `unreal`, `godot`: the file set of a splat map |
+//! | `normal_convention` | enum | `opengl` (Y up), `directx` (Y down): the green channel |
+//! | `normal_strength` | float | 0 ..= 100, factor on the gradient of a normal map |
+//!
+//! The variadic `layers` input carries the masks of a splat map, one per material, in slot
+//! order. The build writes the Splat RGBA and Normal map layouts with
+//! `terrane_core::build::export_splat` (HL1).
 //!
 //! [`ExportSettings::problems`] lists combinations that cannot be written (for example a WebP
 //! height, or tiles of a mesh); the node shows them as notices and the build refuses them.
@@ -26,7 +33,7 @@ use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{Field, FieldKind};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, ParamValue, Params, UiHint};
 use terrane_core::points::PointSet;
@@ -93,10 +100,29 @@ choice_enum!(
 );
 
 choice_enum!(
-    /// One file or a tile set.
+    /// One file, a tile set, a splat map or a normal map.
     Layout, LAYOUTS {
         Single = "single" / "Single file",
         Tiles = "tiles" / "Tiles",
+        Splat = "splat" / "Splat RGBA",
+        NormalMap = "normal_map" / "Normal map",
+    }
+);
+
+choice_enum!(
+    /// The file set of a splat map (named after the engines whose layout it follows).
+    SplatPreset, SPLAT_PRESETS {
+        Unity = "unity" / "Unity",
+        Unreal = "unreal" / "Unreal",
+        Godot = "godot" / "Godot",
+    }
+);
+
+choice_enum!(
+    /// The direction of the green channel of a normal map.
+    NormalConvention, NORMAL_CONVENTIONS {
+        OpenGl = "opengl" / "OpenGL (Y up)",
+        DirectX = "directx" / "DirectX (Y down)",
     }
 );
 
@@ -140,6 +166,18 @@ const HEIGHT_PORT: Cond = Cond::Is {
     param: "port",
     value: CondValue::Enum("height"),
 };
+const SPLAT: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("splat"),
+};
+const NORMAL_MAP: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("normal_map"),
+};
+/// Largest normal map strength (a factor on the slope).
+pub const NORMAL_STRENGTH_MAX: f64 = 100.0;
+/// Upper end of the strength slider.
+const NORMAL_STRENGTH_SOFT_MAX: f64 = 10.0;
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -182,7 +220,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Segmented)
-    .help("One file, or a set of tiles for very large builds and game engines."),
+    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), or a normal map of the height (Normal map)."),
     ParamSpec::new(
         "tile_size",
         "Tile Size",
@@ -215,10 +253,47 @@ static PARAMS: &[ParamSpec] = &[
     ParamSpec::new("skirt", "Skirt", ParamKind::Bool { default: false })
         .visible_when(MESH)
         .help("Add walls around the mesh down to its lowest point, so it looks solid."),
+    ParamSpec::new(
+        "splat_preset",
+        "Preset",
+        ParamKind::Enum {
+            options: SPLAT_PRESETS,
+            default: "unity",
+        },
+    )
+    .visible_when(SPLAT)
+    .help("The file set of the splat map. Unity and Godot pack four layers into each RGBA image. Unreal writes one greyscale image per layer. The weights of every pixel add up to full weight over all files."),
+    ParamSpec::new(
+        "normal_convention",
+        "Convention",
+        ParamKind::Enum {
+            options: NORMAL_CONVENTIONS,
+            default: "opengl",
+        },
+    )
+    .ui(UiHint::Segmented)
+    .visible_when(NORMAL_MAP)
+    .help("Which way green points. OpenGL (Y up) suits Blender, Unity and Godot. DirectX (Y down) suits Unreal."),
+    ParamSpec::new(
+        "normal_strength",
+        "Strength",
+        ParamKind::Float {
+            min: 0.0,
+            max: NORMAL_STRENGTH_MAX,
+            soft_min: 0.0,
+            soft_max: NORMAL_STRENGTH_SOFT_MAX,
+            default: 1.0,
+            step: 0.0,
+            unit: Unit::None,
+            log: false,
+        },
+    )
+    .visible_when(NORMAL_MAP)
+    .help("How strongly slopes tilt the normals. 1 uses the true slopes; higher values exaggerate small bumps. Not used when a normal colour is wired into Color."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. In the graph it passes its inputs through unchanged.",
+    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, or a normal map of the height. In the graph it passes its inputs through unchanged.",
     tags: &["output"],
     params: PARAMS,
     inputs: &[
@@ -226,6 +301,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
+        InputSpec::new("layers", "Layers", PortKind::Mask).variadic(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height),
@@ -242,7 +318,7 @@ pub static SPEC: NodeSpec = NodeSpec {
 };
 
 /// The export settings of one Output node (the typed form of its parameters).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExportSettings {
     pub port: Port,
     pub name: String,
@@ -256,6 +332,9 @@ pub struct ExportSettings {
     pub naming: String,
     pub normalization: Normalization,
     pub skirt: bool,
+    pub splat_preset: SplatPreset,
+    pub normal_convention: NormalConvention,
+    pub normal_strength: f64,
 }
 
 impl Default for ExportSettings {
@@ -272,6 +351,9 @@ impl Default for ExportSettings {
             naming: String::new(),
             normalization: Normalization::World,
             skirt: false,
+            splat_preset: SplatPreset::Unity,
+            normal_convention: NormalConvention::OpenGl,
+            normal_strength: 1.0,
         }
     }
 }
@@ -299,6 +381,9 @@ impl ExportSettings {
             naming: p.text("naming")?.to_string(),
             normalization: enum_of(p, "normalization", Normalization::parse)?,
             skirt: p.bool("skirt")?,
+            splat_preset: enum_of(p, "splat_preset", SplatPreset::parse)?,
+            normal_convention: enum_of(p, "normal_convention", NormalConvention::parse)?,
+            normal_strength: p.float("normal_strength")?,
         })
     }
 
@@ -317,6 +402,9 @@ impl ExportSettings {
             .with("naming", ParamValue::Text(self.naming.clone()))
             .with("normalization", e(self.normalization.id()))
             .with("skirt", ParamValue::Bool(self.skirt))
+            .with("splat_preset", e(self.splat_preset.id()))
+            .with("normal_convention", e(self.normal_convention.id()))
+            .with("normal_strength", ParamValue::Float(self.normal_strength))
     }
 
     /// The base name used (`name`, or [`Self::DEFAULT_NAME`] when empty).
@@ -344,8 +432,16 @@ impl ExportSettings {
         matches!(self.format, Format::Obj | Format::PlyMesh)
     }
 
-    /// The depths a format can write for the chosen port (empty for meshes and points).
+    /// The depths a format can write for the chosen port and layout (empty for meshes and
+    /// points, and for formats a splat or normal map cannot use).
     pub fn depths(&self) -> &'static [Depth] {
+        match (self.layout, self.format) {
+            (Layout::Splat, Format::Png) | (Layout::NormalMap, Format::Png) => {
+                return &[Depth::U8, Depth::U16];
+            }
+            (Layout::Splat, Format::Exr) => return &[Depth::F32],
+            _ => {}
+        }
         match (self.format, self.port) {
             (Format::Png, Port::Color) => &[Depth::U8],
             (Format::Png, _) => &[Depth::U8, Depth::U16],
@@ -382,26 +478,14 @@ impl ExportSettings {
         }
     }
 
-    /// The format must suit the port, and the bit depth must suit the format.
+    /// The format must suit the port (or the layout), and the bit depth must suit the format.
     fn format_problems(&self, v: &mut Vec<String>) {
-        let fmt_ok = match self.port {
-            Port::Points => matches!(self.format, Format::Csv | Format::PlyPoints),
-            Port::Height => !matches!(self.format, Format::Webp | Format::Csv | Format::PlyPoints),
-            Port::Mask => !matches!(
-                self.format,
-                Format::Obj | Format::PlyMesh | Format::Csv | Format::PlyPoints
-            ),
-            Port::Color => matches!(
-                self.format,
-                Format::Png | Format::Webp | Format::Tiff | Format::Exr
-            ),
+        let fmt_ok = match self.layout {
+            Layout::Splat => self.splat_format_ok(v),
+            Layout::NormalMap => self.normal_map_format_ok(v),
+            Layout::Single | Layout::Tiles => self.port_format_ok(v),
         };
         if !fmt_ok {
-            v.push(format!(
-                "{} cannot be written as {}.",
-                label_of(PORTS, self.port.id()),
-                label_of(FORMATS, self.format.id())
-            ));
             return;
         }
         let depths = self.depths();
@@ -417,6 +501,52 @@ impl ExportSettings {
                     .join(" or ")
             ));
         }
+    }
+
+    /// A splat map is a PNG or OpenEXR file set.
+    fn splat_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = matches!(self.format, Format::Png | Format::Exr);
+        if !ok {
+            v.push("Splat RGBA is written as PNG or OpenEXR.".into());
+        }
+        ok
+    }
+
+    /// A normal map is a PNG made from Height, or from a normal colour wired into Color.
+    fn normal_map_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = self.format == Format::Png;
+        if !ok {
+            v.push("Normal map is written as PNG.".into());
+        }
+        let port_ok = matches!(self.port, Port::Height | Port::Color);
+        if !port_ok {
+            v.push("Normal map writes Height, or a normal colour wired into Color.".into());
+        }
+        ok && port_ok
+    }
+
+    /// Single files and tiles: the format must suit the written port.
+    fn port_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = match self.port {
+            Port::Points => matches!(self.format, Format::Csv | Format::PlyPoints),
+            Port::Height => !matches!(self.format, Format::Webp | Format::Csv | Format::PlyPoints),
+            Port::Mask => !matches!(
+                self.format,
+                Format::Obj | Format::PlyMesh | Format::Csv | Format::PlyPoints
+            ),
+            Port::Color => matches!(
+                self.format,
+                Format::Png | Format::Webp | Format::Tiff | Format::Exr
+            ),
+        };
+        if !ok {
+            v.push(format!(
+                "{} cannot be written as {}.",
+                label_of(PORTS, self.port.id()),
+                label_of(FORMATS, self.format.id())
+            ));
+        }
+        ok
     }
 
     /// Tiles need a raster port and a naming pattern with position tokens; no naming pattern
@@ -486,6 +616,9 @@ fn label_of(opts: &[(&str, &'static str)], id: &str) -> &'static str {
 /// The Output node.
 pub struct Output;
 
+/// The variadic mask input whose slots are the layers of a splat map.
+pub const SPLAT_INPUT: &str = "layers";
+
 const FIELD_PORTS: [(&str, FieldKind); 3] = [
     ("height", FieldKind::Height),
     ("mask", FieldKind::Mask),
@@ -517,18 +650,16 @@ impl Node for Output {
         } else {
             None
         };
-        let connected = match s.port {
-            Port::Height => ctx.field("height").is_some(),
-            Port::Mask => ctx.field("mask").is_some(),
-            Port::Color => ctx.field("color").is_some(),
-            Port::Points => ctx.points("points").is_some(),
+        let connected = match (s.layout, s.port) {
+            (Layout::Splat, _) => !ctx.fields(SPLAT_INPUT).is_empty(),
+            (_, Port::Height) => ctx.field("height").is_some(),
+            (_, Port::Mask) => ctx.field("mask").is_some(),
+            (_, Port::Color) => ctx.field("color").is_some(),
+            (_, Port::Points) => ctx.points("points").is_some(),
         };
         ctx.cancelled()?;
         if !connected {
-            ctx.warn(format!(
-                "Output writes {} but nothing is connected there.",
-                label_of(PORTS, s.port.id())
-            ));
+            ctx.warn(not_connected_warning(&s));
         }
         for p in s.problems() {
             ctx.warn(p);
@@ -540,6 +671,18 @@ impl Node for Output {
             ctx.set("points", p);
         }
         Ok(())
+    }
+}
+
+/// The warning of an Output whose written input has nothing connected.
+fn not_connected_warning(s: &ExportSettings) -> String {
+    if s.layout == Layout::Splat {
+        "Splat RGBA writes the masks wired into Layers, but none is connected.".into()
+    } else {
+        format!(
+            "Output writes {} but nothing is connected there.",
+            label_of(PORTS, s.port.id())
+        )
     }
 }
 
@@ -583,6 +726,9 @@ mod tests {
                             y_up: true,
                             normalization: Normalization::Measured,
                             skirt: true,
+                            splat_preset: SplatPreset::Godot,
+                            normal_convention: NormalConvention::DirectX,
+                            normal_strength: 2.5,
                         };
                         let p = Params::normalize(PARAMS, &s.to_params()).unwrap();
                         let back = Params::from_json(&p.to_json()).unwrap();
@@ -604,9 +750,14 @@ mod tests {
             "[a-z{}_]{0,16}",
             TILE_MIN..=TILE_MAX,
             any::<(bool, bool, bool, bool)>(),
+            (
+                0..SplatPreset::ALL.len(),
+                0..NormalConvention::ALL.len(),
+                0.0..NORMAL_STRENGTH_MAX,
+            ),
         )
             .prop_map(
-                |(p, f, d, l, name, naming, t, (a, b, c, m))| ExportSettings {
+                |(p, f, d, l, name, naming, t, (a, b, c, m), (sp, nc, ns))| ExportSettings {
                     port: Port::ALL[p],
                     format: Format::ALL[f],
                     depth: Depth::ALL[d],
@@ -622,6 +773,9 @@ mod tests {
                     } else {
                         Normalization::World
                     },
+                    splat_preset: SplatPreset::ALL[sp],
+                    normal_convention: NormalConvention::ALL[nc],
+                    normal_strength: ns,
                 },
             )
     }
@@ -740,5 +894,69 @@ mod tests {
         b.run(&Output).unwrap();
         // nothing connected, and PNG cannot hold points
         assert_eq!(b.warnings().len(), 2, "{:?}", b.warnings());
+    }
+
+    #[test]
+    fn splat_and_normal_map_layouts_check_their_formats() {
+        let splat = ExportSettings {
+            layout: Layout::Splat,
+            depth: Depth::U8,
+            ..ExportSettings::default()
+        };
+        assert!(splat.problems().is_empty(), "{:?}", splat.problems());
+        let exr = ExportSettings {
+            format: Format::Exr,
+            depth: Depth::F32,
+            ..splat.clone()
+        };
+        assert!(exr.problems().is_empty(), "{:?}", exr.problems());
+        let half = ExportSettings {
+            depth: Depth::F16,
+            ..exr.clone()
+        };
+        assert_eq!(half.problems().len(), 1, "{:?}", half.problems());
+        let tiff = ExportSettings {
+            format: Format::Tiff,
+            ..splat.clone()
+        };
+        assert!(tiff.problems()[0].contains("Splat RGBA"));
+        let normal = ExportSettings {
+            layout: Layout::NormalMap,
+            ..ExportSettings::default()
+        };
+        assert!(normal.problems().is_empty(), "{:?}", normal.problems());
+        let from_mask = ExportSettings {
+            port: Port::Mask,
+            ..normal.clone()
+        };
+        assert_eq!(from_mask.problems().len(), 1);
+        let raw = ExportSettings {
+            format: Format::Raw,
+            ..normal
+        };
+        assert!(raw.problems()[0].contains("PNG"));
+    }
+
+    #[test]
+    fn splat_layout_warns_without_layers() {
+        let r = Region::on_grid(4.0, 0, 0, 4, 4);
+        let p = ExportSettings {
+            layout: Layout::Splat,
+            depth: Depth::U8,
+            ..ExportSettings::default()
+        }
+        .to_params();
+        let mut b = MemBackend::new(&SPEC, r).with_params(&p).unwrap();
+        b.run(&Output).unwrap();
+        assert_eq!(b.warnings().len(), 1, "{:?}", b.warnings());
+        assert!(b.warnings()[0].contains("Layers"));
+        let m = Field::filled(FieldKind::Mask, r, 0.5);
+        let mut b = MemBackend::new(&SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input(SPLAT_INPUT, m.clone())
+            .input(SPLAT_INPUT, m);
+        b.run(&Output).unwrap();
+        assert!(b.warnings().is_empty(), "{:?}", b.warnings());
     }
 }

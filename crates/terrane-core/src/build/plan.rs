@@ -19,7 +19,9 @@
 use crate::build::estimate::{
     self, Estimate, NodeTime, TILE_CACHE_BYTES, TimeInputs, scratch_bytes, time_formula,
 };
-use crate::build::export::{OUTPUT_TAG, OutPort, OutputLayer, OutputSettings, PlannedOutput};
+use crate::build::export::{
+    OUTPUT_TAG, OutLayout, OutPort, OutputLayer, OutputSettings, PlannedOutput, SPLAT_INPUT,
+};
 use crate::build::profile::BuildProfile;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::engine::{Engine, Plan, StepKind};
@@ -421,7 +423,15 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
     let settings =
         OutputSettings::from_params(&params).map_err(|msg| PlanError::Output { node: id, msg })?;
     let mut layers = Vec::new();
-    if let Some(kind) = settings.port.field_kind() {
+    if settings.layout == OutLayout::Splat {
+        let sources = input.graph.inputs(id, SPLAT_INPUT);
+        layers.extend(
+            sources
+                .into_iter()
+                .enumerate()
+                .map(|(slot, src)| OutputLayer::splat(id, slot, src.clone())),
+        );
+    } else if let Some(kind) = settings.port.field_kind() {
         layers.push(OutputLayer::new(id, settings.port.id(), kind));
         let mask_connected = !input.graph.inputs(id, "mask").is_empty();
         if settings.is_mesh() && settings.port != OutPort::Mask && mask_connected {
@@ -469,16 +479,15 @@ fn plan_nodes(
     let mut nodes = BTreeMap::new();
     let mut seen_notices = BTreeSet::new();
     for out in outputs {
-        let targets: Vec<(String, Region)> = if out.is_points() {
-            vec![("points".into(), reference)]
+        let targets: Vec<(PortRef, Region)> = if out.is_points() {
+            vec![(PortRef::new(out.node, "points"), reference)]
         } else {
             out.layers
                 .iter()
-                .map(|l| (l.port.clone(), reference))
+                .map(|l| (l.target(out.node), reference))
                 .collect()
         };
-        for (port, r) in targets {
-            let target = PortRef::new(out.node, &port);
+        for (target, r) in targets {
             let plan = input
                 .engine
                 .plan_with(input.graph, &target, r, opts, snap)
@@ -749,7 +758,7 @@ fn output_file_bytes(o: &PlannedOutput, region: &Region) -> u64 {
         let side = u64::from(region.w.max(region.h).min(MAX_MESH_VERTS));
         return side * side * (MESH_VERTEX_BYTES + 2 * MESH_TRIANGLE_BYTES);
     }
-    region.pixel_count() * o.settings.file_bytes_per_px()
+    region.pixel_count() * o.file_bytes_per_px()
 }
 
 /// blake3 over everything that changes the results of a build.

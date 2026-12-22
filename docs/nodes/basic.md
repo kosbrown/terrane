@@ -506,13 +506,19 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Name | `name` | base file name; empty means `terrain` |
 | Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points |
 | Depth | `depth` | 8-bit, 16-bit, 16-bit float, 32-bit float |
-| Layout | `layout` | Single file, Tiles |
+| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map |
 | Tile Size | `tile_size` | 16 to 16384 pixels (2^n + 1 sizes work with Shared Edge) |
 | Shared Edge | `shared_edge` | tiles repeat their border row and column |
 | Rows Go North | `y_up` | tile rows counted from the south |
 | Naming | `naming` | tokens `{name} {channel} {x} {y} {row} {col} {lod}`; empty means `{name}` or `{name}_{x}_{y}` for tiles |
 | Height Scale | `normalization` | World height range, Measured range |
 | Skirt | `skirt` | walls around a mesh down to its lowest point |
+| Preset | `splat_preset` | Unity, Unreal, Godot (Splat RGBA only) |
+| Convention | `normal_convention` | OpenGL (Y up), DirectX (Y down) (Normal map only) |
+| Strength | `normal_strength` | 0 to 100 (slider 0 to 10), default 1 (Normal map only) |
+
+Inputs: Height, Mask, Color, Points, and **Layers** (any number of masks, in slot order; only
+the Splat RGBA layout reads them).
 
 Combinations that cannot be written are shown as notices (and the build refuses them): WebP and
 CSV/PLY points for heights, meshes for anything but heights, points only as CSV or PLY points,
@@ -520,3 +526,34 @@ colours only as PNG, WebP, TIFF (8-bit) or OpenEXR, depths a format cannot hold 
 TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), tiles of meshes or
 points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or unknown tokens in
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
+
+### Splat RGBA (HL1)
+
+Writes the masks wired into **Layers** as material weights for a game engine. In every pixel
+the weights are clamped to 0 or more and divided by their sum, so they add up to full weight; a
+pixel where every mask is 0 goes wholly to the first layer. 8-bit and 16-bit PNG values are
+rounded with a fixed largest-remainder rule (each layer gets the whole part of its share, the
+units still missing go to the largest remainders, ties to the lower layer), so the values of a
+pixel over all files add up to exactly 255 or 65535. 32-bit float OpenEXR values add up to 1
+within 1e-6. Formats: PNG (8 or 16-bit) or OpenEXR (32-bit float). The files are linear data
+(no sRGB, gAMA or colour profile chunk), rows north first. Naming, tiles and Height Scale do not
+apply. File sets (`<name>` is Name, `terrain` when empty):
+
+| Preset | Files | Packing |
+|---|---|---|
+| Unity | `<name>_alphamap0.png`, `<name>_alphamap1.png`, ... | 4 layers per RGBA image: layers 0-3 in R, G, B, A of image 0, layers 4-7 in image 1, ...; unused channels are 0 |
+| Godot | `<name>_splat0.png`, `<name>_splat1.png`, ... | as Unity |
+| Unreal | `<name>_layer0.png`, `<name>_layer1.png`, ... | one greyscale weightmap per layer |
+
+Every set also gets `<name>_splat.json`: preset, format, depth, the pixel sum (255, 65535 or 1),
+size, and for every layer its file, channel and source node.
+
+### Normal map (HL1)
+
+Writes `<name>_normal.png` (RGB, 8 or 16-bit, linear, rows north first). With **Write** = Height
+the normal is computed from the height by central differences (one-sided at the build border):
+`n = normalize(-s dh/dx, -s dh/dy, 1)` with the Strength `s`, encoded as `0.5 + 0.5 n`. OpenGL
+(Y up) puts north in +green; DirectX (Y down) flips green. With **Write** = Color the colour
+wired into Color is taken as an encoded normal map in the OpenGL convention (for example Light
+Bake's Normal output) and is only re-encoded (green flipped for DirectX; Strength unused). A
+tiled build writes the same bytes as a direct build.

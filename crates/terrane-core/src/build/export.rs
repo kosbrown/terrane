@@ -12,10 +12,12 @@
 //! a pack, so the typed form is repeated here; the ids and option ids are the interface.
 //!
 //! Tile-set layouts are written by B3's tile-set writer (`io/tiles_out.rs`); until it exists
-//! this module refuses them with [`ExportError::NotAvailable`].
+//! this module refuses them with [`ExportError::NotAvailable`]. The Splat RGBA and Normal map
+//! layouts (HL1) are written by [`crate::build::export_splat`].
 
+use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
 use crate::field::{Field, FieldKind};
-use crate::graph::NodeId;
+use crate::graph::{NodeId, PortRef};
 use crate::io::common::{IoError, MAX_MESH_VERTS, MAX_PNG_PX, Norm, write_file_with};
 use crate::io::image_out::{
     ExrPrecision, FieldEncoding, PngLayout, PngRowWriter, encode_field, rgba8_from_field,
@@ -92,8 +94,8 @@ options!(
     OutDepth { U8 = "u8", U16 = "u16", F16 = "f16", F32 = "f32" }
 );
 options!(
-    /// One file or a tile set.
-    OutLayout { Single = "single", Tiles = "tiles" }
+    /// One file, a tile set, a splat set (HL1) or a normal map (HL1).
+    OutLayout { Single = "single", Tiles = "tiles", Splat = "splat", NormalMap = "normal_map" }
 );
 options!(
     /// How heights become file values.
@@ -113,7 +115,7 @@ impl OutPort {
 }
 
 /// The export settings of one Output node.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OutputSettings {
     pub port: OutPort,
     pub name: String,
@@ -126,11 +128,33 @@ pub struct OutputSettings {
     pub naming: String,
     pub normalization: OutNorm,
     pub skirt: bool,
+    /// File set of the Splat RGBA layout (HL1).
+    pub splat_preset: SplatPreset,
+    /// Green channel of the Normal map layout (HL1).
+    pub normal_convention: NormalConvention,
+    /// Gradient factor of the Normal map layout (HL1).
+    pub normal_strength: f64,
 }
+
+/// Default gradient factor of a normal map (the height as it is).
+pub const DEFAULT_NORMAL_STRENGTH: f64 = 1.0;
 
 fn option<T>(p: &Params, id: &str, parse: fn(&str) -> Option<T>) -> Result<T, String> {
     let s = p.choice(id).map_err(|e| e.to_string())?;
     parse(s).ok_or_else(|| format!("unknown option `{s}` of `{id}`"))
+}
+
+/// An option that graphs saved before HL1 do not carry: absent means `default`.
+fn option_or<T>(
+    p: &Params,
+    id: &str,
+    parse: fn(&str) -> Option<T>,
+    default: T,
+) -> Result<T, String> {
+    match p.get(id) {
+        None => Ok(default),
+        Some(_) => option(p, id, parse),
+    }
 }
 
 impl OutputSettings {
@@ -150,6 +174,17 @@ impl OutputSettings {
             naming: text("naming")?,
             normalization: option(p, "normalization", OutNorm::parse)?,
             skirt: flag("skirt")?,
+            splat_preset: option_or(p, "splat_preset", SplatPreset::parse, SplatPreset::Unity)?,
+            normal_convention: option_or(
+                p,
+                "normal_convention",
+                NormalConvention::parse,
+                NormalConvention::OpenGl,
+            )?,
+            normal_strength: match p.get("normal_strength") {
+                None => DEFAULT_NORMAL_STRENGTH,
+                Some(_) => p.float("normal_strength").map_err(|e| e.to_string())?,
+            },
         })
     }
 
@@ -208,8 +243,14 @@ impl OutputSettings {
     }
 
     /// Bytes per pixel of the file (uncompressed; an upper bound for PNG, WebP and EXR).
+    /// A splat set adds these bytes once per layer (see [`PlannedOutput::file_bytes_per_px`]).
     pub fn file_bytes_per_px(&self) -> u64 {
-        let channels: u64 = if self.port == OutPort::Color { 4 } else { 1 };
+        let channels: u64 = match (self.layout, self.port) {
+            (OutLayout::NormalMap, _) => 3,
+            (OutLayout::Splat, _) => 1,
+            (_, OutPort::Color) => 4,
+            _ => 1,
+        };
         let sample = match self.depth {
             OutDepth::U8 => 1,
             OutDepth::U16 | OutDepth::F16 => 2,
@@ -222,11 +263,16 @@ impl OutputSettings {
 /// One stored layer of an Output node.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputLayer {
-    /// The port of the Output node (`height`, `mask`, `color`).
+    /// The port of the Output node (`height`, `mask`, `color`), or `layers<i>` for slot `i` of
+    /// the splat input.
     pub port: String,
     pub kind: FieldKind,
     /// Layer name in the scratch store (`n<id>-<port>`).
     pub layer: String,
+    /// The port the sweep evaluates for this layer: `None` for the Output node's own output
+    /// `port`; the connected source for a splat layer (the Output node has no output per
+    /// slot of a variadic input).
+    pub source: Option<PortRef>,
 }
 
 impl OutputLayer {
@@ -236,9 +282,28 @@ impl OutputLayer {
             port: port.into(),
             kind,
             layer: format!("n{}-{port}", node.0),
+            source: None,
         }
     }
+
+    /// Splat layer `slot` of Output node `node`, read from the source connected to that slot.
+    pub fn splat(node: NodeId, slot: usize, source: PortRef) -> Self {
+        Self {
+            source: Some(source),
+            ..Self::new(node, &format!("{SPLAT_INPUT}{slot}"), FieldKind::Mask)
+        }
+    }
+
+    /// The port the sweep evaluates for this layer of Output node `node`.
+    pub fn target(&self, node: NodeId) -> PortRef {
+        self.source
+            .clone()
+            .unwrap_or_else(|| PortRef::new(node, &self.port))
+    }
 }
+
+/// The variadic mask input of the Output node whose slots are the splat layers (HL1).
+pub const SPLAT_INPUT: &str = "layers";
 
 /// An Output node of a build: its settings and the layers the sweep stores for it.
 #[derive(Clone, Debug, PartialEq)]
@@ -252,6 +317,15 @@ pub struct PlannedOutput {
 }
 
 impl PlannedOutput {
+    /// Bytes per pixel of all files of this output (uncompressed upper bound).
+    pub fn file_bytes_per_px(&self) -> u64 {
+        let per_layer = self.settings.file_bytes_per_px();
+        match self.settings.layout {
+            OutLayout::Splat => per_layer * self.layers.len().div_ceil(4) as u64 * 4,
+            _ => per_layer,
+        }
+    }
+
     /// True when the output writes a point set (evaluated once, not tiled).
     pub fn is_points(&self) -> bool {
         self.settings.port == OutPort::Points
@@ -310,6 +384,11 @@ pub fn export_output(
         });
     }
     std::fs::create_dir_all(src.out_dir).map_err(|e| IoError::os(src.out_dir, &e))?;
+    match out.settings.layout {
+        OutLayout::Splat => return export_splat(src, out),
+        OutLayout::NormalMap => return export_normal_map(src, out),
+        OutLayout::Single | OutLayout::Tiles => {}
+    }
     let rel = out.settings.file_name();
     let path = src.out_dir.join(&rel);
     let mut meta = vec![("node".to_string(), serde_json::json!(out.node.0))];
@@ -333,7 +412,7 @@ pub fn export_output(
     }])
 }
 
-fn settings_error(out: &PlannedOutput, msg: impl Into<String>) -> ExportError {
+pub(crate) fn settings_error(out: &PlannedOutput, msg: impl Into<String>) -> ExportError {
     ExportError::Settings {
         node: out.node,
         msg: msg.into(),

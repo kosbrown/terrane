@@ -440,13 +440,12 @@ impl<'a> Run<'a> {
         else {
             return Ok(Step::Next);
         };
-        let port = out
+        let target = out
             .layers
             .iter()
             .find(|l| l.layer == layer)
-            .map_or("height", |l| l.port.as_str())
-            .to_string();
-        let answer = self.evaluate_field(&PortRef::new(out.node, &port), region);
+            .map_or_else(|| PortRef::new(out.node, "height"), |l| l.target(out.node));
+        let answer = self.evaluate_field(&target, region);
         let field = match answer {
             Answer::Field(f) => f,
             Answer::Cancelled => return Ok(Step::End(BuildOutcome::Cancelled)),
