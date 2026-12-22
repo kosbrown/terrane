@@ -12,6 +12,18 @@ pub trait CostModel: Send + Sync {
     /// `ref_px` is the pixel count of the largest job of the session or build; `bytes_up` and
     /// `bytes_down` the transfers of that job.
     fn prefers_gpu(&self, k: &GpuKernelSpec, ref_px: u64, bytes_up: u64, bytes_down: u64) -> bool;
+
+    /// GPU time of a job in nanoseconds from the calibration, for the build time formula
+    /// (B2, plan 2.5 "Build time"); `None` without a calibration. Added by B2 (additive).
+    fn gpu_ns(
+        &self,
+        _k: &GpuKernelSpec,
+        _px: u64,
+        _bytes_up: u64,
+        _bytes_down: u64,
+    ) -> Option<f64> {
+        None
+    }
 }
 
 /// The static rule used without a calibration: `ref_px >= min_px^2`.
@@ -107,6 +119,10 @@ impl CostModel for CostTable {
             Some((t_gpu, t_cpu)) => t_gpu < GPU_ADVANTAGE * t_cpu,
             None => StaticCost::qualifies(k, ref_px),
         }
+    }
+
+    fn gpu_ns(&self, k: &GpuKernelSpec, px: u64, up: u64, down: u64) -> Option<f64> {
+        self.times(k, px, up, down).map(|(t_gpu, _)| t_gpu)
     }
 }
 

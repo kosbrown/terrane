@@ -1,4 +1,1579 @@
-//! build driver
+//! The build driver (plan 2.5 "Build driver" steps 4-7, "Journal and resume", "Cancel",
+//! "Region build"; 2.9; 2.10 "GPU failure in a build").
 //!
-//! Stub module written by E0a. Owner: B2. The owner fills the body;
-//! the module list that declares this file belongs to E0a and then I0.
+//! Owner: B2. [`run_build`] executes a [`BuildPlan`]:
+//!
+//! 1. **Preflight**: free disk against 1.1 x (output + scratch + refine levels), unless forced.
+//! 2. **Journal and store**: a fresh scratch folder (`<out>/.terrane-build`), or on resume the
+//!    old one. A resume checks the build key, the device (another adapter or driver stops with a
+//!    message unless the change is accepted or the build runs CPU only) and the backends: a node
+//!    the journal moved to the CPU is switched off in the GPU session, so the engine plans it
+//!    on the CPU again; a layer made by a backend that the current setup does not give is
+//!    computed again. Every journal tile is verified (read back, blake3) and skipped when equal.
+//! 3. **Sweep**: blocks of tiles row-major from the south. Each layer of each Output node is
+//!    one tiled request per block (tiles are jobs of the evaluation pool, at most `workers` in
+//!    flight). Context passes (`prepare` of Global nodes, always on the CPU) happen inside the
+//!    first request that needs them and stay in the engine cache. Each finished tile is written
+//!    to the store (lz4, lossless) and journaled.
+//! 4. **GPU failure**: a request whose GPU kernel failed was already finished on the CPU by the
+//!    evaluator; the kernel is off for the rest of the build. The driver then decides with
+//!    [`OnGpuFailure::decide`]: recompute (the layers that depend on the node are invalidated and
+//!    swept again, so no layer mixes backends) or stop (the same layers are invalidated and the
+//!    build ends with a resumable journal and the recompute cost).
+//! 5. **Points and export**: point outputs are evaluated once; every Output node is written
+//!    (`export.rs`); `manifest.json` lists the files with blake3, the policy, the device, the
+//!    backend of every node and the fallbacks. Thread counts and times are not in the manifest,
+//!    so it is the same for every thread count.
+//!
+//! Cancel: the token is checked by every node at least once per band (rule 5); the driver checks
+//! it between requests and returns [`BuildOutcome::Cancelled`] with a resumable journal and
+//! `"complete": false` in the manifest.
+
+use crate::build::estimate::{Preflight, preflight};
+use crate::build::export::{ExportError, ExportSource, PlannedOutput, WrittenFile, export_output};
+use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record, tile_hash};
+use crate::build::plan::{Block, BuildPlan, DeviceInfo};
+use crate::build::profile::OnGpuFailure;
+use crate::data::Data;
+use crate::eval::exec::ParallelExecutor;
+use crate::eval::request::{CancelToken, EvalError};
+use crate::eval::threads::enter_low_priority;
+use crate::eval::tiled::{self, TiledOpts};
+use crate::field::Field;
+use crate::graph::{GraphSnapshot, NodeId, PortRef};
+use crate::io::common::IoError;
+use crate::io::manifest::ExportManifest;
+use crate::points::PointSet;
+use crate::region::Region;
+use crate::tile::codec::Codec;
+use crate::tile::store::{LayerSpec, StoreManifest, StoreOptions, TileError, TileStore};
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use thiserror::Error;
+
+/// Name of the scratch folder inside the output folder.
+pub const SCRATCH_DIR: &str = ".terrane-build";
+/// Name of the tile store inside the scratch folder.
+pub const STORE_DIR: &str = "store";
+/// Codec of the scratch layers: lossless, so a resumed build equals an uninterrupted one.
+pub const SCRATCH_CODEC: Codec = Codec::F32Lz4;
+
+/// Errors that end a build before or outside the sweep.
+#[derive(Debug, Error)]
+pub enum BuildError {
+    #[error("not enough disk: {needed} bytes needed, {free} free (use force to build anyway)")]
+    Preflight { needed: u64, free: u64 },
+    #[error(
+        "the journal belongs to another build (the project or profile changed); build again without resume"
+    )]
+    KeyChanged,
+    #[error(
+        "the journal was written on {old}, this run uses {new}; resume with accept-driver-change or CPU only"
+    )]
+    DriverChanged { old: String, new: String },
+    #[error("journal: {0}")]
+    Journal(String),
+    #[error("scratch store: {0}")]
+    Store(#[from] TileError),
+    #[error("evaluation of {output:?}: {error}")]
+    Eval { output: NodeId, error: EvalError },
+    #[error("{0}")]
+    Export(#[from] ExportError),
+    #[error("{0}")]
+    Io(#[from] IoError),
+    #[error("internal: {0}")]
+    Internal(String),
+}
+
+fn journal_error(e: std::io::Error) -> BuildError {
+    BuildError::Journal(e.to_string())
+}
+
+/// How a build ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuildOutcome {
+    Complete,
+    Cancelled,
+    /// Stopped by the GPU failure rule; the message gives the recompute cost.
+    Stopped(String),
+}
+
+/// The state of a tile in [`BuildEvent::Tile`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileState {
+    /// Verified from the journal of an earlier run.
+    Skipped,
+    Done,
+}
+
+/// Progress of a build, for the build tab and `--progress json`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuildEvent {
+    Phase(&'static str),
+    Tile {
+        layer: String,
+        tx: u32,
+        ty: u32,
+        state: TileState,
+        done: u64,
+        total: u64,
+    },
+    Notice(String),
+}
+
+/// Receives build events on the driver's thread.
+pub type EventSink = Arc<dyn Fn(&BuildEvent) + Send + Sync>;
+
+/// Options of one run of the driver.
+#[derive(Clone, Default)]
+pub struct BuildOptions {
+    pub out_dir: PathBuf,
+    /// Continue from the journal of an earlier run.
+    pub resume: bool,
+    /// Build even when the preflight refuses.
+    pub force: bool,
+    /// A resume on another adapter or driver continues and records both drivers.
+    pub accept_driver_change: bool,
+    /// Keep the scratch folder after a complete build.
+    pub keep_scratch: bool,
+    pub on_event: Option<EventSink>,
+}
+
+/// What a run did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildReport {
+    pub outcome: BuildOutcome,
+    pub tiles_total: u64,
+    pub tiles_written: u64,
+    pub tiles_skipped: u64,
+    pub requests: u64,
+    pub files: Vec<WrittenFile>,
+    pub manifest: Option<PathBuf>,
+    pub notices: Vec<String>,
+    /// GPU fallbacks of this run (journal records).
+    pub fallbacks: Vec<Record>,
+    /// The most bytes the evaluator's memory gate reserved in one request.
+    pub peak_reserved: u64,
+    /// The largest size of the scratch store on disk during the run.
+    pub peak_scratch_bytes: u64,
+    pub elapsed: Duration,
+}
+
+/// The scratch folder of a build.
+pub fn scratch_dir(out_dir: &Path) -> PathBuf {
+    out_dir.join(SCRATCH_DIR)
+}
+
+/// Run a build (see the module documentation). Call it on a coordinator thread, never inside
+/// the evaluation pool.
+pub fn run_build(
+    exec: &ParallelExecutor,
+    graph: &GraphSnapshot,
+    plan: &BuildPlan,
+    opts: &BuildOptions,
+    cancel: &CancelToken,
+) -> Result<BuildReport, BuildError> {
+    let mut run = Run::start(exec, graph, plan, opts, cancel)?;
+    let outcome = run.sweep()?;
+    run.finish(outcome)
+}
+
+/// One run of the driver.
+struct Run<'a> {
+    exec: &'a ParallelExecutor,
+    graph: &'a GraphSnapshot,
+    plan: &'a BuildPlan,
+    opts: &'a BuildOptions,
+    cancel: &'a CancelToken,
+    store: TileStore,
+    journal: Journal,
+    /// Verified or written tiles: `(layer, tile index)`.
+    done: BTreeSet<(String, usize)>,
+    /// Backends of this run (the plan's, updated by journal and fallbacks).
+    backends: BTreeMap<NodeId, String>,
+    devices: Vec<DeviceInfo>,
+    report: BuildReport,
+    t0: Instant,
+}
+
+impl<'a> Run<'a> {
+    fn start(
+        exec: &'a ParallelExecutor,
+        graph: &'a GraphSnapshot,
+        plan: &'a BuildPlan,
+        opts: &'a BuildOptions,
+        cancel: &'a CancelToken,
+    ) -> Result<Self, BuildError> {
+        let t0 = Instant::now();
+        if plan.profile.low_priority {
+            enter_low_priority();
+        }
+        if let Preflight::Refused { needed, free } =
+            preflight(&plan.estimate, &opts.out_dir, opts.force)
+        {
+            return Err(BuildError::Preflight { needed, free });
+        }
+        let scratch = scratch_dir(&opts.out_dir);
+        let state = if opts.resume {
+            journal::read(&scratch.join(journal::JOURNAL_NAME)).map_err(journal_error)?
+        } else {
+            remove_scratch(&scratch)?;
+            JournalState::default()
+        };
+        let store = open_store(plan, &scratch, opts.resume)?;
+        let journal = Journal::open(&scratch).map_err(journal_error)?;
+        let total = (plan.tiles.len() * plan.layers().count()) as u64;
+        let mut run = Self {
+            exec,
+            graph,
+            plan,
+            opts,
+            cancel,
+            store,
+            journal,
+            done: BTreeSet::new(),
+            backends: plan.backends(),
+            devices: plan.device.iter().cloned().collect(),
+            report: BuildReport {
+                outcome: BuildOutcome::Complete,
+                tiles_total: total,
+                tiles_written: 0,
+                tiles_skipped: 0,
+                requests: 0,
+                files: Vec::new(),
+                manifest: None,
+                notices: plan.notices.clone(),
+                fallbacks: Vec::new(),
+                peak_reserved: 0,
+                peak_scratch_bytes: 0,
+                elapsed: Duration::ZERO,
+            },
+            t0,
+        };
+        if opts.resume {
+            run.check_resume(&state)?;
+        }
+        run.journal
+            .append_synced(&run.start_record(opts.resume))
+            .map_err(journal_error)?;
+        if opts.resume {
+            run.verify_tiles(&state)?;
+        }
+        Ok(run)
+    }
+
+    fn emit(&self, e: BuildEvent) {
+        if let Some(sink) = &self.opts.on_event {
+            sink(&e);
+        }
+    }
+
+    fn notice(&mut self, msg: String) {
+        self.emit(BuildEvent::Notice(msg.clone()));
+        self.report.notices.push(msg);
+    }
+
+    fn start_record(&self, resumed: bool) -> Record {
+        Record::Start {
+            version: JOURNAL_VERSION,
+            key: self.plan.key.clone(),
+            backends: journal::backends_record(&self.backends),
+            device: self.plan.device.clone(),
+            policy: format!("{:?}", self.plan.policy),
+            tiles: self.report.tiles_total,
+            resumed,
+        }
+    }
+
+    // ---- resume ----
+
+    /// Key, device and backend checks of a resume.
+    fn check_resume(&mut self, state: &JournalState) -> Result<(), BuildError> {
+        if state.key.as_deref().is_some_and(|k| k != self.plan.key) {
+            return Err(BuildError::KeyChanged);
+        }
+        self.check_device(state)?;
+        self.adopt_journal_backends(state)
+    }
+
+    /// Another adapter or driver stops the resume unless accepted or the run is CPU only.
+    fn check_device(&mut self, state: &JournalState) -> Result<(), BuildError> {
+        let (Some(old), Some(new)) = (state.device(), self.plan.device.as_ref()) else {
+            return Ok(());
+        };
+        if old.hash == new.hash {
+            return Ok(());
+        }
+        if !self.opts.accept_driver_change {
+            return Err(BuildError::DriverChanged {
+                old: format!("{} ({})", old.adapter, old.driver),
+                new: format!("{} ({})", new.adapter, new.driver),
+            });
+        }
+        self.journal
+            .append_synced(&Record::DriverChange {
+                old: Some(old.clone()),
+                new: Some(new.clone()),
+            })
+            .map_err(journal_error)?;
+        self.devices = state.devices.clone();
+        if self.devices.last() != Some(new) {
+            self.devices.push(new.clone());
+        }
+        self.notice(format!(
+            "Resumed on {} ({}); the journal was written on {} ({}).",
+            new.adapter, new.driver, old.adapter, old.driver
+        ));
+        Ok(())
+    }
+
+    /// The journal's backends win: a node it moved to the CPU is switched off in the GPU session;
+    /// layers made by a backend this run cannot give are computed again.
+    fn adopt_journal_backends(&mut self, state: &JournalState) -> Result<(), BuildError> {
+        let mut changed = Vec::new();
+        for (node, old) in &state.backends {
+            let Some(new) = self.backends.get(node).cloned() else {
+                continue;
+            };
+            if old == &new || same_kernel(old, &new) && self.opts.accept_driver_change {
+                continue;
+            }
+            if old == "cpu" {
+                self.switch_off(*node);
+            } else {
+                changed.push(*node);
+            }
+        }
+        if !changed.is_empty() {
+            let layers = self.layers_depending_on(&changed);
+            self.invalidate(layers, "the backend of a node changed since the journal")?;
+        }
+        Ok(())
+    }
+
+    /// Switch a node's GPU kernel off for this build (the engine then plans it on the CPU).
+    fn switch_off(&mut self, node: NodeId) {
+        let Some(n) = self.plan.nodes.get(&node) else {
+            return;
+        };
+        if let Some(setup) = &self.plan.opts.compute {
+            setup.session.switch_off_kernel(&n.type_id);
+        }
+        self.backends.insert(node, "cpu".into());
+    }
+
+    /// Verified journal tiles go into `done`.
+    fn verify_tiles(&mut self, state: &JournalState) -> Result<(), BuildError> {
+        let index: BTreeMap<(u32, u32), usize> = self
+            .plan
+            .tiles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ((t.tx, t.ty), i))
+            .collect();
+        for ((layer, tx, ty), hash) in &state.tiles {
+            let Some(&i) = index.get(&(*tx, *ty)) else {
+                continue;
+            };
+            if self.done.contains(&(layer.clone(), i)) || !self.tile_matches(layer, *tx, *ty, hash)
+            {
+                continue;
+            }
+            self.done.insert((layer.clone(), i));
+            self.report.tiles_skipped += 1;
+            self.emit_tile(layer, i, TileState::Skipped);
+        }
+        Ok(())
+    }
+
+    fn tile_matches(&self, layer: &str, tx: u32, ty: u32, hash: &str) -> bool {
+        let Ok(k) = self.store.key(layer, 0, tx, ty) else {
+            return false;
+        };
+        self.store.has_tile(k) && self.store.read_tile(k).is_ok_and(|f| tile_hash(&f) == hash)
+    }
+
+    // ---- sweep ----
+
+    /// Every block, every layer; restarted after a GPU fallback that invalidated layers.
+    fn sweep(&mut self) -> Result<BuildOutcome, BuildError> {
+        self.emit(BuildEvent::Phase("sweep"));
+        let plan = self.plan;
+        'restart: loop {
+            for block in &plan.blocks {
+                for (out, l) in plan.layers() {
+                    match self.run_block(block, out, &l.layer)? {
+                        Step::Next => {}
+                        Step::Restart => continue 'restart,
+                        Step::End(outcome) => return Ok(outcome),
+                    }
+                }
+            }
+            return Ok(BuildOutcome::Complete);
+        }
+    }
+
+    /// The missing tiles of one layer in one block: one request, then store and journal.
+    fn run_block(
+        &mut self,
+        block: &Block,
+        out: &PlannedOutput,
+        layer: &str,
+    ) -> Result<Step, BuildError> {
+        if self.cancel.is_cancelled() {
+            return Ok(Step::End(BuildOutcome::Cancelled));
+        }
+        let missing: Vec<usize> = block
+            .tiles
+            .iter()
+            .copied()
+            .filter(|&i| !self.done.contains(&(layer.to_string(), i)))
+            .collect();
+        let Some(region) =
+            crate::build::plan::union(missing.iter().map(|&i| self.plan.tiles[i].region))
+        else {
+            return Ok(Step::Next);
+        };
+        let port = out
+            .layers
+            .iter()
+            .find(|l| l.layer == layer)
+            .map_or("height", |l| l.port.as_str())
+            .to_string();
+        let answer = self.evaluate_field(&PortRef::new(out.node, &port), region);
+        let field = match answer {
+            Answer::Field(f) => f,
+            Answer::Cancelled => return Ok(Step::End(BuildOutcome::Cancelled)),
+            Answer::Failed(error) => {
+                return Err(BuildError::Eval {
+                    output: out.node,
+                    error,
+                });
+            }
+            Answer::GpuFailed(types) => return self.gpu_failure(&types),
+        };
+        for i in missing {
+            self.write_tile(&field, layer, i)?;
+        }
+        Ok(Step::Next)
+    }
+
+    /// One request of the sweep.
+    fn evaluate_field(&mut self, target: &PortRef, region: Region) -> Answer {
+        self.report.requests += 1;
+        let topts = TiledOpts {
+            tile_px: self.plan.tile_px,
+            window: Some(self.plan.estimate.workers),
+            force: !self.plan.direct,
+            on_tile: None,
+        };
+        let out = tiled::evaluate(
+            self.exec,
+            self.graph,
+            target,
+            region,
+            &self.plan.opts,
+            &topts,
+            self.cancel,
+        );
+        self.report.peak_reserved = self.report.peak_reserved.max(out.stats.peak_reserved);
+        let failed_gpu: BTreeSet<String> = out
+            .report
+            .gpu_notices
+            .iter()
+            .map(|n| n.type_id.clone())
+            .collect();
+        match out.result {
+            Err(e) if e.is_cancelled() || self.cancel.is_cancelled() => Answer::Cancelled,
+            Err(e) => Answer::Failed(e),
+            Ok(_) if !failed_gpu.is_empty() => Answer::GpuFailed(failed_gpu),
+            Ok(Data::Field(f)) => Answer::Field(f),
+            Ok(_) => Answer::Failed(EvalError::NoOutput {
+                node: target.node,
+                port: target.port.clone(),
+            }),
+        }
+    }
+
+    fn write_tile(&mut self, field: &Field, layer: &str, i: usize) -> Result<(), BuildError> {
+        let t = self.plan.tiles[i];
+        let tile = field
+            .crop(&t.region)
+            .map_err(|e| BuildError::Internal(format!("tile {i} of {layer}: {e}")))?;
+        let hash = tile_hash(&tile);
+        let k = self.store.key(layer, 0, t.tx, t.ty)?;
+        self.store.write_tile(k, tile)?;
+        self.journal
+            .append(&Record::Tile {
+                layer: layer.into(),
+                tx: t.tx,
+                ty: t.ty,
+                blake3: hash,
+            })
+            .map_err(journal_error)?;
+        self.done.insert((layer.to_string(), i));
+        self.report.tiles_written += 1;
+        self.report.peak_scratch_bytes = self
+            .report
+            .peak_scratch_bytes
+            .max(self.store.stats().disk_bytes);
+        self.emit_tile(layer, i, TileState::Done);
+        Ok(())
+    }
+
+    fn emit_tile(&self, layer: &str, i: usize, state: TileState) {
+        let t = self.plan.tiles[i];
+        self.emit(BuildEvent::Tile {
+            layer: layer.into(),
+            tx: t.tx,
+            ty: t.ty,
+            state,
+            done: self.done.len() as u64,
+            total: self.report.tiles_total,
+        });
+    }
+
+    // ---- GPU failure ----
+
+    /// A GPU kernel failed in a request (the evaluator already switched it off): invalidate
+    /// the layers that depend on its nodes, then recompute or stop.
+    fn gpu_failure(&mut self, types: &BTreeSet<String>) -> Result<Step, BuildError> {
+        let nodes: Vec<NodeId> = self
+            .plan
+            .nodes
+            .iter()
+            .filter(|(id, n)| {
+                types.contains(&n.type_id) && self.backends.get(id).is_some_and(|b| b != "cpu")
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let layers = self.layers_depending_on(&nodes);
+        let affected = self.done.iter().filter(|(l, _)| layers.contains(l)).count() as u64;
+        let action = OnGpuFailure::decide(self.plan.profile.on_gpu_failure, affected);
+        let action_id = match action {
+            OnGpuFailure::Recompute => "recompute",
+            OnGpuFailure::Stop => "stop",
+        };
+        for node in &nodes {
+            let r = Record::Fallback {
+                node: *node,
+                from: self.backends.get(node).cloned().unwrap_or_default(),
+                to: "cpu".into(),
+                tiles: affected,
+                action: action_id.into(),
+            };
+            self.journal.append_synced(&r).map_err(journal_error)?;
+            self.report.fallbacks.push(r);
+            self.backends.insert(*node, "cpu".into());
+        }
+        self.invalidate(layers, "a GPU kernel failed; the node moved to the CPU")?;
+        match action {
+            OnGpuFailure::Recompute => {
+                self.notice(format!(
+                    "A GPU kernel failed ({}); {affected} finished tiles are computed again on the CPU.",
+                    types.iter().cloned().collect::<Vec<_>>().join(", ")
+                ));
+                Ok(Step::Restart)
+            }
+            OnGpuFailure::Stop => {
+                let secs = self.recompute_seconds(affected);
+                let msg = format!(
+                    "A GPU kernel failed ({}). Recomputing {affected} finished tiles on the CPU takes about {secs:.0} s; the build stopped. Resume to continue on the CPU.",
+                    types.iter().cloned().collect::<Vec<_>>().join(", ")
+                );
+                self.journal
+                    .append_synced(&Record::Stopped {
+                        reason: msg.clone(),
+                    })
+                    .map_err(journal_error)?;
+                Ok(Step::End(BuildOutcome::Stopped(msg)))
+            }
+        }
+    }
+
+    /// Seconds to compute `tiles` tiles again, by the plan's time per tile.
+    fn recompute_seconds(&self, tiles: u64) -> f64 {
+        let per_tile = self.plan.estimate.seconds / self.report.tiles_total.max(1) as f64;
+        per_tile * tiles as f64
+    }
+
+    /// Layers of outputs whose upstream contains any of `nodes`.
+    fn layers_depending_on(&self, nodes: &[NodeId]) -> Vec<String> {
+        self.plan
+            .outputs
+            .iter()
+            .filter(|o| {
+                let up = BuildPlan::closure_of(self.graph, o.node);
+                nodes.iter().any(|n| up.contains(n))
+            })
+            .flat_map(|o| o.layers.iter().map(|l| l.layer.clone()))
+            .collect()
+    }
+
+    /// Forget the tiles of `layers` (journal record, store files and `done`).
+    fn invalidate(&mut self, layers: Vec<String>, reason: &str) -> Result<(), BuildError> {
+        if layers.is_empty() {
+            return Ok(());
+        }
+        self.journal
+            .append_synced(&Record::Invalidate {
+                layers: layers.clone(),
+                reason: reason.into(),
+            })
+            .map_err(journal_error)?;
+        for layer in &layers {
+            for [tx, ty] in self.store.tiles_done(layer, 0)? {
+                self.store.remove_tile(self.store.key(layer, 0, tx, ty)?)?;
+            }
+        }
+        self.done.retain(|(l, _)| !layers.contains(l));
+        Ok(())
+    }
+
+    // ---- points, export, manifest ----
+
+    fn finish(mut self, outcome: BuildOutcome) -> Result<BuildReport, BuildError> {
+        if outcome == BuildOutcome::Complete {
+            self.export_all()?;
+        } else if outcome == BuildOutcome::Cancelled {
+            self.journal
+                .append_synced(&Record::Cancelled)
+                .map_err(journal_error)?;
+        }
+        self.write_manifest(outcome == BuildOutcome::Complete)?;
+        if outcome == BuildOutcome::Complete {
+            self.journal
+                .append_synced(&Record::Complete)
+                .map_err(journal_error)?;
+            if !self.opts.keep_scratch {
+                remove_scratch(&scratch_dir(&self.opts.out_dir))?;
+            }
+        }
+        self.emit(BuildEvent::Phase("done"));
+        self.report.outcome = outcome;
+        self.report.elapsed = self.t0.elapsed();
+        Ok(self.report)
+    }
+
+    fn export_all(&mut self) -> Result<(), BuildError> {
+        self.emit(BuildEvent::Phase("export"));
+        let points = self.evaluate_points()?;
+        let src = ExportSource {
+            store: &self.store,
+            world: &self.plan.opts.world,
+            region: self.plan.region,
+            out_dir: &self.opts.out_dir,
+        };
+        let mut files = Vec::new();
+        for out in &self.plan.outputs {
+            let pts = points.get(&out.node).map(|p| p.as_ref());
+            files.extend(export_output(&src, out, pts)?);
+        }
+        self.report.files = files;
+        Ok(())
+    }
+
+    /// Point outputs: one direct request each on the points region.
+    fn evaluate_points(&mut self) -> Result<BTreeMap<NodeId, Arc<PointSet>>, BuildError> {
+        let mut map = BTreeMap::new();
+        for out in self.plan.outputs.iter().filter(|o| o.is_points()) {
+            self.report.requests += 1;
+            let target = PortRef::new(out.node, "points");
+            let r = tiled::evaluate(
+                self.exec,
+                self.graph,
+                &target,
+                self.plan.points_region,
+                &self.plan.opts,
+                &TiledOpts::default(),
+                self.cancel,
+            );
+            match r.result {
+                Ok(Data::Points(p)) => {
+                    map.insert(out.node, p);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    return Err(BuildError::Eval {
+                        output: out.node,
+                        error,
+                    });
+                }
+            }
+        }
+        Ok(map)
+    }
+
+    /// `manifest.json` of the output folder: files with blake3 and the build facts.
+    fn write_manifest(&mut self, complete: bool) -> Result<(), BuildError> {
+        let dir = &self.opts.out_dir;
+        let mut m = ExportManifest::default();
+        for f in &self.report.files {
+            let entry = m.add_file(dir, &f.rel, &f.format)?;
+            entry.meta.extend(f.meta.iter().cloned());
+        }
+        m.complete = complete;
+        m.info.insert("build".into(), self.build_info());
+        m.info.insert("gpu".into(), self.gpu_info());
+        self.report.manifest = Some(m.write(dir)?);
+        Ok(())
+    }
+
+    fn build_info(&self) -> serde_json::Value {
+        let p = &self.plan;
+        json!({
+            "key": p.key,
+            "profile": p.profile.name,
+            "res": p.profile.res,
+            "tile": p.tile_px,
+            "context_res": p.profile.context_res,
+            "region": {
+                "origin_px": p.region.world_px(),
+                "w": p.region.w,
+                "h": p.region.h,
+                "px_m": p.region.px,
+            },
+            "seed": p.opts.world.seed,
+            "tiles": p.tiles.len(),
+            "direct": p.direct,
+        })
+    }
+
+    fn gpu_info(&self) -> serde_json::Value {
+        let backends: BTreeMap<String, &String> = self
+            .backends
+            .iter()
+            .map(|(id, b)| (id.0.to_string(), b))
+            .collect();
+        json!({
+            "policy": format!("{:?}", self.plan.policy),
+            "devices": self.devices,
+            "backends": backends,
+            "retries": 0,
+            "fallbacks": self.report.fallbacks,
+        })
+    }
+}
+
+/// What the sweep does after a request.
+enum Step {
+    Next,
+    Restart,
+    End(BuildOutcome),
+}
+
+/// The answer of one request of the sweep.
+enum Answer {
+    Field(Arc<Field>),
+    Cancelled,
+    Failed(EvalError),
+    /// Finished on the CPU after a GPU kernel of these node types failed.
+    GpuFailed(BTreeSet<String>),
+}
+
+/// True when two backend tags name the same kernel version (they may differ by device).
+fn same_kernel(a: &str, b: &str) -> bool {
+    let kv = |s: &str| s.rsplit_once('/').map(|(head, _)| head.to_string());
+    a.starts_with("gpu/") && kv(a) == kv(b)
+}
+
+/// Remove a scratch folder (only the folder the driver owns).
+fn remove_scratch(dir: &Path) -> Result<(), BuildError> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(IoError::os(dir, &e).into()),
+    }
+}
+
+/// The scratch store: opened on resume when it matches the plan, else created.
+fn open_store(plan: &BuildPlan, scratch: &Path, resume: bool) -> Result<TileStore, BuildError> {
+    let dir = scratch.join(STORE_DIR);
+    let opts = StoreOptions {
+        ram_cap: plan.estimate.tile_cache_bytes,
+        ..StoreOptions::default()
+    };
+    let manifest = store_manifest(plan);
+    if resume && dir.join("manifest.json").exists() {
+        let store = TileStore::open(&dir, opts)?;
+        if store.manifest() == &manifest {
+            return Ok(store);
+        }
+        return Err(BuildError::KeyChanged);
+    }
+    remove_scratch(&dir)?;
+    Ok(TileStore::create(&dir, manifest, opts)?)
+}
+
+/// The store layout of a plan: one lossless layer per output layer.
+pub fn store_manifest(plan: &BuildPlan) -> StoreManifest {
+    let layers = plan
+        .layers()
+        .map(|(_, l)| {
+            LayerSpec::new(&l.layer, l.kind, SCRATCH_CODEC).with_channels(l.kind.channels())
+        })
+        .collect();
+    StoreManifest::new(plan.region, plan.tile_px, layers)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::build::plan::BuildInput;
+    use crate::build::profile::BuildProfile;
+    use crate::ctx::EvalCtx;
+    use crate::data::PortKind;
+    use crate::error::NodeError;
+    use crate::eval::backend::MockExecutor;
+    use crate::eval::budget::Budget;
+    use crate::eval::engine::Engine;
+    use crate::eval::request::ResourceTable;
+    use crate::field::FieldKind;
+    use crate::gpu::cost::StaticCost;
+    use crate::gpu::registry::GpuRegistry;
+    use crate::gpu::types::{
+        AdapterKind, ComputePolicy, GpuBind, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob,
+        GpuKernel, GpuKernelSpec, GpuOutput, GpuSetup, GpuStatus, GpuTol, SelfTest, TolScale,
+    };
+    use crate::graph::{Edge, GraphDoc, NodeDoc};
+    use crate::node::{Node, halo_px};
+    use crate::params::{ParamKind, ParamSpec, ParamValue, Params};
+    use crate::registry::Registry;
+    use crate::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
+    use crate::world::WorldInfo;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const GB: u64 = 1 << 30;
+
+    // ---- stub nodes ----
+
+    static P_V: &[ParamSpec] = &[ParamSpec::float("v", "Value", -1e6, 1e6, 0.0)];
+    static KONST: NodeSpec = NodeSpec {
+        params: P_V,
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.konst", "Const", "t")
+    };
+    /// Pointwise source on world pixel indices.
+    struct Konst;
+    impl Node for Konst {
+        fn spec(&self) -> &'static NodeSpec {
+            &KONST
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            ctx.cancelled()?;
+            let v = ctx.p().float32("v")?;
+            let [ox, oy] = ctx.world_px();
+            let f = Field::from_fn(FieldKind::Height, ctx.region(), |x, y, _| {
+                let (gx, gy) = (ox + x as i64, oy + y as i64);
+                v + 0.25 * gx as f32 + 0.125 * gy as f32 + ((gx * 7 + gy * 3) % 11) as f32
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static P_R: &[ParamSpec] = &[ParamSpec::float("r", "Radius", 0.0, 1e6, 8.0)];
+    static BLUR: NodeSpec = NodeSpec {
+        params: P_R,
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.blur", "Blur", "t")
+    };
+    /// Halo: horizontal box mean of radius `r` metres.
+    struct Blur;
+    impl Node for Blur {
+        fn spec(&self) -> &'static NodeSpec {
+            &BLUR
+        }
+        fn halo_m(&self, p: &Params, _px: f64, _input: &str) -> f64 {
+            p.float("r").unwrap_or(0.0)
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            ctx.cancelled()?;
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let r = ctx.region();
+            let rad = halo_px(ctx.p().float("r")?, r.px) as i64;
+            let [ax, ay] = a
+                .region
+                .offset_of(&r)
+                .ok_or(NodeError::Contract("cover".into()))?;
+            let f = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+                let s: f32 = (-rad..=rad)
+                    .map(|d| a.get_clamped(i64::from(ax + x) + d, i64::from(ay + y), 0))
+                    .sum();
+                s / (2 * rad + 1) as f32
+            });
+            ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static PTS: NodeSpec = NodeSpec {
+        outputs: &[OutputSpec::new("points", "Points", PortKind::Points)],
+        ..NodeSpec::new("t.pts", "Points", "t")
+    };
+    /// One point per 16 world pixels of the region.
+    struct Pts;
+    impl Node for Pts {
+        fn spec(&self) -> &'static NodeSpec {
+            &PTS
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            let mut p = PointSet::default();
+            for y in (0..r.h).step_by(16) {
+                for x in (0..r.w).step_by(16) {
+                    let c = r.pixel_center(i64::from(x), i64::from(y));
+                    p.pos.push([c.x, c.y]);
+                    p.z.push(1.0);
+                    p.scale.push(1.0);
+                    p.yaw.push(0.0);
+                    p.class.push(1);
+                    p.color.push([1, 2, 3, 255]);
+                }
+            }
+            ctx.set("points", Arc::new(p));
+            Ok(())
+        }
+    }
+
+    const PORT_OPTS: &[(&str, &str)] = &[
+        ("height", "Height"),
+        ("mask", "Mask"),
+        ("color", "Color"),
+        ("points", "Points"),
+    ];
+    const FORMAT_OPTS: &[(&str, &str)] = &[
+        ("png", "PNG"),
+        ("webp", "WebP"),
+        ("tiff", "TIFF"),
+        ("exr", "OpenEXR"),
+        ("raw", "RAW"),
+        ("obj", "OBJ mesh"),
+        ("ply_mesh", "PLY mesh"),
+        ("csv", "CSV points"),
+        ("ply_points", "PLY points"),
+    ];
+    const DEPTH_OPTS: &[(&str, &str)] = &[("u8", "8"), ("u16", "16"), ("f16", "h"), ("f32", "f")];
+    const LAYOUT_OPTS: &[(&str, &str)] = &[("single", "S"), ("tiles", "T")];
+    const NORM_OPTS: &[(&str, &str)] = &[("world", "W"), ("measured", "M")];
+    static OUT_PARAMS: &[ParamSpec] = &[
+        ParamSpec::new(
+            "port",
+            "Write",
+            ParamKind::Enum {
+                options: PORT_OPTS,
+                default: "height",
+            },
+        ),
+        ParamSpec::new("name", "Name", ParamKind::Text),
+        ParamSpec::new(
+            "format",
+            "Format",
+            ParamKind::Enum {
+                options: FORMAT_OPTS,
+                default: "png",
+            },
+        ),
+        ParamSpec::new(
+            "depth",
+            "Depth",
+            ParamKind::Enum {
+                options: DEPTH_OPTS,
+                default: "u16",
+            },
+        ),
+        ParamSpec::new(
+            "layout",
+            "Layout",
+            ParamKind::Enum {
+                options: LAYOUT_OPTS,
+                default: "single",
+            },
+        ),
+        ParamSpec::new(
+            "tile_size",
+            "Tile",
+            ParamKind::Int {
+                min: 16,
+                max: 16384,
+                default: 1024,
+            },
+        ),
+        ParamSpec::new("shared_edge", "Shared", ParamKind::Bool { default: false }),
+        ParamSpec::new("y_up", "Up", ParamKind::Bool { default: false }),
+        ParamSpec::new("naming", "Naming", ParamKind::Text),
+        ParamSpec::new(
+            "normalization",
+            "Norm",
+            ParamKind::Enum {
+                options: NORM_OPTS,
+                default: "world",
+            },
+        ),
+        ParamSpec::new("skirt", "Skirt", ParamKind::Bool { default: false }),
+    ];
+    static OUT: NodeSpec = NodeSpec {
+        tags: &["output"],
+        params: OUT_PARAMS,
+        inputs: &[
+            InputSpec::new("height", "Height", PortKind::Height).optional(),
+            InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
+            InputSpec::new("points", "Points", PortKind::Points).optional(),
+        ],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("mask", "Mask", PortKind::Mask),
+            OutputSpec::new("points", "Points", PortKind::Points),
+        ],
+        ..NodeSpec::new("t.output", "Output", "t")
+    };
+    /// A stand-in of `basic.output` with the same parameter ids: passes its inputs through.
+    struct Out;
+    impl Node for Out {
+        fn spec(&self) -> &'static NodeSpec {
+            &OUT
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            for (id, kind) in [("height", FieldKind::Height), ("mask", FieldKind::Mask)] {
+                if ctx.wants(id) {
+                    let f = match ctx.field(id) {
+                        Some(f) => {
+                            let c = f.crop(&r)?;
+                            Field::from_fn(kind, r, |x, y, _| c.get(x, y, 0).unwrap_or(0.0))
+                        }
+                        None => Field::new(kind, r),
+                    };
+                    ctx.set(id, f);
+                }
+            }
+            if ctx.wants("points") {
+                let p = ctx.points("points").cloned().unwrap_or_default();
+                ctx.set("points", Arc::new(p));
+            }
+            Ok(())
+        }
+    }
+
+    // ---- GPU stubs ----
+
+    static KOUT: &[GpuOutput] = &[GpuOutput {
+        id: "height",
+        scale: TolScale::HeightRange,
+        tol: GpuTol::SMOOTH,
+    }];
+    static KSPEC: GpuKernelSpec = GpuKernelSpec {
+        outputs: KOUT,
+        min_px: 4,
+        ..GpuKernelSpec::new("t.konst", 1, 1)
+    };
+    /// Writes v + 1000 everywhere, so a test sees which backend made a tile.
+    struct KonstKernel;
+    impl GpuKernel for KonstKernel {
+        fn spec(&self) -> &'static GpuKernelSpec {
+            &KSPEC
+        }
+        fn eval(&self, ctx: &mut EvalCtx, gx: &mut dyn GpuCtx) -> Result<(), GpuError> {
+            let v = ctx
+                .p()
+                .float32("v")
+                .map_err(|e| GpuError::Validation(e.to_string()))?;
+            let r = ctx.region();
+            let p = gx.program("t.konst", &["// mock"], "main")?;
+            let out = gx.alloc(r.w, r.h, 1)?;
+            gx.dispatch_rows(p, &[GpuBind::read_write(out)], &[], [r.w, r.h])?;
+            ctx.set("height", Field::filled(FieldKind::Height, r, v + 1000.0));
+            Ok(())
+        }
+    }
+    static KERNEL: KonstKernel = KonstKernel;
+
+    /// A mock adapter whose run number `at` fails (0 = never).
+    struct FailAt {
+        inner: MockExecutor,
+        at: u64,
+        runs: AtomicU64,
+    }
+    impl GpuExecutor for FailAt {
+        fn caps(&self) -> &GpuCaps {
+            self.inner.caps()
+        }
+        fn selftest(&self, type_id: &str, kernel_version: u32) -> SelfTest {
+            self.inner.selftest(type_id, kernel_version)
+        }
+        fn run(&self, reserve_bytes: u64, job: &mut GpuJob<'_>) -> Result<(), GpuError> {
+            let n = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
+            if n == self.at {
+                return Err(GpuError::OutOfMemory);
+            }
+            self.inner.run(reserve_bytes, job)
+        }
+        fn shrink(&self, bytes: u64) {
+            self.inner.shrink(bytes)
+        }
+        fn status(&self) -> GpuStatus {
+            self.inner.status()
+        }
+    }
+
+    fn gpu(adapter: &str, fail_at: u64) -> GpuSetup {
+        let exec = FailAt {
+            inner: MockExecutor::new(GpuCaps::portable(adapter, AdapterKind::Discrete)),
+            at: fail_at,
+            runs: AtomicU64::new(0),
+        };
+        let mut kreg = GpuRegistry::with_specs([&KONST]);
+        kreg.attach(&KERNEL);
+        GpuSetup::new(
+            Arc::new(exec),
+            Arc::new(kreg),
+            ComputePolicy::GpuPreferred,
+            Arc::new(StaticCost),
+        )
+        .with_strict(false)
+    }
+
+    // ---- rig ----
+
+    fn executor() -> ParallelExecutor {
+        let mut reg = Registry::new();
+        reg.add(Konst);
+        reg.add(Blur);
+        reg.add(Pts);
+        reg.add(Out);
+        assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+        ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
+    }
+
+    fn wire(g: &mut GraphDoc, a: NodeId, ap: &str, b: NodeId, bp: &str) {
+        g.connect(Edge {
+            from: PortRef::new(a, ap),
+            to: PortRef::new(b, bp),
+            slot: 0,
+        })
+        .unwrap();
+    }
+
+    fn output(g: &mut GraphDoc, name: &str, params: &[(&str, &str)]) -> NodeId {
+        let mut n = NodeDoc::new("t.output");
+        n.params.set("name", ParamValue::Text(name.into()));
+        for (k, v) in params {
+            n.params.set(*k, ParamValue::Enum((*v).into()));
+        }
+        g.add_node(n)
+    }
+
+    /// Konst -> Blur -> Output (png); Konst -> Output (raw, f32).
+    fn graph() -> GraphDoc {
+        let mut g = GraphDoc::new();
+        let mut k = NodeDoc::new("t.konst");
+        k.params.set("v", ParamValue::Float(3.0));
+        let k = g.add_node(k);
+        let mut b = NodeDoc::new("t.blur");
+        b.params.set("r", ParamValue::Float(48.0));
+        let b = g.add_node(b);
+        wire(&mut g, k, "height", b, "a");
+        let o1 = output(&mut g, "blurred", &[]);
+        wire(&mut g, b, "height", o1, "height");
+        let o2 = output(&mut g, "plain", &[("format", "raw"), ("depth", "f32")]);
+        wire(&mut g, k, "height", o2, "height");
+        g
+    }
+
+    fn plan_for(
+        ex: &ParallelExecutor,
+        g: &GraphSnapshot,
+        profile: &BuildProfile,
+        threads: u32,
+        compute: Option<GpuSetup>,
+    ) -> BuildPlan {
+        BuildPlan::new(&BuildInput {
+            engine: ex.engine(),
+            graph: g,
+            world: WorldInfo::default(),
+            resources: Arc::new(ResourceTable::new()),
+            profile,
+            threads,
+            compute,
+            budget: GB,
+            variant: 0,
+        })
+        .unwrap()
+    }
+
+    fn profile(res: u32, tile: u32) -> BuildProfile {
+        BuildProfile {
+            tile,
+            ..BuildProfile::new("test", res, 256)
+        }
+    }
+
+    fn build_opts(dir: &Path) -> BuildOptions {
+        BuildOptions {
+            out_dir: dir.to_path_buf(),
+            ..BuildOptions::default()
+        }
+    }
+
+    fn manifest_files(dir: &Path) -> Vec<(String, String)> {
+        ExportManifest::read(dir)
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|f| (f.path, f.blake3))
+            .collect()
+    }
+
+    fn raw_values(dir: &Path) -> Vec<f32> {
+        crate::io::raw::read_raw(&dir.join("plain.r32"))
+            .unwrap()
+            .values()
+    }
+
+    // ---- tests ----
+
+    #[test]
+    fn a_cpu_build_writes_every_output_and_a_complete_manifest() {
+        let ex = executor();
+        let g = GraphSnapshot::new(graph(), 1);
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, None);
+        assert_eq!((plan.tiles.len(), plan.blocks.len()), (16, 1));
+        assert!(plan.nodes.values().all(|n| n.backend == "cpu"));
+        let konst = plan
+            .nodes
+            .values()
+            .find(|n| n.type_id == "t.konst")
+            .unwrap();
+        assert!(konst.padding > 1.0, "halo padding {}", konst.padding);
+        assert!(konst.materialised, "two consumers");
+        let tmp = tempfile::tempdir().unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let opts = BuildOptions {
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                sink.lock().unwrap().push(e.clone())
+            })),
+            ..build_opts(tmp.path())
+        };
+        let rep = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert_eq!((rep.tiles_written, rep.tiles_total), (32, 32));
+        let m = ExportManifest::read(tmp.path()).unwrap();
+        assert!(m.complete);
+        assert_eq!(m.files.len(), 2);
+        assert!(m.verify(tmp.path()).is_empty());
+        assert!(!scratch_dir(tmp.path()).exists(), "scratch removed");
+        let tiles = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, BuildEvent::Tile { .. }))
+            .count();
+        assert_eq!(tiles, 32);
+        // the f32 raw equals a direct evaluation of the source
+        let want = Field::from_fn(FieldKind::Height, plan.region, |x, y, _| {
+            let (gx, gy) = (x as i64, y as i64);
+            3.0 + 0.25 * gx as f32 + 0.125 * gy as f32 + ((gx * 7 + gy * 3) % 11) as f32
+        });
+        let raw = raw_values(tmp.path());
+        let north_first: Vec<f32> = (0..want.h())
+            .rev()
+            .flat_map(|y| want.row(y).to_vec())
+            .collect();
+        assert_eq!(raw, north_first);
+    }
+
+    #[test]
+    fn tiled_equals_direct_and_threads_do_not_change_the_manifest() {
+        let g = GraphSnapshot::new(graph(), 1);
+        let mut manifests = Vec::new();
+        for (threads, tile) in [(1, 32), (4, 32), (4, 128)] {
+            let ex = executor();
+            let plan = plan_for(&ex, &g, &profile(128, tile), threads, None);
+            assert_eq!(plan.direct, tile == 128);
+            let tmp = tempfile::tempdir().unwrap();
+            run_build(&ex, &g, &plan, &build_opts(tmp.path()), &CancelToken::new()).unwrap();
+            manifests.push((
+                std::fs::read(tmp.path().join("manifest.json")).unwrap(),
+                plan.backends(),
+            ));
+        }
+        assert_eq!(manifests[0], manifests[1], "threads 1 and 4");
+        // the halo node is tile-invariant: tiled and direct give the same files
+        let files = |b: &[u8]| -> serde_json::Value {
+            serde_json::from_slice::<serde_json::Value>(b).unwrap()["files"].clone()
+        };
+        assert_eq!(files(&manifests[1].0), files(&manifests[2].0));
+    }
+
+    #[test]
+    fn cancel_then_resume_equals_an_uninterrupted_build() {
+        let g = GraphSnapshot::new(graph(), 1);
+        let full = tempfile::tempdir().unwrap();
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(256, 32), 2, None).with_block_px(64);
+        assert_eq!(plan.blocks.len(), 16);
+        run_build(
+            &ex,
+            &g,
+            &plan,
+            &build_opts(full.path()),
+            &CancelToken::new(),
+        )
+        .unwrap();
+
+        let part = tempfile::tempdir().unwrap();
+        let ex = executor();
+        let cancel = CancelToken::new();
+        let c2 = cancel.clone();
+        let opts = BuildOptions {
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                if let BuildEvent::Tile { done, .. } = e
+                    && *done >= 70
+                {
+                    c2.cancel();
+                }
+            })),
+            ..build_opts(part.path())
+        };
+        let rep = run_build(&ex, &g, &plan, &opts, &cancel).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Cancelled);
+        assert!(!ExportManifest::read(part.path()).unwrap().complete);
+        let written = rep.tiles_written;
+        assert!((64..128).contains(&written), "{written}");
+
+        let ex = executor();
+        let resume = BuildOptions {
+            resume: true,
+            ..build_opts(part.path())
+        };
+        let rep = run_build(&ex, &g, &plan, &resume, &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert_eq!(rep.tiles_skipped, written);
+        assert_eq!(rep.tiles_written + rep.tiles_skipped, 128);
+        assert_eq!(manifest_files(full.path()), manifest_files(part.path()));
+    }
+
+    #[test]
+    fn a_resume_of_another_build_is_refused() {
+        let g = GraphSnapshot::new(graph(), 1);
+        let ex = executor();
+        let tmp = tempfile::tempdir().unwrap();
+        let plan = plan_for(&ex, &g, &profile(64, 16), 1, None);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        run_build(&ex, &g, &plan, &build_opts(tmp.path()), &cancel).unwrap();
+        let other = plan_for(&ex, &g, &profile(64, 32), 1, None);
+        let r = run_build(
+            &ex,
+            &g,
+            &other,
+            &BuildOptions {
+                resume: true,
+                ..build_opts(tmp.path())
+            },
+            &CancelToken::new(),
+        );
+        assert!(matches!(r, Err(BuildError::KeyChanged)), "{r:?}");
+    }
+
+    #[test]
+    fn preflight_refuses_without_force() {
+        let g = GraphSnapshot::new(graph(), 1);
+        let ex = executor();
+        let mut plan = plan_for(&ex, &g, &profile(64, 16), 1, None);
+        plan.estimate.output_bytes = u64::MAX / 4;
+        let tmp = tempfile::tempdir().unwrap();
+        let r = run_build(&ex, &g, &plan, &build_opts(tmp.path()), &CancelToken::new());
+        assert!(matches!(r, Err(BuildError::Preflight { .. })), "{r:?}");
+        let forced = BuildOptions {
+            force: true,
+            ..build_opts(tmp.path())
+        };
+        assert!(run_build(&ex, &g, &plan, &forced, &CancelToken::new()).is_ok());
+    }
+
+    #[test]
+    fn mesh_water_mesh_and_points_are_written() {
+        let mut g = GraphDoc::new();
+        let k = g.add_node(NodeDoc::new("t.konst"));
+        let p = g.add_node(NodeDoc::new("t.pts"));
+        let mesh = output(&mut g, "land", &[("format", "obj")]);
+        wire(&mut g, k, "height", mesh, "height");
+        let water = output(&mut g, "water", &[("format", "ply_mesh")]);
+        wire(&mut g, k, "height", water, "height");
+        let mut b = NodeDoc::new("t.blur");
+        b.params.set("r", ParamValue::Float(0.0));
+        let b = g.add_node(b);
+        wire(&mut g, k, "height", b, "a");
+        // the blur output (positive heights) stands in for the water depth
+        let mut wn = g.nodes[&water].clone();
+        wn.type_id = "t.output".into();
+        g.nodes.insert(water, wn);
+        g.connect(Edge {
+            from: PortRef::new(k, "height"),
+            to: PortRef::new(water, "mask"),
+            slot: 0,
+        })
+        .unwrap();
+        let pts = output(&mut g, "trees", &[("port", "points"), ("format", "csv")]);
+        wire(&mut g, p, "points", pts, "points");
+        let g = GraphSnapshot::new(g, 1);
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(64, 32), 2, None);
+        assert_eq!(
+            plan.outputs
+                .iter()
+                .map(|o| o.layers.len())
+                .collect::<Vec<_>>(),
+            vec![1, 2, 0]
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let rep = run_build(&ex, &g, &plan, &build_opts(tmp.path()), &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        let names: Vec<String> = rep.files.iter().map(|f| f.rel.clone()).collect();
+        assert_eq!(names, ["land.obj", "water.ply", "trees.csv"]);
+        let csv = std::fs::read_to_string(tmp.path().join("trees.csv")).unwrap();
+        assert_eq!(csv.lines().count(), 1 + 16, "header + 4 x 4 points");
+    }
+
+    fn gpu_graph() -> GraphDoc {
+        let mut g = GraphDoc::new();
+        let mut k = NodeDoc::new("t.konst");
+        k.params.set("v", ParamValue::Float(3.0));
+        let k = g.add_node(k);
+        let o = output(&mut g, "plain", &[("format", "raw"), ("depth", "f32")]);
+        wire(&mut g, k, "height", o, "height");
+        g
+    }
+
+    /// True when every value of the raw output was made by the CPU kernel (the GPU kernel
+    /// writes v + 1000 = 1003).
+    fn all_cpu(dir: &Path) -> bool {
+        raw_values(dir).iter().all(|&v| v < 1000.0)
+    }
+
+    #[test]
+    fn an_injected_gpu_fault_recomputes_and_no_layer_mixes_backends() {
+        let g = GraphSnapshot::new(gpu_graph(), 1);
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, Some(gpu("mock A", 5)));
+        assert!(plan.backends().values().any(|b| b.starts_with("gpu/")));
+        let tmp = tempfile::tempdir().unwrap();
+        let rep = run_build(&ex, &g, &plan, &build_opts(tmp.path()), &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert_eq!(rep.fallbacks.len(), 1);
+        assert!(all_cpu(tmp.path()), "the layer mixes backends");
+        let m = ExportManifest::read(tmp.path()).unwrap();
+        assert_eq!(m.info["gpu"]["fallbacks"].as_array().unwrap().len(), 1);
+        assert!(
+            m.info["gpu"]["backends"]
+                .as_object()
+                .unwrap()
+                .values()
+                .all(|b| b == "cpu")
+        );
+    }
+
+    #[test]
+    fn above_the_threshold_a_gpu_fault_stops_with_a_resumable_journal() {
+        let g = GraphSnapshot::new(gpu_graph(), 1);
+        let ex = executor();
+        let mut p = profile(128, 16);
+        p.on_gpu_failure = Some(OnGpuFailure::Stop);
+        // blocks of 4 tiles; the GPU fails in the third block
+        let plan = plan_for(&ex, &g, &p, 2, Some(gpu("mock A", 10))).with_block_px(32);
+        let tmp = tempfile::tempdir().unwrap();
+        let rep = run_build(&ex, &g, &plan, &build_opts(tmp.path()), &CancelToken::new()).unwrap();
+        let BuildOutcome::Stopped(msg) = &rep.outcome else {
+            panic!("{:?}", rep.outcome);
+        };
+        assert!(msg.contains("Resume"), "{msg}");
+        let st = journal::read(&scratch_dir(tmp.path()).join(journal::JOURNAL_NAME)).unwrap();
+        assert_eq!(st.stopped.as_deref(), Some(msg.as_str()));
+        assert!(st.backends.values().all(|b| b == "cpu"));
+        // resume CPU only: completes, every value from the CPU
+        let ex = executor();
+        let cpu_plan = plan_for(&ex, &g, &p, 2, None).with_block_px(32);
+        let rep = run_build(
+            &ex,
+            &g,
+            &cpu_plan,
+            &BuildOptions {
+                resume: true,
+                ..build_opts(tmp.path())
+            },
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert!(all_cpu(tmp.path()));
+    }
+
+    #[test]
+    fn a_resume_on_another_adapter_needs_acceptance() {
+        let g = GraphSnapshot::new(gpu_graph(), 1);
+        let tmp = tempfile::tempdir().unwrap();
+        let p = profile(128, 16);
+        let ex = executor();
+        let plan_a = plan_for(&ex, &g, &p, 2, Some(gpu("mock A", 0)));
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let rep = run_build(&ex, &g, &plan_a, &build_opts(tmp.path()), &cancel).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Cancelled);
+
+        let ex = executor();
+        let plan_b = plan_for(&ex, &g, &p, 2, Some(gpu("mock B", 0)));
+        let resume = BuildOptions {
+            resume: true,
+            ..build_opts(tmp.path())
+        };
+        let r = run_build(&ex, &g, &plan_b, &resume, &CancelToken::new());
+        assert!(
+            matches!(&r, Err(BuildError::DriverChanged { old, new }) if old.contains("mock A") && new.contains("mock B")),
+            "{r:?}"
+        );
+        let accept = BuildOptions {
+            accept_driver_change: true,
+            ..resume.clone()
+        };
+        let rep = run_build(&ex, &g, &plan_b, &accept, &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        let m = ExportManifest::read(tmp.path()).unwrap();
+        let devices = m.info["gpu"]["devices"].as_array().unwrap();
+        assert_eq!(devices.len(), 2, "{devices:?}");
+        // CPU only needs no acceptance
+        let tmp2 = tempfile::tempdir().unwrap();
+        let ex = executor();
+        run_build(&ex, &g, &plan_a, &build_opts(tmp2.path()), &cancel).unwrap();
+        let ex = executor();
+        let cpu = plan_for(&ex, &g, &p, 2, None);
+        let rep = run_build(
+            &ex,
+            &g,
+            &cpu,
+            &BuildOptions {
+                resume: true,
+                ..build_opts(tmp2.path())
+            },
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert!(all_cpu(tmp2.path()));
+    }
+
+    #[test]
+    fn backend_tags_of_one_kernel_compare_without_the_device() {
+        assert!(same_kernel("gpu/1/00ab", "gpu/1/ffff"));
+        assert!(!same_kernel("gpu/1/00ab", "gpu/2/00ab"));
+        assert!(!same_kernel("cpu", "cpu"));
+    }
+}

@@ -3945,6 +3945,7 @@ name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "tempfile",
  "terrane-core",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
