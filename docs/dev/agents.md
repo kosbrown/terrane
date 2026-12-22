@@ -28,6 +28,8 @@ packages you depend on (`docs/dev/handoff/`).
   `git reset`, `git checkout` of other files or `git clean`. Commit explicit paths:
   `git add <your paths> && git commit -m "M0 <ID>: <title>" -m "<body>" -m "Co-Authored-By: ..."`.
   If `.git/index.lock` exists, wait 5 s and retry. Never push.
+- **Merge only** (user rule, 2026-12-22): changes reach `main` only by merged pull requests.
+  Never commit or push to `main` directly.
 - **Handoff note**: `docs/dev/handoff/<ID>.md`, format in `docs/dev/handoff/README.md`.
 
 ## 2. Build environment
