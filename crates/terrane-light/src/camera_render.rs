@@ -21,6 +21,10 @@
 //!   `fog_steps`, a march whose steps ask the picker whether the sun is visible (light shafts).
 //! - **Edges**: the terrain is a sheet, not a block; a ray that would enter the height field
 //!   through its side sees what lies behind (sky), and such hits cast no shadow in the fog.
+//! - **Below the horizon** a ray that misses the terrain shows the sky's horizon radiance in its
+//!   azimuth, faded towards the mean of the horizon over all azimuths as the ray turns down
+//!   (weight `cos^2(depression)`), so the background is smooth around the nadir instead of a
+//!   fan of azimuths meeting there.
 //! - **Anti-aliasing**: 1, 4 (rotated grid) or 16 (4 x 4 N-rooks) samples per pixel at fixed
 //!   positions, averaged with equal weights.
 //!
@@ -57,6 +61,8 @@ const SKY_FOG_DIAGONALS: f64 = 4.0;
 const WALL_TOLERANCE_M: f64 = 1e-2;
 /// Hash salt of the fog-march jitter.
 const FOG_JITTER_SALT: u32 = 0x4c32_f06a;
+/// Azimuths averaged for the background straight down (the mean horizon radiance).
+const HORIZON_MEAN_AZIMUTHS: u32 = 64;
 
 /// Fixed sample positions inside a pixel (0 ... 1, y down).
 const SAMPLES_1: [[f64; 2]; 1] = [[0.5, 0.5]];
@@ -306,6 +312,20 @@ pub fn render(
     Ok(set)
 }
 
+/// The sky's radiance at the horizon averaged over [`HORIZON_MEAN_AZIMUTHS`] azimuths.
+fn mean_horizon_radiance(sky: &SkyLight) -> [f32; 3] {
+    let mut sum = [0.0f64; 3];
+    for k in 0..HORIZON_MEAN_AZIMUTHS {
+        let a = k as f64 * std::f64::consts::TAU / HORIZON_MEAN_AZIMUTHS as f64;
+        let (sin, cos) = fmath::sin_cos64(a);
+        let l = sky.radiance([sin, cos, 0.0]);
+        for (s, v) in sum.iter_mut().zip(l) {
+            *s += v as f64;
+        }
+    }
+    sum.map(|s| (s / HORIZON_MEAN_AZIMUTHS as f64) as f32)
+}
+
 /// Writes pixel `i` of a band into every pass image.
 fn write_pixel(passes: &[Pass], bands: &mut [&mut [f32]], i: usize, px: &PixelValues) {
     for (pass, band) in passes.iter().zip(bands.iter_mut()) {
@@ -324,6 +344,8 @@ struct Renderer<'a> {
     fog_light: FogLight,
     sky_fog_distance: f64,
     sun: DVec3,
+    /// Background radiance straight down: the horizon's radiance averaged over all azimuths.
+    nadir: [f32; 3],
 }
 
 impl<'a> Renderer<'a> {
@@ -352,6 +374,7 @@ impl<'a> Renderer<'a> {
             },
             sky_fog_distance: SKY_FOG_DIAGONALS * diagonal,
             sun: DVec3::from(scene.sky.sun().vector()),
+            nadir: mean_horizon_radiance(scene.sky),
         })
     }
 
@@ -490,10 +513,22 @@ impl<'a> Renderer<'a> {
 
     fn shade_sky(&self, d: DVec3) -> PixelValues {
         PixelValues {
-            beauty: self.scene.sky.radiance(d.to_array()),
+            beauty: self.background(d),
             depth: f32::INFINITY,
             ..PixelValues::default()
         }
+    }
+
+    /// What a ray that misses the terrain sees: the sky above the horizon; below it the
+    /// horizon's radiance in the ray's azimuth, faded by `cos^2(depression)` towards
+    /// [`Renderer::nadir`] (continuous at the horizon, smooth at the nadir).
+    fn background(&self, d: DVec3) -> [f32; 3] {
+        let horizon = self.scene.sky.radiance(d.to_array());
+        if d.z >= 0.0 {
+            return horizon;
+        }
+        let w = (d.x * d.x + d.y * d.y).min(1.0) as f32;
+        std::array::from_fn(|c| fmath::lerp(self.nadir[c], horizon[c], w))
     }
 
     /// Transmittance and in-scattered light of aerial perspective and fog between the camera
@@ -859,6 +894,58 @@ mod tests {
         let beauty = out.get(Pass::Beauty).unwrap();
         let got = beauty.get(4, 4, 2).unwrap();
         assert!((got - want[2]).abs() < 0.05 * want[2], "{got} {want:?}");
+    }
+
+    /// Side of the picture of `background_below_the_horizon_has_no_seam_at_the_nadir`.
+    const NADIR_VIEW_PX: u32 = 129;
+
+    /// A wide view straight down past the terrain: the background below the horizon is smooth
+    /// around the nadir (no fan of azimuths meeting there) and meets the sky at the horizon.
+    #[test]
+    fn background_below_the_horizon_has_no_seam_at_the_nadir() {
+        let f = fixture(SunDir::new(220.0, 30.0));
+        let eye = DVec3::new(-5000.0, -5000.0, 400.0);
+        let cam = Camera {
+            eye,
+            target: eye - DVec3::Z,
+            projection: Projection::Perspective { fov_y_deg: 120.0 },
+        };
+        let mut rs = RenderSettings::new(cam, NADIR_VIEW_PX, NADIR_VIEW_PX);
+        rs.samples = Samples::One;
+        rs.atmosphere = None;
+        rs.passes = vec![Pass::Beauty, Pass::Depth];
+        let out = render(&scene(&f), &rs, None).unwrap();
+        assert!(
+            out.get(Pass::Depth)
+                .unwrap()
+                .data()
+                .iter()
+                .all(|d| d.is_infinite())
+        );
+        let beauty = out.get(Pass::Beauty).unwrap();
+        // Neighbour steps within about 23 degrees of the nadir (the image centre, about 0.9
+        // degrees per pixel), where every azimuth meets; farther out the horizon's own variation
+        // with azimuth shows.
+        let (lo, hi) = (NADIR_VIEW_PX / 2 - 16, NADIR_VIEW_PX / 2 + 16);
+        let mut worst = 0.0f32;
+        for y in lo..=hi {
+            for x in lo..hi {
+                for c in 0..3 {
+                    let a = beauty.get(x, y, c).unwrap();
+                    let b = beauty.get(x + 1, y, c).unwrap();
+                    worst = worst.max((a - b).abs() / a.max(b).max(1e-6));
+                }
+            }
+        }
+        assert!(worst < 0.03, "relative step between neighbours {worst}");
+        let sc = scene(&f);
+        let renderer = Renderer::new(&sc, &rs).unwrap();
+        let level = DVec3::new(0.6, 0.8, 0.0);
+        let just_below = DVec3::new(0.6, 0.8, -1e-6).normalize();
+        let (a, b) = (renderer.background(level), renderer.background(just_below));
+        for c in 0..3 {
+            assert!((a[c] - b[c]).abs() <= 1e-5 * a[c], "{a:?} {b:?}");
+        }
     }
 
     #[test]
