@@ -95,6 +95,8 @@ pub fn candidates(
 /// Draw the pop-up; returns what happened.
 pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Outcome {
     let list = candidates(reg, g, &qa.query, &qa.pending);
+    // a pop-up opened from a menu item this frame must not take that click as a click elsewhere
+    let was_open = qa.focused;
     let t = tokens(ui.ctx());
     let (down, up, enter, esc) = ui.input(|i| {
         (
@@ -134,6 +136,7 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
                     let title = match &qa.pending {
                         Pending::None => "Add node",
                         Pending::Wire(_) => "Insert node on wire",
+                        Pending::Replace(_) => "Replace with",
                         _ => "Add and connect",
                     };
                     ui.label(TextRole::Section.rich(title).color(t.text_secondary));
@@ -180,7 +183,7 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
     if out == Outcome::Open {
         if enter && let Some(s) = list.get(qa.index) {
             out = Outcome::Pick(s.type_id);
-        } else if esc || (area.response.clicked_elsewhere() && qa.focused && !enter) {
+        } else if esc || (area.response.clicked_elsewhere() && was_open && !enter) {
             out = Outcome::Close;
         }
     }

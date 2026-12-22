@@ -345,5 +345,6 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |
 | Rock Layers modes (new) | Per block | HL27, M5 | approved |
 | Node actions (new) | Save as preset, Apply preset, Replace with | HL2, HL13, M3 | approved |
+| Node menu items (new) | Copy parameters, Paste parameters, Add note, Edit note (the menu shows Add note... and Edit note..., which open a field) | HL13, M3 | proposed |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.

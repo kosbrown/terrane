@@ -41,6 +41,10 @@ pub struct NodeDoc {
     /// Position on the graph canvas.
     #[serde(default)]
     pub pos: [f32; 2],
+    /// The user's short note on the node (HL13); `None` when it has none. Not part of what the
+    /// node computes. Left out of the file when `None`, so files without notes save unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl NodeDoc {
@@ -53,6 +57,7 @@ impl NodeDoc {
             override_res: None,
             label: None,
             pos: [0.0; 2],
+            note: None,
         }
     }
 }

@@ -117,6 +117,11 @@ pub enum Edit {
         node: NodeId,
         label: Option<String>,
     },
+    /// The user's short note on a node (HL13); `None` or blank text removes it.
+    SetNote {
+        node: NodeId,
+        note: Option<String>,
+    },
     /// Per-node resolution override (256 ... 8192), `None` = inherit.
     SetOverrideRes {
         node: NodeId,
@@ -166,6 +171,7 @@ impl Edit {
             Edit::SetBypass { .. } => "Bypass".into(),
             Edit::MoveNodes(_) => "Move nodes".into(),
             Edit::SetLabel { .. } => "Rename node".into(),
+            Edit::SetNote { .. } => "Edit note".into(),
             Edit::SetOverrideRes { .. } => "Set resolution".into(),
             Edit::Graph(_) => "Edit graph".into(),
             Edit::SetWorld(_) => "Set world".into(),
@@ -193,6 +199,7 @@ impl Edit {
                 Some(format!("move/{}", ids.join(",")))
             }
             Edit::SetLabel { node, .. } => Some(format!("label/{}", node.0)),
+            Edit::SetNote { node, .. } => Some(format!("note/{}", node.0)),
             Edit::SetOverrideRes { node, .. } => Some(format!("res/{}", node.0)),
             Edit::SetWorld(_) => Some("world".into()),
             Edit::Rename(_) => Some("name".into()),
@@ -209,6 +216,7 @@ impl Edit {
             self,
             Edit::MoveNodes(_)
                 | Edit::SetLabel { .. }
+                | Edit::SetNote { .. }
                 | Edit::Rename(_)
                 | Edit::PutPalette(_)
                 | Edit::RemovePalette(_)
@@ -293,6 +301,18 @@ impl Edit {
                 Edit::SetLabel {
                     node: *node,
                     label: old,
+                }
+            }
+            Edit::SetNote { node, note } => {
+                let n = p
+                    .graph
+                    .nodes
+                    .get_mut(node)
+                    .ok_or(EditError::NoNode(*node))?;
+                let old = std::mem::replace(&mut n.note, clean_note(note.as_deref())?);
+                Edit::SetNote {
+                    node: *node,
+                    note: old,
                 }
             }
             Edit::SetOverrideRes { node, res } => {
@@ -390,6 +410,22 @@ impl Edit {
         doc.touch();
         Ok(inv)
     }
+}
+
+/// Longest node note, in characters (HL13: a note is a short reminder, one line on the card).
+pub const NOTE_MAX_CHARS: usize = 200;
+
+/// The note as stored: trimmed, `None` when blank; refused when longer than [`NOTE_MAX_CHARS`].
+fn clean_note(note: Option<&str>) -> Result<Option<String>, EditError> {
+    let Some(text) = note.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > NOTE_MAX_CHARS {
+        return Err(EditError::Refused(format!(
+            "A note can have at most {NOTE_MAX_CHARS} characters."
+        )));
+    }
+    Ok(Some(text.to_string()))
 }
 
 /// A group of edits that is one undo step.
@@ -517,6 +553,10 @@ mod tests {
                 node: a,
                 label: Some("Hill".into()),
             },
+            Edit::SetNote {
+                node: a,
+                note: Some("Check the ridge".into()),
+            },
             Edit::SetOverrideRes {
                 node: b,
                 res: Some(512),
@@ -620,6 +660,26 @@ mod tests {
         let t = Transaction::single(s).coalescing("drag/1");
         assert_eq!(t.label, "Set parameter");
         assert!(t.affects_preview() && !t.is_empty());
+    }
+
+    #[test]
+    fn notes_are_trimmed_blank_removes_and_long_is_refused() {
+        let (mut d, a, _) = doc_with_two();
+        let set = |note: &str| Edit::SetNote {
+            node: a,
+            note: Some(note.into()),
+        };
+        let inv = set("  low ridge ").apply(&mut d).expect("note");
+        assert_eq!(d.project.graph.nodes[&a].note.as_deref(), Some("low ridge"));
+        assert!(matches!(inv, Edit::SetNote { note: None, .. }));
+        set("   ").apply(&mut d).expect("blank");
+        assert_eq!(d.project.graph.nodes[&a].note, None);
+        let long = "x".repeat(NOTE_MAX_CHARS + 1);
+        let err = set(&long).apply(&mut d).expect_err("too long");
+        assert!(err.to_string().contains("200 characters"));
+        assert!(!set("x").affects_preview());
+        assert_eq!(set("x").slot_key(), Some(format!("note/{}", a.0)));
+        assert_eq!(set("x").label(), "Edit note");
     }
 
     #[derive(Clone, Debug)]

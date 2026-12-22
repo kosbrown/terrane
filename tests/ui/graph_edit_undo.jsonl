@@ -1,4 +1,5 @@
 # A3 graph panel: edit the landscape fixture with the pointer and the keyboard, undo every step.
+# HL13 adds Replace with..., Copy and Paste parameters and the node note (each undone).
 # Port targets are "in:<id>" / "out:<id>" (a node may have an input and an output with one id).
 # Headless tier A: cargo test -p terrane-panel-graph --test graph_panel. In terrane-app once the
 # graph panel is in the panel registration list (I0, crates/terrane-app/src/panels.rs).
@@ -66,6 +67,72 @@
 {"click": {"label": "Bypass", "role": "menu_item"}}
 {"assert": {"state": "/history/undo_label", "eq": "Bypass"}}
 {"key": "Ctrl+Z"}
+{"caption": "Replace with...: Trial Blur becomes Trial Thermal, keeps both links, one undo step (HL13)", "seconds": 2}
+{"click": {"node": 1}, "button": "secondary"}
+{"wait": {"until": {"label": "Replace with...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Replace with...", "role": "menu_item"}}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"type": "trial thermal"}
+{"wait": {"frames": 1}}
+{"screenshot": "graph_replace_pick.png"}
+{"key": "Enter"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/doc/types/1", "eq": "trial.thermal"}, {"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/undo_label", "eq": "Replace Trial Blur with Trial Thermal"}, {"state": "/panels/graph/message", "eq": "Replaced Trial Blur with Trial Thermal: 2 links kept."}, {"state": "/selection/nodes", "eq": [1]}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/doc/types/1", "eq": "trial.blur"}, {"state": "/doc/edges", "eq": 12}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "Copy parameters, then paste on another type: refused with a message (HL13)", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 1, "param": "radius", "value": {"t": "Float", "v": 300.0}}}
+{"action": "graph.end_gesture"}
+{"click": {"node": 1}, "button": "secondary"}
+{"wait": {"until": {"label": "Copy parameters", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Copy parameters", "role": "menu_item"}}
+{"wait": {"frames": 1}}
+{"assert": {"state": "/panels/graph/param_clipboard", "eq": "trial.blur"}}
+{"click": {"node": 3}, "button": "secondary"}
+{"wait": {"until": {"label": "Paste parameters", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Paste parameters", "role": "menu_item"}}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/panels/graph/message", "eq": "Parameters of a Trial Blur node cannot be pasted on a Trial Thermal node: the types differ."}, {"state": "/toasts", "contains": "Parameters of a Trial Blur node cannot be pasted on a Trial Thermal node: the types differ."}, {"state": "/history/len", "eq": 1}]}}
+{"caption": "Paste parameters on a node of the same type: one undo step (HL13)", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "trial.blur", "pos": [480.0, 160.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 5}
+{"wait": {"until": {"target": {"node": 11}}}, "timeout": 5, "comment": "ids are never reused: the quick-add node above was 10"}
+{"click": {"node": 11}, "button": "secondary"}
+{"wait": {"until": {"label": "Paste parameters", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Paste parameters", "role": "menu_item"}}
+{"wait": {"frames": 1}}
+{"action": "graph.select", "args": {"nodes": [11]}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Paste parameters"}, {"state": "/panels/graph/selected_params/radius/v", "eq": 300.0}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/selected_params", "eq": {}}}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "A short note on a node, shown under its card; undo removes it (HL13)", "seconds": 2}
+{"click": {"node": 2}, "button": "secondary"}
+{"wait": {"until": {"label": "Add note...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Add note...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/graph/note_editing", "eq": 2}}, "timeout": 5}
+{"wait": {"frames": 2}}
+{"type": "Spread the boulders wider"}
+{"wait": {"frames": 1}}
+{"key": "Enter"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/notes/2", "eq": "Spread the boulders wider"}, {"state": "/panels/graph/note_editing", "eq": null}, {"state": "/history/undo_label", "eq": "Edit note"}, {"target": {"label": "Node note", "role": "label", "pane": "editor"}, "exists": true}]}}
+{"screenshot": "graph_note_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "graph_note_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/panels/graph/notes", "eq": {}}, {"state": "/history/can_undo", "eq": false}]}}
 {"caption": "Double-click a node to view it", "seconds": 2}
 {"wait": {"seconds": 0.5}, "comment": "no earlier click may count as the first of the double-click"}
 {"click": {"node": 3}, "count": 2}

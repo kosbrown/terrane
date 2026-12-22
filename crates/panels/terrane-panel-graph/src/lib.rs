@@ -7,15 +7,19 @@
 //! - [`ops`]: graph edits as pure functions (connect with Convert insertion and loop refusal,
 //!   delete with auto-bridge, insert on a wire, quick-add).
 //! - [`card_timing`]: the time badge of a card (HL11).
+//! - [`replace`]: Replace with..., Copy parameters and Paste parameters (HL13); [`note`]: the
+//!   node note on the card and its editor (HL13).
 //! - [`tidy`], [`frames`], [`view`], [`quick_add`], [`perf`].
 
 pub mod canvas;
 pub mod card_timing;
 pub mod frames;
 pub mod model;
+pub mod note;
 pub mod ops;
 pub mod perf;
 pub mod quick_add;
+pub mod replace;
 #[cfg(test)]
 mod test_nodes;
 pub mod tidy;

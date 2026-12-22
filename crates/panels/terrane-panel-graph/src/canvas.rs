@@ -2,7 +2,9 @@
 //! states, and the gestures: pan, zoom 25-200 %, box select, drag with snap, wire from a port,
 //! drop a wire on empty canvas (filtered quick-add), drop a node on a wire, Tab quick-add,
 //! double-click to view, Delete with auto-bridge, duplicate/copy/paste (A1's JSON clipboard),
-//! tidy layout, frames, context menus, culling and level of detail.
+//! tidy layout, frames, context menus, culling and level of detail. The card menu also has
+//! Replace with..., Copy parameters, Paste parameters and the node note (HL13, [`crate::replace`]
+//! and [`crate::note`]).
 //!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
@@ -40,9 +42,11 @@ use terrane_ui_kit::widgets::context_menu::context_menu;
 use crate::card_timing::{self, CardTiming};
 use crate::frames;
 use crate::model::{self, PortShape, Side};
+use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
 use crate::perf::FrameTimer;
 use crate::quick_add::{self, QuickAdd};
+use crate::replace::{self, ParamClipboard};
 use crate::tidy;
 use crate::view::{self, Framed, View};
 
@@ -60,6 +64,9 @@ const WIRE_HIT: f32 = 6.0;
 /// The card chrome (category bar, the offset of the status dot, ports) stops shrinking below
 /// this zoom (50 %), so it stays visible and hittable.
 const MIN_CHROME_ZOOM: f32 = 0.5;
+/// Card menu items of HL13 (Replace with is an approved name, docs/names.md).
+const REPLACE_ITEM: &str = "Replace with...";
+const COPY_PARAMS_ITEM: &str = "Copy parameters";
 /// Dash and gap length (screen points) of the line drawn for a hidden Send-Receive link.
 const HIDDEN_LINK_DASH: f32 = 6.0;
 const HIDDEN_LINK_GAP: f32 = 4.0;
@@ -157,6 +164,10 @@ pub struct GraphPanel {
     framed: Option<(Framed, View)>,
     menu: Option<Hit>,
     renaming: Option<(u64, String)>,
+    /// The values of Copy parameters (HL13).
+    params_clip: Option<ParamClipboard>,
+    /// The open note field (HL13).
+    note_editor: Option<NoteEditor>,
     issues: (u64, BTreeMap<NodeId, String>),
     timer: FrameTimer,
     stats: DrawStats,
@@ -181,6 +192,8 @@ impl GraphPanel {
             framed: None,
             menu: None,
             renaming: None,
+            params_clip: None,
+            note_editor: None,
             issues: (u64::MAX, BTreeMap::new()),
             timer: FrameTimer::new(),
             stats: DrawStats::default(),
@@ -250,6 +263,7 @@ impl GraphPanel {
         self.context_menu(ui, rect, &resp, app, &reg);
         self.quick_add_ui(ui, app, &reg);
         self.rename_ui(ui, rect, app);
+        self.note_ui(ui, rect, app, &reg);
         self.timer.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -961,6 +975,11 @@ impl GraphPanel {
         match quick_add::show(ui, &mut qa, reg, &app.doc.project.graph) {
             quick_add::Outcome::Open => self.quick_add = Some(qa),
             quick_add::Outcome::Close => {}
+            quick_add::Outcome::Pick(type_id) if matches!(qa.pending, Pending::Replace(_)) => {
+                if let Pending::Replace(id) = qa.pending {
+                    self.replace_node(app, reg, id, type_id);
+                }
+            }
             quick_add::Outcome::Pick(type_id) => {
                 match ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending) {
                     Ok(plan) => {
@@ -1008,11 +1027,19 @@ impl GraphPanel {
                 let problem = err.or_else(|| self.issues.1.get(&n).cloned());
                 // HL11: the time badge's sentence, which names the preview rung
                 let timing = status.and_then(CardTiming::of).map(|t| t.tooltip());
-                match (problem, timing) {
-                    (Some(p), Some(t)) => format!("{p}\n{t}"),
-                    (Some(text), None) | (None, Some(text)) => text,
-                    (None, None) => return,
+                // HL13: the whole note, which the card may show cut
+                let note = app
+                    .doc
+                    .project
+                    .graph
+                    .nodes
+                    .get(&n)
+                    .and_then(|d| d.note.clone());
+                let lines: Vec<String> = [problem, timing, note].into_iter().flatten().collect();
+                if lines.is_empty() {
+                    return;
                 }
+                lines.join("\n")
             }
             _ => return,
         };
@@ -1032,6 +1059,17 @@ impl GraphPanel {
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
         let has_sel = !app.selection.is_empty();
         let paste = app.clipboard.is_some();
+        let has_note = match &target {
+            Hit::Node(n) | Hit::Port { node: n, .. } => app
+                .doc
+                .project
+                .graph
+                .nodes
+                .get(n)
+                .is_some_and(|d| d.note.is_some()),
+            _ => false,
+        };
+        let paste_params = self.params_clip.is_some();
         let clicked = context_menu(ui, resp, |m| match &target {
             Hit::Node(_) | Hit::Port { .. } => {
                 m.item("View", Some("Double-click"));
@@ -1040,9 +1078,17 @@ impl GraphPanel {
                 m.separator();
                 m.item("Duplicate", Some("Ctrl+D"));
                 m.item("Copy", Some("Ctrl+C"));
+                m.item(REPLACE_ITEM, None);
+                m.item(note::menu_item(has_note), None);
                 m.item("Add frame", None);
                 m.destructive("Delete", Some("Delete"));
                 m.separator();
+                m.item(COPY_PARAMS_ITEM, None);
+                if paste_params {
+                    m.item(replace::PASTE_LABEL, None);
+                } else {
+                    m.disabled(replace::PASTE_LABEL, None);
+                }
                 m.item("Reset", None);
                 m.item("Help", Some("F1"));
             }
@@ -1082,6 +1128,31 @@ impl GraphPanel {
             ("Bypass", _) => app.queue(Action::ToggleBypass),
             ("Duplicate", _) => app.queue(Action::Duplicate),
             ("Copy", _) => app.queue(Action::Copy),
+            (REPLACE_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+                self.open_quick_add(rect, at, Pending::Replace(*n));
+            }
+            (note::ADD_ITEM | note::EDIT_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+                let current = app
+                    .doc
+                    .project
+                    .graph
+                    .nodes
+                    .get(n)
+                    .and_then(|d| d.note.as_deref());
+                self.note_editor = Some(NoteEditor::new(*n, current));
+            }
+            (COPY_PARAMS_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+                match replace::copy_params(&app.doc.project.graph, reg, *n) {
+                    Ok(clip) => {
+                        self.message = Some(format!("Parameters of {} copied", clip.type_label));
+                        self.params_clip = Some(clip);
+                    }
+                    Err(e) => self.refuse(app, &e),
+                }
+            }
+            (replace::PASTE_LABEL, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+                self.paste_params(app, reg, *n);
+            }
             ("Reset", _) => app.queue(Action::ResetParams),
             ("Help", _) => app.queue(Action::NodeHelp),
             ("Add frame", _) => self.add_frame(app),
@@ -1129,6 +1200,71 @@ impl GraphPanel {
             _ => {}
         }
         self.menu = None;
+    }
+
+    /// Replace node `id` with a node of `type_id`, one undo step (HL13).
+    fn replace_node(&mut self, app: &mut AppState, reg: &Registry, id: NodeId, type_id: &str) {
+        match replace::plan_replace(&app.doc.project.graph, reg, id, type_id) {
+            Ok(rep) => {
+                let msg = rep.message();
+                let status = if rep.dropped == 0 {
+                    Status::Info
+                } else {
+                    Status::Warning
+                };
+                app.history.seal();
+                app.queue(Action::Apply(rep.plan.into_tx()));
+                app.queue(Action::Select(vec![id]));
+                app.prefs.push_recent_node(type_id);
+                app.toast(status, msg.clone());
+                self.message = Some(msg);
+            }
+            Err(e) => self.refuse(app, &e),
+        }
+    }
+
+    /// Paste the copied parameters on the right-clicked node, or on the selection when the node
+    /// is part of it (HL13). Another type is refused with a message.
+    fn paste_params(&mut self, app: &mut AppState, reg: &Registry, clicked: NodeId) {
+        let Some(clip) = &self.params_clip else {
+            return;
+        };
+        let targets: Vec<NodeId> = if app.selection.contains(clicked) {
+            app.selection.nodes().iter().copied().collect()
+        } else {
+            vec![clicked]
+        };
+        match replace::plan_paste_params(&app.doc.project.graph, reg, clip, &targets) {
+            Ok(tx) => {
+                app.history.seal();
+                app.queue(Action::Apply(tx));
+                self.message = Some(format!("Parameters of {} pasted", clip.type_label));
+            }
+            Err(e) => self.refuse(app, &e),
+        }
+    }
+
+    /// The open note field under its card (HL13).
+    fn note_ui(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState, reg: &Registry) {
+        let Some(mut ed) = self.note_editor.take() else {
+            return;
+        };
+        let g = &app.doc.project.graph;
+        let Some(n) = g.nodes.get(&ed.node) else {
+            return;
+        };
+        let spec = reg.spec(&n.type_id);
+        let card = self.view.rect_to_screen(rect, model::card_rect(n, spec));
+        match ed.show(ui, note::field_pos(card, self.view.zoom)) {
+            NoteOutcome::Open => self.note_editor = Some(ed),
+            NoteOutcome::Cancel => {}
+            NoteOutcome::Done(tx) => {
+                if let Some(tx) = tx {
+                    app.history.seal();
+                    app.queue(Action::Apply(tx));
+                }
+            }
+        }
     }
 
     fn rename_ui(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState) {
@@ -1594,6 +1730,10 @@ impl GraphPanel {
                     c.id,
                 );
             }
+            let editing = self.note_editor.as_ref().is_some_and(|e| e.node == c.id);
+            if let Some(text) = n.note.as_deref().filter(|_| !editing) {
+                note::paint(ui, painter, r, z, text, c.id);
+            }
         } else if let Some(s) = status {
             // a status dot at low zoom (the word is in the tooltip and the dump)
             painter.circle_filled(
@@ -1793,6 +1933,18 @@ impl GraphPanel {
             .into_iter()
             .map(|n| n.0)
             .collect();
+        let g = &cx.app.doc.project.graph;
+        let notes: serde_json::Map<String, serde_json::Value> = g
+            .nodes
+            .iter()
+            .filter_map(|(id, n)| Some((id.0.to_string(), json!(n.note.as_ref()?))))
+            .collect();
+        let selected_params = cx
+            .app
+            .selection
+            .primary()
+            .and_then(|id| g.nodes.get(&id))
+            .map(|n| serde_json::to_value(&n.params).unwrap_or_default());
         let v = json!({
             "zoom": self.view.percent(),
             "pan": [self.view.pan.x, self.view.pan.y],
@@ -1815,6 +1967,10 @@ impl GraphPanel {
             }),
             "notice": self.notice(),
             "titles": self.stats.titles,
+            "param_clipboard": self.params_clip.as_ref().map(|c| c.type_id.clone()),
+            "note_editing": self.note_editor.as_ref().map(|e| e.node.0),
+            "notes": notes,
+            "selected_params": selected_params,
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });

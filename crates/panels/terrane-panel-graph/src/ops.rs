@@ -32,7 +32,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    fn new(label: impl Into<String>) -> Self {
+    pub(crate) fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
             ops: Vec::new(),
@@ -396,6 +396,8 @@ pub enum Pending {
     FromInput(PortRef),
     /// Insert the node into this wire.
     Wire(Edge),
+    /// Replace this node with the picked type (HL13, `replace::plan_replace`).
+    Replace(NodeId),
 }
 
 /// Add a node of `type_id` at `pos` (snapped) and wire it as `pending` says. One undo step; the
@@ -434,6 +436,7 @@ pub fn plan_add(
             Some(plan_connect(&after, reg, &PortRef::new(id, pout), to)?)
         }
         Pending::Wire(w) => Some(plan_insert_on_wire(&after, reg, id, w)?),
+        Pending::Replace(_) => return Err("Pick the type to replace the node with.".into()),
     };
     if let Some(w) = wired {
         plan.ops.extend(w.ops);
@@ -443,10 +446,21 @@ pub fn plan_add(
 }
 
 /// The node types quick-add offers for `pending`: every installed node for [`Pending::None`],
-/// else those with a port that fits the wire without a Convert node. Sorted by label.
+/// every other type for [`Pending::Replace`], else those with a port that fits the wire without
+/// a Convert node. Sorted by label.
 pub fn addable(reg: &Registry, g: &GraphDoc, pending: &Pending) -> Vec<&'static NodeSpec> {
     let need: Option<(Side, PortKind, Option<PortKind>)> = match pending {
         Pending::None => None,
+        Pending::Replace(id) => {
+            let current = g.nodes.get(id).map(|n| n.type_id.as_str());
+            let mut v: Vec<&'static NodeSpec> = reg
+                .iter()
+                .map(|n| n.spec())
+                .filter(|s| Some(s.type_id) != current)
+                .collect();
+            v.sort_by(|a, b| a.label.cmp(b.label).then(a.type_id.cmp(b.type_id)));
+            return v;
+        }
         Pending::FromOutput(p) => port_kind(g, reg, p, Side::Out).map(|k| (Side::In, k, None)),
         Pending::FromInput(p) => port_kind(g, reg, p, Side::In).map(|k| (Side::Out, k, None)),
         Pending::Wire(w) => match (
