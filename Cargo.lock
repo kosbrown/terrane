@@ -4193,7 +4193,9 @@ name = "terrane-pack-render"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
+ "png",
  "proptest",
  "tempfile",
  "terrane-color",

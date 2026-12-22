@@ -1,0 +1,160 @@
+# Pack render (N20)
+
+The render nodes light the terrain and turn it into pictures. **Light Bake** bakes the light
+of the sun and the sky into colour maps on the terrain grid (a lit texture). **Camera View** is
+a camera: it passes its inputs through unchanged and, with its action **Render**, writes a
+picture of the terrain and its passes as 16-bit PNG and 32-bit float EXR files. Both use the
+CPU kernels of terrane-light (packages L1 and L2; plan 2.6 and 3.20). The command line runs a
+camera with `terrane render`; `terrane palette extract` makes palette files from pictures.
+
+Neither node path traces: direct sun with soft shadows from a sun sweep, sky light from a
+single-scattering sky table and the horizon scan's sky visibility, and one or two bounces of
+light between slopes gathered by a second horizon march.
+
+## Light Bake (`render.light_bake`)
+
+Bakes sun, sky and reflected light into colour maps. Locality: Halo (up to 256 px plus the
+bounce radius, derived from metres) and the whole-world context field `height` (far field, as
+Occlusion and Sun Shadow): a tile matches the whole image at the same context resolution within
+4/255 (rule 3b).
+
+| Port | Kind | Meaning |
+|---|---|---|
+| in `height` | Height | the terrain |
+| in `color` (optional) | Color | surface colour (linear albedo); default a mid grey of 0.3 |
+| out `combined` | Color | direct + sky + bounce (the primary output; bypass passes `color` through) |
+| out `direct` | Color | sunlight reflected by the surface |
+| out `sky` | Color | skylight reflected by the surface |
+| out `bounce` | Color | light reflected once (or twice) between slopes |
+| out `shadow` | Mask | lit fraction of the sun: 1 full sun, 0 shadow |
+| out `ao` (Occlusion) | Mask | sky visibility |
+| out `normal` | Color | surface normal as a normal-map colour `0.5 + 0.5 n` (x east, y north, z up) |
+
+Values are linear radiance: `albedo / pi x irradiance`. With Brightness 1 the sun outside the
+atmosphere has the irradiance pi, so a white surface facing a high sun reflects about 1 (less
+the air's absorption); the values can be used like colours.
+
+| Setting | Id | Meaning |
+|---|---|---|
+| Sun From | `sun_from` | Direction (azimuth, elevation) or Time of Day (latitude, day, solar time) |
+| Azimuth, Elevation | `azimuth`, `elevation` | compass direction of the sun; height above the horizon (-10 ... 90 degrees) |
+| Latitude, Day of Year, Time | `latitude`, `day`, `hour` | the sun from place and time |
+| Softness | `softness` | angular radius of the sun disc (soft shadow edges) |
+| Radius | `radius` | how far each point looks for terrain that hides the sky, metres |
+| Bounces | `bounces` | Off, One (default), Two |
+| Bounce Radius | `bounce_radius` | how far reflected light travels, metres (at most 64 px) |
+| Brightness | `brightness` | multiplies all light |
+
+Quality: Draft and Preview compute the sky visibility and the bounce at half resolution with
+depth-aware upsampling; Final at full resolution. The parameter and output ids are stable (GP8
+may attach a GPU kernel later); `impl_version` rises on any change of the result.
+
+## Camera View (`render.camera_view`)
+
+A camera. Its evaluation passes `height` and `color` through (Pointwise; without a colour input
+the colour output is the default grey). The action **Render** bakes the light of the whole
+terrain, ray-marches the picture and writes it. The action reads its inputs at 2048 px across
+the world (8 m pixels on a 16 km world); `terrane render --res` chooses another resolution.
+
+| Port | Kind | Meaning |
+|---|---|---|
+| in `height` | Height | the terrain (passed through) |
+| in `color` (optional) | Color | surface colour (passed through; the albedo of the render) |
+| in `water` (Water depth, optional) | Height | water depth in metres (for example Water Bodies' `water_depth`) |
+| in `points` (optional) | Points | points to mark in the `points` pass (plants, fragments) |
+| out `height`, `color` | Height, Color | the inputs, unchanged |
+
+| Group | Setting | Id | Meaning |
+|---|---|---|---|
+| Camera | Camera From | `camera_from` | Orbit (the settings below) or 3D View (the app's 3D view camera; the command line uses the orbit) |
+| | Projection | `projection` | Perspective or Orthographic |
+| | View From | `view_azimuth` | compass direction from the target to the camera |
+| | View Elevation | `view_elevation` | camera height above the target in degrees (90 looks down) |
+| | Distance | `distance` | camera distance in terrain widths; Orthographic: picture width in terrain widths |
+| | Target East, Target North | `target_x`, `target_y` | where the camera looks, 0 ... 1 across the terrain (on the ground) |
+| | Field of View | `fov` | vertical angle of a perspective camera |
+| Sun, Light | as Light Bake | | sun, sky radius, bounces, bounce radius |
+| Air | Haze | `haze` | aerial perspective: 1 real air, larger values for small terrains, 0 off |
+| | Fog | `fog` | ground fog density per kilometre of view, 0 off |
+| | Fog Height, Fog Thickness | `fog_height`, `fog_thickness` | height of that density above the lowest point; height over which it thins out by e |
+| | Light Shafts | `light_shafts` | marches the fog in 32 steps with terrain shadows (rays of light) |
+| Image | Width, Height | `width`, `height` | 16 ... 8192 pixels |
+| | Samples | `samples` | 1, 4 (default, rotated grid) or 16 (4 x 4 N-rooks) rays per pixel |
+| | Exposure | `exposure` | brightness of the PNG pictures in stops |
+| | Passes | `passes` | Beauty Only, or All Passes |
+| | Format | `format` | PNG and EXR (default), PNG 16-bit, EXR |
+
+Action **Use viewport sun** copies the 3D view's sun into the sun settings.
+
+### Files of a render
+
+`render_<pass>.png` and `render_<pass>.exr` in the chosen folder. Passes: `beauty`, and with All
+Passes `albedo`, `direct`, `sky`, `bounce`, `shadow`, `ao`, `fog`, `depth`, `normal`, `water`
+and, with points connected, `points`. The EXR keeps the values (linear light `R G B`, masks
+`Y`, depth `Z` in metres, infinite for the sky, normal `R G B` = x y z). The PNG is for viewing:
+
+| Pass | PNG 16-bit |
+|---|---|
+| beauty | exposure, filmic curve (Narkowicz's ACES fit), sRGB |
+| direct, sky, bounce, fog | exposure, clipped at 1, sRGB |
+| albedo | sRGB |
+| normal | `0.5 + 0.5 n` |
+| shadow, ao, water, points | 0 ... 1 grey |
+| depth | distance / largest terrain distance; sky white |
+
+For a terrain hit without water, `beauty = (direct + sky + bounce) x transmittance + fog`.
+
+## Command line
+
+```sh
+terrane render project.terrane [--node "Camera View"] [--out DIR] [--res 2048] \
+    [--width W] [--height H] [--samples 1|4|16] [--passes beauty|all] [--threads N]
+terrane palette extract photo.jpg [more images] [--out DIR] [--colors 6] \
+    [--method kmeans|quantiles] [--seed 0] [--name NAME]
+```
+
+`terrane render` evaluates the camera's inputs on the whole world at `--res`, runs Render and
+prints a JSON summary (files, seconds for inputs, bake and render). `terrane palette extract`
+writes one `<stem>.tpal.json` per image: its colours clustered in Oklab (k-means++ or lightness
+quantiles), darkest first, with a gradient through them. The same image and options give the
+same file. A `.tpal.json` file dropped on the app is added to the palette library.
+
+## Speed and memory
+
+Light Bake on 1024 x 1024 pixels of 16 m with the whole-world context field, default settings
+(sky radius 1500 m, bounce radius 500 m = 32 px), test build (optimised, with debug info), best
+of 2. **Measured while other agents built on the same 4 cores (load 8 to 11)**, so the 4-thread
+figures are pessimistic (`cargo test -p terrane-pack-render --test speed -- --ignored --nocapture`).
+
+| Case | 1 thread ns/px | 4 threads ns/px |
+|---|---:|---:|
+| Light Bake, Preview, one bounce | 6643 | 5056 |
+| Light Bake, Final, one bounce | 27438 | 14458 |
+| Light Bake, Preview, bounces off | 2403 | 1258 |
+| Light Bake, Preview, two bounces | 14029 | 6458 |
+
+The bounce gather is the expensive part (16 azimuths over the bounce radius per pixel); with
+Bounces Off the bake costs about Occlusion plus Sun Shadow.
+
+Camera View, Render action, 960 x 540 picture of a 1024 x 1024 terrain, 4 threads (same load):
+
+| Case | bake | ray-march | total with files |
+|---|---:|---:|---:|
+| perspective, 4 samples | 12.1 s | 0.8 s | 13.1 s |
+| 4 samples, fog with light shafts | 10.6 s | 2.9 s | 13.6 s |
+| 16 samples, all passes | 10.4 s | 2.2 s | 13.1 s |
+
+Peak memory of the speed test process (bakes and three renders): 0.72 GB. `terrane render` of
+the canyon fixture at `--res 1024` (release build): inputs 9-13 s, bake 10-25 s, ray-march
+0.7 s (960 x 540, 4 samples) to 17 s (fog shafts, 50 degree view down the canyon). The Render
+action bakes at Final quality (full-resolution sky visibility and bounce).
+
+## Limits
+
+- The Render action bakes the whole terrain at its input resolution without tiles; the bake's
+  far field stops at the terrain's border.
+- Memory of a render is about 4 bytes x channels x pixels per pass: an 8192 x 8192 beauty pass
+  is 0.8 GB, all passes about 6.7 GB. Large renders with All Passes need a large machine.
+- Water has no ripples; water pixels have no direct, sky, bounce or albedo values.
+- Points are drawn as discs (radius = point scale in metres, at least 0.75 px) hidden by the
+  terrain in front of them.

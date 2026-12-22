@@ -433,7 +433,7 @@ pub enum Command {
     #[command(subcommand)]
     Palette(PaletteCommand),
     /// Render a camera view (package N20).
-    Render(RenderArgs),
+    Render(cmd::render::RenderArgs),
     /// GPU information, self-test and benchmark (package GP6).
     #[command(subcommand)]
     Gpu(GpuCommand),
@@ -442,29 +442,10 @@ pub enum Command {
     Export(ExportCommand),
 }
 
-/// `terrane render` (owner N20).
-#[derive(Args, Debug)]
-pub struct RenderArgs {
-    pub project: PathBuf,
-    #[arg(long)]
-    pub node: Option<String>,
-    #[arg(long)]
-    pub out: Option<PathBuf>,
-    #[command(flatten)]
-    pub flags: EvalFlags,
-}
-
-/// Arguments of a stub whose owner has not fixed them yet.
-#[derive(Args, Debug)]
-pub struct RestArgs {
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    pub rest: Vec<String>,
-}
-
 #[derive(Subcommand, Debug)]
 pub enum PaletteCommand {
-    /// Derive palettes from an image (package N20).
-    Extract(RestArgs),
+    /// Derive palettes from images (package N20).
+    Extract(cmd::palette::ExtractArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -547,8 +528,8 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Bench(a) => cmd::bench::main(&a),
         Command::Convert(a) => cmd::convert::main(&a),
         Command::Cache(c) => cmd::cache::main(&c),
-        Command::Palette(PaletteCommand::Extract(_)) => not_yet("palette extract", "N20"),
-        Command::Render(_) => not_yet("render", "N20"),
+        Command::Palette(PaletteCommand::Extract(a)) => cmd::palette::main(&a),
+        Command::Render(a) => cmd::render::main(&a),
         Command::Gpu(GpuCommand::Info) => not_yet("gpu info", "GP6"),
         Command::Gpu(GpuCommand::Selftest) => not_yet("gpu selftest", "GP6"),
         Command::Gpu(GpuCommand::Bench { .. }) => not_yet("gpu bench", "GP6"),
@@ -752,7 +733,6 @@ mod tests {
         for (args, owner) in [
             (vec!["terrane", "gpu", "info"], "GP6"),
             (vec!["terrane", "gpu", "bench", "--out", "d"], "GP6"),
-            (vec!["terrane", "palette", "extract", "img.png"], "N20"),
             (
                 vec![
                     "terrane",

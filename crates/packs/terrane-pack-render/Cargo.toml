@@ -15,6 +15,9 @@ terrane-core.workspace = true
 terrane-color.workspace = true
 terrane-light.workspace = true
 libm.workspace = true
+glam.workspace = true
+# 16-bit RGB PNG for the render passes (terrane-core's writers have grey 16-bit and RGBA 8-bit).
+png.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
