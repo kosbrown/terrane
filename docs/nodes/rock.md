@@ -3,7 +3,7 @@
 Large rock forms: faceted rock masses that stand out of the ground, gullies cut down the
 slopes, and three rock presets for the Rock Layers and Rock Joints nodes of the surface pack.
 
-**Where it runs.** Both nodes run on the CPU. Results do not depend on the thread count or on
+**Where it runs.** All nodes run on the CPU. Results do not depend on the thread count or on
 the tiling. The patterns are fixed to world positions, so a tile of a region gives the same
 result as the same part of the whole region.
 
@@ -11,6 +11,7 @@ result as the same part of the whole region.
 |---|---|---|---|---|
 | Rock Masses | `rock.rock_masses` | Pull | height, mask (optional) | height, rock |
 | Gully Carve | `rock.gully_carve` | Pull | height, mask (optional) | height, gullies |
+| Branching Gullies | `rock.branching_gullies` | Pull | height, mask (optional) | height, gullies |
 
 ## Rock Masses
 
@@ -108,6 +109,53 @@ Measured error of the kept average (|mean change| / mean |d| on a compact hill, 
 without a painted disc mask): exact path below 1e-7, coarse path below 5e-3. Bounds of the
 tests: 1e-4 and 1e-2.
 
+## Branching Gullies
+
+Cuts branching gullies into the slopes at several sizes (package HL7). Each finer set of
+gullies follows the slopes of the larger ones, so the small gullies branch off the big ones
+like eroded hillsides. Fast, without a simulation; the average height is not kept exactly (use
+Gully Carve for one set of gullies with the volume rule).
+
+How it works:
+
+1. The input height is smoothed (**Flow scale**); its slope is the start of the *accumulated
+   slope*.
+2. For each of the **Octaves**, from the largest gullies (**Spacing**, **Depth**) to finer
+   ones (half the spacing, **Roughness** times the depth each), a stripe pattern is laid
+   along the accumulated slope. The stripes are *phasor noise* (Tricard et al. 2019): many
+   small random wave patches, summed so that the stripes keep an even contrast and end or
+   fork smoothly. **Stretch** sets how far a stripe runs straight down the slope.
+3. The stripe profile (**Sharpness**: 1 gives even V valleys and ridges, higher values
+   narrow valleys between round ridges) has an average of zero, so the average height stays
+   about the same.
+4. Half of the slope of each set is added to the accumulated slope. The next, finer set
+   therefore runs down the walls of the coarser gullies and joins them at an angle: the
+   gullies branch.
+5. Gullies start on ground steeper than **Min slope** and reach full depth over
+   **Slope feather** degrees, measured on the accumulated slope. The mask scales the cut.
+
+A set whose spacing is below about 3 pixels fades out; as its average is zero, near and far
+views agree.
+
+Settings:
+
+- **Depth**: depth of the largest gullies (default 20 m).
+- **Spacing**: distance between the largest gullies (default 400 m).
+- **Octaves**: number of gully sets (1..8, default 4).
+- **Roughness**: depth of each finer set as a part of the one before (default 0.5).
+- **Stretch**: how far a gully runs straight before it bends or ends, as a multiple of its
+  spacing (1..6, default 3).
+- **Sharpness**: shape of the cut (1..4, default 1.5).
+- **Min slope** and **Slope feather**: defaults 4° and 8°.
+- **Flow scale**: smoothing used to find the downslope direction (default 300 m).
+- **Seed**: picks another random pattern.
+
+Outputs: **height**, and **gullies** (how deep the cut is below the average, 0..1 of the
+depth).
+
+The licence check of the reference shader is in `docs/research/hl7-licence.md`; the node is
+built from the phasor-noise paper only.
+
 ## Rock presets
 
 Parameter sets for the surface pack's Rock Layers and Rock Joints, addressed by type id (the
@@ -130,3 +178,8 @@ and 88 ms with the default keep scale of 400 m (coarse path, about 5,300 ns per 
 core). Both are Pull nodes, so the 100 ns guideline of pointwise nodes does not apply; Gully
 Carve is slow because it samples five noises per pixel over the region grown by the keep
 scale. CLI, 1024 px of a 4 km world: Rock Masses 0.17 s, Gully Carve 0.75 s.
+
+Branching Gullies (HL7), CLI `bench` of `tests/fixtures/m3/HL7.terrane` at 1024 px (8 m
+pixels, default-like settings with 4 and 5 octaves): 1,700 to 2,000 ns per pixel on one core,
+0.54 to 0.63 s on four cores. The cost grows with the octaves and the stretch (about 9 x
+ceil(stretch) wave patches per set and pixel).

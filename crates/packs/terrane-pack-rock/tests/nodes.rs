@@ -2,7 +2,7 @@
 //!
 //! - Gully Carve keeps the mean height, with and without a painted mask, on the exact and the
 //!   coarse path of `ops::volume`;
-//! - Rock Masses gives the same bits for every tile split of a region;
+//! - Rock Masses and Branching Gullies give the same bits for every tile split of a region;
 //! - resolution coherence (rule 4) of every output: `height` with the harness' set-up, the
 //!   masks `gullies` and `rock` on a world where they are resolved.
 
@@ -17,7 +17,7 @@ use terrane_core::params::{ParamValue, Params};
 use terrane_core::region::Region;
 use terrane_pack_rock::common::Cancel;
 use terrane_pack_rock::gully::{self, GullyOp};
-use terrane_pack_rock::masses;
+use terrane_pack_rock::{branching_gullies, masses};
 use terrane_testkit::fixtures::{MaskShape, Terrain};
 use terrane_testkit::metrics::{box_down, field_diff, value_range};
 
@@ -171,11 +171,13 @@ fn coherence(type_id: &str, p: &Params, size_m: f64, port: &str, mask: Option<Ma
 /// harness' set-up (default parameters, Rolling terrain, Pattern mask, 16 km world, 32 and
 /// 64 m pixels). The masks are thin features (gully lines, rock footprints): they are checked
 /// where they span several pixels (gullies on a 2 km world, 4 and 8 m pixels; rock masses on
-/// a 4 km world, 8 and 16 m pixels).
+/// a 4 km world, 8 and 16 m pixels). Branching Gullies `height` also on a 4 km world, where
+/// its finest default set (50 m) fades out at the coarse size only.
 #[test]
 fn every_output_is_resolution_coherent() {
     let gp = Params::defaults(gully::SPEC.params);
     let mp = Params::defaults(masses::SPEC.params);
+    let bp = Params::defaults(branching_gullies::SPEC.params);
     let cases = [
         ("rock.gully_carve", &gp, 16_384.0, "height"),
         ("rock.rock_masses", &mp, 16_384.0, "height"),
@@ -183,6 +185,9 @@ fn every_output_is_resolution_coherent() {
         ("rock.gully_carve", &gp, 2048.0, "gullies"),
         ("rock.rock_masses", &mp, 4096.0, "height"),
         ("rock.rock_masses", &mp, 4096.0, "rock"),
+        ("rock.branching_gullies", &bp, 16_384.0, "height"),
+        ("rock.branching_gullies", &bp, 4096.0, "height"),
+        ("rock.branching_gullies", &bp, 2048.0, "gullies"),
     ];
     for (type_id, p, size, port) in cases {
         let rms = coherence(type_id, p, size, port, Some(MaskShape::Pattern));
@@ -221,4 +226,52 @@ fn outputs_are_in_range() {
     let gl = eval(&e, &g.doc, g.node, "gullies", r, &w);
     assert!(o.bits_eq(&h));
     assert!(gl.data().iter().all(|v| (0.0..=1.0).contains(v)));
+    // Branching Gullies: depth 0 leaves the ground as it is; the default carves and its
+    // `gullies` mask is in 0..1.
+    for (depth, same) in [(0.0, true), (20.0, false)] {
+        let p = Params::defaults(branching_gullies::SPEC.params)
+            .with("depth", ParamValue::Float(depth));
+        let g = rig(
+            "rock.branching_gullies",
+            &p,
+            Terrain::Ridges,
+            Some(MaskShape::Pattern),
+        );
+        let o = eval(&e, &g.doc, g.node, "height", r, &w);
+        let gl = eval(&e, &g.doc, g.node, "gullies", r, &w);
+        assert!(o.all_finite());
+        assert_eq!(o.bits_eq(&h), same, "depth {depth}");
+        assert!(gl.data().iter().all(|v| (0.0..=1.0).contains(v)));
+    }
+}
+
+/// Branching Gullies: the result on any tile split equals the whole result bit for bit (the
+/// flow blur runs on world-aligned levels, the kernels on a world-aligned cell grid).
+#[test]
+fn branching_gullies_are_identical_across_tile_splits() {
+    let e = engine();
+    let w = world(4096.0);
+    let whole = w.grid_region(256); // 16 m pixels
+    let px = whole.px;
+    let p = Params::defaults(branching_gullies::SPEC.params);
+    let g = rig(
+        "rock.branching_gullies",
+        &p,
+        Terrain::Rolling,
+        Some(MaskShape::Pattern),
+    );
+    for port in ["height", "gullies"] {
+        let a = eval(&e, &g.doc, g.node, port, whole, &w);
+        for &(x, y, tw, th) in &[
+            (0, 0, 128, 128),
+            (128, 128, 128, 128),
+            (37, 41, 101, 150),
+            (138, 191, 118, 65),
+            (0, 1, 256, 99),
+        ] {
+            let t = Region::on_grid(px, x, y, tw, th);
+            let b = eval(&e, &g.doc, g.node, port, t, &w);
+            assert!(a.crop(&t).unwrap().bits_eq(&b), "`{port}` tile {t:?}");
+        }
+    }
 }
