@@ -35,6 +35,8 @@ pub static SEND_SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new(PASS_PORT, "Height", PortKind::Height)],
     primary: Some((PASS_PORT, PASS_PORT)),
     cost: PASS_THROUGH_COST,
+    // Skipped by evaluation like Wire Point: no Output-adjust group (see `wire_point::SPEC`).
+    output_adjust: false,
     ..NodeSpec::new(SEND_TYPE, "Send", "basic")
 };
 
@@ -45,6 +47,8 @@ pub static RECEIVE_SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new(PASS_PORT, "Height", PortKind::Height)],
     primary: Some((PASS_PORT, PASS_PORT)),
     cost: PASS_THROUGH_COST,
+    // Skipped by evaluation like Wire Point: no Output-adjust group (see `wire_point::SPEC`).
+    output_adjust: false,
     ..NodeSpec::new(RECEIVE_TYPE, "Receive", "basic")
 };
 

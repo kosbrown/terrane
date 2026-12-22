@@ -20,6 +20,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new(PASS_PORT, "Height", PortKind::Height)],
     primary: Some((PASS_PORT, PASS_PORT)),
     cost: PASS_THROUGH_COST,
+    // Evaluation skips the node, so an Output-adjust group (HL18) would show in its own view
+    // but never reach the nodes after it.
+    output_adjust: false,
     ..NodeSpec::new(WIRE_POINT_TYPE, "Wire Point", "basic")
 };
 
