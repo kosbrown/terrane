@@ -6,7 +6,7 @@ coast is to waves, which landform a place is, how rough it is, where water colle
 pixels are alike over several maps, and where one kind of feature (valley floors, bumps, slopes
 facing a point, the seam of a blend, soil or rock) lies. Their outputs
 feed colouring, scattering and masks. All nodes run on the CPU; the CPU result is the
-reference. Occlusion gets a GPU kernel later (GP5), which must match the CPU result.
+reference. Occlusion also has a GPU kernel (GP5), which matches the CPU result within 2/255.
 
 Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the test build
 (optimised, with debug info) on the 4-core development machine
@@ -114,6 +114,11 @@ Near each point it reads the full-resolution height. Farther out it reads a coar
 whole world (the context field), so a far hill darkens a valley even when the view shows only
 a small part of the world. The setting ids stay fixed for the GPU kernel (GP5); any change of
 the result raises the node's version.
+
+With GPU compute on, Occlusion can run on the graphics card: the same scan in the same steps
+and directions, within 2/255 of the CPU result (on the software Vulkan driver of the test
+machine it gave the same values). The pyramids are still built on the CPU. When the card
+cannot take the job, the node runs on the CPU and the app shows one notice.
 
 ## Sun Shadow
 

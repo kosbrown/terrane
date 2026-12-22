@@ -8,7 +8,7 @@ The contract has two parts that freeze at different times:
 | Part | Status | Freezes |
 |---|---|---|
 | **A. Engine side** | **FROZEN** (E1b, with the node contract) | Frozen. Only additive changes from now on, through I0. |
-| **B. Kernel side** | DRAFT | When the first kernel of a Global node (**GP4b**) and the first far-field kernel (**GP5**) have merged; if both are cut, with **GP4a**. Until then GP0 applies the changes that kernel packages ask for in `requests/<ID>.toml`. |
+| **B. Kernel side** | **FROZEN** (GP5, with GP4b) | Frozen. The first kernel of a Global node (GP4b) and the first far-field kernel (GP5) ran with it unchanged. Only additive changes from now on, through I0. |
 
 Nothing here needs wgpu: `terrane-core`, `terrane-light`, `terrane-gpu-kernels` and every pack build
 without it (checked by `cargo xtask ci` with `cargo tree -e normal`). `Node` and `NodeSpec` do not
@@ -197,7 +197,7 @@ Methods: `portable(name, kind)` (portable minimum limits: 128 MiB binding, 256 M
 
 ---
 
-## B. Kernel side (draft until GP4b and GP5 have merged)
+## B. Kernel side (frozen with GP5)
 
 ### B1. Kernel and spec
 
@@ -328,3 +328,10 @@ of each for tests.
   plan 2.10 for thermal Jacobi confirmed on lavapipe (1e-3 max, 1e-4 RMS, outlier fraction
   1e-4; measured max 6e-8 of the range, no outlier, mass exact in quanta). Part B stays
   **DRAFT**: it freezes when GP5 (first far-field kernel, M3) has merged too (plan 2.10).
+- 2026-12-22 GP5: the first far-field kernel (`datamaps.occlusion`, horizon scan) runs with
+  part B as it is: no change to `GpuKernel`, `GpuCtx`, `GpuKernelSpec` or the shared WGSL. Its
+  max pyramids are built on the host (`GpuCtx::cpu`) and sent with `upload_raw`; it reads the
+  coarse far field with `ctx.coarse` on the GPU lane and dispatches by row band and by azimuth
+  (B2.1). Target of plan 2.10 for the horizon scan confirmed on lavapipe: 2/255 at most, no
+  outlier (measured max 1.2e-7). With GP4b merged, part B is **FROZEN**: only additive changes
+  from now on, through I0 (plan 2.10).
