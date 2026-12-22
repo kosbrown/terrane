@@ -603,4 +603,5 @@ Triangle counts (4 cores, no GPU; full grid = 2 (n-1)^2 triangles):
 | Canyon chain (`tests/fixtures/m2/chain-canyon.terrane`, 16 m px) | 1024 px, tiles 512 | 4 m | 68,840 | 3.3 % | 2.2 MB |
 | same | 1024 px | 1 m | 173,776 | 8.3 % | 5.1 MB |
 | same | 1024 px | 0.25 m | 325,489 | 15.5 % | 9.4 MB |
+| same (4 m px) | 4096 px, tiles 1024, budget 1,000,000 | 1 m | 740,428 | 2.2 % | 24.3 MB |
 
