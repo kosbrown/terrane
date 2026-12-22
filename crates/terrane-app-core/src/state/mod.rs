@@ -161,6 +161,8 @@ pub struct AppState {
     pub(crate) discard_ok: bool,
     clock: f64,
     epoch: Instant,
+    /// How often the document was replaced (open, new, revert, recover).
+    documents_replaced: u64,
 }
 
 impl std::fmt::Debug for AppState {
@@ -217,6 +219,7 @@ impl AppState {
             discard_ok: false,
             clock: 0.0,
             epoch: Instant::now(),
+            documents_replaced: 0,
         }
     }
 
@@ -376,12 +379,19 @@ impl AppState {
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.
     pub fn replace_document(&mut self, doc: Document) {
         self.doc = doc;
+        self.documents_replaced += 1;
         self.history.clear();
         self.selection.clear();
         self.pinned = None;
         self.viewed = None;
         self.action_image = None;
         self.schedule_preview(false);
+    }
+
+    /// Changes whenever [`AppState::replace_document`] puts another document in place, also one
+    /// from the same file with the same name (panels that keep per-document view state watch it).
+    pub fn document_generation(&self) -> u64 {
+        self.documents_replaced
     }
 
     /// The app clock in seconds (wall clock, or the virtual clock set by [`AppState::frame_at`]).
@@ -497,8 +507,10 @@ mod tests {
         // the pin of an existing node is the target
         assert_eq!(s.preview_target(), Some(PortRef::new(id, "o")));
         assert_eq!(s.output_port(id), None, "unknown type has no outputs");
+        let generation = s.document_generation();
         s.replace_document(Document::new("B"));
         assert!(s.selection.is_empty() && s.pinned.is_none() && !s.history.can_undo());
+        assert_eq!(s.document_generation(), generation + 1);
         assert_eq!(s.preview_target(), None);
         let s2 = AppState::default().with_document(Document::new("C"));
         assert_eq!(s2.doc.name(), "C");

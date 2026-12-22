@@ -159,8 +159,9 @@ pub struct GraphPanel {
     view: View,
     gesture: Gesture,
     quick_add: Option<QuickAdd>,
-    /// Document identity last seen (path, name); a new one frames all nodes.
-    doc_key: Option<(Option<std::path::PathBuf>, String, u64)>,
+    /// The document generation seen last (`AppState::document_generation`); a new one frames
+    /// all nodes.
+    doc_key: Option<u64>,
     frame_all: bool,
     /// The result of the last frame all and the view it set; the notice shows while the view is
     /// unchanged.
@@ -283,22 +284,11 @@ impl GraphPanel {
     // ---- document and forwarded actions
 
     fn sync_document(&mut self, app: &AppState) {
-        let key = (
-            app.doc.path.clone(),
-            app.doc.name().to_string(),
-            app.doc
-                .project
-                .graph
-                .nodes
-                .keys()
-                .next()
-                .map_or(u64::MAX, |k| k.0),
-        );
-        // a document replaced (open, new, revert): frame its nodes
-        let replaced = match &self.doc_key {
-            None => true,
-            Some(k) => k.0 != key.0 || k.1 != key.1,
-        };
+        // a document replaced (open, new, revert, recover; also the same file opened again
+        // before this panel drew a frame in between): frame its nodes. Saving under a new path
+        // or renaming the document keeps the view.
+        let key = app.document_generation();
+        let replaced = self.doc_key != Some(key);
         if replaced {
             self.frame_all = true;
             self.gesture = Gesture::None;
