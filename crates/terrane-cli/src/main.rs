@@ -434,9 +434,9 @@ pub enum Command {
     Palette(PaletteCommand),
     /// Render a camera view (package N20).
     Render(cmd::render::RenderArgs),
-    /// GPU information, self-test and benchmark (package GP6).
+    /// GPU information, self-test and benchmark.
     #[command(subcommand)]
-    Gpu(GpuCommand),
+    Gpu(cmd::gpu::GpuCommand),
     /// Exports for other programs.
     #[command(subcommand)]
     Export(ExportCommand),
@@ -446,19 +446,6 @@ pub enum Command {
 pub enum PaletteCommand {
     /// Derive palettes from images (package N20).
     Extract(cmd::palette::ExtractArgs),
-}
-
-#[derive(Subcommand, Debug)]
-pub enum GpuCommand {
-    /// Adapters, limits and the capability record (package GP6).
-    Info,
-    /// Run the GPU self-test (package GP6).
-    Selftest,
-    /// Measure the GPU against the CPU and store the calibration (package GP6).
-    Bench {
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -530,9 +517,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Cache(c) => cmd::cache::main(&c),
         Command::Palette(PaletteCommand::Extract(a)) => cmd::palette::main(&a),
         Command::Render(a) => cmd::render::main(&a),
-        Command::Gpu(GpuCommand::Info) => not_yet("gpu info", "GP6"),
-        Command::Gpu(GpuCommand::Selftest) => not_yet("gpu selftest", "GP6"),
-        Command::Gpu(GpuCommand::Bench { .. }) => not_yet("gpu bench", "GP6"),
+        Command::Gpu(c) => cmd::gpu::main(&c),
         Command::Export(ExportCommand::Tempestarium { .. }) => not_yet("export tempestarium", "X1"),
     }
 }
@@ -730,28 +715,20 @@ mod tests {
 
     #[test]
     fn stubs_report_their_owner() {
-        for (args, owner) in [
-            (vec!["terrane", "gpu", "info"], "GP6"),
-            (vec!["terrane", "gpu", "bench", "--out", "d"], "GP6"),
-            (
-                vec![
-                    "terrane",
-                    "export",
-                    "tempestarium",
-                    "p",
-                    "--node",
-                    "1",
-                    "--out",
-                    "d",
-                ],
-                "X1",
-            ),
-        ] {
-            let cli = Cli::try_parse_from(&args).unwrap();
-            match run(cli) {
-                Err(CliError::NotYet { owner: o, .. }) => assert_eq!(o, owner),
-                other => panic!("{args:?}: {other:?}"),
-            }
+        let args = [
+            "terrane",
+            "export",
+            "tempestarium",
+            "p",
+            "--node",
+            "1",
+            "--out",
+            "d",
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
+        match run(cli) {
+            Err(CliError::NotYet { owner, .. }) => assert_eq!(owner, "X1"),
+            other => panic!("{args:?}: {other:?}"),
         }
     }
 
