@@ -20,7 +20,8 @@ use crate::build::estimate::{
     self, Estimate, NodeTime, TILE_CACHE_BYTES, TimeInputs, scratch_bytes, time_formula,
 };
 use crate::build::export::{
-    OUTPUT_TAG, OutLayout, OutPort, OutputLayer, OutputSettings, PlannedOutput, SPLAT_INPUT,
+    OUTPUT_TAG, OutFormat, OutLayout, OutPort, OutputLayer, OutputSettings, PlannedOutput,
+    SPLAT_INPUT,
 };
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
 use crate::build::profile::BuildProfile;
@@ -45,10 +46,14 @@ use thiserror::Error;
 pub const BLOCK_PX: u32 = crate::eval::request::DIRECT_MAX_PX;
 /// Ratio between refine levels (plan 2.5 point 5: S x 4, S x 16 ...).
 pub const REFINE_RATIO: u32 = 4;
-/// File bytes of one mesh vertex and one triangle (binary PLY: 3 + 2 floats; 1 + 3 x 4 bytes;
-/// OBJ text is of the same order).
+/// File bytes of one mesh vertex and one triangle in binary PLY (3 + 2 floats; 1 + 3 x 4 bytes).
 pub const MESH_VERTEX_BYTES: u64 = 20;
 pub const MESH_TRIANGLE_BYTES: u64 = 13;
+/// Upper bounds of the same in OBJ text: a `v x y z` and a `vt u v` line of at most 28 bytes
+/// each, and an `f a/a b/b c/c` line with indices of up to 8 digits (a 4096 x 4096 grid).
+/// Measured on a 1024 x 1024 canyon with skirt: 133 bytes per vertex.
+pub const OBJ_VERTEX_BYTES: u64 = 56;
+pub const OBJ_TRIANGLE_BYTES: u64 = 56;
 
 /// Errors of planning.
 #[derive(Debug, Error, PartialEq)]
@@ -773,9 +778,17 @@ fn output_file_bytes(o: &PlannedOutput, region: &Region) -> u64 {
     }
     if o.settings.is_mesh() {
         let side = u64::from(region.w.max(region.h).min(MAX_MESH_VERTS));
-        return side * side * (MESH_VERTEX_BYTES + 2 * MESH_TRIANGLE_BYTES);
+        return side * side * mesh_bytes_per_vertex(o.settings.format);
     }
     region.pixel_count() * o.file_bytes_per_px()
+}
+
+/// File bytes per grid vertex of a grid mesh (one vertex and two triangles).
+fn mesh_bytes_per_vertex(format: OutFormat) -> u64 {
+    match format {
+        OutFormat::Obj => OBJ_VERTEX_BYTES + 2 * OBJ_TRIANGLE_BYTES,
+        _ => MESH_VERTEX_BYTES + 2 * MESH_TRIANGLE_BYTES,
+    }
 }
 
 /// blake3 over everything that changes the results of a build.
@@ -802,6 +815,14 @@ fn build_key(input: &BuildInput<'_>, world: &WorldInfo, region: &Region) -> Stri
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// The disk estimate of a grid mesh is an upper bound of the written file: OBJ text needed
+    /// 133 bytes per vertex on a 1024 canyon (the estimate counted 46, the binary PLY size).
+    #[test]
+    fn obj_meshes_are_estimated_as_text() {
+        assert_eq!(mesh_bytes_per_vertex(OutFormat::PlyMesh), 46);
+        assert!(mesh_bytes_per_vertex(OutFormat::Obj) >= 133);
+    }
 
     #[test]
     fn tiles_and_blocks_cover_the_region_row_major() {

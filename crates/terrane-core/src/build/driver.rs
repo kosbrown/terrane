@@ -1380,6 +1380,71 @@ mod tests {
         assert_eq!(manifest_files(full.path()), manifest_files(part.path()));
     }
 
+    /// A kill can land between the tile writes of one block (cancel cannot: it is checked
+    /// between requests). The resume verifies the journaled tiles of that block and writes
+    /// only the others.
+    #[test]
+    fn a_resume_after_a_kill_inside_a_block_equals_an_uninterrupted_build() {
+        let g = GraphSnapshot::new(graph(), 1);
+        let full = tempfile::tempdir().unwrap();
+        let plan = plan_for(&executor(), &g, &profile(256, 32), 2, None).with_block_px(128);
+        let mut keep = BuildOptions {
+            keep_scratch: true,
+            ..build_opts(full.path())
+        };
+        run_build(&executor(), &g, &plan, &keep, &CancelToken::new()).unwrap();
+
+        // The journal of a build killed after 5 tiles of the first block: the tiles of the
+        // first layer's first block are journaled, the rest is not.
+        let part = tempfile::tempdir().unwrap();
+        keep.out_dir = part.path().to_path_buf();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        run_build(&executor(), &g, &plan, &keep, &cancel).unwrap();
+        let journal = scratch_dir(part.path()).join(journal::JOURNAL_NAME);
+        let full_journal =
+            std::fs::read_to_string(scratch_dir(full.path()).join(journal::JOURNAL_NAME)).unwrap();
+        let part_journal = std::fs::read_to_string(&journal).unwrap();
+        let mut lines: Vec<&str> = part_journal.lines().take(1).collect();
+        let tiles: Vec<&str> = full_journal
+            .lines()
+            .filter(|l| l.contains("\"t\":\"tile\""))
+            .take(5)
+            .collect();
+        lines.extend(tiles.iter().copied());
+        std::fs::write(&journal, lines.join("\n") + "\n").unwrap();
+        // the journaled tiles must be in the store for the resume to verify them
+        let open = |dir: &Path| {
+            TileStore::open(&scratch_dir(dir).join(STORE_DIR), StoreOptions::default()).unwrap()
+        };
+        let (src, dst) = (open(full.path()), open(part.path()));
+        for l in &tiles {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap();
+            let k = |s: &TileStore| {
+                s.key(
+                    v["layer"].as_str().unwrap(),
+                    0,
+                    v["tx"].as_u64().unwrap() as u32,
+                    v["ty"].as_u64().unwrap() as u32,
+                )
+                .unwrap()
+            };
+            dst.write_tile(k(&dst), (*src.read_tile(k(&src)).unwrap()).clone())
+                .unwrap();
+        }
+        drop(dst);
+
+        let resume = BuildOptions {
+            resume: true,
+            ..build_opts(part.path())
+        };
+        let rep = run_build(&executor(), &g, &plan, &resume, &CancelToken::new()).unwrap();
+        assert_eq!(rep.outcome, BuildOutcome::Complete);
+        assert_eq!(rep.tiles_skipped, 5);
+        assert_eq!(rep.tiles_written + rep.tiles_skipped, 128);
+        assert_eq!(manifest_files(full.path()), manifest_files(part.path()));
+    }
+
     #[test]
     fn a_resume_of_another_build_is_refused() {
         let g = GraphSnapshot::new(graph(), 1);
