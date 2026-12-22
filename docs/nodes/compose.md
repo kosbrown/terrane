@@ -1,7 +1,8 @@
 # Pack compose (N08)
 
 Nodes that put terrains together: stack layers, move a field, move detail from one terrain
-onto another, stamp shapes at many points, and make a field tile. All nodes run on the CPU; the CPU result is the reference.
+onto another, stamp shapes at many points, make a field tile, join two terrains by their slopes
+and turn steep ground into cliffs. All nodes run on the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Speed (1 thread, test build) | Notes |
 |---|---|---|---|---|
@@ -10,8 +11,11 @@ onto another, stamp shapes at many points, and make a field tile. All nodes run 
 | Detail Transfer | `compose.detail_transfer` | Halo | 65 ns/px plain, 210 with Match amplitude or Slope adapt, 650 at a 30 px detail scale | keeps the target volume in Add mode |
 | Point Stamp | `compose.point_stamp` | Pull | at most about 50 ns/px with the fixture's stamps (release CLI, 1 thread, 2048 px, PNG writing included) | inputs `height`, `points`, `path`, `shape` |
 | Seamless Tile | `compose.seamless_tile` | Global | about 50 ns/px tile phase (release, ramp input in memory); `prepare` at S = 1024 about 30 ms; reads the input on up to 4 x the request area | inputs `height`, `mask`, `scalar`, `color`; the output repeats with the world size |
+| Gradient Blend | `compose.gradient_blend` | Global | mostly the `prepare` solve: about 0.4 s at S = 1024, 1.5 s at S = 2048 (4 threads); the tile phase is three reads, two bilinear lookups and a mix per pixel | inputs `a`, `b`, `mask`; no step at the seam |
+| Cliff Boost | `compose.cliff_boost` | Global | 0.37 s for the whole node at 1024 px with S = 1024 (release CLI bench, 4 threads), mostly the `prepare` solve (0.8 s at S = 2048) | maskable; keeps the mean height |
 
-Speeds: 1024 x 1024 pixels of 16 m on the 4-core development machine, one thread
+Speeds: 1024 x 1024 pixels of 16 m on the 4-core development machine, one thread (Gradient
+Blend and Cliff Boost: as stated in their rows)
 (`cargo test -p terrane-pack-compose --test speed -- --ignored --nocapture`). The nodes are not
 point-by-point, so the 100 ns/px guideline of rule 11 does not apply; the figures above are their
 documented cost.
@@ -210,3 +214,54 @@ Reach: Global. The cut is found once at the simulation resolution, so its course
 than one pixel of that grid; the blend itself works at full resolution. Each request reads the
 input at the request region and at the region moved by half the world (at most four pieces per
 axis, so at most four times the request area); tiles give the same bits as the whole.
+
+## Gradient Blend
+
+Merges two terrains so that the slopes run on across the seam. Connect **A** (the terrain you
+keep), **B** (the terrain you set in) and a **Mask**. Where the mask is 0 you get A; where it is
+1 you get the shape of B, but raised or lowered smoothly so that it meets A at the same height
+and with the same slope. A plain Mask Blend of two terrains of different height leaves a wall at
+the mask edge; Gradient Blend leaves none. Use it to set a mountain from one terrain into the
+valleys of another, or to join two scans.
+
+- **Simulation resolution**: grid on which the slopes are joined (0: the project setting).
+
+How it works. Poisson image editing (Perez, Gangnet and Blake 2003, "Poisson Image Editing",
+SIGGRAPH): the result is the surface whose slopes come closest to the slopes of A where the mask
+is 0, of B where it is 1, and of a mix in between. Where the mask is 0 (on areas at least three
+simulation pixels wide) the result is held at A. The node solves for a smooth correction of the
+plain blend at the simulation resolution with a multigrid solver (`ops::laplace`). At full
+resolution, the large shapes come from that solve and the detail finer than one simulation pixel
+is blended by the mask itself, so a hard mask leaves no step either. Without any area where the
+mask is 0, the whole terrain follows the mixed slopes and keeps the mean height of the plain
+blend.
+
+Reach: Global. Far from the mask, where the mask is 0, the result is A exactly. B changes
+everywhere the mask is above 0: a large height difference between A and B is spread over the
+whole masked area (a mountain set into a valley sinks so that its foot meets the valley floor).
+The seam follows the mask at full resolution; the correction is as smooth as the simulation grid.
+
+## Cliff Boost
+
+Makes steep slopes steeper and rebuilds the terrain from them, so that steep ground becomes
+real cliffs: the top of a cliff rises and its foot sinks, while gentle ground keeps its shape.
+The mean height of the terrain stays the same. The node is maskable (Mask and Strength of the
+shared mask group).
+
+- **Slope threshold**: slopes at least this steep, in degrees, are multiplied by the gain.
+- **Gain**: 2 doubles the rise per metre of the steep slopes; below 1 makes them gentler.
+- **Softness**: the gain fades in over this many degrees below the threshold, so the top and the
+  foot of a cliff are rounded instead of creased (0: a hard edge).
+- **Simulation resolution**: grid on which the slopes are measured and the terrain is rebuilt.
+
+How it works. The gradient of the terrain is changed (every slope above the threshold times the
+gain) and the terrain is rebuilt as the surface whose gradient comes closest to the changed one,
+by a Poisson solve after Perez, Gangnet and Blake 2003, at the simulation resolution
+(`ops::laplace`, multigrid). The correction is added to the terrain at full resolution, so its
+fine detail is kept. On a cliff that runs straight the slope rises by the gain exactly; where
+steep slopes curve round (a cone, a crater) the changed slopes cannot all be met at once and the
+result is the closest surface.
+
+Reach: Global. The slopes are measured at the simulation resolution: a cliff narrower than a few
+simulation pixels is seen less steep than it is and gets less gain.
+

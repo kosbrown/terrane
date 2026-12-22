@@ -10,12 +10,16 @@
 //! | `compose.detail_transfer` | Detail Transfer | Halo, volume | `height` |
 //! | `compose.point_stamp` | Point Stamp | Pull | `height` |
 //! | `compose.seamless_tile` | Seamless Tile | Global | `height`, `mask`, `scalar`, `color` |
+//! | `compose.gradient_blend` | Gradient Blend | Global | `height` |
+//! | `compose.cliff_boost` | Cliff Boost | Global | `height` |
 //!
 //! [`xform`] holds the shared placement maths: the inverse transform, edge modes, filters, the
 //! declared source region and the sampler.
 
+pub mod cliff_boost;
 pub mod common;
 pub mod detail_transfer;
+pub mod gradient_blend;
 pub mod layer_stack;
 pub mod placement;
 pub mod point_stamp;
@@ -25,7 +29,7 @@ pub mod xform;
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 5;
+pub const NODE_COUNT: usize = 7;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -34,6 +38,8 @@ pub fn register(r: &mut Registry) {
     r.add(detail_transfer::DetailTransfer);
     r.add(point_stamp::PointStamp);
     r.add(seamless_tile::SeamlessTile);
+    r.add(gradient_blend::GradientBlend);
+    r.add(cliff_boost::CliffBoost);
 }
 
 #[cfg(test)]
@@ -94,6 +100,8 @@ mod tests {
             ("Detail Transfer", "compose.detail_transfer"),
             ("Point Stamp", "compose.point_stamp"),
             ("Seamless Tile", "compose.seamless_tile"),
+            ("Gradient Blend", "compose.gradient_blend"),
+            ("Cliff Boost", "compose.cliff_boost"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }
