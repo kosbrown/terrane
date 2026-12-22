@@ -1,0 +1,425 @@
+//! Drag-to-create registry sweep (HL28; hesiod-review L28, own design).
+//!
+//! A wire dragged from a port and dropped on empty canvas opens quick-add filtered to the nodes
+//! that fit the wire (plan 4 "Graph", A3), and the picked node is connected at once. This test
+//! drags from every port of every node type of the shipping registry (every pack plus the trial
+//! pack, as the app with `trial-nodes` has it) and checks, for each drag:
+//!
+//! 1. **Only compatible nodes are offered.** A node is offered exactly when one of its ports on
+//!    the other side takes the wire's kind without a Convert node (`Direct` or `Implicit`,
+//!    `PortKind::connect_to`). An offered node without such a port fails the sweep; so does a
+//!    fitting node that is not offered.
+//! 2. **The offer is ordered and stable.** By label, then type id; what the pop-up lists for an
+//!    empty query is the same list.
+//! 3. **Auto-connect follows one fixed rule.** Of the fitting ports of the new node, the primary
+//!    port wins, then a port of exactly the wire's kind, then any fitting port; ties go to the
+//!    first in card order. The pick must be that port, the plan must add one node and one wire
+//!    (no Convert node), and the wired graph must not gain a graph-check issue.
+//!
+//! The rule is stated here independently of `ops::input_for` / `ops::output_for`, as a rank, so
+//! the test does not just repeat the code under test. The planted tests feed the checks a wrong
+//! offer and a wrong wire and require a failure, so the sweep cannot pass vacuously.
+
+use terrane_core::data::{Connect, PortKind};
+use terrane_core::graph::{Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId};
+use terrane_core::registry::Registry;
+use terrane_core::spec::NodeSpec;
+use terrane_panel_graph::model::{self, PortInfo, Side};
+use terrane_panel_graph::ops::{self, Pending, Plan};
+use terrane_panel_graph::quick_add;
+
+/// Node types the shipping registry had at the end of M2.5 (docs/dev/m25-report.md: 84 nodes in
+/// 19 packs, without the trial pack). The sweep must see at least these.
+const MIN_SHIPPING_NODES: usize = 84;
+/// Id of the node the wire is dragged from, in a graph that holds only that node.
+const SOURCE_ID: NodeId = NodeId(1);
+/// Canvas position of the dropped wire's end (any free spot; snapped by `plan_add`).
+const DROP_POS: [f32; 2] = [400.0, 160.0];
+
+/// The shipping registry: every pack, plus the trial pack the fixtures use.
+fn shipping_registry() -> Registry {
+    let mut reg = Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    if reg.spec("trial.noise").is_none() {
+        terrane_pack_trial::register(&mut reg);
+    }
+    reg
+}
+
+/// One drag: a wire pulled from `port` of a lone node of type `source`.
+struct Drag {
+    source: &'static NodeSpec,
+    port: PortInfo,
+    graph: GraphDoc,
+    pending: Pending,
+}
+
+impl Drag {
+    fn new(source: &'static NodeSpec, port: PortInfo) -> Self {
+        let mut graph = GraphDoc::new();
+        // a fresh document has no node with this id; insert_node only fails on a taken id
+        let inserted = graph.insert_node(SOURCE_ID, NodeDoc::new(source.type_id));
+        assert!(inserted.is_ok(), "cannot place {}", source.type_id);
+        let anchor = terrane_core::graph::PortRef::new(SOURCE_ID, port.id);
+        let pending = match port.side {
+            Side::Out => Pending::FromOutput(anchor),
+            Side::In => Pending::FromInput(anchor),
+        };
+        Self {
+            source,
+            port,
+            graph,
+            pending,
+        }
+    }
+
+    /// The side of the new node that the wire ends on.
+    fn far_side(&self) -> Side {
+        match self.port.side {
+            Side::Out => Side::In,
+            Side::In => Side::Out,
+        }
+    }
+
+    /// True if a port of the new node of kind `kind` takes this wire without a Convert node.
+    fn fits(&self, kind: PortKind) -> bool {
+        let (from, to) = match self.port.side {
+            Side::Out => (self.port.kind, kind),
+            Side::In => (kind, self.port.kind),
+        };
+        from.connect_to(to) != Connect::NeedsConvert
+    }
+
+    fn name(&self) -> String {
+        let side = match self.port.side {
+            Side::Out => "out",
+            Side::In => "in",
+        };
+        format!("{} {side}:{}", self.source.type_id, self.port.id)
+    }
+}
+
+/// Every drag of the registry: from each drawn input (with `fx.mask`) and each output of every
+/// node type, in type-id order.
+fn all_drags(reg: &Registry) -> Vec<Drag> {
+    let mut specs: Vec<&'static NodeSpec> = reg.iter().map(|n| n.spec()).collect();
+    specs.sort_by_key(|s| s.type_id);
+    specs
+        .into_iter()
+        .flat_map(|s| {
+            model::outputs(s)
+                .into_iter()
+                .chain(model::inputs(s))
+                .map(move |p| Drag::new(s, p))
+        })
+        .collect()
+}
+
+/// The fixed auto-connect rule: of the ports of `spec` on the far side that take the wire, the
+/// primary port ranks first, a port of exactly the wire's kind second, any other fitting port
+/// third; ties go to the first in card order. `None` when no port fits.
+fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
+    let side = drag.far_side();
+    let primary = spec
+        .primary
+        .map(|(i, o)| if side == Side::In { i } else { o });
+    model::ports(spec, side)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, p)| drag.fits(p.kind))
+        .min_by_key(|(card_row, p)| {
+            let rank = if Some(p.id) == primary {
+                0
+            } else if p.kind == drag.port.kind {
+                1
+            } else {
+                2
+            };
+            (rank, *card_row)
+        })
+        .map(|(_, p)| p.id)
+}
+
+/// Problems of the offer for `drag`: a node offered that does not fit, a fitting node not
+/// offered, an order other than label then type id.
+fn check_offer(reg: &Registry, drag: &Drag, offered: &[&'static NodeSpec]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for s in offered {
+        if rule_port(s, drag).is_none() {
+            problems.push(format!(
+                "{}: offers {} but no port of it takes {:?} without a Convert node",
+                drag.name(),
+                s.type_id,
+                drag.port.kind
+            ));
+        }
+    }
+    for n in reg.iter() {
+        let s = n.spec();
+        let listed = offered.iter().any(|o| o.type_id == s.type_id);
+        if rule_port(s, drag).is_some() && !listed {
+            problems.push(format!(
+                "{}: {} fits the wire but is not offered",
+                drag.name(),
+                s.type_id
+            ));
+        }
+    }
+    let in_order = offered
+        .windows(2)
+        .all(|w| (w[0].label, w[0].type_id) < (w[1].label, w[1].type_id));
+    if !in_order {
+        problems.push(format!(
+            "{}: the offer is not sorted by label, then type id",
+            drag.name()
+        ));
+    }
+    problems
+}
+
+/// The wire the plan must add between the dragged port and `port` of the new node `id`.
+fn expected_edge(drag: &Drag, id: NodeId, port: &str) -> Edge {
+    let new_port = terrane_core::graph::PortRef::new(id, port);
+    let anchor = terrane_core::graph::PortRef::new(SOURCE_ID, drag.port.id);
+    let (from, to) = match drag.port.side {
+        Side::Out => (anchor, new_port),
+        Side::In => (new_port, anchor),
+    };
+    Edge { from, to, slot: 0 }
+}
+
+/// Problems of the plan that adds `spec` for `drag`: it must add exactly the new node and one
+/// wire to the rule's port, with no Convert node.
+fn check_auto_connect(drag: &Drag, spec: &NodeSpec, plan: &Plan) -> Vec<String> {
+    let mut problems = Vec::new();
+    let new_id = NodeId(drag.graph.next_id);
+    let Some(port) = rule_port(spec, drag) else {
+        return vec![format!(
+            "{}: {} has no port for the wire",
+            drag.name(),
+            spec.type_id
+        )];
+    };
+    let added: Vec<&NodeDoc> = plan
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            GraphOp::AddNode { node, .. } => Some(node),
+            _ => None,
+        })
+        .collect();
+    if added.len() != 1 || added[0].type_id != spec.type_id || plan.converted.is_some() {
+        problems.push(format!(
+            "{}: adding {} must add that node alone (no Convert node)",
+            drag.name(),
+            spec.type_id
+        ));
+    }
+    let wires: Vec<&Edge> = plan
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            GraphOp::Connect(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    let want = expected_edge(drag, new_id, port);
+    if wires != [&want] {
+        problems.push(format!(
+            "{}: adding {} wires {:?}, the rule says {}",
+            drag.name(),
+            spec.type_id,
+            wires,
+            port
+        ));
+    }
+    problems
+}
+
+/// Graph-check issues the wire adds: issues of the wired graph that the same two nodes without
+/// the wire do not have (a wired required input only removes issues).
+fn issues_added_by_wire(reg: &Registry, drag: &Drag, plan: &Plan) -> Result<Vec<String>, String> {
+    let mut wired = drag.graph.clone();
+    GraphPatch {
+        ops: plan.ops.clone(),
+    }
+    .apply(&mut wired)
+    .map_err(|e| format!("{}: the plan does not apply: {e}", drag.name()))?;
+    let mut unwired = wired.clone();
+    for e in wired.edges.iter() {
+        unwired.disconnect(e);
+    }
+    let before: Vec<GraphIssue> = unwired.check(reg);
+    Ok(wired
+        .check(reg)
+        .into_iter()
+        .filter(|i| !before.contains(i))
+        .map(|i| format!("{}: wiring adds the issue {:?}", drag.name(), i.msg))
+        .collect())
+}
+
+/// The type ids of a list of node types, in order.
+fn type_ids(specs: &[&'static NodeSpec]) -> Vec<&'static str> {
+    specs.iter().map(|s| s.type_id).collect()
+}
+
+/// What one sweep saw: drags, offered pairs, and every problem found.
+#[derive(Debug, PartialEq)]
+struct Sweep {
+    drags: usize,
+    offers: usize,
+    kinds: Vec<PortKind>,
+    problems: Vec<String>,
+}
+
+/// Drag from every port of every node type; check every offer and every auto-connect.
+fn sweep(reg: &Registry) -> Sweep {
+    let drags = all_drags(reg);
+    let mut out = Sweep {
+        drags: drags.len(),
+        offers: 0,
+        kinds: Vec::new(),
+        problems: Vec::new(),
+    };
+    for drag in &drags {
+        if !out.kinds.contains(&drag.port.kind) {
+            out.kinds.push(drag.port.kind);
+        }
+        let offered = ops::addable(reg, &drag.graph, &drag.pending);
+        let listed = quick_add::candidates(reg, &drag.graph, "", &drag.pending);
+        if type_ids(&listed) != type_ids(&offered) {
+            out.problems.push(format!(
+                "{}: the pop-up does not list the offer",
+                drag.name()
+            ));
+        }
+        out.problems.extend(check_offer(reg, drag, &offered));
+        for spec in &offered {
+            out.offers += 1;
+            match ops::plan_add(&drag.graph, reg, spec.type_id, DROP_POS, &drag.pending) {
+                Ok(plan) => {
+                    out.problems.extend(check_auto_connect(drag, spec, &plan));
+                    match issues_added_by_wire(reg, drag, &plan) {
+                        Ok(issues) => out.problems.extend(issues),
+                        Err(e) => out.problems.push(e),
+                    }
+                }
+                Err(e) => out.problems.push(format!(
+                    "{}: adding {} is refused: {e}",
+                    drag.name(),
+                    spec.type_id
+                )),
+            }
+        }
+    }
+    out
+}
+
+/// The first drag from an output of `kind`.
+fn drag_from_output(reg: &Registry, kind: PortKind) -> Drag {
+    all_drags(reg)
+        .into_iter()
+        .find(|d| d.port.side == Side::Out && d.port.kind == kind)
+        .unwrap_or_else(|| panic!("no output of kind {kind:?} in the registry"))
+}
+
+#[test]
+fn every_drag_offers_only_compatible_nodes_and_connects_by_the_rule() {
+    let reg = shipping_registry();
+    assert!(
+        reg.len() >= MIN_SHIPPING_NODES,
+        "the registry has {} node types, expected at least {MIN_SHIPPING_NODES}",
+        reg.len()
+    );
+    let s = sweep(&reg);
+    eprintln!(
+        "quick-add sweep: {} node types, {} drags, {} offers checked, kinds {:?}",
+        reg.len(),
+        s.drags,
+        s.offers,
+        s.kinds
+    );
+    assert!(
+        s.problems.is_empty(),
+        "{} problems:\n{}",
+        s.problems.len(),
+        s.problems.join("\n")
+    );
+    let output_kinds: Vec<PortKind> = reg
+        .iter()
+        .flat_map(|n| n.spec().outputs.iter().map(|o| o.kind))
+        .collect();
+    for k in output_kinds {
+        assert!(s.kinds.contains(&k), "no drag from a {k:?} port");
+    }
+    assert!(s.offers > s.drags, "the sweep checked almost no offers");
+}
+
+#[test]
+fn the_sweep_is_deterministic() {
+    let reg = shipping_registry();
+    assert_eq!(sweep(&reg), sweep(&reg));
+}
+
+#[test]
+fn a_planted_incompatible_offer_fails_the_check() {
+    let reg = shipping_registry();
+    let drag = drag_from_output(&reg, PortKind::Path);
+    let mut offered = ops::addable(&reg, &drag.graph, &drag.pending);
+    assert!(check_offer(&reg, &drag, &offered).is_empty());
+    let misfit = reg
+        .iter()
+        .map(|n| n.spec())
+        .find(|s| rule_port(s, &drag).is_none())
+        .expect("some node takes no path");
+    offered.push(misfit);
+    offered.sort_by(|a, b| a.label.cmp(b.label).then(a.type_id.cmp(b.type_id)));
+    let problems = check_offer(&reg, &drag, &offered);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains(misfit.type_id), "{problems:?}");
+}
+
+#[test]
+fn a_planted_missing_offer_fails_the_check() {
+    let reg = shipping_registry();
+    let drag = drag_from_output(&reg, PortKind::Height);
+    let mut offered = ops::addable(&reg, &drag.graph, &drag.pending);
+    let dropped = offered.remove(0);
+    let problems = check_offer(&reg, &drag, &offered);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("is not offered"), "{problems:?}");
+    assert!(problems[0].contains(dropped.type_id), "{problems:?}");
+}
+
+#[test]
+fn a_planted_wire_to_another_port_fails_the_check() {
+    let reg = shipping_registry();
+    let drag = drag_from_output(&reg, PortKind::Height);
+    // a node with two height inputs, so a wire to the other one is still a fitting wire
+    let spec = ops::addable(&reg, &drag.graph, &drag.pending)
+        .into_iter()
+        .find(|s| {
+            model::inputs(s)
+                .iter()
+                .filter(|i| i.kind == PortKind::Height)
+                .count()
+                > 1
+        })
+        .expect("a node with two height inputs");
+    let mut plan = ops::plan_add(&drag.graph, &reg, spec.type_id, DROP_POS, &drag.pending)
+        .expect("the offered node is added");
+    assert!(check_auto_connect(&drag, spec, &plan).is_empty());
+    let rule = rule_port(spec, &drag).expect("the rule picks a port");
+    let other = model::inputs(spec)
+        .into_iter()
+        .find(|i| i.kind == PortKind::Height && i.id != rule)
+        .expect("a second height input");
+    for op in &mut plan.ops {
+        if let GraphOp::Connect(e) = op {
+            e.to.port = other.id.to_string();
+        }
+    }
+    let problems = check_auto_connect(&drag, spec, &plan);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("the rule says"), "{problems:?}");
+}

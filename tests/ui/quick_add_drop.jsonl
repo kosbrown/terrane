@@ -1,0 +1,41 @@
+# HL28 drag-to-create: a wire dropped on empty canvas opens quick-add filtered to the nodes that
+# take the wire's kind (here a Path), and the pick is wired by the fixed rule. The registry-wide
+# check is the sweep test (cargo test -p terrane-panel-graph --test quick_add_sweep); this script
+# shows the same thing in the app, dark and light, and undoes every step.
+# Run: tests/ui/_harness/run.sh tests/ui/quick_add_drop.jsonl (tiers A and B).
+{"caption": "Open the landscape fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 120}
+{"wait": {"until": {"target": {"node": 9}}}, "timeout": 5}
+{"caption": "Drop a Path wire on the canvas: only nodes that take a path are offered", "seconds": 2}
+{"drag": {"from": {"node": 9, "port": "out:paths"}, "to": {"pane": "editor", "uv": [0.62, 0.12]}, "steps": 8}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"screenshot": "quick_add_path_dark.png"}
+{"dump_ui": "quick_add_path_dark.json"}
+{"type": "offset"}
+{"wait": {"frames": 2}}
+{"screenshot": "quick_add_path_offset_dark.png"}
+{"key": "Enter"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 11}, {"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Add Path Offset"}, {"state": "/panels/graph/quick_add", "eq": null}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "quick_add_path_wired_dark.png"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}
+{"caption": "The same drop in the light theme", "seconds": 2}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Light", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/theme", "eq": "light"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
+{"drag": {"from": {"node": 9, "port": "out:paths"}, "to": {"pane": "editor", "uv": [0.62, 0.12]}, "steps": 8}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"screenshot": "quick_add_path_light.png"}
+{"key": "Escape"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/quick_add", "eq": null}, {"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}

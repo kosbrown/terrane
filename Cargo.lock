@@ -4341,6 +4341,7 @@ dependencies = [
  "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-trial",
  "terrane-ui-kit",
 ]
