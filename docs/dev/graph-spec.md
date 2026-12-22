@@ -66,6 +66,7 @@ mountains.height -> tile_cut.height
 | `  bypass` | (indented) The node is bypassed. |
 | `  res N` | (indented) Per-node resolution override in pixels. |
 | `  at X Y` | (indented) Position on the graph canvas. |
+| `  note "text"` | (indented) The node's note (a JSON string; HL13). |
 | `a.port -> b.port [slot N]` | A link from an output port to an input port. `slot` orders the wires of a variadic input (default 0). |
 
 `#` starts a comment anywhere outside a quoted string. Blank lines are ignored. Node names use
@@ -94,7 +95,7 @@ needed. Floats are written so that they read back bit for bit.
 ## What a spec keeps
 
 A project turned into a spec and back has an equal graph: the same nodes in the same order
-(type, stored parameters, bypass, resolution override, label), the same links in the same order,
+(type, stored parameters, bypass, resolution override, label, note), the same links in the same order,
 the same world, name and document settings. A test converts every fixture project under
 `tests/fixtures/` this way (`cargo test -p terrane-cli --no-default-features --bin terrane spec`).
 

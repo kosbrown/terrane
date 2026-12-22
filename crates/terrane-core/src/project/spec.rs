@@ -18,6 +18,7 @@
 //!   bypass                            optional: the node is bypassed
 //!   res 1024                          optional: per-node resolution override
 //!   at 260 -80                        optional: position on the graph canvas
+//!   note "Main ridge"                 optional: the node's note (a JSON string)
 //!
 //! hills.height -> erode.height        link: node.port -> node.port [slot N]
 //! ```
@@ -32,7 +33,7 @@
 //!
 //! **What is kept.** A project turned into a spec and back has an equal graph ([`same_graph`]):
 //! the same nodes in the same order (types, stored parameters, bypass, resolution override,
-//! label), the same links in the same order. Node ids are renumbered 0, 1, 2 ... in spec order
+//! label, note), the same links in the same order. Node ids are renumbered 0, 1, 2 ... in spec order
 //! (the order of the project's ids). Positions are kept only with [`FromOptions::positions`];
 //! without them [`GraphSpec::to_project`] lays the graph out in columns by depth
 //! ([`tidy_layout`]). Resources (painted strokes) are not part of a spec: a Paint parameter
@@ -69,6 +70,8 @@ pub const LAYOUT_ROW_STEP: f32 = 160.0;
 const INDENT: &str = "  ";
 /// Separator of a link line.
 const ARROW: &str = "->";
+/// First word of a node's note line (`note "text"`, HL13).
+const NOTE_WORD: &str = "note";
 /// Project name used when a spec names none.
 const DEFAULT_NAME: &str = "Untitled";
 
@@ -143,6 +146,8 @@ pub struct SpecNode {
     pub res: Option<u32>,
     /// Position on the graph canvas; `None` = laid out by [`tidy_layout`].
     pub at: Option<[f32; 2]>,
+    /// The node's note (HL13).
+    pub note: Option<String>,
     pub params: Vec<SpecParam>,
     /// Line of the header.
     pub line: usize,
@@ -333,6 +338,7 @@ impl Parser {
             bypass: false,
             res: None,
             at: None,
+            note: None,
             params: Vec::new(),
             line: n,
         });
@@ -344,10 +350,15 @@ impl Parser {
         let Some(node) = self.nodes.last_mut() else {
             return Err("an indented line must follow a node line `name: type`".into());
         };
+        let (word, rest) = split_word(text);
+        // Before the `=` test: a note's text may contain `=`.
+        if word == NOTE_WORD && rest.starts_with('"') {
+            node.note = Some(parse_json_string(rest)?);
+            return Ok(());
+        }
         if let Some((id, value)) = text.split_once('=') {
             return add_param(node, n, id.trim(), value.trim());
         }
-        let (word, rest) = split_word(text);
         let mut words = rest.split_whitespace();
         match word {
             "bypass" => node.bypass = true,
@@ -360,7 +371,7 @@ impl Parser {
             }
             _ => {
                 return Err(format!(
-                    "`{word}`: expected `param = value`, `bypass`, `res N` or `at X Y`"
+                    "`{word}`: expected `param = value`, `bypass`, `res N`, `at X Y` or `note \"text\"`"
                 ));
             }
         }
@@ -738,6 +749,7 @@ fn node_doc(node: &SpecNode, reg: &Registry, problems: &mut Vec<SpecProblem>) ->
     doc.label = node.label.clone();
     doc.bypass = node.bypass;
     doc.override_res = node.res;
+    doc.note = node.note.clone();
     for p in &node.params {
         if spec.is_none() && typed_parts(&p.value).is_none() {
             continue; // nothing to check it against; the node line reports the unknown type
@@ -961,6 +973,9 @@ fn write_node(out: &mut String, n: &SpecNode) {
     if let Some([x, y]) = n.at {
         out.push_str(&format!("{INDENT}at {x} {y}\n"));
     }
+    if let Some(note) = &n.note {
+        out.push_str(&format!("{INDENT}{NOTE_WORD} {}\n", json_string(note)));
+    }
     for p in &n.params {
         out.push_str(&format!("{INDENT}{} = {}\n", p.id, p.value));
     }
@@ -987,6 +1002,7 @@ fn spec_node(name: &str, n: &NodeDoc, reg: &Registry, opts: FromOptions) -> Spec
         bypass: n.bypass,
         res: n.override_res,
         at: opts.positions.then_some(n.pos),
+        note: n.note.clone(),
         params,
         line: 0,
     }
@@ -1090,7 +1106,7 @@ fn lost_parts(project: &Project, names: &BTreeMap<NodeId, String>) -> Vec<String
 // Graph comparison
 
 /// Check that two graphs are equal up to node ids and positions: the same nodes in id order
-/// (type, stored parameters, bypass, resolution override, label) and the same links in the
+/// (type, stored parameters, bypass, resolution override, label, note) and the same links in the
 /// same order. The error names the first difference.
 pub fn same_graph(a: &GraphDoc, b: &GraphDoc) -> Result<(), String> {
     if a.nodes.len() != b.nodes.len() {
@@ -1138,6 +1154,9 @@ fn same_node(a: &NodeDoc, b: &NodeDoc) -> Result<(), String> {
     }
     if (a.bypass, a.override_res, &a.label) != (b.bypass, b.override_res, &b.label) {
         return Err("bypass, resolution override or label differ".into());
+    }
+    if a.note != b.note {
+        return Err(format!("note {:?} became {:?}", a.note, b.note));
     }
     Ok(())
 }
@@ -1395,6 +1414,30 @@ hills.height -> flat.height
         let mut n = NodeDoc::new("x.y");
         n.label = Some("3D view".into());
         assert_eq!(name_base(&n, &reg()), "n_3d_view");
+    }
+
+    /// M3 cross-pack check: a node note (HL13) survives the spec (it once was dropped silently,
+    /// and `same_graph` did not see it). The text may hold `=`, `#` and quotes.
+    #[test]
+    fn a_node_note_survives_the_spec() {
+        let r = reg();
+        let mut p = GraphSpec::parse(GOOD).unwrap().to_project(&r).unwrap();
+        let note = "ridge = main # keep \"as is\"";
+        p.graph.nodes.get_mut(&NodeId(1)).unwrap().note = Some(note.into());
+        let (spec, _) = GraphSpec::from_project(&p, &r, FromOptions::default());
+        let back = GraphSpec::parse(&spec.to_text())
+            .unwrap()
+            .to_project(&r)
+            .unwrap();
+        same_graph(&p.graph, &back.graph).unwrap();
+        assert_eq!(back.graph.nodes[&NodeId(1)].note.as_deref(), Some(note));
+        let mut without = back.graph.clone();
+        without.nodes.get_mut(&NodeId(1)).unwrap().note = None;
+        assert!(
+            same_graph(&back.graph, &without)
+                .unwrap_err()
+                .contains("note")
+        );
     }
 
     #[test]
