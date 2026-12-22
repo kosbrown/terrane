@@ -89,6 +89,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-22
 
+- **07:54** `b9c366b` M2.5 report: header says built and merged (1 files)
 - **07:54** `79b4719` Plan: M2.5 is built and merged; M3 is active (4 files)
   - PLAN.md, plan.json and plan.html: M2.5 merged by PR #5 (merge 5dcad3b, 2026-12-21), report docs/dev/m25-report.md. All 16 M2.5 packages are done, each with its deviations in its statusNote. Gate HG2 approved on 2026-12-21; decision 17 answered. Numbers after the clean-code work: 2571 passed, 0 failed, 30 ignored; full-tier conformance 30 of 30 in 6 packs; rule 12 3 of 3. M3 is active; M4 and M5 st
 - **06:16** `1af03f1` README: M2.5 is built and merged (1 files)
