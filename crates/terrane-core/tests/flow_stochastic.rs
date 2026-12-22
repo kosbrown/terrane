@@ -143,7 +143,7 @@ fn key(seed: u64, block: u32, particles: u32) -> StochasticKey {
 #[test]
 fn ring_means_on_a_cone_are_within_5_percent_of_mfd() {
     let m = graph(&cone(CONE), CONE);
-    let exact = Accumulation::Routed.run(&m, None).expect("mfd acc");
+    let exact = Accumulation::Routed.run(&m, None, None).expect("mfd acc");
     for (block, particles, _) in DENSITIES {
         let stoch = accumulate(&m, None, &key(11, block, particles)).expect("stochastic");
         for ring in RINGS {
@@ -161,7 +161,7 @@ fn ring_means_on_a_cone_are_within_5_percent_of_mfd() {
 #[test]
 fn cone_flow_is_radially_symmetric() {
     let m = graph(&cone(CONE), CONE);
-    let exact = Accumulation::Routed.run(&m, None).expect("mfd acc");
+    let exact = Accumulation::Routed.run(&m, None, None).expect("mfd acc");
     for (block, particles, bound) in DENSITIES {
         let stoch = accumulate(&m, None, &key(5, block, particles)).expect("stochastic");
         for ring in RINGS {
@@ -179,7 +179,7 @@ fn cone_flow_is_radially_symmetric() {
 fn error_shrinks_with_more_particles() {
     let n = 65;
     let m = graph(&hills(n), n);
-    let exact = Accumulation::Routed.run(&m, None).expect("mfd acc");
+    let exact = Accumulation::Routed.run(&m, None, None).expect("mfd acc");
     let rms = |particles: u32| {
         let k = StochasticKey::for_region(2, &region(n)).with_density(1, particles);
         let s = accumulate(&m, None, &k).expect("stochastic");
@@ -234,7 +234,7 @@ fn same_bits_for_any_tiling_of_the_source_blocks() {
         let mut end = Blocks::of(m.grid, &k).len();
         while end > 0 {
             let start = end.saturating_sub(37);
-            walk_blocks(&m, None, &k, start..end, &sums).expect("tile");
+            walk_blocks(&m, None, &k, start..end, &sums, None).expect("tile");
             end = start;
         }
         sums.to_flow(k.particles)

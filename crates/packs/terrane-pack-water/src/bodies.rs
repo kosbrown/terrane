@@ -41,6 +41,7 @@ use crate::common::{
 use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
 use glam::DVec2;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -584,6 +585,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     } else {
         Accumulation::Routed
     };
+    let cancel = ctx.cancel_handle();
     let flow = flow_map(
         &fl.filled,
         (&recv, &outlets),
@@ -591,6 +593,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         thr,
         (&s, accumulation),
         pr,
+        cancel.as_deref(),
     )?;
     let Table { bodies, label, .. } = table;
     let lakes = bodies.iter().filter(|b| b.kind == BodyKind::Lake).count();
@@ -880,7 +883,7 @@ fn dam_overflows(
 }
 
 /// The `flow` map: MFD accumulation (exact or stochastic, HL6) on the filled surface, as
-/// `ln(1 + A / thr)` normalised by its largest value.
+/// `ln(1 + A / thr)` normalised by its largest value. `cancel` stops the stochastic walks.
 fn flow_map(
     filled: &[f32],
     (recv, outlets): (&Receivers, &Outlets),
@@ -888,9 +891,10 @@ fn flow_map(
     thr: f32,
     (s, accumulation): (&Settings, Accumulation),
     pr: Region,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<f32>, NodeError> {
     let m = mfd_with(filled, recv, outlets, s.flow_spread, pr.px)?;
-    let macc = accumulation.run(&m, rain)?;
+    let macc = accumulation.run(&m, rain, cancel)?;
     let top = macc.iter().fold(1.0f32, |a, b| a.max(*b));
     let norm = fmath::ln(1.0 + top / thr).max(1e-6);
     Ok(macc
@@ -1428,6 +1432,7 @@ mod tests {
                 50.0,
                 (&s, acc),
                 pr,
+                None,
             )
             .unwrap()
         };

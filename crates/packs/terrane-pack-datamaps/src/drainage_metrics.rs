@@ -29,6 +29,7 @@
 
 use crate::common::{channel0, input, number, on_region};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -230,7 +231,8 @@ impl Node for DrainageMetrics {
         } else {
             Accumulation::Routed
         };
-        let ln_area = upslope_ln_area(&height, settings.spread, accumulation)?;
+        let cancel = ctx.cancel_handle();
+        let ln_area = upslope_ln_area(&height, settings.spread, accumulation, cancel.as_deref())?;
         ctx.cancelled()?;
         let valley_width = valley_width(&settings, &height, || ctx.cancelled())?;
         Ok(GlobalState::new(DrainageState {
@@ -278,18 +280,19 @@ fn finite_heights(height: &Field) -> Field {
 /// accumulated from one cell each with `accumulation` (exact or stochastic, HL6), `a = cells * px`. Every cell of a filled
 /// depression (a lake of the flood) gets the largest area of its lake: the routing across the
 /// flat lake surface is an artefact of the fill (straight parallel lines), while the water of
-/// the whole lake is the water that reaches it.
+/// the whole lake is the water that reaches it. `cancel` stops the stochastic walks.
 pub fn upslope_ln_area(
     height: &Field,
     spread: MfdExponent,
     accumulation: Accumulation,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Field, NodeError> {
     let region = height.region;
     let grid = Grid::of(&region)?;
     let flooded = priority_flood(height.data(), grid, &Outlets::EDGES)?;
     let (single, _) = route(&flooded.filled, grid, &Outlets::EDGES, &Router::D8)?;
     let graph = mfd_with(&flooded.filled, &single, &Outlets::EDGES, spread, region.px)?;
-    let mut cells = accumulation.run(&graph, None)?;
+    let mut cells = accumulation.run(&graph, None, cancel)?;
     spread_over_lakes(&flooded, &mut cells);
     let px = region.px;
     let ln_area: Vec<f32> = cells
@@ -487,7 +490,7 @@ mod tests {
         let r = Region::on_grid(10.0, 0, 0, 20, 20);
         let h = Field::from_fn(FieldKind::Height, r, |_, y, _| y as f32);
         for spread in [MfdExponent::ADAPTIVE, MfdExponent::Fixed(MFD_EXPONENT)] {
-            let a = upslope_ln_area(&h, spread, Accumulation::Routed).unwrap();
+            let a = upslope_ln_area(&h, spread, Accumulation::Routed, None).unwrap();
             let col = |y| a.get(10, y, 0).unwrap();
             assert!(
                 col(2) > col(10) && col(10) > col(17),
@@ -528,9 +531,15 @@ mod tests {
             y as f32 + 0.3 * (x as f32 - 20.0).abs()
         });
         let key = StochasticKey::for_region(5, &r);
-        let routed = upslope_ln_area(&h, MfdExponent::ADAPTIVE, Accumulation::Routed).unwrap();
-        let stoch =
-            upslope_ln_area(&h, MfdExponent::ADAPTIVE, Accumulation::Stochastic(key)).unwrap();
+        let routed =
+            upslope_ln_area(&h, MfdExponent::ADAPTIVE, Accumulation::Routed, None).unwrap();
+        let stoch = upslope_ln_area(
+            &h,
+            MfdExponent::ADAPTIVE,
+            Accumulation::Stochastic(key),
+            None,
+        )
+        .unwrap();
         assert_ne!(routed.data(), stoch.data());
         let col = |y| stoch.get(20, y, 0).unwrap();
         assert!(col(2) > col(20) && col(20) > col(37));

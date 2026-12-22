@@ -34,9 +34,13 @@
 //! associative, so the sum has the same bits for any order, thread count or split of the blocks
 //! into tiles. The walks are global (callers run them in `prepare` at the simulation
 //! resolution).
+//!
+//! Cancel: the walks of one source block are short against a [`CHUNK`], so the cancel flag is
+//! read before every block (plan 2.9: at least once per chunk); a set flag ends the run with
+//! [`NodeError::Cancelled`] and leaves the sums partial.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::error::NodeError;
 use crate::ops::flow::priority_flood::Grid;
@@ -86,11 +90,17 @@ pub enum Accumulation {
 }
 
 impl Accumulation {
-    /// Accumulates `weight` (1 per cell when `None`) along `mfd` with this method.
-    pub fn run(&self, mfd: &Mfd, weight: Option<&[f32]>) -> Result<Vec<f32>, NodeError> {
+    /// Accumulates `weight` (1 per cell when `None`) along `mfd` with this method. `cancel`
+    /// stops the stochastic walks (see the module documentation, Cancel).
+    pub fn run(
+        &self,
+        mfd: &Mfd,
+        weight: Option<&[f32]>,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<f32>, NodeError> {
         match self {
             Self::Routed => mfd.accumulate(&mfd.order()?, weight),
-            Self::Stochastic(key) => accumulate(mfd, weight, key),
+            Self::Stochastic(key) => accumulate_cancellable(mfd, weight, key, cancel),
         }
     }
 }
@@ -222,9 +232,19 @@ pub fn accumulate(
     weight: Option<&[f32]>,
     key: &StochasticKey,
 ) -> Result<Vec<f32>, NodeError> {
+    accumulate_cancellable(mfd, weight, key, None)
+}
+
+/// [`accumulate`] that stops with [`NodeError::Cancelled`] once `cancel` is set.
+pub fn accumulate_cancellable(
+    mfd: &Mfd,
+    weight: Option<&[f32]>,
+    key: &StochasticKey,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<f32>, NodeError> {
     let sums = Deposits::new(mfd.grid.len());
     let blocks = Blocks::of(mfd.grid, key);
-    walk_blocks(mfd, weight, key, 0..blocks.len(), &sums)?;
+    walk_blocks(mfd, weight, key, 0..blocks.len(), &sums, cancel)?;
     Ok(sums.to_flow(key.particles))
 }
 
@@ -258,13 +278,15 @@ impl Deposits {
 
 /// Walks the particles of the source blocks `blocks` (indices into [`Blocks::of`]) and adds
 /// their deposits to `sums`. Any split of the blocks into ranges gives the same final sums
-/// (integer addition), which is how tiles of blocks agree with one whole run.
+/// (integer addition), which is how tiles of blocks agree with one whole run. `cancel` is read
+/// before every block; once it is set the run ends with [`NodeError::Cancelled`].
 pub fn walk_blocks(
     mfd: &Mfd,
     weight: Option<&[f32]>,
     key: &StochasticKey,
     blocks: Range<usize>,
     sums: &Deposits,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), NodeError> {
     key.check()?;
     let all = Blocks::of(mfd.grid, key);
@@ -277,18 +299,34 @@ pub fn walk_blocks(
         sums,
         max_steps: mfd.grid.len() as u64,
     };
-    let failed = par::map_chunks(blocks.len(), CHUNK, |chunk| {
+    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    let stopped = par::map_chunks(blocks.len(), CHUNK, |chunk| {
         let range = blocks.start + chunk.start..blocks.start + chunk.end;
-        range.into_iter().find(|&b| !walker.walk_block(&all, b))
+        range.into_iter().find_map(|b| {
+            if is_cancelled() {
+                Some(Stop::Cancelled)
+            } else {
+                (!walker.walk_block(&all, b)).then_some(Stop::Cycle(b))
+            }
+        })
     });
-    match failed.into_iter().flatten().next() {
-        Some(b) => Err(NodeError::Failed(format!(
+    match stopped.into_iter().flatten().next() {
+        Some(Stop::Cancelled) => Err(NodeError::Cancelled),
+        Some(Stop::Cycle(b)) => Err(NodeError::Failed(format!(
             "stochastic flow: a walk from source block {b} did not reach an outlet in \
              {} steps (the MFD graph has a cycle)",
             walker.max_steps
         ))),
         None => Ok(()),
     }
+}
+
+/// Why a chunk of source blocks stopped early.
+enum Stop {
+    /// The cancel flag was set.
+    Cancelled,
+    /// A walk from this source block found no outlet.
+    Cycle(usize),
 }
 
 /// Checks the sizes of the graph, the weight map, the sums and the range of blocks.
@@ -510,7 +548,7 @@ mod tests {
         assert!(accumulate(&chain(), Some(&[1.0, f32::NAN, 1.0]), &key(1, 1)).is_err());
         assert!(accumulate(&chain(), Some(&[1.0, -1.0, 1.0]), &key(1, 1)).is_err());
         let sums = Deposits::new(3);
-        assert!(walk_blocks(&chain(), None, &key(1, 1), 2..4, &sums).is_err());
+        assert!(walk_blocks(&chain(), None, &key(1, 1), 2..4, &sums, None).is_err());
     }
 
     #[test]
@@ -540,7 +578,7 @@ mod tests {
         let whole = accumulate(&m, None, &key(1, 5)).unwrap();
         let sums = Deposits::new(5);
         for r in [3..5, 0..1, 1..3] {
-            walk_blocks(&m, None, &key(1, 5), r, &sums).unwrap();
+            walk_blocks(&m, None, &key(1, 5), r, &sums, None).unwrap();
         }
         assert_eq!(whole, sums.to_flow(5));
     }
@@ -569,8 +607,23 @@ mod tests {
 
     #[test]
     fn routed_runs_the_exact_accumulation() {
-        let a = Accumulation::Routed.run(&chain(), None).unwrap();
+        let a = Accumulation::Routed.run(&chain(), None, None).unwrap();
         assert_eq!(a, vec![1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_set_cancel_flag_stops_the_walks() {
+        let flag = AtomicBool::new(true);
+        let k = Accumulation::Stochastic(key(1, 3));
+        assert!(matches!(
+            k.run(&chain(), None, Some(&flag)),
+            Err(NodeError::Cancelled)
+        ));
+        flag.store(false, Ordering::Relaxed);
+        assert_eq!(
+            k.run(&chain(), None, Some(&flag)).unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
     }
 
     #[test]
