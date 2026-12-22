@@ -7,11 +7,9 @@ You colour it, light it and export it at sizes from 1K up to 256K.
 
 Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D viewport uses wgpu.
 
-> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell) and **M2** (node packs) are built and merged.
-> The app opens a project, edits it with undo and shows it in the 3D viewport. The merged app has 74 real nodes in 19 packs.
-> Milestone **M2.5** (refinements from the approved ideas) is in progress: all 16 work packages are built,
-> and the verification, the report and a clean-code review run now. M2.5 adds 10 nodes (84 in total).
-> It is not merged yet. Then comes M3 (builds and export).
+> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell), **M2** (node packs) and
+> **M2.5** (refinements) are built and merged. The app opens a project, edits it with undo and shows it
+> in the 3D viewport. It has 84 real nodes in 19 packs. The next milestone is M3 (builds and export).
 > See [Status](#status) and [`devlog.md`](devlog.md).
 
 ## What Terrane will do
@@ -45,7 +43,7 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 | **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built and merged** (PR #1, #2; [report](docs/dev/m0-report.md)) |
 | **M1** | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | **Built and merged** (PR #3; [report](docs/dev/m1-report.md)) |
 | **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** (PR #4; [report](docs/dev/m2-report.md)) |
-| **M2.5** | Refinements: new nodes and options from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md), two app fixes | **In progress**: 16 of 16 packages built, verification running (branch `claude/terrane-refinements`) |
+| **M2.5** | Refinements: new nodes and options from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md), two app fixes | **Built and merged** (PR #5; [report](docs/dev/m25-report.md), [clean-code report](docs/dev/cleanup-report.md)) |
 | M3 | Build pipeline: tiled builds up to 256K, export, render, GPU benchmark | Planned |
 | M4 | Delivery: packaging for Linux, Tempestarium export | Planned |
 | M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
@@ -62,10 +60,13 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 | Erosion and flow | Nonlinear hillslope creep, a bedrock floor and painted outlets in Hydraulic Erosion; an adaptive flow-spread exponent (the old fixed mode stays) |
 | Water | Flood tools in Water Bodies |
 | App | The viewport shows the water on the height view; "frame all" in the graph keeps the node titles readable |
+| Viewport | A **Topographic** display mode: soft height tints, brown contour lines, light relief shading, sea in pale blue (also in Flat 2D with "Map look") |
+| Data maps display | Class maps (Landform Classes, Map Clusters) show one fixed colour per class; inspector thumbnails use the same colours |
+| Code | A clean-code review of every crate: long functions split into named steps, named constants, shared helpers. Results are unchanged (all goldens bit-equal) |
 
 All new ideas are written from published papers only. No code or text of other products is used (clean room).
 
-The node names of M0-M2 are approved ([`docs/names.md`](docs/names.md)). The names of the new M2.5 nodes and options are proposed and wait for approval.
+All node names, the M2.5 names included, are approved ([`docs/names.md`](docs/names.md)).
 The plan with the state of every work package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html).
 
 ## Architecture
