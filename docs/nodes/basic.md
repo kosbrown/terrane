@@ -49,16 +49,34 @@ world positions, so it does not move when you change the resolution or build in 
   Kind **Dendritic** (M3, HL8) also runs on the CPU only: branching valleys like a river
   network, or branching ridges. Main valleys about Period apart, with side valleys that join
   them along their length, smaller side valleys joining those, and so on.
-- **Basis** (not for Cellular, Exponential and Dendritic): the noise inside each octave.
+
+  Three kinds of M3 (HL22) run on the CPU only too, for layered rock, wind streaks and dunes:
+  - **Gabor**: noise made of short trains of waves, Period apart. With a high Anisotropy the
+    waves line up into stripes along the Direction (streaks, grain); with Anisotropy 0 they
+    turn every way. The contrast varies: strong in places, faint where waves cancel.
+  - **Phasor**: even stripes, Period apart, with full contrast everywhere. They bend, end and
+    fork like dune crests, wind ripples or the beds of layered rock; with Anisotropy 0 they
+    form a maze or fingerprint.
+  - **Wavelet**: hills like fBm, but each octave holds only its own band of sizes, so the
+    octaves do not blur into each other and fine detail stays crisp.
+- **Basis** (not for Cellular, Exponential, Dendritic, Gabor, Phasor and Wavelet): the noise
+  inside each octave.
   Gradient is smooth, Value is blockier, Simplex has fewer grid lines.
 - **Period**: size of the largest features in metres. For Dendritic: the spacing of the main
-  valleys.
+  valleys. For Gabor and Phasor: the distance between stripes (the wavelength); for Wavelet,
+  the features of the first octave are one to two Periods across.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
   much smaller each layer is, and how strong it is. Dendritic uses at most 6 octaves (levels of
   side valleys, each half as far apart as the level before) and no Lacunarity; its Roughness
   sets how deep the side valleys are against the main valleys.
 - **Ridges** (Dendritic only, off by default): turns the branching valleys into branching
   ridges (the result turned upside down inside Base .. Base + Amplitude).
+- **Direction**, **Anisotropy**, **Bandwidth** (Gabor and Phasor only; M3, HL22): the direction
+  the stripes run along (degrees clockwise from north; default 0); how closely they keep to it
+  (1: parallel, 0: every way; default 0.8, which lets them wander by up to 18 degrees); how short
+  each train of waves is (0.2 to 2, default 0.5: each wave train reaches two Periods either side
+  of its centre; low values give long, regular stripes, high values short, patchy waves). Every
+  octave uses the same Direction.
 - **Octave Fade** (M2.5, HR7; fBm, Ridged, Billow and Exponential; off by default): fades out the
   octaves that are smaller than two pixels of the current request and skips those of one pixel
   or less. Zoomed-out views and small previews get faster (16 octaves on 64 m pixels: 3 to 6
@@ -138,6 +156,37 @@ at level-2 points end on a coarser link. Where the control function has a pit, t
 links of its basin meet in a star (visible in the renders of `tests/fixtures/m3/HL8.terrane`
 with a period of 1500 m).
 
+**Gabor**, **Phasor** and **Wavelet** (HL22; module docs of `terrane_core::noise::gabor`,
+`noise::phasor`, `noise::wavelet`). All three use the octave keys, offsets, frequencies and
+amplitudes of the fBm plan (Octaves, Lacunarity, Roughness) and are normalised by the sum of
+the amplitudes; the Basis is not used, Octave Fade is not offered.
+
+- **Gabor** (Lagae, Lefebvre, Drettakis and Dutré 2009, "Procedural noise using sparse Gabor
+  convolution", SIGGRAPH): each octave sums kernels `w bell(d) cos(2 pi F d . k)` at hashed
+  impulses: 3 impulses per lattice cell with weights in -1..1, cells as wide as the bell
+  radius `R = Period / Bandwidth`, the 3 x 3 cells around the pixel. The bell is
+  `(1 - (d / R)^2)^3` (close to the paper's Gaussian, but it reaches 0 smoothly at `R`, so no
+  step from cutting the kernel). Each impulse picks its wave direction from a table of 256,
+  spread over `180 (1 - Anisotropy)` degrees around the normal of the Direction. An octave has
+  a deviation of about 1 (gain `sqrt(42 / (3 pi))` from the kernel's variance); the normalised
+  sum `s` gives `n = x / sqrt(1 + x^2)` with `x = 0.4 s`, inside -1..1 without flat tops.
+- **Phasor** (Tricard, Efremov, Zanni, Neyret, Martínez and Lefebvre 2019, "Procedural phasor
+  noise", SIGGRAPH): the same kernels as complex waves, summed to `G`; the octave's value is
+  `sin(arg G) = Im G / |G|`, a sine of the phase with full contrast. At the rare points where
+  `G` is 0 the phase is undefined (the paper's singular points, where stripes end or fork).
+- **Wavelet** (Cook and DeRose 2005, "Wavelet noise", SIGGRAPH): a 128 x 128 tile of hashed
+  coefficients `R`, minus its coarse part (down-sampled with the paper's 32 B-spline analysis
+  coefficients and up-sampled with `1/4, 3/4, 3/4, 1/4`, along x then y), plus itself shifted by
+  65 cells (evens out the variance), scaled to unit RMS; the octave value is its quadratic
+  B-spline, on cells of half the octave's period. The tile is built once per settings (about
+  1 ms) and repeats every 64 octave periods. Normalised and limited like Gabor.
+
+Band limits (tests in `terrane_core::noise`): one anisotropic Gabor octave has more than 90% of
+its power within `0.75 F` of `+-F` across the crests; one isotropic octave more than 90% in the
+ring `|f| = F +- 0.75 F`, evenly over directions; one Phasor octave more than 75% within
+`0.5 F` of `+-F`; one Wavelet octave has 0.1% of its power below 1/8 cycle per cell (value
+noise on the same cells: 3.5%).
+
 These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
 inspector shows "the GPU kernel does not support these settings"), with the same result.
 
@@ -216,6 +265,14 @@ levels and when the finest cells shrink toward the pixel size (small Period at c
 The node's conformance bound for this kind is 10 times the guideline (1000 ns release, 2500 ns
 test build).
 
+Kinds Gabor, Phasor and Wavelet (HL22), defaults (8 octaves, period 4000 m, 16 m pixels), release,
+one thread, under load from other builds (`noise::tests::new_kinds_speed`): Gabor **495**,
+Phasor **482**, Wavelet 74 ns per pixel. Gabor and Phasor evaluate 27 kernel slots per octave
+and pixel (the 3 x 3 cells of 3 impulses, in a branch-free loop that the compiler vectorises),
+so their cost grows with the octave count (about 60 ns per octave) and the conformance bound of
+these two kinds is 10 times the guideline (1000 ns release, 2500 ns test build). Fewer octaves
+are cheaper: stripes rarely need more than 2 or 3.
+
 Octave Fade, fBm gradient, period 4000 m, 256 x 256 px, release, one thread, ns per pixel
 (`cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored
 --nocapture`; measured while another agent was building, so the figures vary by about 1.4x; the
@@ -233,7 +290,7 @@ octaves on 64 m pixels and measured 182 against 30 ns):
 | 16 octaves, 64 m pixels | 190 | 61 |
 | 16 octaves, 256 m pixels | 193 | 41 |
 
-Kind Dendritic is always above the guideline (see above). So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
+Kinds Dendritic, Gabor and Phasor are always above the guideline (see above). So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
 small pixel sizes, any Warp, and Damped
 turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
 gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,

@@ -1,0 +1,352 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Gabor Defaults",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "gabor"
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Gabor Stripes",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "gabor"
+          },
+          "period": {
+            "t": "Float",
+            "v": 800.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 3
+          },
+          "anisotropy": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "direction": {
+            "t": "Angle",
+            "v": 30.0
+          },
+          "bandwidth": {
+            "t": "Float",
+            "v": 0.4
+          }
+        },
+        "pos": [
+          0.0,
+          180.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Gabor Isotropic",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "gabor"
+          },
+          "period": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          },
+          "anisotropy": {
+            "t": "Float",
+            "v": 0.0
+          }
+        },
+        "pos": [
+          0.0,
+          360.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Phasor Dunes",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "phasor"
+          },
+          "period": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 2
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.3
+          },
+          "direction": {
+            "t": "Angle",
+            "v": 120.0
+          },
+          "anisotropy": {
+            "t": "Float",
+            "v": 0.85
+          },
+          "bandwidth": {
+            "t": "Float",
+            "v": 0.3
+          }
+        },
+        "pos": [
+          0.0,
+          540.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Phasor Maze",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "phasor"
+          },
+          "period": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 1
+          },
+          "anisotropy": {
+            "t": "Float",
+            "v": 0.0
+          }
+        },
+        "pos": [
+          0.0,
+          720.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Phasor Layers Warped",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "phasor"
+          },
+          "period": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 1
+          },
+          "anisotropy": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "bandwidth": {
+            "t": "Float",
+            "v": 0.25
+          },
+          "warp": {
+            "t": "Float",
+            "v": 120.0
+          }
+        },
+        "pos": [
+          0.0,
+          900.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Wavelet Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "wavelet"
+          }
+        },
+        "pos": [
+          0.0,
+          1080.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "fBm Compare",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 22
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          }
+        },
+        "pos": [
+          0.0,
+          1260.0
+        ],
+        "type": "basic.noise"
+      }
+    ]
+  },
+  "name": "HL22 Gabor, Phasor and Wavelet noise",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
