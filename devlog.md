@@ -87,6 +87,12 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-22
+
+- **06:16** `1af03f1` README: M2.5 is built and merged (1 files)
+- **06:46** `5dcad3b` Merge M2.5 Refinements (#5) (0 files)
+  - M2.5 Refinements: review ideas, app fixes, Topographic mode, clean code
+
 ### 2026-12-21
 
 - **20:16** `81beac1` Names: the user approved all HG2 names (gate HG2 open) (3 files)
@@ -313,6 +319,7 @@ What was built and when. This file is generated from the git history by `tools/d
   - Thumbnail captions wrap at the 56 px image width (Drainage Metrics 'Wetness index' and 'Valley width', Water Bodies 'Water surface'), but the widget reserved one 16 px line, so the eye button below covered the second line. The widget now reserves the caption's whole height. Test thumbnail::tests::a_two_line_caption_gets_its_whole_height.
 - **21:21** `6e9beca` M2.5 verify app: parameter dropdowns open on click (2 files)
   - Every Enum parameter in the inspector (Mask Morphology Operation, Mask Regions and Feature Select Mode, Landform Kind, Noise Kind, ...) is a PopupMenu with the row's context menu on the same response. egui's Popup::context_menu uses the same default popup id and closes it on every primary click, so the list never opened. The pointer context menu now has its own id. Test widgets::dropdown_with_a_co
+- **20:53** `ce61a8e` README: M2.5 status and what M2.5 adds (1 files)
 - **20:53** `b7b8cbd` README: M2.5 status and what M2.5 adds (1 files)
 - **20:12** `a085fc1` M2.5 HR8: handoff note (1 files)
   - Handoff note of HR8: API, verification, bench, deviations.
