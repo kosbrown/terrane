@@ -12,6 +12,11 @@
 //!   Below level wets exactly the ground below the level (joined to the edge or not); Smooth
 //!   over mask spans a Laplace surface over the mask; tiles equal the whole region;
 //!
+//! - HL3 Coastline Shaper: Smooth shore through the conformance harness (Shore profile, the
+//!   default, runs in the pack's unit tests); a coast shaped in four tiles equals the whole,
+//!   with an exposure map wired. The profile tests (Dean's law within 1 %, the cliff's scarp)
+//!   are unit tests of `coastline.rs`.
+//!
 //! The meander definition of done (sinuosity above 1.3 with a cutoff) is a unit test of
 //! `meander.rs`.
 
@@ -32,6 +37,7 @@ use terrane_core::region::Region;
 use terrane_core::spec::NodeSpec;
 use terrane_core::world::WorldInfo;
 use terrane_pack_water::bodies::{WaterBodies, WaterState};
+use terrane_pack_water::coastline::{CoastlineShaper, Settings as CoastSettings};
 use terrane_testkit::cfg::Tier;
 use terrane_testkit::conformance::check_node;
 
@@ -902,4 +908,102 @@ fn golden_of_flood_smooth_over_mask() {
     let e = run.eval(&g, r);
     assert!(out(&e, "water_depth").data().iter().any(|d| *d > 0.0));
     check_flood_goldens("bodies_mask", &e);
+}
+
+// ---------------------------------------------------------------------------------------------
+// HL3 Coastline Shaper.
+
+/// Coastline Shaper with Smooth shore as the default mode, for the conformance harness.
+struct SmoothShore(&'static NodeSpec);
+
+impl SmoothShore {
+    fn new() -> Self {
+        let params: Vec<ParamSpec> = CoastlineShaper
+            .spec()
+            .params
+            .iter()
+            .map(|p| match p.kind {
+                ParamKind::Enum { options, .. } if p.id == "mode" => ParamSpec {
+                    kind: ParamKind::Enum {
+                        options,
+                        default: "smooth",
+                    },
+                    ..*p
+                },
+                _ => *p,
+            })
+            .collect();
+        let spec = NodeSpec {
+            params: Box::leak(params.into_boxed_slice()),
+            ..*CoastlineShaper.spec()
+        };
+        Self(Box::leak(Box::new(spec)))
+    }
+}
+
+impl Node for SmoothShore {
+    fn spec(&self) -> &'static NodeSpec {
+        self.0
+    }
+    fn halo_m(&self, p: &Params, px: f64, input: &str) -> f64 {
+        CoastlineShaper.halo_m(p, px, input)
+    }
+    fn conformance(&self) -> ConformanceCfg {
+        CoastlineShaper.conformance()
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        CoastlineShaper.eval(ctx)
+    }
+}
+
+#[test]
+fn conformance_coastline_smooth_shore() {
+    let node = Arc::new(SmoothShore::new());
+    let t = std::time::Instant::now();
+    let r = check_node(node, Tier::from_env());
+    println!("{}  ({:.1} s)", r.summary(), t.elapsed().as_secs_f64());
+    assert!(r.is_ok(), "conformance failed:\n{}", r.summary());
+}
+
+/// A wavy coast around x = 2000 m with a bay, in world metres.
+fn wavy_coast(x: f64, y: f64) -> f64 {
+    let shore = 2000.0 + 150.0 * fmath::sin_cos64(y / 300.0).0;
+    0.03 * (x - shore) + 2.0 * fmath::sin_cos64(x / 97.0).0 * fmath::sin_cos64(y / 131.0).1
+}
+
+/// Runs Coastline Shaper on `out` over [`wavy_coast`], with an exposure map rising to the
+/// south.
+fn shape_coast(out: Region) -> MemBackend {
+    let p = Params::defaults(CoastlineShaper.spec().params);
+    let halo = CoastSettings::from_params(&p).unwrap().halo_px(out.px);
+    let work = out.expand_px(halo);
+    let height = fine_field(work, &wavy_coast);
+    let exposure = Field::from_fn(FieldKind::Mask, out, |_, y, _| {
+        (out.pixel_center(0, i64::from(y)).y / 4096.0).clamp(0.0, 1.0) as f32
+    });
+    let mut b = MemBackend::new(CoastlineShaper.spec(), out)
+        .with_params(&p)
+        .unwrap()
+        .input("height", height)
+        .input("exposure", exposure);
+    b.run(&CoastlineShaper).unwrap();
+    b
+}
+
+#[test]
+fn coastline_tiles_equal_the_whole() {
+    let whole = Region::on_grid(16.0, 64, 0, 128, 128);
+    let w = shape_coast(whole);
+    for (tx, ty) in [(0, 0), (64, 0), (0, 64), (64, 64)] {
+        let tile = Region::on_grid(16.0, 64 + tx, ty, 64, 64);
+        let t = shape_coast(tile);
+        for id in ["height", "shoreline", "beach"] {
+            let expected = out(&w, id).crop(&tile).unwrap();
+            assert_eq!(
+                out(&t, id).data(),
+                expected.data(),
+                "{id} in tile {tx},{ty}"
+            );
+        }
+    }
 }
