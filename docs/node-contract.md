@@ -88,6 +88,7 @@ pub struct NodeSpec {
   pub context_inputs: &'static [&'static str],         // read with ctx.coarse
   pub cost: NodeCost,                 // {ns_per_px, mem_layers}; Q1b replaces with measurements
   pub detail: bool,                   // exempt from resolution coherence
+  pub output_adjust: bool,            // Output-adjust group on the first height output (HL18; default true)
 }
 ```
 
@@ -116,8 +117,8 @@ itself, which stays valid.)
 **Framework names** (`spec::framework`, kept equal to the evaluator's constants by a test):
 `fx.mask` (the mask input every `maskable` node gets; `NodeSpec::framework_input(port)` gives
 its kind, and `GraphDoc::check` accepts one wire into it), `fx.strength` (the mask blend
-strength parameter), `fx.preview_sim_res` and `sim_res` (Global simulation resolution params).
-Packs never declare ports or params with these names.
+strength parameter), `fx.preview_sim_res` and `sim_res` (Global simulation resolution params), and the Output-adjust group `fx.adjust.*`
+(HL18, `eval::adjust`; change log row 15). Packs never declare ports or params with these names.
 
 ## 5. The Node trait (`node.rs`)
 
@@ -330,6 +331,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 12 | `SimState::field(&self, id) -> Option<&Field>` (default `None`), `GlobalState::field(id)` and `EvalCtx::global_field(id)`: named fields of the `prepare` state, for the node's GPU kernel, which lives in another crate and cannot name the state type. Additive | `node.rs`, `ctx.rs` | GP4b |
 | 13 | `ActionCtx::target: Option<ActionTarget>` (`ActionTarget { node: NodeId, graph: Arc<GraphDoc> }`), `ActionCtx::node()`, `ActionCtx::graph()` and `MemBackend::with_action_target(node, graph)`: an action can know its own node and read its graph, so it can return a `GraphPatch` that edits its own node (Surface Style's Expand replaces the node by its chain and rewires it). `None` when the caller does not give them; the app and the CLI give them. Additive | `ctx.rs`, `terrane-app-core/src/node_actions.rs`, `terrane-cli/src/cmd/eval.rs` | N06 (M2 gaps round 1) |
 | 14 | Hidden links (HL14): new module `graph::links` (type ids of Send, Receive and Wire Point, `CHANNEL_PARAM`, `PASS_PORT`, `hidden_edges`, `resolved_edges`, `is_hidden_input`, ...). `GraphDoc::upstream` and `GraphDoc::topo_order` count the hidden link `Send.height -> Receive.height` of a channel, so `connect` refuses a loop through it; new `GraphDoc::edges_with_links` and `GraphDoc::set_param` (refuses a channel change that closes a loop; `GraphOp::SetParam` and the app's `Edit::SetParam` use it); `GraphOp::RemoveNode` refuses removing a Send whose channel another Send would take over into a loop; `GraphDoc::check` counts hidden links for required inputs and reports link problems; `GraphSnapshot::inputs` resolves sources through Send, Receive and Wire Point (a pass-through node without a resolution override is skipped), so a graph with a hidden link plans the same cache keys as with a direct wire. Additive: graphs without these nodes behave as before | `graph.rs`, `graph/links.rs`, `terrane-app-core/src/edits.rs` | HL14 (M3) |
+| 15 | Output-adjust group (HL18): new field `NodeSpec::output_adjust: bool` (default `true` through `NodeSpec::new`; the volume-rule nodes, i.e. the Surface pack nodes, Gully Carve, Detail Transfer and Debris Settle, set it to `false`), new framework name `spec::framework::FX_ADJUST_PREFIX` (`fx.adjust.`), new module `eval::adjust` (`PARAMS`, `Adjust`, `adjusted_output`, `mix_input`, `supports`) and new field `eval::engine::Step::adjust`. The evaluator applies the group pointwise to the node's first height output after `eval` and before the mask blend, on the final level only; a set group enters the step's cache key. An absent or all-default group is skipped, so every existing result and cache key stays bit-equal. Additive | `spec.rs`, `eval/adjust.rs`, `eval/engine.rs`, `eval/exec.rs` (test literal), nine volume-rule specs in the surface, rock, compose and erosion packs | HL18 (M3) |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

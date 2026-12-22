@@ -1,5 +1,6 @@
 //! Evaluator (plan 2.4, 2.9). Module list by E0a.
 
+pub mod adjust;
 pub mod backend;
 pub mod budget;
 pub mod cache;

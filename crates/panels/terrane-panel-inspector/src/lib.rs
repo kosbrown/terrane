@@ -5,6 +5,7 @@
 //! - [`panel`]: [`InspectorPanel`] (the `Panel` in the inspector slot), the tab strip, and
 //!   [`InspectorTabs`] through which the build package and the viewport fill the Build and View
 //!   tabs.
+//! - [`adjust_group`]: the collapsed "Adjust" group of the Node tab (HL18).
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
 //! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
@@ -17,8 +18,9 @@
 //! Scripts read `/panels/inspector/...`: `tab`, `mode` (`node`, `multi`, `document`), `node`,
 //! `type`, `rows` (id, label, group, kind, widget, visible), `values` (param id to the value's
 //! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
-//! `mask_inputs`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`.
+//! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`.
 
+pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
 pub mod model;

@@ -105,6 +105,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     cost: cost(800.0),
     // 2: its Deposit Smooth stage has a bounded working area; the M2 contract verifier.
     impl_version: 2,
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("surface.surface_style", "Surface Style", "surface")
 };
 

@@ -131,7 +131,13 @@ impl InspectorPanel {
     }
 
     /// Turn a row change of a single node into an action.
-    fn apply_change(&mut self, cx: &mut AppCtx<'_>, ids: &[NodeId], label: &str, c: Change) {
+    pub(crate) fn apply_change(
+        &mut self,
+        cx: &mut AppCtx<'_>,
+        ids: &[NodeId],
+        label: &str,
+        c: Change,
+    ) {
         let key = format!("inspector/{}/{}", ids.first().map_or(0, |n| n.0), c.param);
         if c.drag {
             self.gesture = true;
@@ -274,6 +280,7 @@ impl InspectorPanel {
         probe["rows"] = rows_probe(spec, &nd);
         probe["values"] = values_probe(spec, &nd);
 
+        self.adjust_group_ui(ui, cx, spec, id, &nd, &mut probe);
         self.mask_inputs_ui(ui, cx, spec, id, &nd, &mut probe);
         self.actions_ui(ui, cx, spec, id, &mut probe);
         self.outputs_ui(ui, cx, spec, id, &mut probe);

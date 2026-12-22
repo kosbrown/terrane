@@ -146,6 +146,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("height", "height")),
     cost: cost(150.0),
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("surface.rock_layers", "Rock Layers", "surface")
 };
 

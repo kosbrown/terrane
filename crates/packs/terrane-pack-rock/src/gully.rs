@@ -154,6 +154,8 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 1500.0,
         mem_layers: 8,
     },
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("rock.gully_carve", "Gully Carve", "rock")
 };
 

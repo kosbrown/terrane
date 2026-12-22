@@ -82,6 +82,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     cost: cost(60.0),
     // 2: the working area is bounded (MAX_MARGIN_PX); the M2 contract verifier.
     impl_version: 2,
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("surface.deposit_smooth", "Deposit Smooth", "surface")
 };
 

@@ -17,6 +17,8 @@ pub mod framework {
     pub const FX_PREVIEW_SIM_RES: &str = "fx.preview_sim_res";
     /// Simulation resolution S of a Global node (an ordinary `Int` param the node may declare).
     pub const SIM_RES: &str = "sim_res";
+    /// Prefix of the Output-adjust group's parameters (HL18, `eval::adjust`).
+    pub const FX_ADJUST_PREFIX: &str = "fx.adjust.";
 }
 
 /// An input port.
@@ -176,6 +178,9 @@ pub struct NodeSpec {
     pub cost: NodeCost,
     /// Adds detail below the request resolution (exempt from resolution coherence).
     pub detail: bool,
+    /// The node offers the Output-adjust group on its first height output (HL18,
+    /// `eval::adjust`). On by default; volume-rule nodes turn it off.
+    pub output_adjust: bool,
 }
 
 impl NodeSpec {
@@ -198,6 +203,7 @@ impl NodeSpec {
             context_inputs: &[],
             cost: NodeCost::DEFAULT,
             detail: false,
+            output_adjust: true,
         }
     }
 
@@ -515,6 +521,10 @@ mod tests {
             crate::eval::mask_blend::STRENGTH_PARAM
         );
         assert_eq!(framework::SIM_RES, crate::eval::global::SIM_RES_PARAM);
+        assert_eq!(
+            framework::FX_ADJUST_PREFIX,
+            crate::eval::adjust::ADJUST_PREFIX
+        );
         assert_eq!(
             framework::FX_PREVIEW_SIM_RES,
             crate::eval::global::PREVIEW_SIM_RES_PARAM

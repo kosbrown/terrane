@@ -1448,6 +1448,7 @@ mod tests {
             level: LevelInfo::FINAL,
             mask: None,
             strength: 1.0,
+            adjust: None,
             backend: BackendDecision {
                 tag: BackendTag::Cpu,
                 cpu_reason: None,

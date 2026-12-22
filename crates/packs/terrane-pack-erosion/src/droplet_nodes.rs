@@ -88,6 +88,8 @@ pub static SETTLE_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 16_000.0,
         mem_layers: 6,
     },
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("erosion.debris_settle", "Debris Settle", "erosion")
 };
 
