@@ -6,11 +6,12 @@
 //! [--gpu-mem ..] [--gpu-allow-software]`
 //!
 //! The command resolves a build profile ([`resolve_profile`]: a JSON file, a profile saved in
-//! the project under the setting [`PROFILES_SETTING`], or a built-in profile; [`DEFAULT_PROFILE`]
-//! when none is named), applies the command-line overrides, opens the process's one evaluation
-//! setup with the profile's threads and compute policy (flags win over the profile), plans the
-//! build (`terrane_core::build::plan`) and runs the driver (`terrane_core::build::driver`).
-//! [`prepare`] is shared with `terrane plan`, so both print and build the same plan.
+//! the project under the setting [`profile::PROFILES_SETTING`], or a built-in profile;
+//! [`DEFAULT_PROFILE`] when none is named), applies the command-line overrides, opens the
+//! process's one evaluation setup with the profile's threads and compute policy (flags win over
+//! the profile), plans the build (`terrane_core::build::plan`) and runs the driver
+//! (`terrane_core::build::driver`). [`prepare`] is shared with `terrane plan`, so both print and
+//! build the same plan.
 //!
 //! Seed variants (`--variants N [--vary NODE,...]`, HL15) are built by `cmd::variants`, which
 //! re-plans the prepared build for each variant ([`replan`]) and runs it with [`run_one`].
@@ -43,7 +44,7 @@ use terrane_core::build::driver::{
 };
 use terrane_core::build::export::OUTPUT_TAG;
 use terrane_core::build::plan::{BuildInput, BuildPlan};
-use terrane_core::build::profile::{BuildProfile, ProfileCompute};
+use terrane_core::build::profile::{self, BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::request::CancelToken;
 use terrane_core::eval::threads::ThreadSetting;
@@ -54,9 +55,6 @@ use terrane_core::registry::Registry;
 
 /// The profile of a build when none is named.
 pub const DEFAULT_PROFILE: &str = "Draft 1K";
-/// The document setting that holds the project's saved build profiles (an array of profile
-/// objects, the `--profile-json` format).
-pub const PROFILES_SETTING: &str = "build_profiles";
 /// The `--progress` value for JSON lines.
 pub const PROGRESS_JSON: &str = "json";
 /// Text progress prints a line each time the percentage passes a multiple of this.
@@ -330,24 +328,14 @@ fn profile_from_file(file: &Path) -> Result<BuildProfile, CliError> {
     BuildProfile::from_json(&text).map_err(|e| CliError::Usage(format!("{}: {e}", file.display())))
 }
 
-/// The profiles saved in the project (setting [`PROFILES_SETTING`]); entries that do not parse
-/// are skipped with a log line.
+/// The profiles saved in the project (setting [`profile::PROFILES_SETTING`]); entries that do
+/// not parse are skipped with a log line.
 pub fn saved_profiles(project: &Project) -> Vec<BuildProfile> {
-    let Some(Value::Array(items)) = project.settings.get(PROFILES_SETTING) else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(
-            |v| match serde_json::from_value::<BuildProfile>(v.clone()) {
-                Ok(p) => Some(p),
-                Err(e) => {
-                    eprintln!("terrane: a saved build profile is skipped: {e}");
-                    None
-                }
-            },
-        )
-        .collect()
+    let (profiles, skipped) = profile::saved_profiles(&project.settings);
+    for msg in skipped {
+        eprintln!("terrane: {msg}");
+    }
+    profiles
 }
 
 /// A saved profile of the project by name, else a built-in profile.
@@ -580,7 +568,8 @@ mod tests {
 
     fn project_with_saved(profiles: Value) -> Project {
         let mut p = Project::default();
-        p.settings.insert(PROFILES_SETTING.into(), profiles);
+        p.settings
+            .insert(profile::PROFILES_SETTING.into(), profiles);
         p
     }
 

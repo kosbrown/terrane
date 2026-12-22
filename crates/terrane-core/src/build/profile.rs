@@ -32,6 +32,28 @@ pub const MIN_MEM_BUDGET: u64 = 256 << 20;
 pub const DEFAULT_RECOMPUTE_MAX_TILES: u64 = 256;
 /// Default output folder template.
 pub const DEFAULT_OUT_DIR: &str = "{project}-{profile}";
+/// The document setting that holds a project's saved build profiles: an array of profile
+/// objects (the `--profile-json` format). The CLI (B4) reads it and the Build tab (A9) writes it.
+pub const PROFILES_SETTING: &str = "build_profiles";
+
+/// The profiles saved in a document's settings (setting [`PROFILES_SETTING`]), and one message
+/// for each entry that does not parse (that entry is skipped).
+pub fn saved_profiles(
+    settings: &serde_json::Map<String, serde_json::Value>,
+) -> (Vec<BuildProfile>, Vec<String>) {
+    let Some(serde_json::Value::Array(items)) = settings.get(PROFILES_SETTING) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut profiles = Vec::new();
+    let mut skipped = Vec::new();
+    for item in items {
+        match serde_json::from_value::<BuildProfile>(item.clone()) {
+            Ok(p) => profiles.push(p),
+            Err(e) => skipped.push(format!("a saved build profile is skipped: {e}")),
+        }
+    }
+    (profiles, skipped)
+}
 
 /// The compute field of a profile (plan 2.10: Inherit, Auto after benchmark, Auto, CPU only,
 /// GPU preferred).
@@ -246,6 +268,21 @@ impl BuildProfile {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn saved_profiles_skip_entries_that_do_not_parse() {
+        let mut settings = serde_json::Map::new();
+        assert_eq!(saved_profiles(&settings), (Vec::new(), Vec::new()));
+        let good = serde_json::to_value(BuildProfile::new("Mine", 2048, 1024)).unwrap();
+        settings.insert(
+            PROFILES_SETTING.into(),
+            serde_json::json!([good, {"res": "not a number"}]),
+        );
+        let (profiles, skipped) = saved_profiles(&settings);
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].name, "Mine");
+        assert_eq!(skipped.len(), 1);
+    }
     use glam::DVec2;
 
     #[test]

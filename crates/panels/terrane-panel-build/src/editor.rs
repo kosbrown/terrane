@@ -7,13 +7,13 @@
 
 use serde_json::{Map, Value};
 use terrane_app_core::edits::{Edit, Transaction};
-use terrane_core::build::profile::{BuildProfile, OnGpuFailure, ProfileCompute};
+use terrane_core::build::profile::{self, BuildProfile, OnGpuFailure, ProfileCompute};
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::region::DRect;
 use terrane_core::world::WorldInfo;
 
 /// Document setting with the saved profiles (an array of profile objects; B4 reads the same).
-pub const SETTINGS_KEY: &str = "build_profiles";
+pub const SETTINGS_KEY: &str = profile::PROFILES_SETTING;
 /// Resolutions offered (pixels across the world, plan 5: 1024 ... 262144).
 pub const RESOLUTIONS: [u32; 9] = [
     1024, 2048, 4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144,
@@ -192,13 +192,7 @@ const COMPUTE_CHOICES: [ProfileCompute; 5] = [
 /// The profiles saved in the document settings; entries that do not parse are skipped (as the
 /// command does).
 pub fn saved_profiles(settings: &Map<String, Value>) -> Vec<BuildProfile> {
-    let Some(Value::Array(items)) = settings.get(SETTINGS_KEY) else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|v| serde_json::from_value(v.clone()).ok())
-        .collect()
+    profile::saved_profiles(settings).0
 }
 
 /// The transaction that saves `profile` into the document (replacing one of the same name).
