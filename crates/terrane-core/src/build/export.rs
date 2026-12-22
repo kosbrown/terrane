@@ -13,8 +13,10 @@
 //!
 //! Tile-set layouts are written by B3's tile-set writer (`io/tiles_out.rs`); until it exists
 //! this module refuses them with [`ExportError::NotAvailable`]. The Splat RGBA and Normal map
-//! layouts (HL1) are written by [`crate::build::export_splat`].
+//! layouts (HL1) are written by [`crate::build::export_splat`], the Adaptive mesh layout (HL10)
+//! by [`crate::build::export_mesh`].
 
+use crate::build::export_mesh::export_adaptive_mesh;
 use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
 use crate::field::{Field, FieldKind};
 use crate::graph::{NodeId, PortRef};
@@ -86,7 +88,7 @@ options!(
     /// The file format.
     OutFormat {
         Png = "png", Webp = "webp", Tiff = "tiff", Exr = "exr", Raw = "raw", Obj = "obj",
-        PlyMesh = "ply_mesh", Csv = "csv", PlyPoints = "ply_points",
+        PlyMesh = "ply_mesh", Csv = "csv", PlyPoints = "ply_points", Glb = "glb",
     }
 );
 options!(
@@ -94,8 +96,11 @@ options!(
     OutDepth { U8 = "u8", U16 = "u16", F16 = "f16", F32 = "f32" }
 );
 options!(
-    /// One file, a tile set, a splat set (HL1) or a normal map (HL1).
-    OutLayout { Single = "single", Tiles = "tiles", Splat = "splat", NormalMap = "normal_map" }
+    /// One file, a tile set, a splat set (HL1), a normal map (HL1) or an adaptive mesh (HL10).
+    OutLayout {
+        Single = "single", Tiles = "tiles", Splat = "splat", NormalMap = "normal_map",
+        AdaptiveMesh = "adaptive_mesh",
+    }
 );
 options!(
     /// How heights become file values.
@@ -134,10 +139,19 @@ pub struct OutputSettings {
     pub normal_convention: NormalConvention,
     /// Gradient factor of the Normal map layout (HL1).
     pub normal_strength: f64,
+    /// Largest vertical error of the Adaptive mesh layout in metres (HL10).
+    pub mesh_max_error: f64,
+    /// Largest triangle count of the Adaptive mesh layout (HL10).
+    pub mesh_max_triangles: u64,
 }
 
 /// Default gradient factor of a normal map (the height as it is).
 pub const DEFAULT_NORMAL_STRENGTH: f64 = 1.0;
+/// Default largest vertical error of an adaptive mesh in metres (the same as the Output node's
+/// `mesh_error` default).
+pub const DEFAULT_MESH_MAX_ERROR: f64 = 1.0;
+/// Default largest triangle count of an adaptive mesh (the Output node's `mesh_triangles`).
+pub const DEFAULT_MESH_MAX_TRIANGLES: u64 = 1_000_000;
 
 fn option<T>(p: &Params, id: &str, parse: fn(&str) -> Option<T>) -> Result<T, String> {
     let s = p.choice(id).map_err(|e| e.to_string())?;
@@ -154,6 +168,14 @@ fn option_or<T>(
     match p.get(id) {
         None => Ok(default),
         Some(_) => option(p, id, parse),
+    }
+}
+
+/// A number that older graphs do not carry: absent means `default`.
+fn float_or(p: &Params, id: &str, default: f64) -> Result<f64, String> {
+    match p.get(id) {
+        None => Ok(default),
+        Some(_) => p.float(id).map_err(|e| e.to_string()),
     }
 }
 
@@ -181,9 +203,11 @@ impl OutputSettings {
                 NormalConvention::parse,
                 NormalConvention::OpenGl,
             )?,
-            normal_strength: match p.get("normal_strength") {
-                None => DEFAULT_NORMAL_STRENGTH,
-                Some(_) => p.float("normal_strength").map_err(|e| e.to_string())?,
+            normal_strength: float_or(p, "normal_strength", DEFAULT_NORMAL_STRENGTH)?,
+            mesh_max_error: float_or(p, "mesh_error", DEFAULT_MESH_MAX_ERROR)?,
+            mesh_max_triangles: match p.get("mesh_triangles") {
+                None => DEFAULT_MESH_MAX_TRIANGLES,
+                Some(_) => p.int("mesh_triangles").map_err(|e| e.to_string())?.max(0) as u64,
             },
         })
     }
@@ -226,10 +250,12 @@ impl OutputSettings {
             (OutFormat::Obj, _) => "obj",
             (OutFormat::PlyMesh | OutFormat::PlyPoints, _) => "ply",
             (OutFormat::Csv, _) => "csv",
+            (OutFormat::Glb, _) => "glb",
         }
     }
 
-    /// True for OBJ and PLY meshes.
+    /// True for OBJ and PLY grid meshes (the Adaptive mesh layout is written by
+    /// [`crate::build::export_mesh`]).
     pub fn is_mesh(&self) -> bool {
         matches!(self.format, OutFormat::Obj | OutFormat::PlyMesh)
     }
@@ -346,6 +372,9 @@ impl PlannedOutput {
         if s.layout == OutLayout::Tiles {
             return Some("tile sets are written by the tile-set writer, which is not part of this build yet; use a single file".into());
         }
+        if s.format == OutFormat::Glb && s.layout != OutLayout::AdaptiveMesh {
+            return Some("GLB mesh is written with the Adaptive mesh layout".into());
+        }
         if s.format == OutFormat::Tiff && s.port == OutPort::Color {
             return Some("colour TIFF is not written; use PNG, WebP or OpenEXR".into());
         }
@@ -387,6 +416,7 @@ pub fn export_output(
     match out.settings.layout {
         OutLayout::Splat => return export_splat(src, out),
         OutLayout::NormalMap => return export_normal_map(src, out),
+        OutLayout::AdaptiveMesh => return export_adaptive_mesh(src, out),
         OutLayout::Single | OutLayout::Tiles => {}
     }
     let rel = out.settings.file_name();
@@ -775,6 +805,7 @@ mod tests {
             "ply_mesh",
             "csv",
             "ply_points",
+            "glb",
         ] {
             assert_eq!(OutFormat::parse(f).unwrap().id(), f);
         }

@@ -339,6 +339,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Point Stamp shapes and blends | Crater, Cone, Dome, Island, Input; Max, Add | HL9, M3 | approved |
 | Seamless Tile modes | Cross-fade, Best cut | HL20, M3 | approved |
 | Output layouts (new) | Splat RGBA, Normal map, Adaptive mesh, USD scene | HL1, HL10, HL25 | approved |
+| Output formats (new) | GLB mesh | HL10, M3 | proposed |
 | Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | approved |
 | Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |
 | Rock Layers modes (new) | Per block | HL27, M5 | approved |

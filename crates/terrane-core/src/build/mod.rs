@@ -3,6 +3,7 @@
 pub mod driver;
 pub mod estimate;
 pub mod export;
+pub mod export_mesh;
 pub mod export_splat;
 pub mod journal;
 pub mod plan;

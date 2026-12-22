@@ -504,9 +504,9 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 |---|---|---|
 | Write | `port` | Height, Mask, Color, Points |
 | Name | `name` | base file name; empty means `terrain` |
-| Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points |
+| Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points, GLB mesh |
 | Depth | `depth` | 8-bit, 16-bit, 16-bit float, 32-bit float |
-| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map |
+| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh |
 | Tile Size | `tile_size` | 16 to 16384 pixels (2^n + 1 sizes work with Shared Edge) |
 | Shared Edge | `shared_edge` | tiles repeat their border row and column |
 | Rows Go North | `y_up` | tile rows counted from the south |
@@ -516,6 +516,8 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Preset | `splat_preset` | Unity, Unreal, Godot (Splat RGBA only) |
 | Convention | `normal_convention` | OpenGL (Y up), DirectX (Y down) (Normal map only) |
 | Strength | `normal_strength` | 0 to 100 (slider 0 to 10), default 1 (Normal map only) |
+| Max Error | `mesh_error` | 0 to 10000 m (slider 0 to 50), default 1 m (Adaptive mesh only) |
+| Max Triangles | `mesh_triangles` | 2 to 50 000 000, default 1 000 000 (Adaptive mesh only) |
 
 Inputs: Height, Mask, Color, Points, and **Layers** (any number of masks, in slot order; only
 the Splat RGBA layout reads them).
@@ -526,6 +528,8 @@ colours only as PNG, WebP, TIFF (8-bit) or OpenEXR, depths a format cannot hold 
 TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), tiles of meshes or
 points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or unknown tokens in
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
+GLB mesh is written only with the Adaptive mesh layout, and Adaptive mesh only as GLB mesh or OBJ
+mesh of Height.
 
 ### Splat RGBA (HL1)
 
@@ -557,3 +561,46 @@ the normal is computed from the height by central differences (one-sided at the 
 wired into Color is taken as an encoded normal map in the OpenGL convention (for example Light
 Bake's Normal output) and is only re-encoded (green flipped for DirectX; Strength unused). A
 tiled build writes the same bytes as a direct build.
+
+### Adaptive mesh (HL10)
+
+Writes the height as a triangle mesh with few triangles on flat ground and many where the
+ground changes: GLB mesh (binary glTF 2.0) or OBJ mesh. Method: greedy insertion (Garland and
+Heckbert 1995, CMU-CS-95-181): start from the corners, then add the grid point that is farthest
+from the mesh, keep the triangles Delaunay, and repeat until every grid point is within **Max
+Error** of the mesh (vertically) or the next point would pass **Max Triangles**. Equal errors
+break by the lower grid index, so the same height always gives the same mesh, and the file bytes
+do not depend on the thread count.
+
+- **Tiles.** The mesh is made per build tile (one GLB primitive or OBJ group `tile_<x>_<y>` per
+  tile). Neighbouring tiles share their edge line of grid points and choose its vertices from
+  those samples alone, so they share every border vertex exactly (no cracks, no T-junctions). A
+  flat tile has 2 triangles.
+- **Budget.** Max Triangles counts the whole mesh. It is shared in two passes: each tile is
+  meshed on its own and the points with the largest errors over all tiles are kept, so rough
+  tiles get more triangles than flat ones (a tile takes at most four times its even share). The
+  tile borders use at most half of an even share. When the budget stops the mesh before Max Error
+  is met, the build manifest reports the error reached (`measured_error`).
+- **Vertices.** Positions in metres from the world's south-west corner (glTF: x east, y up,
+  -z north; OBJ: x east, y north, z up). Normals from the height by central differences, so a
+  vertex shared by two tiles has the same normal. Texture coordinates over the build.
+- **Texture.** A colour wired into **Color** becomes the base colour texture: embedded as PNG in
+  the GLB, or written as `<name>_color.png` with `<name>.mtl` next to the OBJ. At most 8192 px a
+  side (larger builds are averaged down).
+- **Manifest.** `vertices`, `triangles`, `tiles`, `max_error`, `measured_error`, `max_triangles`.
+
+Triangle counts (4 cores, no GPU; full grid = 2 (n-1)^2 triangles):
+
+| Terrain | Build | Max Error | Triangles | Share of the grid | File |
+|---|---|---|---|---|---|
+| Rough test hills (120 m hills, 20 m ripples) | 1024 px, tiles 512 | 8 m | 3,277 | 0.16 % | 0.1 MB |
+| same | 1024 px | 2 m | 66,985 | 3.2 % | 1.9 MB |
+| same | 1024 px | 0.5 m | 661,080 | 31.6 % | 18.6 MB |
+| same | 2048 px, tiles 1024 | 2 m | 80,258 | 0.96 % | 2.3 MB |
+| same | 2048 px | 0.5 m | 889,658 | 10.6 % | 25.0 MB |
+| same | 4096 px, tiles 1024 | 2 m | 86,472 | 0.26 % | 2.5 MB |
+| same | 4096 px | 0.5 m | 1,034,373 | 3.1 % | 29.1 MB |
+| Canyon chain (`tests/fixtures/m2/chain-canyon.terrane`, 16 m px) | 1024 px, tiles 512 | 4 m | 68,840 | 3.3 % | 2.2 MB |
+| same | 1024 px | 1 m | 173,776 | 8.3 % | 5.1 MB |
+| same | 1024 px | 0.25 m | 325,489 | 15.5 % | 9.4 MB |
+
