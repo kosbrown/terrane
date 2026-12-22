@@ -58,12 +58,6 @@ fn attach_thermal(r: &mut GpuRegistry) {
     r.attach(&THERMAL_KERNEL);
 }
 
-fn device() -> Option<(std::sync::MutexGuard<'static, ()>, Arc<WgpuExecutor>)> {
-    let g = runner::serial();
-    let d = runner::device()?;
-    Some((g, d))
-}
-
 fn registry() -> Arc<Registry> {
     let mut r = Registry::new();
     fixtures::register(&mut r);
@@ -369,7 +363,9 @@ fn rule_12() {
 /// The CPU kernel's `cone_relaxes_to_the_talus_angle_with_exact_mass`, on the GPU path.
 #[test]
 fn talus_cone_on_the_gpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let n = 41;
     let px = 10.0;
     let h = cone(n, px, 1.7); // about 60 degrees
@@ -434,10 +430,16 @@ fn talus_cone_on_the_gpu() {
     assert!((worst as f64 / k::Q) < 1e-3 * f64::from(span()));
 }
 
-/// The integer kernel on the GPU against `talus::run`: every mode and mask.
-#[test]
-fn layers_match_the_cpu_kernel() {
-    let Some((_g, exec)) = device() else { return };
+/// The integer kernel on the GPU against `talus::run` on a rough 97 x 83 field for one
+/// configuration: the metres readout is the integer state, the mass is exact (or the removed
+/// mass matches the CPU's), the surface is within tolerance and the debris stays non-negative.
+fn check_layers_against_cpu(
+    exec: &Arc<WgpuExecutor>,
+    label: &str,
+    cfg: Cfg,
+    with_area: bool,
+    with_removal: bool,
+) {
     let (w, h, px) = (97usize, 83usize, 4.0);
     let n = w * h;
     let hs: Vec<f32> = rough(w.max(h), px, 6.0)
@@ -452,114 +454,148 @@ fn layers_match_the_cpu_kernel() {
         .map(|i| hash_unit(3, 3, (i % w) as i64, (i / w) as i64, 0))
         .collect();
     let removal: Vec<f32> = (0..n).map(|i| if i % w < 20 { 1.0 } else { 0.0 }).collect();
-    let t = |deg: f64| terrane_core::ops::fmath::tan64(terrane_core::ops::fmath::to_radians64(deg));
-    let mut cases: Vec<(&str, Cfg, bool, bool)> =
-        vec![("talus", Cfg::talus(t(30.0), 0.15), false, false)];
-    cases.push((
-        "collapse + anisotropy",
-        Cfg {
-            mode: Mode::Collapse,
-            anisotropy: 0.9,
-            direction: [0.6, 0.8],
-            ..Cfg::talus(t(25.0), 0.2)
-        },
-        false,
-        false,
-    ));
-    cases.push((
-        "no bedrock",
-        Cfg {
-            erode_bedrock: false,
-            ..Cfg::talus(t(20.0), 0.2)
-        },
-        false,
-        false,
-    ));
-    cases.push(("area mask", Cfg::talus(t(28.0), 0.1), true, false));
-    cases.push((
-        "removal mask",
-        Cfg {
-            removal_rate: 0.5,
-            weather: 0.8,
-            ..Cfg::talus(t(30.0), 0.15)
-        },
-        false,
-        true,
-    ));
-    for (label, cfg, with_area, with_removal) in cases {
-        let win = Window {
-            w: w as u32,
-            h: h as u32,
-            px,
-            area: with_area.then_some(&area[..]),
-            removal: with_removal.then_some(&removal[..]),
-        };
-        let (bed, deb) = k::layers_from_surface(&hs, &deb0);
-        let m0: i128 = bed.iter().chain(&deb).map(|v| i128::from(*v)).sum();
-        let steps = 60;
-        let (gb, gd) = on_device(&exec, |gx| {
-            relax_layers(gx, &win, &cfg, &bed, &deb, steps).unwrap()
-        });
-        let (dh, dm) = on_device(&exec, |gx| {
-            relax(gx, &win, &cfg, &bed, &deb, steps).unwrap()
-        });
-        let cpu = talus::run(
-            talus::Grid { w, h, px },
-            &cpu_cfg(&cfg),
-            win.area,
-            win.removal,
-            talus::Layers::from_surface(&hs, &deb0),
-            steps,
-            never,
-        )
-        .unwrap();
-        // the metres readout is the integer state
-        for i in 0..n {
-            let s0 = bed[i] + deb[i];
-            assert_eq!(
-                dh[i],
-                ((gb[i] + gd[i] - s0) as f64 / k::Q) as f32,
-                "{label} {i}"
-            );
-            assert_eq!(dm[i], (gd[i] as f64 / k::Q) as f32, "{label} {i}");
-        }
-        let m1: i128 = gb.iter().chain(&gd).map(|v| i128::from(*v)).sum();
-        let mc = cpu.layers.total();
-        if with_removal {
-            // mass changes by the removed debris: the GPU's change within 1e-5 of the CPU's
-            let (cg, cc) = ((m0 - m1) as f64, (m0 - mc) as f64);
-            println!("{label}: removed {:.3e} quanta (CPU {cc:.3e})", cg);
-            assert!(cc > 0.0);
-            assert!(
-                ((cg - cc) / cc).abs() < 1e-5,
-                "{label}: removed {cg} vs {cc}"
-            );
-        } else {
-            assert_eq!(m1, m0, "{label}: GPU mass must be exact");
-            assert_eq!(mc, m0);
-        }
-        let cs: Vec<f32> = (0..n)
-            .map(|i| (cpu.layers.surface(i) as f64 / k::Q) as f32)
-            .collect();
-        let gs: Vec<f32> = (0..n)
-            .map(|i| ((gb[i] + gd[i]) as f64 / k::Q) as f32)
-            .collect();
-        let rep = THERMAL_TOL.compare(&cs, &gs, span());
-        let moved = (0..n)
-            .filter(|i| cpu.layers.surface(*i) != bed[*i] + deb[*i])
-            .count();
-        let equal = (0..n)
-            .filter(|i| cpu.layers.surface(*i) == gb[*i] + gd[*i])
-            .count();
-        println!(
-            "{label}: max {:.3e} m, rms {:.3e} m, {} outliers; {moved} cells moved, {equal} of {n} equal to the quantum",
-            rep.max_abs, rep.rms, rep.outliers
+    let win = Window {
+        w: w as u32,
+        h: h as u32,
+        px,
+        area: with_area.then_some(&area[..]),
+        removal: with_removal.then_some(&removal[..]),
+    };
+    let (bed, deb) = k::layers_from_surface(&hs, &deb0);
+    let m0: i128 = bed.iter().chain(&deb).map(|v| i128::from(*v)).sum();
+    let steps = 60;
+    let (gb, gd) = on_device(exec, |gx| {
+        relax_layers(gx, &win, &cfg, &bed, &deb, steps).unwrap()
+    });
+    let (dh, dm) = on_device(exec, |gx| relax(gx, &win, &cfg, &bed, &deb, steps).unwrap());
+    let cpu = talus::run(
+        talus::Grid { w, h, px },
+        &cpu_cfg(&cfg),
+        win.area,
+        win.removal,
+        talus::Layers::from_surface(&hs, &deb0),
+        steps,
+        never,
+    )
+    .unwrap();
+    // the metres readout is the integer state
+    for i in 0..n {
+        let s0 = bed[i] + deb[i];
+        assert_eq!(
+            dh[i],
+            ((gb[i] + gd[i] - s0) as f64 / k::Q) as f32,
+            "{label} {i}"
         );
-        assert!(moved > n / 10, "{label}: too little moved for a test");
-        assert!(rep.pass, "{label}");
-        assert!(gd.iter().all(|d| *d >= 0));
+        assert_eq!(dm[i], (gd[i] as f64 / k::Q) as f32, "{label} {i}");
     }
-    // a window too tall for 32-bit words is refused
+    let m1: i128 = gb.iter().chain(&gd).map(|v| i128::from(*v)).sum();
+    let mc = cpu.layers.total();
+    if with_removal {
+        // mass changes by the removed debris: the GPU's change within 1e-5 of the CPU's
+        let (cg, cc) = ((m0 - m1) as f64, (m0 - mc) as f64);
+        println!("{label}: removed {:.3e} quanta (CPU {cc:.3e})", cg);
+        assert!(cc > 0.0);
+        assert!(
+            ((cg - cc) / cc).abs() < 1e-5,
+            "{label}: removed {cg} vs {cc}"
+        );
+    } else {
+        assert_eq!(m1, m0, "{label}: GPU mass must be exact");
+        assert_eq!(mc, m0);
+    }
+    let cs: Vec<f32> = (0..n)
+        .map(|i| (cpu.layers.surface(i) as f64 / k::Q) as f32)
+        .collect();
+    let gs: Vec<f32> = (0..n)
+        .map(|i| ((gb[i] + gd[i]) as f64 / k::Q) as f32)
+        .collect();
+    let rep = THERMAL_TOL.compare(&cs, &gs, span());
+    let moved = (0..n)
+        .filter(|i| cpu.layers.surface(*i) != bed[*i] + deb[*i])
+        .count();
+    let equal = (0..n)
+        .filter(|i| cpu.layers.surface(*i) == gb[*i] + gd[*i])
+        .count();
+    println!(
+        "{label}: max {:.3e} m, rms {:.3e} m, {} outliers; {moved} cells moved, {equal} of {n} equal to the quantum",
+        rep.max_abs, rep.rms, rep.outliers
+    );
+    assert!(moved > n / 10, "{label}: too little moved for a test");
+    assert!(rep.pass, "{label}");
+    assert!(gd.iter().all(|d| *d >= 0));
+}
+
+fn tan_deg(deg: f64) -> f64 {
+    terrane_core::ops::fmath::tan64(terrane_core::ops::fmath::to_radians64(deg))
+}
+
+#[test]
+fn talus_layers_match_the_cpu_kernel() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    check_layers_against_cpu(
+        &exec,
+        "talus",
+        Cfg::talus(tan_deg(30.0), 0.15),
+        false,
+        false,
+    );
+}
+
+#[test]
+fn collapse_with_anisotropy_layers_match_the_cpu_kernel() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let cfg = Cfg {
+        mode: Mode::Collapse,
+        anisotropy: 0.9,
+        direction: [0.6, 0.8],
+        ..Cfg::talus(tan_deg(25.0), 0.2)
+    };
+    check_layers_against_cpu(&exec, "collapse + anisotropy", cfg, false, false);
+}
+
+#[test]
+fn layers_without_bedrock_erosion_match_the_cpu_kernel() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let cfg = Cfg {
+        erode_bedrock: false,
+        ..Cfg::talus(tan_deg(20.0), 0.2)
+    };
+    check_layers_against_cpu(&exec, "no bedrock", cfg, false, false);
+}
+
+#[test]
+fn layers_with_an_area_mask_match_the_cpu_kernel() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let cfg = Cfg::talus(tan_deg(28.0), 0.1);
+    check_layers_against_cpu(&exec, "area mask", cfg, true, false);
+}
+
+#[test]
+fn layers_with_a_removal_mask_match_the_cpu_kernel() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let cfg = Cfg {
+        removal_rate: 0.5,
+        weather: 0.8,
+        ..Cfg::talus(tan_deg(30.0), 0.15)
+    };
+    check_layers_against_cpu(&exec, "removal mask", cfg, false, true);
+}
+
+#[test]
+fn a_window_taller_than_32_bit_words_is_unsupported() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let tall: Vec<f32> = (0..16)
         .map(|i| if i == 0 { 20_000.0 } else { 0.0 })
         .collect();
@@ -580,7 +616,9 @@ fn layers_match_the_cpu_kernel() {
 /// The node through the engine, CPU against strict GPU, at 4x and 16x above S.
 #[test]
 fn node_matches_the_cpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     // grid 512 (32 m); S 128 (4x) and S 32 (16x)
     let r = Region::on_grid(32.0, 101, 37, 160, 144);
     let mut worst: BTreeMap<&str, (f32, f32, u64)> = BTreeMap::new();
@@ -621,7 +659,9 @@ fn node_matches_the_cpu() {
 /// at odd offsets against the GPU whole at the same context, and against the CPU.
 #[test]
 fn coarse_path_one_refine_level() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let grid = 512u32;
     let world = WorldInfo::default();
     let px = world.px_for_res(grid);
@@ -687,7 +727,9 @@ fn coarse_path_one_refine_level() {
 /// A long run stops at the next checkpoint after a cancel.
 #[test]
 fn cancel_between_batches() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let n = 384usize;
     let hs = rough(n, 2.0, 4.0);
     let (bed, deb) = k::layers_from_surface(&hs, &vec![0.0; n * n]);
@@ -732,7 +774,9 @@ fn cancel_between_batches() {
 #[test]
 #[ignore]
 fn speed_table() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let px = world.px_for_res(4096);
     let warm = Region::on_grid(px, 512, 1024, 1024, 1024);
@@ -795,7 +839,9 @@ fn tolerance_is_the_plan_target() {
 #[test]
 fn self_test_probe_runs_the_shader() {
     use terrane_gpu::selftest::{Outcome, PROBE_SIDE, probe};
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let fx = Arc::new(FaultyExecutor::new(exec.clone()));
     let dynx: Arc<dyn GpuExecutor> = fx.clone();
     let r = probe(&dynx, &node::ThermalErosion, &THERMAL_KERNEL, PROBE_SIDE);

@@ -28,7 +28,7 @@
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
 use crate::data::{Data, Resource, ResourceId};
-use crate::error::NodeError;
+use crate::error::{NodeError, guarded_result};
 use crate::eval::backend::{
     AttemptOutcome, BackendDecision, BackendSnapshot, BackendTag, JobSize, NodeQuery, Purpose,
     attempt, reserve_bytes,
@@ -59,7 +59,6 @@ use crate::spec::{Locality, NodeSpec, Upsample};
 use crate::world::WorldInfo;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::ThreadId;
 use std::time::Instant;
@@ -73,6 +72,9 @@ pub const MAX_INPUT_SIDE_PX: u32 = 1 << 22;
 
 /// Times a request is planned again after GPU failures before it gives up.
 pub const MAX_REPLANS: u32 = 4;
+
+/// Bytes of one sample of a field channel (an `f32`).
+const BYTES_PER_SAMPLE: u64 = std::mem::size_of::<f32>() as u64;
 
 /// One output of an upstream step.
 #[derive(Clone, Debug, PartialEq)]
@@ -211,6 +213,12 @@ impl Plan {
 pub struct EvalOutcome {
     pub result: Result<Data, EvalError>,
     pub report: EvalReport,
+}
+
+/// Every output of the target step with the report ([`Engine::evaluate_with_also`]).
+struct OutputsOutcome {
+    result: Result<Arc<Outputs>, EvalError>,
+    report: EvalReport,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -576,20 +584,10 @@ impl<'a> Planner<'a> {
                     Ok(_) => {}
                     Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
                 }
-                let mut k: u32 = 2;
-                loop {
-                    match halo(r.px * k as f64) {
-                        Ok(h) if h <= cap => break,
-                        Ok(_) if k < (1 << 20) => k *= 2,
-                        Ok(h) => {
-                            let e = NodeError::Contract(format!(
-                                "halo of {h} px at 1/{k} resolution: halo_m is not finite or too large"
-                            ));
-                            return Ok(self.invalid(id, &type_id, r, e));
-                        }
-                        Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
-                    }
-                }
+                let k = match halo_fallback_factor(r.px, cap, halo) {
+                    Ok(k) => k,
+                    Err(e) => return Ok(self.invalid(id, &type_id, r, e)),
+                };
                 // Margin for the Catmull-Rom taps of the upsample (found by conformance rule 3b, E7).
                 let rc =
                     cover(&r, r.px * k as f64).expand_px(crate::eval::levels::PARENT_MARGIN_PX);
@@ -675,7 +673,8 @@ impl<'a> Planner<'a> {
         }
         // A region the whole budget cannot hold even as one channel (a read distance in metres
         // at a very fine pixel size) fails the step; allocating it would abort the process.
-        let one_channel = |q: &InputRequest| u64::from(q.region.w) * u64::from(q.region.h) * 4;
+        let one_channel =
+            |q: &InputRequest| u64::from(q.region.w) * u64::from(q.region.h) * BYTES_PER_SAMPLE;
         if let Some(q) = requests.iter().find(|q| one_channel(q) > self.budget_limit) {
             let e = NodeError::OutOfBudget {
                 bytes: one_channel(q),
@@ -690,7 +689,7 @@ impl<'a> Planner<'a> {
                     .iter()
                     .any(|o| o.upsample == Upsample::DeltaOf(q.input))
             {
-                region = union(&region, &delta_margin_region(&r, ppx)).align_to(align);
+                region = region.union(&delta_margin_region(&r, ppx)).align_to(align);
             }
             let q = InputRequest { region, ..q };
             let sources = self.sources(id, q.input, q.region, up)?;
@@ -819,20 +818,6 @@ impl<'a> Planner<'a> {
         let last = prev.ok_or(EvalError::BadRegion(r))?;
         self.resample_to(id, spec, last, r, f)
     }
-}
-
-/// The smallest region on `a`'s grid that holds both regions (`a` if the grids differ).
-fn union(a: &Region, b: &Region) -> Region {
-    if !a.same_grid(b) {
-        return *a;
-    }
-    let [ax, ay] = a.world_px();
-    let [bx, by] = b.world_px();
-    let x0 = ax.min(bx);
-    let y0 = ay.min(by);
-    let x1 = (ax + a.w as i64).max(bx + b.w as i64);
-    let y1 = (ay + a.h as i64).max(by + b.h as i64);
-    Region::on_grid(a.px, x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -972,7 +957,7 @@ impl CtxBackend for StepBackend<'_> {
         self.thread
     }
     fn try_alloc(&self, kind: FieldKind, region: Region, channels: u8) -> Result<Field, NodeError> {
-        let bytes = region.pixel_count() * channels as u64 * 4;
+        let bytes = region.pixel_count() * channels as u64 * BYTES_PER_SAMPLE;
         if self.cache.charge_evicting(bytes) {
             self.charged.set(self.charged.get() + bytes);
             Ok(Field::with_channels(kind, region, channels))
@@ -983,7 +968,49 @@ impl CtxBackend for StepBackend<'_> {
     }
 }
 
-impl StepBackend<'_> {
+impl<'a> StepBackend<'a> {
+    /// The context of step `st` before its inputs are bound.
+    fn new(spec: &'static NodeSpec, st: &'a Step, run: RunCtx<'a>, cache: &'a Cache) -> Self {
+        let opts = run.opts;
+        StepBackend {
+            spec,
+            region: st.region,
+            world: &opts.world,
+            params: &st.params,
+            seed: opts.world.seed,
+            quality: opts.quality,
+            level: st.level,
+            fields: BTreeMap::new(),
+            paths: BTreeMap::new(),
+            points: BTreeMap::new(),
+            masks: BTreeMap::new(),
+            declared: Vec::new(),
+            coarse: BTreeMap::new(),
+            parents: BTreeMap::new(),
+            global: None,
+            resources: &opts.resources,
+            outputs: Outputs::new(),
+            stats: Vec::new(),
+            warnings: Vec::new(),
+            cancel: run.cancel,
+            cache,
+            charged: Cell::new(0),
+            failed_alloc: Cell::new(0),
+            thread: None,
+        }
+    }
+
+    /// The check after `eval`: no allocation was refused, then [`StepBackend::validate`].
+    fn check_finished(&self) -> Result<(), NodeError> {
+        if self.failed_alloc.get() > 0 {
+            Err(NodeError::OutOfBudget {
+                bytes: self.failed_alloc.get(),
+            })
+        } else {
+            self.validate()
+        }
+    }
+
     /// Check the outputs (plan 2.4 step 5): declared, of the declared kind, fields exactly on
     /// the region, every output set.
     fn validate(&self) -> Result<(), NodeError> {
@@ -1020,17 +1047,35 @@ impl StepBackend<'_> {
     }
 }
 
+/// The coarsest halo fallback: 1/2^20 resolution. A halo still above the cap there means
+/// `halo_m` is not finite or far too large.
+const MAX_HALO_FALLBACK_FACTOR: u32 = 1 << 20;
+
+/// The resolution factor of a halo node's fallback: the smallest k = 2, 4, 8, ... at which the
+/// halo (`halo` at the pixel size `px * k`) fits in `cap` pixels.
+fn halo_fallback_factor(
+    px: f64,
+    cap: u32,
+    halo: impl Fn(f64) -> Result<u32, NodeError>,
+) -> Result<u32, NodeError> {
+    let mut k: u32 = 2;
+    loop {
+        match halo(px * k as f64)? {
+            h if h <= cap => return Ok(k),
+            _ if k < MAX_HALO_FALLBACK_FACTOR => k *= 2,
+            h => {
+                return Err(NodeError::Contract(format!(
+                    "halo of {h} px at 1/{k} resolution: halo_m is not finite or too large"
+                )));
+            }
+        }
+    }
+}
+
 /// Run planner-time node code (`halo_m`, `align_px`, `input_regions`); a panic becomes
 /// [`NodeError::Panic`].
 fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, NodeError> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|p| NodeError::Panic(panic_text(p.as_ref())))
-}
-
-fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "unknown panic".into())
+    guarded_result(|| Ok(f()))
 }
 
 /// A zero value of an output kind on a region (bypass).
@@ -1085,12 +1130,292 @@ pub(crate) enum StepFail {
 }
 
 fn outputs_of<'s>(slots: &'s [Option<Slot>], s: &SourceRef) -> Option<&'s Data> {
-    slots
-        .get(s.step)?
-        .as_ref()?
-        .value
-        .as_outputs()?
-        .get(&s.port)
+    slot_outputs(slots, s.step)?.get(&s.port)
+}
+
+/// What every step of one request runs with: its options, cancel flag and backend snapshot.
+#[derive(Clone, Copy)]
+pub(crate) struct RunCtx<'a> {
+    pub(crate) opts: &'a EvalOpts,
+    pub(crate) cancel: &'a CancelToken,
+    pub(crate) snap: &'a BackendSnapshot,
+}
+
+impl RunCtx<'_> {
+    /// False when the request bypasses the cache.
+    pub(crate) fn use_cache(&self) -> bool {
+        !self.opts.bypass_cache
+    }
+}
+
+/// The per-step state of the reference executor during one request.
+struct ReferenceState<'c> {
+    /// The value of each finished step, until its last consumer has run.
+    slots: Vec<Option<Slot<'c>>>,
+    /// The node whose error a step carries: its own on failure, an upstream one when blocked.
+    failed: Vec<Option<NodeId>>,
+    /// The first error of each failed node.
+    errors: BTreeMap<NodeId, NodeError>,
+}
+
+/// The pull pass of both executors. It walks the steps from the last to the first, starting at
+/// `targets`. A needed step that is stored (`stored_key` gives its key) and found in the cache is
+/// pinned now and needs none of its inputs; any other needed step needs every step in `deps`.
+/// Returns which steps are needed and the keys this pass pinned; the caller gives every pin back.
+pub(crate) fn pull_pass(
+    count: usize,
+    targets: impl IntoIterator<Item = usize>,
+    stored_key: impl Fn(usize) -> Option<CacheKey>,
+    deps: impl Fn(usize) -> Vec<usize>,
+    cache: &Cache,
+    use_cache: bool,
+) -> (Vec<bool>, Vec<Option<CacheKey>>) {
+    let mut needed = vec![false; count];
+    for t in targets {
+        needed[t] = true;
+    }
+    let mut pinned = vec![None; count];
+    for i in (0..count).rev() {
+        if !needed[i] {
+            continue;
+        }
+        if let Some(key) = stored_key(i)
+            && use_cache
+            && cache.pin(&key)
+        {
+            pinned[i] = Some(key);
+            continue;
+        }
+        for d in deps(i) {
+            needed[d] = true;
+        }
+    }
+    (needed, pinned)
+}
+
+/// The error of a request whose target node `target` carries the failure of node `origin`: the
+/// node's own error when it failed itself, else [`EvalError::Blocked`].
+pub(crate) fn target_error(
+    target: NodeId,
+    origin: NodeId,
+    errors: &BTreeMap<NodeId, NodeError>,
+) -> EvalError {
+    match errors.get(&origin) {
+        Some(e) if origin == target => EvalError::Node {
+            node: origin,
+            error: e.clone(),
+        },
+        _ => EvalError::Blocked {
+            node: target,
+            by: origin,
+        },
+    }
+}
+
+/// Mark step `i` and every step after it cancelled; returns the error that ends the request.
+fn cancel_rest(plan: &Plan, i: StepId, report: &mut EvalReport) -> EvalError {
+    for s in &plan.steps[i..] {
+        report.set_status(s.node, NodeStatus::Cancelled);
+    }
+    EvalError::Cancelled
+}
+
+/// Count down the consumers of a finished step's inputs; drop the value of an input whose last
+/// consumer has run (the target's value is kept).
+fn release_consumed_inputs(
+    deps: &[StepId],
+    remaining: &mut [usize],
+    slots: &mut [Option<Slot>],
+    target: StepId,
+) {
+    for &d in deps {
+        remaining[d] = remaining[d].saturating_sub(1);
+        if remaining[d] == 0 && d != target {
+            slots[d] = None;
+        }
+    }
+}
+
+/// The outputs held for `step`, if it has finished with outputs.
+fn slot_outputs<'s>(slots: &'s [Option<Slot>], step: StepId) -> Option<&'s Arc<Outputs>> {
+    slots.get(step)?.as_ref()?.value.as_outputs()
+}
+
+fn unknown_type() -> StepFail {
+    StepFail::Node(NodeError::Contract("unknown type".into()))
+}
+
+fn missing_input(s: &SourceRef) -> StepFail {
+    StepFail::Node(NodeError::MissingInput(format!(
+        "output `{}` of the upstream node",
+        s.port
+    )))
+}
+
+/// A resample step: adapt the outputs of step `source` to `region`. Outputs with a `DeltaOf`
+/// rule read their named input from `delta`.
+fn run_resample_step(
+    spec: &NodeSpec,
+    region: Region,
+    source: StepId,
+    mode: AdaptMode,
+    delta: &[(String, SourceRef)],
+    slots: &[Option<Slot>],
+) -> Result<CacheValue, StepFail> {
+    let src = slot_outputs(slots, source)
+        .ok_or_else(|| StepFail::Node(NodeError::Failed("resample source".into())))?;
+    let mut d = BTreeMap::new();
+    for (o, s) in delta {
+        if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
+            d.insert(o.clone(), f.clone());
+        }
+    }
+    adapt_outputs(spec, src, region, mode, &d)
+        .map(|o| CacheValue::Outputs(Arc::new(o)))
+        .map_err(StepFail::Node)
+}
+
+/// A bypassed step: zero outputs, except the primary output, which passes the primary input
+/// through (cropped to the step's region).
+fn run_bypass_step(
+    spec: &NodeSpec,
+    st: &Step,
+    slots: &[Option<Slot>],
+) -> Result<CacheValue, StepFail> {
+    let mut out = Outputs::new();
+    for o in spec.outputs {
+        out.insert(o.id.to_string(), zero_of(o.kind, st.region));
+    }
+    if let (Some((_, pout)), Some(b)) = (spec.primary, st.inputs.first())
+        && let Some(s) = b.sources.first()
+    {
+        let d = outputs_of(slots, s).ok_or_else(|| missing_input(s))?;
+        let d = match d {
+            Data::Field(f) if f.region != st.region => {
+                Data::from(f.crop(&st.region).map_err(StepFail::Node)?)
+            }
+            other => other.clone(),
+        };
+        out.insert(pout.to_string(), d);
+    }
+    Ok(CacheValue::Outputs(Arc::new(out)))
+}
+
+/// Bind the inputs of a step from the values of their sources. The first request of an input
+/// binds its data; every request is declared with its region and first field.
+fn bind_inputs(b: &mut StepBackend, st: &Step, slots: &[Option<Slot>]) -> Result<(), StepFail> {
+    for bind in &st.inputs {
+        let first_req = !b.declared.iter().any(|(id, _, _)| *id == bind.input);
+        let mut first_field = None;
+        for s in &bind.sources {
+            let d = outputs_of(slots, s).ok_or_else(|| missing_input(s))?;
+            match d {
+                Data::Field(f) => {
+                    if first_field.is_none() {
+                        first_field = Some(f.clone());
+                    }
+                    if first_req {
+                        b.fields
+                            .entry(bind.input.clone())
+                            .or_default()
+                            .push(f.clone());
+                    }
+                }
+                Data::Paths(p) if first_req => {
+                    b.paths
+                        .entry(bind.input.clone())
+                        .or_insert_with(|| p.clone());
+                }
+                Data::Points(p) if first_req => {
+                    b.points
+                        .entry(bind.input.clone())
+                        .or_insert_with(|| p.clone());
+                }
+                Data::Masks(m) if first_req => {
+                    b.masks
+                        .entry(bind.input.clone())
+                        .or_insert_with(|| m.clone());
+                }
+                _ => {}
+            }
+        }
+        b.declared
+            .push((bind.input.clone(), bind.region, first_field));
+    }
+    Ok(())
+}
+
+/// Bind the context of a step: its coarse inputs, the global state of an eval step, and the
+/// outputs of its parent level, upsampled to the step's region.
+fn bind_context(
+    b: &mut StepBackend,
+    spec: &NodeSpec,
+    st: &Step,
+    slots: &[Option<Slot>],
+) -> Result<(), StepFail> {
+    for (id, s) in &st.coarse {
+        if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
+            b.coarse.insert(id.clone(), f.clone());
+        }
+    }
+    if let Some(gs) = st.global
+        && matches!(st.kind, StepKind::Eval)
+    {
+        b.global = slots
+            .get(gs)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.value.as_state())
+            .cloned();
+    }
+    let Some(parent_outputs) = st.parent.and_then(|p| slot_outputs(slots, p)).cloned() else {
+        return Ok(());
+    };
+    for o in spec.outputs {
+        if let Some(Data::Field(f)) = parent_outputs.get(o.id) {
+            let delta = match o.upsample {
+                Upsample::DeltaOf(inp) => b.fields(inp).first().cloned(),
+                _ => None,
+            };
+            let up =
+                adapt_field(f, st.region, o.upsample, delta.as_deref()).map_err(StepFail::Node)?;
+            b.parents.insert(o.id.to_string(), Arc::new(up));
+        }
+    }
+    Ok(())
+}
+
+/// The mask blend of a maskable node (plan 2.4 step 6): blend the primary output with the
+/// primary input through the mask and strength of the step.
+fn apply_mask_blend(
+    spec: &NodeSpec,
+    st: &Step,
+    slots: &[Option<Slot>],
+    b: &mut StepBackend,
+) -> Result<(), StepFail> {
+    let Some((pin, pout)) = spec.primary else {
+        return Ok(());
+    };
+    if !spec.maskable {
+        return Ok(());
+    }
+    let mask = st
+        .mask
+        .as_ref()
+        .and_then(|s| outputs_of(slots, s))
+        .and_then(Data::as_field)
+        .cloned();
+    let has_mask = st.mask.is_some();
+    let prim = b.fields(pin).first().cloned();
+    if !mask_blend::is_identity(has_mask, st.strength)
+        && let (Some(a), Some(Data::Field(o))) = (prim, b.outputs.get(pout))
+    {
+        if has_mask && mask.is_none() {
+            return Err(StepFail::Node(NodeError::MissingInput(MASK_PORT.into())));
+        }
+        let bl = mask_blend::blend(&a, o, mask.as_deref(), st.strength).map_err(StepFail::Node)?;
+        b.outputs.insert(pout.to_string(), Data::from(bl));
+    }
+    Ok(())
 }
 
 /// The evaluator: registry, cache and budget, plus evaluation pools for `EvalOpts::threads`.
@@ -1270,6 +1595,57 @@ impl Engine {
         opts: &EvalOpts,
         cancel: &CancelToken,
     ) -> EvalOutcome {
+        self.evaluate_with_also(g, target, &[], region, opts, cancel)
+            .0
+    }
+
+    /// [`Engine::evaluate_full`] that also returns the outputs `also` of the target node from the
+    /// same run (the node runs once; HA1: the viewport's water depth next to the viewed
+    /// height). An output in `also` that the node does not have, or that failed, is left out.
+    pub fn evaluate_with_also(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        also: &[String],
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> (EvalOutcome, Vec<(String, Data)>) {
+        let mut extra = Vec::new();
+        let out = self.evaluate_outputs(g, target, region, opts, cancel);
+        let result = out.result.and_then(|o| {
+            for p in also {
+                if *p != target.port
+                    && let Some(d) = o.get(p)
+                {
+                    extra.push((p.clone(), d.clone()));
+                }
+            }
+            o.get(&target.port)
+                .cloned()
+                .ok_or_else(|| EvalError::NoOutput {
+                    node: target.node,
+                    port: target.port.clone(),
+                })
+        });
+        (
+            EvalOutcome {
+                result,
+                report: out.report,
+            },
+            extra,
+        )
+    }
+
+    /// Plan and execute; the result is every output of the target step.
+    fn evaluate_outputs(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> OutputsOutcome {
         let t0 = Instant::now();
         let snap = Self::snapshot(opts, region);
         let r = self.in_pool(opts, || {
@@ -1278,18 +1654,18 @@ impl Engine {
                 let plan = match self.plan_with(g, target, region, opts, &snap) {
                     Ok(p) => p,
                     Err(e) => {
-                        return EvalOutcome {
+                        return OutputsOutcome {
                             result: Err(e),
                             report,
                         };
                     }
                 };
-                match self.run(&plan, opts, cancel, &snap, &mut report) {
-                    Some(result) => return EvalOutcome { result, report },
+                match self.run_outputs(&plan, opts, cancel, &snap, &mut report) {
+                    Some(result) => return OutputsOutcome { result, report },
                     None => report.replans += 1,
                 }
             }
-            EvalOutcome {
+            OutputsOutcome {
                 result: Err(EvalError::Node {
                     node: target.node,
                     error: NodeError::Failed("too many GPU re-plans".into()),
@@ -1297,7 +1673,7 @@ impl Engine {
                 report,
             }
         });
-        let mut out = r.unwrap_or_else(|e| EvalOutcome {
+        let mut out = r.unwrap_or_else(|e| OutputsOutcome {
             result: Err(e),
             report: EvalReport::default(),
         });
@@ -1340,41 +1716,56 @@ impl Engine {
         snap: &BackendSnapshot,
         report: &mut EvalReport,
     ) -> Option<Result<Data, EvalError>> {
+        let node = plan.steps[plan.target].node;
+        self.run_outputs(plan, opts, cancel, snap, report).map(|r| {
+            r.and_then(|o| {
+                o.get(&plan.port)
+                    .cloned()
+                    .ok_or_else(|| EvalError::NoOutput {
+                        node,
+                        port: plan.port.clone(),
+                    })
+            })
+        })
+    }
+
+    /// [`Engine::run`] returning every output of the target step.
+    fn run_outputs(
+        &self,
+        plan: &Plan,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+        snap: &BackendSnapshot,
+        report: &mut EvalReport,
+    ) -> Option<Result<Arc<Outputs>, EvalError>> {
         report.notices.extend(plan.notices.iter().cloned());
         let n = plan.steps.len();
         let consumers = plan.consumers();
-        let use_cache = !opts.bypass_cache;
-        // Pull: a stored step found in the cache needs none of its inputs. Its entry is pinned
-        // now, so it stays until it is used.
-        let mut needed = vec![false; n];
+        let run = RunCtx { opts, cancel, snap };
+        let (needed, keys) = pull_pass(
+            n,
+            [plan.target],
+            |i| plan.steps[i].store.then_some(plan.steps[i].key),
+            |i| plan.steps[i].deps(),
+            &self.cache,
+            run.use_cache(),
+        );
+        // The pinned entries of the pull pass stay until they are used.
         let mut pre = PrePins {
             cache: &self.cache,
-            keys: vec![None; n],
+            keys,
         };
-        needed[plan.target] = true;
-        for i in (0..n).rev() {
-            let st = &plan.steps[i];
-            if !needed[i] {
-                continue;
-            }
-            if st.store && use_cache && self.cache.pin(&st.key) {
-                pre.keys[i] = Some(st.key);
-                continue;
-            }
-            for d in st.deps() {
-                needed[d] = true;
-            }
-        }
         let runs = |j: usize, pre: &PrePins| needed[j] && pre.keys[j].is_none();
         let mut remaining: Vec<usize> = consumers
             .iter()
             .map(|c| c.iter().filter(|j| runs(**j, &pre)).count())
             .collect();
-        let mut slots: Vec<Option<Slot>> = (0..n).map(|_| None).collect();
-        let mut failed: Vec<Option<NodeId>> = vec![None; n];
-        let mut errors: BTreeMap<NodeId, NodeError> = BTreeMap::new();
-        for i in 0..n {
-            let st = &plan.steps[i];
+        let mut state = ReferenceState {
+            slots: (0..n).map(|_| None).collect(),
+            failed: vec![None; n],
+            errors: BTreeMap::new(),
+        };
+        for (i, st) in plan.steps.iter().enumerate() {
             if !needed[i] {
                 report.set_status(st.node, NodeStatus::Cached);
                 continue;
@@ -1385,90 +1776,16 @@ impl Engine {
                 if let Some(k) = prepinned {
                     self.cache.unpin(&k);
                 }
-                for s in &plan.steps[i..] {
-                    report.set_status(s.node, NodeStatus::Cancelled);
-                }
-                return Some(Err(EvalError::Cancelled));
+                return Some(Err(cancel_rest(plan, i, report)));
             }
             let deps = st.deps();
-            if let Some(origin) = deps.iter().find_map(|d| failed[*d]) {
-                failed[i] = Some(origin);
+            if let Some(origin) = deps.iter().find_map(|d| state.failed[*d]) {
+                state.failed[i] = Some(origin);
                 report.set_status(st.node, NodeStatus::Blocked(origin));
-            } else {
-                let t = Instant::now();
-                let hit = if prepinned.is_some() {
-                    self.cache.get(&st.key)
-                } else {
-                    None
-                };
-                let cached = hit.is_some();
-                if !cached && let Some(k) = prepinned.take() {
-                    self.cache.unpin(&k);
-                }
-                let value = match hit {
-                    Some(v) => Ok(v),
-                    None => self.run_step(plan, i, &slots, opts, cancel, snap, report),
-                };
-                match value {
-                    Ok(v) => {
-                        let mut pinned = None;
-                        let mut guard = None;
-                        if cached {
-                            report.cache_hits += 1;
-                            pinned = prepinned.take().map(|k| (self.cache.as_ref(), k));
-                        } else {
-                            report.computed += 1;
-                            if st.store
-                                && use_cache
-                                && self.cache.insert(st.key, v.clone())
-                                && self.cache.pin(&st.key)
-                            {
-                                pinned = Some((self.cache.as_ref(), st.key));
-                            } else {
-                                guard = Some(self.budget().force_guard(v.bytes()));
-                            }
-                        }
-                        report.set_status(
-                            st.node,
-                            if cached {
-                                NodeStatus::Cached
-                            } else {
-                                NodeStatus::Done
-                            },
-                        );
-                        report.timings.push(StepTiming {
-                            step: i,
-                            node: st.node,
-                            what: st.kind.name(),
-                            region: st.region,
-                            cached,
-                            time: t.elapsed(),
-                        });
-                        slots[i] = Some(Slot {
-                            value: v,
-                            pinned,
-                            _guard: guard,
-                        });
-                    }
-                    Err(StepFail::Replan) => return None,
-                    Err(StepFail::Strict(error)) => {
-                        return Some(Err(EvalError::Gpu {
-                            node: st.node,
-                            error,
-                        }));
-                    }
-                    Err(StepFail::Node(e)) if e.is_cancelled() || cancel.is_cancelled() => {
-                        for s in &plan.steps[i..] {
-                            report.set_status(s.node, NodeStatus::Cancelled);
-                        }
-                        return Some(Err(EvalError::Cancelled));
-                    }
-                    Err(StepFail::Node(e)) => {
-                        failed[i] = Some(st.node);
-                        report.set_status(st.node, NodeStatus::Error(e.to_string()));
-                        errors.entry(st.node).or_insert(e);
-                    }
-                }
+            } else if let Err(end) =
+                self.run_ready_step(plan, i, &mut prepinned, &mut state, run, report)
+            {
+                return end;
             }
             if let Some(k) = prepinned {
                 // The entry vanished or the step failed: give the pin back.
@@ -1477,31 +1794,13 @@ impl Engine {
             if was_pre {
                 continue; // a cache hit of the pull pass read none of its inputs
             }
-            // Release inputs whose last consumer has run (consumer reference count).
-            for d in deps {
-                remaining[d] = remaining[d].saturating_sub(1);
-                if remaining[d] == 0 && d != plan.target {
-                    slots[d] = None;
-                }
-            }
+            release_consumed_inputs(&deps, &mut remaining, &mut state.slots, plan.target);
         }
         let ts = &plan.steps[plan.target];
-        if let Some(origin) = failed[plan.target] {
-            return Some(Err(match errors.get(&origin) {
-                Some(e) if origin == ts.node => EvalError::Node {
-                    node: origin,
-                    error: e.clone(),
-                },
-                _ => EvalError::Blocked {
-                    node: ts.node,
-                    by: origin,
-                },
-            }));
+        if let Some(origin) = state.failed[plan.target] {
+            return Some(Err(target_error(ts.node, origin, &state.errors)));
         }
-        let out = slots[plan.target]
-            .as_ref()
-            .and_then(|s| s.value.as_outputs())
-            .and_then(|o| o.get(&plan.port))
+        let out = slot_outputs(&state.slots, plan.target)
             .cloned()
             .ok_or_else(|| EvalError::NoOutput {
                 node: ts.node,
@@ -1510,272 +1809,234 @@ impl Engine {
         Some(out)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Take needed step `i`, whose inputs are all present, from the cache (when the pull pass
+    /// pinned it) or run it, and keep its value in `state.slots[i]`. A node error marks the step
+    /// failed. `Err` ends the request with the given outcome (`None`: plan again).
+    fn run_ready_step<'c>(
+        &'c self,
+        plan: &Plan,
+        i: StepId,
+        prepinned: &mut Option<CacheKey>,
+        state: &mut ReferenceState<'c>,
+        run: RunCtx<'_>,
+        report: &mut EvalReport,
+    ) -> Result<(), Option<Result<Arc<Outputs>, EvalError>>> {
+        let st = &plan.steps[i];
+        let t = Instant::now();
+        let hit = if prepinned.is_some() {
+            self.cache.get(&st.key)
+        } else {
+            None
+        };
+        let cached = hit.is_some();
+        if !cached && let Some(k) = prepinned.take() {
+            self.cache.unpin(&k);
+        }
+        let value = match hit {
+            Some(v) => Ok(v),
+            None => self.run_step(plan, i, &state.slots, run, report),
+        };
+        match value {
+            Ok(v) => {
+                if cached {
+                    report.cache_hits += 1;
+                } else {
+                    report.computed += 1;
+                }
+                let hit_pin = if cached { prepinned.take() } else { None };
+                let slot = self.hold_value(st, v, cached, hit_pin, run.use_cache());
+                report.set_status(
+                    st.node,
+                    if cached {
+                        NodeStatus::Cached
+                    } else {
+                        NodeStatus::Done
+                    },
+                );
+                report.timings.push(StepTiming {
+                    step: i,
+                    node: st.node,
+                    what: st.kind.name(),
+                    region: st.region,
+                    cached,
+                    time: t.elapsed(),
+                });
+                state.slots[i] = Some(slot);
+                Ok(())
+            }
+            Err(StepFail::Replan) => Err(None),
+            Err(StepFail::Strict(error)) => Err(Some(Err(EvalError::Gpu {
+                node: st.node,
+                error,
+            }))),
+            Err(StepFail::Node(e)) if e.is_cancelled() || run.cancel.is_cancelled() => {
+                Err(Some(Err(cancel_rest(plan, i, report))))
+            }
+            Err(StepFail::Node(e)) => {
+                state.failed[i] = Some(st.node);
+                report.set_status(st.node, NodeStatus::Error(e.to_string()));
+                state.errors.entry(st.node).or_insert(e);
+                Ok(())
+            }
+        }
+    }
+
+    /// Hold a finished step's value for the rest of the request. A cache hit keeps the pin of
+    /// the pull pass (`hit_pin`); a computed stored step goes into the cache and is pinned; any
+    /// other value is charged to the budget.
+    fn hold_value(
+        &self,
+        st: &Step,
+        value: CacheValue,
+        cached: bool,
+        hit_pin: Option<CacheKey>,
+        use_cache: bool,
+    ) -> Slot<'_> {
+        if cached {
+            return Slot {
+                value,
+                pinned: hit_pin.map(|k| (self.cache.as_ref(), k)),
+                _guard: None,
+            };
+        }
+        if st.store
+            && use_cache
+            && self.cache.insert(st.key, value.clone())
+            && self.cache.pin(&st.key)
+        {
+            return Slot {
+                value,
+                pinned: Some((self.cache.as_ref(), st.key)),
+                _guard: None,
+            };
+        }
+        let guard = self.budget().force_guard(value.bytes());
+        Slot {
+            value,
+            pinned: None,
+            _guard: Some(guard),
+        }
+    }
+
+    /// Run step `i` of `plan` from the values of its inputs in `slots` (the reference code that
+    /// both executors use): the special kinds, then input binding, then `prepare` or the GPU
+    /// attempt and `eval` under `catch_unwind`, validation and the mask blend.
     pub(crate) fn run_step(
         &self,
         plan: &Plan,
         i: StepId,
         slots: &[Option<Slot>],
-        opts: &EvalOpts,
-        cancel: &CancelToken,
-        snap: &BackendSnapshot,
+        run: RunCtx<'_>,
         report: &mut EvalReport,
     ) -> Result<CacheValue, StepFail> {
         let st = &plan.steps[i];
         let spec = match &st.kind {
             StepKind::Invalid(e) => return Err(StepFail::Node(e.clone())),
-            _ => self
-                .reg
-                .spec(&st.type_id)
-                .ok_or_else(|| StepFail::Node(NodeError::Contract("unknown type".into())))?,
-        };
-        let missing = |s: &SourceRef| {
-            StepFail::Node(NodeError::MissingInput(format!(
-                "output `{}` of the upstream node",
-                s.port
-            )))
+            _ => self.reg.spec(&st.type_id).ok_or_else(unknown_type)?,
         };
         match &st.kind {
             StepKind::Resample {
                 source,
                 mode,
                 delta,
-            } => {
-                let src = slots
-                    .get(*source)
-                    .and_then(|s| s.as_ref())
-                    .and_then(|s| s.value.as_outputs())
-                    .ok_or_else(|| StepFail::Node(NodeError::Failed("resample source".into())))?;
-                let mut d = BTreeMap::new();
-                for (o, s) in delta {
-                    if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
-                        d.insert(o.clone(), f.clone());
-                    }
-                }
-                return adapt_outputs(spec, src, st.region, *mode, &d)
-                    .map(|o| CacheValue::Outputs(Arc::new(o)))
-                    .map_err(StepFail::Node);
-            }
-            StepKind::Bypass => {
-                let mut out = Outputs::new();
-                for o in spec.outputs {
-                    out.insert(o.id.to_string(), zero_of(o.kind, st.region));
-                }
-                if let (Some((_, pout)), Some(b)) = (spec.primary, st.inputs.first())
-                    && let Some(s) = b.sources.first()
-                {
-                    let d = outputs_of(slots, s).ok_or_else(|| missing(s))?;
-                    let d = match d {
-                        Data::Field(f) if f.region != st.region => {
-                            Data::from(f.crop(&st.region).map_err(StepFail::Node)?)
-                        }
-                        other => other.clone(),
-                    };
-                    out.insert(pout.to_string(), d);
-                }
-                return Ok(CacheValue::Outputs(Arc::new(out)));
-            }
+            } => return run_resample_step(spec, st.region, *source, *mode, delta, slots),
+            StepKind::Bypass => return run_bypass_step(spec, st, slots),
             _ => {}
         }
         let node = self
             .reg
             .get(&st.type_id)
             .cloned()
-            .ok_or_else(|| StepFail::Node(NodeError::Contract("unknown type".into())))?;
-        // Inputs.
-        let mut b = StepBackend {
-            spec,
-            region: st.region,
-            world: &opts.world,
-            params: &st.params,
-            seed: opts.world.seed,
-            quality: opts.quality,
-            level: st.level,
-            fields: BTreeMap::new(),
-            paths: BTreeMap::new(),
-            points: BTreeMap::new(),
-            masks: BTreeMap::new(),
-            declared: Vec::new(),
-            coarse: BTreeMap::new(),
-            parents: BTreeMap::new(),
-            global: None,
-            resources: &opts.resources,
-            outputs: Outputs::new(),
-            stats: Vec::new(),
-            warnings: Vec::new(),
-            cancel,
-            cache: &self.cache,
-            charged: Cell::new(0),
-            failed_alloc: Cell::new(0),
-            thread: None,
-        };
-        for bind in &st.inputs {
-            let first_req = !b.declared.iter().any(|(id, _, _)| *id == bind.input);
-            let mut first_field = None;
-            for s in &bind.sources {
-                let d = outputs_of(slots, s).ok_or_else(|| missing(s))?;
-                match d {
-                    Data::Field(f) => {
-                        if first_field.is_none() {
-                            first_field = Some(f.clone());
-                        }
-                        if first_req {
-                            b.fields
-                                .entry(bind.input.clone())
-                                .or_default()
-                                .push(f.clone());
-                        }
-                    }
-                    Data::Paths(p) if first_req => {
-                        b.paths
-                            .entry(bind.input.clone())
-                            .or_insert_with(|| p.clone());
-                    }
-                    Data::Points(p) if first_req => {
-                        b.points
-                            .entry(bind.input.clone())
-                            .or_insert_with(|| p.clone());
-                    }
-                    Data::Masks(m) if first_req => {
-                        b.masks
-                            .entry(bind.input.clone())
-                            .or_insert_with(|| m.clone());
-                    }
-                    _ => {}
-                }
-            }
-            b.declared
-                .push((bind.input.clone(), bind.region, first_field));
-        }
-        for (id, s) in &st.coarse {
-            if let Some(f) = outputs_of(slots, s).and_then(Data::as_field) {
-                b.coarse.insert(id.clone(), f.clone());
-            }
-        }
-        if let Some(gs) = st.global
-            && matches!(st.kind, StepKind::Eval)
-        {
-            b.global = slots
-                .get(gs)
-                .and_then(|s| s.as_ref())
-                .and_then(|s| s.value.as_state())
-                .cloned();
-        }
-        if let Some(p) = st.parent {
-            let po = slots
-                .get(p)
-                .and_then(|s| s.as_ref())
-                .and_then(|s| s.value.as_outputs())
-                .cloned();
-            if let Some(po) = po {
-                for o in spec.outputs {
-                    if let Some(Data::Field(f)) = po.get(o.id) {
-                        let delta = match o.upsample {
-                            Upsample::DeltaOf(inp) => b.fields(inp).first().cloned(),
-                            _ => None,
-                        };
-                        let up = adapt_field(f, st.region, o.upsample, delta.as_deref())
-                            .map_err(StepFail::Node)?;
-                        b.parents.insert(o.id.to_string(), Arc::new(up));
-                    }
-                }
-            }
-        }
-        let release = |b: &StepBackend| self.budget().release(b.charged.get());
-        // Prepare.
+            .ok_or_else(unknown_type)?;
+        let mut b = StepBackend::new(spec, st, run, &self.cache);
+        bind_inputs(&mut b, st, slots)?;
+        bind_context(&mut b, spec, st, slots)?;
         if st.kind == StepKind::Prepare {
-            b.thread = Some(std::thread::current().id());
-            let r = catch_unwind(AssertUnwindSafe(|| {
-                let mut ctx = PrepareCtx::new(&mut b);
-                node.prepare(&mut ctx)
-            }))
-            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))));
-            release(&b);
-            self.collect(st.node, &mut b, report);
-            let s = r.map_err(StepFail::Node)?;
-            if b.failed_alloc.get() > 0 {
-                return Err(StepFail::Node(NodeError::OutOfBudget {
-                    bytes: b.failed_alloc.get(),
-                }));
-            }
-            return Ok(CacheValue::State(s));
+            return self.run_prepare(&*node, st, &mut b, report);
         }
         // Eval: GPU attempt first when planned.
         b.thread = Some(std::thread::current().id());
-        let mut done = false;
-        if st.backend.is_gpu()
-            && let (Some(setup), Some(kernel)) = (snap.setup(), snap.kernel(&st.type_id))
-        {
-            let reserve = reserve_bytes(spec, kernel.spec(), st.region, spec.outputs.len());
-            match attempt(setup, kernel, spec, &mut b, reserve) {
-                AttemptOutcome::Done => done = true,
-                AttemptOutcome::Failed(n) => {
-                    release(&b);
-                    report.gpu_notices.push(n);
-                    return Err(StepFail::Replan);
-                }
-                AttemptOutcome::Strict(e) => {
-                    release(&b);
-                    return Err(StepFail::Strict(e));
-                }
-                AttemptOutcome::Cancelled => {
-                    release(&b);
-                    return Err(StepFail::Node(NodeError::Cancelled));
-                }
-            }
-        }
-        let r = if done {
+        let done_on_gpu = self.try_gpu(spec, st, run.snap, &mut b, report)?;
+        let r = if done_on_gpu {
             Ok(())
         } else {
-            catch_unwind(AssertUnwindSafe(|| {
+            guarded_result(|| {
                 let mut ctx = EvalCtx::new(&mut b);
                 node.eval(&mut ctx)
-            }))
-            .unwrap_or_else(|p| Err(NodeError::Panic(panic_text(p.as_ref()))))
+            })
         };
         b.thread = None;
-        release(&b);
-        let r = r.and_then(|()| {
-            if b.failed_alloc.get() > 0 {
-                Err(NodeError::OutOfBudget {
-                    bytes: b.failed_alloc.get(),
-                })
-            } else {
-                b.validate()
-            }
-        });
-        if let Err(e) = r {
+        self.release_charge(&b);
+        if let Err(e) = r.and_then(|()| b.check_finished()) {
             b.discard_outputs();
             self.collect(st.node, &mut b, report);
             return Err(StepFail::Node(e));
         }
-        // Mask blend (plan 2.4 step 6).
-        if let Some((pin, pout)) = spec.primary
-            && spec.maskable
-        {
-            let mask = st
-                .mask
-                .as_ref()
-                .and_then(|s| outputs_of(slots, s))
-                .and_then(Data::as_field)
-                .cloned();
-            let has_mask = st.mask.is_some();
-            let prim = b.fields(pin).first().cloned();
-            if !mask_blend::is_identity(has_mask, st.strength)
-                && let (Some(a), Some(Data::Field(o))) = (prim, b.outputs.get(pout))
-            {
-                if has_mask && mask.is_none() {
-                    return Err(StepFail::Node(NodeError::MissingInput(MASK_PORT.into())));
-                }
-                let bl = mask_blend::blend(&a, o, mask.as_deref(), st.strength)
-                    .map_err(StepFail::Node)?;
-                b.outputs.insert(pout.to_string(), Data::from(bl));
-            }
-        }
+        apply_mask_blend(spec, st, slots, &mut b)?;
         self.collect(st.node, &mut b, report);
         Ok(CacheValue::Outputs(Arc::new(std::mem::take(
             &mut b.outputs,
         ))))
+    }
+
+    /// Run a `prepare` step; its global state is the step's value.
+    fn run_prepare(
+        &self,
+        node: &dyn Node,
+        st: &Step,
+        b: &mut StepBackend,
+        report: &mut EvalReport,
+    ) -> Result<CacheValue, StepFail> {
+        b.thread = Some(std::thread::current().id());
+        let r = guarded_result(|| {
+            let mut ctx = PrepareCtx::new(&mut *b);
+            node.prepare(&mut ctx)
+        });
+        self.release_charge(b);
+        self.collect(st.node, b, report);
+        let s = r.map_err(StepFail::Node)?;
+        if b.failed_alloc.get() > 0 {
+            return Err(StepFail::Node(NodeError::OutOfBudget {
+                bytes: b.failed_alloc.get(),
+            }));
+        }
+        Ok(CacheValue::State(s))
+    }
+
+    /// The GPU attempt of a step planned on the GPU. `Ok(true)`: the kernel made the outputs;
+    /// `Ok(false)`: run the CPU code. A failed attempt gives back the step's memory charge.
+    fn try_gpu(
+        &self,
+        spec: &NodeSpec,
+        st: &Step,
+        snap: &BackendSnapshot,
+        b: &mut StepBackend,
+        report: &mut EvalReport,
+    ) -> Result<bool, StepFail> {
+        if !st.backend.is_gpu() {
+            return Ok(false);
+        }
+        let (Some(setup), Some(kernel)) = (snap.setup(), snap.kernel(&st.type_id)) else {
+            return Ok(false);
+        };
+        let reserve = reserve_bytes(spec, kernel.spec(), st.region, spec.outputs.len());
+        let fail = match attempt(setup, kernel, spec, &mut *b, reserve) {
+            AttemptOutcome::Done => return Ok(true),
+            AttemptOutcome::Failed(n) => {
+                self.release_charge(b);
+                report.gpu_notices.push(n);
+                return Err(StepFail::Replan);
+            }
+            AttemptOutcome::Strict(e) => StepFail::Strict(e),
+            AttemptOutcome::Cancelled => StepFail::Node(NodeError::Cancelled),
+        };
+        self.release_charge(b);
+        Err(fail)
+    }
+
+    /// Give back the budget a step's context charged for its allocations.
+    fn release_charge(&self, b: &StepBackend) {
+        self.budget().release(b.charged.get());
     }
 
     fn collect(&self, node: NodeId, b: &mut StepBackend, report: &mut EvalReport) {
@@ -2853,9 +3114,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn error_and_blocked_states() {
-        let r = rig(GB);
+    /// konst -> fail -> add -> add: a chain with a failing node second.
+    fn failing_chain() -> (GraphDoc, [NodeId; 4]) {
         let mut g = GraphDoc::new();
         let c = g.add_node(node("t.konst", &[]));
         let f = g.add_node(node("t.fail", &[]));
@@ -2864,8 +3124,14 @@ mod tests {
         wire(&mut g, c, "height", f, "a");
         wire(&mut g, f, "height", a, "a");
         wire(&mut g, a, "height", a2, "a");
-        let o = EvalOpts::default();
-        let out = eval(&r, &g, a2, reg(1.0, 0, 0, 4, 4), &o);
+        (g, [c, f, a, a2])
+    }
+
+    #[test]
+    fn downstream_of_a_failing_node_is_blocked() {
+        let r = rig(GB);
+        let (g, [c, f, a, a2]) = failing_chain();
+        let out = eval(&r, &g, a2, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         assert_eq!(out.result, Err(EvalError::Blocked { node: a2, by: f }));
         assert_eq!(out.report.status_of(c), Some(&NodeStatus::Done));
         assert_eq!(
@@ -2874,27 +3140,41 @@ mod tests {
         );
         assert_eq!(out.report.status_of(a), Some(&NodeStatus::Blocked(f)));
         assert_eq!(out.report.status_of(a2), Some(&NodeStatus::Blocked(f)));
-        // The failing node as target: a Node error.
-        let out = eval(&r, &g, f, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn failing_target_gives_a_node_error() {
+        let r = rig(GB);
+        let (g, [_, f, _, _]) = failing_chain();
+        let out = eval(&r, &g, f, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         assert!(matches!(out.result, Err(EvalError::Node { node, .. }) if node == f));
-        // A panic is an error, not a crash.
-        let mut g2 = GraphDoc::new();
-        let p = g2.add_node(node("t.panic", &[]));
-        let out = eval(&r, &g2, p, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn node_panic_becomes_an_error_status() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let p = g.add_node(node("t.panic", &[]));
+        let out = eval(&r, &g, p, reg(1.0, 0, 0, 4, 4), &EvalOpts::default());
         match out.report.status_of(p) {
             Some(NodeStatus::Error(m)) => assert!(m.contains("node bug")),
             s => panic!("{s:?}"),
         }
-        // Unknown type and missing required input are errors of their node.
-        let mut g3 = GraphDoc::new();
-        let u = g3.add_node(node("t.nothing", &[]));
-        let a3 = g3.add_node(node("t.add", &[]));
-        wire(&mut g3, u, "height", a3, "a");
-        let out = eval(&r, &g3, a3, reg(1.0, 0, 0, 4, 4), &o);
-        assert_eq!(out.result, Err(EvalError::Blocked { node: a3, by: u }));
-        let mut g4 = GraphDoc::new();
-        let lone = g4.add_node(node("t.add", &[]));
-        let out = eval(&r, &g4, lone, reg(1.0, 0, 0, 4, 4), &o);
+    }
+
+    #[test]
+    fn unknown_type_and_missing_input_are_errors_of_their_node() {
+        let r = rig(GB);
+        let o = EvalOpts::default();
+        let mut g = GraphDoc::new();
+        let u = g.add_node(node("t.nothing", &[]));
+        let a = g.add_node(node("t.add", &[]));
+        wire(&mut g, u, "height", a, "a");
+        let out = eval(&r, &g, a, reg(1.0, 0, 0, 4, 4), &o);
+        assert_eq!(out.result, Err(EvalError::Blocked { node: a, by: u }));
+        let mut g = GraphDoc::new();
+        let lone = g.add_node(node("t.add", &[]));
+        let out = eval(&r, &g, lone, reg(1.0, 0, 0, 4, 4), &o);
         assert!(matches!(
             out.result,
             Err(EvalError::Node {
@@ -2902,11 +3182,18 @@ mod tests {
                 ..
             })
         ));
-        // Bad requests.
-        let s4 = snap(&g4);
+    }
+
+    #[test]
+    fn bad_requests_are_refused() {
+        let r = rig(GB);
+        let o = EvalOpts::default();
+        let mut g = GraphDoc::new();
+        let lone = g.add_node(node("t.add", &[]));
+        let s = snap(&g);
         assert_eq!(
             r.engine.plan(
-                &s4,
+                &s,
                 &PortRef::new(NodeId(99), "height"),
                 reg(1.0, 0, 0, 4, 4),
                 &o
@@ -2915,34 +3202,38 @@ mod tests {
         );
         assert!(matches!(
             r.engine
-                .plan(&s4, &PortRef::new(lone, "nope"), reg(1.0, 0, 0, 4, 4), &o),
+                .plan(&s, &PortRef::new(lone, "nope"), reg(1.0, 0, 0, 4, 4), &o),
             Err(EvalError::NoOutput { .. })
         ));
         assert!(matches!(
             r.engine
-                .plan(&s4, &PortRef::new(lone, "height"), reg(1.0, 0, 0, 0, 4), &o),
+                .plan(&s, &PortRef::new(lone, "height"), reg(1.0, 0, 0, 0, 4), &o),
             Err(EvalError::BadRegion(_))
         ));
-        // A hand-made loop is refused.
-        let mut g5 = GraphDoc::new();
-        let x = g5.add_node(node("t.add", &[]));
-        let y = g5.add_node(node("t.add", &[]));
-        g5.edges.push(Edge {
+    }
+
+    #[test]
+    fn hand_made_loop_is_refused() {
+        let r = rig(GB);
+        let mut g = GraphDoc::new();
+        let x = g.add_node(node("t.add", &[]));
+        let y = g.add_node(node("t.add", &[]));
+        g.edges.push(Edge {
             from: PortRef::new(x, "height"),
             to: PortRef::new(y, "a"),
             slot: 0,
         });
-        g5.edges.push(Edge {
+        g.edges.push(Edge {
             from: PortRef::new(y, "height"),
             to: PortRef::new(x, "a"),
             slot: 0,
         });
         assert_eq!(
             r.engine.plan(
-                &snap(&g5),
+                &snap(&g),
                 &PortRef::new(y, "height"),
                 reg(1.0, 0, 0, 4, 4),
-                &o
+                &EvalOpts::default()
             ),
             Err(EvalError::Cycle)
         );

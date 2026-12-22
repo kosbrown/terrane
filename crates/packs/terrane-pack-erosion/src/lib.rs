@@ -14,12 +14,14 @@
 //! | `erosion.rill_lines` | Rill Lines | Halo, detail | droplets with deposition off |
 //!
 //! Kernels: [`talus`] (two-layer integer thermal kernel, one-layer relaxation), [`stream`]
-//! (stream power with deposition on hierarchical routing), [`incise`] (guided incision),
+//! (stream power with deposition on hierarchical routing), [`creep`] (nonlinear hillslope
+//! creep between the channels, HR4), [`incise`] (guided incision),
 //! [`droplets`] (batched droplets). `prepare` of the Global nodes and the droplets run on the
 //! CPU only. Thermal Erosion keeps its parameter ids stable and raises `impl_version` on any
 //! change of its result (GP4b attaches a GPU kernel to its tile phase).
 
 pub mod common;
+pub mod creep;
 pub mod droplet_nodes;
 pub mod droplets;
 pub mod hydraulic;

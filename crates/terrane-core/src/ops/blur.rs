@@ -44,13 +44,17 @@
 use crate::error::NodeError;
 use crate::field::Field;
 use crate::ops::{fmath, par, pyramid, resample};
-use crate::region::Region;
+use crate::region::{Region, whole_ratio};
 
 /// Largest sigma in pixels that is blurred exactly at full resolution.
 pub const MAX_EXACT_SIGMA_PX: f64 = 48.0;
 
 /// Extra coarse pixels the LOD path reads on every side for the Catmull-Rom upsample.
 pub const LOD_UPSAMPLE_MARGIN: u32 = 2;
+
+/// Float noise ignored when the tap radius `3 sigma` is a whole number of pixels, so that
+/// `3 * (k / 3.0)` gives radius `k`, not `k + 1`. Changing it changes every blur result.
+const TAP_RADIUS_EPS: f64 = 1e-9;
 
 /// The half kernel of a Gaussian: `weights[i]` is the weight of the taps at `-i` and `+i`.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,7 +85,7 @@ pub fn gauss_taps(sigma_px: f64) -> GaussTaps {
             weights: vec![1.0],
         };
     }
-    let radius = (3.0 * sigma_px - 1e-9).ceil().max(0.0) as u32;
+    let radius = (3.0 * sigma_px - TAP_RADIUS_EPS).ceil().max(0.0) as u32;
     let inv = 1.0 / (2.0 * sigma_px * sigma_px);
     let raw: Vec<f64> = (0..=radius)
         .map(|i| fmath::exp64(-((i as f64) * (i as f64)) * inv))
@@ -267,8 +271,8 @@ pub fn low_pass_lod(coarse: &Field, out: Region, sigma_m: f64) -> Result<Field, 
         ));
     }
     let ratio = coarse.region.px / out.px;
-    let k = ratio.round();
-    if !(k >= 1.0 && (ratio - k).abs() < 1e-9 && (k as u64).is_power_of_two()) {
+    let power_of_two = whole_ratio(ratio).is_some_and(|k| (k as u64).is_power_of_two());
+    if !power_of_two {
         return Err(NodeError::Contract(format!(
             "blur::low_pass_lod: coarse pixel size {} is not a power-of-two multiple of {}",
             coarse.region.px, out.px

@@ -180,12 +180,6 @@ fn bit_equal(a: &Field, b: &Field) -> usize {
         .count()
 }
 
-fn device() -> Option<(std::sync::MutexGuard<'static, ()>, Arc<WgpuExecutor>)> {
-    let g = runner::serial();
-    let d = runner::device()?;
-    Some((g, d))
-}
-
 /// `render` in one GPU job on the device.
 fn run_render(exec: &Arc<WgpuExecutor>, src: &Field, out: Region, sigma_m: f64) -> Field {
     let mut res = None;
@@ -255,7 +249,9 @@ fn rule_12() {
 /// E2's `impulse_response_is_the_kernel` (terrane-core `ops::blur`), with the GPU path.
 #[test]
 fn impulse_response_on_the_gpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let r = Region::on_grid(2.0, -20, 5, 41, 41);
     let mut f = Field::new(FieldKind::Height, r);
     f.set(20, 20, 0, 1.0);
@@ -289,7 +285,9 @@ fn impulse_response_on_the_gpu() {
 
 #[test]
 fn render_matches_the_cpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let span = WorldInfo::default().height_span();
     let out = Region::on_grid(4.0, -37, 91, 133, 71);
     let mut worst = 0.0f32;
@@ -331,7 +329,9 @@ fn render_matches_the_cpu() {
 /// Radii the node is used with, through the engine: noise on the CPU, blur on the GPU.
 #[test]
 fn every_radius_through_the_engine() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let span = WorldInfo::default().height_span();
     let r = Region::on_grid(8.0, -77, 131, 203, 97);
     for radius in [0.0, 5.0, 10.0, 100.0, 333.0, 1000.0] {
@@ -350,7 +350,9 @@ fn every_radius_through_the_engine() {
 
 #[test]
 fn gpu_tiles_equal_gpu_whole() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let whole = Region::on_grid(4.0, 1001, -333, 150, 110);
     for radius in [3.0, 40.0, 150.0] {
         let w = gpu(&exec, radius, whole);
@@ -415,7 +417,9 @@ fn store(dir: &TempDir, f: &Field, tile_px: u32) -> TileStore {
 /// and its store.)
 #[test]
 fn a_4096_tiled_build_of_noise_and_blur() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let span = world.height_span();
     let r = world.grid_region(4096);
@@ -544,7 +548,9 @@ fn exec_caps() -> &'static terrane_core::gpu::types::GpuCaps {
 #[test]
 #[ignore = "speed table, run by hand"]
 fn speed_table() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let px = 4.0;
     let out = Region::on_grid(px, 0, 0, 1024, 1024);
     for sigma_px in [4.0, 16.0, 64.0] {

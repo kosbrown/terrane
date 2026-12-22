@@ -26,7 +26,10 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     put(&mut v, Box::new(terrane_panel_stack::StackPanel::new()));
     put(
         &mut v,
-        Box::new(terrane_panel_inspector::InspectorPanel::new()),
+        Box::new(
+            terrane_panel_inspector::InspectorPanel::new()
+                .with_output_colors(terrane_nodes::data_display::display_rgba),
+        ),
     );
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
@@ -39,7 +42,10 @@ pub fn all() -> Vec<Box<dyn Panel>> {
 /// It also installs the node presets the sidebar's Nodes tab lists ([`node_presets`]).
 pub fn install_tabs(ext: &mut Extensions) {
     ext.get_or_default::<InspectorTabs>().view = Some(Box::new(|ui, cx| {
-        let _ = terrane_panel_viewport::view_tab::shared_view_tab_ui(ui, cx.ext);
+        // HA1: the View tab names the node whose water is on screen
+        let note = cx.app.bridge.water_note(&cx.app.doc);
+        let _ =
+            terrane_panel_viewport::view_tab::shared_view_tab_ui_with(ui, cx.ext, note.as_deref());
     }));
     ext.insert(node_presets());
 }

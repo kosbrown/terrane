@@ -12,7 +12,7 @@ use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::focus_ring;
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::Tokens;
+use terrane_ui_kit::tokens::{Status, Tokens};
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 
 use crate::nodes_tab::square_color;
@@ -30,6 +30,8 @@ pub struct OutlineItem {
     pub category: String,
     /// The status word (colour is never the only signal).
     pub status: String,
+    /// The colour of the status word: none for a neutral state.
+    pub tone: Option<Status>,
     pub bypass: bool,
 }
 
@@ -53,17 +55,18 @@ pub fn items(app: &AppState) -> Vec<OutlineItem> {
                 .clone()
                 .or_else(|| spec.map(|s| s.label.to_string()))
                 .unwrap_or_else(|| n.type_id.clone());
-            let status = match (spec, app.bridge.node_status(*id)) {
-                (None, _) => "unknown type".to_string(),
-                (_, _) if n.bypass => "bypassed".to_string(),
-                (_, Some(s)) => s.state.word().to_string(),
-                (_, None) => NodeState::Idle.word().to_string(),
+            let (status, tone) = match (spec, app.bridge.node_status(*id)) {
+                (None, _) => ("unknown type".to_string(), Some(Status::Error)),
+                (_, _) if n.bypass => ("bypassed".to_string(), None),
+                (_, Some(s)) => (s.state.word().to_string(), state_tone(&s.state)),
+                (_, None) => (NodeState::Idle.word().to_string(), None),
             };
             OutlineItem {
                 id: *id,
                 label,
                 category: spec.map(|s| s.category.to_string()).unwrap_or_default(),
                 status,
+                tone,
                 bypass: n.bypass,
             }
         })
@@ -84,13 +87,19 @@ pub fn step(current: Option<usize>, len: usize, key: Key) -> Option<usize> {
     })
 }
 
-fn status_color(t: &Tokens, word: &str) -> egui::Color32 {
-    match word {
-        "error" | "blocked" | "unknown type" => t.error,
-        "computing" | "stale" => t.warn,
-        "done" | "cached" => t.ok,
-        _ => t.text_secondary,
+/// The tone of a node state: failures are errors, pending work a warning, a result ok.
+fn state_tone(state: &NodeState) -> Option<Status> {
+    match state {
+        NodeState::Error(_) | NodeState::Blocked(_) => Some(Status::Error),
+        NodeState::Computing | NodeState::Stale => Some(Status::Warning),
+        NodeState::Done | NodeState::Cached => Some(Status::Ok),
+        NodeState::Idle | NodeState::Cancelled => None,
     }
+}
+
+/// The colour of a status word of `tone`.
+fn tone_color(t: &Tokens, tone: Option<Status>) -> egui::Color32 {
+    tone.map_or(t.text_secondary, |s| t.status_color(s))
 }
 
 /// The Outline tab.
@@ -195,7 +204,7 @@ impl SidebarTab for OutlineTab {
                         &RowSpec {
                             label: &it.label,
                             trailing: Some(&it.status),
-                            trailing_color: Some(status_color(&t, &it.status)),
+                            trailing_color: Some(tone_color(&t, it.tone)),
                             square: Some(square_color(&t, &it.category)),
                             selected,
                             value: Some(format!("{} {}", it.id.0, it.status)),
@@ -275,8 +284,15 @@ mod tests {
         assert_eq!(step(Some(1), 3, Key::End), Some(2));
         assert_eq!(step(Some(1), 3, Key::A), None);
         let t = Tokens::dark();
-        assert_eq!(status_color(&t, "error"), t.error);
-        assert_eq!(status_color(&t, "cached"), t.ok);
-        assert_eq!(status_color(&t, "idle"), t.text_secondary);
+        assert_eq!(
+            tone_color(&t, state_tone(&NodeState::Error("x".into()))),
+            t.error
+        );
+        assert_eq!(tone_color(&t, state_tone(&NodeState::Cached)), t.ok);
+        assert_eq!(tone_color(&t, state_tone(&NodeState::Stale)), t.warn);
+        assert_eq!(
+            tone_color(&t, state_tone(&NodeState::Idle)),
+            t.text_secondary
+        );
     }
 }

@@ -3,9 +3,9 @@
 //!
 //! [`ViewOptions`] is the viewport's look; the panel keeps it in [`crate::ViewState`] (shared
 //! through `AppCtx::ext`, so the inspector's View tab and the viewport's own View popover edit
-//! the same value). [`view_tab_ui`] draws the controls. Water, grid, the tiling preview of
-//! Flat 2D and the reference overlay switch the renderer features of V2 (the render bridge of
-//! terrane-app maps them onto `terrane-view`).
+//! the same value). [`view_tab_ui`] draws the controls. Water, grid, the tiling preview and the
+//! map look of Flat 2D and the reference overlay switch the renderer features of V2 (the render
+//! bridge of terrane-app maps them onto `terrane-view`).
 
 use egui::Ui;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ pub enum DisplayMode {
     Albedo,
     /// Height as a colour ramp.
     HeightRamp,
+    /// A topographic map on the terrain: height tints, brown contours, soft relief, the sea in
+    /// pale blue (V2).
+    Topographic,
     /// Slope as a colour ramp.
     Slope,
     /// Sky visibility only.
@@ -45,10 +48,11 @@ pub enum DisplayMode {
 
 impl DisplayMode {
     /// Every mode in menu order.
-    pub const ALL: [DisplayMode; 11] = [
+    pub const ALL: [DisplayMode; 12] = [
         DisplayMode::Lit,
         DisplayMode::Albedo,
         DisplayMode::HeightRamp,
+        DisplayMode::Topographic,
         DisplayMode::Slope,
         DisplayMode::Ao,
         DisplayMode::Shadow,
@@ -65,6 +69,7 @@ impl DisplayMode {
             DisplayMode::Lit => "Lit",
             DisplayMode::Albedo => "Albedo",
             DisplayMode::HeightRamp => "Height ramp",
+            DisplayMode::Topographic => "Topographic",
             DisplayMode::Slope => "Slope",
             DisplayMode::Ao => "AO",
             DisplayMode::Shadow => "Shadow",
@@ -121,6 +126,8 @@ pub struct ViewOptions {
     pub reference: bool,
     /// Flat 2D repeats the terrain and marks the tile borders (tiling preview, V2).
     pub tiling: bool,
+    /// Flat 2D draws the Topographic look instead of the lit terrain (a map, V2).
+    pub map_look: bool,
 }
 
 impl Default for ViewOptions {
@@ -138,6 +145,7 @@ impl Default for ViewOptions {
             grid: false,
             reference: false,
             tiling: false,
+            map_look: false,
         }
     }
 }
@@ -187,6 +195,12 @@ impl ViewOptions {
 
 /// Draw the View tab; returns true when a value changed.
 pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
+    view_tab_ui_with(ui, v, None)
+}
+
+/// [`view_tab_ui`] with the source of the water on screen (HA1): `water_from` is the note
+/// "Water from <node>" shown under the Water switch while it is on.
+pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, water_from: Option<&str>) -> bool {
     let before = *v;
     controls::section_header(ui, "Display");
     let modes = DisplayMode::available_modes();
@@ -234,8 +248,15 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
         .decimals(2)
         .suffix("\u{d7}"),
     );
-    controls::checkbox(ui, &mut v.water, "Water")
-        .on_hover_text("Shows a viewed water depth as water on the terrain.");
+    controls::checkbox(ui, &mut v.water, "Water").on_hover_text(
+        "Shows water on the terrain: a viewed water depth, or the water depth of the node whose \
+         height is viewed.",
+    );
+    if before.water
+        && let Some(note) = water_from
+    {
+        water_note(ui, note);
+    }
     controls::checkbox(ui, &mut v.grid, "Grid").on_hover_text("Draws grid lines on the terrain.");
     controls::checkbox(ui, &mut v.reference, "Reference overlay")
         .on_hover_text("Shows the reference image (Terrain > Reference overlay).");
@@ -244,9 +265,25 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
         controls::checkbox(ui, &mut v.tiling, "Tiling preview")
             .on_hover_text("Repeats the terrain to check that its edges meet.")
             .on_disabled_hover_text("Tiling preview: only in the Flat 2D display mode.");
+        controls::checkbox(ui, &mut v.map_look, "Map look")
+            .on_hover_text("Draws the map as in the Topographic display mode.")
+            .on_disabled_hover_text("Map look: only in the Flat 2D display mode.");
     });
     *v = v.clamped();
     *v != before
+}
+
+/// The secondary caption under the Water switch.
+fn water_note(ui: &mut Ui, note: &str) {
+    let t = terrane_ui_kit::theme::tokens(ui.ctx());
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(note)
+                .font(terrane_ui_kit::fonts::TextRole::Caption.font())
+                .color(t.text_secondary),
+        )
+        .selectable(false),
+    );
 }
 
 /// The inspector's View tab (plan 4 "Inspector tabs"): [`view_tab_ui`] on the viewport's shared
@@ -256,12 +293,21 @@ pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
 ///
 /// The app installs this as `InspectorTabs::view` (terrane-app `panels::install_tabs`).
 pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
+    shared_view_tab_ui_with(ui, ext, None)
+}
+
+/// [`shared_view_tab_ui`] with the source of the water on screen (see [`view_tab_ui_with`]).
+pub fn shared_view_tab_ui_with(
+    ui: &mut Ui,
+    ext: &mut Extensions,
+    water_from: Option<&str>,
+) -> bool {
     let Some(mut s) = ext.get::<crate::ViewState>().copied() else {
         controls::label(ui, "The viewport is not open.");
         return false;
     };
     let mut v = s.view;
-    if !view_tab_ui(ui, &mut v) {
+    if !view_tab_ui_with(ui, &mut v, water_from) {
         return false;
     }
     s.view = v;
@@ -276,8 +322,8 @@ mod tests {
     #[test]
     fn modes_have_labels_and_availability() {
         assert_eq!(DisplayMode::default(), DisplayMode::Lit);
-        assert_eq!(DisplayMode::ALL.len(), 11);
-        assert_eq!(DisplayMode::available_modes().len(), 11);
+        assert_eq!(DisplayMode::ALL.len(), 12);
+        assert_eq!(DisplayMode::available_modes().len(), 12);
         for m in DisplayMode::ALL {
             assert_eq!(DisplayMode::from_label(m.label()), Some(m));
         }
@@ -289,6 +335,23 @@ mod tests {
         assert!(DisplayMode::Flat2d.available());
         assert!(DisplayMode::MaskOverlay.available());
         assert!(DisplayMode::ContourOverlay.available());
+        assert_eq!(DisplayMode::Topographic.label(), "Topographic");
+        assert_eq!(
+            DisplayMode::from_label("topographic"),
+            Some(DisplayMode::Topographic)
+        );
+    }
+
+    #[test]
+    fn topographic_follows_the_height_ramp_in_the_menu() {
+        let labels: Vec<&str> = DisplayMode::available_modes()
+            .iter()
+            .map(|m| m.label())
+            .collect();
+        let ramp = labels.iter().position(|l| *l == "Height ramp");
+        assert_eq!(ramp.map(|i| labels[i + 1]), Some("Topographic"));
+        let j = serde_json::to_value(DisplayMode::Topographic).unwrap();
+        assert_eq!(j, "topographic");
     }
 
     #[test]
@@ -310,7 +373,7 @@ mod tests {
         assert_eq!(v.exaggeration, 4.0);
         assert_eq!(v.mode, DisplayMode::Flat2d);
         let d = ViewOptions::default();
-        assert!(!d.water && !d.grid && !d.reference && !d.tiling);
+        assert!(!d.water && !d.grid && !d.reference && !d.tiling && !d.map_look);
         assert!(!d.light_maps_differ(&ViewOptions { fog: 0.5, ..d }));
         assert!(d.light_maps_differ(&ViewOptions {
             sun_elevation_deg: 10.0,
@@ -336,6 +399,32 @@ mod tests {
         let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
         assert!(reg.by_label("Display mode").is_some());
         assert!(reg.by_label("Sun azimuth").is_some());
+    }
+
+    /// Height of the View tab drawn with `water` and the note `note`.
+    fn tab_height(water: bool, note: Option<&str>) -> f32 {
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions {
+            water,
+            ..ViewOptions::default()
+        };
+        let mut h = 0.0;
+        crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            assert!(!view_tab_ui_with(ui, &mut v, note));
+            h = ui.min_rect().height();
+        });
+        let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        assert!(reg.undersized_targets().is_empty(), "HIG rule 2");
+        h
+    }
+
+    #[test]
+    fn the_water_note_shows_only_with_water_on() {
+        let bare = tab_height(true, None);
+        assert_eq!(bare, tab_height(false, None));
+        assert!(tab_height(true, Some("Water from Water Bodies")) > bare);
+        // Water off: no note, whatever the source
+        assert_eq!(tab_height(false, Some("Water from Water Bodies")), bare);
     }
 
     /// Clicks the control labelled `label` in [`view_tab_ui`]; returns whether a value changed.
@@ -388,6 +477,19 @@ mod tests {
             assert!(click_in_view_tab(&mut v, label), "{label}");
             assert!(get(&v), "{label}");
         }
+    }
+
+    #[test]
+    fn the_map_look_works_only_in_flat_2d() {
+        let mut v = ViewOptions::default();
+        assert!(!click_in_view_tab(&mut v, "Map look"));
+        assert!(!v.map_look);
+        let mut v = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            ..ViewOptions::default()
+        };
+        assert!(click_in_view_tab(&mut v, "Map look"));
+        assert!(v.map_look);
     }
 
     #[test]

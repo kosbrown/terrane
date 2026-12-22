@@ -112,138 +112,214 @@ fn f(v: f64) -> ParamValue {
     ParamValue::Float(v)
 }
 
+/// A style of [`STYLES`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    LayeredRock,
+    JointedRock,
+    Weathered,
+    SedimentSoft,
+    Alpine,
+    DesertRock,
+}
+
+impl Style {
+    /// The style of an option id of [`STYLES`].
+    pub fn from_id(id: &str) -> Result<Self, NodeError> {
+        Ok(match id {
+            "layered_rock" => Style::LayeredRock,
+            "jointed_rock" => Style::JointedRock,
+            "weathered" => Style::Weathered,
+            "sediment_soft" => Style::SedimentSoft,
+            "alpine" => Style::Alpine,
+            "desert_rock" => Style::DesertRock,
+            other => {
+                return Err(NodeError::bad_param(
+                    "style",
+                    format!("unknown style `{other}`"),
+                ));
+            }
+        })
+    }
+}
+
+/// The parameters a style sets on one stage.
+type Set = Vec<(&'static str, ParamValue)>;
+/// A stage of a recipe: its spec and the parameters the style sets.
+type RawStage = (&'static NodeSpec, Set);
+
+fn layers(set: Set) -> RawStage {
+    (&rock_layers::SPEC, set)
+}
+fn joints(set: Set) -> RawStage {
+    (&rock_joints::SPEC, set)
+}
+fn smooth(set: Set) -> RawStage {
+    (&deposit_smooth::SPEC, set)
+}
+fn detail(set: Set) -> RawStage {
+    (&fine_detail::SPEC, set)
+}
+fn terraces(set: Set) -> RawStage {
+    (&step_terraces::SPEC, set)
+}
+
 /// The stages of the style: `(spec, normalised params)` in order.
 pub fn stages(p: &Params) -> Result<Vec<(&'static NodeSpec, Params)>, NodeError> {
-    let style = p.choice("style")?.to_string();
+    let style_id = p.choice("style")?;
     let s = p.float("scale")?;
     if !(s.is_finite() && s > 0.0) {
         return Err(NodeError::bad_param("scale", "must be positive"));
     }
     let a = p.float("age")?.clamp(0.0, 1.0);
     let seed = p.seed("seed")?;
-    type Set = Vec<(&'static str, ParamValue)>;
-    let layers = |set: Set| (&rock_layers::SPEC, set);
-    let joints = |set: Set| (&rock_joints::SPEC, set);
-    let smooth = |set: Set| (&deposit_smooth::SPEC, set);
-    let detail = |set: Set| (&fine_detail::SPEC, set);
-    let terraces = |set: Set| (&step_terraces::SPEC, set);
-    let raw: Vec<(&'static NodeSpec, Set)> = match style.as_str() {
-        "layered_rock" => vec![
-            layers(vec![
-                ("thickness", f(s)),
-                ("variation", f(0.5)),
-                ("hard_ratio", f(0.45)),
-                ("riser", f(0.85 - 0.4 * a)),
-                ("tilt", f(4.0)),
-                ("fold_amount", f(1.5 * s)),
-                ("fold_scale", f(60.0 * s)),
-                ("distortion", f(0.2 * s)),
-            ]),
-            smooth(vec![
-                ("radius", f(s * (0.3 + 1.5 * a))),
-                ("slope_limit", f(30.0)),
-            ]),
-            detail(vec![
-                ("scale", f(0.75 * s)),
-                ("amplitude", f(0.04 * s)),
-                ("slope_scale", f(0.8)),
-            ]),
-        ],
-        "jointed_rock" => vec![
-            joints(vec![
-                ("sets", ParamValue::Int(2)),
-                ("spacing", f(1.5 * s)),
-                ("stretch", f(3.0)),
-                ("crack_width", f(0.08 * s)),
-                ("crack_depth", f(0.12 * s)),
-                ("block_offset", f(0.08 * s)),
-                ("block_tilt", f(4.0)),
-            ]),
-            detail(vec![("scale", f(0.5 * s)), ("amplitude", f(0.03 * s))]),
-        ],
-        "weathered" => vec![
-            joints(vec![
-                ("sets", ParamValue::Int(3)),
-                ("set_angle", f(60.0)),
-                ("spacing", f(1.2 * s)),
-                ("stretch", f(2.0)),
-                ("crack_width", f(0.12 * s * (1.0 + a))),
-                ("crack_depth", f(0.1 * s)),
-                ("block_offset", f(0.05 * s)),
-                ("block_tilt", f(6.0)),
-            ]),
-            smooth(vec![
-                ("radius", f(s * (0.4 + 1.6 * a))),
-                ("slope_limit", f(35.0)),
-            ]),
-            detail(vec![
-                ("scale", f(0.6 * s)),
-                ("amplitude", f(0.03 * s)),
-                ("roughness", f(0.6)),
-            ]),
-        ],
-        "sediment_soft" => vec![
-            terraces(vec![
-                ("step", f(0.4 * s)),
-                ("sharpness", f(0.1 + 0.3 * (1.0 - a))),
-                ("level_noise", f(0.15 * s)),
-                ("noise_scale", f(15.0 * s)),
-            ]),
-            smooth(vec![
-                ("radius", f(s * (0.8 + 2.0 * a))),
-                ("slope_limit", f(25.0)),
-            ]),
-            detail(vec![
-                ("scale", f(0.4 * s)),
-                ("amplitude", f(0.01 * s)),
-                ("slope_scale", f(0.3)),
-            ]),
-        ],
-        "alpine" => vec![
-            joints(vec![
-                ("sets", ParamValue::Int(2)),
-                ("spacing", f(2.0 * s)),
-                ("stretch", f(4.0)),
-                ("crack_width", f(0.1 * s)),
-                ("crack_depth", f(0.2 * s)),
-                ("block_offset", f(0.15 * s)),
-                ("block_tilt", f(10.0)),
-            ]),
-            detail(vec![
-                ("kind", ParamValue::Enum("ridged".into())),
-                ("scale", f(1.2 * s)),
-                ("amplitude", f(0.1 * s * (1.0 - 0.5 * a))),
-                ("slope_scale", f(1.0)),
-            ]),
-        ],
-        "desert_rock" => vec![
-            layers(vec![
-                ("thickness", f(0.8 * s)),
-                ("hard_ratio", f(0.6)),
-                ("riser", f(0.95 - 0.3 * a)),
-                ("tilt", f(2.0)),
-                ("fold_amount", f(0.5 * s)),
-                ("fold_scale", f(80.0 * s)),
-                ("distortion", f(0.1 * s)),
-            ]),
-            joints(vec![
-                ("sets", ParamValue::Int(2)),
-                ("spacing", f(3.0 * s)),
-                ("stretch", f(1.5)),
-                ("crack_width", f(0.06 * s)),
-                ("crack_depth", f(0.15 * s)),
-                ("block_offset", f(0.02 * s)),
-                ("block_tilt", f(1.0)),
-            ]),
-            smooth(vec![("radius", f(s * (0.2 + a))), ("slope_limit", f(28.0))]),
-        ],
-        other => {
-            return Err(NodeError::bad_param(
-                "style",
-                format!("unknown style `{other}`"),
-            ));
-        }
+    let raw = match Style::from_id(style_id)? {
+        Style::LayeredRock => layered_rock_stages(s, a),
+        Style::JointedRock => jointed_rock_stages(s),
+        Style::Weathered => weathered_stages(s, a),
+        Style::SedimentSoft => sediment_soft_stages(s, a),
+        Style::Alpine => alpine_stages(s, a),
+        Style::DesertRock => desert_rock_stages(s, a),
     };
+    normalize_stages(raw, p, seed)
+}
+
+/// The recipes below take the scale `s` (metres) and the age `a` (0..1); their numbers are the
+/// recipe data of the table in the module docs.
+fn layered_rock_stages(s: f64, a: f64) -> Vec<RawStage> {
+    vec![
+        layers(vec![
+            ("thickness", f(s)),
+            ("variation", f(0.5)),
+            ("hard_ratio", f(0.45)),
+            ("riser", f(0.85 - 0.4 * a)),
+            ("tilt", f(4.0)),
+            ("fold_amount", f(1.5 * s)),
+            ("fold_scale", f(60.0 * s)),
+            ("distortion", f(0.2 * s)),
+        ]),
+        smooth(vec![
+            ("radius", f(s * (0.3 + 1.5 * a))),
+            ("slope_limit", f(30.0)),
+        ]),
+        detail(vec![
+            ("scale", f(0.75 * s)),
+            ("amplitude", f(0.04 * s)),
+            ("slope_scale", f(0.8)),
+        ]),
+    ]
+}
+
+fn jointed_rock_stages(s: f64) -> Vec<RawStage> {
+    vec![
+        joints(vec![
+            ("sets", ParamValue::Int(2)),
+            ("spacing", f(1.5 * s)),
+            ("stretch", f(3.0)),
+            ("crack_width", f(0.08 * s)),
+            ("crack_depth", f(0.12 * s)),
+            ("block_offset", f(0.08 * s)),
+            ("block_tilt", f(4.0)),
+        ]),
+        detail(vec![("scale", f(0.5 * s)), ("amplitude", f(0.03 * s))]),
+    ]
+}
+
+fn weathered_stages(s: f64, a: f64) -> Vec<RawStage> {
+    vec![
+        joints(vec![
+            ("sets", ParamValue::Int(3)),
+            ("set_angle", f(60.0)),
+            ("spacing", f(1.2 * s)),
+            ("stretch", f(2.0)),
+            ("crack_width", f(0.12 * s * (1.0 + a))),
+            ("crack_depth", f(0.1 * s)),
+            ("block_offset", f(0.05 * s)),
+            ("block_tilt", f(6.0)),
+        ]),
+        smooth(vec![
+            ("radius", f(s * (0.4 + 1.6 * a))),
+            ("slope_limit", f(35.0)),
+        ]),
+        detail(vec![
+            ("scale", f(0.6 * s)),
+            ("amplitude", f(0.03 * s)),
+            ("roughness", f(0.6)),
+        ]),
+    ]
+}
+
+fn sediment_soft_stages(s: f64, a: f64) -> Vec<RawStage> {
+    vec![
+        terraces(vec![
+            ("step", f(0.4 * s)),
+            ("sharpness", f(0.1 + 0.3 * (1.0 - a))),
+            ("level_noise", f(0.15 * s)),
+            ("noise_scale", f(15.0 * s)),
+        ]),
+        smooth(vec![
+            ("radius", f(s * (0.8 + 2.0 * a))),
+            ("slope_limit", f(25.0)),
+        ]),
+        detail(vec![
+            ("scale", f(0.4 * s)),
+            ("amplitude", f(0.01 * s)),
+            ("slope_scale", f(0.3)),
+        ]),
+    ]
+}
+
+fn alpine_stages(s: f64, a: f64) -> Vec<RawStage> {
+    vec![
+        joints(vec![
+            ("sets", ParamValue::Int(2)),
+            ("spacing", f(2.0 * s)),
+            ("stretch", f(4.0)),
+            ("crack_width", f(0.1 * s)),
+            ("crack_depth", f(0.2 * s)),
+            ("block_offset", f(0.15 * s)),
+            ("block_tilt", f(10.0)),
+        ]),
+        detail(vec![
+            ("kind", ParamValue::Enum("ridged".into())),
+            ("scale", f(1.2 * s)),
+            ("amplitude", f(0.1 * s * (1.0 - 0.5 * a))),
+            ("slope_scale", f(1.0)),
+        ]),
+    ]
+}
+
+fn desert_rock_stages(s: f64, a: f64) -> Vec<RawStage> {
+    vec![
+        layers(vec![
+            ("thickness", f(0.8 * s)),
+            ("hard_ratio", f(0.6)),
+            ("riser", f(0.95 - 0.3 * a)),
+            ("tilt", f(2.0)),
+            ("fold_amount", f(0.5 * s)),
+            ("fold_scale", f(80.0 * s)),
+            ("distortion", f(0.1 * s)),
+        ]),
+        joints(vec![
+            ("sets", ParamValue::Int(2)),
+            ("spacing", f(3.0 * s)),
+            ("stretch", f(1.5)),
+            ("crack_width", f(0.06 * s)),
+            ("crack_depth", f(0.15 * s)),
+            ("block_offset", f(0.02 * s)),
+            ("block_tilt", f(1.0)),
+        ]),
+        smooth(vec![("radius", f(s * (0.2 + a))), ("slope_limit", f(28.0))]),
+    ]
+}
+
+/// Each stage's params: its defaults, the recipe values, the common settings of the style
+/// and its own seed from the style's `seed`; normalised by the stage's spec.
+fn normalize_stages(
+    raw: Vec<RawStage>,
+    p: &Params,
+    seed: u64,
+) -> Result<Vec<(&'static NodeSpec, Params)>, NodeError> {
     let mut out = Vec::with_capacity(raw.len());
     for (k, (spec, set)) in raw.into_iter().enumerate() {
         let mut q = Params::defaults(spec.params);

@@ -28,11 +28,12 @@
 //! decodes its tiles in parallel through `ops::par` and resamples with `ops::resample`.
 
 use crate::error::NodeError;
+use crate::eval::lock_unpoisoned;
 use crate::eval::threads::{IoThreads, IoTicket};
 use crate::field::{Field, FieldKind, Unit};
 use crate::ops::par;
 use crate::ops::resample::{Filter, resample};
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 use crate::tile::codec::{self, Codec, CodecError, TileHeader};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -40,7 +41,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use thiserror::Error;
 
 /// Name of the manifest file in a store directory.
@@ -397,7 +398,7 @@ impl StoreManifest {
     /// The finest level whose pixel size is at most `px` (level 0 for finer requests).
     pub fn lod_for_px(&self, px: f64) -> u8 {
         let mut l = 0;
-        while l + 1 < self.lods && self.lod_px(l + 1) <= px * (1.0 + 1e-9) {
+        while l + 1 < self.lods && self.lod_px(l + 1) <= px * (1.0 + PX_RATIO_EPS) {
             l += 1;
         }
         l
@@ -568,10 +569,6 @@ struct Inner {
     tmp_seq: AtomicU64,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// An encoded write that holds its disk reservation.
 struct Prepared {
     key: TileKey,
@@ -657,7 +654,7 @@ impl TileStore {
             }
         }
         let s = Self::from_parts(dir, m, opts, tiles, gen_);
-        lock(&s.inner.state).disk_bytes = disk;
+        lock_unpoisoned(&s.inner.state).disk_bytes = disk;
         Ok(s)
     }
 
@@ -707,12 +704,12 @@ impl TileStore {
 
     /// The current `complete` flag.
     pub fn is_complete(&self) -> bool {
-        *lock(&self.inner.complete)
+        *lock_unpoisoned(&self.inner.complete)
     }
 
     /// Sets the `complete` flag and rewrites the manifest atomically.
     pub fn set_complete(&self, complete: bool) -> Result<(), TileError> {
-        let mut c = lock(&self.inner.complete);
+        let mut c = lock_unpoisoned(&self.inner.complete);
         let mut m = self.inner.m.clone();
         m.complete = complete;
         write_manifest(&self.inner.dir, &m)?;
@@ -801,7 +798,7 @@ impl TileStore {
         let path = self.tile_path(k)?;
         let bytes = Arc::new(bytes);
         let len = bytes.len() as u64;
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         // An overwrite replaces the old file: only the growth counts against the cap (the
         // temporary file exists next to the old one for a moment).
         let replaced = st.tiles.get(&k).map_or(0, |e| e.file_bytes);
@@ -863,12 +860,12 @@ impl TileStore {
 
     /// Writes queued or running.
     pub fn pending_writes(&self) -> usize {
-        lock(&self.inner.state).in_flight
+        lock_unpoisoned(&self.inner.state).in_flight
     }
 
     /// Waits until at most `n` writes are pending. Never call it from a pool job.
     pub fn wait_pending_at_most(&self, n: usize) {
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         while st.in_flight > n {
             st = self.inner.idle.wait(st).unwrap_or_else(|e| e.into_inner());
         }
@@ -887,7 +884,7 @@ impl TileStore {
         let layer = self.layer_spec(k.layer)?;
         let path = self.tile_path(k)?;
         let (gen_, pending) = {
-            let mut st = lock(&self.inner.state);
+            let mut st = lock_unpoisoned(&self.inner.state);
             if let Some(f) = st.lru.get(&k) {
                 st.hits += 1;
                 return Ok(f);
@@ -927,7 +924,7 @@ impl TileStore {
         field.unit = layer.unit;
         codec::decode_tile_into(&bytes, field.data_mut()).map_err(corrupt)?;
         let f = Arc::new(field);
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         if st.tiles.get(&k).map(|e| e.latest) == Some(gen_) {
             st.lru.insert(k, Arc::clone(&f));
         }
@@ -1006,7 +1003,7 @@ impl TileStore {
 
     /// True if the tile exists (committed or being written).
     pub fn has_tile(&self, k: TileKey) -> bool {
-        lock(&self.inner.state).tiles.contains_key(&k)
+        lock_unpoisoned(&self.inner.state).tiles.contains_key(&k)
     }
 
     /// Tiles `[tx, ty]` of a layer and level whose file is on disk (writes in flight excluded),
@@ -1016,7 +1013,7 @@ impl TileStore {
         if lod >= self.inner.m.lods {
             return Err(TileError::BadKey(format!("no level {lod}")));
         }
-        let st = lock(&self.inner.state);
+        let st = lock_unpoisoned(&self.inner.state);
         let mut v: Vec<[u32; 2]> = st
             .tiles
             .iter()
@@ -1030,7 +1027,7 @@ impl TileStore {
     /// Sets the reference count of a tile (the number of reads still planned). 0 deletes it.
     pub fn set_refs(&self, k: TileKey, n: u32) -> Result<(), TileError> {
         self.tile_region(k)?;
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         if n == 0 {
             st.refs.remove(&k);
             self.delete_locked(&mut st, k)
@@ -1043,7 +1040,7 @@ impl TileStore {
     /// Adds `n` references to a tile.
     pub fn add_refs(&self, k: TileKey, n: u32) -> Result<u32, TileError> {
         self.tile_region(k)?;
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         if n == 0 {
             return Ok(st.refs.get(&k).copied().unwrap_or(0));
         }
@@ -1054,12 +1051,16 @@ impl TileStore {
 
     /// The reference count of a tile (0 if none were set).
     pub fn refs(&self, k: TileKey) -> u32 {
-        lock(&self.inner.state).refs.get(&k).copied().unwrap_or(0)
+        lock_unpoisoned(&self.inner.state)
+            .refs
+            .get(&k)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Drops one reference. At 0 the tile is deleted from RAM and disk. Returns the count left.
     pub fn release(&self, k: TileKey) -> Result<u32, TileError> {
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         // A zero count (from `add_refs(k, 0)`) means no references, like a missing one.
         let Some(r) = st.refs.get_mut(&k).filter(|r| **r > 0) else {
             return Err(TileError::NoRefs(format!("{k:?}")));
@@ -1076,7 +1077,7 @@ impl TileStore {
     /// Deletes a tile from RAM and disk (a write in flight is discarded when it finishes).
     pub fn remove_tile(&self, k: TileKey) -> Result<(), TileError> {
         self.tile_region(k)?;
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         st.refs.remove(&k);
         self.delete_locked(&mut st, k)
     }
@@ -1100,7 +1101,7 @@ impl TileStore {
 
     /// Drops every tile from the RAM cache (files stay).
     pub fn clear_ram(&self) {
-        let mut st = lock(&self.inner.state);
+        let mut st = lock_unpoisoned(&self.inner.state);
         let cap = st.lru.cap;
         let ev = st.lru.evictions;
         st.lru = Lru::new(cap);
@@ -1109,7 +1110,7 @@ impl TileStore {
 
     /// Counters.
     pub fn stats(&self) -> StoreStats {
-        let st = lock(&self.inner.state);
+        let st = lock_unpoisoned(&self.inner.state);
         StoreStats {
             ram_bytes: st.lru.used,
             ram_tiles: st.lru.map.len(),
@@ -1176,7 +1177,7 @@ fn finish(inner: &Inner, p: Prepared) -> Result<(), TileError> {
         }
         Ok::<(), std::io::Error>(())
     })();
-    let mut st = lock(&inner.state);
+    let mut st = lock_unpoisoned(&inner.state);
     st.in_flight -= 1;
     st.disk_bytes -= len;
     let newest = st.tiles.get(&p.key).map(|e| e.latest) == Some(p.gen_);

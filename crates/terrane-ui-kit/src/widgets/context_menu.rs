@@ -85,9 +85,9 @@ pub fn context_menu(
     let mut add = Some(add);
     let mut clicked = None;
     let escape = ui.input(|i| i.key_pressed(Key::Escape));
-    // Pointer: egui's context menu at the pointer.
-    let pointer_popup = Popup::context_menu(response);
-    let pointer_id = pointer_popup.get_id();
+    // Pointer: egui's context menu at the pointer, under its own id (see `pointer_menu_id`).
+    let pointer_id = pointer_menu_id(response);
+    let pointer_popup = Popup::context_menu(response).id(pointer_id);
     let pointer_shown = pointer_popup.show(|ui| {
         if let Some(f) = add.take() {
             let mut m = MenuUi {
@@ -140,5 +140,16 @@ pub fn context_menu(
 /// Whether a context menu of `response` is open (pointer or keyboard).
 pub fn is_open(ui: &Ui, response: &Response) -> bool {
     let kb_id = Id::unique(("terrane-ui-kit::kb-context-menu", response.id));
-    response.context_menu_opened() || Popup::is_id_open(ui.ctx(), kb_id)
+    Popup::is_id_open(ui.ctx(), pointer_menu_id(response)) || Popup::is_id_open(ui.ctx(), kb_id)
+}
+
+/// The id of the pointer context menu of `response`.
+///
+/// egui's `Popup::context_menu` uses the widget's default popup id, the same id as the widget's
+/// own menu or popover (`Popup::menu`, [`crate::widgets::popup_menu::PopupMenu`],
+/// [`crate::widgets::popover`]), and closes that id on every primary click. A dropdown with a
+/// context menu (every inspector parameter row) then never opened: the click opened the list
+/// and the context menu closed it again in the same pass. Its own id keeps the two apart.
+fn pointer_menu_id(response: &Response) -> Id {
+    response.id.with("terrane-ui-kit::context-menu")
 }

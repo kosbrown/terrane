@@ -86,7 +86,8 @@ pub static SPEC: NodeSpec = NodeSpec {
 /// The Fine Detail operation.
 #[derive(Clone, Debug)]
 pub struct DetailOp {
-    pub ridged: bool,
+    /// The `kind` parameter: smooth (standard) or ridged fBm.
+    pub mode: FbmMode,
     pub scale: f32,
     pub amplitude: f32,
     pub roughness: f32,
@@ -111,7 +112,11 @@ impl DetailOp {
             return Err(NodeError::bad_param("scale", "must be positive"));
         }
         Ok(Self {
-            ridged: p.choice("kind")? == "ridged",
+            mode: if p.choice("kind")? == "ridged" {
+                FbmMode::Ridged
+            } else {
+                FbmMode::Standard
+            },
             scale,
             amplitude: p.float32("amplitude")?,
             roughness: p.float32("roughness")?.clamp(0.0, 1.0),
@@ -137,13 +142,8 @@ impl SurfaceOp for DetailOp {
         let [ox, oy] = offset_in(h, &r, "height")?;
         let n = octaves_for(self.scale as f64, detail_px);
         let noise = if n > 0 {
-            let mode = if self.ridged {
-                FbmMode::Ridged
-            } else {
-                FbmMode::Standard
-            };
             Some(noise_field(
-                &fbm(self.seed, SALT, mode, self.scale, n, self.roughness)?,
+                &fbm(self.seed, SALT, self.mode, self.scale, n, self.roughness)?,
                 r,
             )?)
         } else {

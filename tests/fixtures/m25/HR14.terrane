@@ -1,0 +1,201 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 7,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Cirque",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "cirque"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Valley Head",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "valley_head"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          220.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Badlands",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "badlands"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          440.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Plate Field",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "plate_field"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          660.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Basalt Columns",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "basalt_columns"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          880.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Basalt Columns Fine",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "basalt_columns"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          },
+          "detail_scale": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 600.0
+          }
+        },
+        "pos": [
+          1100.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Cirque Turned",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "cirque"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 140.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          }
+        },
+        "pos": [
+          1320.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      }
+    ]
+  },
+  "name": "HR14 new landform kinds",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

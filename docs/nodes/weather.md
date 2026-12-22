@@ -33,7 +33,13 @@ or alone on any colour map.
   it settles (default 800 m). Ten times shorter on full deposit and in lakes.
 - **Settling slope** (Transport): without a `deposit` input, ground flatter than this counts as
   deposit; without a `wear` input, ground steeper than this picks up (default 8°).
-- **Flow focus** (Transport): MFD exponent (default 1.1). Higher values give narrow trails.
+- **Flow spread** (Transport): how the water divides among the lower neighbours.
+  - *Adaptive* (default since M2.5, HR8): the MFD exponent of each cell follows its steepest
+    downhill slope, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007). Trails stay narrow on
+    steep ground and fan out on flats.
+  - *Fixed*: one exponent everywhere, Flow focus (the result before M2.5 bit for bit).
+- **Flow focus** (Transport, shown with Flow spread Fixed): MFD exponent (default 1.1). Higher
+  values give narrow trails.
 - **Strength** (Look): how much the moved pigment covers the colour (default 1). 0 keeps the
   input colour.
 - **Height guide**, **Simulation resolution** (Simulation).
@@ -45,7 +51,11 @@ of picked-up material that left over the edge of the simulated area.
 How it is computed (plan 3.18):
 
 1. `prepare` at S: priority flood from the edges, D8 routing with integer flat routing, MFD
-   weights (`ops::flow`), cells in topological order (every cell before the cells it feeds).
+   weights (`ops::flow`; Freeman 1991 with the contour lengths of Quinn et al. 1991; with Flow
+   spread Adaptive the exponent per cell of Qin, Zhu, Pei, Li, Zhou and Yang 2007, "An
+   adaptive approach to selecting a flow-partition exponent for a multiple-flow-direction
+   algorithm", IJGIS 21(4)), cells in topological order (every cell before the cells it
+   feeds).
 2. Every cell holds one unit of surface material with its colour. Water picks up the share
    `p = pickup * w` (w = wear, or steepness from the settling slope). The load arriving at a
    cell settles with the share `d = 1 - exp(-px (1 + 9 s) / travel)` (s = deposit, or flatness,

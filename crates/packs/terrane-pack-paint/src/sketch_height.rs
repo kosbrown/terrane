@@ -49,7 +49,9 @@ use terrane_core::noise::fbm::{Basis, Fbm, FbmMode, FbmPlan};
 use terrane_core::noise::value::{Grid, NoiseKey, WPos};
 use terrane_core::ops::hash::combine_seeds;
 use terrane_core::ops::par;
-use terrane_core::paint::{PaintLayer, PaintOp, coverage, segment_distance};
+use terrane_core::paint::{
+    BBoxIndex, PaintLayer, PaintOp, SparseBake, Stroke, coverage, segment_distance,
+};
 use terrane_core::params::{ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
@@ -329,17 +331,16 @@ pub fn render(
     } else {
         None
     };
-    let grid = match plan {
-        Some(_) => Some(Grid::from_region(&r)?),
+    let naturalize = match plan {
+        Some(plan) => Some(Naturalize {
+            plan,
+            grid: Grid::from_region(&r)?,
+            k: s.naturalize * NATURALIZE_GAIN,
+        }),
         None => None,
     };
     let index = layer.index();
     let w = r.w as usize;
-    let [ix0, iy0] = r.world_px();
-    let px = r.px;
-    let bg = layer.background;
-    let profile = s.profile;
-    let k = s.naturalize * NATURALIZE_GAIN;
     let h0_all = start.data();
     par::for_rows_mut(&mut out, |rows, band| {
         if cancel.is_set() || w == 0 {
@@ -347,119 +348,193 @@ pub fn render(
         }
         let first = rows.start as usize * w;
         let h0_band = &h0_all[first..first + band.len()];
-        // 1. The bake as an offset over the start height.
+        let rows = BandRows { r, rows };
         if let Some(b) = layer.bake() {
-            for y in rows.clone() {
-                let o = (y - rows.start) as usize * w;
-                let iy = iy0 + y as i64;
-                let row = &mut band[o..o + w];
-                for (x, v) in row.iter_mut().enumerate() {
-                    let bv = if b.px() == px {
-                        b.value_at_index(ix0 + x as i64, iy, bg)
-                    } else {
-                        let c = DVec2::new(
-                            ((ix0 + x as i64) as f64 + 0.5) * px,
-                            (iy as f64 + 0.5) * px,
-                        );
-                        b.sample(c, bg)
-                    };
-                    if bv != bg {
-                        *v = (*v as f64 + (bv as f64 - bg as f64)) as f32;
-                    }
-                }
-            }
+            add_bake_offset(band, &rows, b, layer.background);
         }
-        // 2. Strokes in order. `wt` is the naturalize weight: Flatten and Paint strokes move
-        // it towards 0 (flat stays flat), every other op towards 1.
-        let mut wt = if plan.is_some() {
+        let mut wt = if naturalize.is_some() {
             vec![1.0f32; band.len()]
         } else {
             Vec::new()
         };
-        let band_rect = rows_rect(&r, &rows);
-        let mut segs: Vec<(DVec2, DVec2)> = Vec::new();
-        for si in index.query(&band_rect) {
-            let Some(st) = layer.strokes().get(si) else {
-                continue;
-            };
-            segs.clear();
-            for kk in 0..st.segment_count() {
-                let sb = st.segment_bbox(kk);
-                if sb.min.y <= band_rect.max.y && band_rect.min.y <= sb.max.y {
-                    segs.push(st.segment(kk));
-                }
-            }
-            if segs.is_empty() {
-                continue;
-            }
-            let bb = st.bbox();
-            let (sx0, sx1) = index_span(bb.min.x, bb.max.x, px);
-            let (sy0, sy1) = index_span(bb.min.y, bb.max.y, px);
-            let x_lo = (sx0 - ix0).max(0);
-            let x_hi = (sx1 - ix0).min(r.w as i64 - 1);
-            let y_lo = (sy0 - iy0).max(rows.start as i64);
-            let y_hi = (sy1 - iy0).min(rows.end as i64 - 1);
-            if x_lo > x_hi || y_lo > y_hi {
-                continue;
-            }
-            let flat = if matches!(st.op, PaintOp::FlattenTo | PaintOp::Paint) {
-                0.0
-            } else {
-                1.0
-            };
-            for y in y_lo..=y_hi {
-                let cy = ((iy0 + y) as f64 + 0.5) * px;
-                let o = (y as usize - rows.start as usize) * w;
-                let row = &mut band[o..o + w];
-                let h0_row = &h0_band[o..o + w];
-                let mut wt_row = wt.get_mut(o..o + w);
-                for x in x_lo..=x_hi {
-                    let p = DVec2::new(((ix0 + x) as f64 + 0.5) * px, cy);
-                    let d = segs
-                        .iter()
-                        .map(|&(a, b)| segment_distance(p, a, b))
-                        .fold(f64::INFINITY, f64::min);
-                    let a = profile.cover(d / st.radius, st.hardness) * st.opacity;
-                    let xi = x as usize;
-                    row[xi] = apply(st.op, row[xi], st.value, h0_row[xi], a);
-                    if let Some(wr) = wt_row.as_deref_mut()
-                        && a > 0.0
-                    {
-                        let am = a.min(1.0);
-                        wr[xi] = (1.0 - am) * wr[xi] + am * flat;
-                    }
-                }
-            }
-        }
-        // 3. Naturalize: ridged detail scaled by the sketched height.
-        if let (Some(plan), Some(g)) = (&plan, &grid) {
-            let mut ps = vec![WPos::default(); w];
-            let mut n = vec![0.0f32; w];
-            for y in rows.clone() {
-                let o = (y - rows.start) as usize * w;
-                let row = &mut band[o..o + w];
-                let h0_row = &h0_band[o..o + w];
-                let wt_row = &wt[o..o + w];
-                if row.iter().zip(h0_row).all(|(v, h)| v == h) {
-                    continue;
-                }
-                for (x, p) in ps.iter_mut().enumerate() {
-                    *p = g.center(x as u32, y);
-                }
-                plan.eval_many(&ps, &mut n);
-                for (((v, &h), &nv), &wv) in row.iter_mut().zip(h0_row).zip(&n).zip(wt_row) {
-                    let d = *v - h;
-                    if d != 0.0 {
-                        *v += k * d * wv * nv;
-                    }
-                }
-            }
+        apply_strokes(band, h0_band, &mut wt, &rows, layer, &index, s.profile);
+        if let Some(nat) = &naturalize {
+            naturalize_band(band, h0_band, &wt, &rows, nat);
         }
     });
     if cancel.is_set() {
         return Err(NodeError::Cancelled);
     }
     Ok(out)
+}
+
+/// A band of rows of the region being rendered.
+struct BandRows {
+    r: Region,
+    rows: std::ops::Range<u32>,
+}
+
+impl BandRows {
+    /// Pixels per row.
+    fn w(&self) -> usize {
+        self.r.w as usize
+    }
+
+    /// Offset of row `y` (region row) in the band.
+    fn offset(&self, y: u32) -> usize {
+        (y - self.rows.start) as usize * self.w()
+    }
+}
+
+/// Step 3 settings: the detail noise, its grid and the gain `naturalize * NATURALIZE_GAIN`.
+struct Naturalize {
+    plan: FbmPlan,
+    grid: Grid,
+    k: f32,
+}
+
+/// Step 1: the bake as an offset over the start height (`bake - background`).
+fn add_bake_offset(band: &mut [f32], rows: &BandRows, b: &SparseBake, bg: f32) {
+    let (w, px) = (rows.w(), rows.r.px);
+    let [ix0, iy0] = rows.r.world_px();
+    for y in rows.rows.clone() {
+        let o = rows.offset(y);
+        let iy = iy0 + y as i64;
+        let row = &mut band[o..o + w];
+        for (x, v) in row.iter_mut().enumerate() {
+            let bv = if b.px() == px {
+                b.value_at_index(ix0 + x as i64, iy, bg)
+            } else {
+                let c = DVec2::new(((ix0 + x as i64) as f64 + 0.5) * px, (iy as f64 + 0.5) * px);
+                b.sample(c, bg)
+            };
+            if bv != bg {
+                *v = (*v as f64 + (bv as f64 - bg as f64)) as f32;
+            }
+        }
+    }
+}
+
+/// Step 2: the strokes in order. `wt` is the naturalize weight (empty without naturalize):
+/// every stroke blends it towards [`naturalize_target`].
+fn apply_strokes(
+    band: &mut [f32],
+    h0_band: &[f32],
+    wt: &mut [f32],
+    rows: &BandRows,
+    layer: &PaintLayer,
+    index: &BBoxIndex,
+    profile: Profile,
+) {
+    let (w, px) = (rows.w(), rows.r.px);
+    let [ix0, iy0] = rows.r.world_px();
+    let band_rect = rows_rect(&rows.r, &rows.rows);
+    let mut segs: Vec<(DVec2, DVec2)> = Vec::new();
+    for si in index.query(&band_rect) {
+        let Some(st) = layer.strokes().get(si) else {
+            continue;
+        };
+        stroke_segments_in_band(st, &band_rect, &mut segs);
+        if segs.is_empty() {
+            continue;
+        }
+        let Some((x_lo, x_hi, y_lo, y_hi)) = stroke_pixel_span(st, rows) else {
+            continue;
+        };
+        let target = naturalize_target(st.op);
+        for y in y_lo..=y_hi {
+            let cy = ((iy0 + y) as f64 + 0.5) * px;
+            let o = (y as usize - rows.rows.start as usize) * w;
+            let row = &mut band[o..o + w];
+            let h0_row = &h0_band[o..o + w];
+            let mut wt_row = wt.get_mut(o..o + w);
+            for x in x_lo..=x_hi {
+                let p = DVec2::new(((ix0 + x) as f64 + 0.5) * px, cy);
+                let d = segs
+                    .iter()
+                    .map(|&(a, b)| segment_distance(p, a, b))
+                    .fold(f64::INFINITY, f64::min);
+                let a = profile.cover(d / st.radius, st.hardness) * st.opacity;
+                let xi = x as usize;
+                row[xi] = apply(st.op, row[xi], st.value, h0_row[xi], a);
+                if let Some(wr) = wt_row.as_deref_mut()
+                    && a > 0.0
+                {
+                    let am = a.min(1.0);
+                    wr[xi] = (1.0 - am) * wr[xi] + am * target;
+                }
+            }
+        }
+    }
+}
+
+/// The naturalize weight a stroke blends towards: 0 for Flatten and Paint (a flattened area
+/// stays flat), 1 for every other op.
+fn naturalize_target(op: PaintOp) -> f32 {
+    if matches!(op, PaintOp::FlattenTo | PaintOp::Paint) {
+        0.0
+    } else {
+        1.0
+    }
+}
+
+/// The segments of stroke `st` whose boxes reach into the rows of `band_rect`, into `segs`.
+fn stroke_segments_in_band(st: &Stroke, band_rect: &DRect, segs: &mut Vec<(DVec2, DVec2)>) {
+    segs.clear();
+    for k in 0..st.segment_count() {
+        let sb = st.segment_bbox(k);
+        if sb.min.y <= band_rect.max.y && band_rect.min.y <= sb.max.y {
+            segs.push(st.segment(k));
+        }
+    }
+}
+
+/// The region pixels `x_lo..=x_hi`, `y_lo..=y_hi` of the band that stroke `st` can touch;
+/// `None` when it misses the band.
+fn stroke_pixel_span(st: &Stroke, rows: &BandRows) -> Option<(i64, i64, i64, i64)> {
+    let [ix0, iy0] = rows.r.world_px();
+    let px = rows.r.px;
+    let bb = st.bbox();
+    let (sx0, sx1) = index_span(bb.min.x, bb.max.x, px);
+    let (sy0, sy1) = index_span(bb.min.y, bb.max.y, px);
+    let x_lo = (sx0 - ix0).max(0);
+    let x_hi = (sx1 - ix0).min(rows.r.w as i64 - 1);
+    let y_lo = (sy0 - iy0).max(rows.rows.start as i64);
+    let y_hi = (sy1 - iy0).min(rows.rows.end as i64 - 1);
+    (x_lo <= x_hi && y_lo <= y_hi).then_some((x_lo, x_hi, y_lo, y_hi))
+}
+
+/// Step 3: ridged detail scaled by the sketched height `v - h0` and the weight `wt`; rows
+/// with no sketched pixel are skipped.
+fn naturalize_band(
+    band: &mut [f32],
+    h0_band: &[f32],
+    wt: &[f32],
+    rows: &BandRows,
+    nat: &Naturalize,
+) {
+    let w = rows.w();
+    let mut ps = vec![WPos::default(); w];
+    let mut n = vec![0.0f32; w];
+    for y in rows.rows.clone() {
+        let o = rows.offset(y);
+        let row = &mut band[o..o + w];
+        let h0_row = &h0_band[o..o + w];
+        let wt_row = &wt[o..o + w];
+        if row.iter().zip(h0_row).all(|(v, h)| v == h) {
+            continue;
+        }
+        for (x, p) in ps.iter_mut().enumerate() {
+            *p = nat.grid.center(x as u32, y);
+        }
+        nat.plan.eval_many(&ps, &mut n);
+        for (((v, &h), &nv), &wv) in row.iter_mut().zip(h0_row).zip(&n).zip(wt_row) {
+            let d = *v - h;
+            if d != 0.0 {
+                *v += nat.k * d * wv * nv;
+            }
+        }
+    }
 }
 
 /// The start height on `r`: the input cropped to `r`, or `base` everywhere.

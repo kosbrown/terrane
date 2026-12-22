@@ -1,6 +1,8 @@
 //! Output thumbnails: a small sRGB image of a field (height and scalar fields normalised to their
 //! range, masks 0..1, colours from linear RGBA, vectors as red/green), and a per-panel texture
-//! cache so an image is uploaded once per result. Owner: A5.
+//! cache so an image is uploaded once per result. An output port with a default display (plan
+//! 3.16: the gradients, hues and class colours of the datamaps pack) is drawn with it, the same
+//! colours the viewport shows. Owner: A5.
 
 use std::collections::HashMap;
 
@@ -9,6 +11,46 @@ use terrane_core::field::{Field, FieldKind};
 
 /// Edge length of a thumbnail image in pixels.
 pub const THUMB_PX: usize = 64;
+
+/// The colours of an output port's default display: RGBA8 (sRGB) per pixel of the field, row by
+/// row, or `None` when the port has none. The app passes `terrane_nodes::data_display::display_rgba`;
+/// the inspector does not depend on the node packs.
+pub type OutputColors = fn(&str, &Field) -> Option<Vec<u8>>;
+
+/// The thumbnail of output port `port`: its default display through `colors` when it has one,
+/// else [`thumb_image`].
+pub fn output_thumb_image(
+    port: &str,
+    f: &Field,
+    colors: Option<OutputColors>,
+    size: usize,
+) -> ColorImage {
+    let (w, h) = (f.w() as usize, f.h() as usize);
+    let rgba = colors
+        .and_then(|display| display(port, f))
+        .filter(|px| px.len() == w * h * 4);
+    match rgba {
+        Some(px) => rgba_thumb_image(&px, w, h, size),
+        None => thumb_image(f, size),
+    }
+}
+
+/// A `size` x `size` image of RGBA8 (sRGB) pixels on a `w` x `h` grid (nearest sampling, like
+/// [`thumb_image`]).
+fn rgba_thumb_image(rgba: &[u8], w: usize, h: usize, size: usize) -> ColorImage {
+    let size = size.max(1);
+    let (w, h) = (w.max(1), h.max(1));
+    let mut px = Vec::with_capacity(size * size);
+    for y in 0..size {
+        let sy = ((y * h) / size).min(h - 1);
+        for x in 0..size {
+            let sx = ((x * w) / size).min(w - 1);
+            let i = (sy * w + sx) * 4;
+            px.push(Color32::from_rgb(rgba[i], rgba[i + 1], rgba[i + 2]));
+        }
+    }
+    ColorImage::new([size, size], px)
+}
 
 /// A `size` x `size` image of `f` (nearest sampling; the field's aspect is stretched to square).
 /// Non-finite values are drawn black.
@@ -134,6 +176,31 @@ mod tests {
 
     fn region() -> Region {
         Region::on_grid(1.0, 0, 0, 8, 4)
+    }
+
+    #[test]
+    fn an_output_with_a_default_display_is_drawn_with_it() {
+        fn red_display(port: &str, f: &Field) -> Option<Vec<u8>> {
+            (port == "class").then(|| [200, 10, 20, 255].repeat(f.data().len()))
+        }
+        let f = Field::filled(FieldKind::Scalar, region(), 3.0);
+        let img = output_thumb_image("class", &f, Some(red_display), 4);
+        assert_eq!(img.resolution(), [4, 4]);
+        assert!(
+            img.pixels()
+                .iter()
+                .all(|p| *p == Color32::from_rgb(200, 10, 20))
+        );
+        // another port, or no display at all, keeps the plain image
+        let plain = thumb_image(&f, 4);
+        assert_eq!(
+            output_thumb_image("height", &f, Some(red_display), 4).pixels(),
+            plain.pixels()
+        );
+        assert_eq!(
+            output_thumb_image("class", &f, None, 4).pixels(),
+            plain.pixels()
+        );
     }
 
     #[test]

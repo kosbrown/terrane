@@ -2,6 +2,7 @@
 //
 // Composed after terrain.wgsl into one module (src/modes.rs): uses its bindings (group 0) and
 // functions (height_from, albedo_at, light_map, level_px, ...). Group 1 holds the V2 resources.
+// The Topographic mode's shading is in topographic.wgsl (composed after this file).
 // Colours: `v2_tone` maps linear radiance to display-linear values (the terrain's tone curve);
 // `v2_out` encodes sRGB when the target is not an sRGB format.
 
@@ -41,6 +42,8 @@ struct Features {
     mesh_color: vec4<f32>,
     // x = 1 in Flat 2D (points, lines and the mesh are drawn flat, without depth), y, z, w unused
     misc: vec4<f32>,
+    // Colours and height levels of the Topographic mode (topographic.wgsl)
+    topo: Topographic,
 };
 
 @group(1) @binding(0) var<uniform> fx: Features;
@@ -54,6 +57,8 @@ const FLAG_REFERENCE: u32 = 4u;
 const FLAG_WATER: u32 = 8u;
 const FLAG_TILING: u32 = 16u;
 const FLAG_TILE_BORDERS: u32 = 32u;
+// Topographic: a viewed water depth is tinted in the map's water blue.
+const FLAG_WATER_TINT: u32 = 64u;
 
 const MODE_LIT: u32 = 0u;
 const MODE_ALBEDO: u32 = 1u;
@@ -63,6 +68,7 @@ const MODE_AO: u32 = 4u;
 const MODE_SHADOW: u32 = 5u;
 const MODE_NORMAL: u32 = 6u;
 const MODE_WIRE: u32 = 7u;
+const MODE_TOPOGRAPHIC: u32 = 8u;
 
 fn v2_flag(bit: u32) -> bool {
     return (fx.mode.y & bit) != 0u;
@@ -145,6 +151,11 @@ fn v2_contour_px(h: f32, dh: f32, interval: f32) -> f32 {
     return d / max(dh, 1e-6);
 }
 
+// Opacity of an anti-aliased line of half width `width` pixels at `d_px` pixels from its centre.
+fn v2_line_alpha(d_px: f32, width: f32) -> f32 {
+    return 1.0 - smoothstep(width, width + 1.0, d_px);
+}
+
 // Overlays on a display-linear colour: draped reference image, mask, contours. `dh` = fwidth of
 // the height (computed by the caller in uniform control flow).
 fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32) -> vec3<f32> {
@@ -172,7 +183,7 @@ fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32) -> vec3<f32> {
             width = 1.1;
         }
         let d = v2_contour_px(pos.z, dh, interval);
-        var a = 1.0 - smoothstep(width, width + 1.0, d);
+        var a = v2_line_alpha(d, width);
         // No lines where they would crowd (closer than about 3 pixels) or where the ground is
         // flat at a contour height (the line would fill the whole flat).
         a = a * smoothstep(2.0, 4.0, interval / max(dh, 1e-6));
@@ -183,8 +194,9 @@ fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32) -> vec3<f32> {
 }
 
 // The terrain's final colour: display mode, overlays, encoding. `col` is the lit linear colour
-// (after aerial perspective and fog), `albedo` the surface colour.
-fn v2_finish(pos: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, ao: f32, lit: f32, col: vec3<f32>, level: u32, cell: vec2<f32>) -> vec4<f32> {
+// (after aerial perspective and fog), `albedo` the surface colour, `pixel_level` the fractional
+// page level of the pixel's size (the normal's level is its floor).
+fn v2_finish(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, albedo: vec3<f32>, ao: f32, lit: f32, col: vec3<f32>, level: u32, cell: vec2<f32>) -> vec4<f32> {
     // Derivatives first, in uniform control flow.
     let dh = fwidth(pos.z);
     let dcell = fwidth(cell);
@@ -225,6 +237,9 @@ fn v2_finish(pos: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, ao: f32, lit: f32,
             let fb = min(min(cell.x, 64.0 - cell.x) / max(dcell.x, 1e-6), min(cell.y, 64.0 - cell.y) / max(dcell.y, 1e-6));
             c = mix(c, vec3<f32>(0.02), (1.0 - smoothstep(0.5, 1.5, fb)) * 0.85);
         }
+        case 8u: {
+            c = v2_topographic(pos, n, pixel_level, ao);
+        }
         default: {}
     }
     c = v2_overlays(c, pos, dh);
@@ -262,7 +277,8 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
         inside = true;
     }
     // Page level of the map's pixel size, normal from that level.
-    let nl = u32(clamp(floor(log2(max(mpp, 1e-12)) + g.levels.w), g.levels.x, g.levels.y));
+    let pixel_level = log2(max(mpp, 1e-12)) + g.levels.w;
+    let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
     let d = level_px(nl);
     let h = height_from(nl, xy);
     let hx0 = height_from(nl, xy - vec2<f32>(d, 0.0));
@@ -285,6 +301,10 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
     let ambient = (g.sky_irr.xyz * up * g.output.z + g.ground_irr.xyz * (1.0 - up)) * ao;
     let col = albedo / PI * (g.sun_irr.xyz * ndl * lit + ambient);
     var c = v2_tone(col);
+    // The map look of Flat 2D (DisplaySettings::map_look).
+    if (fx.mode.x == MODE_TOPOGRAPHIC) {
+        c = v2_topographic(vec3<f32>(xy, h), n, pixel_level, ao);
+    }
     c = v2_overlays(c, vec3<f32>(xy, h), dh);
     if (border) {
         c = mix(c, vec3<f32>(0.9, 0.2, 0.6), 0.7);

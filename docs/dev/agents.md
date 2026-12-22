@@ -86,6 +86,39 @@ with debug assertions; release `lto = "thin"`, `codegen-units = 4`, `panic = "un
   `terrane-cli --no-default-features` (checked by CI with `cargo tree -e normal`). One wgpu version
   in the workspace (30.0.2, the one egui-wgpu 0.38 uses), checked in `Cargo.lock` and `cargo tree -d`.
 
+### 3.1 Clean, readable code (user rule, 2026-12-20)
+
+The user asked for code that is clean and easy to read. Write code for the next reader, not only
+for the compiler. Every package and every review checks these points.
+
+- **Names say what a thing is.** Full words (`flow_accumulation`, not `fa`), units in the name
+  where it helps (`radius_m`, `cell_px`). Short names only for tiny scopes (`x`, `y`, `i` in a loop).
+  No names that hide meaning (`tmp2`, `data`, `do_it`).
+- **Small functions with one job.** Aim for less than about 60 lines a function. Split a long kernel
+  into named steps (`fill_depressions`, `route_flow`, `carve_channels`). Keep nesting shallow: return
+  early instead of deep `if` towers.
+- **No magic numbers.** Give a constant a name and a doc comment with its unit and its source (paper,
+  measurement or reason): `const CRITICAL_SLOPE: f64 = 1.25; // Roering et al. 1999, S_c`.
+- **Comments say why, not what.** A module starts with a `//!` paragraph: what it does, the method
+  and the paper. A non-obvious step gets one line on why. Delete comments that repeat the code, and
+  commented-out code.
+- **One way to do a thing.** Use the shared kernels in `terrane_core::ops` and the helpers of your
+  crate; do not copy a function to change one line. Three copies of the same block become one
+  function.
+- **Types carry meaning.** Use an `enum` for a mode, not a `u32` or a `bool` pair; a small struct for
+  settings parsed once from the parameters (`Settings::from_params`), not loose locals passed around.
+- **Errors are clear.** `NodeError` messages name the node, the parameter and the fix, in a short
+  plain sentence.
+- **Tests read like examples.** Test names say the behaviour (`flood_from_point_fills_only_its_basin`);
+  one idea per test; shared set-up in a helper.
+- **No dead code.** No unused functions, parameters, `#[allow(dead_code)]` without a reason, or stale
+  TODOs (a TODO names its package: `// TODO(HL5): ...`).
+- **rustfmt and clippy clean** (section 3), and the file reads top-down: public items first, helpers
+  after them, tests last.
+
+Refactoring for readability never changes results: the tests and goldens stay bit-equal, and a
+change of result needs its own commit with an `impl_version` raise.
+
 ## 4. CI
 
 ```sh

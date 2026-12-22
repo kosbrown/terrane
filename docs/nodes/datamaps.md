@@ -1,7 +1,10 @@
 # Pack datamaps (N16)
 
 Data map nodes read a height field and make masks and maps from it: how steep, how bent, how
-much sky or sun a place sees, where soil lies, and which way the ground faces. Their outputs
+much sky or sun a place sees, where soil lies, which way the ground faces, how exposed a
+coast is to waves, which landform a place is, how rough it is, where water collects, which
+pixels are alike over several maps, and where one kind of feature (valley floors, bumps, slopes
+facing a point, the seam of a blend, soil or rock) lies. Their outputs
 feed colouring, scattering and masks. All nodes run on the CPU; the CPU result is the
 reference. Occlusion gets a GPU kernel later (GP5), which must match the CPU result.
 
@@ -14,6 +17,7 @@ Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the tes
 | Slope (Scale 0) | `datamaps.slope` | Halo (1 px + blur) | 16 | 11 |
 | Slope (Scale 100 m) | | | 27 | 15 |
 | Curvature (Scale 50 m) | `datamaps.curvature` | Halo (1 px + blur) | 21 | 11 |
+| Curvature, Scales 3 / 4 (HR13) | | Halo (1 px + blur of the largest scale) | 50 / 80 | |
 | Occlusion, Preview | `datamaps.occlusion` | Halo (up to 256 px) + context | 1598 | 426 |
 | Occlusion, Final | | | 6330 | 1621 |
 | Occlusion, Final, Radius 5000 m | | | 7456 | 1984 |
@@ -22,11 +26,39 @@ Speeds are for 1024 x 1024 pixels of 16 m, default settings, measured in the tes
 | Sun Exposure, Shadows off | | Halo (1 px) | 27 | 12 |
 | Soil Cover | `datamaps.soil_cover` | Halo (1 px + blur) | 31 | 12 |
 | Direction Hue (from height) | `datamaps.direction_hue` | Halo (1 px) | 39 | 13 |
+| Coastal Fetch (16 directions, 10 km, half the map water) | `datamaps.coastal_fetch` | Halo (up to 256 px) + context | 4894 | 1542 |
+| Coastal Fetch, 8 directions | | | 2151 | 822 |
+| Coastal Fetch, 32 directions | | | 7800 | 2835 |
+| Coastal Fetch, Wind Direction on | | | 1215 | 540 |
+| Coastal Fetch, Max Fetch 2 km | | | 2882 | 1119 |
+| Landform Classes (Radius 600 m, Scale 100 m) | `datamaps.landform_classes` | Halo (radius + blur) | 1224 | |
+| Landform Classes, 128 steps a direction | | | 4252 | |
+| Terrain Metrics, Position index (Radius 300 m) | `datamaps.terrain_metrics` | Halo (radius) | 75 | |
+| Terrain Metrics, Position index, Radius 2000 m | | | 784 | |
+| Terrain Metrics, Ruggedness index (300 m) | | Halo (radius + blur) | 59 | |
+| Terrain Metrics, Rugosity (300 m) | | | 116 | |
+| Feature Select, Valley (Radius 150 m, 3 scales) | `datamaps.feature_select` | Halo (3 x largest scale + 1 px) | 110 | |
+| Feature Select, Soil and rock (150 m, 3 scales) | | | 108 | |
+| Feature Select, Blob (150 m) | | Halo (3 x radius + 1 px) | 19 | |
+| Feature Select, Facing slope (150 m) | | | 30 | |
+| Feature Select, Seam | | Halo (none) | pointwise, not measured | |
 
 Occlusion is the slow node: it scans 16 (or 32) directions around each pixel. Sun Exposure with
 shadows runs one shadow sweep per sample, so it costs about Samples x Sun Shadow / 1.5.
 At 1024 px the CLI builds Occlusion in about 4.3 s, Sun Exposure in 2.8 s and Sun Shadow in
-1.3 s (4 threads, including the terrain).
+1.3 s (4 threads, including the terrain). Coastal Fetch costs about 0.3 us per ray and water
+pixel (land pixels are nearly free), so its cost grows with Directions and with the share of
+water; with Wind Direction on, only the rays within 45 degrees of the wind are cast. The CLI
+builds it at 1024 px in about 4 s (no wind) and 1.4 s (wind). The HR6 nodes were measured
+single-threaded only (`cargo test -p terrane-pack-datamaps --test metrics -- --ignored
+speed_table --nocapture`; the HR13 rows with `hr13_speed_table`). Landform Classes costs about 4 ns per sample (8 directions x steps) plus the
+smoothing; the position index grows with the radius (two reads per disc row). The two Global
+nodes pay mostly in `prepare` at S: Drainage Metrics with the fixture terrain takes 1.2 s at
+S = 1024 and about 4.5 s at S = 2048 (the CLI at 1024 px with the default context 4096, 4
+threads); Map Clusters with terrain and slope 1.0 s and 1.5 s. Their tile phase is cheap
+(about 15-25 ns/px). Coastal Fetch speeds:
+`cargo test -p terrane-pack-datamaps --test far_field -- --ignored coastal_fetch_speed --nocapture`
+(measured while another build ran on the machine, so they are on the slow side).
 
 ## Slope
 
@@ -49,9 +81,24 @@ Shows how the ground bends. Hollows and valleys are concave. Crests and ridges a
 - **Show**: Both shows crests dark and hollows bright around a middle grey. Convex shows only
   crests. Concave shows only hollows.
 - **Bend Radius**: a bend this tight (radius in metres) gives a full mask. Default 150 m.
+- **Scales** (HR13): measures the bend at 1 to 4 sizes (Scale, 2 x, 4 x, 8 x Scale) and
+  averages them, each weighted by its size (`curvature_i * 2^i`: the scale-normalised
+  curvature, so a large and a small feature of the same shape weigh alike; Koenderink and van
+  Doorn 1992, "Surface shape and curvature scales"). Large and small features then show
+  together. Default 1: the one-scale result, bit for bit as before (checked against goldens
+  blessed before the change). With Scale 0 there is only one scale.
 
-Outputs: **Mask** and **Curvature** (in 1/m, positive in hollows). The value comes from the
-Zevenbergen and Thorne fit (`ops::gradient`).
+Outputs: **Mask** and **Curvature** (in 1/m, positive in hollows; with several scales in 1/m at
+the first scale). The value comes from the Zevenbergen and Thorne fit (`ops::gradient`).
+**Stencil** (M2.5 terrain verification, `impl_version` 2): the fit samples the smoothed ground
+one pixel apart up to a smoothing of 16 pixels and Scale / 8 apart above (`stencil_px`). With
+a one-pixel stencil, the f32 rounding of a wide blur was as large as the curvature at fine
+pixels (a 150 m smoothing at 3.5 m pixels gave salt-and-pepper masks); the smoothed ground has
+no detail below the Scale, so the wider stencil loses nothing (within 2 % on a bowl, against
+33 % with one pixel). Results below 16 pixels of smoothing are unchanged, bit for bit.
+Halo: the blur of the largest scale (3 x Scale x 2^(Scales - 1)) plus the stencil of that
+scale (one pixel up to 16 pixels of smoothing). Cost: one blur
+and one 3 x 3 pass per scale (about 13, 50 and 80 ns/px for 1, 3 and 4 scales at Scale 50 m).
 
 ## Occlusion
 
@@ -123,6 +170,255 @@ Inputs: **Direction** (a vector map, for example flow direction) or **Height** (
 shows which way the ground faces downhill). With no input the node shows grey and a warning.
 The colours have the same lightness in every direction (Oklch), so no direction looks brighter.
 
+## Coastal Fetch
+
+Measures how far the wind can blow over open water to each point of a coast: the **fetch**,
+which sets how big the waves get. High values mark open, wave-exposed coast and open water;
+low values mark sheltered bays, lagoons and water behind islands. Use it for beach width,
+cliff erosion, sand, foam and colour along the shore.
+
+- **Directions**: how many rays each water point casts, evenly spread around the compass
+  (8 to 32, default 16). More rays give smoother maps behind small islands and take longer.
+- **Max Fetch**: the longest distance over open water that counts, in metres (default
+  10 km). A ray that meets no land counts this much. The exposure is the fetch divided by it.
+- **Wind Direction**: weights the rays around one wind direction (the effective fetch). Off,
+  the node takes the plain mean of all directions.
+- **Wind From**: the compass direction the wind comes from (0 north, 90 east, 180 south,
+  270 west; default 270). Shores that face the wind across open water get the highest values;
+  water in the lee of land is low.
+- **Shore Band**: land within this distance of the water takes the value of the nearest
+  water point, in metres (default 200 m), so beaches and cliffs can read the map. 0 leaves all
+  land at 0. On fine grids the band is at most 64 pixels wide.
+
+Inputs: **Height**, and an optional **Water** mask. Water is where the Water mask is at least
+0.5; without it, water is the ground below the world's sea level. Outputs: **Fetch** (metres;
+0 on land outside the shore band) and **Exposure** (Fetch / Max Fetch, 0 to 1). Bypassed, the
+node passes the Water mask through as the exposure.
+
+Method: the effective fetch of the US Army Corps of Engineers Shore Protection Manual (1984).
+Each water point walks its rays outwards until they meet land or the maximum fetch. With a wind
+direction, the result is the cosine-weighted mean of the rays within 45 degrees of the wind,
+`sum(F cos a) / sum(cos a)`; without one, the mean of all rays. (The manual's worksheet weights
+by `cos^2 a` over `cos a`, which gives less than the fetch on open water; this node keeps a true
+weighted mean, so open water reaches the maximum.) The ray set is turned a little from pixel to
+pixel in a 4 x 4 pattern and averaged over the water around each point, so 16 rays act like
+256 and an island casts a soft fan of shelter, not sharp lines. A ray walks a pyramid of the
+land map and skips whole blocks of open water at once; it never skips a land pixel. Near each
+point the walk reads the full-resolution map (up to 256 pixels); farther out it reads the coarse
+copy of the whole world (the context field), as Occlusion does. A ray that leaves the known
+world counts as open water to the maximum fetch.
+
+Limits: rays are straight; the node does not bend waves around headlands (no refraction or
+diffraction) and does not look at water depth. A one-pixel rock still blocks its rays. Where a
+ray meets land just beyond the full-resolution reach, the coarse coastline decides, which can
+show as faint arcs about 256 pixels from a coast. The node runs on the CPU only.
+
+## Landform Classes
+
+Puts every pixel in one of ten landform classes, so a graph can treat ridges, valleys, slopes
+and hollows differently (rock on ridges, soil in hollows, trees on footslopes).
+
+| Class number | Class | What it is |
+|---:|---|---|
+| 1 | Flat | Level ground |
+| 2 | Peak | Lower ground all around |
+| 3 | Ridge | Lower ground on both sides, level along it |
+| 4 | Shoulder | The convex top edge of a slope |
+| 5 | Spur | A convex nose sticking out of a slope |
+| 6 | Slope | Ground that rises on one side and falls on the other |
+| 7 | Hollow | A concave bay cut into a slope |
+| 8 | Footslope | The concave bottom edge of a slope |
+| 9 | Valley | Higher ground on both sides, level along it |
+| 10 | Pit | Higher ground all around |
+
+- **Scale**: the ground is first smoothed over this distance (Gaussian sigma in metres,
+  default 100 m), so bumps of a few pixels do not decide the class and the classes stay in
+  place when the resolution changes. 0 uses every pixel.
+- **Search Radius**: how far the ground is looked at from each pixel, in metres (default
+  600 m). Landforms of about twice this size are found; smaller bumps are part of them.
+- **Flatness**: ground that rises or falls by less than this angle counts as level, in degrees
+  (default 1). Larger values give more Flat and Slope pixels.
+
+Input: **Height**. Outputs: **Class** (the class number 1 to 10; resampled as nearest, so class
+numbers are never blended) and **Masks** (one 0/1 mask per class, keys `user.flat`,
+`user.peak`, `user.ridge`, `user.shoulder`, `user.spur`, `user.slope`, `user.hollow`,
+`user.footslope`, `user.valley`, `user.pit`).
+
+Method: geomorphons (Jasiewicz and Stepinski 2013, Geomorphology 182). From each pixel the
+ground is followed along the eight grid directions up to the search radius. In each direction
+the highest and the lowest elevation angle are taken; their mean above the flatness angle makes
+the direction "higher", below minus the flatness angle "lower", else "level". (The paper
+compares the sum of the two angles with the threshold; the mean is used here so that Flatness
+is a slope angle: a plane steeper than it is never Flat.) The numbers of higher and lower
+directions pick the class from the paper's table. Halo: the search radius plus the reach of the
+smoothing.
+
+Limits: at most 128 steps are taken along a direction (1 pixel, then evenly spread to the
+radius), so with a large radius on a fine grid a narrow peak between two steps can be missed.
+The class is decided per pixel: class edges move by up to a pixel between resolutions (13 % of
+the pixels of the fixture change class from 256 to 512 px with the defaults; 40 % without
+smoothing). CPU only.
+
+## Terrain Metrics
+
+Three classic measures of the ground around each pixel, all at the scale of the Radius.
+
+- **Mode**:
+  - **Position index** (topographic position index, Weiss 2001): the height of the pixel minus
+    the mean height of the disc of the radius around it, in metres. Positive on hills and
+    ridges, negative in valleys, 0 on any plane, slope or not.
+  - **Ruggedness index** (terrain ruggedness index, Riley, DeGloria and Elliot 1999): how much
+    the height changes from the pixel to its eight neighbours, `sqrt(sum (z_k - z_0)^2)`, in
+    metres. 0 on level ground; on a plane of gradient g it is `sqrt 6 |g| r`.
+  - **Rugosity** (surface ratio, Jenness 2004): the true area of the ground over its flat area,
+    from the eight triangles between the pixel and its neighbours. 1 on level ground,
+    `1 / cos(slope)` on a plane, higher on rough ground.
+- **Radius**: the size of the neighbourhood in metres (default 300 m): the disc of the
+  position index, the distance to the eight neighbours of the other two (the diagonal
+  neighbours are at the radius along both axes, as in the 3 x 3 window of the papers).
+
+Input: **Height**. Output: **Metric** (metres, or a ratio for rugosity).
+
+Method notes: the papers use the 3 x 3 window; here the neighbours lie at the radius and are
+read bilinearly between pixels, so a value keeps its meaning at every resolution. Single pixels
+at a distance alias fine detail into a checker pattern, so for the ruggedness index and
+rugosity the ground is first smoothed by a Gaussian of half the radius (a plane stays a plane).
+The disc mean of the position index sums prefix sums of each row (two reads per disc row).
+Halo: the radius (plus the reach of the smoothing). CPU only.
+
+## Drainage Metrics
+
+Where water collects and how wide the valleys are. Global: the water that reaches a pixel
+depends on its whole catchment, so the flow is found once on the whole world at the simulation
+resolution S (the project's context resolution, at most 2048 px across the world).
+
+- **Depth**: the valley width is measured this many metres above the valley floor (default
+  30 m).
+- **Max Width**: the widest valley that is measured, in metres (default 3000 m). Where no higher
+  ground is found within half of it (peaks, plateaus, wide plains) the width is this value.
+- **Simulation resolution**: grid size across the world for the flow and the widths (0 = the
+  project setting).
+- **Flow spread**: how water divides among the lower neighbours (it changes only the Wetness
+  index).
+  - *Adaptive* (default, HR8): the exponent of the multiple-flow split follows the steepest
+    downhill slope of each cell, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007). On steep
+    ground the flow keeps to the steepest way down, so wet lines in gullies are sharp; on flat
+    ground it spreads widely.
+  - *Fixed*: exponent 1.1 everywhere (Freeman 1991; the result of this node before HR8).
+
+Input: **Height**. Outputs:
+
+- **Wetness index** (topographic wetness index, Beven and Kirkby 1979): `ln(a / tan b)`, with
+  `a` the area that drains through the pixel per metre of contour (m) and `b` the local slope.
+  High in valley floors, hollows and basins where much water arrives on gentle ground; low on
+  ridges and steep slopes. Typical values 2 to 20.
+- **Valley width**: twice the distance from the pixel to the nearest ground that is higher by
+  the Depth, searched in 16 directions, in metres. On a valley floor it is the width of the
+  valley at that depth; on a hillside it is small, since the slope above is close; on peaks and
+  plains it is the Max Width.
+
+Method: at S the depressions of the height are filled (priority flood, water leaves at the
+world edges), the flow is routed with multiple flow directions (Freeman 1991; Flow spread
+Adaptive takes the exponent of each cell from its steepest downslope gradient, Qin, Zhu, Pei,
+Li, Zhou and Yang 2007, "An adaptive approach to selecting a flow-partition exponent for a
+multiple-flow-direction algorithm", IJGIS 21(4); Fixed uses 1.1) and accumulated. A filled depression takes the largest area of its cells everywhere: the routing
+across a filled flat is an artefact of the fill, and all the water of the basin reaches it. In
+each tile the node samples `ln a` and the width from S (bilinear) and takes the slope from the
+full-resolution height (Horn gradient), so slopes keep their detail; `tan b` is at least 0.001,
+so flat ground and filled basins stay finite and wet.
+
+Limits: valleys and ridges narrower than one S pixel are not seen by the flow or the width. In
+terrain with large closed basins (ridged noise, for example) the filled basins are wide areas
+of high wetness. The width is a step of the search (S pixels, or longer steps beyond 256 steps).
+CPU only.
+
+## Map Clusters
+
+Groups the pixels into classes by the values of two or three maps (k-means), so pixels that are
+alike in all of them fall in one class: for example height and slope into "low and gentle",
+"high and steep" and the steps between, for colouring or masks.
+
+- **Classes**: how many classes, 2 to 8 (default 4).
+- **Seed**: another start of the grouping; the classes can then differ a little.
+- **Simulation resolution**: grid size across the world on which the class centres are found
+  (0 = the project setting, at most 2048 px across the world).
+
+Inputs: **Map A**, **Map B** and optional **Map C** (any scalar maps: heights, masks, slope in
+degrees...). Outputs: **Class** (1 to k; class 1 has the lowest Map A, then by Map B and Map C;
+resampled as nearest) and **Masks** (one 0/1 mask per class, keys `user.cluster_1` to
+`user.cluster_<k>`). Bypassed, the node passes Map A through.
+
+Method: at S each map is scaled to 0..1 by its lowest and highest value (so maps of different
+units weigh alike), then k-means++ seeding (Arthur and Vassilvitskii 2007) with numbers hashed
+from the seed picks the start centres, and up to 30 Lloyd rounds (Lloyd 1982) move them to the
+means of their pixels (ties go to the lower class; the sums are in a fixed order, so every
+thread count gives the same centres). In each tile every full-resolution pixel joins the
+nearest centre, so the class edges are as sharp as the maps.
+
+Limits: the edges follow the inputs, so a noisy input (a raw slope map) gives speckled classes
+that change with the resolution; smooth such inputs first (Slope's Scale). k-means finds a good
+grouping, not always the best one; a change of S, the seed or the inputs can move the centres.
+CPU only.
+
+## Feature Select
+
+Selects one kind of terrain feature as a mask (0..1). Every mode but Seam first smooths the
+height by Gaussians of the Radius (and larger), so it sees features of about that size and
+larger. "Normalised curvature" below is the general curvature (the Laplacian, positive where
+the ground is concave) times the Gaussian sigma it was measured at: a bend without units
+(height change over the size of the feature, per size), the same for a small and a large
+feature of the same shape, so one Threshold works at every Radius.
+
+- **Mode**:
+  - **Valley**: concave and gentle ground (valley floors). The normalised curvature is
+    averaged over the scales Radius x 1, 2, 4, 8 (Scales of them; the multi-scale curvature of
+    Koenderink and van Doorn 1992, shared with Curvature's Scales). Mask
+    `smoothstep(0, Threshold, bend) x gentle`.
+  - **Blob**: round bumps of about the Radius (or pits, with Dark Blobs): the scale-normalised
+    Laplacian of Gaussian (Lindeberg 1998, "Feature detection with automatic scale
+    selection"), `Radius^2 x Laplacian`, divided by the Radius. It is strongest at the centre
+    of a bump whose size (standard deviation) is the Radius. Mask
+    `smoothstep(0, Threshold, -Radius x Laplacian)`.
+  - **Facing slope**: slopes whose downhill direction points toward the Reference Point (the
+    inner walls of a crater around it) or, with Facing Away, away from it (the flanks of an
+    island). Mask `max(0, cos a) x smoothstep(0, Min Slope, slope)`, `a` the angle between the
+    downhill direction and the direction to the point.
+  - **Seam**: where Height and Height B are within the Tolerance of each other, for example
+    the two inputs of a blend: `1 - smoothstep(0, Tolerance, |a - b|)`. Pointwise. Without
+    Height B the mask is 0 and the node shows a notice.
+  - **Soil and rock**: 1 (soil) on concave, straight and gentle ground, 0 (rock) on convex or
+    steep ground: `smoothstep(-Threshold, 0, bend) x gentle`, bend as for Valley.
+- **Radius** (not Seam): size of the features in metres, the Gaussian sigma of the first scale.
+  Default 150 m.
+- **Scales** (Valley, Soil and rock): 1 to 4 sizes, default 3.
+- **Threshold** (Valley, Blob, Soil and rock): the normalised bend of a full mask, default 0.05
+  (5 m over 100 m). Raise it for strong relief (Blob on mountains: 0.2-0.3).
+- **Max Slope** (Valley, Soil and rock): `gentle` is 1 below half of it and 0 at it, default 25
+  degrees.
+- **Dark Blobs** (Blob): pits instead of bumps.
+- **Reference Point** (Facing slope): as a fraction of the world, default the centre (0.5, 0.5).
+- **Facing Away** (Facing slope); **Min Slope** (Facing slope): flatter ground fades out,
+  default 5 degrees.
+- **Tolerance** (Seam): metres, default 20.
+
+Inputs: **Height**, **Height B** (optional, Seam only). Output: **Mask**. The slope of the gentle
+factor and of Facing slope is measured on the ground smoothed by the Radius.
+
+Halo: 3 x the largest Gaussian sigma plus one pixel (Radius x 2^(Scales - 1) for Valley and Soil
+and rock, the Radius for Blob and Facing slope); for Valley, Blob and Soil and rock the pixel
+becomes the curvature stencil of that sigma (sigma / 8 above 16 pixels; see Curvature, "Stencil":
+`impl_version` 2 removes the salt-and-pepper noise of these masks at fine pixels); none for Seam. Cost: one Gaussian blur and one
+3 x 3 pass per scale, plus one blur for the slope (110 ns/px for Valley at the defaults on 16 m
+pixels, 19 for Blob, 30 for Facing slope, Seam is pointwise; `NodeCost` 120).
+
+Limits: a mask of features narrower than a few pixels changes with the resolution, as any thin
+mask does: keep the Radius at 2 pixels or more, and the Seam band (Tolerance over the slope of
+`a - b`) a few pixels wide. With these, the 256 px mask matches the 512 px one within an RMS of
+0.02 for every mode (`tests/metrics.rs`, `feature_masks_agree_across_resolutions`; measured
+0.004-0.018). Strong relief saturates Blob and Valley at the default Threshold. Large radii with
+4 scales need a large halo (8 x 3 x Radius): the evaluator then computes the node on a coarser
+level. CPU only.
+
 ## Default display gradients
 
 `terrane_pack_datamaps::display::display_for(output_id)` gives the default display of standard
@@ -132,7 +428,7 @@ colours for `flow_dir`. Other outputs have no default.
 
 ## Far field and accuracy
 
-Occlusion, Sun Shadow and Sun Exposure look far. They read the full height inside a halo
+Occlusion, Sun Shadow, Sun Exposure and Coastal Fetch look far. They read the full height inside a halo
 (up to 256 px, at most 8 km) and the coarse context field beyond. Tiles and the whole world
 match exactly at a given context size. The table compares the 1024 px world built with a
 coarse context against the full-resolution result (`tests/far_field.rs`):
@@ -142,6 +438,8 @@ coarse context against the full-resolution result (`tests/far_field.rs`):
 | Occlusion | 0.0001 / 0.0006 | 0.0003 / 0.0020 |
 | Sun Shadow (Lit, sun 8 deg) | 0.017 / 0.90 | 0.043 / 1.0 |
 | Sun Exposure | 0.003 / 0.14 | 0.008 / 0.15 |
+| Coastal Fetch, Exposure (Max Fetch 12 km) | 0.0016 / 0.014 | 0.0043 / 0.035 |
+| Coastal Fetch, Exposure, wind from the west | 0.0026 / 0.037 | 0.0072 / 0.068 |
 
 Sun Shadow can differ by a whole step at single pixels on shadow edges from far hills: the
 coarse heights move the edge by a few pixels. Low suns show this most.

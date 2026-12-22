@@ -16,8 +16,9 @@
 //! - **Display modes** map onto the renderer's knobs: Lit (light maps, the output's colour),
 //!   Albedo (no light maps), Height ramp, Slope and Normal (colour pages made from the heights),
 //!   AO and Shadow (one light map on a white albedo), LOD levels (the renderer's level tint);
-//!   Mask overlay, Contour overlay and Flat 2D (with the tiling preview) are the renderer's own
-//!   V2 modes.
+//!   Topographic, Mask overlay, Contour overlay and Flat 2D (with the tiling preview and the
+//!   map look) are the renderer's own V2 modes. Topographic draws the ground below the world's
+//!   sea level as sea.
 //! - **V2 overlays** ([`overlay_of`]): a viewed output that is not a terrain is drawn on the
 //!   height terrain on screen instead of replacing it: points as discs, paths as draped lines,
 //!   a water depth (`water_depth`, with View > Water) as the water surface, a mask (in the Mask
@@ -102,8 +103,9 @@ pub fn to_view_camera(c: &CameraState) -> Camera {
     }
 }
 
-/// The renderer's settings for a look; `min_z` is the lowest terrain height (fog base).
-pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
+/// The renderer's settings for a look; `min_z` is the lowest terrain height (fog base),
+/// `sea_level` the world's sea level (metres, before the exaggeration).
+pub fn view_settings(v: &ViewOptions, min_z: f32, sea_level: f32) -> ViewSettings {
     let mut s = ViewSettings {
         fog_density: (v.fog * 3e-4) as f32,
         fog_base: min_z,
@@ -117,9 +119,12 @@ pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
     s.display.mode = render_mode(v.mode);
     s.display.water = v.water;
     s.display.reference = v.reference;
-    let tiling = v.tiling && v.mode == DisplayMode::Flat2d;
+    let flat = v.mode == DisplayMode::Flat2d;
+    let tiling = v.tiling && flat;
     s.display.tiling.repeat = tiling;
     s.display.tiling.borders = tiling;
+    s.display.map_look = v.map_look && flat;
+    s.display.sea_level_m = sea_level * v.exaggeration as f32;
     s
 }
 
@@ -127,6 +132,7 @@ pub fn view_settings(v: &ViewOptions, min_z: f32) -> ViewSettings {
 /// modes are drawn as Lit with the knobs and colour pages of the bridge.
 pub fn render_mode(m: DisplayMode) -> RenderMode {
     match m {
+        DisplayMode::Topographic => RenderMode::Topographic,
         DisplayMode::MaskOverlay => RenderMode::MaskOverlay,
         DisplayMode::ContourOverlay => RenderMode::ContourOverlay,
         DisplayMode::Flat2d => RenderMode::Flat2d,
@@ -135,7 +141,7 @@ pub fn render_mode(m: DisplayMode) -> RenderMode {
 }
 
 /// Port id of a water depth output (plan 2.2, standard output names).
-pub const WATER_DEPTH_PORT: &str = "water_depth";
+pub const WATER_DEPTH_PORT: &str = terrane_app_core::engine_bridge::WATER_DEPTH_PORT;
 /// Colour of viewed points (sRGB RGBA8).
 pub const POINT_COLOR: [u8; 4] = [229, 167, 59, 255];
 /// Colour of viewed paths (linear RGBA).
@@ -183,6 +189,14 @@ pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay
         }
         Data::Field(_) => None,
     }
+}
+
+/// The water depth among the further outputs `also` of a viewed height (HA1), under `view`.
+pub fn water_of(also: &[(String, Data)], view: &ViewOptions) -> Option<Arc<Field>> {
+    also.iter().find_map(|(p, d)| match overlay_of(p, d, view) {
+        Some(Overlay::Water(f)) => Some(f),
+        _ => None,
+    })
 }
 
 /// Spacing of the grid lines over `extent` metres: a 1-2-5 step that gives about 8 lines.
@@ -313,9 +327,11 @@ pub fn mode_lighting(base: &SkyLighting, mode: DisplayMode) -> SkyLighting {
     l
 }
 
-/// Which light maps a look uses: (ao, lit).
+/// Which light maps a look uses: (ao, lit). Topographic shades with the normal and a little
+/// AO, never with the sun's shadows.
 pub fn light_maps_for(v: &ViewOptions) -> (bool, bool) {
     match v.mode {
+        DisplayMode::Topographic => (v.ao, false),
         DisplayMode::Albedo
         | DisplayMode::HeightRamp
         | DisplayMode::Slope
@@ -337,13 +353,14 @@ pub enum ColorSource {
     Normal,
 }
 
-/// The colour source for a look on a terrain that has (`has_color`) its own colours.
+/// The colour source for a look on a terrain that has (`has_color`) its own colours
+/// (Topographic colours the terrain in the shader).
 pub fn color_source(mode: DisplayMode, has_color: bool) -> Option<ColorSource> {
     match mode {
         DisplayMode::HeightRamp => Some(ColorSource::HeightRamp),
         DisplayMode::Slope => Some(ColorSource::Slope),
         DisplayMode::Normal => Some(ColorSource::Normal),
-        DisplayMode::Ao | DisplayMode::Shadow => None,
+        DisplayMode::Ao | DisplayMode::Shadow | DisplayMode::Topographic => None,
         _ if has_color => Some(ColorSource::Output),
         _ => None,
     }
@@ -575,15 +592,15 @@ impl Scene {
     }
 }
 
-/// Build the scene of a rung (in a job): exaggeration applied, levels, output colours, picker.
-/// (Port "": no default display; the app uses [`prepare_scene_for`].)
-#[cfg_attr(not(test), allow(dead_code))]
+/// Test helper: [`prepare_scene_for`] with port "" (no default display).
+#[cfg(test)]
 pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Scene, String> {
     prepare_scene_for(shown, "", caps, exaggeration)
 }
 
-/// [`prepare_scene`] for output port `port`: a flat output takes the port's default display
-/// ([`output_colors_for`]).
+/// Build the scene of a rung of output port `port` (in a job): exaggeration applied, levels,
+/// output colours, picker. A flat output takes the port's default display
+/// ([`output_colors_for`]); port "" has none.
 pub fn prepare_scene_for(
     shown: &Shown,
     port: &str,
@@ -910,6 +927,8 @@ pub struct RenderBridge {
     overlay_serial: [u64; 4],
     /// The water depth on screen.
     water_src: Option<Arc<Field>>,
+    /// The rung whose further outputs (the water next to the viewed height, HA1) were applied.
+    also_key: Option<RungKey>,
     mask_on: bool,
     points_on: bool,
     path_lines: Vec<LineVertex>,
@@ -917,6 +936,8 @@ pub struct RenderBridge {
     /// Bounds the grid lines were made for (`None`: no grid).
     grid_key: Option<[u64; 4]>,
     reference: RefState,
+    /// The document's world sea level (metres; the Topographic sea).
+    sea_level: f32,
 }
 
 impl RenderBridge {
@@ -990,12 +1011,14 @@ impl RenderBridge {
             overlay_revision: 0,
             overlay_serial: [0; 4],
             water_src: None,
+            also_key: None,
             mask_on: false,
             points_on: false,
             path_lines: Vec::new(),
             grid_lines: Vec::new(),
             grid_key: None,
             reference: RefState::default(),
+            sea_level: 0.0,
         }
     }
 
@@ -1033,105 +1056,25 @@ impl RenderBridge {
         }
     }
 
+    /// Take the result of a finished job. Light maps, colours and the sky do not all move the
+    /// renderer's generation, so every result counts as new content.
     fn apply_done(&mut self, d: Done) {
         self.jobs = self.jobs.saturating_sub(1);
-        // light maps, colours and the sky do not all move the renderer's generation
         self.content += 1;
         match d {
-            Done::Prepared { epoch, result } => {
-                if epoch != self.epoch {
-                    return;
-                }
-                let key = self.preparing.take();
-                match result {
-                    Ok((scene, pages)) => {
-                        // The renderer's layout, not the last scene's: a tiled rung may have
-                        // set up its own layout since.
-                        let same =
-                            self.renderer.as_ref().and_then(|r| r.layout()) == Some(&scene.layout);
-                        if !same {
-                            self.resident.clear();
-                            if !self.new_layout(&scene.layout) {
-                                return;
-                            }
-                        }
-                        self.uploads = pages.into();
-                        self.scene = Some(Arc::new(scene));
-                        self.scene_base = self.preparing_base;
-                        self.scene_serial += 1;
-                        self.shown_key = key;
-                        self.message = None;
-                        self.colors = None;
-                        self.light_key = None;
-                        self.light = LightMapState::None;
-                        self.color_uploads.clear();
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.clear_color_pages();
-                            rd.set_light_maps(None, None);
-                        }
-                    }
-                    Err(m) => {
-                        self.message = Some(m);
-                        self.shown_key = key;
-                        self.scene = None;
-                        self.scene_base = false;
-                        self.scene_serial += 1;
-                        self.resident.clear();
-                        self.uploads.clear();
-                        self.color_uploads.clear();
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.clear_terrain();
-                        }
-                    }
-                }
-            }
+            Done::Prepared { epoch, result } => self.apply_prepared(epoch, result),
             Done::Colors {
                 epoch,
                 scene,
                 src,
                 pages,
-            } => {
-                self.color_job = false;
-                if epoch != self.epoch || scene != self.scene_serial {
-                    return;
-                }
-                if let Some(rd) = self.renderer.as_mut() {
-                    rd.clear_color_pages();
-                }
-                // Uploaded a few per frame, coarsest level first (a missing page shows the
-                // next coarser level's colours meanwhile).
-                self.color_uploads = pages.into_iter().rev().collect();
-                self.colors = src;
-            }
+            } => self.apply_colors(epoch, scene, src, pages),
             Done::Light {
                 epoch,
                 scene,
                 key,
                 result,
-            } => {
-                self.light_job = None;
-                if epoch != self.epoch || scene != self.scene_serial {
-                    return;
-                }
-                match result {
-                    Ok((ao, lit)) => {
-                        if let Some(rd) = self.renderer.as_mut() {
-                            rd.set_light_maps(ao.as_ref(), lit.as_ref());
-                        }
-                        self.light_key = Some(key);
-                        self.light = if key.want == (false, false) {
-                            LightMapState::None
-                        } else {
-                            LightMapState::Ready
-                        };
-                    }
-                    Err(e) => {
-                        self.light_key = Some(key);
-                        self.light = LightMapState::None;
-                        self.error = Some(format!("Light maps: {e}"));
-                    }
-                }
-            }
+            } => self.apply_light(epoch, scene, key, result),
             Done::Sky { key, sky } => {
                 self.sky_job = None;
                 self.sky_base = Some(sky);
@@ -1141,59 +1084,171 @@ impl RenderBridge {
                 epoch,
                 mirror,
                 pages,
-            } => {
-                let Some(f) = self.fill.as_mut() else { return };
-                if epoch != self.epoch {
-                    return;
-                }
-                f.busy = false;
-                f.mirror = Some(mirror);
-                // A tile's pages replace queued copies, after the coarser seed pages.
-                for p in pages {
-                    match self.uploads.iter_mut().find(|(id, _)| *id == p.0) {
-                        Some(q) => *q = p,
-                        None => self.uploads.push_back(p),
-                    }
-                }
-            }
+            } => self.apply_tile(epoch, mirror, pages),
             Done::Overlay {
                 kind,
                 serial,
                 ready,
-            } => {
-                if serial != self.overlay_serial[kind as usize] {
-                    return;
-                }
-                let Some(rd) = self.renderer.as_mut() else {
-                    return;
-                };
-                match ready {
-                    OverlayReady::Water(m) => rd.set_water_map(m),
-                    OverlayReady::Mask(m) => rd.set_overlay_mask_image(m.as_ref()),
-                    OverlayReady::Points(p) => rd.set_prepared_points(p),
-                    OverlayReady::Paths(l) => {
-                        self.path_lines = l;
-                        self.push_lines();
-                    }
-                }
-            }
-            Done::Reference { path, result } => {
-                if self.reference.loading.as_ref() != Some(&path) {
-                    return;
-                }
-                self.reference.loading = None;
-                match result {
-                    Ok((rgba, size)) => {
-                        self.reference.image = Some((path, rgba, size));
-                        self.reference.failed = None;
-                    }
-                    Err(e) => {
-                        crate::log::warn(&format!("reference overlay: {e}"));
-                        self.reference.failed = Some(path);
-                    }
-                }
-            }
+            } => self.apply_overlay(kind, serial, ready),
+            Done::Reference { path, result } => self.apply_reference(path, result),
             Done::Panicked(m) => self.error = Some(m),
+        }
+    }
+
+    /// A prepared rung: its scene replaces the shown one (a new page layout when it changed)
+    /// and its height pages queue for upload; colours and light maps start again. A failed
+    /// preparation clears the terrain and shows its message.
+    fn apply_prepared(&mut self, epoch: u64, result: Result<(Scene, HeightPages), String>) {
+        if epoch != self.epoch {
+            return;
+        }
+        let key = self.preparing.take();
+        match result {
+            Ok((scene, pages)) => {
+                // The renderer's layout, not the last scene's: a tiled rung may have
+                // set up its own layout since.
+                let same = self.renderer.as_ref().and_then(|r| r.layout()) == Some(&scene.layout);
+                if !same {
+                    self.resident.clear();
+                    if !self.new_layout(&scene.layout) {
+                        return;
+                    }
+                }
+                self.uploads = pages.into();
+                self.scene = Some(Arc::new(scene));
+                self.scene_base = self.preparing_base;
+                self.scene_serial += 1;
+                self.shown_key = key;
+                self.message = None;
+                self.colors = None;
+                self.light_key = None;
+                self.light = LightMapState::None;
+                self.color_uploads.clear();
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.clear_color_pages();
+                    rd.set_light_maps(None, None);
+                }
+            }
+            Err(m) => {
+                self.message = Some(m);
+                self.shown_key = key;
+                self.scene = None;
+                self.scene_base = false;
+                self.scene_serial += 1;
+                self.resident.clear();
+                self.uploads.clear();
+                self.color_uploads.clear();
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.clear_terrain();
+                }
+            }
+        }
+    }
+
+    /// The colour pages of the shown scene.
+    fn apply_colors(
+        &mut self,
+        epoch: u64,
+        scene: u64,
+        src: Option<ColorSource>,
+        pages: Vec<(PageId, Vec<u8>)>,
+    ) {
+        self.color_job = false;
+        if epoch != self.epoch || scene != self.scene_serial {
+            return;
+        }
+        if let Some(rd) = self.renderer.as_mut() {
+            rd.clear_color_pages();
+        }
+        // Uploaded a few per frame, coarsest level first (a missing page shows the
+        // next coarser level's colours meanwhile).
+        self.color_uploads = pages.into_iter().rev().collect();
+        self.colors = src;
+    }
+
+    /// The light maps of the shown scene (an error is reported and the terrain stays unlit).
+    fn apply_light(
+        &mut self,
+        epoch: u64,
+        scene: u64,
+        key: LightKey,
+        result: Result<(Option<Field>, Option<Field>), String>,
+    ) {
+        self.light_job = None;
+        if epoch != self.epoch || scene != self.scene_serial {
+            return;
+        }
+        match result {
+            Ok((ao, lit)) => {
+                if let Some(rd) = self.renderer.as_mut() {
+                    rd.set_light_maps(ao.as_ref(), lit.as_ref());
+                }
+                self.light_key = Some(key);
+                self.light = if key.want == (false, false) {
+                    LightMapState::None
+                } else {
+                    LightMapState::Ready
+                };
+            }
+            Err(e) => {
+                self.light_key = Some(key);
+                self.light = LightMapState::None;
+                self.error = Some(format!("Light maps: {e}"));
+            }
+        }
+    }
+
+    /// A tile filled into the mirror: its pages replace queued copies, after the coarser seed
+    /// pages.
+    fn apply_tile(&mut self, epoch: u64, mirror: Box<Mirror>, pages: HeightPages) {
+        let Some(f) = self.fill.as_mut() else { return };
+        if epoch != self.epoch {
+            return;
+        }
+        f.busy = false;
+        f.mirror = Some(mirror);
+        for p in pages {
+            match self.uploads.iter_mut().find(|(id, _)| *id == p.0) {
+                Some(q) => *q = p,
+                None => self.uploads.push_back(p),
+            }
+        }
+    }
+
+    /// A prepared overlay, unless a newer job of its kind started since.
+    fn apply_overlay(&mut self, kind: OverlayKind, serial: u64, ready: OverlayReady) {
+        if serial != self.overlay_serial[kind as usize] {
+            return;
+        }
+        let Some(rd) = self.renderer.as_mut() else {
+            return;
+        };
+        match ready {
+            OverlayReady::Water(m) => rd.set_water_map(m),
+            OverlayReady::Mask(m) => rd.set_overlay_mask_image(m.as_ref()),
+            OverlayReady::Points(p) => rd.set_prepared_points(p),
+            OverlayReady::Paths(l) => {
+                self.path_lines = l;
+                self.push_lines();
+            }
+        }
+    }
+
+    /// A loaded reference image, unless another one was asked for since.
+    fn apply_reference(&mut self, path: PathBuf, result: Result<(Arc<Vec<u8>>, [u32; 2]), String>) {
+        if self.reference.loading.as_ref() != Some(&path) {
+            return;
+        }
+        self.reference.loading = None;
+        match result {
+            Ok((rgba, size)) => {
+                self.reference.image = Some((path, rgba, size));
+                self.reference.failed = None;
+            }
+            Err(e) => {
+                crate::log::warn(&format!("reference overlay: {e}"));
+                self.reference.failed = Some(path);
+            }
         }
     }
 
@@ -1524,7 +1579,52 @@ impl RenderBridge {
         let (generation, res, revision) = (latest.generation, latest.res, latest.revision);
         let port = latest.target.port.clone();
         let data = latest.data.clone();
-        self.show_output(generation, res, &port, revision, &data);
+        let also = latest.also.clone();
+        self.show_output_with(generation, res, &port, revision, &data, &also);
+    }
+
+    /// [`RenderBridge::show_output`] with the further outputs of the viewed node from the same
+    /// rung (HA1): when the viewed output is a height and View > Water is on, the water depth
+    /// among `also` is drawn on it; a rung without one removes the water (a node without water
+    /// shows none). Anything else is left to `show_output`.
+    pub fn show_output_with(
+        &mut self,
+        generation: u64,
+        res: u32,
+        port: &str,
+        revision: u64,
+        data: &Data,
+        also: &[(String, Data)],
+    ) {
+        self.show_output(generation, res, port, revision, data);
+        let height = matches!(data, Data::Field(f) if f.kind == FieldKind::Height)
+            && port != WATER_DEPTH_PORT;
+        if !height || !self.view.water {
+            return;
+        }
+        let key = RungKey {
+            generation,
+            res,
+            exaggeration: self.view.exaggeration.to_bits(),
+        };
+        if self.also_key == Some(key) {
+            return;
+        }
+        self.also_key = Some(key);
+        match water_of(also, &self.view) {
+            Some(f) => self.set_overlay(Overlay::Water(f), revision),
+            None => self.clear_water(),
+        }
+    }
+
+    /// Remove the water.
+    fn clear_water(&mut self) {
+        self.overlay_serial[OverlayKind::Water as usize] += 1;
+        if self.water_src.take().is_some()
+            && let Some(rd) = self.renderer.as_mut()
+        {
+            rd.set_water_map(None);
+        }
     }
 
     /// Show output `port` of preview rung `generation` (`revision`: the document's edit counter
@@ -1564,16 +1664,16 @@ impl RenderBridge {
         self.show_rung_of(generation, res, port, data);
     }
 
-    /// Show preview rung `generation` of `res` pixels: prepares it in a job (at most one at a
-    /// time; a rung that arrives meanwhile is taken on a later frame). The app shows rungs
-    /// through [`RenderBridge::show_output`]; tests call this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Test helper: [`Self::show_rung_of`] with port "" (no default display).
+    #[cfg(test)]
     pub fn show_rung(&mut self, generation: u64, res: u32, data: &Data) {
         self.show_rung_of(generation, res, "", data);
     }
 
-    /// [`Self::show_rung`] of output port `port` (a flat output takes the port's default
-    /// display, plan 3.16).
+    /// Show preview rung `generation` of `res` pixels of output port `port`: prepares it in a
+    /// job (at most one at a time; a rung that arrives meanwhile is taken on a later frame). A
+    /// flat output takes the port's default display (plan 3.16). The app shows rungs through
+    /// [`RenderBridge::show_output`].
     pub fn show_rung_of(&mut self, generation: u64, res: u32, port: &str, data: &Data) {
         let key = RungKey {
             generation,
@@ -1631,6 +1731,10 @@ impl RenderBridge {
             self.shown_key = None;
         }
         self.view = *view;
+        if !view.water {
+            // switched on again, the latest rung's water is applied anew
+            self.also_key = None;
+        }
         if !view.water && self.water_src.is_some() {
             self.overlay_key = None;
             self.overlay_serial[OverlayKind::Water as usize] += 1;
@@ -1836,6 +1940,11 @@ impl ViewportBackend for RenderBridge {
             self.apply_done(d);
         }
         self.set_view(view);
+        self.sea_level = app.doc.project.world.sea_level;
+        // HA1: with View > Water the preview asks for the water next to the viewed height
+        if app.bridge.set_water_wanted(view.water, &app.doc) {
+            app.schedule_preview(false);
+        }
         self.take_tiles(app);
         self.take_rung(app);
         self.want_reference(app);
@@ -1860,7 +1969,7 @@ impl ViewportBackend for RenderBridge {
         }
         let rd = self.renderer.as_mut()?;
         let bounds = rd.scene_bounds();
-        let settings = view_settings(&req.view, bounds.min.z as f32);
+        let settings = view_settings(&req.view, bounds.min.z as f32, self.sea_level);
         let key = RenderKey {
             camera: req.camera,
             settings,
@@ -1963,6 +2072,10 @@ impl ViewportBackend for RenderBridge {
             triangles: self.triangles,
             render_size: self.render_size,
             renders: self.renders,
+            water_nodes: self
+                .renderer
+                .as_ref()
+                .map_or(0, |r| r.feature_stats().water_nodes),
         }
     }
 }
@@ -2269,14 +2382,14 @@ mod tests {
         assert_eq!(light_maps_for(&v), (false, true));
         v.mode = DisplayMode::Ao;
         assert_eq!(light_maps_for(&v), (true, false));
-        assert_eq!(view_settings(&v, 0.0).albedo, [0.75, 0.75, 0.75]);
+        assert_eq!(view_settings(&v, 0.0, 0.0).albedo, [0.75, 0.75, 0.75]);
         v.mode = DisplayMode::Albedo;
         assert_eq!(light_maps_for(&v), (false, false));
         v.mode = DisplayMode::LodLevels;
-        assert!(view_settings(&v, 0.0).lod_tint);
+        assert!(view_settings(&v, 0.0, 0.0).lod_tint);
         v.mode = DisplayMode::Lit;
         v.fog = 1.0;
-        let s = view_settings(&v, 12.0);
+        let s = view_settings(&v, 12.0, 0.0);
         assert!(s.fog_density > 0.0);
         assert_eq!(s.fog_base, 12.0);
         assert_eq!(color_source(DisplayMode::Lit, false), None);
@@ -2555,7 +2668,7 @@ mod tests {
 
     #[test]
     fn v2_options_map_onto_the_renderer() {
-        let s = view_settings(&ViewOptions::default(), 0.0);
+        let s = view_settings(&ViewOptions::default(), 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Lit);
         assert!(!s.display.water && !s.display.reference && !s.display.tiling.repeat);
         for (m, r) in [
@@ -2573,7 +2686,7 @@ mod tests {
             tiling: true,
             ..ViewOptions::default()
         };
-        let s = view_settings(&v, 0.0);
+        let s = view_settings(&v, 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Flat2d);
         assert!(s.display.water && s.display.reference);
         assert!(s.display.tiling.repeat && s.display.tiling.borders);
@@ -2584,8 +2697,45 @@ mod tests {
                 ..v
             },
             0.0,
+            0.0,
         );
         assert!(!s.display.tiling.repeat);
+    }
+
+    #[test]
+    fn topographic_maps_onto_the_renderer_with_the_sea_level() {
+        assert_eq!(
+            render_mode(DisplayMode::Topographic),
+            RenderMode::Topographic
+        );
+        let v = ViewOptions {
+            mode: DisplayMode::Topographic,
+            exaggeration: 2.0,
+            ..ViewOptions::default()
+        };
+        let s = view_settings(&v, 0.0, 15.0);
+        assert_eq!(s.display.mode, RenderMode::Topographic);
+        // the sea level follows the exaggeration of the shown heights
+        assert_eq!(s.display.sea_level_m, 30.0);
+        assert_eq!(light_maps_for(&v), (true, false));
+        assert_eq!(color_source(DisplayMode::Topographic, true), None);
+    }
+
+    #[test]
+    fn the_map_look_belongs_to_flat_2d() {
+        let v = ViewOptions {
+            mode: DisplayMode::Flat2d,
+            map_look: true,
+            ..ViewOptions::default()
+        };
+        let s = view_settings(&v, 0.0, 0.0);
+        assert!(s.display.map_look);
+        assert_eq!(s.display.shading(), RenderMode::Topographic);
+        let lit = ViewOptions {
+            mode: DisplayMode::Lit,
+            ..v
+        };
+        assert!(!view_settings(&lit, 0.0, 0.0).display.map_look);
     }
 
     #[test]
@@ -2698,6 +2848,77 @@ mod tests {
     }
 
     /// V2 wired into the app: overlays on the terrain, the V2 modes, grid and reference.
+    #[test]
+    fn water_is_found_among_the_further_outputs() {
+        let f = terrain(64);
+        let depth = Data::Field(Arc::new(lake(&f)));
+        let water = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        let also = vec![(WATER_DEPTH_PORT.to_string(), depth.clone())];
+        assert!(water_of(&also, &water).is_some());
+        assert!(
+            water_of(&also, &ViewOptions::default()).is_none(),
+            "Water off"
+        );
+        assert!(water_of(&[("lakes".into(), depth)], &water).is_none());
+        assert!(water_of(&[], &water).is_none());
+    }
+
+    /// HA1: the water depth that comes with a viewed height is drawn with View > Water only;
+    /// a height without one shows no water.
+    #[test]
+    fn gpu_water_comes_with_the_viewed_height() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        let f = terrain(256);
+        let bounds = shown(&mut b, f.clone());
+        let cam = CameraState::isometric(bounds, 1.6);
+        let lit = shot(&mut b, cam, ViewOptions::default());
+        let stats = |b: &RenderBridge| b.renderer.as_ref().unwrap().feature_stats();
+        let height = Data::Field(Arc::new(f.clone()));
+        let also = vec![(
+            WATER_DEPTH_PORT.to_string(),
+            Data::Field(Arc::new(lake(&f))),
+        )];
+        // Water off: the water depth next to the height is not drawn
+        b.show_output_with(2, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).water_nodes, 0);
+        assert_eq!(b.status().water_nodes, 0);
+        // Water on: drawn on the height
+        let water = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        b.set_view(&water);
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let wet = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        assert!(b.status().water_nodes > 0, "the probe counts it");
+        assert!(mean_diff(&lit, &wet) > 0.2, "water changes the image");
+        // the same rung again (every frame) keeps it
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        // off: gone; on again: the latest rung's water comes back
+        b.set_view(&ViewOptions::default());
+        let _ = shot(&mut b, cam, ViewOptions::default());
+        assert_eq!(stats(&b).water_nodes, 0);
+        b.set_view(&water);
+        b.show_output_with(3, 256, "height", 1, &height, &also);
+        let _ = shot(&mut b, cam, water);
+        assert!(stats(&b).water_nodes > 0);
+        // a height without water (another node): no water, no error
+        b.show_output_with(4, 256, "height", 1, &height, &[]);
+        let dry = shot(&mut b, cam, water);
+        assert_eq!(stats(&b).water_nodes, 0);
+        assert!(mean_diff(&lit, &dry) < 0.05, "the dry terrain again");
+        assert!(b.status().error.is_none() && b.status().message.is_none());
+    }
+
     #[test]
     fn gpu_v2_features_reach_the_viewport() {
         let Some(mut b) = bridge_with(None) else {

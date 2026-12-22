@@ -3,10 +3,12 @@
 
 use glam::DVec2;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::maskset::MaskSet;
+use terrane_core::ops::par;
 use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::params::{ParamKind, ParamSpec};
 use terrane_core::region::Region;
@@ -190,6 +192,46 @@ pub fn mask_set(
         out.insert(k, Arc::new(f))?;
     }
     Ok(out)
+}
+
+/// Rows per parallel chunk of [`par_pixels`].
+const PIXEL_CHUNK_ROWS: usize = 16;
+
+/// `f(x, y)` for every pixel of region `r`, row by row, on parallel bands of
+/// [`PIXEL_CHUNK_ROWS`] rows. Every band checks `cancel` before it starts.
+///
+/// # Errors
+/// `NodeError::Cancelled` when a band saw `cancel` set; `NodeError::Failed` (naming the node
+/// `label`) if the pixel count is wrong.
+pub fn par_pixels<T: Send>(
+    r: Region,
+    cancel: Option<&AtomicBool>,
+    label: &str,
+    f: impl Fn(usize, usize) -> T + Sync,
+) -> Result<Vec<T>, NodeError> {
+    let stop = AtomicBool::new(false);
+    let w = r.w as usize;
+    let rows = par::map_chunks(r.h as usize, PIXEL_CHUNK_ROWS, |ys| {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            stop.store(true, Ordering::Relaxed);
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(ys.len() * w);
+        for y in ys {
+            for x in 0..w {
+                out.push(f(x, y));
+            }
+        }
+        out
+    });
+    if stop.load(Ordering::Relaxed) {
+        return Err(NodeError::Cancelled);
+    }
+    let v: Vec<T> = rows.into_iter().flatten().collect();
+    if v.len() != r.pixel_count() as usize {
+        return Err(NodeError::Failed(format!("{label}: pixel count")));
+    }
+    Ok(v)
 }
 
 /// Cumulative arc length of a polyline (first value 0).

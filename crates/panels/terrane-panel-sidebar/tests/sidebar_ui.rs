@@ -370,3 +370,75 @@ fn a_node_preset_is_found_and_inserted_from_the_keyboard() {
             .any(|e| e.from.node == first && e.to.node == last)
     );
 }
+
+/// M2.5 HA2: after frame all on a graph larger than the graph pane at the title zoom, the status
+/// bar (not the graph pane) says so and how to zoom out; zooming in clears it.
+#[test]
+fn the_status_bar_says_when_the_graph_is_larger_than_the_view() {
+    use terrane_app_core::automation::state_json;
+    use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
+    use terrane_panel_graph::canvas::LARGER_NOTICE;
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut c = core(d.path(), registry());
+    let mut p = Project::new("Wide");
+    let mut prev = p.graph.add_node(NodeDoc::new("trial.noise"));
+    for i in 1..60usize {
+        let mut n = NodeDoc::new("trial.blur");
+        n.pos = [(i / 4) as f32 * 260.0, (i % 4) as f32 * 170.0];
+        let id = p.graph.add_node(n);
+        p.graph
+            .connect(Edge {
+                from: PortRef::new(prev, "height"),
+                to: PortRef::new(id, "height"),
+                slot: 0,
+            })
+            .expect("test wire");
+        prev = id;
+    }
+    c.app_mut()
+        .replace_document(Document::from_project(p, None));
+    c.app_mut().viewed = Some(PortRef::new(NodeId(30), "height"));
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    let notices = |c: &mut terrane_app_core::core::AppCore| {
+        state_json(c, false)["panels"]["statusbar"]["notices"].clone()
+    };
+    let in_status = |ctx: &Context| {
+        let hit = HitRegistry::frame(ctx);
+        let bar = hit.pane("statusbar").expect("status bar").rect;
+        hit.by_label(LARGER_NOTICE)
+            .map(|e| bar.contains_rect(e.rect))
+    };
+    // frame all with the pointer over the graph
+    let editor = HitRegistry::frame(&ctx).pane("editor").expect("graph").rect;
+    let mut raw = window();
+    raw.events.push(egui::Event::PointerMoved(editor.center()));
+    frame(&ctx, &mut c, raw);
+    let script = r#"{"key": "F"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/framed", "eq": "larger"}, {"state": "/panels/graph/zoom", "eq": 50}]}}
+"#;
+    let mut r = runner(script, d.path());
+    let (code, h) = drive(&ctx, &mut c, &mut r, 200);
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+    assert_eq!(notices(&mut c), serde_json::json!([LARGER_NOTICE]));
+    assert_eq!(
+        in_status(&ctx),
+        Some(true),
+        "the notice is in the status bar"
+    );
+    // Ctrl + over the graph changes the view: the notice goes
+    let mut r = runner(
+        r#"{"key": "Ctrl+="}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/graph/notice", "eq": null}}
+"#,
+        d.path(),
+    );
+    let (code, h) = drive(&ctx, &mut c, &mut r, 200);
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+    assert_eq!(notices(&mut c), serde_json::json!([]));
+    assert_eq!(in_status(&ctx), None);
+}

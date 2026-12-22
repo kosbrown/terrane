@@ -1,3 +1,5 @@
+//! Tests of the inspector model (`model.rs`).
+
 use super::*;
 use terrane_app_core::engine_bridge::Backend;
 use terrane_core::params::{Cond, CondValue};

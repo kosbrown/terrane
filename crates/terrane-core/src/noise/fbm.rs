@@ -16,6 +16,10 @@
 //!   octaves so far: steep parts get less fine detail (erosion-like). Its derivative is a central
 //!   difference with a step of 1/256 of the finest period (documented approximation).
 //!
+//! Octave fade (HR7, [`FbmPlan::faded`]): octaves shorter than two pixels of a request fade
+//! out and those of one pixel or less are skipped; the faded part of a term becomes its mean
+//! ([`FbmPlan::bias`]). Method and papers: the comment above [`FADE_SKIP_PX`].
+//!
 //! Field rendering goes through `ops::par` bands: every pixel is computed by itself, so the result
 //! does not depend on the thread count or the tile split.
 //!
@@ -189,6 +193,7 @@ impl Fbm {
             mode: self.mode,
             octaves,
             norm: if sum > 0.0 { 1.0 / sum } else { 0.0 },
+            bias: 0.0,
         })
     }
 }
@@ -233,6 +238,9 @@ pub struct FbmPlan {
     pub octaves: Vec<Octave>,
     /// `1 / sum a_k`.
     pub norm: f32,
+    /// Added to the sum before it is normalised: the mean of the octaves that
+    /// [`FbmPlan::with_octave_weights`] faded out (0 for a plan from [`Fbm::plan`]).
+    pub bias: f32,
 }
 
 impl FbmPlan {
@@ -296,6 +304,11 @@ impl FbmPlan {
                         }
                     }
                 }
+            }
+        }
+        if self.bias != 0.0 {
+            for v in out.iter_mut() {
+                *v += self.bias;
             }
         }
         for v in out.iter_mut() {
@@ -362,10 +375,136 @@ impl FbmPlan {
                 }
             }
         }
+        if self.bias != 0.0 {
+            v += self.bias;
+        }
         Sample2 {
             v: v * self.norm,
             d: [d[0] * self.norm, d[1] * self.norm],
         }
+    }
+}
+
+// ---- Octave fade by pixel size (HR7) ------------------------------------------------------
+//
+// An octave whose period is shorter than about two pixels cannot be shown: point samples of it
+// alias into noise that changes with the pixel grid (shimmer when the view zooms) and cost as
+// much as a visible octave. The clamping idea of Norton, Rockwood and Skolmoski 1982
+// ("Clamping: a method of antialiased textured surfaces by bandwidth limiting in object
+// space", SIGGRAPH) replaces such a term by its average value and fades it in over about one
+// octave of frequency; Lagae et al. 2010 (procedural noise survey, antialiasing section) and
+// Musgrave in Ebert et al. 2003 (fade the highest octave in, stop at the pixel size) describe
+// the same for fractal sums. Here an octave of period `P` pixels gets the weight
+// `smoothstep(1, 2, P)`: full weight from 2 pixels (the Nyquist period), faded out below and
+// skipped at 1 pixel and below. Wider edges (2 and 4 pixels, as first planned) removed more
+// visible detail than they removed aliasing: measured against the box-filtered result of a
+// 4 or 8 times finer request, they made coarse fBm of roughness 0.5 worse than no fade, while
+// 1 and 2 pixels brought every kind and roughness tested 15-75% closer (HR7 handoff). The
+// faded part of a term is replaced by the term's mean (0 for the standard sum, a
+// constant for the folded ridged and billow terms, `octave_term_mean`), which is what a box
+// filter of the fine octave tends to. The weights depend only on the pixel size, so every tile
+// of one request uses the same plan.
+
+/// Octaves whose period is at most this many pixels are skipped (weight 0): the pixel size.
+pub const FADE_SKIP_PX: u32 = 1;
+/// Octaves whose period is at least this many pixels keep their full weight 1: the Nyquist
+/// period of the pixel grid.
+pub const FADE_FULL_PX: u32 = 2;
+
+/// The mean of the ridged term `2 (1 - |n|)^2 - 1` of one octave, by basis (value, gradient,
+/// simplex). Measured over 2^20 positions per basis (test `term_means_match_the_constants`).
+pub const RIDGED_TERM_MEAN: [f32; 3] = [-0.1058, 0.1891, -0.2860];
+/// The mean of the billow term `2 |n| - 1` of one octave, by basis (value, gradient, simplex).
+/// Measured as [`RIDGED_TERM_MEAN`].
+pub const BILLOW_TERM_MEAN: [f32; 3] = [-0.2422, -0.5015, -0.0677];
+
+/// The fade weight of an octave of frequency `freq` on pixels of `px_q` metres (Q32.32):
+/// `smoothstep(FADE_SKIP_PX, FADE_FULL_PX, P)` with `P` the period in pixels. `P` is found in
+/// integers (Q16.16, `2^80 / (freq * px_q)`), so the weight has the same bits on every machine.
+pub fn octave_fade_weight(freq: Freq, px_q: u64) -> f32 {
+    let cycles_per_px_q64 = freq.0 as u128 * px_q as u128;
+    if cycles_per_px_q64 == 0 {
+        return 1.0;
+    }
+    let period_px_q16 = (1u128 << 80) / cycles_per_px_q64;
+    let skip = u128::from(FADE_SKIP_PX) << 16;
+    let full = u128::from(FADE_FULL_PX) << 16;
+    if period_px_q16 <= skip {
+        return 0.0;
+    }
+    if period_px_q16 >= full {
+        return 1.0;
+    }
+    // both below 2^18: exact as f32
+    let t = (period_px_q16 - skip) as f32 / (full - skip) as f32;
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The mean of one octave's term in mode `mode` (before its amplitude): what the term averages
+/// to over an area much larger than its period.
+pub fn octave_term_mean(basis: Basis, mode: FbmMode) -> f32 {
+    let b = match basis {
+        Basis::Value => 0,
+        Basis::Gradient => 1,
+        Basis::Simplex => 2,
+    };
+    match mode {
+        FbmMode::Standard | FbmMode::Damped => 0.0,
+        FbmMode::Ridged => RIDGED_TERM_MEAN[b],
+        FbmMode::Billow => BILLOW_TERM_MEAN[b],
+    }
+}
+
+impl FbmPlan {
+    /// The fade weight of every octave on pixels of `px_q` metres (Q32.32), see
+    /// [`octave_fade_weight`].
+    pub fn octave_fade_weights(&self, px_q: u64) -> Vec<f32> {
+        self.octaves
+            .iter()
+            .map(|o| octave_fade_weight(o.freq, px_q))
+            .collect()
+    }
+
+    /// The plan with the amplitude of octave `k` times `weights[k]` (clamped to `0..1`; a
+    /// missing or non-finite weight is 1). The faded part `(1 - w) a_k` of each term goes to
+    /// [`FbmPlan::bias`] times the term's mean; an octave of weight 0 is dropped (not
+    /// evaluated). The normalisation stays that of the full sum. With every weight 1 the plan is
+    /// unchanged, so it gives the same bits.
+    pub fn with_octave_weights(&self, weights: &[f32]) -> FbmPlan {
+        let mean = octave_term_mean(self.basis, self.mode);
+        let mut bias = self.bias;
+        let mut octaves = Vec::with_capacity(self.octaves.len());
+        for (k, o) in self.octaves.iter().enumerate() {
+            let w = match weights.get(k) {
+                Some(w) if w.is_finite() => w.clamp(0.0, 1.0),
+                _ => 1.0,
+            };
+            if w == 1.0 {
+                octaves.push(*o);
+                continue;
+            }
+            bias += (1.0 - w) * o.amp * mean;
+            if w > 0.0 {
+                octaves.push(Octave {
+                    amp: o.amp * w,
+                    ..*o
+                });
+            }
+        }
+        FbmPlan {
+            basis: self.basis,
+            mode: self.mode,
+            octaves,
+            norm: self.norm,
+            bias,
+        }
+    }
+
+    /// The plan faded for pixels of `px_q` metres (Q32.32): octaves shorter than
+    /// [`FADE_FULL_PX`] pixels fade out, octaves of [`FADE_SKIP_PX`] pixels or less are
+    /// skipped.
+    pub fn faded(&self, px_q: u64) -> FbmPlan {
+        self.with_octave_weights(&self.octave_fade_weights(px_q))
     }
 }
 
@@ -1442,5 +1581,162 @@ mod bit_identity {
         assert!(a.bits_eq(&render_ref(&p, r)));
         let mut bad = Field::new(FieldKind::Color, r);
         assert!(render_many(&mut bad, |_, _| ()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod octave_fade {
+    use super::*;
+    use crate::ops::hash;
+
+    const BASES: [Basis; 3] = [Basis::Value, Basis::Gradient, Basis::Simplex];
+    const MODES: [FbmMode; 4] = [
+        FbmMode::Standard,
+        FbmMode::Ridged,
+        FbmMode::Billow,
+        FbmMode::Damped,
+    ];
+
+    fn plan(basis: Basis, mode: FbmMode, octaves: u32) -> FbmPlan {
+        Fbm::new(NoiseKey::new(11, 3), basis, mode, 1024.0, octaves, 2.0, 0.5)
+            .expect("fbm")
+            .plan()
+            .expect("plan")
+    }
+
+    /// Q32.32 metres.
+    fn q(m: f64) -> u64 {
+        (m * 4_294_967_296.0) as u64
+    }
+
+    /// A position spread over many lattice cells of a 1024 m period.
+    fn spread(i: u32) -> WPos {
+        WPos::new(
+            ((hash::hash(7, 1, i as i64, 0, 0) as i64) << 20) - (1 << 51),
+            ((hash::hash(7, 2, i as i64, 0, 0) as i64) << 20) - (1 << 51),
+        )
+    }
+
+    #[test]
+    fn weight_is_a_smoothstep_of_the_period_in_pixels() {
+        let f = Freq::from_period_m(64.0).expect("freq");
+        // 64 m period on 32 m pixels: 2 pixels, full weight
+        assert_eq!(octave_fade_weight(f, q(32.0)), 1.0);
+        assert_eq!(octave_fade_weight(f, q(1.0)), 1.0);
+        // 1 pixel and below: skipped
+        assert_eq!(octave_fade_weight(f, q(64.0)), 0.0);
+        assert_eq!(octave_fade_weight(f, q(100.0)), 0.0);
+        // 1.5 pixels: half way
+        let half = octave_fade_weight(f, q(64.0 / 1.5));
+        assert!((half - 0.5).abs() < 1e-4, "{half}");
+        // rises with the period
+        let mut last = 0.0;
+        for px in 1..=64 {
+            let w = octave_fade_weight(f, q(64.0 / (1.0 + px as f64 / 64.0)));
+            assert!(w >= last && (0.0..=1.0).contains(&w), "{px} {w}");
+            last = w;
+        }
+        assert_eq!(octave_fade_weight(Freq(0), q(1.0)), 1.0);
+        assert_eq!(octave_fade_weight(f, 0), 1.0);
+    }
+
+    #[test]
+    fn all_weights_one_keep_the_plan_and_its_bits() {
+        for basis in BASES {
+            for mode in MODES {
+                let p = plan(basis, mode, 8);
+                let w = p.with_octave_weights(&[1.0; 8]);
+                assert_eq!(w, p);
+                // fine pixels: every octave keeps its weight
+                assert_eq!(p.faded(q(0.25)), p);
+                let ps: Vec<WPos> = (0..300).map(spread).collect();
+                let mut a = vec![0.0; ps.len()];
+                let mut b = vec![0.0; ps.len()];
+                p.eval_many(&ps, &mut a);
+                w.eval_many(&ps, &mut b);
+                for (x, y) in a.iter().zip(&b) {
+                    assert_eq!(x.to_bits(), y.to_bits());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_octaves_fade_and_are_skipped() {
+        // octave k has a period of 1024 / 2^k m; on 128 m pixels: 8, 4, 2, 1 ... pixels
+        let p = plan(Basis::Gradient, FbmMode::Ridged, 8);
+        let w = p.octave_fade_weights(q(128.0));
+        assert_eq!(&w[..3], &[1.0, 1.0, 1.0]);
+        assert!(w[3..].iter().all(|&x| x == 0.0), "{w:?}");
+        let f = p.faded(q(128.0));
+        assert_eq!(f.octaves.len(), 3);
+        assert_eq!(f.norm, p.norm);
+        let dropped: f32 = p.octaves[3..].iter().map(|o| o.amp).sum();
+        let want = dropped * octave_term_mean(Basis::Gradient, FbmMode::Ridged);
+        assert!((f.bias - want).abs() < 1e-6, "{} {want}", f.bias);
+        // a partial weight scales the amplitude
+        let half = p.with_octave_weights(&[1.0, 0.5]);
+        assert_eq!(half.octaves[1].amp, 0.25);
+        assert_eq!(half.octaves.len(), 8);
+        // bad weights count as 1, weights above 1 as 1
+        assert_eq!(p.with_octave_weights(&[f32::NAN, 2.0]), p);
+        // the first octave can go too: the plan is its mean
+        let none = p.faded(q(2048.0));
+        assert!(none.octaves.is_empty());
+        let v = none.eval(spread(1));
+        assert_eq!(v, none.bias * none.norm);
+    }
+
+    #[test]
+    fn faded_plans_keep_eval_many_equal_to_eval() {
+        for basis in BASES {
+            for mode in MODES {
+                let p = plan(basis, mode, 10)
+                    .with_octave_weights(&[1.0, 1.0, 0.9, 0.6, 0.3, 0.1, 0.0, 0.0, 0.0, 0.0]);
+                let ps: Vec<WPos> = (0..200)
+                    .map(|i| WPos::new(i64::from(i) << 30, 7 << 31))
+                    .collect();
+                let mut many = vec![0.0; ps.len()];
+                p.eval_many(&ps, &mut many);
+                for (w, m) in ps.iter().zip(&many) {
+                    assert_eq!(p.eval(*w).to_bits(), m.to_bits(), "{basis:?} {mode:?}");
+                    assert_eq!(p.eval_d(*w).v.to_bits(), m.to_bits());
+                }
+            }
+        }
+    }
+
+    /// The mean of one octave's term over `n` positions.
+    fn measured_mean(basis: Basis, mode: FbmMode, n: u32) -> f64 {
+        let p = plan(basis, mode, 1);
+        let ps: Vec<WPos> = (0..n).map(spread).collect();
+        let mut out = vec![0.0; ps.len()];
+        p.eval_many(&ps, &mut out);
+        out.iter().map(|&v| f64::from(v)).sum::<f64>() / f64::from(n)
+    }
+
+    #[test]
+    fn term_means_match_the_constants() {
+        for basis in BASES {
+            for mode in MODES {
+                let m = measured_mean(basis, mode, 1 << 18);
+                let c = f64::from(octave_term_mean(basis, mode));
+                assert!((m - c).abs() < 4e-3, "{basis:?} {mode:?}: {m} vs {c}");
+            }
+        }
+    }
+
+    /// Prints the means for the constants:
+    /// `cargo test -p terrane-core --lib octave_fade::print_term_means -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn print_term_means() {
+        for mode in [FbmMode::Ridged, FbmMode::Billow] {
+            let m: Vec<f64> = BASES
+                .iter()
+                .map(|&b| measured_mean(b, mode, 1 << 20))
+                .collect();
+            println!("{mode:?}: {m:?}");
+        }
     }
 }

@@ -30,7 +30,11 @@ use crate::error::NodeError;
 use crate::eval::backend::{BackendSnapshot, BackendTag, GpuNotice};
 use crate::eval::budget::BudgetGuard;
 use crate::eval::cache::{Cache, CacheKey, CacheValue};
-use crate::eval::engine::{Engine, MAX_REPLANS, Plan, Slot, Step, StepFail, StepId, StepKind};
+use crate::eval::engine::{
+    Engine, MAX_REPLANS, Plan, RunCtx, Slot, Step, StepFail, StepId, StepKind, pull_pass,
+    target_error,
+};
+use crate::eval::lock_unpoisoned;
 use crate::eval::request::{CancelToken, EvalError, EvalOpts, EvalReport, NodeStatus, StepTiming};
 use crate::eval::sched::{
     ByteBudget, CancelFlag, GpuLane, JobBytes, JobCtx, JobError, JobGraph, JobSpec, Lane, Reserve,
@@ -42,7 +46,7 @@ use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::region::Region;
 use crate::spec::NodeSpec;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const REPLAN_MESSAGE: &str = "a GPU attempt failed; plan again";
@@ -388,6 +392,60 @@ struct UnitRecord {
     hit: bool,
 }
 
+impl UnitRecord {
+    /// A unit blocked by the failure of node `origin` upstream.
+    fn blocked(origin: NodeId) -> Self {
+        Self {
+            status: NodeStatus::Blocked(origin),
+            error: None,
+            timing: None,
+            span: None,
+            local: EvalReport::default(),
+            computed: false,
+            hit: false,
+        }
+    }
+
+    /// A unit taken from the cache.
+    fn hit(timing: StepTiming, span: ExecSpan) -> Self {
+        Self {
+            status: NodeStatus::Cached,
+            error: None,
+            timing: Some(timing),
+            span: Some(span),
+            local: EvalReport::default(),
+            computed: false,
+            hit: true,
+        }
+    }
+
+    /// A unit computed by its node.
+    fn done(timing: StepTiming, span: ExecSpan, local: EvalReport) -> Self {
+        Self {
+            status: NodeStatus::Done,
+            error: None,
+            timing: Some(timing),
+            span: Some(span),
+            local,
+            computed: true,
+            hit: false,
+        }
+    }
+
+    /// A unit whose node failed with `e`.
+    fn failed(e: NodeError, span: ExecSpan, local: EvalReport) -> Self {
+        Self {
+            status: NodeStatus::Error(e.to_string()),
+            error: Some(e),
+            timing: None,
+            span: Some(span),
+            local,
+            computed: false,
+            hit: false,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Records {
     units: Vec<Option<UnitRecord>>,
@@ -396,6 +454,15 @@ struct Records {
     strict: Option<(NodeId, GpuError)>,
     inserted: Vec<(usize, CacheKey)>,
     gpu_jobs: u64,
+}
+
+impl Records {
+    /// Count a job that ran on the GPU lane.
+    fn count_gpu_job(&mut self, lane: Lane) {
+        if lane == Lane::Gpu {
+            self.gpu_jobs += 1;
+        }
+    }
 }
 
 struct Shared {
@@ -410,10 +477,6 @@ struct Shared {
     rec: Mutex<Records>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Shared {
     fn step(&self, u: usize) -> &Step {
         let unit = &self.units[u];
@@ -421,10 +484,8 @@ impl Shared {
     }
 
     fn record(&self, u: usize, r: UnitRecord, lane: Lane) {
-        let mut g = lock(&self.rec);
-        if lane == Lane::Gpu {
-            g.gpu_jobs += 1;
-        }
+        let mut g = lock_unpoisoned(&self.rec);
+        g.count_gpu_job(lane);
         if let Some(slot) = g.units.get_mut(u) {
             *slot = Some(r);
         }
@@ -461,26 +522,15 @@ impl Shared {
             Some(value) => {
                 let st = self.step(u);
                 let span = self.span(u, lane, true, start);
-                self.record(
-                    u,
-                    UnitRecord {
-                        status: NodeStatus::Cached,
-                        error: None,
-                        timing: Some(StepTiming {
-                            step: u,
-                            node: st.node,
-                            what: st.kind.name(),
-                            region: st.region,
-                            cached: true,
-                            time: t.elapsed(),
-                        }),
-                        span: Some(span),
-                        local: EvalReport::default(),
-                        computed: false,
-                        hit: true,
-                    },
-                    lane,
-                );
+                let timing = StepTiming {
+                    step: u,
+                    node: st.node,
+                    what: st.kind.name(),
+                    region: st.region,
+                    cached: true,
+                    time: t.elapsed(),
+                };
+                self.record(u, UnitRecord::hit(timing, span), lane);
                 Ok(StepOut::Value(Held {
                     value,
                     pin: Some((self.engine.cache().clone(), key)),
@@ -510,19 +560,7 @@ impl Shared {
             _ => None,
         });
         if let Some(origin) = blocked {
-            self.record(
-                u,
-                UnitRecord {
-                    status: NodeStatus::Blocked(origin),
-                    error: None,
-                    timing: None,
-                    span: None,
-                    local: EvalReport::default(),
-                    computed: false,
-                    hit: false,
-                },
-                lane,
-            );
+            self.record(u, UnitRecord::blocked(origin), lane);
             return Ok(StepOut::Failed(origin));
         }
         let mut slots: Vec<Option<Slot>> = (0..plan.steps.len()).map(|_| None).collect();
@@ -536,15 +574,14 @@ impl Shared {
             }
         }
         let mut local = EvalReport::default();
-        let r = self.engine.run_step(
-            plan,
-            unit.local,
-            &slots,
-            &self.opts,
-            &self.cancel,
-            &self.snap,
-            &mut local,
-        );
+        let run = RunCtx {
+            opts: &self.opts,
+            cancel: &self.cancel,
+            snap: &self.snap,
+        };
+        let r = self
+            .engine
+            .run_step(plan, unit.local, &slots, run, &mut local);
         drop(slots);
         match r {
             Ok(value) => {
@@ -565,49 +602,34 @@ impl Shared {
                     }
                 };
                 if inserted {
-                    lock(&self.rec).inserted.push((u, st.key));
+                    lock_unpoisoned(&self.rec).inserted.push((u, st.key));
                 }
                 let span = self.span(u, lane, false, start);
-                self.record(
-                    u,
-                    UnitRecord {
-                        status: NodeStatus::Done,
-                        error: None,
-                        timing: Some(StepTiming {
-                            step: u,
-                            node: st.node,
-                            what: st.kind.name(),
-                            region: st.region,
-                            cached: false,
-                            time: t.elapsed(),
-                        }),
-                        span: Some(span),
-                        local,
-                        computed: true,
-                        hit: false,
-                    },
-                    lane,
-                );
+                let timing = StepTiming {
+                    step: u,
+                    node: st.node,
+                    what: st.kind.name(),
+                    region: st.region,
+                    cached: false,
+                    time: t.elapsed(),
+                };
+                self.record(u, UnitRecord::done(timing, span, local), lane);
                 Ok(StepOut::Value(held))
             }
             Err(StepFail::Replan) => {
                 {
-                    let mut g = lock(&self.rec);
+                    let mut g = lock_unpoisoned(&self.rec);
                     g.replan = true;
                     g.gpu_notices.append(&mut local.gpu_notices);
-                    if lane == Lane::Gpu {
-                        g.gpu_jobs += 1;
-                    }
+                    g.count_gpu_job(lane);
                 }
                 Err(JobError::Failed(REPLAN_MESSAGE.into()))
             }
             Err(StepFail::Strict(e)) => {
                 {
-                    let mut g = lock(&self.rec);
+                    let mut g = lock_unpoisoned(&self.rec);
                     g.strict.get_or_insert((st.node, e));
-                    if lane == Lane::Gpu {
-                        g.gpu_jobs += 1;
-                    }
+                    g.count_gpu_job(lane);
                 }
                 Err(JobError::Failed(STRICT_MESSAGE.into()))
             }
@@ -616,19 +638,7 @@ impl Shared {
             }
             Err(StepFail::Node(e)) => {
                 let span = self.span(u, lane, false, start);
-                self.record(
-                    u,
-                    UnitRecord {
-                        status: NodeStatus::Error(e.to_string()),
-                        error: Some(e),
-                        timing: None,
-                        span: Some(span),
-                        local,
-                        computed: false,
-                        hit: false,
-                    },
-                    lane,
-                );
+                self.record(u, UnitRecord::failed(e, span, local), lane);
                 Ok(StepOut::Failed(st.node))
             }
         }
@@ -657,7 +667,7 @@ impl std::fmt::Debug for ParallelExecutor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ParallelExecutor")
             .field("engine", &self.engine)
-            .field("gpu_lane", &lock(&self.lane).is_some())
+            .field("gpu_lane", &lock_unpoisoned(&self.lane).is_some())
             .finish()
     }
 }
@@ -695,7 +705,7 @@ impl ParallelExecutor {
     }
 
     fn gpu_lane(&self) -> Result<Arc<GpuLane>, EvalError> {
-        let mut g = lock(&self.lane);
+        let mut g = lock_unpoisoned(&self.lane);
         if let Some(l) = g.as_ref() {
             return Ok(l.clone());
         }
@@ -948,7 +958,8 @@ impl ParallelExecutor {
         s.run(graph, cancel)
     }
 
-    /// One run of a batch of plans on the scheduler.
+    /// One run of a batch of plans on the scheduler. An error before or after the run fails
+    /// every plan with it.
     fn run_batch(
         &self,
         plans: Vec<Arc<Plan>>,
@@ -958,145 +969,65 @@ impl ParallelExecutor {
         report: &mut EvalReport,
         exec: &mut ExecStats,
     ) -> BatchRun {
-        let np = plans.len();
+        let plan_count = plans.len();
         exec.backends = backends_by_node(plans.iter().map(|p| p.as_ref()));
-        for p in &plans {
-            for n in &p.notices {
-                if !report.notices.contains(n) {
-                    report.notices.push(n.clone());
-                }
-            }
-        }
-        // The structure rule: nothing a `prepare` reads goes to the GPU.
-        for p in &plans {
-            if let Some(bad) = context_closure(p)
-                .into_iter()
-                .find(|i| p.steps.get(*i).is_some_and(|s| s.backend.is_gpu()))
-            {
-                let node = p.steps[bad].node;
-                return BatchRun::Done(
-                    (0..np)
-                        .map(|_| {
-                            Err(EvalError::Node {
-                                node,
-                                error: NodeError::Contract(
-                                    "a prepare step or one of its inputs was planned on the GPU"
-                                        .into(),
-                                ),
-                            })
-                        })
-                        .collect(),
-                );
-            }
-        }
-        // Merge the plans into units.
-        let mut units: Vec<Unit> = Vec::new();
-        let mut by_key: HashMap<(CacheKey, NodeId), usize> = HashMap::new();
-        let mut unit_of: Vec<Vec<usize>> = Vec::with_capacity(np);
-        for (pi, p) in plans.iter().enumerate() {
-            let mut map: Vec<usize> = Vec::with_capacity(p.steps.len());
-            for (i, st) in p.steps.iter().enumerate() {
-                if let Some(&u) = by_key.get(&(st.key, st.node)) {
-                    units[u].store |= st.store;
-                    map.push(u);
-                    continue;
-                }
-                let mut deps = Vec::new();
-                for d in st.deps() {
-                    match map.get(d) {
-                        Some(u) => deps.push(*u),
-                        None => {
-                            return BatchRun::Done(
-                                (0..np)
-                                    .map(|_| {
-                                        Err(EvalError::Node {
-                                            node: st.node,
-                                            error: NodeError::Contract(
-                                                "plan steps are not in dependency order".into(),
-                                            ),
-                                        })
-                                    })
-                                    .collect(),
-                            );
-                        }
-                    }
-                }
-                let u = units.len();
-                units.push(Unit {
-                    plan: pi,
-                    local: i,
-                    deps,
-                    store: st.store,
-                });
-                by_key.insert((st.key, st.node), u);
-                map.push(u);
-            }
-            unit_of.push(map);
-        }
-        let nu = units.len();
+        collect_notices(&plans, report);
+        self.try_run_batch(plans, opts, cancel, snap, report, exec)
+            .unwrap_or_else(|e| BatchRun::Done((0..plan_count).map(|_| Err(e.clone())).collect()))
+    }
+
+    /// The steps of [`ParallelExecutor::run_batch`]: merge the plans into units, pull pass,
+    /// job graph with one sink per plan, scheduler run, records and results.
+    fn try_run_batch(
+        &self,
+        plans: Vec<Arc<Plan>>,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+        snap: &BackendSnapshot,
+        report: &mut EvalReport,
+        exec: &mut ExecStats,
+    ) -> Result<BatchRun, EvalError> {
+        check_prepare_not_on_gpu(&plans)?;
+        let UnitTable { units, targets } = merge_units(&plans)?;
+        let unit_count = units.len();
         let step_of = |u: usize| -> &Step { &plans[units[u].plan].steps[units[u].local] };
-        let targets: Vec<Option<usize>> = plans
-            .iter()
-            .zip(&unit_of)
-            .map(|(p, m)| m.get(p.target).copied())
-            .collect();
-        // Pull pass: a stored step found in the cache needs none of its inputs; pin it now.
         let use_cache = !opts.bypass_cache;
         let cache = self.engine.cache().clone();
-        let mut needed = vec![false; nu];
-        for t in targets.iter().flatten() {
-            needed[*t] = true;
-        }
-        let mut pre: Vec<Option<PrePin>> = (0..nu).map(|_| None).collect();
-        for u in (0..nu).rev() {
-            if !needed[u] {
-                continue;
-            }
-            let key = step_of(u).key;
-            if units[u].store && use_cache && cache.pin(&key) {
-                pre[u] = Some(PrePin {
+        let (needed, pinned) = pull_pass(
+            unit_count,
+            targets.iter().flatten().copied(),
+            |u| units[u].store.then_some(step_of(u).key),
+            |u| units[u].deps.clone(),
+            &cache,
+            use_cache,
+        );
+        let mut pre_pins: Vec<Option<PrePin>> = pinned
+            .into_iter()
+            .map(|key| {
+                key.map(|key| PrePin {
                     cache: cache.clone(),
                     key: Some(key),
-                });
-                continue;
-            }
-            for d in units[u].deps.clone() {
-                needed[d] = true;
-            }
-        }
-        // Lanes and bytes.
-        let lanes: Vec<Lane> = (0..nu)
-            .map(|u| {
-                let st = step_of(u);
-                if st.backend.is_gpu() && st.kind == StepKind::Eval {
-                    Lane::Gpu
-                } else {
-                    Lane::Pool
-                }
+                })
             })
             .collect();
-        let bytes: Vec<JobBytes> = (0..nu)
+        let lanes: Vec<Lane> = (0..unit_count).map(|u| lane_of(step_of(u))).collect();
+        let bytes: Vec<JobBytes> = (0..unit_count)
             .map(|u| {
                 let st = step_of(u);
                 job_bytes(self.engine.registry().spec(&st.type_id), st)
             })
             .collect();
-        let any_gpu = (0..nu).any(|u| needed[u] && pre[u].is_none() && lanes[u] == Lane::Gpu);
+        let any_gpu =
+            (0..unit_count).any(|u| needed[u] && pre_pins[u].is_none() && lanes[u] == Lane::Gpu);
         let lane = if any_gpu {
-            match self.gpu_lane() {
-                Ok(l) => Some(l),
-                Err(e) => return BatchRun::Done((0..np).map(|_| Err(e.clone())).collect()),
-            }
+            Some(self.gpu_lane()?)
         } else {
             None
         };
         let threads = Self::threads_for(opts);
         exec.threads = threads;
-        let pool = match self.engine.pool(threads) {
-            Ok(p) => p,
-            Err(e) => return BatchRun::Done((0..np).map(|_| Err(e.clone())).collect()),
-        };
-        let sh = Arc::new(Shared {
+        let pool = self.engine.pool(threads)?;
+        let shared = Arc::new(Shared {
             engine: self.engine.clone(),
             plans: plans.clone(),
             units,
@@ -1106,92 +1037,15 @@ impl ParallelExecutor {
             use_cache,
             t0: Instant::now(),
             rec: Mutex::new(Records {
-                units: (0..nu).map(|_| None).collect(),
+                units: (0..unit_count).map(|_| None).collect(),
                 ..Records::default()
             }),
         });
-        // The job graph.
-        let mut graph: JobGraph<StepOut> = JobGraph::new();
-        let mut job_of: Vec<Option<usize>> = vec![None; nu];
-        for u in 0..nu {
-            if !needed[u] {
-                continue;
-            }
-            let lane = lanes[u];
-            let shu = sh.clone();
-            let spec = match pre[u].take() {
-                Some(mut pin) => {
-                    JobSpec::new(move |_ctx: &JobCtx<StepOut>| shu.hit(u, &mut pin, Lane::Pool))
-                        .bytes(JobBytes::new(bytes[u].output, 0))
-                }
-                None => {
-                    let mut deps = Vec::with_capacity(sh.units[u].deps.len());
-                    for d in &sh.units[u].deps {
-                        match job_of[*d] {
-                            Some(j) => deps.push(j),
-                            None => {
-                                return BatchRun::Done(
-                                    (0..np)
-                                        .map(|_| {
-                                            Err(EvalError::Node {
-                                                node: sh.step(u).node,
-                                                error: NodeError::Failed(
-                                                    "an input step was not scheduled".into(),
-                                                ),
-                                            })
-                                        })
-                                        .collect(),
-                                );
-                            }
-                        }
-                    }
-                    JobSpec::new(move |ctx: &JobCtx<StepOut>| shu.compute(u, ctx.inputs(), lane))
-                        .deps(deps)
-                        .bytes(bytes[u])
-                        .lane(lane)
-                }
-            };
-            match graph.add(spec) {
-                Ok(j) => job_of[u] = Some(j),
-                Err(e) => {
-                    let e = EvalError::Threads(e.to_string());
-                    return BatchRun::Done((0..np).map(|_| Err(e.clone())).collect());
-                }
-            }
-        }
-        // One sink per plan: keeps the target output after its producer is unpinned.
-        let mut sink_of: Vec<Option<usize>> = Vec::with_capacity(np);
-        for (pi, t) in targets.iter().enumerate() {
-            let Some(j) = t.and_then(|u| job_of[u]) else {
-                sink_of.push(None);
-                continue;
-            };
-            let port = plans[pi].port.clone();
-            let spec = JobSpec::new(move |ctx: &JobCtx<StepOut>| {
-                let out = match ctx.inputs().first().map(|o| o.as_ref()) {
-                    Some(StepOut::Value(h)) => h
-                        .value
-                        .as_outputs()
-                        .and_then(|o| o.get(&port))
-                        .cloned()
-                        .ok_or(None),
-                    Some(StepOut::Failed(n)) => Err(Some(*n)),
-                    _ => Err(None),
-                };
-                Ok(StepOut::Sink(out))
-            })
-            .deps([j]);
-            match graph.add(spec) {
-                Ok(s) => sink_of.push(Some(s)),
-                Err(e) => {
-                    let e = EvalError::Threads(e.to_string());
-                    return BatchRun::Done((0..np).map(|_| Err(e.clone())).collect());
-                }
-            }
-        }
-        drop(pre);
+        let (mut graph, job_of) = build_job_graph(&shared, &needed, &mut pre_pins, &lanes, &bytes)?;
+        let sink_of = add_sinks(&mut graph, &plans, &targets, &job_of)?;
+        drop(pre_pins);
         // Run.
-        let headroom = (0..nu)
+        let headroom = (0..unit_count)
             .filter(|u| needed[*u])
             .map(|u| bytes[u].total())
             .max()
@@ -1205,135 +1059,332 @@ impl ParallelExecutor {
             s.run(graph, Arc::new(cancel.clone()))
         };
         exec.peak_reserved = gate.peak();
-        // Results of the sinks; every other output is released here.
-        let (sinks, failure) = match run {
-            Ok(r) => {
-                exec.sched = r.stats;
-                let sinks: Vec<Option<Result<Data, Option<NodeId>>>> = sink_of
-                    .iter()
-                    .map(|s| {
-                        s.and_then(|j| r.outputs.get(j).cloned().flatten())
-                            .and_then(|o| match o.as_ref() {
-                                StepOut::Sink(v) => Some(v.clone()),
-                                _ => None,
-                            })
-                    })
-                    .collect();
-                (sinks, None)
-            }
-            Err(f) => {
-                exec.sched = f.stats;
-                (Vec::new(), Some(f.error))
-            }
-        };
+        let (sinks, failure) = sink_results(run, &sink_of, exec);
         // Merge the records in step order (the same order as the reference executor).
-        let rec = std::mem::take(&mut *lock(&sh.rec));
+        let rec = std::mem::take(&mut *lock_unpoisoned(&shared.rec));
         exec.gpu_jobs += rec.gpu_jobs;
-        let mut errors: BTreeMap<NodeId, NodeError> = BTreeMap::new();
-        for (u, r) in rec.units.into_iter().enumerate() {
-            let node = sh.step(u).node;
-            if !needed[u] {
-                report.set_status(node, NodeStatus::Cached);
-                continue;
-            }
-            let Some(r) = r else {
-                if failure.is_some() {
-                    report.set_status(node, NodeStatus::Cancelled);
-                }
-                continue;
-            };
-            report.set_status(node, r.status);
-            if let Some(e) = r.error {
-                errors.entry(node).or_insert(e);
-            }
-            if let Some(t) = r.timing {
-                report.timings.push(t);
-            }
-            if let Some(s) = r.span {
-                exec.spans.push(s);
-            }
-            if r.computed {
-                report.computed += 1;
-            }
-            if r.hit {
-                report.cache_hits += 1;
-            }
-            merge_report(report, r.local);
-        }
+        let errors = merge_records(&shared, rec.units, &needed, failure.is_some(), report, exec);
         report.gpu_notices.extend(rec.gpu_notices);
         if rec.replan {
-            // Discard what this run stored for the failed kernels' steps and every step after
-            // them: GPU-made tiles of a failed request are never used.
-            let failed: BTreeSet<&str> = report
-                .gpu_notices
-                .iter()
-                .map(|n| n.type_id.as_str())
-                .collect();
-            let mut tainted = vec![false; nu];
-            for u in 0..nu {
-                let st = sh.step(u);
-                tainted[u] = (st.backend.is_gpu() && failed.contains(st.type_id.as_str()))
-                    || sh.units[u].deps.iter().any(|d| tainted[*d]);
-            }
-            for (u, key) in &rec.inserted {
-                if tainted[*u] && cache.remove(key).is_some() {
-                    exec.discarded_gpu_entries += 1;
-                }
-            }
-            return BatchRun::Replan;
+            discard_tainted_gpu_entries(&shared, &rec.inserted, &cache, report, exec);
+            return Ok(BatchRun::Replan);
         }
         if let Some((node, error)) = rec.strict {
-            return BatchRun::Done(
-                (0..np)
-                    .map(|_| {
-                        Err(EvalError::Gpu {
-                            node,
-                            error: error.clone(),
-                        })
-                    })
-                    .collect(),
-            );
+            return Err(EvalError::Gpu { node, error });
         }
         if let Some(f) = failure {
-            let e = match f {
-                SchedError::Cancelled => EvalError::Cancelled,
-                other => EvalError::Node {
-                    node: plans
-                        .first()
-                        .and_then(|p| p.steps.get(p.target))
-                        .map_or(NodeId(0), |s| s.node),
-                    error: NodeError::Failed(other.to_string()),
-                },
-            };
-            return BatchRun::Done((0..np).map(|_| Err(e.clone())).collect());
+            return Err(scheduler_error(f, &plans));
         }
-        let results = plans
-            .iter()
-            .enumerate()
-            .map(|(pi, p)| {
-                let ts = p.steps.get(p.target);
-                let tnode = ts.map_or(NodeId(0), |s| s.node);
-                match sinks.get(pi).cloned().flatten() {
-                    Some(Ok(d)) => Ok(d),
-                    Some(Err(Some(origin))) => Err(match errors.get(&origin) {
-                        Some(e) if origin == tnode => EvalError::Node {
-                            node: origin,
-                            error: e.clone(),
-                        },
-                        _ => EvalError::Blocked {
-                            node: tnode,
-                            by: origin,
-                        },
-                    }),
-                    _ => Err(EvalError::NoOutput {
-                        node: tnode,
-                        port: p.port.clone(),
-                    }),
-                }
-            })
-            .collect();
-        BatchRun::Done(results)
+        Ok(BatchRun::Done(results_from_sinks(&plans, &sinks, &errors)))
     }
+}
+
+/// The units of a batch: the plans' steps merged, and the unit of each plan's target.
+struct UnitTable {
+    units: Vec<Unit>,
+    targets: Vec<Option<usize>>,
+}
+
+/// The output a sink job keeps: the target's port, or the failed node (`None`: no output).
+type SinkResult = Result<Data, Option<NodeId>>;
+
+/// Add the notices of every plan to `report`, once each.
+fn collect_notices(plans: &[Arc<Plan>], report: &mut EvalReport) {
+    for p in plans {
+        for n in &p.notices {
+            if !report.notices.contains(n) {
+                report.notices.push(n.clone());
+            }
+        }
+    }
+}
+
+/// The structure rule: nothing a `prepare` reads goes to the GPU.
+fn check_prepare_not_on_gpu(plans: &[Arc<Plan>]) -> Result<(), EvalError> {
+    for p in plans {
+        if let Some(bad) = context_closure(p)
+            .into_iter()
+            .find(|i| p.steps.get(*i).is_some_and(|s| s.backend.is_gpu()))
+        {
+            return Err(EvalError::Node {
+                node: p.steps[bad].node,
+                error: NodeError::Contract(
+                    "a prepare step or one of its inputs was planned on the GPU".into(),
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Merge the plans into units: steps with equal cache key and node are one unit.
+fn merge_units(plans: &[Arc<Plan>]) -> Result<UnitTable, EvalError> {
+    let mut units: Vec<Unit> = Vec::new();
+    let mut by_key: HashMap<(CacheKey, NodeId), usize> = HashMap::new();
+    let mut targets = Vec::with_capacity(plans.len());
+    for (pi, p) in plans.iter().enumerate() {
+        // The unit of each step of this plan.
+        let mut unit_of: Vec<usize> = Vec::with_capacity(p.steps.len());
+        for (i, st) in p.steps.iter().enumerate() {
+            if let Some(&u) = by_key.get(&(st.key, st.node)) {
+                units[u].store |= st.store;
+                unit_of.push(u);
+                continue;
+            }
+            let deps = st
+                .deps()
+                .into_iter()
+                .map(|d| unit_of.get(d).copied())
+                .collect::<Option<Vec<usize>>>()
+                .ok_or_else(|| EvalError::Node {
+                    node: st.node,
+                    error: NodeError::Contract("plan steps are not in dependency order".into()),
+                })?;
+            let u = units.len();
+            units.push(Unit {
+                plan: pi,
+                local: i,
+                deps,
+                store: st.store,
+            });
+            by_key.insert((st.key, st.node), u);
+            unit_of.push(u);
+        }
+        targets.push(unit_of.get(p.target).copied());
+    }
+    Ok(UnitTable { units, targets })
+}
+
+/// The lane of a step: GPU evals go to the GPU lane, everything else to the pool.
+fn lane_of(st: &Step) -> Lane {
+    if st.backend.is_gpu() && st.kind == StepKind::Eval {
+        Lane::Gpu
+    } else {
+        Lane::Pool
+    }
+}
+
+/// One job for each needed unit: a pre-pinned cache hit reads no inputs; any other unit computes
+/// from the jobs of its deps. Returns the graph and the job of each unit.
+fn build_job_graph(
+    shared: &Arc<Shared>,
+    needed: &[bool],
+    pre_pins: &mut [Option<PrePin>],
+    lanes: &[Lane],
+    bytes: &[JobBytes],
+) -> Result<(JobGraph<StepOut>, Vec<Option<usize>>), EvalError> {
+    let unit_count = shared.units.len();
+    let mut graph: JobGraph<StepOut> = JobGraph::new();
+    let mut job_of: Vec<Option<usize>> = vec![None; unit_count];
+    for u in 0..unit_count {
+        if !needed[u] {
+            continue;
+        }
+        let lane = lanes[u];
+        let job_shared = shared.clone();
+        let spec = match pre_pins[u].take() {
+            Some(mut pin) => {
+                JobSpec::new(move |_ctx: &JobCtx<StepOut>| job_shared.hit(u, &mut pin, Lane::Pool))
+                    .bytes(JobBytes::new(bytes[u].output, 0))
+            }
+            None => {
+                let deps = shared.units[u]
+                    .deps
+                    .iter()
+                    .map(|d| job_of[*d])
+                    .collect::<Option<Vec<usize>>>()
+                    .ok_or_else(|| EvalError::Node {
+                        node: shared.step(u).node,
+                        error: NodeError::Failed("an input step was not scheduled".into()),
+                    })?;
+                JobSpec::new(move |ctx: &JobCtx<StepOut>| job_shared.compute(u, ctx.inputs(), lane))
+                    .deps(deps)
+                    .bytes(bytes[u])
+                    .lane(lane)
+            }
+        };
+        let job = graph
+            .add(spec)
+            .map_err(|e| EvalError::Threads(e.to_string()))?;
+        job_of[u] = Some(job);
+    }
+    Ok((graph, job_of))
+}
+
+/// One sink job per plan: it keeps the target output after its producer is unpinned. Returns the
+/// sink of each plan (`None` when its target has no job).
+fn add_sinks(
+    graph: &mut JobGraph<StepOut>,
+    plans: &[Arc<Plan>],
+    targets: &[Option<usize>],
+    job_of: &[Option<usize>],
+) -> Result<Vec<Option<usize>>, EvalError> {
+    let mut sink_of: Vec<Option<usize>> = Vec::with_capacity(plans.len());
+    for (pi, t) in targets.iter().enumerate() {
+        let Some(j) = t.and_then(|u| job_of[u]) else {
+            sink_of.push(None);
+            continue;
+        };
+        let port = plans[pi].port.clone();
+        let spec = JobSpec::new(move |ctx: &JobCtx<StepOut>| {
+            let out = match ctx.inputs().first().map(|o| o.as_ref()) {
+                Some(StepOut::Value(h)) => h
+                    .value
+                    .as_outputs()
+                    .and_then(|o| o.get(&port))
+                    .cloned()
+                    .ok_or(None),
+                Some(StepOut::Failed(n)) => Err(Some(*n)),
+                _ => Err(None),
+            };
+            Ok(StepOut::Sink(out))
+        })
+        .deps([j]);
+        let sink = graph
+            .add(spec)
+            .map_err(|e| EvalError::Threads(e.to_string()))?;
+        sink_of.push(Some(sink));
+    }
+    Ok(sink_of)
+}
+
+/// The outputs of the sinks after a scheduler run, or the run's error. Every other output is
+/// released here.
+fn sink_results(
+    run: Result<RunReport<StepOut>, RunFailure>,
+    sink_of: &[Option<usize>],
+    exec: &mut ExecStats,
+) -> (Vec<Option<SinkResult>>, Option<SchedError>) {
+    match run {
+        Ok(r) => {
+            exec.sched = r.stats;
+            let sinks = sink_of
+                .iter()
+                .map(|s| {
+                    s.and_then(|j| r.outputs.get(j).cloned().flatten())
+                        .and_then(|o| match o.as_ref() {
+                            StepOut::Sink(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                })
+                .collect();
+            (sinks, None)
+        }
+        Err(f) => {
+            exec.sched = f.stats;
+            (Vec::new(), Some(f.error))
+        }
+    }
+}
+
+/// Merge the record of each unit into the report and stats, in unit order. A unit with no record
+/// was not needed (a cache hit of the pull pass) or did not run before a failed run ended.
+/// Returns the first error of each failed node.
+fn merge_records(
+    shared: &Shared,
+    records: Vec<Option<UnitRecord>>,
+    needed: &[bool],
+    run_failed: bool,
+    report: &mut EvalReport,
+    exec: &mut ExecStats,
+) -> BTreeMap<NodeId, NodeError> {
+    let mut errors: BTreeMap<NodeId, NodeError> = BTreeMap::new();
+    for (u, r) in records.into_iter().enumerate() {
+        let node = shared.step(u).node;
+        if !needed[u] {
+            report.set_status(node, NodeStatus::Cached);
+            continue;
+        }
+        let Some(r) = r else {
+            if run_failed {
+                report.set_status(node, NodeStatus::Cancelled);
+            }
+            continue;
+        };
+        report.set_status(node, r.status);
+        if let Some(e) = r.error {
+            errors.entry(node).or_insert(e);
+        }
+        if let Some(t) = r.timing {
+            report.timings.push(t);
+        }
+        if let Some(s) = r.span {
+            exec.spans.push(s);
+        }
+        if r.computed {
+            report.computed += 1;
+        }
+        if r.hit {
+            report.cache_hits += 1;
+        }
+        merge_report(report, r.local);
+    }
+    errors
+}
+
+/// After a failed GPU attempt: discard what this run stored for the failed kernels' steps and
+/// every step after them. GPU-made tiles of a failed request are never used.
+fn discard_tainted_gpu_entries(
+    shared: &Shared,
+    inserted: &[(usize, CacheKey)],
+    cache: &Cache,
+    report: &EvalReport,
+    exec: &mut ExecStats,
+) {
+    let failed: BTreeSet<&str> = report
+        .gpu_notices
+        .iter()
+        .map(|n| n.type_id.as_str())
+        .collect();
+    let unit_count = shared.units.len();
+    let mut tainted = vec![false; unit_count];
+    for u in 0..unit_count {
+        let st = shared.step(u);
+        tainted[u] = (st.backend.is_gpu() && failed.contains(st.type_id.as_str()))
+            || shared.units[u].deps.iter().any(|d| tainted[*d]);
+    }
+    for (u, key) in inserted {
+        if tainted[*u] && cache.remove(key).is_some() {
+            exec.discarded_gpu_entries += 1;
+        }
+    }
+}
+
+/// The error of a scheduler run that failed: cancelled, or a failure of the first plan's target.
+fn scheduler_error(f: SchedError, plans: &[Arc<Plan>]) -> EvalError {
+    match f {
+        SchedError::Cancelled => EvalError::Cancelled,
+        other => EvalError::Node {
+            node: plans
+                .first()
+                .and_then(|p| p.steps.get(p.target))
+                .map_or(NodeId(0), |s| s.node),
+            error: NodeError::Failed(other.to_string()),
+        },
+    }
+}
+
+/// The result of each plan from its sink: the target output, or the target's error.
+fn results_from_sinks(
+    plans: &[Arc<Plan>],
+    sinks: &[Option<SinkResult>],
+    errors: &BTreeMap<NodeId, NodeError>,
+) -> Vec<Result<Data, EvalError>> {
+    plans
+        .iter()
+        .enumerate()
+        .map(|(pi, p)| {
+            let target_node = p.steps.get(p.target).map_or(NodeId(0), |s| s.node);
+            match sinks.get(pi).cloned().flatten() {
+                Some(Ok(d)) => Ok(d),
+                Some(Err(Some(origin))) => Err(target_error(target_node, origin, errors)),
+                _ => Err(EvalError::NoOutput {
+                    node: target_node,
+                    port: p.port.clone(),
+                }),
+            }
+        })
+        .collect()
 }
 
 /// Add the warnings, stats and notices of `from` to `into` (statuses merge, counters add).

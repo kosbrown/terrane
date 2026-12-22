@@ -13,7 +13,7 @@
 //! **not a speed measurement**: [`Calibration::is_speed_measurement`] is false and every text
 //! says so. The numbers only prove the plumbing.
 
-use crate::selftest::{probe_backend, probe_outputs, probe_region, run_gpu};
+use crate::selftest::{ProbeRunError, probe_backends, probe_outputs, probe_region, run_gpu};
 use crate::store::{AdapterKey, GpuStore, StoreError};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -23,8 +23,11 @@ use terrane_core::eval::threads::{EvalPool, Role, auto_threads, available_cores}
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::cost::{CostModel, CostTable, KernelCost, StaticCost};
 use terrane_core::gpu::registry::GpuRegistry;
-use terrane_core::gpu::types::{AdapterKind, GpuBind, GpuCaps, GpuCtx, GpuError, GpuExecutor};
+use terrane_core::gpu::types::{
+    AdapterKind, GpuBind, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuKernel,
+};
 use terrane_core::gpu::wgsl::{self, DEFAULT_STRIP_ROWS, WORKGROUP};
+use terrane_core::node::Node;
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
 
@@ -39,6 +42,15 @@ pub const MIN_STRIP_ROWS: u32 = 8;
 pub const MAX_STRIP_ROWS: u32 = 1024;
 /// Bytes of the transfer probes (16 MiB: one 2048 x 2048 f32 layer).
 pub const TRANSFER_BYTES: u64 = 16 << 20;
+
+/// Nanoseconds per second.
+const NS_PER_S: f64 = 1e9;
+/// Nanoseconds per millisecond.
+const NS_PER_MS: f64 = 1e6;
+/// Bytes per megabyte (rates in MB/s).
+const BYTES_PER_MB: f64 = 1e6;
+/// Floor of a measured transfer time in ns (1 us), so a rate is always finite and positive.
+const MIN_TRANSFER_NS: f64 = 1e3;
 
 /// Options of a calibration run.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,9 +132,9 @@ impl Calibration {
         }
         s.push_str(&format!(
             "upload {:.0} MB/s, readback {:.0} MB/s, fixed cost {:.2} ms per job, strip {} rows\n",
-            self.table.up_rate / 1e6,
-            self.table.down_rate / 1e6,
-            self.table.t_fixed_ns / 1e6,
+            self.table.up_rate / BYTES_PER_MB,
+            self.table.down_rate / BYTES_PER_MB,
+            self.table.t_fixed_ns / NS_PER_MS,
             self.strip_rows
         ));
         for k in &self.kernels {
@@ -153,7 +165,7 @@ pub fn strip_rows_for(
     {
         return DEFAULT_STRIP_ROWS;
     }
-    let rows = target_ms * 1e6 / (max_gpu_ns_per_px * f64::from(width));
+    let rows = target_ms * NS_PER_MS / (max_gpu_ns_per_px * f64::from(width));
     let rows = rows.clamp(f64::from(MIN_STRIP_ROWS), f64::from(MAX_STRIP_ROWS)) as u32;
     (rows / WORKGROUP * WORKGROUP).max(MIN_STRIP_ROWS)
 }
@@ -221,7 +233,7 @@ fn run_transfer(exec: &Arc<dyn GpuExecutor>, job: TransferJob) -> Result<f64, Gp
     };
     let t = Instant::now();
     exec.run(reserve, &mut f)?;
-    Ok(t.elapsed().as_secs_f64() * 1e9)
+    Ok(t.elapsed().as_secs_f64() * NS_PER_S)
 }
 
 fn timed(exec: &Arc<dyn GpuExecutor>, job: TransferJob, repeats: u32) -> Result<f64, GpuError> {
@@ -242,26 +254,12 @@ pub fn calibrate(
     opts: &CalibrateOptions,
 ) -> Result<Calibration, GpuError> {
     let caps: GpuCaps = exec.caps().clone();
-    let transfer_side = ((opts.transfer_bytes / 4) as f64).sqrt().max(64.0) as u32;
-    let bytes = u64::from(transfer_side) * u64::from(transfer_side) * 4;
-    let t_fixed = timed(exec, TransferJob::Fixed, opts.repeats)?;
-    let t_up = timed(exec, TransferJob::Upload(transfer_side), opts.repeats)?;
-    let t_down = timed(exec, TransferJob::Readback(transfer_side), opts.repeats)?;
-    // at least 1 us per transfer, so a rate is always finite and positive
-    let up_rate = bytes as f64 / ((t_up - t_fixed).max(1e3) / 1e9);
-    let down_rate = bytes as f64 / ((t_down - t_fixed).max(1e3) / 1e9);
-    let mut table = CostTable {
-        up_rate,
-        down_rate,
-        t_fixed_ns: t_fixed,
-        ..CostTable::default()
-    };
+    let mut table = measure_transfers(exec, opts)?;
     let pool = EvalPool::new("terrane-calib", opts.cpu_threads.max(1), 0)
         .map_err(|e| GpuError::Validation(format!("calibration: no CPU pool: {e}")))?;
     let mut timings = Vec::new();
     let mut notes = Vec::new();
     let region = probe_region(opts.side);
-    let px = region.pixel_count() as f64;
     for k in kernels.iter() {
         let ks = k.spec();
         let key = CostTable::key(ks.type_id, ks.kernel_version);
@@ -271,47 +269,16 @@ pub fn calibrate(
         };
         let node = node.as_ref();
         let wanted = probe_outputs(node, k);
-        let mut gpu_ns = Vec::new();
-        let mut cpu_ns = Vec::new();
-        let mut failure = None;
-        for i in 0..=opts.repeats.max(1) {
-            let (mut c, mut g) = match (
-                probe_backend(node, region, &wanted),
-                probe_backend(node, region, &wanted),
-            ) {
-                (Ok(c), Ok(g)) => (c, g),
-                (Err(e), _) | (_, Err(e)) => {
-                    failure = Some(e);
-                    break;
+        let (gpu_ns, cpu_ns) =
+            match time_kernel(exec, &pool, node, k, region, &wanted, opts.repeats) {
+                Ok(t) => t,
+                Err(f) => {
+                    notes.push(format!("{key}: not timed ({f})"));
+                    continue;
                 }
             };
-            let t = Instant::now();
-            if let Err(e) = run_gpu(exec, k, node, &mut g, wanted.len()) {
-                failure = Some(match e {
-                    Ok(e) => format!("GPU error: {e}"),
-                    Err(s) => s,
-                });
-                break;
-            }
-            let tg = t.elapsed().as_secs_f64() * 1e9;
-            let t = Instant::now();
-            if let Err(e) = pool.install(|| c.run(node)) {
-                failure = Some(format!("CPU node failed: {e}"));
-                break;
-            }
-            let tc = t.elapsed().as_secs_f64() * 1e9;
-            if i > 0 {
-                // run 0 is the warm-up (pipeline build, caches)
-                gpu_ns.push(tg);
-                cpu_ns.push(tc);
-            }
-        }
-        if let Some(f) = failure {
-            notes.push(format!("{key}: not timed ({f})"));
-            continue;
-        }
-        let spec = node.spec();
-        let field_inputs = spec
+        let field_inputs = node
+            .spec()
             .inputs
             .iter()
             .filter(|i| i.kind.field_kind().is_some())
@@ -320,17 +287,12 @@ pub fn calibrate(
         let (up, down) = (layer * field_inputs, layer * wanted.len() as u64);
         let tg = median(gpu_ns);
         let tc = median(cpu_ns);
-        let work =
-            (tg - t_fixed - up as f64 / up_rate * 1e9 - down as f64 / down_rate * 1e9).max(0.0);
-        let kc = KernelCost {
-            gpu_ns_per_px: work / px,
-            cpu_wall_ns_per_px: tc / px,
-        };
+        let kc = kernel_cost(tg, tc, up, down, &table, region.pixel_count() as f64);
         table.set(ks, kc);
         timings.push(KernelTiming {
             key,
-            gpu_job_ms: tg / 1e6,
-            cpu_ms: tc / 1e6,
+            gpu_job_ms: tg / NS_PER_MS,
+            cpu_ms: tc / NS_PER_MS,
             gpu_ns_per_px: kc.gpu_ns_per_px,
             cpu_wall_ns_per_px: kc.cpu_wall_ns_per_px,
             up_bytes: up,
@@ -351,6 +313,79 @@ pub fn calibrate(
         adapter_kind: caps.kind,
         notes,
     })
+}
+
+/// The cost table with the measured upload and readback rates and the fixed cost of one job
+/// (no kernel entries yet).
+fn measure_transfers(
+    exec: &Arc<dyn GpuExecutor>,
+    opts: &CalibrateOptions,
+) -> Result<CostTable, GpuError> {
+    let transfer_side = ((opts.transfer_bytes / 4) as f64).sqrt().max(64.0) as u32;
+    let bytes = u64::from(transfer_side) * u64::from(transfer_side) * 4;
+    let t_fixed = timed(exec, TransferJob::Fixed, opts.repeats)?;
+    let t_up = timed(exec, TransferJob::Upload(transfer_side), opts.repeats)?;
+    let t_down = timed(exec, TransferJob::Readback(transfer_side), opts.repeats)?;
+    let up_rate = bytes as f64 / ((t_up - t_fixed).max(MIN_TRANSFER_NS) / NS_PER_S);
+    let down_rate = bytes as f64 / ((t_down - t_fixed).max(MIN_TRANSFER_NS) / NS_PER_S);
+    Ok(CostTable {
+        up_rate,
+        down_rate,
+        t_fixed_ns: t_fixed,
+        ..CostTable::default()
+    })
+}
+
+/// The GPU job and CPU node wall times (ns) of `repeats` timed runs of one kernel on `region`,
+/// after one warm-up run (pipeline build, caches). Errors: why the kernel could not be timed.
+fn time_kernel(
+    exec: &Arc<dyn GpuExecutor>,
+    pool: &EvalPool,
+    node: &dyn Node,
+    kernel: &'static dyn GpuKernel,
+    region: Region,
+    wanted: &[&str],
+    repeats: u32,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let mut gpu_ns = Vec::new();
+    let mut cpu_ns = Vec::new();
+    for i in 0..=repeats.max(1) {
+        let (mut c, mut g) = probe_backends(node, region, wanted)?;
+        let t = Instant::now();
+        if let Err(e) = run_gpu(exec, kernel, node, &mut g, wanted.len()) {
+            return Err(match e {
+                ProbeRunError::Gpu(e) => format!("GPU error: {e}"),
+                ProbeRunError::NotRun(s) => s,
+            });
+        }
+        let tg = t.elapsed().as_secs_f64() * NS_PER_S;
+        let t = Instant::now();
+        if let Err(e) = pool.install(|| c.run(node)) {
+            return Err(format!("CPU node failed: {e}"));
+        }
+        let tc = t.elapsed().as_secs_f64() * NS_PER_S;
+        if i > 0 {
+            // run 0 is the warm-up
+            gpu_ns.push(tg);
+            cpu_ns.push(tc);
+        }
+    }
+    Ok((gpu_ns, cpu_ns))
+}
+
+/// The per-pixel costs of a kernel from its median GPU job time `tg` and CPU time `tc` (ns):
+/// the fixed cost and the transfers of `up` and `down` bytes at the table's rates are taken out
+/// of the GPU time.
+fn kernel_cost(tg: f64, tc: f64, up: u64, down: u64, table: &CostTable, px: f64) -> KernelCost {
+    let work = (tg
+        - table.t_fixed_ns
+        - up as f64 / table.up_rate * NS_PER_S
+        - down as f64 / table.down_rate * NS_PER_S)
+        .max(0.0);
+    KernelCost {
+        gpu_ns_per_px: work / px,
+        cpu_wall_ns_per_px: tc / px,
+    }
 }
 
 /// Store a calibration with the self-test of the same adapter and driver.

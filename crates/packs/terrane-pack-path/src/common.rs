@@ -178,15 +178,7 @@ fn filled_elevations(knots: &[Knot], arc: &[f64]) -> Option<Vec<f32>> {
 /// knot values are interpolated linearly by arc length inside each segment.
 pub fn densify(c: &PathCurve, tol: f64) -> Result<Dense, NodeError> {
     let n = c.knots.len();
-    let ok = c.knots.iter().all(|k| {
-        k.pos.is_finite()
-            && k.handle_in.is_finite()
-            && k.handle_out.is_finite()
-            && k.width.is_finite()
-            && k.strength.is_finite()
-            && k.elevation.is_none_or(f32::is_finite)
-    });
-    if !ok {
+    if !knots_finite(c) {
         return Err(NodeError::Failed("a path knot is not finite".into()));
     }
     let mut d = Dense {
@@ -197,39 +189,8 @@ pub fn densify(c: &PathCurve, tol: f64) -> Result<Dense, NodeError> {
         return Ok(d);
     }
     let segs = if d.closed { n } else { n - 1 };
-    // pieces of every segment: points after the segment's start (its end included)
-    let mut pieces: Vec<Vec<DVec2>> = Vec::with_capacity(segs);
-    for i in 0..segs {
-        let a = c.knots[i];
-        let b = c.knots[(i + 1) % n];
-        let pts = match c.kind {
-            CurveKind::Polyline => vec![a.pos, b.pos],
-            CurveKind::Bezier => {
-                let mut ka = Knot::at(a.pos);
-                ka.handle_out = a.handle_out;
-                let mut kb = Knot::at(b.pos);
-                kb.handle_in = b.handle_in;
-                let one = PathCurve {
-                    knots: vec![ka, kb],
-                    closed: false,
-                    kind: CurveKind::Bezier,
-                };
-                let f = one.flatten(tol);
-                if f.len() < 2 { vec![a.pos, b.pos] } else { f }
-            }
-        };
-        pieces.push(pts);
-    }
-    // knot arc lengths
-    let mut knot_arc = vec![0.0f64; n];
-    let mut acc = 0.0;
-    for (i, p) in pieces.iter().enumerate() {
-        knot_arc[i] = acc;
-        acc += p.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
-    }
-    if !d.closed && n > 1 {
-        knot_arc[n - 1] = acc;
-    }
+    let pieces = segment_pieces(c, segs, tol);
+    let knot_arc = knot_arcs(&pieces, d.closed, n);
     let elev = filled_elevations(&c.knots, &knot_arc);
     let mut el = Vec::new();
     let mut push = |d: &mut Dense, p: DVec2, arc: f64, ka: usize, kb: usize, t: f32| {
@@ -252,7 +213,7 @@ pub fn densify(c: &PathCurve, tol: f64) -> Result<Dense, NodeError> {
     d.knot_vertex.push(0);
     for (i, p) in pieces.iter().enumerate() {
         let j = (i + 1) % n;
-        let seg_len: f64 = p.windows(2).map(|w| w[0].distance(w[1])).sum();
+        let seg_len = piece_length(p);
         let mut run = 0.0;
         let last = p.len() - 1;
         for k in 1..p.len() {
@@ -273,6 +234,67 @@ pub fn densify(c: &PathCurve, tol: f64) -> Result<Dense, NodeError> {
     }
     d.elevation = elev.map(|_| el);
     Ok(d)
+}
+
+/// True when every value of every knot of `c` is finite.
+fn knots_finite(c: &PathCurve) -> bool {
+    c.knots.iter().all(|k| {
+        k.pos.is_finite()
+            && k.handle_in.is_finite()
+            && k.handle_out.is_finite()
+            && k.width.is_finite()
+            && k.strength.is_finite()
+            && k.elevation.is_none_or(f32::is_finite)
+    })
+}
+
+/// The flattened pieces of the first `segs` segments of `c` (within `tol` metres): the
+/// segment's start and the points after it, its end included.
+fn segment_pieces(c: &PathCurve, segs: usize, tol: f64) -> Vec<Vec<DVec2>> {
+    let n = c.knots.len();
+    let mut pieces: Vec<Vec<DVec2>> = Vec::with_capacity(segs);
+    for i in 0..segs {
+        let a = c.knots[i];
+        let b = c.knots[(i + 1) % n];
+        let pts = match c.kind {
+            CurveKind::Polyline => vec![a.pos, b.pos],
+            CurveKind::Bezier => {
+                let mut ka = Knot::at(a.pos);
+                ka.handle_out = a.handle_out;
+                let mut kb = Knot::at(b.pos);
+                kb.handle_in = b.handle_in;
+                let one = PathCurve {
+                    knots: vec![ka, kb],
+                    closed: false,
+                    kind: CurveKind::Bezier,
+                };
+                let f = one.flatten(tol);
+                if f.len() < 2 { vec![a.pos, b.pos] } else { f }
+            }
+        };
+        pieces.push(pts);
+    }
+    pieces
+}
+
+/// The length of a flattened piece.
+fn piece_length(p: &[DVec2]) -> f64 {
+    p.windows(2).map(|w| w[0].distance(w[1])).sum()
+}
+
+/// The arc length at each of the `n` knots from the flattened `pieces`; an open curve's last
+/// knot is at the full length.
+fn knot_arcs(pieces: &[Vec<DVec2>], closed: bool, n: usize) -> Vec<f64> {
+    let mut knot_arc = vec![0.0f64; n];
+    let mut acc = 0.0;
+    for (i, p) in pieces.iter().enumerate() {
+        knot_arc[i] = acc;
+        acc += piece_length(p);
+    }
+    if !closed && n > 1 {
+        knot_arc[n - 1] = acc;
+    }
+    knot_arc
 }
 
 /// Every curve of `set`, flattened.

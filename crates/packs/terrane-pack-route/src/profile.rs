@@ -282,10 +282,42 @@ pub fn solve(
     set: &ProfileSettings,
 ) -> Profile {
     let n = s.len();
-    let g0 = set.max_grade.max(1e-6);
+    let (g, conflicts) = pin_grade_floors(s, pins, closed, set.max_grade.max(1e-6));
+    let mut y = target_profile(s, terrain, pins, closed, set.follow.clamp(0.0, 1.0));
+    let w: Vec<f64> = (0..n)
+        .map(|i| if pins[i].is_some() { PIN_WEIGHT } else { 1.0 })
+        .collect();
+    let lambda = smoothing_lambda(s, set.smooth_length);
+    for _ in 0..ALTERNATIONS {
+        y = whittaker(&y, &w, lambda);
+        if closed && n > 1 {
+            close_loop(&mut y, s);
+        }
+        limit(&mut y, s, pins, &g, closed);
+    }
+    Profile {
+        s: s.to_vec(),
+        z: y,
+        terrain: terrain.to_vec(),
+        conflicts,
+    }
+}
+
+/// A pin pair that needs more than the grade limit gets a limit this much above its need, so
+/// rounding does not make it miss a pin.
+const GRADE_MARGIN: f64 = 1e-9;
+
+/// The grade limit of each piece (`g0`, raised where a pair of neighbouring pins needs a
+/// steeper grade) and the pin pairs that need it.
+fn pin_grade_floors(
+    s: &[f64],
+    pins: &[Option<f64>],
+    closed: bool,
+    g0: f64,
+) -> (Vec<f64>, Vec<PinConflict>) {
+    let n = s.len();
     let mut g = vec![g0; n.saturating_sub(1)];
     let mut conflicts = Vec::new();
-    // pin pairs that need more than the limit keep the grade they need
     let pinned: Vec<usize> = (0..n).filter(|&i| pins[i].is_some()).collect();
     let mut pairs: Vec<(usize, usize)> = pinned.windows(2).map(|w| (w[0], w[1])).collect();
     if closed && pinned.len() >= 2 {
@@ -313,7 +345,7 @@ pub fn solve(
         let need = (zb - za).abs() / len;
         if need > g0 {
             for k in pieces {
-                g[k] = g[k].max(need * (1.0 + 1e-9));
+                g[k] = g[k].max(need * (1.0 + GRADE_MARGIN));
             }
             conflicts.push(PinConflict {
                 from: a,
@@ -322,11 +354,20 @@ pub fn solve(
             });
         }
     }
-    // target: terrain blended with the line through the anchors
-    let mut anchors: Vec<(f64, f64)> = pinned
-        .iter()
-        .filter_map(|&i| pins[i].map(|p| (s[i], p)))
-        .collect();
+    (g, conflicts)
+}
+
+/// The target heights: the pins, elsewhere the terrain blended (`follow`) with the line
+/// through the anchors (the pins, and the terrain at the ends of an open line).
+fn target_profile(
+    s: &[f64],
+    terrain: &[f64],
+    pins: &[Option<f64>],
+    closed: bool,
+    follow: f64,
+) -> Vec<f64> {
+    let n = s.len();
+    let mut anchors: Vec<(f64, f64)> = (0..n).filter_map(|i| pins[i].map(|p| (s[i], p))).collect();
     if !closed && n > 0 {
         if pins[0].is_none() {
             anchors.insert(0, (s[0], terrain[0]));
@@ -358,45 +399,41 @@ pub fn solve(
             }
         }
     };
-    let follow = set.follow.clamp(0.0, 1.0);
-    let mut y: Vec<f64> = (0..n)
+    (0..n)
         .map(|i| match pins[i] {
             Some(p) => p,
             None => follow * terrain[i] + (1.0 - follow) * line_at(s[i]),
         })
-        .collect();
-    let w: Vec<f64> = (0..n)
-        .map(|i| if pins[i].is_some() { PIN_WEIGHT } else { 1.0 })
-        .collect();
+        .collect()
+}
+
+/// The Whittaker smoothing weight of one alternation for a smoothing length in metres:
+/// `ALTERNATIONS` passes together cut wavelengths of `smooth_length` by half.
+fn smoothing_lambda(s: &[f64], smooth_length: f64) -> f64 {
+    let n = s.len();
     let ds_mean = if n > 1 {
         (s[n - 1] - s[0]) / (n - 1) as f64
     } else {
         1.0
     };
-    let lambda = if set.smooth_length > 0.0 && ds_mean > 0.0 {
-        let q = set.smooth_length / (std::f64::consts::TAU * ds_mean);
+    if smooth_length > 0.0 && ds_mean > 0.0 {
+        let q = smooth_length / (std::f64::consts::TAU * ds_mean);
         fmath::powi64(q, 4) * (fmath::exp2_64(1.0 / ALTERNATIONS as f64) - 1.0)
     } else {
         0.0
-    };
-    for _ in 0..ALTERNATIONS {
-        y = whittaker(&y, &w, lambda);
-        if closed && n > 1 {
-            let len = s[n - 1] - s[0];
-            let jump = y[n - 1] - y[0];
-            if len > 0.0 {
-                for i in 0..n {
-                    y[i] -= jump * (s[i] - s[0]) / len;
-                }
-            }
-        }
-        limit(&mut y, s, pins, &g, closed);
     }
-    Profile {
-        s: s.to_vec(),
-        z: y,
-        terrain: terrain.to_vec(),
-        conflicts,
+}
+
+/// Spreads the gap between the last and the first height of a closed line along it, so the
+/// loop closes.
+fn close_loop(y: &mut [f64], s: &[f64]) {
+    let n = s.len();
+    let len = s[n - 1] - s[0];
+    let jump = y[n - 1] - y[0];
+    if len > 0.0 {
+        for i in 0..n {
+            y[i] -= jump * (s[i] - s[0]) / len;
+        }
     }
 }
 

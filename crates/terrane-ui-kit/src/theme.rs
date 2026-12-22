@@ -366,6 +366,22 @@ pub mod controls {
         }
     }
 
+    /// Paint a drag grip: two columns of three dots around `center`, `dx` points left and right
+    /// of it, 4 points apart vertically, row by row from the top.
+    pub fn paint_grip(
+        painter: &egui::Painter,
+        center: egui::Pos2,
+        dx: f32,
+        radius: f32,
+        color: Color32,
+    ) {
+        for dy in [-4.0, 0.0, 4.0] {
+            for x in [-dx, dx] {
+                painter.circle_filled(center + Vec2::new(x, dy), radius, color);
+            }
+        }
+    }
+
     /// Kind of a text button (`theme.css` `.tl-btn` variants).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
     pub enum ButtonKind {

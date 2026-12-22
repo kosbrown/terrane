@@ -4049,6 +4049,7 @@ name = "terrane-pack-datamaps"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
  "proptest",
  "tempfile",
@@ -4400,6 +4401,7 @@ dependencies = [
  "terrane-app-core",
  "terrane-core",
  "terrane-pack-trial",
+ "terrane-pack-water",
  "terrane-ui-kit",
 ]
 
@@ -4470,8 +4472,10 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "naga",
  "png",
  "pollster",
+ "terrane-color",
  "terrane-core",
  "terrane-light",
  "terrane-testkit",

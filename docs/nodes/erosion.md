@@ -42,12 +42,30 @@ the foot of slopes. Use it after the large landforms and before surface detail.
 - **Preserve volume** (Solve): scales every deposit so the total deposit equals the total wear
   (within 1e-4 over the simulated area). Off: what leaves the map is lost; the change of volume
   is reported as the statistic `volume_delta` (m³).
+- **Creep** (Solve): soil creep between the channels, the coefficient `K` in m² per year
+  (0 = off, the default; slider 0 to 0.05 in steps of 0.0005, typed values up to 100). One solve step stands for 10,000 years
+  of creep. It rounds the hilltops and keeps the hillsides straight below the critical slope.
+  See "Hillslope creep" below.
+- **Critical slope** (Solve): the angle `Sc` (default 35°, used between 1° and 85°) that
+  creeping soil cannot pass: near it the creep grows very fast.
+- **Bedrock** (Bedrock, option id `bedrock_mode`): a floor that no erosion cuts below;
+  deposits may cover it. **None** (default): no floor. **Input**: the Bedrock input.
+  **From elevation and slope**: the height minus a soil depth (below), with no soil on cliffs,
+  so cliffs stay. See "Bedrock floor and painted outlets" below.
+- **Soil depth** (Bedrock): From elevation and slope: the erodible soil depth at sea level on
+  gentle slopes (default 10 m).
+- **Soil rise** (Bedrock): From elevation and slope: extra soil depth in metres for every
+  1000 m above sea level (default 10).
+- **Cliff angle** (Bedrock): From elevation and slope: slopes this steep have no soil (bare
+  rock); the soil thins over the 10° below it (default 45°).
 - **Mask depth** (Masks): wear or deposit depth that gives a full mask.
 - **Seed**, **Simulation resolution**.
 
 Inputs: height; optional hardness (mask, hard rock wears 5 times slower at 1), rain (mask,
 weights the drainage area), area (mask, where erosion acts), loose (height: depth of loose
-material, which wears up to 3 times faster), masks (passed through). Outputs: the eroded height;
+material, which wears up to 3 times faster), bedrock (height: the floor of the Input mode),
+outlets (mask: cells above 0.5 are outlets where water and sediment leave the map, like the
+map edge and the sea), masks (passed through). Outputs: the eroded height;
 `flow` (drainage mask, 0 below 10^4 m² to 1 at a sixteenth of the world area), `flow_dir`
 (unit vectors of the routing), `wear` and `deposit` masks, `sediment` (sediment flux mask),
 `soil_flow` (material moved by the slope relaxation, m), and the mask set with `wear`,
@@ -61,12 +79,101 @@ How it is computed (plan 2.5, 3.11):
    Each step: priority-flood and Rho8 routing (base level), drainage area, implicit stream
    power (Braun and Willett 2013, `n = 1`, `m = 0.5`), then deposition of `G Qs / A` of the
    arriving sediment (Davy and Lague 2009, Yuan et al. 2019), lakes filling up to their spill
-   level, followed by 8 steps of slope relaxation per level.
+   level; with Creep above 0, the steps of nonlinear hillslope creep (below); followed by 8
+   steps of slope relaxation per level.
 2. Tile phase above S on a local pyramid at 4x and 1x the request pixel size: input plus the
    change at S (sampled with a cubic B-spline); deposits fill the fine hollows first and
    bury the detail as they thicken; channel beds keep no re-added detail (the 16x golden shows
    smooth river beds); 8 steps of guided incision along the routing; droplets with a soft
    brush (1x only); 8 steps of slope relaxation.
+
+### Bedrock floor and painted outlets (HR9)
+
+Own design (no paper): a floor under the erosion and outlets painted by hand.
+
+- **Floor.** Every cell has the floor `min(bedrock, input height)`: the bedrock never lifts the
+  ground, and where it lies at or above the input the ground does not erode at all. No step
+  cuts a cell below its floor: the stream-power step clamps `h = max(h, floor)` per cell, the
+  start of every finer level of the solve is clamped, and the creep and the slope relaxation
+  move nothing out of a cell at its floor (bare rock) and clamp after every step. In the tile
+  phase above S the floor is rebuilt at every local level (the Bedrock input box-averaged like
+  the height, or the automatic bedrock of that level's input) and the result is clamped after
+  the incision, the droplets and every relaxation step. Deposits may cover the floor. The
+  clamp after a relaxation or creep step adds back what a cell sent beyond its loose layer, so
+  the volume grows a little (see `volume_delta`; Preserve volume still rescales the deposits).
+- **From elevation and slope.** The bedrock is `height - soil`, with
+  `soil = (Soil depth + Soil rise * max(height - sea level, 0) / 1000) * (1 - smoothstep)`,
+  where the smoothstep goes from 0 at 10° below the Cliff angle to 1 at the Cliff angle. The
+  slope takes per axis the steeper of the two one-sided differences, so the rim and the foot of
+  a cliff are bare rock too (with the central difference the rim kept soil and a 65° test cliff
+  lost 2.1°; with the steeper difference it loses 0.3°). In `prepare` the bedrock comes from
+  the input at S; above S from the input of each level (a 3 x 3 neighbourhood, so tiles agree).
+- **Outlets.** Cells of the Outlets mask above 0.5 (area-averaged onto each level of the
+  solve) join the map edge and the sea as outlets of the priority-flood and of the creep:
+  closed basins that reach them drain instead of filling with sediment. Outlet cells are not
+  eroded; what reaches them leaves the map (statistic `exported_m3`).
+- **Old projects.** With Bedrock None and no Outlets input every result is the same bits as
+  before (the goldens `river_detail_16x` and `hydraulic_creep` are unchanged), so the
+  `impl_version` stays 2. With None, a connected Bedrock input is ignored with a warning;
+  with Input and nothing connected the node warns and uses no floor.
+- **Checks** (`tests/nodes.rs`): with bedrock = input - 10 m no cell drops more than 10 m, at
+  S and 4x finer (without the floor up to 370 m); a 65° test cliff keeps its mean slope within
+  0.4° in the automatic mode at S and 4x finer (without the floor it falls to 35° to 39°); a
+  closed bowl drains into a painted outlet disc (flow mask 1.0 next to it, 0.0 without);
+  1 and 4 threads give the same bits; rules 2, 3a and 3b of the harness pass with the
+  automatic mode and with the Input mode plus outlets in set 0 (test wrappers), and the pack
+  conformance draws the mode in its random sets with every input connected.
+- **Fixture** `tests/fixtures/m25/HR9.terrane`: the HR4 terrain with 1800 m ridged mountains
+  at S = 1024, 80 iterations at erosion 2.5: "Hydraulic Erosion" (plain), "With Bedrock"
+  (automatic: largest drop 31.8 m against at most 32.4 m of soil, 481.7 m without; 26,127
+  input pixels steeper than 50° stay above 48° against 8,653 without), "With Floor" (Bedrock
+  10 m below the input: largest drop 10.0 m) and "With Outlets" (the ground below 1000 m
+  painted as outlets: the mean change there is +2.1 m against +229 m of lake sediment
+  without). Goldens `tests/golden/hydraulic_bedrock/height` and
+  `tests/golden/hydraulic_outlets/height` (+ hillshades), centre crops at S.
+
+### Hillslope creep (HR4)
+
+A second slope law between the channels: the nonlinear creep law of Roering, Kirchner and
+Dietrich (1999, Water Resources Research 35(3)) and Roering et al. (2001, Geology 29(2)). The
+soil flux per unit width is
+
+    q = K S / (1 - (S / Sc)^2),   S / Sc capped at 0.99
+
+On gentle ground the flux is proportional to the slope, so hilltops become convex (rounded);
+toward the critical slope `Sc` the flux grows very fast, so hillsides steepen toward `Sc` and
+stay straight. It is not Debris Settle: there the flux falls on steep ground, the opposite law.
+
+- **Where**: in every solve step at every level, after the stream power and the deposition,
+  on the cells whose drainage area is below **Channel area** (hillslopes). A face between a
+  hillslope cell and a channel cell carries soil into the channel; channels do not creep among
+  themselves. The sea and the map edge are outlets: they keep their height and take what
+  creeps into them (statistic `creep_exported_m3`). The area mask scales the creep.
+- **How**: explicit steps in flux form on the faces of the pixel grid, so the volume is kept
+  except at the outlets (f64 sums: the volume change equals the export within 1e-9). The face
+  gradient uses the difference across the face and the mean cross difference of its two
+  cells. Each face moves `c (h_i - h_j)` with `c = min(K dt / px^2 / (1 - r^2), 1/8)`: the
+  cap keeps every step stable and free of new highs and lows for any data. All faces of a step
+  use the heights before the step, so the result does not depend on the thread count or the
+  tiling.
+- **Steps**: per solve step `n = min(32, ceil(K * 10000 / (px^2 * 0.02)))` equal steps, from
+  `K` and the pixel size only. When 32 steps are too few (strong creep on small pixels), the
+  node warns "the creep is too strong for this pixel size and runs slower than asked": the
+  creep then saturates.
+- **Checks**: a 1D hillslope under steady base-level lowering reaches the analytic steady
+  profile of Roering 1999 (within 0.02 % of the relief, slopes below `Sc`); the volume change
+  equals the export; 1 and 4 threads give the same bits; rule 3b of the harness passes with
+  creep on; with Creep 0 every result is the same bits as before (the goldens are unchanged).
+- **Fixture and golden**: `tests/fixtures/m25/HR4.terrane` (700 m ridged mountains with
+  rolling hills, 80 iterations at erosion 2.5, with and without creep 0.003 at 35°) and the
+  golden `tests/golden/hydraulic_creep/height` (+ hillshade): rounded ridges and spurs between
+  the valleys; the hatched grooves of the plain solve on the filled plains mostly disappear.
+- **Choosing K**: the creep moves soil over about `sqrt(K * 10000 * steps of the solve)`
+  metres. On the default 16 km world at S = 1024, 0.002 to 0.01 gives rounded hills between
+  the valleys; much more smooths everything. Creep is a law of soil-mantled hills: on input
+  much steeper than the critical slope (high ridged mountains) even a small K smooths whole
+  mountain sides, because every slope above `Sc` creeps at the capped (fast) rate. Raise the
+  critical slope there, or keep the creep for hills.
 
 ## Thermal Erosion
 
@@ -179,6 +286,22 @@ The droplet nodes are the slowest per pixel: their halo is large (about 230 px f
 Settle) and every round runs twice (see Droplets). The times include the ridged noise source
 on the halo region. Several threads divide these times nearly by the thread count.
 
+Hillslope creep (HR4) costs about 35 ns per cell and creep step on one thread (release), on
+top of the solve: on the HR4 fixture (S = 1024, 80 iterations) creep 0.003 adds about 6 s
+(about 6 µs per pixel of S; the node takes about 16 s without creep, one thread, including the
+noise sources), creep 0.3 (32 steps per solve step, saturated) adds about 45 s. Creep 0 costs
+nothing.
+
+Bedrock floor and outlets (HR9) add per-pixel work only: one clamp per cell and step, the
+automatic bedrock (a 3 x 3 slope per cell and level), and the relaxation and creep run one
+step at a time with a weight per cell. On the HR9 fixture (S = 1024, 80 iterations, one
+thread, release CLI, machine shared with another agent at load 7): plain 16.0 s, automatic
+bedrock 15.0 s, bedrock input 12.6 s, outlets 18.0 s for the whole 1024 x 1024 world (about
+12 to 17 µs per pixel of S including the noise sources). The differences come from the solve
+itself (a floor shortens the cuts and the routing work; more outlets change the flood), not
+from the floor: the clamp costs well under 1 % of a step. At 2048 px (tile phase 2x above S,
+4 threads): plain 22.3 s, automatic 20.3 s, input 15.8 s. None costs nothing.
+
 ## Limits
 
 - Rivers that cross a plain that a lake filled with sediment follow the flat routing of the
@@ -188,5 +311,17 @@ on the halo region. Several threads divide these times nearly by the thread coun
   read the engine's parent level, which has no halo).
 - In the tile phase the mass of Thermal Erosion is exact only inside the integer kernel; the
   change at S is carried to the finer levels by interpolation.
+- Hillslope creep runs only in the solve at S: the tile phase above S carries its change but
+  adds no creep of its own. The creep's model time (10,000 years per solve step) is a fixed
+  convention, not tied to the Erosion strength. At most 32 creep steps per solve step: strong
+  creep on small pixels saturates (with a warning). Slopes steeper than the critical slope that
+  the channels cut faster than the creep can carry stay steeper (the talus relaxation still
+  limits them). On the lake plains the flat routing still leaves a few straight-edged rims.
+- Bedrock floor (HR9): a floor keeps closed basins closed (rivers cannot cut through a rim
+  below the floor), so lakes stay and fill with sediment; their flat plains show the straight
+  diagonal grooves of the flat routing named above (the fixture shows them in the same places
+  as the plain node). The clamp after a relaxation or creep step adds a little volume. The
+  floor of the automatic mode follows the input's slope at each resolution, so it is a little
+  different at S and above S. Outlet cells do not erode; a little sediment can settle on them.
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.

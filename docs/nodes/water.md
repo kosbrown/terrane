@@ -84,7 +84,9 @@ Speed (CLI, development build, 4 cores, fixture project): 2.1 s at 1024 px and 1
 
 Fills the terrain with standing water: lakes in every hollow up to the level where they spill,
 the sea below sea level at the map edge, reservoirs behind a dam, forced lakes inside lake
-shapes, and streams where enough water collects.
+shapes, and streams where enough water collects. The **Flood** setting picks other ways to
+place the standing water: only the hollow under one point, all ground below a level, or a
+smooth water surface over a painted mask.
 
 Inputs:
 
@@ -96,18 +98,46 @@ Inputs:
 - **Lake shapes** (optional path): each closed curve is a lake. Its level is the elevation of
   its knots when they have one, else the lowest terrain on the outline. The bed inside is cut
   to Lake shape depth below the level where the terrain is higher.
+- **Flood mask** (optional mask): the area of Flood = Smooth over mask (values of 0.5 and
+  more are inside).
 
 Settings:
 
 - **Sea**: World sea level, Custom level, or No sea. Ground below the level and joined to the
   map edge is sea.
 - **Sea level**: the sea level when Sea is set to Custom level.
-- **Minimum depth**: hollows shallower than this stay dry.
-- **Minimum area**: hollows smaller than this many square kilometres stay dry.
+- **Flood**: which ground holds standing water besides the sea and the lake shapes.
+  - *Fill basins* (default): every hollow fills up to its lowest pass (the behaviour before
+    M2.5; same results bit for bit).
+  - *From point*: only the hollow under the Flood point fills, up to its lowest pass, whatever
+    its depth and area. A point on a slope, on a pass, in the sea or outside the world fills
+    nothing, and the node shows a warning.
+  - *Below level*: all ground below the Flood level is water (one flat lake surface at that
+    level). With Only joined to the edge, only the low ground joined to the map edge is water;
+    enclosed hollows below the level stay dry.
+  - *Smooth over mask*: inside the Flood mask the water surface is a smooth (Laplace) surface
+    spanned by the ground on the mask's border; there is water where this surface is above the
+    ground. Use it to lay a calm lake over rough ground: paint the lake's area roughly, and the
+    shore is where the surface meets the ground.
+- **Flood point** (From point): the point whose hollow fills, in world metres (x, y). It is
+  set in the parameter panel, or moved on the ground with the viewport's Move tool (select
+  Water Bodies, press W, drag the centre square or an axis; one drag is one undo step). The
+  Move tool offers the point only while Flood is From point.
+- **Flood level** (Below level): ground below this height is water.
+- **Only joined to the edge** (Below level): see above.
+- **Minimum depth** (Fill basins): hollows shallower than this stay dry.
+- **Minimum area** (Fill basins): hollows smaller than this many square kilometres stay dry.
 - **Lake shape depth**: depth of the lakes drawn with lake shapes.
 - **Stream area**: drainage area in square kilometres where a stream starts.
 - **Stream width**: width of a stream where it starts. Streams widen downstream.
 - **Stream depth**: water depth of a stream where it starts.
+- **Flow spread**: how water divides among the lower neighbours in the `flow` map (it changes
+  only that output and the `flow` mask of the mask set).
+  - *Adaptive* (default since M2.5, HR8): the exponent of the multiple-flow split follows the
+    steepest downhill slope of each cell, `p = 1.1 + 8.9 min(tan slope, 1)` (Qin et al. 2007).
+    On steep ground the flow keeps to the steepest way down and the flow lines are sharp; on
+    flat ground it spreads widely.
+  - *Fixed*: exponent 1.1 everywhere (Freeman 1991), the result before M2.5 bit for bit.
 - **Shore band**: shore distance is measured up to this far from the water line (at most
   63 pixels).
 - **Simulation resolution**.
@@ -122,14 +152,29 @@ water masks added.
 How it works:
 
 1. `prepare` at S: a priority flood (Barnes et al. 2014) with the map edge, the sea and the
-   lake shapes as outlets gives every lake and its spill level. Lakes below the minimum depth
-   or area are dropped. Rho8 routing and drainage area give the stream lines.
+   lake shapes as outlets gives every lake and its spill level. Fill basins keeps the lakes
+   that pass the minimum depth and area; From point keeps only the lake of the cell under the
+   point (a seed lookup in the flood's lake labels). Below level joined to the edge labels the
+   cells below the level that are 8-connected to the map edge (a seed fill from the edge, like
+   the sea) as one water body. Smooth over mask solves Laplace's equation on the mask cells,
+   with the ground outside the mask fixed (`ops::laplace`: geometric multigrid V-cycles with a
+   red-black Gauss-Seidel smoother, Brandt 1977; Briggs, Henson and McCormick 2000), to a
+   millimetre-scale tolerance (5 mm). The fixed cells next to the mask take the lowest ground of
+   their 3 x 3 cells, so on a sloping border the surface stays below the ground at the mask
+   edge and the shore lies inside the mask. Rho8 routing and drainage area give the stream
+   lines. The `flow` map is a multiple-flow-direction accumulation (Freeman 1991, contour
+   lengths of Quinn et al. 1991; with Flow spread Adaptive the exponent per cell of Qin, Zhu,
+   Pei, Li, Zhou and Yang 2007, "An adaptive approach to selecting a flow-partition exponent
+   for a multiple-flow-direction algorithm", IJGIS 21(4)), shown as `ln(1 + a / threshold)`
+   normalised to 0..1.
 2. Tile phase: the coarse lakes are redrawn on the fine terrain by a constrained local flood.
    A fine pixel is lake water when it is near the coarse lake, below the lake level, does not
    lie where the ground drains away from the lake, and is joined to the lake's inner cells.
    Small lakes are lowered to the lowest fine pass on their rim. So a lake ends at its fine
    shore and a hollow behind a thin ridge stays dry. Connectivity is decided in fixed world
-   blocks, so tiles equal the whole result.
+   blocks, so tiles equal the whole result. Below level (not joined) is decided per pixel
+   (fine ground below the level), and Smooth over mask per pixel too (fine mask at least 0.5
+   and the bilinear Laplace surface above the fine ground).
 
 Limits:
 
@@ -140,6 +185,32 @@ Limits:
 - A dam thinner than one simulation cell is smoothed away at S: the lake does not form.
 - Above S at ratio 4 and more, only the final level runs the local flood; refine levels show
   the plain beds.
+- From point picks the hollow at S: a hollow smaller than one simulation cell cannot be
+  chosen, and a point near a lake's shore can fall on the dry cell next to it.
+- Smooth over mask solves at S: the surface is smooth at the scale of a simulation cell. Where
+  the ground inside the mask edge is lower than the lowered border (a ditch crossing the mask
+  edge), the water ends at the mask edge with a small step (at most about 2 m in the fixture
+  project, on a few pixels).
+- Below level joined to the edge is joined at S: low ground joined to the edge only through a
+  channel narrower than a simulation cell counts as enclosed.
 
 Speed (CLI, development build, 4 cores, fixture project): 1.2 s at 1024 px and 11.7 s at 4096
 px including the noise terrain (S 256).
+
+Flood options (release CLI, 4 cores, `tests/fixtures/m25/HR10.terrane`, S 256, including the
+noise terrain; `water_depth`):
+
+| Flood | 1024 px | 4096 px |
+|---|---|---|
+| Fill basins | 0.50 s | 7.1 s |
+| From point | 0.36 s | 5.2 s |
+| Below level | 0.33 s | 5.1 s |
+| Below level, joined to the edge | 0.35 s | 6.1 s |
+| Smooth over mask (mask about 5 % of the map) | 0.51 s | 6.3 s |
+
+The flood options cost no more than Fill basins: the tile phase is the same constrained flood
+or a pointwise test, so the declared cost (400 ns per pixel, 16 layers) is unchanged. The
+Laplace solve
+of Smooth over mask runs once at S, over the mask cells: with S 1024 the whole node took 1.2 s
+at 1024 px (Fill basins 1.5 s). It needs about 3 extra layers at S (values, a scratch copy and
+the right-hand side, plus a quarter for the coarser levels).

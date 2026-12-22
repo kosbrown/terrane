@@ -454,11 +454,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         let c = &*ctx;
         let step = std::cell::Cell::new(0u32);
         relax::relax(
-            Grid {
-                w,
-                h: hh,
-                px: r.px as f32,
-            },
+            Grid::of(&r),
             &h,
             &mut snow,
             Rule::Talus {
@@ -487,11 +483,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let volume_melted = vol(&melted);
     let steps = relax::diffuse_steps(s.softness / r.px, SOFT_RATE, MAX_SOFT_STEPS);
     relax::relax(
-        Grid {
-            w,
-            h: hh,
-            px: r.px as f32,
-        },
+        Grid::of(&r),
         &h,
         &mut snow,
         Rule::Diffuse {
@@ -543,13 +535,8 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let px_s = st.snow.region.px;
     let finer = !same_px(r.px, px_s) && r.px < px_s;
     if finer && ctx.level().is_final && s.detail > 0 {
-        let (ww, wh) = (w.w as usize, w.h as usize);
         relax::relax(
-            Grid {
-                w: ww,
-                h: wh,
-                px: w.px as f32,
-            },
+            Grid::of(&w),
             &bed,
             &mut snow,
             Rule::Talus {
@@ -560,11 +547,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             || ctx.cancelled(),
         )?;
         relax::relax(
-            Grid {
-                w: ww,
-                h: wh,
-                px: w.px as f32,
-            },
+            Grid::of(&w),
             &bed,
             &mut snow,
             Rule::Diffuse {

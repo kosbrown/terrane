@@ -1,0 +1,881 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "flood_mask"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Lake Country",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1000.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -260.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.45
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 11
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Flood Basins",
+        "override_res": null,
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          300.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Flood Point",
+        "override_res": null,
+        "params": {
+          "flood": {
+            "t": "Enum",
+            "v": "point"
+          },
+          "flood_point": {
+            "t": "Vec2",
+            "v": [
+              9056.0,
+              10656.0
+            ]
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          300.0,
+          330.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Flood Level",
+        "override_res": null,
+        "params": {
+          "flood": {
+            "t": "Enum",
+            "v": "level"
+          },
+          "flood_level": {
+            "t": "Float",
+            "v": 120.0
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          300.0,
+          660.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Smooth Area",
+        "override_res": null,
+        "params": {
+          "paths": {
+            "t": "Paths",
+            "v": {
+              "paths": [
+                {
+                  "closed": true,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13700.0,
+                        11000.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13625.03681783595,
+                        11362.34666314353
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13405.255888325766,
+                        11700.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13055.634918610405,
+                        11989.949493661166
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        12600.0,
+                        12212.435565298214
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        12069.401899225546,
+                        12352.296156804696
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        11500.0,
+                        12400.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        10930.598100774454,
+                        12352.296156804696
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        10400.0,
+                        12212.435565298214
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9944.365081389595,
+                        11989.949493661166
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9594.744111674234,
+                        11700.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9374.96318216405,
+                        11362.34666314353
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9300.0,
+                        11000.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9374.96318216405,
+                        10637.65333685647
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9594.744111674234,
+                        10300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        9944.365081389595,
+                        10010.050506338834
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        10400.0,
+                        9787.564434701786
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        10930.598100774454,
+                        9647.703843195304
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        11500.0,
+                        9600.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        12069.401899225544,
+                        9647.703843195304
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        12600.0,
+                        9787.564434701786
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13055.634918610403,
+                        10010.050506338834
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13405.255888325764,
+                        10300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": true,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        13625.03681783595,
+                        10637.65333685647
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          900.0
+        ],
+        "type": "path.path"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Smooth Area Mask",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          1040.0
+        ],
+        "type": "path.region_mask"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Flood Mask",
+        "override_res": null,
+        "params": {
+          "flood": {
+            "t": "Enum",
+            "v": "mask"
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          300.0,
+          990.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Flood Edge",
+        "override_res": null,
+        "params": {
+          "flood": {
+            "t": "Enum",
+            "v": "level"
+          },
+          "flood_edge": {
+            "t": "Bool",
+            "v": true
+          },
+          "flood_level": {
+            "t": "Float",
+            "v": 120.0
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 256
+          }
+        },
+        "pos": [
+          300.0,
+          1320.0
+        ],
+        "type": "water.water_bodies"
+      }
+    ]
+  },
+  "name": "HR10 flood options",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -1,4 +1,5 @@
-//! `landform.landform`: the parametric base shape with 13 kinds (plan 3.2).
+//! `landform.landform`: the parametric base shape with 18 kinds (plan 3.2; Cirque, Valley Head,
+//! Badlands, Plate Field and Basalt Columns added by HR14).
 //!
 //! Per pixel (world pixel centre `p`, all geometry in f64):
 //!
@@ -10,7 +11,8 @@
 //! 5. Signed distance to the footprint, normalised to -1 at the centre (asymmetry moves the
 //!    summit, not the edges); `irregularity` adds a noise to it.
 //! 6. `u = clamp(-d, 0, 1)`; `s = sign * height * character(kind, profile(u), noises)`, scaled by
-//!    `profile_mask`.
+//!    `profile_mask`. Plate Field and Basalt Columns also read a cell lattice
+//!    ([`shape::cells`]) at the footprint-frame position.
 //! 7. Blend weight `m` from the metric distance: 1 at `inner_feather` inside the edge, 0 at
 //!    `skirt` outside it.
 //! 8. `b_ref = lerp(base_level, lowpass(base), conform)`; the surface `L = b_ref + s` is combined
@@ -30,8 +32,8 @@
 
 use crate::common::{centre, num};
 use crate::shape::{
-    self, DetailMode, FOOTPRINT_OPTIONS, Footprint, KIND_OPTIONS, Kind, MODE_OPTIONS, Mode, Noises,
-    PROFILE_OPTIONS, Profile,
+    self, CellGrid, CellSample, DetailMode, FOOTPRINT_OPTIONS, Footprint, KIND_OPTIONS, Kind,
+    MODE_OPTIONS, Mode, Noises, PROFILE_OPTIONS, Profile,
 };
 use glam::DVec2;
 use std::sync::Arc;
@@ -59,6 +61,17 @@ pub const SALT_DETAIL: u32 = 0x4c46_0003;
 pub const SALT_RADIAL: u32 = 0x4c46_0004;
 pub const SALT_FINE: u32 = 0x4c46_0005;
 pub const SALT_LONG: u32 = 0x4c46_0006;
+/// Salt of the second (y) warp layer.
+pub const SALT_WARP_Y: u32 = SALT_WARP ^ 0x00ff_0000;
+
+/// Period of the meander noise as a share of the long radius.
+const MEANDER_PERIOD_RX: f64 = 0.9;
+/// The fine layer's period is the detail scale divided by this.
+const FINE_PERIOD_DIVISOR: f32 = 3.0;
+/// Most octaves of the irregularity noise.
+const IRREGULAR_MAX_OCTAVES: u32 = 4;
+/// Most octaves of the meander noise.
+const MEANDER_MAX_OCTAVES: u32 = 3;
 
 /// Most detail octaves.
 pub const MAX_DETAIL_OCTAVES: u32 = 8;
@@ -86,7 +99,11 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .group("Geometry")
-    .help("The kind of landform. Each kind has its own shape and surface character."),
+    .help(
+        "The kind of landform. Each kind has its own shape and surface character. Cirque and \
+         Valley Head open towards the footprint's +x side (turn them with Rotate). Plate Field \
+         and Basalt Columns size their plates and columns from Detail scale.",
+    ),
     ParamSpec::new("placement", "Placement", ParamKind::Transform2D)
         .group("Geometry")
         .help(
@@ -319,7 +336,10 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .group("Character")
-    .help("Size of the largest detail, in metres.")
+    .help(
+        "Size of the largest detail, in metres. Plate Field: plates half this size. Basalt \
+         Columns: columns a tenth of this size.",
+    )
     .mutation(0.2),
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .group("Character")
@@ -328,9 +348,10 @@ static PARAMS: &[ParamSpec] = &[
 
 pub static SPEC: NodeSpec = NodeSpec {
     help: "A parametric landform: peak, range, cone, tableland, gorge, basin, impact, rolling \
-           hills, isle, scarp, dome, spire or a custom profile. Place it, shape its outline and \
-           side view, and blend it onto a base. Outputs the height, the footprint mask and the \
-           distance to the footprint edge.",
+           hills, isle, scarp, dome, spire, cirque, valley head, badlands, plate field, basalt \
+           columns or a custom profile. Place it, shape its outline and side view, and blend it \
+           onto a base. Outputs the height, the footprint mask and the distance to the \
+           footprint edge.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("base", "Base", PortKind::Height).optional(),
@@ -346,7 +367,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("base", "height")),
     // Measured (benches/landform.rs, one thread, 12 m pixels inside the footprint): 160-300 ns
-    // per pixel by kind, Peak 300; see docs/nodes/landform.md.
+    // per pixel by kind, Peak 300 (HR14: Plate Field 630, Basalt Columns 420); see
+    // docs/nodes/landform.md.
     cost: NodeCost {
         ns_per_px: 240.0,
         mem_layers: 3,
@@ -593,12 +615,9 @@ struct Renderer<'a> {
     /// Side normals of the polygon footprint.
     normals: Vec<[f64; 2]>,
     path: Option<PathFootprint>,
-    warp: Option<(FbmPlan, FbmPlan)>,
-    irregular: Option<FbmPlan>,
-    long: Option<FbmPlan>,
-    detail: FbmPlan,
-    radial: Option<FbmPlan>,
-    fine: Option<FbmPlan>,
+    noise: NoisePlans,
+    /// The cell lattice (Plate Field, Basalt Columns).
+    cells: Option<CellGrid>,
     /// Base input and the offset of the output region in it.
     base: Option<(&'a Field, [u32; 2])>,
     pmask: Option<(&'a Field, [u32; 2])>,
@@ -617,7 +636,7 @@ struct Scratch {
     b: Vec<f32>,
     dn: Vec<f64>,
     dm: Vec<f64>,
-    nx: Vec<f32>,
+    n: Vec<[f32; 2]>,
     rn: Vec<f64>,
     idx: Vec<usize>,
     det: Vec<f32>,
@@ -661,11 +680,31 @@ pub fn lowpass_at(f: &Field, factor: f64, gx: i64, gy: i64) -> f32 {
     v as f32
 }
 
+/// Gain of the irregularity noise on the normalised signed distance (step 5).
+const IRREGULARITY_GAIN: f64 = 0.5;
+
+/// The radial noise is sampled on a circle of this many larger radii, so the samples of
+/// neighbouring directions are far apart and the rays do not repeat.
+const RADIAL_SAMPLE_OFFSET_R: f64 = 6.0;
+
+/// Stretch of the distance from the centre in the radial noise position: the rays change
+/// slowly along their length.
+const RADIAL_SAMPLE_STRETCH: f64 = 0.25;
+
+/// Normalised radius over which the radial noise fades in from the centre.
+const RADIAL_WEIGHT_U: f64 = 0.3;
+
+/// Smoothing width of the smooth combine modes, as a share of the landform height (at least
+/// 1 m).
+const SMOOTH_COMBINE_SHARE: f32 = 0.15;
+
+/// Shortest frame vector (m) that still has a direction for the radial noise.
+const MIN_RADIAL_LEN: f64 = 1e-9;
+
 impl Renderer<'_> {
     /// Fill one band of rows: `rows` are row indices of the block region `r`, whose row 0 is
     /// row `y_off` of the request region (the base and profile-mask offsets are relative to it).
     fn rows(&self, r: &Region, y_off: u32, rows: std::ops::Range<u32>, bands: &mut [&mut [f32]]) {
-        let s = self.s;
         let w = r.w as usize;
         let [ix, iy] = r.world_px();
         let mut sc = Scratch::default();
@@ -674,175 +713,246 @@ impl Renderer<'_> {
         let (hb, mb, db) = (&mut *hb[0], &mut *mb[0], &mut *db[0]);
         for (j, y) in rows.enumerate() {
             let gy = iy + y as i64;
-            let wy = centre(gy, r.px);
-            sc.l.clear();
-            sc.l.extend((0..w).map(|x| s.to_frame(DVec2::new(centre(ix + x as i64, r.px), wy))));
-            sc.a.resize(w, 0.0);
-            sc.b.resize(w, 0.0);
-            // 2. warp
-            if let Some((wx, wy)) = &self.warp {
-                sc.ps.clear();
-                sc.ps.extend(sc.l.iter().map(|&l| wpos(l)));
-                wx.eval_many(&sc.ps, &mut sc.a);
-                wy.eval_many(&sc.ps, &mut sc.b);
-                let amp = s.warp_amount as f64;
-                for (l, (a, b)) in sc.l.iter_mut().zip(sc.a.iter().zip(&sc.b)) {
-                    *l += DVec2::new(*a as f64, *b as f64) * amp;
-                }
-            }
-            // 3. twist
-            if s.twist != 0.0 {
-                for l in sc.l.iter_mut() {
-                    let k = (1.0 - l.length() / self.big_r).max(0.0);
-                    let (sn, cs) = fmath::sin_cos64(s.twist * k * k);
-                    *l = DVec2::new(cs * l.x - sn * l.y, sn * l.x + cs * l.y);
-                }
-            }
-            // 4. meander
-            if let Some(lp) = &self.long {
-                sc.ps.clear();
-                sc.ps
-                    .extend(sc.l.iter().map(|l| wpos(DVec2::new(l.x, 0.0))));
-                sc.along.resize(w, 0.0);
-                lp.eval_many(&sc.ps, &mut sc.along);
-                let amp = s.kind.meander() * s.ry;
-                for (l, a) in sc.l.iter_mut().zip(&sc.along) {
-                    l.y += *a as f64 * amp;
-                }
-            }
-            // 5. signed distance
-            sc.dn.clear();
-            sc.dm.clear();
-            sc.nx.clear();
-            sc.rn.clear();
-            for &l in &sc.l {
-                match &self.path {
-                    Some(pf) => {
-                        let sd = pf.grid.signed_distance(s.to_world(l));
-                        sc.dn.push(sd / pf.norm);
-                        sc.dm.push(sd);
-                        sc.nx.push((l.x / s.rx) as f32);
-                        sc.rn.push((1.0 + sd / pf.norm).clamp(0.0, 1.0));
-                    }
-                    None => {
-                        let n = [shape::asymmetric_x(l.x / s.rx, s.asymmetry), l.y / s.ry];
-                        let d = shape::footprint_sd(
-                            self.footprint,
-                            n,
-                            s.rx,
-                            s.ry,
-                            &self.normals,
-                            s.corner,
-                        );
-                        sc.dn.push(d);
-                        sc.dm.push(d * self.mpu);
-                        sc.nx.push(n[0] as f32);
-                        sc.rn.push((n[0] * n[0] + n[1] * n[1]).sqrt());
-                    }
-                }
-            }
-            if let Some(ip) = &self.irregular {
-                sc.ps.clear();
-                sc.ps.extend(sc.l.iter().map(|&l| wpos(l)));
-                ip.eval_many(&sc.ps, &mut sc.a);
-                let k = 0.5 * s.irregularity as f64;
-                for ((dn, dm), a) in sc.dn.iter_mut().zip(sc.dm.iter_mut()).zip(&sc.a) {
-                    *dn += k * *a as f64;
-                    *dm += k * *a as f64 * self.mpu;
-                }
-            }
+            self.frame_positions(&mut sc, r, gy);
+            self.apply_warp(&mut sc);
+            self.apply_twist(&mut sc);
+            self.apply_meander(&mut sc);
+            self.signed_distances(&mut sc);
+            self.apply_irregularity(&mut sc);
             // 6.-8. per pixel; the noise of the character only where the weight is not 0
-            sc.idx.clear();
             let row_h = &mut hb[j * w..(j + 1) * w];
             let row_m = &mut mb[j * w..(j + 1) * w];
             let row_d = &mut db[j * w..(j + 1) * w];
-            for x in 0..w {
-                let m = shape::blend_weight(sc.dm[x], s.skirt, s.feather);
-                row_m[x] = m;
-                row_d[x] = sc.dm[x] as f32;
-                if m > 0.0 {
-                    sc.idx.push(x);
+            self.blend_weights(&mut sc, row_m, row_d);
+            self.character_noises(&mut sc);
+            let rows = InputRows {
+                base: row_of(self.base, y_off + y, w),
+                pmask: row_of(self.pmask, y_off + y, w),
+            };
+            self.combine_row(&sc, &rows, row_h, row_m, [ix, gy]);
+        }
+    }
+
+    /// Step 1: the footprint-frame position of every pixel of the row at world row `gy`.
+    fn frame_positions(&self, sc: &mut Scratch, r: &Region, gy: i64) {
+        let w = r.w as usize;
+        let ix = r.world_px()[0];
+        let wy = centre(gy, r.px);
+        sc.l.clear();
+        sc.l.extend((0..w).map(|x| self.s.to_frame(DVec2::new(centre(ix + x as i64, r.px), wy))));
+        sc.a.resize(w, 0.0);
+        sc.b.resize(w, 0.0);
+    }
+
+    /// Step 2: the domain warp.
+    fn apply_warp(&self, sc: &mut Scratch) {
+        let Some((wx, wy)) = &self.noise.warp else {
+            return;
+        };
+        sc.ps.clear();
+        sc.ps.extend(sc.l.iter().map(|&l| wpos(l)));
+        wx.eval_many(&sc.ps, &mut sc.a);
+        wy.eval_many(&sc.ps, &mut sc.b);
+        let amp = self.s.warp_amount as f64;
+        for (l, (a, b)) in sc.l.iter_mut().zip(sc.a.iter().zip(&sc.b)) {
+            *l += DVec2::new(*a as f64, *b as f64) * amp;
+        }
+    }
+
+    /// Step 3: the twist.
+    fn apply_twist(&self, sc: &mut Scratch) {
+        let s = self.s;
+        if s.twist == 0.0 {
+            return;
+        }
+        for l in sc.l.iter_mut() {
+            let k = (1.0 - l.length() / self.big_r).max(0.0);
+            let (sn, cs) = fmath::sin_cos64(s.twist * k * k);
+            *l = DVec2::new(cs * l.x - sn * l.y, sn * l.x + cs * l.y);
+        }
+    }
+
+    /// Step 4: the meander, the cross coordinate bent by a noise of the long coordinate.
+    fn apply_meander(&self, sc: &mut Scratch) {
+        let Some(lp) = &self.noise.long else {
+            return;
+        };
+        sc.ps.clear();
+        sc.ps
+            .extend(sc.l.iter().map(|l| wpos(DVec2::new(l.x, 0.0))));
+        sc.along.resize(sc.l.len(), 0.0);
+        lp.eval_many(&sc.ps, &mut sc.along);
+        let amp = self.s.kind.meander() * self.s.ry;
+        for (l, a) in sc.l.iter_mut().zip(&sc.along) {
+            l.y += *a as f64 * amp;
+        }
+    }
+
+    /// Step 5: the signed distance to the footprint: normalised (`dn`), in metres (`dm`), the
+    /// normalised position (`n`) and the normalised radius (`rn`).
+    fn signed_distances(&self, sc: &mut Scratch) {
+        let s = self.s;
+        sc.dn.clear();
+        sc.dm.clear();
+        sc.n.clear();
+        sc.rn.clear();
+        for &l in &sc.l {
+            match &self.path {
+                Some(pf) => {
+                    let sd = pf.grid.signed_distance(s.to_world(l));
+                    sc.dn.push(sd / pf.norm);
+                    sc.dm.push(sd);
+                    sc.n.push([(l.x / s.rx) as f32, (l.y / s.ry) as f32]);
+                    sc.rn.push((1.0 + sd / pf.norm).clamp(0.0, 1.0));
                 }
-            }
-            let n = sc.idx.len();
-            let (dsx, dsy) = s.kind.detail_stretch();
-            sc.ps.clear();
-            sc.ps.extend(
-                sc.idx
-                    .iter()
-                    .map(|&x| wpos(DVec2::new(sc.l[x].x * dsx, sc.l[x].y * dsy))),
-            );
-            sc.det.resize(n, 0.0);
-            self.detail.eval_many(&sc.ps, &mut sc.det);
-            sc.rad.clear();
-            sc.rad.resize(n, 0.0);
-            if let Some(rp) = &self.radial {
-                let rg = 6.0 * self.big_r;
-                sc.ps.clear();
-                sc.ps.extend(sc.idx.iter().map(|&x| {
-                    let l = sc.l[x];
-                    let len = l.length();
-                    let dir = if len > 1e-9 { l / len } else { DVec2::X };
-                    wpos(dir * (rg + 0.25 * len))
-                }));
-                rp.eval_many(&sc.ps, &mut sc.rad);
-            }
-            sc.fin.clear();
-            sc.fin.resize(n, 0.0);
-            if let Some(fp) = &self.fine {
-                sc.ps.clear();
-                sc.ps.extend(sc.idx.iter().map(|&x| wpos(sc.l[x])));
-                fp.eval_many(&sc.ps, &mut sc.fin);
-            }
-            let base_row = self.base.map(|(f, [ox, oy])| {
-                let fw = f.region.w as usize;
-                let st = (oy + y_off + y) as usize * fw + ox as usize;
-                &f.data()[st..st + w]
-            });
-            let pm_row = self.pmask.map(|(f, [ox, oy])| {
-                let fw = f.region.w as usize;
-                let st = (oy + y_off + y) as usize * fw + ox as usize;
-                &f.data()[st..st + w]
-            });
-            let bl = s.base_level;
-            for x in 0..w {
-                row_h[x] = base_row.map_or(bl, |b| b[x]);
-            }
-            let sign = s.kind.sign();
-            let k_smooth = (0.15 * s.height).max(1.0);
-            for (k, &x) in sc.idx.iter().enumerate() {
-                let u = (-sc.dn[x]).clamp(0.0, 1.0) as f32;
-                let nz = Noises {
-                    detail: sc.det[k],
-                    radial: sc.rad[k],
-                    radial_w: shape::smooth01((sc.rn[x] / 0.3) as f32),
-                    fine: sc.fin[k],
-                    along: sc.along.get(x).copied().unwrap_or(0.0),
-                };
-                let ch = shape::character(
-                    s.kind,
-                    s.profile,
-                    u,
-                    sc.nx[x],
-                    &nz,
-                    s.roughness,
-                    s.sharpness,
-                    s.curve.as_ref(),
-                );
-                let pm = pm_row.map_or(1.0, |p| p[x].clamp(0.0, 1.0));
-                let sh = sign * s.height * ch * pm;
-                let b = row_h[x];
-                let bref = match (&self.low, base_row) {
-                    (Some((lf, fac)), Some(_)) => {
-                        let lp = lowpass_at(lf, *fac, ix + x as i64, gy);
-                        bl + (lp - bl) * s.conform
-                    }
-                    _ => bl,
-                };
-                row_h[x] = shape::combine(s.mode, b, bref + sh, sh, row_m[x], k_smooth);
+                None => {
+                    let n = [shape::asymmetric_x(l.x / s.rx, s.asymmetry), l.y / s.ry];
+                    let d =
+                        shape::footprint_sd(self.footprint, n, s.rx, s.ry, &self.normals, s.corner);
+                    sc.dn.push(d);
+                    sc.dm.push(d * self.mpu);
+                    sc.n.push([n[0] as f32, n[1] as f32]);
+                    sc.rn.push((n[0] * n[0] + n[1] * n[1]).sqrt());
+                }
             }
         }
     }
+
+    /// Step 5: the irregularity noise on the signed distance.
+    fn apply_irregularity(&self, sc: &mut Scratch) {
+        let Some(ip) = &self.noise.irregular else {
+            return;
+        };
+        sc.ps.clear();
+        sc.ps.extend(sc.l.iter().map(|&l| wpos(l)));
+        ip.eval_many(&sc.ps, &mut sc.a);
+        let k = IRREGULARITY_GAIN * self.s.irregularity as f64;
+        for ((dn, dm), a) in sc.dn.iter_mut().zip(sc.dm.iter_mut()).zip(&sc.a) {
+            *dn += k * *a as f64;
+            *dm += k * *a as f64 * self.mpu;
+        }
+    }
+
+    /// Step 7: the blend weight and the distance of every pixel; `sc.idx` lists the pixels with
+    /// a weight above 0.
+    fn blend_weights(&self, sc: &mut Scratch, row_m: &mut [f32], row_d: &mut [f32]) {
+        sc.idx.clear();
+        for x in 0..row_m.len() {
+            let m = shape::blend_weight(sc.dm[x], self.s.skirt, self.s.feather);
+            row_m[x] = m;
+            row_d[x] = sc.dm[x] as f32;
+            if m > 0.0 {
+                sc.idx.push(x);
+            }
+        }
+    }
+
+    /// Step 6: the detail, radial and fine noises of the pixels in `sc.idx`.
+    fn character_noises(&self, sc: &mut Scratch) {
+        let n = sc.idx.len();
+        let (dsx, dsy) = self.s.kind.detail_stretch();
+        sc.ps.clear();
+        sc.ps.extend(
+            sc.idx
+                .iter()
+                .map(|&x| wpos(DVec2::new(sc.l[x].x * dsx, sc.l[x].y * dsy))),
+        );
+        sc.det.resize(n, 0.0);
+        self.noise.detail.eval_many(&sc.ps, &mut sc.det);
+        sc.rad.clear();
+        sc.rad.resize(n, 0.0);
+        if let Some(rp) = &self.noise.radial {
+            let rg = RADIAL_SAMPLE_OFFSET_R * self.big_r;
+            sc.ps.clear();
+            sc.ps.extend(sc.idx.iter().map(|&x| {
+                let l = sc.l[x];
+                let len = l.length();
+                let dir = if len > MIN_RADIAL_LEN {
+                    l / len
+                } else {
+                    DVec2::X
+                };
+                wpos(dir * (rg + RADIAL_SAMPLE_STRETCH * len))
+            }));
+            rp.eval_many(&sc.ps, &mut sc.rad);
+        }
+        sc.fin.clear();
+        sc.fin.resize(n, 0.0);
+        if let Some(fp) = &self.noise.fine {
+            sc.ps.clear();
+            sc.ps.extend(sc.idx.iter().map(|&x| wpos(sc.l[x])));
+            fp.eval_many(&sc.ps, &mut sc.fin);
+        }
+    }
+
+    /// Steps 6 and 8: the base row into `row_h`, then the landform combined onto it where
+    /// the weight `row_m` is above 0. `[ix, gy]` is the world pixel of the row's first pixel.
+    fn combine_row(
+        &self,
+        sc: &Scratch,
+        rows: &InputRows,
+        row_h: &mut [f32],
+        row_m: &[f32],
+        [ix, gy]: [i64; 2],
+    ) {
+        let s = self.s;
+        let bl = s.base_level;
+        for (x, h) in row_h.iter_mut().enumerate() {
+            *h = rows.base.map_or(bl, |b| b[x]);
+        }
+        let sign = s.kind.sign();
+        let k_smooth = (SMOOTH_COMBINE_SHARE * s.height).max(1.0);
+        for (k, &x) in sc.idx.iter().enumerate() {
+            let u = (-sc.dn[x]).clamp(0.0, 1.0) as f32;
+            let nz = Noises {
+                detail: sc.det[k],
+                radial: sc.rad[k],
+                radial_w: shape::smooth01((sc.rn[x] / RADIAL_WEIGHT_U) as f32),
+                fine: sc.fin[k],
+                along: sc.along.get(x).copied().unwrap_or(0.0),
+                cell: self.cells.as_ref().map_or(CellSample::default(), |g| {
+                    shape::cells(g, [sc.l[x].x, sc.l[x].y])
+                }),
+            };
+            let ch = shape::character(
+                s.kind,
+                s.profile,
+                u,
+                sc.n[x],
+                &nz,
+                s.roughness,
+                s.sharpness,
+                s.curve.as_ref(),
+            );
+            let pm = rows.pmask.map_or(1.0, |p| p[x].clamp(0.0, 1.0));
+            let sh = sign * s.height * ch * pm;
+            let b = row_h[x];
+            let bref = match (&self.low, rows.base) {
+                (Some((lf, fac)), Some(_)) => {
+                    let lp = lowpass_at(lf, *fac, ix + x as i64, gy);
+                    bl + (lp - bl) * s.conform
+                }
+                _ => bl,
+            };
+            row_h[x] = shape::combine(s.mode, b, bref + sh, sh, row_m[x], k_smooth);
+        }
+    }
+}
+
+/// The input rows of one output row.
+struct InputRows<'a> {
+    base: Option<&'a [f32]>,
+    pmask: Option<&'a [f32]>,
+}
+
+/// Row `y` (of the request region) of an input with the offset of the request region in it,
+/// `w` pixels long.
+fn row_of(input: Option<(&Field, [u32; 2])>, y: u32, w: usize) -> Option<&[f32]> {
+    input.map(|(f, [ox, oy])| {
+        let fw = f.region.w as usize;
+        let st = (oy + y) as usize * fw + ox as usize;
+        &f.data()[st..st + w]
+    })
 }
 
 /// The Landform node.
@@ -925,81 +1035,6 @@ impl Node for Landform {
             }
         }
         let px = r.px;
-        let warp = if s.warp_amount > 0.0 {
-            let o = s.warp_octaves;
-            Some((
-                plan(s.seed, SALT_WARP, FbmMode::Standard, s.warp_scale, o)?,
-                plan(
-                    s.seed,
-                    SALT_WARP ^ 0x00ff_0000,
-                    FbmMode::Standard,
-                    s.warp_scale,
-                    o,
-                )?,
-            ))
-        } else {
-            None
-        };
-        let irregular = if s.irregularity > 0.0 {
-            let o = octaves_for(s.irregularity_scale, px, 4);
-            Some(plan(
-                s.seed,
-                SALT_IRREGULAR,
-                FbmMode::Standard,
-                s.irregularity_scale,
-                o,
-            )?)
-        } else {
-            None
-        };
-        let long = if s.kind.meander() > 0.0 {
-            let period = (s.rx * 0.9) as f32;
-            Some(plan(
-                s.seed,
-                SALT_LONG,
-                FbmMode::Standard,
-                period,
-                octaves_for(period, px, 3),
-            )?)
-        } else {
-            None
-        };
-        let dmode = match s.kind.detail_mode() {
-            DetailMode::Standard => FbmMode::Standard,
-            DetailMode::Ridged => FbmMode::Ridged,
-            DetailMode::Billow => FbmMode::Billow,
-        };
-        let detail = plan(
-            s.seed,
-            SALT_DETAIL,
-            dmode,
-            s.detail_scale,
-            octaves_for(s.detail_scale, px, MAX_DETAIL_OCTAVES),
-        )?;
-        let big_r = s.rx.max(s.ry);
-        let radial = if s.kind.radial() {
-            Some(plan(
-                s.seed,
-                SALT_RADIAL,
-                FbmMode::Ridged,
-                (2.0 * big_r) as f32,
-                s.kind.radial_octaves(),
-            )?)
-        } else {
-            None
-        };
-        let fine = if s.kind.fine() {
-            let period = s.detail_scale / 3.0;
-            Some(plan(
-                s.seed,
-                SALT_FINE,
-                FbmMode::Damped,
-                period,
-                octaves_for(period, px, MAX_FINE_OCTAVES),
-            )?)
-        } else {
-            None
-        };
         let base = match ctx.field("base") {
             Some(f) => Some((f, offset(f, &r, "base")?)),
             None => None,
@@ -1017,40 +1052,18 @@ impl Node for Landform {
             footprint,
             normals: shape::polygon_normals(s.sides),
             path,
-            warp,
-            irregular,
-            long,
-            detail,
-            radial,
-            fine,
+            noise: NoisePlans::new(&s, px)?,
+            cells: s
+                .kind
+                .lattice()
+                .map(|l| CellGrid::new(l, s.detail_scale as f64, px, s.sharpness, s.seed)),
             base,
             pmask,
             low,
             mpu,
-            big_r,
+            big_r: s.rx.max(s.ry),
         };
-        let mut height = Field::new(FieldKind::Height, r);
-        let mut mask = Field::new(FieldKind::Mask, r);
-        let mut dist = Field::new(FieldKind::Scalar, r).with_unit(Unit::Metres);
-        let block_rows = ((BLOCK_PX / r.w.max(1) as u64) as u32).clamp(par::BAND_ROWS, 1024);
-        let [ix, iy] = r.world_px();
-        let mut y0 = 0u32;
-        while y0 < r.h {
-            ctx.cancelled()?;
-            let bh = block_rows.min(r.h - y0);
-            let br = Region::on_grid(r.px, ix, iy + y0 as i64, r.w, bh);
-            let mut fh = Field::new(FieldKind::Height, br);
-            let mut fm = Field::new(FieldKind::Mask, br);
-            let mut fd = Field::new(FieldKind::Scalar, br);
-            par::for_rows_mut_n(&mut [&mut fh, &mut fm, &mut fd], |rows, bands| {
-                rd.rows(&br, y0, rows, bands)
-            });
-            height.paste(&fh)?;
-            mask.paste(&fm)?;
-            dist.paste(&fd)?;
-            y0 += bh;
-            ctx.progress(y0 as f32 / r.h as f32);
-        }
+        let (height, mask, dist) = render_blocks(ctx, &rd, r)?;
         drop(rd);
         ctx.cancelled()?;
         if let Some(m) = warning {
@@ -1060,6 +1073,136 @@ impl Node for Landform {
         ctx.set("mask", mask);
         ctx.set("distance", dist);
         Ok(())
+    }
+}
+
+/// Render the output region in blocks of rows, with a cancel check and a progress report per
+/// block. Returns the height, the mask and the distance.
+fn render_blocks(
+    ctx: &EvalCtx,
+    rd: &Renderer,
+    r: Region,
+) -> Result<(Field, Field, Field), NodeError> {
+    let mut height = Field::new(FieldKind::Height, r);
+    let mut mask = Field::new(FieldKind::Mask, r);
+    let mut dist = Field::new(FieldKind::Scalar, r).with_unit(Unit::Metres);
+    let block_rows = ((BLOCK_PX / r.w.max(1) as u64) as u32).clamp(par::BAND_ROWS, 1024);
+    let [ix, iy] = r.world_px();
+    let mut y0 = 0u32;
+    while y0 < r.h {
+        ctx.cancelled()?;
+        let bh = block_rows.min(r.h - y0);
+        let br = Region::on_grid(r.px, ix, iy + y0 as i64, r.w, bh);
+        let mut fh = Field::new(FieldKind::Height, br);
+        let mut fm = Field::new(FieldKind::Mask, br);
+        let mut fd = Field::new(FieldKind::Scalar, br);
+        par::for_rows_mut_n(&mut [&mut fh, &mut fm, &mut fd], |rows, bands| {
+            rd.rows(&br, y0, rows, bands)
+        });
+        height.paste(&fh)?;
+        mask.paste(&fm)?;
+        dist.paste(&fd)?;
+        y0 += bh;
+        ctx.progress(y0 as f32 / r.h as f32);
+    }
+    Ok((height, mask, dist))
+}
+
+/// The noise plans of one evaluation; a layer the settings do not use is `None`.
+struct NoisePlans {
+    warp: Option<(FbmPlan, FbmPlan)>,
+    irregular: Option<FbmPlan>,
+    long: Option<FbmPlan>,
+    detail: FbmPlan,
+    radial: Option<FbmPlan>,
+    fine: Option<FbmPlan>,
+}
+
+impl NoisePlans {
+    /// The plans for settings `s` at pixel size `px` (octaves finer than two pixels left out).
+    fn new(s: &Settings, px: f64) -> Result<Self, NodeError> {
+        let warp = if s.warp_amount > 0.0 {
+            let o = s.warp_octaves;
+            Some((
+                plan(s.seed, SALT_WARP, FbmMode::Standard, s.warp_scale, o)?,
+                plan(s.seed, SALT_WARP_Y, FbmMode::Standard, s.warp_scale, o)?,
+            ))
+        } else {
+            None
+        };
+        let irregular = if s.irregularity > 0.0 {
+            let o = octaves_for(s.irregularity_scale, px, IRREGULAR_MAX_OCTAVES);
+            Some(plan(
+                s.seed,
+                SALT_IRREGULAR,
+                FbmMode::Standard,
+                s.irregularity_scale,
+                o,
+            )?)
+        } else {
+            None
+        };
+        let long = if s.kind.meander() > 0.0 {
+            let period = (s.rx * MEANDER_PERIOD_RX) as f32;
+            Some(plan(
+                s.seed,
+                SALT_LONG,
+                FbmMode::Standard,
+                period,
+                octaves_for(period, px, MEANDER_MAX_OCTAVES),
+            )?)
+        } else {
+            None
+        };
+        let detail_period = s.detail_scale * s.kind.detail_period_factor();
+        let detail = plan(
+            s.seed,
+            SALT_DETAIL,
+            s.kind.detail_mode().into(),
+            detail_period,
+            octaves_for(detail_period, px, MAX_DETAIL_OCTAVES),
+        )?;
+        let radial = if s.kind.radial() {
+            Some(plan(
+                s.seed,
+                SALT_RADIAL,
+                FbmMode::Ridged,
+                (2.0 * s.rx.max(s.ry)) as f32,
+                s.kind.radial_octaves(),
+            )?)
+        } else {
+            None
+        };
+        let fine = if s.kind.fine() {
+            let period = s.detail_scale / FINE_PERIOD_DIVISOR;
+            Some(plan(
+                s.seed,
+                SALT_FINE,
+                FbmMode::Damped,
+                period,
+                octaves_for(period, px, MAX_FINE_OCTAVES),
+            )?)
+        } else {
+            None
+        };
+        Ok(Self {
+            warp,
+            irregular,
+            long,
+            detail,
+            radial,
+            fine,
+        })
+    }
+}
+
+impl From<DetailMode> for FbmMode {
+    fn from(m: DetailMode) -> Self {
+        match m {
+            DetailMode::Standard => FbmMode::Standard,
+            DetailMode::Ridged => FbmMode::Ridged,
+            DetailMode::Billow => FbmMode::Billow,
+        }
     }
 }
 
@@ -1197,7 +1340,17 @@ mod tests {
     #[test]
     fn tiles_equal_the_whole_bit_for_bit() {
         let whole = Region::on_grid(64.0, 61, 49, 80, 70);
-        for k in [Kind::Peak, Kind::Cone, Kind::Gorge, Kind::Scarp] {
+        for k in [
+            Kind::Peak,
+            Kind::Cone,
+            Kind::Gorge,
+            Kind::Scarp,
+            Kind::Cirque,
+            Kind::ValleyHead,
+            Kind::Badlands,
+            Kind::PlateField,
+            Kind::BasaltColumns,
+        ] {
             let mut p = params(k.id()).with("twist", ParamValue::Float(40.0));
             p.set("asymmetry", ParamValue::Float(0.3));
             let (a, am, ad) = run(&p, whole);

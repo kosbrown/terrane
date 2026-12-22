@@ -16,13 +16,16 @@
 //!   evaluates the preview with one thread, and shrinks the GPU pool to 256 MiB (plan 2.9, 2.10);
 //! - keeps a [`NodeStatusInfo`] per node: state, the backend (CPU or GPU) and, for the CPU, the
 //!   reason (plan 2.10 "Backend choice"), and the last GPU fallback;
-//! - turns GPU fallback notices into toasts and Issues entries.
+//! - turns GPU fallback notices into toasts and Issues entries;
+//! - with View > Water on ([`EngineBridge::set_water_wanted`], HA1): asks for the viewed node's
+//!   water depth ([`water_outputs`]) next to its height, in the same request (one evaluation
+//!   per rung, two wanted outputs); the rung carries it in [`PreviewResult::also`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use terrane_core::data::{Data, ResourceId};
+use terrane_core::data::{Data, PortKind, ResourceId};
 use terrane_core::eval::backend::{BackendSnapshot, JobSize, NodeQuery};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
@@ -134,6 +137,10 @@ pub struct PreviewResult {
     pub data: Data,
     /// Edit counter of the document the request was made from.
     pub revision: u64,
+    /// Further outputs of the target node from the same evaluation (HA1: the water depth next
+    /// to the viewed height, see [`water_outputs`]). A tiled rung (above 4096) keeps those of
+    /// the rung before it.
+    pub also: Vec<(String, Data)>,
 }
 
 /// A finished tile of a tiled rung (above 4096), for the viewport's pages (A7).
@@ -258,6 +265,42 @@ pub fn node_signature(g: &GraphDoc, id: NodeId) -> u64 {
     h.finish()
 }
 
+/// Port id of a water depth output (plan 2.2, standard output names).
+pub const WATER_DEPTH_PORT: &str = "water_depth";
+
+/// The outputs of the viewed node to ask for next to `target` when View > Water is on (HA1):
+/// when `target` is a height output, the node's `water_depth` output (a height), else its first
+/// mask set output (it may hold a `water_depth` map). Empty for any other target, for the water
+/// depth itself and for a node without water.
+pub fn water_outputs(g: &GraphDoc, reg: &Registry, target: &PortRef) -> Vec<String> {
+    let Some(spec) = g.nodes.get(&target.node).and_then(|n| reg.spec(&n.type_id)) else {
+        return Vec::new();
+    };
+    let is_height = spec
+        .outputs
+        .iter()
+        .any(|o| o.id == target.port && o.kind == PortKind::Height);
+    if !is_height || target.port == WATER_DEPTH_PORT {
+        return Vec::new();
+    }
+    spec.outputs
+        .iter()
+        .find(|o| o.id == WATER_DEPTH_PORT && o.kind == PortKind::Height)
+        .or_else(|| spec.outputs.iter().find(|o| o.kind == PortKind::Masks))
+        .map(|o| vec![o.id.to_string()])
+        .unwrap_or_default()
+}
+
+/// Whether `d` (output `port`) holds a water depth: the `water_depth` height, or a mask set with
+/// a `water_depth` map.
+pub fn holds_water(port: &str, d: &Data) -> bool {
+    match d {
+        Data::Field(_) => port == WATER_DEPTH_PORT,
+        Data::Masks(m) => m.maps.contains_key(WATER_DEPTH_PORT),
+        _ => false,
+    }
+}
+
 /// The output shown for a node: its primary output, else its first output.
 pub fn output_of(g: &GraphDoc, reg: &Registry, n: NodeId) -> Option<&'static str> {
     let spec = reg.spec(&g.nodes.get(&n)?.type_id)?;
@@ -301,6 +344,10 @@ pub struct EngineBridge {
     /// belong to: a cached result does not run the node again, so its warnings come from here.
     node_warnings: BTreeMap<NodeId, (u64, Vec<String>)>,
     latest: Option<PreviewResult>,
+    /// View > Water is on (HA1).
+    water_wanted: bool,
+    /// [`PreviewRequest::also`] of the current request.
+    request_also: Vec<String>,
     tiles: Vec<PreviewTile>,
     toasts: Vec<(Status, String)>,
     issues: Vec<Issue>,
@@ -357,6 +404,8 @@ impl EngineBridge {
             signatures: BTreeMap::new(),
             node_warnings: BTreeMap::new(),
             latest: None,
+            water_wanted: false,
+            request_also: Vec::new(),
             tiles: Vec::new(),
             toasts: Vec::new(),
             issues: Vec::new(),
@@ -597,13 +646,20 @@ impl EngineBridge {
         for id in up {
             self.status.entry(id).or_default().state = NodeState::Computing;
         }
+        let also = if self.water_wanted {
+            water_outputs(g, &self.registry, &target)
+        } else {
+            Vec::new()
+        };
         let session = self.session.as_ref()?;
         let generation = session.request(PreviewRequest {
             graph: doc.snapshot(),
             target: target.clone(),
             opts,
             dragging,
+            also: also.clone(),
         });
+        self.request_also = also;
         self.in_flight = Some(generation);
         let generation = self.gen_base + generation;
         self.gen_issued = self.gen_issued.max(generation);
@@ -707,15 +763,31 @@ impl EngineBridge {
                 target,
                 data,
                 report,
+                also,
             } => {
                 self.apply_report(&report);
                 self.preview_ms = self.started.map(|s| s.elapsed().as_secs_f64() * 1e3);
+                let generation = base + generation;
+                // A tiled rung carries no further outputs: it keeps the lower rung's (the
+                // viewport caps the water at 4096 anyway).
+                let also = match &self.latest {
+                    Some(l)
+                        if also.is_empty()
+                            && !self.request_also.is_empty()
+                            && l.generation == generation
+                            && l.target == target =>
+                    {
+                        l.also.clone()
+                    }
+                    _ => also,
+                };
                 self.latest = Some(PreviewResult {
-                    generation: base + generation,
+                    generation,
                     res,
                     target,
                     data,
                     revision: self.request_revision,
+                    also,
                 });
             }
             PreviewEvent::Tile {
@@ -894,6 +966,48 @@ impl EngineBridge {
         std::mem::take(&mut self.tiles)
     }
 
+    /// Switch the water depth next to the viewed height on or off (View > Water, HA1). Returns
+    /// true when the preview should be asked for again: Water was switched on and the last
+    /// request's output has water to add ([`water_outputs`]). Switching it off asks for nothing
+    /// (the viewport drops the water it has).
+    pub fn set_water_wanted(&mut self, on: bool, doc: &Document) -> bool {
+        if self.water_wanted == on {
+            return false;
+        }
+        self.water_wanted = on;
+        on && self
+            .last_target
+            .as_ref()
+            .is_some_and(|t| !water_outputs(&doc.project.graph, &self.registry, t).is_empty())
+    }
+
+    /// Whether View > Water is on (see [`EngineBridge::set_water_wanted`]).
+    pub fn water_wanted(&self) -> bool {
+        self.water_wanted
+    }
+
+    /// The node whose water the latest rung brought next to its height (HA1), if any.
+    pub fn water_source(&self) -> Option<NodeId> {
+        let l = self.latest.as_ref()?;
+        l.also
+            .iter()
+            .any(|(p, d)| holds_water(p, d))
+            .then_some(l.target.node)
+    }
+
+    /// The View tab's note on the water (HA1): "Water from <node>" while the latest rung brought
+    /// a water depth next to the viewed height.
+    pub fn water_note(&self, doc: &Document) -> Option<String> {
+        let id = self.water_source()?;
+        let n = doc.project.graph.nodes.get(&id)?;
+        let name = n
+            .label
+            .clone()
+            .or_else(|| self.registry.spec(&n.type_id).map(|s| s.label.to_string()))
+            .unwrap_or_else(|| n.type_id.clone());
+        Some(format!("Water from {name}"))
+    }
+
     /// The output the last request showed.
     pub fn last_target(&self) -> Option<&PortRef> {
         self.last_target.as_ref()
@@ -1018,6 +1132,148 @@ mod tests {
         terrane_pack_trial::gpu::attach_gpu(&mut k);
         let h = ComputeHandles::new(exec.clone(), Arc::new(k));
         (exec, h)
+    }
+
+    /// HA1: a node with a height and a water depth, counting its evaluations.
+    mod lake {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use terrane_core::ctx::EvalCtx;
+        use terrane_core::data::PortKind;
+        use terrane_core::error::NodeError;
+        use terrane_core::field::{Field, FieldKind};
+        use terrane_core::node::Node;
+        use terrane_core::params::ParamSpec;
+        use terrane_core::spec::{NodeSpec, OutputSpec};
+
+        pub static RUNS: AtomicUsize = AtomicUsize::new(0);
+        static P: &[ParamSpec] = &[ParamSpec::float("v", "Value", -1e6, 1e6, 0.0)];
+        pub static SPEC: NodeSpec = NodeSpec {
+            params: P,
+            outputs: &[
+                OutputSpec::new("height", "Height", PortKind::Height),
+                OutputSpec::new("water_depth", "Water depth", PortKind::Height),
+                OutputSpec::new("lakes", "Lakes", PortKind::Mask),
+            ],
+            ..NodeSpec::new("t.lake", "Lake", "t")
+        };
+        pub struct Lake;
+        impl Node for Lake {
+            fn spec(&self) -> &'static NodeSpec {
+                &SPEC
+            }
+            fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+                let v = ctx.p().float32("v")?;
+                let r = ctx.region();
+                ctx.set("height", Field::filled(FieldKind::Height, r, v));
+                ctx.set("water_depth", Field::filled(FieldKind::Height, r, 2.0));
+                ctx.set("lakes", Field::filled(FieldKind::Mask, r, 1.0));
+                Ok(())
+            }
+        }
+    }
+
+    fn lake_bridge() -> (EngineBridge, Document, NodeId, NodeId) {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        r.add(lake::Lake);
+        let mut b = EngineBridge::new(Arc::new(r));
+        b.set_overrides(ThreadOverrides::default());
+        b.set_cores(4);
+        let preview = PreviewPrefs {
+            res_cap: 512,
+            sim_res: Some(64),
+        };
+        b.set_prefs(&PerfPrefs::default(), &preview);
+        let mut d = Document::new("t");
+        let lake = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        d.project.graph.nodes.insert(lake, NodeDoc::new("t.lake"));
+        let dry = NodeId(d.project.graph.next_id);
+        d.project.graph.next_id += 1;
+        d.project
+            .graph
+            .nodes
+            .insert(dry, NodeDoc::new("trial.noise"));
+        (b, d, lake, dry)
+    }
+
+    #[test]
+    fn water_outputs_follow_the_viewed_port() {
+        let (b, d, lake, dry) = lake_bridge();
+        let (g, reg) = (&d.project.graph, b.registry());
+        let w = |n, p| water_outputs(g, reg, &PortRef::new(n, p));
+        assert_eq!(w(lake, "height"), vec![WATER_DEPTH_PORT.to_string()]);
+        // the water depth itself, a mask and a node without water: nothing more
+        assert!(w(lake, WATER_DEPTH_PORT).is_empty());
+        assert!(w(lake, "lakes").is_empty());
+        assert!(w(dry, "height").is_empty());
+        assert!(w(NodeId(999), "height").is_empty());
+        let f = Arc::new(terrane_core::field::Field::new(
+            terrane_core::field::FieldKind::Height,
+            terrane_core::region::Region::on_grid(1.0, 0, 0, 2, 2),
+        ));
+        assert!(holds_water(WATER_DEPTH_PORT, &Data::Field(f.clone())));
+        assert!(!holds_water("height", &Data::Field(f)));
+    }
+
+    #[test]
+    fn water_comes_with_the_height_from_one_evaluation_per_rung() {
+        use std::sync::atomic::Ordering;
+        use terrane_core::params::ParamValue;
+        let (mut b, mut d, lake, dry) = lake_bridge();
+        let height = Some(PortRef::new(lake, "height"));
+        let set_v = |d: &mut Document, v: f64| {
+            if let Some(n) = d.project.graph.nodes.get_mut(&lake) {
+                n.params.set("v", ParamValue::Float(v));
+            }
+        };
+        // Water off: no further output, two rungs (256, 512), two evaluations
+        lake::RUNS.store(0, Ordering::SeqCst);
+        b.request_preview(&d, height.clone(), false);
+        assert!(b.wait_idle(WAIT));
+        let l = b.latest().expect("a rung");
+        assert_eq!(l.res, 512);
+        assert!(l.also.is_empty());
+        assert_eq!(b.water_source(), None);
+        assert_eq!(b.water_note(&d), None);
+        assert_eq!(lake::RUNS.load(Ordering::SeqCst), 2);
+        // Water on: the viewed node has water, so the preview is asked for again
+        assert!(b.set_water_wanted(true, &d));
+        assert!(!b.set_water_wanted(true, &d), "no change, no request");
+        set_v(&mut d, 1.0); // a new result: nothing cached
+        lake::RUNS.store(0, Ordering::SeqCst);
+        b.request_preview(&d, height.clone(), false);
+        assert!(b.wait_idle(WAIT));
+        let l = b.latest().expect("a rung");
+        assert_eq!(l.target.port, "height");
+        assert_eq!(l.also.len(), 1);
+        assert_eq!(l.also[0].0, WATER_DEPTH_PORT);
+        assert!(matches!(&l.also[0].1, Data::Field(f) if f.get(0, 0, 0) == Some(2.0)));
+        assert_eq!(
+            lake::RUNS.load(Ordering::SeqCst),
+            2,
+            "one evaluation per rung for both outputs"
+        );
+        assert_eq!(b.water_source(), Some(lake));
+        assert_eq!(b.water_note(&d).as_deref(), Some("Water from Lake"));
+        // a node without water: no water and no error
+        b.request_preview(&d, Some(PortRef::new(dry, "height")), false);
+        assert!(b.wait_idle(WAIT));
+        let l = b.latest().expect("a rung");
+        assert!(l.also.is_empty());
+        assert_eq!(b.water_source(), None);
+        assert!(b.issues().is_empty(), "{:?}", b.issues());
+        // switched on while a dry node is viewed: nothing to ask again
+        assert!(!b.set_water_wanted(false, &d));
+        assert!(!b.set_water_wanted(true, &d));
+        // Water off again: no further output (and no new request needed)
+        assert!(!b.set_water_wanted(false, &d));
+        assert!(!b.water_wanted());
+        set_v(&mut d, 2.0);
+        b.request_preview(&d, height, false);
+        assert!(b.wait_idle(WAIT));
+        assert!(b.latest().expect("a rung").also.is_empty());
     }
 
     #[test]

@@ -43,9 +43,25 @@ impl SunDir {
     }
 }
 
-/// Solar declination in degrees for day `n` of the year (1 = 1 January).
+/// Tilt of the Earth's axis in degrees: the largest declination (Cooper 1969).
+const AXIAL_TILT_DEG: f64 = 23.44;
+/// Day offset of Cooper's formula (Cooper 1969): the declination is 0 near day 81 (equinox).
+const COOPER_DAY_OFFSET: f64 = 284.0;
+/// Days per year of Cooper's formula.
+const DAYS_PER_YEAR: f64 = 365.0;
+/// Hour angle per hour of solar time, degrees (360 / 24).
+const DEG_PER_HOUR: f64 = 15.0;
+/// Below this size (both components) the horizontal direction to the sun is undefined (sun at
+/// the zenith or nadir); the azimuth is then 0.
+const ZENITH_EPS: f64 = 1e-15;
+
+/// Solar declination in degrees for day `n` of the year (1 = 1 January), by Cooper's formula
+/// (P. I. Cooper, Solar Energy 12, 1969).
 pub fn declination_deg(day_of_year: f64) -> f64 {
-    23.44 * fmath::sin64(fmath::to_radians64(360.0 * (284.0 + day_of_year) / 365.0))
+    AXIAL_TILT_DEG
+        * fmath::sin64(fmath::to_radians64(
+            360.0 * (COOPER_DAY_OFFSET + day_of_year) / DAYS_PER_YEAR,
+        ))
 }
 
 /// The sun's direction at `latitude_deg` (north positive), day `day_of_year` (1 ... 365) and local
@@ -54,7 +70,7 @@ pub fn declination_deg(day_of_year: f64) -> f64 {
 pub fn sun_position(latitude_deg: f64, day_of_year: f64, solar_hour: f64) -> SunDir {
     let lat = fmath::to_radians64(latitude_deg.clamp(-90.0, 90.0));
     let dec = fmath::to_radians64(declination_deg(day_of_year));
-    let ha = fmath::to_radians64(15.0 * (solar_hour.rem_euclid(24.0) - 12.0));
+    let ha = fmath::to_radians64(DEG_PER_HOUR * (solar_hour.rem_euclid(24.0) - 12.0));
     let (sl, cl) = fmath::sin_cos64(lat);
     let (sd, cd) = fmath::sin_cos64(dec);
     let (sh, ch) = fmath::sin_cos64(ha);
@@ -63,7 +79,7 @@ pub fn sun_position(latitude_deg: f64, day_of_year: f64, solar_hour: f64) -> Sun
     // Bearing from north, clockwise: atan2(east, north) of the direction towards the sun.
     let east = -cd * sh;
     let north = cl * sd - sl * cd * ch;
-    let az = if east.abs() < 1e-15 && north.abs() < 1e-15 {
+    let az = if east.abs() < ZENITH_EPS && north.abs() < ZENITH_EPS {
         0.0
     } else {
         fmath::atan2_64(east, north).to_degrees()

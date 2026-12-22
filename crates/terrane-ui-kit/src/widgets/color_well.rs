@@ -312,13 +312,50 @@ impl Widget for ColorWell<'_> {
 
 /// The body of the Oklch popover; returns whether the colour changed.
 fn picker_ui(ui: &mut Ui, id: Id, color: &mut Rgba, with_alpha: bool) -> bool {
-    let t = tokens(ui.ctx());
     let mut st = picker_state(ui.ctx(), id, *color);
     let before = st;
     ui.spacing_mut().item_spacing.y = 6.0;
     let w = ui.available_width();
+    lc_plane(ui, w, &mut st);
+    hue_strip(ui, w, &mut st);
+    numeric_sliders(ui, with_alpha, &mut st);
+    let typed = hex_row(ui, id, *color);
 
-    // Lightness x chroma plane at the current hue.
+    if let Some(c) = typed {
+        let c = if with_alpha {
+            c
+        } else {
+            Rgba { a: st.alpha, ..c }
+        };
+        *color = c;
+        let lch = oklch_of(c);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                id,
+                PickerState {
+                    lch,
+                    alpha: c.a,
+                    for_color: c,
+                },
+            )
+        });
+        return true;
+    }
+    if st != before {
+        let new = from_oklch(st.lch, st.alpha);
+        st.for_color = new;
+        let changed = new != *color;
+        *color = new;
+        ui.ctx().data_mut(|d| d.insert_temp(id, st));
+        return changed;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, st));
+    false
+}
+
+/// The lightness x chroma plane at the current hue: click or drag picks, the arrows step.
+fn lc_plane(ui: &mut Ui, w: f32, st: &mut PickerState) {
+    let t = tokens(ui.ctx());
     let plane_h = 120.0;
     let (prect, plane) = ui.allocate_exact_size(Vec2::new(w, plane_h), Sense::click_and_drag());
     if let Some(p) = plane.interact_pointer_pos()
@@ -358,8 +395,10 @@ fn picker_ui(ui: &mut Ui, id: Id, color: &mut Rgba, with_alpha: bool) -> bool {
         HitEntry::from_response("Lightness and chroma", HitRole::Slider, &plane)
             .with_value(format!("L {:.3} C {:.3}", st.lch.l, st.lch.c)),
     );
+}
 
-    // Hue strip.
+/// The hue strip: click or drag picks, the arrows step (wrapping at 360°).
+fn hue_strip(ui: &mut Ui, w: f32, st: &mut PickerState) {
     let (hrect, strip) =
         ui.allocate_exact_size(Vec2::new(w, metrics::MIN_TARGET), Sense::click_and_drag());
     if let Some(p) = strip.interact_pointer_pos()
@@ -397,8 +436,10 @@ fn picker_ui(ui: &mut Ui, id: Id, color: &mut Rgba, with_alpha: bool) -> bool {
         HitEntry::from_response("Hue strip", HitRole::Slider, &strip)
             .with_value(format!("{:.1}", st.lch.h)),
     );
+}
 
-    // Numeric sliders.
+/// The Lightness, Chroma, Hue and (with alpha) Alpha slider fields.
+fn numeric_sliders(ui: &mut Ui, with_alpha: bool, st: &mut PickerState) {
     let mut l = f64::from(st.lch.l);
     let mut c = f64::from(st.lch.c);
     let mut h = f64::from(st.lch.h);
@@ -445,50 +486,23 @@ fn picker_ui(ui: &mut Ui, id: Id, color: &mut Rgba, with_alpha: bool) -> bool {
     {
         st.alpha = a as f32;
     }
+}
 
-    // Hex, with a before/after swatch.
+/// The Hex field with a swatch of the current colour; returns a colour typed into it.
+fn hex_row(ui: &mut Ui, id: Id, color: Rgba) -> Option<Rgba> {
+    let t = tokens(ui.ctx());
     let mut typed = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.add(
             egui::Label::new(TextRole::Label.rich("Hex").color(t.text_secondary)).selectable(false),
         );
-        let (_, tc) = hex_field(ui, id.with("hex"), *color, "Hex", HEX_WIDTH);
+        let (_, tc) = hex_field(ui, id.with("hex"), color, "Hex", HEX_WIDTH);
         typed = tc;
         let (r, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
-        paint_swatch(ui.painter(), r, *color, t.control_border);
+        paint_swatch(ui.painter(), r, color, t.control_border);
     });
-
-    if let Some(c) = typed {
-        let c = if with_alpha {
-            c
-        } else {
-            Rgba { a: st.alpha, ..c }
-        };
-        *color = c;
-        let lch = oklch_of(c);
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(
-                id,
-                PickerState {
-                    lch,
-                    alpha: c.a,
-                    for_color: c,
-                },
-            )
-        });
-        return true;
-    }
-    if st != before {
-        let new = from_oklch(st.lch, st.alpha);
-        st.for_color = new;
-        let changed = new != *color;
-        *color = new;
-        ui.ctx().data_mut(|d| d.insert_temp(id, st));
-        return changed;
-    }
-    ui.ctx().data_mut(|d| d.insert_temp(id, st));
-    false
+    typed
 }
 
 fn lock_arrows(ui: &Ui, id: Id) {

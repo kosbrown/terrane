@@ -9,7 +9,7 @@ use crate::field::Field;
 use crate::graph::GraphPatch;
 use crate::params::{ParamValue, Params};
 use crate::paths::PathSet;
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, NodeSpec};
 use crate::world::WorldInfo;
 use std::any::Any;
@@ -83,7 +83,11 @@ pub fn halo_px(halo_m: f64, px: f64) -> u32 {
     }
     let p = halo_m / px;
     let r = p.round();
-    let v = if (p - r).abs() < 1e-9 { r } else { p.ceil() };
+    let v = if (p - r).abs() < PX_RATIO_EPS {
+        r
+    } else {
+        p.ceil()
+    };
     v.min(u32::MAX as f64) as u32
 }
 

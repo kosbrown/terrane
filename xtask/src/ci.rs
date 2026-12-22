@@ -2,8 +2,9 @@
 //!
 //! Quick tier (default): `cargo fmt --check`; name deny-list; clippy config copies in step;
 //! one wgpu in Cargo.lock and in `cargo tree -d`; no wgpu in the normal dependency tree of
-//! terrane-core, terrane-light, terrane-gpu-kernels, every pack and the CLI without its `gpu`
-//! feature; then clippy `-D warnings` and tests of the crates changed against the base ref.
+//! terrane-core, terrane-light, terrane-gpu-kernels, terrane-color, every pack and the CLI
+//! without its `gpu` feature; then clippy `-D warnings` and tests of the crates changed against
+//! the base ref.
 //! Full tier (`--full`): the same checks, clippy and tests of all crates in the release
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
 //! `--tsan`: ThreadSanitizer on the terrane-core tests and the terrane-gpu unit tests with the
@@ -108,6 +109,19 @@ pub const GPU_KERNELS_ENV: &str = "TERRANE_GPU_KERNELS";
 /// Environment variable of the rule-6 file-write check (terrane-testkit `sandbox::FILES_ENV`);
 /// CI sets it to `require`, so a check that could not run fails rule 6 instead of passing.
 pub const RULE6_FILES_ENV: &str = "TERRANE_RULE6_FILES";
+
+/// The `cargo test` arguments of the test step of one target kind: `release` (empty or
+/// `--release`) and `sel` (`-p` pairs). `--no-fail-fast`: one failing test binary must not hide
+/// the results of every crate after it in the group (one `cargo test` runs all headless crates).
+pub fn test_args(kind: Kind, release: &[String], sel: &[String]) -> Vec<String> {
+    let mut test = strings(&["test", "--offline", "--no-fail-fast"]);
+    test.extend(release.iter().cloned());
+    test.extend(sel.iter().cloned());
+    if kind == Kind::Gpu {
+        test.extend(strings(&["--", "--test-threads=1"]));
+    }
+    test
+}
 
 /// The value of `TERRANE_TIER` for the CI run.
 pub fn tier_name(opts: &Opts) -> &'static str {
@@ -295,19 +309,7 @@ pub fn changed_packages(files: &[String], pkgs: &[Package]) -> BTreeSet<String> 
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let o = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if !o.status.success() {
-        return Err(format!(
-            "git {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&o.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+    command_stdout("git", args, root)
 }
 
 /// Base ref: --base, TERRANE_CI_BASE, the merge base with `main`, else HEAD.
@@ -371,10 +373,42 @@ pub fn clippy_shared_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Default `CARGO_BUILD_JOBS` of the cargo steps; mirrors tools/agent-env.sh (agents.md
+/// section 2: other agents build on the same machine).
+const DEFAULT_BUILD_JOBS: &str = "3";
+/// Default `TERRANE_LOCK_WAIT`, seconds to wait for the app or gpu target lock; mirrors
+/// tools/agent-env.sh.
+const DEFAULT_LOCK_WAIT_S: &str = "3600";
+/// Default `LP_NUM_THREADS` (lavapipe threads) of the app and gpu steps; mirrors
+/// tools/agent-env.sh.
+const DEFAULT_LP_THREADS: &str = "2";
+/// The lavapipe Vulkan driver manifest, used when `VK_ICD_FILENAMES` is unset; mirrors
+/// tools/agent-env.sh.
+const LAVAPIPE_ICD: &str = "/usr/share/vulkan/icd.d/lvp_icd.json";
+
+impl Kind {
+    /// The suffix of the target directory `target-<name>/` and its lock `target-<name>.lock`;
+    /// `None` for headless crates (the caller's target directory, cargo's own lock).
+    fn target_dir_name(self) -> Option<&'static str> {
+        match self {
+            Kind::Headless => None,
+            Kind::App => Some("app"),
+            Kind::Gpu => Some("gpu"),
+        }
+    }
+}
+
+/// The result of one CI step, for the summary.
+struct StepResult {
+    name: String,
+    result: Result<(), String>,
+    secs: f64,
+}
+
 struct Ctx<'a> {
     root: &'a Path,
     opts: &'a Opts,
-    log: Vec<(String, Result<(), String>, f64)>,
+    log: Vec<StepResult>,
     /// Quick tier: `TERRANE_GPU_KERNELS` of the GPU steps (comma-separated type ids).
     gpu_kernels: Option<String>,
 }
@@ -383,39 +417,43 @@ impl Ctx<'_> {
     fn step(&mut self, name: &str, f: impl FnOnce(&mut Self) -> Result<(), String>) {
         println!("\n=== ci: {name}");
         let t = Instant::now();
-        let r = f(self);
-        let s = t.elapsed().as_secs_f64();
-        match &r {
-            Ok(()) => println!("=== ci: {name}: ok ({s:.1} s)"),
-            Err(e) => println!("=== ci: {name}: FAILED ({s:.1} s): {e}"),
+        let result = f(self);
+        let secs = t.elapsed().as_secs_f64();
+        match &result {
+            Ok(()) => println!("=== ci: {name}: ok ({secs:.1} s)"),
+            Err(e) => println!("=== ci: {name}: FAILED ({secs:.1} s): {e}"),
         }
-        self.log.push((name.to_string(), r, s));
+        self.log.push(StepResult {
+            name: name.to_string(),
+            result,
+            secs,
+        });
     }
 
     fn target_env(&self, kind: Kind, cmd: &mut Command) {
-        match kind {
-            Kind::Headless => {
+        match kind.target_dir_name() {
+            None => {
                 if std::env::var_os("CARGO_TARGET_DIR").is_none() {
                     cmd.env("CARGO_TARGET_DIR", self.root.join("target"));
                 }
             }
-            Kind::App | Kind::Gpu => {
-                let k = if kind == Kind::App { "app" } else { "gpu" };
-                cmd.env("CARGO_TARGET_DIR", self.root.join(format!("target-{k}")));
+            Some(dir) => {
+                cmd.env("CARGO_TARGET_DIR", self.root.join(format!("target-{dir}")));
                 // terrane-testkit-gpu's placement test enforces target-gpu/ only when asked.
                 cmd.env("TERRANE_CHECK_PLACEMENT", "1");
                 cmd.env(
                     "LP_NUM_THREADS",
-                    std::env::var("LP_NUM_THREADS").unwrap_or_else(|_| "2".into()),
+                    std::env::var("LP_NUM_THREADS").unwrap_or_else(|_| DEFAULT_LP_THREADS.into()),
                 );
-                let icd = "/usr/share/vulkan/icd.d/lvp_icd.json";
-                if std::env::var_os("VK_ICD_FILENAMES").is_none() && Path::new(icd).exists() {
-                    cmd.env("VK_ICD_FILENAMES", icd);
+                if std::env::var_os("VK_ICD_FILENAMES").is_none()
+                    && Path::new(LAVAPIPE_ICD).exists()
+                {
+                    cmd.env("VK_ICD_FILENAMES", LAVAPIPE_ICD);
                 }
             }
         }
         if std::env::var_os("CARGO_BUILD_JOBS").is_none() {
-            cmd.env("CARGO_BUILD_JOBS", "3");
+            cmd.env("CARGO_BUILD_JOBS", DEFAULT_BUILD_JOBS);
         }
         for (k, v) in step_env(self.opts, kind, self.gpu_kernels.as_deref()) {
             match v {
@@ -427,14 +465,15 @@ impl Ctx<'_> {
 
     /// Runs cargo with `args` for the given target kind (under its lock for app and gpu).
     fn cargo(&self, kind: Kind, args: &[String]) -> Result<(), String> {
-        let mut cmd = match kind {
-            Kind::Headless => Command::new("cargo"),
-            Kind::App | Kind::Gpu => {
-                let k = if kind == Kind::App { "app" } else { "gpu" };
+        let mut cmd = match kind.target_dir_name() {
+            None => Command::new("cargo"),
+            Some(dir) => {
                 let mut c = Command::new("flock");
-                c.arg("-w")
-                    .arg(std::env::var("TERRANE_LOCK_WAIT").unwrap_or_else(|_| "3600".into()));
-                c.arg(self.root.join(format!("target-{k}.lock")))
+                c.arg("-w").arg(
+                    std::env::var("TERRANE_LOCK_WAIT")
+                        .unwrap_or_else(|_| DEFAULT_LOCK_WAIT_S.into()),
+                );
+                c.arg(self.root.join(format!("target-{dir}.lock")))
                     .arg("cargo");
                 c
             }
@@ -461,23 +500,38 @@ impl Ctx<'_> {
     }
 
     fn cargo_out(&self, args: &[&str]) -> Result<String, String> {
-        let o = Command::new("cargo")
-            .args(args)
-            .current_dir(self.root)
-            .output()
-            .map_err(|e| format!("cargo: {e}"))?;
-        if !o.status.success() {
-            return Err(format!(
-                "cargo {}: {}",
-                args.join(" "),
-                String::from_utf8_lossy(&o.stderr).trim()
-            ));
+        command_stdout("cargo", args, self.root)
+    }
+
+    /// `--release` in the full tier, else nothing.
+    fn release_args(&self) -> Vec<String> {
+        if self.opts.full {
+            strings(&["--release"])
+        } else {
+            Vec::new()
         }
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
     }
 }
 
-fn s(v: &[&str]) -> Vec<String> {
+/// Runs `program args` in `root` and returns its stdout; the error names the program, the
+/// arguments and the trimmed stderr.
+fn command_stdout(program: &str, args: &[&str], root: &Path) -> Result<String, String> {
+    let o = Command::new(program)
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "{program} {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
@@ -491,154 +545,214 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         log: Vec::new(),
         gpu_kernels: None,
     };
-    let tier = if opts.full { "full" } else { "quick" };
-    println!("ci: {tier} tier, {} workspace crates", pkgs.len());
+    println!(
+        "ci: {} tier, {} workspace crates",
+        tier_name(opts),
+        pkgs.len()
+    );
 
-    cx.step("fmt", |c| {
-        c.cargo(Kind::Headless, &s(&["fmt", "--all", "--", "--check"]))
-    });
+    cx.step("fmt", check_fmt);
+    cx.step("names (deny-list)", check_names);
+    cx.step("clippy config copies", check_clippy_copies);
+    cx.step("one wgpu", check_one_wgpu);
+    cx.step(
+        "no wgpu in core, light, gpu-kernels, color, packs, cli --no-default-features",
+        |c| check_wgpu_free(c, &pkgs),
+    );
 
-    cx.step("names (deny-list)", |c| {
-        let f = names::check(c.root)?;
-        for x in &f {
-            println!(
-                "{}:{}: deny-listed name `{}`",
-                x.path.display(),
-                x.line,
-                x.name
-            );
-        }
-        if f.is_empty() {
-            Ok(())
-        } else {
-            Err(format!("{} deny-listed name(s)", f.len()))
-        }
-    });
+    let selected = select_crates(&mut cx, &pkgs)?;
+    lint_and_test_groups(&mut cx, &selected);
 
-    cx.step("clippy config copies", |c| {
-        let base = std::fs::read_to_string(c.root.join("clippy.toml"))
-            .map_err(|e| format!("clippy.toml: {e}"))?;
-        let shared = clippy_shared_lines(&base);
-        let mut first: Option<(&str, String)> = None;
-        for p in [
-            "crates/terrane-core/clippy.toml",
-            "crates/terrane-light/clippy.toml",
-            "crates/packs/clippy.toml",
-        ] {
-            let t = std::fs::read_to_string(c.root.join(p)).map_err(|e| format!("{p}: {e}"))?;
-            // The determinism rules are the same in every restricted crate (plan 2.9).
-            match &first {
-                None => first = Some((p, t.clone())),
-                Some((q, u)) if clippy_shared_lines(u) != clippy_shared_lines(&t) => {
-                    return Err(format!("{p} differs from {q}; keep the copies identical"));
-                }
-                Some(_) => {}
-            }
-            let lines = clippy_shared_lines(&t);
-            if let Some(m) = shared.iter().find(|l| !lines.contains(l)) {
-                return Err(format!("{p} lacks the root setting `{m}`"));
-            }
-            if !t.contains("disallowed-methods") {
-                return Err(format!("{p} lacks the determinism rules"));
-            }
-        }
+    // The trial pack's GPU kernels (rule 12 on the device) build only with its feature
+    // `gpu-tests`, so neither the headless group nor `cargo test --workspace` runs them.
+    if runs_trial_gpu_kernels(&selected) {
+        feature_steps(
+            &mut cx,
+            ["clippy trial GPU kernels", "test trial GPU kernels"],
+            &[
+                "--offline",
+                "-p",
+                "terrane-pack-trial",
+                "--features",
+                "gpu-tests",
+                "--test",
+                "gpu_kernels",
+            ],
+            &[],
+            &[],
+        );
+    }
+
+    // The CLI end to end with the trial nodes (feature `trial-nodes`; default features keep
+    // `gpu`, so the strict software-GPU run is part of it).
+    if runs_cli_binary_tests(&selected) {
+        feature_steps(
+            &mut cx,
+            [
+                "clippy CLI with trial nodes",
+                "test CLI binary (tests/cli.rs)",
+            ],
+            &[
+                "--offline",
+                "-p",
+                "terrane-cli",
+                "--features",
+                "trial-nodes",
+            ],
+            &["--all-targets"],
+            &["--test", "cli"],
+        );
+    }
+
+    let tsan_line = opts.tsan.then(|| run_tsan(root, opts));
+    print_summary(opts, t0, &cx.log, tsan_line.as_deref())
+}
+
+fn check_fmt(c: &mut Ctx) -> Result<(), String> {
+    c.cargo(Kind::Headless, &strings(&["fmt", "--all", "--", "--check"]))
+}
+
+fn check_names(c: &mut Ctx) -> Result<(), String> {
+    let n = names::report(c.root)?;
+    if n == 0 {
         Ok(())
-    });
+    } else {
+        Err(format!("{n} deny-listed name(s)"))
+    }
+}
 
-    cx.step("one wgpu", |c| {
-        let lock = std::fs::read_to_string(c.root.join("Cargo.lock"))
-            .map_err(|e| format!("Cargo.lock: {e}"))?;
-        let v = wgpu_versions_in_lock(&lock);
-        if v.len() != 1 {
-            return Err(format!("Cargo.lock has {} wgpu versions: {v:?}", v.len()));
+/// The clippy.toml copies of the restricted crates are identical and hold the root settings
+/// and the determinism rules (plan 2.9).
+fn check_clippy_copies(c: &mut Ctx) -> Result<(), String> {
+    let base = std::fs::read_to_string(c.root.join("clippy.toml"))
+        .map_err(|e| format!("clippy.toml: {e}"))?;
+    let shared = clippy_shared_lines(&base);
+    let mut first: Option<(&str, String)> = None;
+    for p in [
+        "crates/terrane-core/clippy.toml",
+        "crates/terrane-light/clippy.toml",
+        "crates/packs/clippy.toml",
+    ] {
+        let t = std::fs::read_to_string(c.root.join(p)).map_err(|e| format!("{p}: {e}"))?;
+        // The determinism rules are the same in every restricted crate (plan 2.9).
+        match &first {
+            None => first = Some((p, t.clone())),
+            Some((q, u)) if clippy_shared_lines(u) != clippy_shared_lines(&t) => {
+                return Err(format!("{p} differs from {q}; keep the copies identical"));
+            }
+            Some(_) => {}
         }
-        let d = c.cargo_out(&[
+        let lines = clippy_shared_lines(&t);
+        if let Some(m) = shared.iter().find(|l| !lines.contains(l)) {
+            return Err(format!("{p} lacks the root setting `{m}`"));
+        }
+        if !t.contains("disallowed-methods") {
+            return Err(format!("{p} lacks the determinism rules"));
+        }
+    }
+    Ok(())
+}
+
+/// One wgpu version in Cargo.lock and no duplicate wgpu crate in `cargo tree -d`.
+fn check_one_wgpu(c: &mut Ctx) -> Result<(), String> {
+    let lock = std::fs::read_to_string(c.root.join("Cargo.lock"))
+        .map_err(|e| format!("Cargo.lock: {e}"))?;
+    let v = wgpu_versions_in_lock(&lock);
+    if v.len() != 1 {
+        return Err(format!("Cargo.lock has {} wgpu versions: {v:?}", v.len()));
+    }
+    let d = c.cargo_out(&[
+        "tree",
+        "--workspace",
+        "-d",
+        "--depth",
+        "0",
+        "--prefix",
+        "none",
+        "--offline",
+        "-e",
+        "normal,build,dev",
+    ])?;
+    if tree_has_wgpu(&d) {
+        return Err("cargo tree -d lists a wgpu crate twice".into());
+    }
+    println!("wgpu {}", v[0]);
+    Ok(())
+}
+
+/// No wgpu in the normal dependency tree of the [`must_be_wgpu_free`] crates and of the CLI
+/// without default features.
+fn check_wgpu_free(c: &mut Ctx, pkgs: &[Package]) -> Result<(), String> {
+    let mut bad = Vec::new();
+    for p in pkgs.iter().filter(|p| must_be_wgpu_free(&p.name)) {
+        let t = c.cargo_out(&[
             "tree",
-            "--workspace",
-            "-d",
-            "--depth",
-            "0",
+            "-e",
+            "normal",
             "--prefix",
             "none",
             "--offline",
-            "-e",
-            "normal,build,dev",
+            "-p",
+            &p.name,
         ])?;
-        if tree_has_wgpu(&d) {
-            return Err("cargo tree -d lists a wgpu crate twice".into());
+        if tree_has_wgpu(&t) {
+            bad.push(p.name.clone());
         }
-        println!("wgpu {}", v[0]);
+    }
+    if pkgs.iter().any(|p| p.name == "terrane-cli") {
+        let t = c.cargo_out(&[
+            "tree",
+            "-e",
+            "normal",
+            "--prefix",
+            "none",
+            "--offline",
+            "-p",
+            "terrane-cli",
+            "--no-default-features",
+        ])?;
+        if tree_has_wgpu(&t) {
+            bad.push("terrane-cli --no-default-features".into());
+        }
+    }
+    if bad.is_empty() {
         Ok(())
-    });
-
-    cx.step(
-        "no wgpu in core, light, gpu-kernels, packs, cli --no-default-features",
-        |c| {
-            let mut bad = Vec::new();
-            for p in pkgs.iter().filter(|p| must_be_wgpu_free(&p.name)) {
-                let t = c.cargo_out(&[
-                    "tree",
-                    "-e",
-                    "normal",
-                    "--prefix",
-                    "none",
-                    "--offline",
-                    "-p",
-                    &p.name,
-                ])?;
-                if tree_has_wgpu(&t) {
-                    bad.push(p.name.clone());
-                }
-            }
-            if pkgs.iter().any(|p| p.name == "terrane-cli") {
-                let t = c.cargo_out(&[
-                    "tree",
-                    "-e",
-                    "normal",
-                    "--prefix",
-                    "none",
-                    "--offline",
-                    "-p",
-                    "terrane-cli",
-                    "--no-default-features",
-                ])?;
-                if tree_has_wgpu(&t) {
-                    bad.push("terrane-cli --no-default-features".into());
-                }
-            }
-            if bad.is_empty() {
-                Ok(())
-            } else {
-                Err(format!("wgpu found under: {}", bad.join(", ")))
-            }
-        },
-    );
-
-    // Which crates to lint and test.
-    let selected: BTreeSet<String> = if opts.full || opts.all {
-        pkgs.iter().map(|p| p.name.clone()).collect()
     } else {
-        let base = base_ref(root, opts);
-        let files = changed_files(root, &base)?;
-        let ch = changed_packages(&files, &pkgs);
-        println!(
-            "\nci: base {base}: {} changed file(s), crates: {}",
-            files.len(),
-            if ch.is_empty() {
-                "none".to_string()
-            } else {
-                ch.iter().cloned().collect::<Vec<_>>().join(" ")
-            }
-        );
-        if let Some(k) = gpu_kernel_selection(&files, &pkgs, |f| {
-            std::fs::read_to_string(root.join(f)).ok()
-        }) {
-            let k = k.into_iter().collect::<Vec<_>>().join(",");
-            println!("ci: rule 12 only for the changed kernels: {GPU_KERNELS_ENV}={k}");
-            cx.gpu_kernels = Some(k);
+        Err(format!("wgpu found under: {}", bad.join(", ")))
+    }
+}
+
+/// The crates to lint and test: all of them with `--full` or `--all`, else the crates changed
+/// against the base ref. In the quick tier this also sets the rule-12 kernel selection.
+fn select_crates(cx: &mut Ctx, pkgs: &[Package]) -> Result<BTreeSet<String>, String> {
+    if cx.opts.full || cx.opts.all {
+        return Ok(pkgs.iter().map(|p| p.name.clone()).collect());
+    }
+    let root = cx.root;
+    let base = base_ref(root, cx.opts);
+    let files = changed_files(root, &base)?;
+    let changed = changed_packages(&files, pkgs);
+    println!(
+        "\nci: base {base}: {} changed file(s), crates: {}",
+        files.len(),
+        if changed.is_empty() {
+            "none".to_string()
+        } else {
+            changed.iter().cloned().collect::<Vec<_>>().join(" ")
         }
-        ch
-    };
+    );
+    if let Some(k) =
+        gpu_kernel_selection(&files, pkgs, |f| std::fs::read_to_string(root.join(f)).ok())
+    {
+        let k = k.into_iter().collect::<Vec<_>>().join(",");
+        println!("ci: rule 12 only for the changed kernels: {GPU_KERNELS_ENV}={k}");
+        cx.gpu_kernels = Some(k);
+    }
+    Ok(changed)
+}
+
+/// One clippy step and one test step per target kind, for the selected crates of that kind.
+fn lint_and_test_groups(cx: &mut Ctx, selected: &BTreeSet<String>) {
     for kind in [Kind::Headless, Kind::App, Kind::Gpu] {
         let group: Vec<&String> = selected.iter().filter(|n| kind_of(n) == kind).collect();
         if group.is_empty() {
@@ -649,102 +763,73 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
             sel.push("-p".to_string());
             sel.push((*n).clone());
         }
-        let release: Vec<String> = if opts.full {
-            s(&["--release"])
-        } else {
-            Vec::new()
-        };
-        let mut clippy = s(&["clippy", "--all-targets", "--offline"]);
+        let release = cx.release_args();
+        let mut clippy = strings(&["clippy", "--all-targets", "--offline"]);
         clippy.extend(release.iter().cloned());
         clippy.extend(sel.iter().cloned());
-        clippy.extend(s(&["--", "-D", "warnings"]));
+        clippy.extend(strings(&["--", "-D", "warnings"]));
         cx.step(&format!("clippy {kind:?}"), |c| c.cargo(kind, &clippy));
-        let mut test = s(&["test", "--offline"]);
-        test.extend(release.iter().cloned());
-        test.extend(sel.iter().cloned());
-        if kind == Kind::Gpu {
-            test.extend(s(&["--", "--test-threads=1"]));
-        }
+        let test = test_args(kind, &release, &sel);
         cx.step(&format!("test {kind:?}"), |c| c.cargo(kind, &test));
     }
+}
 
-    // The trial pack's GPU kernels (rule 12 on the device) build only with its feature
-    // `gpu-tests`, so neither the headless group nor `cargo test --workspace` runs them.
-    if runs_trial_gpu_kernels(&selected) {
-        let release: &[&str] = if opts.full { &["--release"] } else { &[] };
-        let base = [
-            "--offline",
-            "-p",
-            "terrane-pack-trial",
-            "--features",
-            "gpu-tests",
-            "--test",
-            "gpu_kernels",
-        ];
-        let mut clippy = s(&["clippy"]);
-        clippy.extend(s(release));
-        clippy.extend(s(&base));
-        clippy.extend(s(&["--", "-D", "warnings"]));
-        cx.step("clippy trial GPU kernels", |c| c.cargo(Kind::Gpu, &clippy));
-        let mut test = s(&["test"]);
-        test.extend(s(release));
-        test.extend(s(&base));
-        test.extend(s(&["--", "--test-threads=1"]));
-        cx.step("test trial GPU kernels", |c| c.cargo(Kind::Gpu, &test));
-    }
+/// A clippy step and a test step on the GPU target with a feature set the plain groups do not
+/// build: `cargo clippy [--release] <base> <clippy_extra> -- -D warnings` and
+/// `cargo test [--release] <base> <test_extra> -- --test-threads=1`.
+fn feature_steps(
+    cx: &mut Ctx,
+    [clippy_label, test_label]: [&str; 2],
+    base: &[&str],
+    clippy_extra: &[&str],
+    test_extra: &[&str],
+) {
+    let release = cx.release_args();
+    let mut clippy = strings(&["clippy"]);
+    clippy.extend(release.iter().cloned());
+    clippy.extend(strings(base));
+    clippy.extend(strings(clippy_extra));
+    clippy.extend(strings(&["--", "-D", "warnings"]));
+    cx.step(clippy_label, |c| c.cargo(Kind::Gpu, &clippy));
+    let mut test = strings(&["test"]);
+    test.extend(release);
+    test.extend(strings(base));
+    test.extend(strings(test_extra));
+    test.extend(strings(&["--", "--test-threads=1"]));
+    cx.step(test_label, |c| c.cargo(Kind::Gpu, &test));
+}
 
-    // The CLI end to end with the trial nodes (feature `trial-nodes`; default features keep
-    // `gpu`, so the strict software-GPU run is part of it).
-    if runs_cli_binary_tests(&selected) {
-        let release: &[&str] = if opts.full { &["--release"] } else { &[] };
-        let base = [
-            "--offline",
-            "-p",
-            "terrane-cli",
-            "--features",
-            "trial-nodes",
-        ];
-        let mut clippy = s(&["clippy"]);
-        clippy.extend(s(release));
-        clippy.extend(s(&base));
-        clippy.extend(s(&["--all-targets", "--", "-D", "warnings"]));
-        cx.step("clippy CLI with trial nodes", |c| {
-            c.cargo(Kind::Gpu, &clippy)
-        });
-        let mut test = s(&["test"]);
-        test.extend(s(release));
-        test.extend(s(&base));
-        test.extend(s(&["--test", "cli", "--", "--test-threads=1"]));
-        cx.step("test CLI binary (tests/cli.rs)", |c| {
-            c.cargo(Kind::Gpu, &test)
-        });
-    }
+/// ThreadSanitizer (xtask/src/tsan.rs): reports only; never gates. Returns its summary line.
+fn run_tsan(root: &Path, opts: &Opts) -> String {
+    println!("\n=== ci: tsan (reports, does not gate)");
+    let l = crate::tsan::run(root, opts.dry_run);
+    println!("{l}");
+    l
+}
 
-    // ThreadSanitizer (xtask/src/tsan.rs): reports only; never gates.
-    let tsan_line = if opts.tsan {
-        println!("\n=== ci: tsan (reports, does not gate)");
-        let l = crate::tsan::run(root, opts.dry_run);
-        println!("{l}");
-        Some(l)
-    } else {
-        None
-    };
-
+/// Prints one line per step (and the tsan line); fails when a step failed.
+fn print_summary(
+    opts: &Opts,
+    t0: Instant,
+    log: &[StepResult],
+    tsan_line: Option<&str>,
+) -> Result<(), String> {
     println!(
-        "\n=== ci summary ({tier} tier, {:.0} s)",
+        "\n=== ci summary ({} tier, {:.0} s)",
+        tier_name(opts),
         t0.elapsed().as_secs_f64()
     );
     let mut failed = 0;
-    for (n, r, s) in &cx.log {
+    for StepResult { name, result, secs } in log {
         println!(
-            "{:<6} {n} ({s:.1} s)",
-            if r.is_ok() { "ok" } else { "FAILED" }
+            "{:<6} {name} ({secs:.1} s)",
+            if result.is_ok() { "ok" } else { "FAILED" }
         );
-        if r.is_err() {
+        if result.is_err() {
             failed += 1;
         }
     }
-    if let Some(l) = &tsan_line {
+    if let Some(l) = tsan_line {
         println!("info   {l}");
     }
     if failed == 0 {
@@ -767,8 +852,14 @@ mod tests {
 
     #[test]
     fn parse_options() {
-        let o =
-            Opts::parse(&s(&["--full", "--tsan", "--base", "main", "--dry-run"])).expect("parse");
+        let o = Opts::parse(&strings(&[
+            "--full",
+            "--tsan",
+            "--base",
+            "main",
+            "--dry-run",
+        ]))
+        .expect("parse");
         assert_eq!(
             o,
             Opts {
@@ -779,8 +870,8 @@ mod tests {
                 base: Some("main".into())
             }
         );
-        assert!(Opts::parse(&s(&["--base"])).is_err());
-        assert!(Opts::parse(&s(&["--nope"])).is_err());
+        assert!(Opts::parse(&strings(&["--base"])).is_err());
+        assert!(Opts::parse(&strings(&["--nope"])).is_err());
         assert_eq!(Opts::parse(&[]).expect("empty"), Opts::default());
     }
 
@@ -817,6 +908,22 @@ mod tests {
     }
 
     #[test]
+    fn test_steps_run_every_crate_after_a_failure() {
+        let sel = strings(&["-p", "a", "-p", "b"]);
+        let h = test_args(Kind::Headless, &[], &sel);
+        assert_eq!(
+            h,
+            strings(&["test", "--offline", "--no-fail-fast", "-p", "a", "-p", "b"])
+        );
+        let g = test_args(Kind::Gpu, &strings(&["--release"]), &sel);
+        assert_eq!(
+            &g[..4],
+            &strings(&["test", "--offline", "--no-fail-fast", "--release"])[..]
+        );
+        assert_eq!(&g[g.len() - 2..], &strings(&["--", "--test-threads=1"])[..]);
+    }
+
+    #[test]
     fn tier_and_kernel_env_of_the_steps() {
         let quick = Opts::default();
         let full = Opts {
@@ -827,7 +934,7 @@ mod tests {
             all: true,
             ..Opts::default()
         };
-        let parsed = Opts::parse(&s(&["--full"])).expect("parse");
+        let parsed = Opts::parse(&strings(&["--full"])).expect("parse");
         assert_eq!(tier_name(&parsed), "full");
         assert_eq!(tier_name(&quick), "quick");
         let get = |v: &[(&'static str, Option<String>)], k: &str| {
@@ -900,7 +1007,7 @@ mod tests {
                    GpuKernelSpec::new(TYPE_ID, 1, 1); GpuKernelSpec::new(\"\", 1, 1)";
         assert_eq!(
             kernel_ids_in_source(src).into_iter().collect::<Vec<_>>(),
-            s(&["trial.blur", "trial.noise"])
+            strings(&["trial.blur", "trial.noise"])
         );
         assert!(kernel_ids_in_source("pub(crate) fn attach(_reg: &mut GpuRegistry) {}").is_empty());
     }
@@ -927,7 +1034,7 @@ mod tests {
             }
         };
         let sel = |f: &[&str]| {
-            gpu_kernel_selection(&s(f), &p, read).map(|v| v.into_iter().collect::<Vec<_>>())
+            gpu_kernel_selection(&strings(f), &p, read).map(|v| v.into_iter().collect::<Vec<_>>())
         };
         // kernel files only (docs, xtask and app crates do not count)
         assert_eq!(
@@ -937,14 +1044,14 @@ mod tests {
                 "xtask/src/ci.rs",
                 "crates/terrane-view/src/lib.rs",
             ]),
-            Some(s(&["trial.blur", "trial.noise"]))
+            Some(strings(&["trial.blur", "trial.noise"]))
         );
         assert_eq!(
             sel(&[
                 "crates/terrane-gpu-kernels/src/noise.rs",
                 "crates/terrane-gpu-kernels/src/snow.rs",
             ]),
-            Some(s(&["basic.noise"]))
+            Some(strings(&["basic.noise"]))
         );
         // a stub, a deleted kernel file, or no change: no selection (all kernels)
         assert_eq!(sel(&["crates/terrane-gpu-kernels/src/snow.rs"]), None);
@@ -985,7 +1092,7 @@ mod tests {
             pk("xtask", "xtask"),
         ];
         let c = changed_packages(
-            &s(&[
+            &strings(&[
                 "crates/terrane-core/src/lib.rs",
                 "docs/PLAN.md",
                 "xtask/src/ci.rs",
@@ -994,20 +1101,20 @@ mod tests {
         );
         assert_eq!(
             c.into_iter().collect::<Vec<_>>(),
-            s(&["terrane-core", "xtask"])
+            strings(&["terrane-core", "xtask"])
         );
-        let c = changed_packages(&s(&["crates/terrane-core-extra/x.rs"]), &p);
+        let c = changed_packages(&strings(&["crates/terrane-core-extra/x.rs"]), &p);
         assert!(c.is_empty());
-        let c = changed_packages(&s(&["Cargo.lock"]), &p);
+        let c = changed_packages(&strings(&["Cargo.lock"]), &p);
         assert_eq!(c.len(), 3);
-        let c = changed_packages(&s(&["crates/packs/clippy.toml"]), &p);
+        let c = changed_packages(&strings(&["crates/packs/clippy.toml"]), &p);
         assert_eq!(c.len(), 3);
     }
 
     #[test]
     fn wgpu_lock_and_tree_checks() {
         let lock = "[[package]]\nname = \"wgpu\"\nversion = \"30.0.2\"\n\n[[package]]\nname = \"wgpu-core\"\nversion = \"30.0.2\"\n";
-        assert_eq!(wgpu_versions_in_lock(lock), s(&["30.0.2"]));
+        assert_eq!(wgpu_versions_in_lock(lock), strings(&["30.0.2"]));
         let two = format!("{lock}[[package]]\nname = \"wgpu\"\nversion = \"31.0.1\"\n");
         assert_eq!(wgpu_versions_in_lock(&two).len(), 2);
         assert!(tree_has_wgpu("terrane-gpu v0.1.0\nwgpu v30.0.2\n"));
@@ -1019,7 +1126,7 @@ mod tests {
     fn clippy_shared() {
         assert_eq!(
             clippy_shared_lines("# c\n\na = 1\n  b = 2\n"),
-            s(&["a = 1", "b = 2"])
+            strings(&["a = 1", "b = 2"])
         );
     }
 }

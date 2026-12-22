@@ -53,6 +53,23 @@ pub const TILE_RATE: f32 = 0.125;
 pub const RIPPLE_MIN_PX: f32 = 2.5;
 /// Random-stream salt of the ripple phase noise.
 const SALT_RIPPLE: u32 = 0xae02;
+/// Seed change of the second (finer) wobble noise of the ripple crests.
+const SALT_RIPPLE_FINE: u64 = 0x5a5a;
+/// Sand this deep (m) or deeper counts fully for the slip face mask.
+const SLIP_SAND_DEPTH_M: f32 = 0.5;
+/// A slip face starts at this share of the slip slope and is full at the second (slopes near
+/// the angle of repose).
+const SLIP_SLOPE_BAND: (f32, f32) = (0.7, 0.95);
+/// A slip face starts when the slope faces this much downwind (cosine) and is full at the
+/// second.
+const SLIP_FACING_BAND: (f32, f32) = (0.3, 0.7);
+/// Ripples show fully on sand at least this many ripple heights deep (thin sand has none).
+const RIPPLE_FULL_DEPTH: f32 = 4.0;
+/// Cell sizes of the two crest wobble noises, in ripple spacings, and their weights in
+/// wavelengths: broad bends and smaller kinks.
+const RIPPLE_WOBBLE: [(f64, f64); 2] = [(3.0, 1.2), (9.0, 0.8)];
+/// Weight of the second harmonic of the ripple profile (a gentle stoss side, a steeper lee).
+const RIPPLE_SECOND_HARMONIC: f32 = 0.3;
 
 static PARAMS: &[ParamSpec] = &[
     angle("wind_from", "Wind from", 270.0)
@@ -317,11 +334,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     // soften the slab steps of the model grid (volume-preserving diffusion of the depth)
     let steps = relax::diffuse_steps(SOFTEN_CELLS * mpx / p.px, SOFTEN_RATE, 64);
     relax::relax(
-        Grid {
-            w: p.w as usize,
-            h: p.h as usize,
-            px: p.px as f32,
-        },
+        Grid::of(&p),
         &bed_p,
         &mut sand_p,
         Rule::Diffuse {
@@ -374,12 +387,13 @@ fn value_noise(seed: u64, p: DVec2, cell: f64) -> f32 {
 pub fn ripple(s: &Settings, p: DVec2) -> f32 {
     let lambda = s.ripple_spacing;
     let along = p.dot(s.wind) / lambda;
-    let wobble = value_noise(s.seed, p, 3.0 * lambda) as f64 * 1.2
-        + value_noise(s.seed ^ 0x5a5a, p, 9.0 * lambda) as f64 * 0.8;
+    let [(cell_a, weight_a), (cell_b, weight_b)] = RIPPLE_WOBBLE;
+    let wobble = value_noise(s.seed, p, cell_a * lambda) as f64 * weight_a
+        + value_noise(s.seed ^ SALT_RIPPLE_FINE, p, cell_b * lambda) as f64 * weight_b;
     let phase = (along + wobble).rem_euclid(1.0);
     let t = (phase * std::f64::consts::TAU) as f32;
     // a gentle stoss side and a steeper lee: first two terms of a sawtooth
-    let v = fmath::sin(t) + 0.3 * fmath::sin(2.0 * t);
+    let v = fmath::sin(t) + RIPPLE_SECOND_HARMONIC * fmath::sin(2.0 * t);
     0.5 * s.ripple_height * v
 }
 
@@ -412,11 +426,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
         .collect();
     let (ww, wh) = (w.w as usize, w.h as usize);
     relax::relax(
-        Grid {
-            w: ww,
-            h: wh,
-            px: w.px as f32,
-        },
+        Grid::of(&w),
         &bed,
         &mut sand,
         Rule::Talus {
@@ -455,14 +465,12 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             } else {
                 0.0
             };
-            let on_sand = fmath::saturate(sand[i] / 0.5);
-            let sf = fmath::smoothstep(0.7 * s.slip_tan, 0.95 * s.slip_tan, g)
-                * fmath::smoothstep(0.3, 0.7, facing)
-                * on_sand;
+            let sf = slip_face(g, facing, sand[i], s.slip_tan);
             let mut d = sand[i];
             if fade > 0.0 && s.ripple_height > 0.0 {
                 let p = r.pixel_center(x as i64, y as i64);
-                let k = fade * (1.0 - sf) * fmath::saturate(d / (4.0 * s.ripple_height));
+                let k =
+                    fade * (1.0 - sf) * fmath::saturate(d / (RIPPLE_FULL_DEPTH * s.ripple_height));
                 d = (d + k * ripple(&s, p)).max(0.0);
             }
             slip.push(sf);
@@ -498,6 +506,18 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     ctx.set("slip_face", field_of(FieldKind::Mask, r, slip)?);
     ctx.set("masks", masks);
     Ok(())
+}
+
+/// The slip face mask (0..1) of a pixel with slope `g` (tan), downwind facing `facing`
+/// (cosine) and `sand` metres of sand: slopes near the slip angle that face downwind, on sand.
+fn slip_face(g: f32, facing: f32, sand: f32, slip_tan: f32) -> f32 {
+    let on_sand = fmath::saturate(sand / SLIP_SAND_DEPTH_M);
+    fmath::smoothstep(
+        SLIP_SLOPE_BAND.0 * slip_tan,
+        SLIP_SLOPE_BAND.1 * slip_tan,
+        g,
+    ) * fmath::smoothstep(SLIP_FACING_BAND.0, SLIP_FACING_BAND.1, facing)
+        * on_sand
 }
 
 /// Wind Sand.

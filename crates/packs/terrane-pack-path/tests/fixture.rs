@@ -15,6 +15,10 @@
 //! channel; Lake Flatten levels a lake 15 m below its shore mean; Terrace Flatten makes a sloping
 //! terrace from knot elevations. Road Line -> Road Resample -> Road Edges (both sides) feeds Road
 //! Distance; Lake Mask is the lake as a mask.
+//!
+//! HR11 (M2.5) adds a second project, `tests/fixtures/m25/HR11.terrane`: a river made to
+//! meander and a road made rough (Path Roughen) and swept into a hill (goldens
+//! `rough_river_channel/*` and `rough_road/*`).
 
 #![allow(clippy::unwrap_used)]
 
@@ -32,6 +36,7 @@ use terrane_core::params::ParamValue;
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
+use terrane_pack_path::roughen::self_crosses;
 use terrane_testkit::golden::{Golden, bless_requested};
 use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
 
@@ -40,6 +45,10 @@ const GOLDEN_TOL: f32 = 1e-5;
 
 fn project_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m2/N03.terrane")
+}
+
+fn hr11_project_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m25/HR11.terrane")
 }
 
 fn registry() -> Arc<Registry> {
@@ -395,15 +404,18 @@ fn golden_dir(label: &str) -> String {
     label.to_ascii_lowercase().replace(' ', "_")
 }
 
-#[test]
-fn fixture_project_loads_checks_evaluates_and_matches_goldens() {
-    let path = project_path();
-    let built = project();
+/// Saves (bless) or loads the project at `path`, checks it equals `built`, evaluates every
+/// output of every node and compares the fields with the goldens. Returns the node types, the
+/// number of field outputs and of path sets.
+fn check_project(
+    path: &Path,
+    built: &Project,
+) -> (std::collections::BTreeSet<String>, usize, usize) {
     if bless_requested() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        built.save(&path).unwrap();
+        built.save(path).unwrap();
     }
-    let loaded = Project::load(&path).unwrap_or_else(|e| {
+    let loaded = Project::load(path).unwrap_or_else(|e| {
         panic!(
             "{}: {e} (TERRANE_BLESS=1 writes the fixture project)",
             path.display()
@@ -418,13 +430,12 @@ fn fixture_project_loads_checks_evaluates_and_matches_goldens() {
     assert!(doc.placeholders(&reg).is_empty(), "unknown node types");
     let issues = doc.graph.check(&reg);
     assert!(issues.is_empty(), "{issues:?}");
-    let types: std::collections::BTreeSet<&str> = doc
+    let types: std::collections::BTreeSet<String> = doc
         .graph
         .nodes
         .values()
-        .map(|n| n.type_id.as_str())
+        .map(|n| n.type_id.clone())
         .collect();
-    assert_eq!(types.len(), terrane_pack_path::NODE_COUNT, "{types:?}");
 
     let engine = Engine::new(reg.clone(), Budget::new(1 << 30));
     let snap = GraphSnapshot::new(doc.graph.clone(), 0);
@@ -451,6 +462,12 @@ fn fixture_project_loads_checks_evaluates_and_matches_goldens() {
             match &d {
                 Data::Paths(ps) => {
                     assert!(!ps.is_empty(), "{label}");
+                    for c in &ps.paths {
+                        let pts: Vec<DVec2> = c.knots.iter().map(|k| k.pos).collect();
+                        if n.type_id == "path.path_roughen" {
+                            assert!(!self_crosses(&pts, c.closed), "{label} crosses itself");
+                        }
+                    }
                     path_sets += 1;
                 }
                 Data::Field(fl) => {
@@ -476,6 +493,156 @@ fn fixture_project_loads_checks_evaluates_and_matches_goldens() {
         }
     }
     println!("{fields} field outputs, {path_sets} path sets, {goldens} field goldens");
+    (types, fields, path_sets)
+}
+
+#[test]
+fn fixture_project_loads_checks_evaluates_and_matches_goldens() {
+    let (types, fields, path_sets) = check_project(&project_path(), &project());
+    // every node of M2 (Path Roughen, M2.5, is in the HR11 project)
+    assert_eq!(types.len(), terrane_pack_path::NODE_COUNT - 1, "{types:?}");
+    assert!(!types.contains("path.path_roughen"));
     assert_eq!(path_sets, 8);
     assert_eq!(fields, 12);
+}
+
+/// HR11: a long river line across the default world, a winding road, and a hill to cut them
+/// into.
+pub fn hr11_project() -> Project {
+    let mut p = Project::new("HR11 Path Roughen");
+    let g = &mut p.graph;
+    // a broad hill from three rings
+    let hill = DVec2::new(8600.0, 8000.0);
+    let rings: Vec<PathCurve> = (0..3)
+        .map(|k| {
+            ring(
+                hill,
+                6200.0 - 2000.0 * k as f64,
+                0.4 * k as f64,
+                12,
+                Some(100.0 + 300.0 * k as f32),
+            )
+        })
+        .collect();
+    let hill_lines = node(
+        g,
+        "path.path",
+        "Hill Contours",
+        [0.0, 0.0],
+        &[("paths", paths(rings))],
+    );
+    let surface = node(
+        g,
+        "path.contour_surface",
+        "Hill Surface",
+        [260.0, 0.0],
+        &[("base_level", f(0.0)), ("interval", f(300.0))],
+    );
+    wire(g, hill_lines, "path", surface, "contours");
+
+    // a river along the hill's southern foot, made to meander
+    let river = node(
+        g,
+        "path.path",
+        "River Line",
+        [0.0, 160.0],
+        &[(
+            "paths",
+            paths(vec![open(&[
+                (600.0, 3000.0),
+                (4800.0, 2200.0),
+                (9000.0, 3400.0),
+                (12800.0, 2000.0),
+                (15800.0, 3600.0),
+            ])]),
+        )],
+    );
+    let meander = node(
+        g,
+        "path.path_roughen",
+        "River Meander",
+        [260.0, 160.0],
+        &[
+            ("mode", e("meander")),
+            ("wavelength", f(2000.0)),
+            ("amplitude", f(330.0)),
+            ("variation", f(0.6)),
+            ("seed", ParamValue::Seed(11)),
+        ],
+    );
+    wire(g, river, "path", meander, "path");
+    let channel = node(
+        g,
+        "path.profile_sweep",
+        "Rough River Channel",
+        [520.0, 0.0],
+        &[
+            ("shape", e("round")),
+            ("width", f(240.0)),
+            ("height", f(-40.0)),
+            ("caps", e("taper")),
+            ("taper", f(1200.0)),
+            ("mode", e("add")),
+        ],
+    );
+    wire(g, surface, "height", channel, "base");
+    wire(g, meander, "path", channel, "path");
+
+    // a road over the hill, made rough
+    let road = node(
+        g,
+        "path.path",
+        "Road Line",
+        [0.0, 320.0],
+        &[(
+            "paths",
+            paths(vec![open(&[
+                (2000.0, 14600.0),
+                (5600.0, 11000.0),
+                (8400.0, 9800.0),
+                (11600.0, 11400.0),
+                (14400.0, 14800.0),
+            ])]),
+        )],
+    );
+    let rough = node(
+        g,
+        "path.path_roughen",
+        "Road Roughen",
+        [260.0, 320.0],
+        &[
+            ("mode", e("fractal")),
+            ("roughness", f(0.45)),
+            ("levels", ParamValue::Int(6)),
+            ("spacing", f(900.0)),
+            ("seed", ParamValue::Seed(5)),
+        ],
+    );
+    wire(g, road, "path", rough, "path");
+    let road_sweep = node(
+        g,
+        "path.profile_sweep",
+        "Rough Road",
+        [780.0, 0.0],
+        &[
+            ("shape", e("flat_top")),
+            ("width", f(90.0)),
+            ("height", f(8.0)),
+            ("caps", e("round")),
+            ("mode", e("add")),
+        ],
+    );
+    wire(g, channel, "height", road_sweep, "base");
+    wire(g, rough, "path", road_sweep, "path");
+    p
+}
+
+#[test]
+fn hr11_project_loads_checks_evaluates_and_matches_goldens() {
+    let (types, fields, path_sets) = check_project(&hr11_project_path(), &hr11_project());
+    assert!(types.contains("path.path_roughen"));
+    // Hill Contours, River Line, River Meander, Road Line, Road Roughen
+    assert_eq!(path_sets, 5);
+    // Hill Surface height, two sweeps x (height, mask)
+    assert_eq!(fields, 5);
 }

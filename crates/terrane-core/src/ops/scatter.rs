@@ -137,6 +137,10 @@ impl Cand {
     }
 }
 
+/// Candidates per parallel work item of a pass. A pass reads only the states of the previous
+/// pass, so any value gives equal results.
+const PASS_CHUNK: usize = 4096;
+
 const UNDECIDED: u8 = 0;
 const ACCEPTED: u8 = 1;
 const REJECTED: u8 = 2;
@@ -289,11 +293,10 @@ fn scatter_impl(
         }
     };
 
-    const CHUNK: usize = 4096;
     let mut state = vec![UNDECIDED; n];
     for _ in 0..PASSES {
         // (a) accept local maxima among undecided candidates.
-        let parts = par::map_chunks(n, CHUNK, |range| {
+        let parts = par::map_chunks(n, PASS_CHUNK, |range| {
             range
                 .map(|i| {
                     if state[i] != UNDECIDED {
@@ -313,7 +316,7 @@ fn scatter_impl(
         });
         state = parts.concat();
         // (b) reject undecided candidates next to accepted ones.
-        let parts = par::map_chunks(n, CHUNK, |range| {
+        let parts = par::map_chunks(n, PASS_CHUNK, |range| {
             range
                 .map(|i| {
                     if state[i] != UNDECIDED {

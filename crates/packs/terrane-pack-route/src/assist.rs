@@ -49,6 +49,10 @@ pub const SHARP_TURN_CELLS: f64 = 20.0;
 pub const SIMPLIFY_CELLS: f64 = 0.75;
 /// Smallest margin of the search window in cells.
 pub const MIN_MARGIN_CELLS: i64 = 32;
+/// Margin of the search window, as a share of the distance between the two knots.
+pub const SEARCH_MARGIN_SHARE: f64 = 0.5;
+/// The search checks for cancel every this many expanded cells.
+const CANCEL_EVERY_STEPS: u64 = 4096;
 
 /// The 16 moves, in angle order.
 pub const MOVES: [(i64, i64); 16] = [
@@ -95,7 +99,7 @@ fn turn_cost(a: usize, b: usize) -> f64 {
 }
 
 /// Least-cost path of cells from `a` to `b` on `h` (cell indices `(x, y)`), checking `cancel`
-/// every 4096 steps. `None` if `b` cannot be reached.
+/// every [`CANCEL_EVERY_STEPS`] steps. `None` if `b` cannot be reached.
 pub fn search(
     h: &Field,
     a: (i64, i64),
@@ -103,17 +107,9 @@ pub fn search(
     s: &AssistSettings,
     cancel: &dyn Fn() -> Result<(), NodeError>,
 ) -> Result<Option<Vec<(i64, i64)>>, NodeError> {
-    let (w, hh) = (h.w() as i64, h.h() as i64);
     let px = h.region.px;
-    let dist = (((b.0 - a.0).pow(2) + (b.1 - a.1).pow(2)) as f64).sqrt();
-    let m = ((dist * 0.5).ceil() as i64).max(MIN_MARGIN_CELLS);
-    let x0 = (a.0.min(b.0) - m).max(0);
-    let y0 = (a.1.min(b.1) - m).max(0);
-    let x1 = (a.0.max(b.0) + m).min(w - 1);
-    let y1 = (a.1.max(b.1) + m).min(hh - 1);
-    let (ww, wh) = (x1 - x0 + 1, y1 - y0 + 1);
-    let n = (ww * wh) as usize;
-    let id = |x: i64, y: i64| ((y - y0) * ww + (x - x0)) as usize;
+    let win = Window::new(a, b, h.w() as i64, h.h() as i64);
+    let n = win.len();
     let mut cost = vec![f64::INFINITY; n];
     let mut from = vec![u32::MAX; n];
     let mut dir = vec![u8::MAX; n];
@@ -121,8 +117,8 @@ pub fn search(
     let heur =
         |x: i64, y: i64| (((x - b.0) * (x - b.0) + (y - b.1) * (y - b.1)) as f64).sqrt() * px;
     let mut heap = BinaryHeap::new();
-    let start = id(a.0, a.1);
-    let goal = id(b.0, b.1);
+    let start = win.id(a.0, a.1);
+    let goal = win.id(b.0, b.1);
     cost[start] = 0.0;
     heap.push(Reverse((heur(a.0, a.1).to_bits(), start as u32)));
     let mut steps = 0u64;
@@ -137,17 +133,17 @@ pub fn search(
             break;
         }
         steps += 1;
-        if steps.is_multiple_of(4096) {
+        if steps.is_multiple_of(CANCEL_EVERY_STEPS) {
             cancel()?;
         }
-        let (cx, cy) = (x0 + (ci as i64 % ww), y0 + (ci as i64 / ww));
+        let (cx, cy) = win.cell(ci);
         let hc = h.get_clamped(cx, cy, 0) as f64;
         for (k, &(dx, dy)) in MOVES.iter().enumerate() {
             let (nx, ny) = (cx + dx, cy + dy);
-            if nx < x0 || ny < y0 || nx > x1 || ny > y1 {
+            if !win.contains(nx, ny) {
                 continue;
             }
-            let ni = id(nx, ny);
+            let ni = win.id(nx, ny);
             if done[ni] {
                 continue;
             }
@@ -156,14 +152,7 @@ pub fn search(
                 continue;
             }
             let l = (((dx * dx + dy * dy) as f64).sqrt()) * px;
-            let g = (hn - hc).abs() / l / s.max_grade;
-            let mut c = l * (1.0 + GRADE_WEIGHT * g * g);
-            if g > 1.0 {
-                c += STEEP_WEIGHT * l * (g - 1.0);
-            }
-            if hn < s.sea_level {
-                c += WATER_WEIGHT * l;
-            }
+            let mut c = step_cost(hc, hn, l, s);
             if dir[ci] != u8::MAX {
                 c += turn_cost(dir[ci] as usize, k) * px;
             }
@@ -179,18 +168,92 @@ pub fn search(
     if !cost[goal].is_finite() {
         return Ok(None);
     }
+    Ok(trace_back(&from, start, goal, &win, b))
+}
+
+/// The search window: the bounding box of the two knots grown by a margin, inside the grid.
+struct Window {
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+    /// Width in cells.
+    ww: i64,
+}
+
+impl Window {
+    fn new(a: (i64, i64), b: (i64, i64), w: i64, h: i64) -> Self {
+        let dist = (((b.0 - a.0).pow(2) + (b.1 - a.1).pow(2)) as f64).sqrt();
+        let m = ((dist * SEARCH_MARGIN_SHARE).ceil() as i64).max(MIN_MARGIN_CELLS);
+        let x0 = (a.0.min(b.0) - m).max(0);
+        let y0 = (a.1.min(b.1) - m).max(0);
+        let x1 = (a.0.max(b.0) + m).min(w - 1);
+        let y1 = (a.1.max(b.1) + m).min(h - 1);
+        Window {
+            x0,
+            y0,
+            x1,
+            y1,
+            ww: x1 - x0 + 1,
+        }
+    }
+
+    fn len(&self) -> usize {
+        (self.ww * (self.y1 - self.y0 + 1)) as usize
+    }
+
+    fn contains(&self, x: i64, y: i64) -> bool {
+        !(x < self.x0 || y < self.y0 || x > self.x1 || y > self.y1)
+    }
+
+    /// The index of cell `(x, y)` in the window.
+    fn id(&self, x: i64, y: i64) -> usize {
+        ((y - self.y0) * self.ww + (x - self.x0)) as usize
+    }
+
+    /// The cell `(x, y)` of window index `i`.
+    fn cell(&self, i: usize) -> (i64, i64) {
+        (
+            self.x0 + (i as i64 % self.ww),
+            self.y0 + (i as i64 / self.ww),
+        )
+    }
+}
+
+/// The cost of a move of length `l` metres from height `hc` to `hn` (module docs), without the
+/// turn cost.
+fn step_cost(hc: f64, hn: f64, l: f64, s: &AssistSettings) -> f64 {
+    let g = (hn - hc).abs() / l / s.max_grade;
+    let mut c = l * (1.0 + GRADE_WEIGHT * g * g);
+    if g > 1.0 {
+        c += STEEP_WEIGHT * l * (g - 1.0);
+    }
+    if hn < s.sea_level {
+        c += WATER_WEIGHT * l;
+    }
+    c
+}
+
+/// The path of cells from `start` to `goal` (cell `b`) along `from`; `None` on a broken chain.
+fn trace_back(
+    from: &[u32],
+    start: usize,
+    goal: usize,
+    win: &Window,
+    b: (i64, i64),
+) -> Option<Vec<(i64, i64)>> {
     let mut path = vec![b];
     let mut c = goal;
     while c != start {
         let p = from[c] as usize;
         if p == u32::MAX as usize {
-            return Ok(None);
+            return None;
         }
-        path.push((x0 + (p as i64 % ww), y0 + (p as i64 / ww)));
+        path.push(win.cell(p));
         c = p;
     }
     path.reverse();
-    Ok(Some(path))
+    Some(path)
 }
 
 /// Douglas-Peucker in 2D: indices of the points kept (first and last always).

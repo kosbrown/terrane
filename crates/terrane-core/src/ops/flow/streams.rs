@@ -55,9 +55,12 @@ impl Streams {
     }
 }
 
+/// Cells per parallel work item of [`stream_mask`]; any value gives equal results.
+const MASK_CHUNK: usize = 1 << 16;
+
 /// Stream cells: `acc >= threshold` (NaN is never a stream). Parallel per chunk.
 pub fn stream_mask(acc: &[f32], threshold: f32) -> Vec<bool> {
-    par::map_chunks(acc.len(), 1 << 16, |r| {
+    par::map_chunks(acc.len(), MASK_CHUNK, |r| {
         acc[r]
             .iter()
             .map(|&a| a >= threshold)

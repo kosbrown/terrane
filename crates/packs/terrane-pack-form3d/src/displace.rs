@@ -25,11 +25,12 @@ use crate::pattern::{self, KINDS, Kind, Pattern};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{Field, FieldKind};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::noise::value::NoiseKey;
 use terrane_core::ops::{blur, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
+use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 const SOURCES: &[(&str, &str)] = &[("noise", "3D noise"), ("pattern", "Pattern")];
@@ -341,8 +342,7 @@ impl Node for VolumeDisplace {
         ctx.cancelled()?;
         let op = DisplaceOp::new(ctx.p(), ctx.world().seed)?;
         let r = ctx.region();
-        let px = r.px;
-        let m = op.margins(px);
+        let m = op.margins(r.px);
         let src = ctx
             .field("height")
             .ok_or_else(|| NodeError::MissingInput("height".into()))?
@@ -357,110 +357,158 @@ impl Node for VolumeDisplace {
             src.crop(&slope_r)?
         };
         ctx.cancelled()?;
-
-        // moved vertices, one per pixel centre of the mesh region
-        let (mw, mh) = (mesh.w as usize, mesh.h as usize);
-        let [mx0, my0] = mesh.world_px();
-        let [so_x, so_y] = offset_in(&src, &mesh, "height")?;
-        let sw = src.region.w as usize;
-        let bw = slope_r.w as usize;
-        let sdata = src.data();
-        let bdata = smooth.data();
-        let verts: Vec<Vtx> = par::map_chunks(mh, 8, |range| {
-            let mut out = Vec::with_capacity(range.len() * mw);
-            for b in range {
-                if cancel.is_set() {
-                    return out;
-                }
-                for a in 0..mw {
-                    let h = sdata[(so_y + b) * sw + so_x + a];
-                    let bi = (b + 1) * bw + a + 1;
-                    let gx = f64::from(bdata[bi + 1] - bdata[bi - 1]) / (2.0 * px);
-                    let gy = f64::from(bdata[bi + bw] - bdata[bi - bw]) / (2.0 * px);
-                    let (vx, vy) = (mx0 + a as i64, my0 + b as i64);
-                    out.push(Vtx {
-                        p: op.vertex(px, vx, vy, h, [gx, gy]),
-                        key: (vy, vx),
-                    });
-                }
-            }
-            out
-        })
-        .into_iter()
-        .flatten()
-        .collect();
-        cancel.check()?;
-        if verts.len() != mw * mh {
-            return Err(NodeError::Failed("volume_displace: vertex count".into()));
-        }
-
-        // draw the moved mesh band by band
-        let w = r.w as usize;
-        let [ox, oy] = r.world_px();
-        let mut top = Field::new(FieldKind::Height, r).with_unit(src.unit);
-        let mut bot = Field::new(FieldKind::Height, r);
-        let mut miss = Field::new(FieldKind::Mask, r);
+        let verts = moved_vertices(&op, &src, &smooth, mesh, &cancel)?;
         let reach = i64::from(m.move_px) + 2;
-        par::for_rows_mut_n(&mut [&mut top, &mut bot, &mut miss], |rows, bands| {
-            let [tb, bb, mb] = bands else { return };
-            if cancel.is_set() {
-                return;
-            }
-            let nrows = rows.len();
-            let mut hit = vec![false; nrows * w];
-            let band_oy = oy + i64::from(rows.start);
-            let mut band = Band {
-                top: tb,
-                bot: bb,
-                hit: &mut hit,
-                ox,
-                oy: band_oy,
-                w,
-                h: nrows,
-            };
-            // quads whose vertices can reach the band's rows
-            let q0 = (band_oy - reach - my0).max(0) as usize;
-            let q1 = ((band_oy + nrows as i64 + reach - my0).max(0) as usize).min(mh - 1);
-            for qb in q0..q1 {
-                for qa in 0..mw - 1 {
-                    let v00 = &verts[qb * mw + qa];
-                    let v10 = &verts[qb * mw + qa + 1];
-                    let v01 = &verts[(qb + 1) * mw + qa];
-                    let v11 = &verts[(qb + 1) * mw + qa + 1];
-                    band.triangle(v00, v10, v11);
-                    band.triangle(v00, v11, v01);
-                }
-            }
-            for (i, h) in hit.iter().enumerate() {
-                mb[i] = if *h { 0.0 } else { 1.0 };
-            }
-        });
+        let (mut top, bot, miss) = rasterize_mesh(&verts, mesh, r, reach, src.unit, &cancel);
         cancel.check()?;
         ctx.cancelled()?;
-
-        // uncovered pixels (none expected): the input height
-        let [io_x, io_y] = offset_in(&src, &r, "height")?;
-        let mut uncovered = 0u64;
-        let scale = (0.25 * op.amplitude).max(1e-6) as f32;
-        let mut over = Field::new(FieldKind::Mask, r);
-        for y in 0..r.h as usize {
-            for x in 0..w {
-                let i = y * w + x;
-                if miss.data()[i] > 0.0 {
-                    uncovered += 1;
-                    top.data_mut()[i] = sdata[(io_y + y) * sw + io_x + x];
-                    over.data_mut()[i] = 0.0;
-                } else {
-                    let gap = top.data()[i] - bot.data()[i];
-                    over.data_mut()[i] = (gap / scale).clamp(0.0, 1.0);
-                }
-            }
-        }
+        let (over, uncovered) = fill_uncovered_and_overhang(&mut top, &bot, &miss, &src, &op)?;
         ctx.stat("uncovered_px", uncovered as f64);
         ctx.set("height", top);
         ctx.set("overhang", over);
         Ok(())
     }
+}
+
+/// Rows per parallel chunk of the vertex pass.
+const VERTEX_CHUNK_ROWS: usize = 8;
+/// A gap between the top and the bottom of the moved surface of this share of the amplitude
+/// counts as a full overhang.
+const OVERHANG_SCALE_OF_AMPLITUDE: f64 = 0.25;
+
+/// The moved vertices, one per pixel centre of the `mesh` region, row by row. `smooth` is the
+/// smoothed height on `mesh` grown by one pixel (for the gradient).
+fn moved_vertices(
+    op: &DisplaceOp,
+    src: &Field,
+    smooth: &Field,
+    mesh: Region,
+    cancel: &Cancel,
+) -> Result<Vec<Vtx>, NodeError> {
+    let px = mesh.px;
+    let (mw, mh) = (mesh.w as usize, mesh.h as usize);
+    let [mx0, my0] = mesh.world_px();
+    let [so_x, so_y] = offset_in(src, &mesh, "height")?;
+    let sw = src.region.w as usize;
+    let bw = smooth.region.w as usize;
+    let sdata = src.data();
+    let bdata = smooth.data();
+    let verts: Vec<Vtx> = par::map_chunks(mh, VERTEX_CHUNK_ROWS, |range| {
+        let mut out = Vec::with_capacity(range.len() * mw);
+        for b in range {
+            if cancel.is_set() {
+                return out;
+            }
+            for a in 0..mw {
+                let h = sdata[(so_y + b) * sw + so_x + a];
+                let bi = (b + 1) * bw + a + 1;
+                let gx = f64::from(bdata[bi + 1] - bdata[bi - 1]) / (2.0 * px);
+                let gy = f64::from(bdata[bi + bw] - bdata[bi - bw]) / (2.0 * px);
+                let (vx, vy) = (mx0 + a as i64, my0 + b as i64);
+                out.push(Vtx {
+                    p: op.vertex(px, vx, vy, h, [gx, gy]),
+                    key: (vy, vx),
+                });
+            }
+        }
+        out
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    cancel.check()?;
+    if verts.len() != mw * mh {
+        return Err(NodeError::Failed("volume_displace: vertex count".into()));
+    }
+    Ok(verts)
+}
+
+/// Draws the moved mesh band by band: the top and bottom height of the surface over each
+/// pixel of `r`, and 1 where no triangle covers the pixel. Each band draws the quads whose
+/// vertices can move `reach` pixels into its rows.
+fn rasterize_mesh(
+    verts: &[Vtx],
+    mesh: Region,
+    r: Region,
+    reach: i64,
+    unit: Unit,
+    cancel: &Cancel,
+) -> (Field, Field, Field) {
+    let (mw, mh) = (mesh.w as usize, mesh.h as usize);
+    let my0 = mesh.world_px()[1];
+    let w = r.w as usize;
+    let [ox, oy] = r.world_px();
+    let mut top = Field::new(FieldKind::Height, r).with_unit(unit);
+    let mut bot = Field::new(FieldKind::Height, r);
+    let mut miss = Field::new(FieldKind::Mask, r);
+    par::for_rows_mut_n(&mut [&mut top, &mut bot, &mut miss], |rows, bands| {
+        let [tb, bb, mb] = bands else { return };
+        if cancel.is_set() {
+            return;
+        }
+        let nrows = rows.len();
+        let mut hit = vec![false; nrows * w];
+        let band_oy = oy + i64::from(rows.start);
+        let mut band = Band {
+            top: tb,
+            bot: bb,
+            hit: &mut hit,
+            ox,
+            oy: band_oy,
+            w,
+            h: nrows,
+        };
+        let q0 = (band_oy - reach - my0).max(0) as usize;
+        let q1 = ((band_oy + nrows as i64 + reach - my0).max(0) as usize).min(mh - 1);
+        for qb in q0..q1 {
+            for qa in 0..mw - 1 {
+                let v00 = &verts[qb * mw + qa];
+                let v10 = &verts[qb * mw + qa + 1];
+                let v01 = &verts[(qb + 1) * mw + qa];
+                let v11 = &verts[(qb + 1) * mw + qa + 1];
+                band.triangle(v00, v10, v11);
+                band.triangle(v00, v11, v01);
+            }
+        }
+        for (i, h) in hit.iter().enumerate() {
+            mb[i] = if *h { 0.0 } else { 1.0 };
+        }
+    });
+    (top, bot, miss)
+}
+
+/// Uncovered pixels (none expected) take the input height; elsewhere the overhang is the gap
+/// between top and bottom over [`OVERHANG_SCALE_OF_AMPLITUDE`] of the amplitude. Returns the
+/// overhang mask and the number of uncovered pixels.
+fn fill_uncovered_and_overhang(
+    top: &mut Field,
+    bot: &Field,
+    miss: &Field,
+    src: &Field,
+    op: &DisplaceOp,
+) -> Result<(Field, u64), NodeError> {
+    let r = top.region;
+    let w = r.w as usize;
+    let sw = src.region.w as usize;
+    let sdata = src.data();
+    let [io_x, io_y] = offset_in(src, &r, "height")?;
+    let mut uncovered = 0u64;
+    let scale = (OVERHANG_SCALE_OF_AMPLITUDE * op.amplitude).max(1e-6) as f32;
+    let mut over = Field::new(FieldKind::Mask, r);
+    for y in 0..r.h as usize {
+        for x in 0..w {
+            let i = y * w + x;
+            if miss.data()[i] > 0.0 {
+                uncovered += 1;
+                top.data_mut()[i] = sdata[(io_y + y) * sw + io_x + x];
+                over.data_mut()[i] = 0.0;
+            } else {
+                let gap = top.data()[i] - bot.data()[i];
+                over.data_mut()[i] = (gap / scale).clamp(0.0, 1.0);
+            }
+        }
+    }
+    Ok((over, uncovered))
 }
 
 #[cfg(test)]

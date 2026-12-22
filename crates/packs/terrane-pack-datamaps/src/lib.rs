@@ -3,12 +3,18 @@
 //! | Type id | Label | Locality | Outputs |
 //! |---|---|---|---|
 //! | `datamaps.slope` | Slope | Halo (blur + 1 px) | `mask`, `slope` (degrees) |
-//! | `datamaps.curvature` | Curvature | Halo (blur + 1 px) | `mask`, `curvature` (1/m) |
+//! | `datamaps.curvature` | Curvature | Halo (blur of the largest scale + 1 px) | `mask`, `curvature` (1/m) |
 //! | `datamaps.occlusion` | Occlusion | Halo (<= 256 px) + context field (far field) | `mask` |
 //! | `datamaps.sun_shadow` | Sun Shadow | Halo (<= 256 px) + context field (far field) | `mask` (lit), `light` |
 //! | `datamaps.sun_exposure` | Sun Exposure | Halo (<= 256 px) + context field (far field) | `mask`, `hours` |
 //! | `datamaps.soil_cover` | Soil Cover | Halo (blur + 1 px) | `mask` |
 //! | `datamaps.direction_hue` | Direction Hue | Halo (1 px for a height) | `color` |
+//! | `datamaps.coastal_fetch` | Coastal Fetch | Halo (<= 256 px) + context field (far field) | `fetch` (metres), `exposure` |
+//! | `datamaps.landform_classes` | Landform Classes | Halo (search radius) | `class` (1..10), `masks` |
+//! | `datamaps.terrain_metrics` | Terrain Metrics | Halo (radius) | `metric` |
+//! | `datamaps.drainage_metrics` | Drainage Metrics | Global (+ 1 px halo) | `wetness`, `valley_width` (metres) |
+//! | `datamaps.map_clusters` | Map Clusters | Global | `class` (1..k), `masks` |
+//! | `datamaps.feature_select` | Feature Select | Halo (3 x the largest scale + 1 px) | `mask` |
 //!
 //! [`display`] holds the default display gradients of the standard outputs. User docs:
 //! `docs/nodes/datamaps.md`.
@@ -16,20 +22,26 @@
 //! Owner: N16 (the whole crate). Packs depend only on terrane-core, terrane-color and (datamaps,
 //! carto, render) terrane-light. Parallel loops use `ops::par` only.
 
+pub mod coastal_fetch;
 pub mod common;
 pub mod curvature;
 pub mod direction_hue;
 pub mod display;
+pub mod drainage_metrics;
+pub mod feature_select;
+pub mod landform_classes;
+pub mod map_clusters;
 pub mod occlusion;
 pub mod slope;
 pub mod soil_cover;
 pub mod sun_exposure;
 pub mod sun_shadow;
+pub mod terrain_metrics;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 7;
+pub const NODE_COUNT: usize = 13;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -40,6 +52,12 @@ pub fn register(r: &mut Registry) {
     r.add(sun_exposure::SunExposure);
     r.add(soil_cover::SoilCover);
     r.add(direction_hue::DirectionHue);
+    r.add(coastal_fetch::CoastalFetch);
+    r.add(landform_classes::LandformClasses);
+    r.add(terrain_metrics::TerrainMetrics);
+    r.add(drainage_metrics::DrainageMetrics);
+    r.add(map_clusters::MapClusters);
+    r.add(feature_select::FeatureSelect);
 }
 
 #[cfg(test)]
@@ -100,6 +118,12 @@ mod tests {
             ("datamaps.sun_exposure", "Sun Exposure"),
             ("datamaps.soil_cover", "Soil Cover"),
             ("datamaps.direction_hue", "Direction Hue"),
+            ("datamaps.coastal_fetch", "Coastal Fetch"),
+            ("datamaps.landform_classes", "Landform Classes"),
+            ("datamaps.terrain_metrics", "Terrain Metrics"),
+            ("datamaps.drainage_metrics", "Drainage Metrics"),
+            ("datamaps.map_clusters", "Map Clusters"),
+            ("datamaps.feature_select", "Feature Select"),
         ];
         for (id, label) in want {
             assert_eq!(r.spec(id).map(|s| s.label), Some(label), "{id}");

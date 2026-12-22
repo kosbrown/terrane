@@ -243,7 +243,6 @@ impl SidebarTab for NodesTab {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
-        let t = tokens(ui.ctx());
         let reg = cx.app.registry().clone();
         let presets = cx
             .ext
@@ -261,12 +260,56 @@ impl SidebarTab for NodesTab {
             })
             .collect();
         self.shown = flat.len();
-        // keys while the search field has focus (consumed before the field sees them)
+        let enter = self.search_keys(ui, flat.len());
+        self.search_field(ui, cx.app, &flat, &presets, enter);
+        ui.add_space(6.0);
+
+        let list_h = (ui.available_height() - self.footer_h).max(60.0);
+        let favs = cx.app.prefs.favourites.clone();
+        let picks = self.rows_ui(ui, &sections, &presets, &reg, &favs, list_h);
+        if let Some(k) = picks.picked {
+            self.cursor = k;
+            self.current = flat.get(k).and_then(|e| e.key(&presets));
+        }
+        if let Some(id) = picks.toggle_fav {
+            let mut prefs = cx.app.prefs.clone();
+            library::toggle_favourite(&mut prefs.favourites, id);
+            cx.app.prefs.favourites = prefs.favourites.clone();
+            cx.app.queue(Action::SetPrefs(Box::new(prefs)));
+        }
+        if let Some(id) = picks.insert_node {
+            insert(cx.app, id, None);
+        }
+        if let Some(p) = picks.insert_preset.and_then(|i| presets.get(i)) {
+            insert_preset(cx.app, p, None);
+        }
+        self.drag_row_to_graph(ui, cx.app, &reg);
+        self.footer_ui(ui, &flat, &presets, &reg);
+    }
+}
+
+/// What the rows of the list asked for in one frame.
+#[derive(Default)]
+struct ListPicks {
+    /// A row clicked: its index in the flat list.
+    picked: Option<usize>,
+    /// A node row double-clicked.
+    insert_node: Option<&'static str>,
+    /// A preset row double-clicked (an index into the presets).
+    insert_preset: Option<usize>,
+    /// A star clicked.
+    toggle_fav: Option<&'static str>,
+}
+
+impl NodesTab {
+    /// The keys while the search field has focus, consumed before the field sees them: Up and
+    /// Down move the cursor over the `len` rows. Returns whether Enter was pressed.
+    fn search_keys(&mut self, ui: &mut Ui, len: usize) -> bool {
         let mut enter = false;
         if self.search_focused {
             ui.input_mut(|i| {
                 if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    self.cursor = (self.cursor + 1).min(flat.len().saturating_sub(1));
+                    self.cursor = (self.cursor + 1).min(len.saturating_sub(1));
                 }
                 if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
                     self.cursor = self.cursor.saturating_sub(1);
@@ -276,6 +319,19 @@ impl SidebarTab for NodesTab {
                 }
             });
         }
+        enter
+    }
+
+    /// The search field. Enter inserts the row under the cursor and keeps the focus (a
+    /// single-line field gives it up on Enter). Then the cursor is clamped to the list.
+    fn search_field(
+        &mut self,
+        ui: &mut Ui,
+        app: &mut AppState,
+        flat: &[Item],
+        presets: &[NodePreset],
+        enter: bool,
+    ) {
         caption(ui, "Search");
         let before = self.query.clone();
         let r = ui.add(SearchField::new(&mut self.query, SEARCH_LABEL).label(SEARCH_LABEL));
@@ -286,16 +342,15 @@ impl SidebarTab for NodesTab {
             r.request_focus();
             self.focus = false;
         }
-        // a single-line field gives up focus on Enter: insert and take the focus back
         if enter && (r.lost_focus() || r.has_focus()) {
             if let Some(item) = flat.get(self.cursor.min(flat.len().saturating_sub(1))) {
                 match item {
                     Item::Node(e) => {
-                        insert(cx.app, e.type_id(), None);
+                        insert(app, e.type_id(), None);
                     }
                     Item::Preset(i) => {
                         if let Some(p) = presets.get(*i) {
-                            insert_preset(cx.app, p, None);
+                            insert_preset(app, p, None);
                         }
                     }
                 }
@@ -310,15 +365,24 @@ impl SidebarTab for NodesTab {
         } else {
             self.cursor = self.cursor.min(flat.len() - 1);
         }
-        self.current = flat.get(self.cursor).and_then(|e| e.key(&presets));
-        ui.add_space(6.0);
+        self.current = flat.get(self.cursor).and_then(|e| e.key(presets));
+    }
 
-        let list_h = (ui.available_height() - self.footer_h).max(60.0);
-        let favs = cx.app.prefs.favourites.clone();
-        let mut picked: Option<usize> = None;
-        let mut insert_now: Option<&'static str> = None;
-        let mut insert_preset_now: Option<usize> = None;
-        let mut toggle_fav: Option<&'static str> = None;
+    /// The scrolling list: each section under a caption or in a disclosure (a category group,
+    /// with its count), and a note when nothing matches.
+    fn rows_ui(
+        &mut self,
+        ui: &mut Ui,
+        sections: &[Section],
+        presets: &[NodePreset],
+        reg: &Registry,
+        favs: &[String],
+        list_h: f32,
+    ) -> ListPicks {
+        let empty = sections
+            .iter()
+            .all(|s| s.entries.is_empty() && s.presets.is_empty());
+        let mut picks = ListPicks::default();
         egui::ScrollArea::vertical()
             .id_salt("library-list")
             .max_height(list_h)
@@ -326,94 +390,7 @@ impl SidebarTab for NodesTab {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let mut k = 0usize;
-                for s in &sections {
-                    let mut draw = |ui: &mut Ui, s: &Section, k: &mut usize| {
-                        for e in &s.entries {
-                            let selected = *k == self.cursor;
-                            let fav = favs.iter().any(|f| f == e.type_id());
-                            let resp = row(
-                                ui,
-                                egui::Id::unique(("library-row", s.title.as_str(), e.type_id())),
-                                &RowSpec {
-                                    label: e.label(),
-                                    square: Some(square_color(&t, e.spec.category)),
-                                    selected,
-                                    value: Some(e.type_id().to_string()),
-                                    indent: if s.group { 4.0 } else { 0.0 },
-                                    reserve_right: metrics::MIN_TARGET,
-                                    ..Default::default()
-                                },
-                            );
-                            if selected && self.search_focused {
-                                resp.scroll_to_me(None);
-                            }
-                            let star_rect = egui::Rect::from_min_size(
-                                egui::pos2(
-                                    resp.rect.right() - metrics::MIN_TARGET,
-                                    resp.rect.top(),
-                                ),
-                                egui::vec2(metrics::MIN_TARGET, metrics::MIN_TARGET),
-                            );
-                            if fav || resp.hovered() || selected {
-                                let label = if fav {
-                                    "Remove from favourites"
-                                } else {
-                                    "Add to favourites"
-                                };
-                                let star = ui.put(
-                                    star_rect,
-                                    IconButton::new(Icon::Star, label)
-                                        .size(metrics::MIN_TARGET)
-                                        .selected(fav),
-                                );
-                                if star.clicked() {
-                                    toggle_fav = Some(e.type_id());
-                                }
-                            }
-                            if resp.clicked() {
-                                picked = Some(*k);
-                            }
-                            if resp.double_clicked() {
-                                insert_now = Some(e.type_id());
-                            }
-                            if resp.drag_started() {
-                                self.dragging = Some(e.type_id());
-                            }
-                            let resp = resp.on_hover_text(e.spec.help);
-                            let _ = resp;
-                            *k += 1;
-                        }
-                        for i in &s.presets {
-                            let Some(p) = presets.get(*i) else {
-                                continue;
-                            };
-                            let selected = *k == self.cursor;
-                            let resp = row(
-                                ui,
-                                egui::Id::unique(("library-preset", s.title.as_str(), p.id)),
-                                &RowSpec {
-                                    label: p.label,
-                                    square: Some(square_color(&t, p.category)),
-                                    selected,
-                                    value: Some(format!("preset:{}", p.id)),
-                                    indent: if s.group { 4.0 } else { 0.0 },
-                                    trailing: Some("Preset"),
-                                    ..Default::default()
-                                },
-                            );
-                            if selected && self.search_focused {
-                                resp.scroll_to_me(None);
-                            }
-                            if resp.clicked() {
-                                picked = Some(*k);
-                            }
-                            if resp.double_clicked() {
-                                insert_preset_now = Some(*i);
-                            }
-                            let _ = resp.on_hover_text(p.help);
-                            *k += 1;
-                        }
-                    };
+                for s in sections {
                     if s.group {
                         let title = s.title.clone();
                         let count = if title == library::PRESETS_GROUP {
@@ -427,75 +404,168 @@ impl SidebarTab for NodesTab {
                             .id_salt(("library-group", title.as_str()))
                             .default_open(true)
                             .trailing(format!("{count}"))
-                            .show(ui, |ui| draw(ui, s, &mut k));
+                            .show(ui, |ui| {
+                                self.section_rows(ui, s, &mut k, presets, favs, &mut picks)
+                            });
                     } else {
                         ui.add_space(4.0);
                         caption(ui, &s.title);
-                        draw(ui, s, &mut k);
+                        self.section_rows(ui, s, &mut k, presets, favs, &mut picks);
                         ui.add_space(4.0);
                     }
                 }
-                if flat.is_empty() && !self.query.trim().is_empty() {
+                if empty && !self.query.trim().is_empty() {
                     ui.add_space(8.0);
                     note(ui, "No node matches. Try another word or clear the search.");
                 }
             });
-        if let Some(k) = picked {
-            self.cursor = k;
-            self.current = flat.get(k).and_then(|e| e.key(&presets));
-        }
-        if let Some(id) = toggle_fav {
-            let mut prefs = cx.app.prefs.clone();
-            library::toggle_favourite(&mut prefs.favourites, id);
-            cx.app.prefs.favourites = prefs.favourites.clone();
-            cx.app.queue(Action::SetPrefs(Box::new(prefs)));
-        }
-        if let Some(id) = insert_now {
-            insert(cx.app, id, None);
-        }
-        if let Some(p) = insert_preset_now.and_then(|i| presets.get(i)) {
-            insert_preset(cx.app, p, None);
-        }
-        // drag a row onto the graph (the editor pane)
-        if let Some(id) = self.dragging {
-            let ctx = ui.ctx().clone();
-            let (released, pos) =
-                ctx.input(|i| (i.pointer.any_released(), i.pointer.interact_pos()));
-            if let Some(p) = pos {
-                let label = reg.spec(id).map_or(id, |s| s.label);
-                egui::Area::new(egui::Id::unique("library-drag-ghost"))
-                    .order(egui::Order::Tooltip)
-                    .fixed_pos(p + egui::vec2(12.0, 8.0))
-                    .interactable(false)
-                    .show(&ctx, |ui| {
-                        Frame::new()
-                            .fill(t.card)
-                            .stroke(Stroke::new(metrics::BORDER, t.accent))
-                            .corner_radius(CornerRadius::same(metrics::RADIUS_CONTROL))
-                            .inner_margin(Margin::symmetric(8, 4))
-                            .show(ui, |ui| {
-                                ui.label(TextRole::Body.rich(label).color(t.text));
-                            });
-                    });
+        picks
+    }
+
+    /// The rows of one section: its nodes (with a favourite star on hover, selection or when a
+    /// favourite) and then its presets. `k` counts the rows of the flat list.
+    fn section_rows(
+        &mut self,
+        ui: &mut Ui,
+        s: &Section,
+        k: &mut usize,
+        presets: &[NodePreset],
+        favs: &[String],
+        picks: &mut ListPicks,
+    ) {
+        let t = tokens(ui.ctx());
+        for e in &s.entries {
+            let selected = *k == self.cursor;
+            let fav = favs.iter().any(|f| f == e.type_id());
+            let resp = row(
+                ui,
+                egui::Id::unique(("library-row", s.title.as_str(), e.type_id())),
+                &RowSpec {
+                    label: e.label(),
+                    square: Some(square_color(&t, e.spec.category)),
+                    selected,
+                    value: Some(e.type_id().to_string()),
+                    indent: if s.group { 4.0 } else { 0.0 },
+                    reserve_right: metrics::MIN_TARGET,
+                    ..Default::default()
+                },
+            );
+            if selected && self.search_focused {
+                resp.scroll_to_me(None);
             }
-            if released {
-                let over_editor = pos.is_some_and(|p| {
-                    HitRegistry::frame(&ctx)
-                        .by_role(HitRole::Pane)
-                        .into_iter()
-                        .any(|e| e.pane.as_deref() == Some("editor") && e.rect.contains(p))
-                });
-                if over_editor {
-                    insert(cx.app, id, None);
+            let star_rect = egui::Rect::from_min_size(
+                egui::pos2(resp.rect.right() - metrics::MIN_TARGET, resp.rect.top()),
+                egui::vec2(metrics::MIN_TARGET, metrics::MIN_TARGET),
+            );
+            if fav || resp.hovered() || selected {
+                let label = if fav {
+                    "Remove from favourites"
+                } else {
+                    "Add to favourites"
+                };
+                let star = ui.put(
+                    star_rect,
+                    IconButton::new(Icon::Star, label)
+                        .size(metrics::MIN_TARGET)
+                        .selected(fav),
+                );
+                if star.clicked() {
+                    picks.toggle_fav = Some(e.type_id());
                 }
-                self.dragging = None;
             }
+            if resp.clicked() {
+                picks.picked = Some(*k);
+            }
+            if resp.double_clicked() {
+                picks.insert_node = Some(e.type_id());
+            }
+            if resp.drag_started() {
+                self.dragging = Some(e.type_id());
+            }
+            let _ = resp.on_hover_text(e.spec.help);
+            *k += 1;
         }
+        for i in &s.presets {
+            let Some(p) = presets.get(*i) else {
+                continue;
+            };
+            let selected = *k == self.cursor;
+            let resp = row(
+                ui,
+                egui::Id::unique(("library-preset", s.title.as_str(), p.id)),
+                &RowSpec {
+                    label: p.label,
+                    square: Some(square_color(&t, p.category)),
+                    selected,
+                    value: Some(format!("preset:{}", p.id)),
+                    indent: if s.group { 4.0 } else { 0.0 },
+                    trailing: Some("Preset"),
+                    ..Default::default()
+                },
+            );
+            if selected && self.search_focused {
+                resp.scroll_to_me(None);
+            }
+            if resp.clicked() {
+                picks.picked = Some(*k);
+            }
+            if resp.double_clicked() {
+                picks.insert_preset = Some(*i);
+            }
+            let _ = resp.on_hover_text(p.help);
+            *k += 1;
+        }
+    }
+
+    /// While a node row is dragged: a ghost label at the pointer; released over the graph (the
+    /// editor pane), the node is inserted.
+    fn drag_row_to_graph(&mut self, ui: &Ui, app: &mut AppState, reg: &Registry) {
+        let Some(id) = self.dragging else {
+            return;
+        };
+        let t = tokens(ui.ctx());
+        let ctx = ui.ctx().clone();
+        let (released, pos) = ctx.input(|i| (i.pointer.any_released(), i.pointer.interact_pos()));
+        if let Some(p) = pos {
+            let label = reg.spec(id).map_or(id, |s| s.label);
+            egui::Area::new(egui::Id::unique("library-drag-ghost"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(p + egui::vec2(12.0, 8.0))
+                .interactable(false)
+                .show(&ctx, |ui| {
+                    Frame::new()
+                        .fill(t.card)
+                        .stroke(Stroke::new(metrics::BORDER, t.accent))
+                        .corner_radius(CornerRadius::same(metrics::RADIUS_CONTROL))
+                        .inner_margin(Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.label(TextRole::Body.rich(label).color(t.text));
+                        });
+                });
+        }
+        if released {
+            let over_editor = pos.is_some_and(|p| {
+                HitRegistry::frame(&ctx)
+                    .by_role(HitRole::Pane)
+                    .into_iter()
+                    .any(|e| e.pane.as_deref() == Some("editor") && e.rect.contains(p))
+            });
+            if over_editor {
+                insert(app, id, None);
+            }
+            self.dragging = None;
+        }
+    }
+
+    /// The footer under the list: the help card of the row under the cursor (or the preset
+    /// card) and a hint. Its height is measured for the next frame's list height.
+    fn footer_ui(&mut self, ui: &mut Ui, flat: &[Item], presets: &[NodePreset], reg: &Registry) {
+        let t = tokens(ui.ctx());
         let top = ui.cursor().top();
         ui.add_space(6.0);
         match flat.get(self.cursor) {
             Some(Item::Preset(i)) if presets.get(*i).is_some() => {
-                preset_card(ui, &t, &reg, &presets[*i]);
+                preset_card(ui, &t, reg, &presets[*i]);
             }
             _ => help_card(ui, &t, self.current.as_deref().and_then(|id| reg.spec(id))),
         }

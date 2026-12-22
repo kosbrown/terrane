@@ -1,3 +1,5 @@
+//! Tests of the graph edit operations (`ops.rs`).
+
 use super::*;
 use crate::test_nodes::registry;
 

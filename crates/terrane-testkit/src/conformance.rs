@@ -11,7 +11,7 @@
 //! | Rule | What runs |
 //! |---|---|
 //! | 1 Output size | default params on the test region; the engine validates every output against the region |
-//! | 2 Determinism | every parameter set at 1 and 4 threads (bits equal); full tier: set 0 also at 2 and 7 |
+//! | 2 Determinism | every parameter set at 1 and 4 threads (bits equal); full tier: set 0 also at 2, 3 and 7 threads ([`crate::cfg::THREADS_FULL_EXTRA`]) |
 //! | 3a Tiles | whole against the 3 x 3 layout at an odd offset, direct path (S = request for Global nodes) |
 //! | 3b Coarse path | Global, Halo and context-input nodes: whole against tiles with `context_res` = request/4 and request/16 and halo cap 32; reference = whole with the same context; the difference to the direct whole result is reported ([`NodeReport::accuracy`]) |
 //! | 4 Coherence | `size/2` against `size` box-filtered, whole world, RMS within `coherence_rms` of the range; skipped for `detail` nodes and for nodes without `coherence_rms` (simulations: the pack's structural test with [`crate::metrics::stream_overlap`]) |
@@ -56,6 +56,9 @@ pub const CANCEL_WITHIN: Duration = Duration::from_millis(100);
 pub const PROBE_MARGIN_PX: u32 = 16;
 /// Rule 8: `|mean change| <= VOLUME_TOL * mean |out - in|` (plan 3.6, coarse-path bound).
 pub const VOLUME_TOL: f64 = 0.01;
+/// Rule 8: absolute floor of the volume bound, metres, so that f32 rounding of a node that
+/// changes (almost) nothing does not fail the relative bound.
+pub const VOLUME_ABS_TOL_M: f64 = 1e-6;
 /// Rule 11: runs per measurement (the best one counts).
 pub const SPEED_RUNS: u32 = 3;
 /// Memory budget of the harness engine.
@@ -341,49 +344,64 @@ impl Checker {
             type_id: spec.type_id.to_string(),
             ..NodeReport::default()
         };
-        // In a rule-6 child process: the runs before the target give the parent's reports
-        // back; the target runs its rule-6 evaluations and ends the process.
         let child = sandbox::child_target();
-        if let Some(t) = &child {
-            if index < t.index {
-                if let Some(r) = t.prior::<NodeReport>(index) {
-                    return r;
-                }
-                t.finish_unreached(&format!("no report of run {index} from the parent"));
-            }
-            if index > t.index
-                || t.type_id != spec.type_id
-                || !self.rules.contains(&Rule::HiddenState)
-            {
-                t.finish_unreached(&format!(
-                    "run {index} is `{}`, not the target `{}` (run {})",
-                    spec.type_id, t.type_id, t.index
-                ));
-            }
+        if let Some(t) = &child
+            && let Some(prior) = self.replay_in_child(t, index)
+        {
+            return prior;
         }
-        let mut reg = Registry::new();
-        fixtures::register(&mut reg);
-        if let Err(e) = reg.try_add(self.node.clone()) {
-            report.spec_problems = e;
-            return report;
-        }
-        let cfg = self.cfg.unwrap_or_else(|| self.node.conformance());
-        let rig = Rig {
-            engine: Engine::new(Arc::new(reg), Budget::new(HARNESS_BUDGET)),
-            spec,
-            s: TestSetup::new(cfg, self.tier, self.world.clone()),
-            global: matches!(spec.locality, Locality::Global { .. }),
+        let rig = match self.make_rig() {
+            Ok(rig) => rig,
+            Err(problems) => {
+                report.spec_problems = problems;
+                return report;
+            }
         };
         if let Some(t) = child {
-            let before = sandbox::Snapshot::take(&t.root);
-            let r = rig.hidden_state_evals(&mut Vec::new());
-            let changes = sandbox::Snapshot::take(&t.root).changes_since(&before);
-            let err = match r {
-                Ok(Outcome::Fail(m)) | Err(m) => Some(m),
-                Ok(_) => None,
-            };
-            t.finish(err.as_deref(), &changes);
+            rig.finish_in_child(&t);
         }
+        self.run_rules(&rig, &mut report);
+        report
+    }
+
+    /// In a rule-6 child process, the runs before the target give the parent's reports back
+    /// (`Some`); any run other than the target ends the process. `None`: this is the target.
+    fn replay_in_child(&self, t: &sandbox::ChildTarget, index: usize) -> Option<NodeReport> {
+        let spec = self.node.spec();
+        if index < t.index {
+            if let Some(r) = t.prior::<NodeReport>(index) {
+                return Some(r);
+            }
+            t.finish_unreached(&format!("no report of run {index} from the parent"));
+        }
+        if index > t.index || t.type_id != spec.type_id || !self.rules.contains(&Rule::HiddenState)
+        {
+            t.finish_unreached(&format!(
+                "run {index} is `{}`, not the target `{}` (run {})",
+                spec.type_id, t.type_id, t.index
+            ));
+        }
+        None
+    }
+
+    /// The engine with the fixtures and the node under test, and the test set-up; the spec
+    /// problems when the registry refuses the node.
+    fn make_rig(&self) -> Result<Rig, Vec<String>> {
+        let spec = self.node.spec();
+        let mut reg = Registry::new();
+        fixtures::register(&mut reg);
+        reg.try_add(self.node.clone())?;
+        let cfg = self.cfg.unwrap_or_else(|| self.node.conformance());
+        Ok(Rig {
+            engine: Engine::new(Arc::new(reg), Budget::new(HARNESS_BUDGET)),
+            spec,
+            setup: TestSetup::new(cfg, self.tier, self.world.clone()),
+            global: matches!(spec.locality, Locality::Global { .. }),
+        })
+    }
+
+    /// Runs every selected rule and records its result.
+    fn run_rules(&self, rig: &Rig, report: &mut NodeReport) {
         for rule in Rule::ALL {
             if !self.rules.contains(&rule) {
                 continue;
@@ -399,7 +417,6 @@ impl Checker {
                 notes,
             });
         }
-        report
     }
 }
 
@@ -434,12 +451,56 @@ struct Built {
 struct Rig {
     engine: Engine,
     spec: &'static NodeSpec,
-    s: TestSetup,
+    setup: TestSetup,
     global: bool,
 }
 
 fn eval_err(e: &EvalError) -> String {
     e.to_string()
+}
+
+/// Fixture sources wired to a variadic input: two, so that the node sees more than one item.
+const VARIADIC_SOURCES: u32 = 2;
+/// Salt step between inputs: input `k`, slot `s` gets salt `k * 16 + s + 1`, so every source
+/// of a node (up to 16 slots an input) gets its own fixture variant.
+const SALT_STRIDE_PER_INPUT: i64 = 16;
+/// Salt of the painted mask on the mask port: far above any input's salt range.
+const PAINTED_MASK_SALT: i64 = 999;
+
+/// The fixture source node of `kind` with the given variant and salt.
+fn fixture_source(kind: PortKind, variant: i64, salt: i64) -> NodeDoc {
+    let mut s = NodeDoc::new(source_type(kind));
+    s.params.set("variant", ParamValue::Int(variant));
+    s.params.set("salt", ParamValue::Int(salt));
+    s
+}
+
+/// Adds `source` to `g` and wires its output to input `to`, slot `slot`, of `target`.
+fn connect_source(
+    g: &mut GraphDoc,
+    source: NodeDoc,
+    target: NodeId,
+    to: &str,
+    slot: u32,
+) -> Result<NodeId, String> {
+    let id = g.add_node(source);
+    g.connect(Edge {
+        from: PortRef::new(id, "out"),
+        to: PortRef::new(target, to),
+        slot,
+    })
+    .map_err(|e| format!("wiring `{to}`: {e:?}"))?;
+    Ok(id)
+}
+
+/// The Height pair rule 8 measures: the primary pair, or else the first Height input and the
+/// first Height output.
+fn height_pair(spec: &NodeSpec) -> Option<(&'static str, &'static str)> {
+    spec.primary.or_else(|| {
+        let i = spec.inputs.iter().find(|i| i.kind == PortKind::Height)?;
+        let o = spec.outputs.iter().find(|o| o.kind == PortKind::Height)?;
+        Some((i.id, o.id))
+    })
 }
 
 fn first_field(o: &Outputs) -> Option<(&String, &Arc<Field>)> {
@@ -606,13 +667,26 @@ fn all_finite(o: &Outputs) -> Result<(), String> {
 }
 
 impl Rig {
+    /// The target run of a rule-6 child process: the rule-6 evaluations under a file
+    /// snapshot; reports the changes to the parent and ends the process.
+    fn finish_in_child(&self, t: &sandbox::ChildTarget) -> ! {
+        let before = sandbox::Snapshot::take(&t.root);
+        let r = self.hidden_state_evals(&mut Vec::new());
+        let changes = sandbox::Snapshot::take(&t.root).changes_since(&before);
+        let err = match r {
+            Ok(Outcome::Fail(m)) | Err(m) => Some(m),
+            Ok(_) => None,
+        };
+        t.finish(err.as_deref(), &changes);
+    }
+
     fn params(&self, set: u32) -> Params {
         random_params(self.spec.params, set, PARAM_SEED)
     }
 
     fn opts_common(&self, context_res: u32) -> EvalOpts {
         EvalOpts {
-            world: self.s.world.clone(),
+            world: self.setup.world.clone(),
             bypass_cache: true,
             ..EvalOpts::build(context_res)
         }
@@ -621,7 +695,7 @@ impl Rig {
     /// Ordinary runs: Global nodes at `cfg.sim_res.1`.
     fn opts_base(&self) -> EvalOpts {
         if self.global {
-            self.opts_common(self.s.sim_res)
+            self.opts_common(self.setup.sim_res)
         } else {
             self.opts_common(DEFAULT_CONTEXT_RES)
         }
@@ -630,7 +704,7 @@ impl Rig {
     /// The direct path: S = the request resolution for Global nodes (no refine levels).
     fn opts_direct(&self) -> EvalOpts {
         if self.global {
-            self.opts_common(self.s.grid_res)
+            self.opts_common(self.setup.grid_res)
         } else {
             self.opts_common(DEFAULT_CONTEXT_RES)
         }
@@ -639,7 +713,7 @@ impl Rig {
     /// Set-up 3b: forced context resolution and halo cap.
     fn opts_coarse(&self, context_res: u32) -> EvalOpts {
         EvalOpts {
-            halo_cap_px: self.s.coarse_halo_cap,
+            halo_cap_px: self.setup.coarse_halo_cap,
             ..self.opts_common(context_res)
         }
     }
@@ -658,25 +732,6 @@ impl Rig {
             .iter()
             .find(|i| i.id == "mask" && i.kind == PortKind::Mask)
             .map(|i| i.id);
-        let connect = |g: &mut GraphDoc,
-                       kind: PortKind,
-                       variant: i64,
-                       salt: i64,
-                       to: &str,
-                       slot: u32|
-         -> Result<NodeId, String> {
-            let mut s = NodeDoc::new(source_type(kind));
-            s.params.set("variant", ParamValue::Int(variant));
-            s.params.set("salt", ParamValue::Int(salt));
-            let id = g.add_node(s);
-            g.connect(Edge {
-                from: PortRef::new(id, "out"),
-                to: PortRef::new(target, to),
-                slot,
-            })
-            .map_err(|e| format!("wiring `{to}`: {e:?}"))?;
-            Ok(id)
-        };
         for (k, inp) in self.spec.inputs.iter().enumerate() {
             if w.skip_optional && !inp.required {
                 continue;
@@ -688,23 +743,19 @@ impl Rig {
                 }
                 _ => 0,
             };
-            let slots = if inp.variadic { 2 } else { 1 };
+            let slots = if inp.variadic { VARIADIC_SOURCES } else { 1 };
             for slot in 0..slots {
-                let salt = (k as i64) * 16 + slot as i64 + 1;
-                let id = connect(&mut g, inp.kind, variant, salt, inp.id, slot)?;
+                let salt = (k as i64) * SALT_STRIDE_PER_INPUT + slot as i64 + 1;
+                let source = fixture_source(inp.kind, variant, salt);
+                let id = connect_source(&mut g, source, target, inp.id, slot)?;
                 sources.push((inp.id.to_string(), slot, id));
             }
         }
         if w.painted_mask && mask_input.is_none() {
             if self.spec.maskable {
-                let id = connect(
-                    &mut g,
-                    PortKind::Mask,
-                    MaskShape::Disc.variant(),
-                    999,
-                    MASK_PORT,
-                    0,
-                )?;
+                let source =
+                    fixture_source(PortKind::Mask, MaskShape::Disc.variant(), PAINTED_MASK_SALT);
+                let id = connect_source(&mut g, source, target, MASK_PORT, 0)?;
                 sources.push((MASK_PORT.to_string(), 0, id));
             } else {
                 note = Some(
@@ -790,7 +841,7 @@ impl Rig {
 
     // ---- rule 1
     fn output_size(&self) -> Result<Outcome, String> {
-        let r = self.s.region;
+        let r = self.setup.region;
         let o = self.run(0, r, &self.opts_base())?;
         for (k, d) in &o {
             match d {
@@ -813,16 +864,16 @@ impl Rig {
 
     // ---- rule 2
     fn determinism(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
-        let r = self.s.region;
+        let r = self.setup.region;
         let with_threads = |n: u32| EvalOpts {
             threads: Some(n),
             ..self.opts_base()
         };
         let mut compared = 0;
-        for set in 0..self.s.param_sets {
-            let mut counts = self.s.threads.clone();
+        for set in 0..self.setup.param_sets {
+            let mut counts = self.setup.threads.clone();
             if set == 0 {
-                counts.extend(self.s.extra_threads.iter().copied());
+                counts.extend(self.setup.extra_threads.iter().copied());
             }
             let Some((&first, rest)) = counts.split_first() else {
                 continue;
@@ -840,7 +891,7 @@ impl Rig {
         }
         notes.push(format!(
             "{compared} comparisons, thread counts {:?} (+{:?} for set 0)",
-            self.s.threads, self.s.extra_threads
+            self.setup.threads, self.setup.extra_threads
         ));
         Ok(Outcome::Pass)
     }
@@ -852,18 +903,18 @@ impl Rig {
         tol: f32,
     ) -> Result<(Outputs, Outputs, Option<String>), String> {
         let b = self.build(&self.params(set), &Wiring::default())?;
-        let whole = self.eval(&b, self.s.region, o)?;
+        let whole = self.eval(&b, self.setup.region, o)?;
         let mut parts = Vec::new();
-        for t in &self.s.tiles {
+        for t in &self.setup.tiles {
             parts.push(
                 self.eval(&b, *t, o)
                     .map_err(|e| format!("tile {t:?}: {e}"))?,
             );
         }
-        let tiled = assemble(&parts, self.s.region)?;
+        let tiled = assemble(&parts, self.setup.region)?;
         let fail = compare_outputs(&whole, &tiled, tol).err().map(|e| {
             let seam = match (first_field(&whole), first_field(&tiled)) {
-                (Some((_, a)), Some((_, b))) => seams::seam_diff(a, b, &self.s.tiles, 1)
+                (Some((_, a)), Some((_, b))) => seams::seam_diff(a, b, &self.setup.tiles, 1)
                     .map(|d| {
                         format!(
                             "; largest error next to a seam {:.3e}, elsewhere {:.3e}, {} pixels differ",
@@ -879,9 +930,9 @@ impl Rig {
     }
 
     fn tile_sets(&self) -> Vec<u32> {
-        match self.s.tier {
+        match self.setup.tier {
             Tier::Quick => vec![0],
-            Tier::Full => (0..self.s.param_sets.min(2)).collect(),
+            Tier::Full => (0..self.setup.param_sets.min(2)).collect(),
         }
     }
 
@@ -889,16 +940,16 @@ impl Rig {
     fn tiles_a(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
         let o = self.opts_direct();
         for set in self.tile_sets() {
-            let (_, _, fail) = self.tiles_with(set, &o, self.s.cfg.tile_tol)?;
+            let (_, _, fail) = self.tiles_with(set, &o, self.setup.cfg.tile_tol)?;
             if let Some(f) = fail {
                 return Ok(Outcome::Fail(f));
             }
         }
         notes.push(format!(
             "{} tiles at world offset {:?}, tolerance {:e}",
-            self.s.tiles.len(),
-            self.s.region.world_px(),
-            self.s.cfg.tile_tol
+            self.setup.tiles.len(),
+            self.setup.region.world_px(),
+            self.setup.cfg.tile_tol
         ));
         Ok(Outcome::Pass)
     }
@@ -913,14 +964,14 @@ impl Rig {
                 "not a Global, Halo or context-input node".into(),
             ));
         }
-        let direct = self.run(0, self.s.region, &self.opts_direct())?;
-        for &ctx in &self.s.coarse_context {
+        let direct = self.run(0, self.setup.region, &self.opts_direct())?;
+        for &ctx in &self.setup.coarse_context {
             let o = self.opts_coarse(ctx);
-            let (_, tiled, fail) = self.tiles_with(0, &o, self.s.cfg.tile_tol)?;
+            let (_, tiled, fail) = self.tiles_with(0, &o, self.setup.cfg.tile_tol)?;
             if let Some(f) = fail {
                 return Ok(Outcome::Fail(format!(
                     "context {ctx}, halo cap {}: {f}",
-                    self.s.coarse_halo_cap
+                    self.setup.coarse_halo_cap
                 )));
             }
             for (port, d) in &direct {
@@ -933,7 +984,7 @@ impl Rig {
         }
         notes.push(format!(
             "context resolutions {:?}, halo cap {}",
-            self.s.coarse_context, self.s.coarse_halo_cap
+            self.setup.coarse_context, self.setup.coarse_halo_cap
         ));
         Ok(Outcome::Pass)
     }
@@ -943,16 +994,16 @@ impl Rig {
         if self.spec.detail {
             return Ok(Outcome::Skip("detail node (exempt)".into()));
         }
-        let Some(bound) = self.s.cfg.coherence_rms else {
+        let Some(bound) = self.setup.cfg.coherence_rms else {
             return Ok(Outcome::Skip(
                 "no coherence_rms: the pack's structural test (metrics::stream_overlap) applies"
                     .into(),
             ));
         };
-        let (lo_res, hi_res) = self.s.coherence_res;
+        let (lo_res, hi_res) = self.setup.coherence_res;
         let o = self.opts_base();
-        let hi = self.run(0, self.s.world.grid_region(hi_res), &o)?;
-        let lo = self.run(0, self.s.world.grid_region(lo_res), &o)?;
+        let hi = self.run(0, self.setup.world.grid_region(hi_res), &o)?;
+        let lo = self.run(0, self.setup.world.grid_region(lo_res), &o)?;
         let mut checked = 0;
         for (port, d) in &hi {
             let pairs: Vec<(String, &Field, &Field)> = match (d, lo.get(port)) {
@@ -1001,7 +1052,7 @@ impl Rig {
         let (res, cancelled_at, returned_at) = std::thread::scope(|sc| {
             let h = sc.spawn(|| {
                 let r = self
-                    .eval_port(&b, b.target, port, self.s.region, &o, &token)
+                    .eval_port(&b, b.target, port, self.setup.region, &o, &token)
                     .result;
                 done.store(true, Ordering::SeqCst);
                 (r, Instant::now())
@@ -1090,9 +1141,9 @@ impl Rig {
 
     /// The evaluations of rule 6 (also run in the sandboxed child process).
     fn hidden_state_evals(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
-        let r = self.s.region;
+        let r = self.setup.region;
         let o = self.opts_base();
-        let other = if self.s.param_sets > 1 { 1 } else { 0 };
+        let other = if self.setup.param_sets > 1 { 1 } else { 0 };
         let a1 = self.run(0, r, &o)?;
         let _ = self.run(other, r, &o)?;
         let a2 = self.run(0, r, &o)?;
@@ -1129,17 +1180,17 @@ impl Rig {
     // ---- rule 7
     fn finite(&self) -> Result<Outcome, String> {
         let o = self.opts_base();
-        for set in 0..self.s.param_sets {
-            let out = self.run(set, self.s.region, &o)?;
+        for set in 0..self.setup.param_sets {
+            let out = self.run(set, self.setup.region, &o)?;
             if let Err(e) = all_finite(&out) {
                 return Ok(Outcome::Fail(format!("param set {set}: {e}")));
             }
         }
-        let far = self.run(0, self.s.far_corner, &o)?;
+        let far = self.run(0, self.setup.far_corner, &o)?;
         if let Err(e) = all_finite(&far) {
             return Ok(Outcome::Fail(format!(
                 "far corner of the 256K grid {:?}: {e}",
-                self.s.far_corner.world_px()
+                self.setup.far_corner.world_px()
             )));
         }
         Ok(Outcome::Pass)
@@ -1147,26 +1198,13 @@ impl Rig {
 
     // ---- rule 8
     fn volume(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
-        if !self.s.cfg.volume {
+        if !self.setup.cfg.volume {
             return Ok(Outcome::Skip("the node does not declare volume".into()));
         }
-        let pair = self.spec.primary.or_else(|| {
-            let i = self
-                .spec
-                .inputs
-                .iter()
-                .find(|i| i.kind == PortKind::Height)?;
-            let o = self
-                .spec
-                .outputs
-                .iter()
-                .find(|o| o.kind == PortKind::Height)?;
-            Some((i.id, o.id))
-        });
-        let Some((pin, pout)) = pair else {
+        let Some((pin, pout)) = height_pair(self.spec) else {
             return Err("volume declared but no Height input/output pair".into());
         };
-        let r = self.s.world.grid_region(self.s.size);
+        let r = self.setup.world.grid_region(self.setup.size);
         let o = self.opts_base();
         for painted in [false, true] {
             let w = Wiring {
@@ -1200,7 +1238,7 @@ impl Rig {
             notes.push(format!(
                 "{which}: mean change {dm:.3e} m, mean |change| {ma:.3e} m"
             ));
-            if dm.is_nan() || dm.abs() > VOLUME_TOL * ma + 1e-6 {
+            if dm.is_nan() || dm.abs() > VOLUME_TOL * ma + VOLUME_ABS_TOL_M {
                 return Ok(Outcome::Fail(format!(
                     "{which}: mean height changed by {dm:.3e} m, bound {VOLUME_TOL} x mean |change| = {:.3e} m",
                     VOLUME_TOL * ma
@@ -1212,6 +1250,15 @@ impl Rig {
 
     // ---- rule 9
     fn bypass(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
+        if let Some(fail) = self.check_primary_bypass(notes)? {
+            return Ok(fail);
+        }
+        Ok(self.check_param_round_trip()?.unwrap_or(Outcome::Pass))
+    }
+
+    /// Bypass gives the primary input's bits; a node without a primary pair fails when it has
+    /// a field input with a matching output. `Some` is a failure.
+    fn check_primary_bypass(&self, notes: &mut Vec<String>) -> Result<Option<Outcome>, String> {
         let spec = self.spec;
         match spec.primary {
             None => {
@@ -1226,14 +1273,14 @@ impl Rig {
                             .map(|o| (i.id, o.id))
                     });
                 if let Some((i, o)) = pair {
-                    return Ok(Outcome::Fail(format!(
+                    return Ok(Some(Outcome::Fail(format!(
                         "no primary pair: bypass would give zeros; declare primary (`{i}`, `{o}`)"
-                    )));
+                    ))));
                 }
                 notes.push("no primary pair (no field input with a matching output)".into());
             }
             Some((pin, pout)) => {
-                let r = self.s.region;
+                let r = self.setup.region;
                 let o = self.opts_base();
                 let b = self.build(
                     &self.params(0),
@@ -1248,41 +1295,48 @@ impl Rig {
                     .map_err(|e| format!("bypass: {}", eval_err(&e)))?;
                 let src = self.source(&b, pin, r, &o)?;
                 if let Err(e) = compare_data(&src, &out, 0.0) {
-                    return Ok(Outcome::Fail(format!(
+                    return Ok(Some(Outcome::Fail(format!(
                         "bypass output `{pout}` is not the input `{pin}`: {e}"
-                    )));
+                    ))));
                 }
             }
         }
-        for set in 0..self.s.param_sets {
+        Ok(None)
+    }
+
+    /// Every parameter set round-trips through JSON, bytes and normal form. `Some` is a
+    /// failure.
+    fn check_param_round_trip(&self) -> Result<Option<Outcome>, String> {
+        let spec = self.spec;
+        for set in 0..self.setup.param_sets {
             let p = self.params(set);
             let back = Params::from_json(&p.to_json()).map_err(|e| e.to_string())?;
             if back != p || back.canonical_bytes() != p.canonical_bytes() {
-                return Ok(Outcome::Fail(format!(
+                return Ok(Some(Outcome::Fail(format!(
                     "param set {set} does not round-trip through JSON"
-                )));
+                ))));
             }
             let (a, b) = (
                 Params::normalize(spec.params, &p),
                 Params::normalize(spec.params, &back),
             );
             if a != b {
-                return Ok(Outcome::Fail(format!(
+                return Ok(Some(Outcome::Fail(format!(
                     "param set {set}: normal forms differ after JSON"
-                )));
+                ))));
             }
         }
-        Ok(Outcome::Pass)
+        Ok(None)
     }
 
     // ---- rule 10
     fn declared(&self) -> Result<Outcome, String> {
-        let r = self.s.region;
+        let r = self.setup.region;
         let big = r.expand_px(PROBE_MARGIN_PX);
         let o = self.opts_direct();
         let a = self.run(0, r, &o)?;
         let b = crop_outputs(&self.run(0, big, &o)?, &r)?;
-        match compare_outputs(&b, &a, self.s.cfg.tile_tol) {
+        match compare_outputs(&b, &a, self.setup.cfg.tile_tol) {
             Ok(()) => Ok(Outcome::Pass),
             Err(e) => Ok(Outcome::Fail(format!(
                 "the result at the region's edge depends on the request (reads outside the declared input regions?): {e}"
@@ -1292,7 +1346,7 @@ impl Rig {
 
     // ---- rule 11
     fn speed(&self, notes: &mut Vec<String>) -> Result<Outcome, String> {
-        let Some(max) = self.s.cfg.max_ns_per_px else {
+        let Some(max) = self.setup.cfg.max_ns_per_px else {
             return Ok(Outcome::Skip("no speed guideline for this node".into()));
         };
         let b = self.build(&self.params(0), &Wiring::default())?;
@@ -1304,7 +1358,14 @@ impl Rig {
         };
         let mut best = Duration::MAX;
         for _ in 0..SPEED_RUNS {
-            let out = self.eval_port(&b, b.target, port, self.s.region, &o, &CancelToken::new());
+            let out = self.eval_port(
+                &b,
+                b.target,
+                port,
+                self.setup.region,
+                &o,
+                &CancelToken::new(),
+            );
             out.result.map_err(|e| eval_err(&e))?;
             let t: Duration = out
                 .report
@@ -1315,7 +1376,7 @@ impl Rig {
                 .sum();
             best = best.min(t);
         }
-        let ns = best.as_secs_f64() * 1e9 / self.s.region.pixel_count().max(1) as f64;
+        let ns = best.as_secs_f64() * 1e9 / self.setup.region.pixel_count().max(1) as f64;
         notes.push(format!(
             "{ns:.1} ns per pixel on one thread (best of {SPEED_RUNS})"
         ));

@@ -342,9 +342,6 @@ impl GullyOp {
             .collect();
         let amp_sum: f32 = self.sets.iter().map(|s| s.amp).sum();
         let to_deg = (180.0 / PI) as f32;
-        let bin_w = PI / BINS as f64;
-        let meander_m = self.meander as f64 * self.spacing;
-        let meander_period = self.spacing * self.stretch;
         par::for_rows_mut_n(&mut [&mut f, &mut g], |rows, bands| {
             if cancel.is_set() {
                 return;
@@ -373,48 +370,9 @@ impl GullyOp {
                         bands[1][i] = ws * self.mean_g;
                         continue;
                     }
-                    let mut ang = fmath::atan2_64(-gy, -gx);
-                    if ang < 0.0 {
-                        ang += PI;
-                    }
-                    let b = (ang / bin_w).clamp(0.0, BINS as f64);
-                    let b0 = b.floor();
-                    let t = fmath::smoothstep(0.2, 0.8, (b - b0) as f32);
-                    let k0 = (b0 as usize) % BINS;
-                    let k1 = (k0 + 1) % BINS;
-                    let (px, py) = centre(&r, x, yy);
-                    let m = if meander_m > 0.0 {
-                        let l = lattice(px / meander_period, py / meander_period);
-                        meander_m * Basis::Gradient.sample_h(&self.meander_kh, &l).v as f64
-                    } else {
-                        0.0
-                    };
-                    let mut c = 0.0f32;
-                    let mut pat = 0.0f32;
-                    for (set, &fa) in self.sets.iter().zip(&fades) {
-                        if fa <= 0.0 {
-                            pat += set.amp * self.mean_g;
-                            continue;
-                        }
-                        let sample = |kb: usize| {
-                            let (cs, sn) = self.dirs[kb];
-                            let along = px * cs + py * sn;
-                            let across = -px * sn + py * cs + m;
-                            let l =
-                                lattice(across / set.spacing, along / (set.spacing * self.stretch));
-                            let n = Basis::Gradient.sample_h(&set.kh, &l).v;
-                            profile(n, self.width, self.sharpness)
-                        };
-                        let gp = if t <= 0.0 {
-                            sample(k0)
-                        } else if t >= 1.0 {
-                            sample(k1)
-                        } else {
-                            fmath::lerp(sample(k0), sample(k1), t)
-                        };
-                        c += set.amp * fa * (gp - self.mean_g);
-                        pat += set.amp * (fa * gp + (1.0 - fa) * self.mean_g);
-                    }
+                    let dir = direction_bins(gx, gy);
+                    let p = centre(&r, x, yy);
+                    let (c, pat) = self.gully_at(p, self.meander_offset(p), dir, &fades);
                     bands[0][i] = h0 - self.depth * ws * c;
                     bands[1][i] = (ws * pat / amp_sum).clamp(0.0, 1.0);
                 }
@@ -422,6 +380,50 @@ impl GullyOp {
         });
         cancel.check()?;
         Ok((f, g))
+    }
+
+    /// The meander shift across the gullies at world point `p`, metres.
+    fn meander_offset(&self, p: (f64, f64)) -> f64 {
+        let meander_m = self.meander as f64 * self.spacing;
+        let period = self.spacing * self.stretch;
+        if meander_m > 0.0 {
+            let l = lattice(p.0 / period, p.1 / period);
+            meander_m * Basis::Gradient.sample_h(&self.meander_kh, &l).v as f64
+        } else {
+            0.0
+        }
+    }
+
+    /// The cut `c` (around 0) and the pattern sum of all sets at world point `p`, with meander
+    /// shift `m`, blending the gullies of the two nearest direction bins.
+    fn gully_at(&self, p: (f64, f64), m: f64, dir: DirBlend, fades: &[f32]) -> (f32, f32) {
+        let (px, py) = p;
+        let mut c = 0.0f32;
+        let mut pat = 0.0f32;
+        for (set, &fa) in self.sets.iter().zip(fades) {
+            if fa <= 0.0 {
+                pat += set.amp * self.mean_g;
+                continue;
+            }
+            let sample = |kb: usize| {
+                let (cs, sn) = self.dirs[kb];
+                let along = px * cs + py * sn;
+                let across = -px * sn + py * cs + m;
+                let l = lattice(across / set.spacing, along / (set.spacing * self.stretch));
+                let n = Basis::Gradient.sample_h(&set.kh, &l).v;
+                profile(n, self.width, self.sharpness)
+            };
+            let gp = if dir.t <= 0.0 {
+                sample(dir.k0)
+            } else if dir.t >= 1.0 {
+                sample(dir.k1)
+            } else {
+                fmath::lerp(sample(dir.k0), sample(dir.k1), dir.t)
+            };
+            c += set.amp * fa * (gp - self.mean_g);
+            pat += set.amp * (fa * gp + (1.0 - fa) * self.mean_g);
+        }
+        (c, pat)
     }
 
     /// The region on which the coarse change of the volume rule is computed.
@@ -575,6 +577,38 @@ impl Node for GullyCarve {
             coherence_rms: None,
             ..ConformanceCfg::for_locality(SPEC.locality)
         }
+    }
+}
+
+/// The gully direction of a pixel as a blend of two of the [`BINS`] direction bins.
+#[derive(Clone, Copy, Debug)]
+struct DirBlend {
+    k0: usize,
+    k1: usize,
+    /// Weight of bin `k1`.
+    t: f32,
+}
+
+/// Inside a direction bin, the blend to the next bin runs between these shares of the bin
+/// width, so most of a bin uses one direction only.
+const BIN_BLEND: (f32, f32) = (0.2, 0.8);
+
+/// The direction bins of the downhill direction for gradient `(gx, gy)` (directions modulo
+/// 180 degrees).
+fn direction_bins(gx: f64, gy: f64) -> DirBlend {
+    let bin_w = PI / BINS as f64;
+    let mut ang = fmath::atan2_64(-gy, -gx);
+    if ang < 0.0 {
+        ang += PI;
+    }
+    let b = (ang / bin_w).clamp(0.0, BINS as f64);
+    let b0 = b.floor();
+    let t = fmath::smoothstep(BIN_BLEND.0, BIN_BLEND.1, (b - b0) as f32);
+    let k0 = (b0 as usize) % BINS;
+    DirBlend {
+        k0,
+        k1: (k0 + 1) % BINS,
+        t,
     }
 }
 

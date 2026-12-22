@@ -93,7 +93,51 @@ pub struct PatternSample {
     pub joint: f64,
 }
 
+/// `sqrt(3) / 2`: the row height of a hex grid with unit spacing.
 const SQRT3_2: f64 = 0.866_025_403_784_438_6;
+
+/// Hash salt of the per-cell height factor ([`Pattern::lift`]).
+const SALT_LIFT: u32 = 0x51ED_270B;
+/// Hash salt of the sideways shift of a plank row.
+const SALT_PLANK_SHIFT: u32 = 0x0B0A_7D11;
+/// Noise salt of the wood grain warp of planks.
+const SALT_PLANK_GRAIN: u32 = 0x6A11;
+/// Hash salts of the x and y jitter of a ring centre.
+const SALT_RING_CENTRE: (u32, u32) = (0x1F00, 0x2F00);
+/// Noise salt of the warp of wood rings.
+const SALT_RING_WARP: u32 = 0x7123;
+/// Hash salts of the x and y position of a cell point.
+const SALT_CELL_POINT: (u32, u32) = (0x3C00, 0x4C00);
+/// Hash salt of the height factor of a weave strand.
+const SALT_WEAVE_STRAND: u32 = 0x5A00;
+
+/// Radius of one ring disc, in cells: a little under half a cell, so discs never touch.
+const RING_RADIUS: f64 = 0.44;
+/// Largest move of a ring centre from its cell centre, in cells (a hand-made look).
+const RING_CENTRE_JITTER: f64 = 0.08;
+/// Rings per disc radius.
+const RINGS_PER_RADIUS: f64 = 6.0;
+/// Radius of one stud, in cells: the studs stand apart with a flat gap between them.
+const STUD_RADIUS: f64 = 0.34;
+/// Width of the soft joint edge around a stud, in cells.
+const STUD_EDGE: f64 = 0.03;
+/// A cell point lies in `[CELL_POINT_MIN, CELL_POINT_MIN + CELL_POINT_SPAN)` of its cell, so two
+/// points never coincide.
+const CELL_POINT_MIN: f64 = 0.1;
+/// See [`CELL_POINT_MIN`].
+const CELL_POINT_SPAN: f64 = 0.8;
+/// Planks: board height is `GRAIN_BASE + GRAIN_DEPTH * grain`, grain in `[0, 1]`.
+const GRAIN_BASE: f64 = 0.85;
+/// See [`GRAIN_BASE`].
+const GRAIN_DEPTH: f64 = 0.15;
+/// Rings: disc height is `RING_BASE + RING_DEPTH * rings`, rings in `[0, 1]`.
+const RING_BASE: f64 = 0.8;
+/// See [`RING_BASE`].
+const RING_DEPTH: f64 = 0.2;
+/// Weave: a strand rises and falls by `WEAVE_SWING` around `WEAVE_MID`.
+const WEAVE_MID: f64 = 0.7;
+/// See [`WEAVE_MID`].
+const WEAVE_SWING: f64 = 0.3;
 
 impl Pattern {
     /// The rounded-edge profile at distance `d` (cell units) from a joint's centre line: 0 inside
@@ -120,7 +164,7 @@ impl Pattern {
     /// Height factor of a cell: `1 - jitter * random`.
     #[inline]
     fn lift(&self, i: i64, j: i64) -> f64 {
-        1.0 - self.jitter * self.rand(i, j, 0x51ED_270B)
+        1.0 - self.jitter * self.rand(i, j, SALT_LIFT)
     }
 
     fn sample_of(&self, top: f64, d: f64, lift: f64) -> PatternSample {
@@ -138,166 +182,224 @@ pub fn sample(p: &Pattern, u: f64, v: f64) -> PatternSample {
     let v = v.rem_euclid(1.0);
     let n = p.count.max(1) as i64;
     match p.kind {
-        Kind::Masonry => {
-            let rows = (n + (n & 1)).max(2);
-            let bricks = (rows / 2).max(1);
-            let y = v * rows as f64;
-            let row = (y.floor() as i64).clamp(0, rows - 1);
-            let fy = y - row as f64;
-            let x = u * bricks as f64 + 0.5 * (row & 1) as f64;
-            let col = x.floor() as i64;
-            let fx = x - col as f64;
-            let d = (2.0 * fx.min(1.0 - fx)).min(fy.min(1.0 - fy));
-            p.sample_of(1.0, d, p.lift(col.rem_euclid(bricks), row))
-        }
-        Kind::Planks => {
-            let y = v * n as f64;
-            let row = (y.floor() as i64).clamp(0, n - 1);
-            let fy = y - row as f64;
-            let shift = 0.5 * p.rand(row, 0, 0x0B0A_7D11);
-            let x = (u - shift).rem_euclid(1.0) * 2.0;
-            let board = (x.floor() as i64).clamp(0, 1);
-            let fx = x - board as f64;
-            let d = (fx.min(1.0 - fx) * 0.5 * n as f64).min(fy.min(1.0 - fy));
-            let warp = f64::from(pfbm(p.key.with_salt(p.key.salt ^ 0x6A11), u, v, 2, 3));
-            let grain = 0.5 + 0.5 * fmath::cos64(std::f64::consts::TAU * (3.0 * fy + 0.9 * warp));
-            p.sample_of(0.85 + 0.15 * grain, d, p.lift(board, row))
-        }
-        Kind::Rings => {
-            let (x, y) = (u * n as f64, v * n as f64);
-            let (i, j) = (
-                (x.floor() as i64).clamp(0, n - 1),
-                (y.floor() as i64).clamp(0, n - 1),
+        Kind::Masonry => masonry(p, u, v, n),
+        Kind::Planks => planks(p, u, v, n),
+        Kind::Rings => rings(p, u, v, n),
+        Kind::Cells => cells(p, u, v, n),
+        Kind::Hex => hex(p, u, v, n),
+        Kind::Stripes => stripes(p, u, n),
+        Kind::Studs => studs(p, u, v, n),
+        Kind::Weave => weave(p, u, v, n),
+    }
+}
+
+/// The cell `(i, j)` of an `n x n` grid that holds tile position `(u, v)`, and the position in
+/// cells.
+fn grid_cell(u: f64, v: f64, n: i64) -> ((i64, i64), (f64, f64)) {
+    let (x, y) = (u * n as f64, v * n as f64);
+    let (i, j) = (
+        (x.floor() as i64).clamp(0, n - 1),
+        (y.floor() as i64).clamp(0, n - 1),
+    );
+    ((i, j), (x, y))
+}
+
+/// Bricks in running bond: an even number of rows, each row shifted by half a brick.
+fn masonry(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let rows = (n + (n & 1)).max(2);
+    let bricks = (rows / 2).max(1);
+    let y = v * rows as f64;
+    let row = (y.floor() as i64).clamp(0, rows - 1);
+    let fy = y - row as f64;
+    let x = u * bricks as f64 + 0.5 * (row & 1) as f64;
+    let col = x.floor() as i64;
+    let fx = x - col as f64;
+    let d = (2.0 * fx.min(1.0 - fx)).min(fy.min(1.0 - fy));
+    p.sample_of(1.0, d, p.lift(col.rem_euclid(bricks), row))
+}
+
+/// Rows of two boards each, every row shifted at random, with a warped wood grain.
+fn planks(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let y = v * n as f64;
+    let row = (y.floor() as i64).clamp(0, n - 1);
+    let fy = y - row as f64;
+    let shift = 0.5 * p.rand(row, 0, SALT_PLANK_SHIFT);
+    let x = (u - shift).rem_euclid(1.0) * 2.0;
+    let board = (x.floor() as i64).clamp(0, 1);
+    let fx = x - board as f64;
+    let d = (fx.min(1.0 - fx) * 0.5 * n as f64).min(fy.min(1.0 - fy));
+    let warp = f64::from(pfbm(
+        p.key.with_salt(p.key.salt ^ SALT_PLANK_GRAIN),
+        u,
+        v,
+        2,
+        3,
+    ));
+    let grain = 0.5 + 0.5 * fmath::cos64(std::f64::consts::TAU * (3.0 * fy + 0.9 * warp));
+    p.sample_of(GRAIN_BASE + GRAIN_DEPTH * grain, d, p.lift(board, row))
+}
+
+/// One disc of warped growth rings per cell, its centre moved a little at random.
+fn rings(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let ((i, j), (x, y)) = grid_cell(u, v, n);
+    let (salt_x, salt_y) = SALT_RING_CENTRE;
+    let cx = i as f64 + 0.5 + RING_CENTRE_JITTER * (p.rand(i, j, salt_x) - 0.5);
+    let cy = j as f64 + 0.5 + RING_CENTRE_JITTER * (p.rand(i, j, salt_y) - 0.5);
+    let r = ((x - cx) * (x - cx) + (y - cy) * (y - cy)).sqrt();
+    let warp = f64::from(pfbm(
+        p.key.with_salt(p.key.salt ^ SALT_RING_WARP),
+        u,
+        v,
+        n as u32,
+        2,
+    ));
+    let rings = 0.5
+        + 0.5
+            * fmath::cos64(
+                std::f64::consts::TAU * (RINGS_PER_RADIUS * r / RING_RADIUS + 0.35 * warp),
             );
-            let cx = i as f64 + 0.5 + 0.08 * (p.rand(i, j, 0x1F00) - 0.5);
-            let cy = j as f64 + 0.5 + 0.08 * (p.rand(i, j, 0x2F00) - 0.5);
-            let r = ((x - cx) * (x - cx) + (y - cy) * (y - cy)).sqrt();
-            let radius = 0.44;
-            let warp = f64::from(pfbm(
-                p.key.with_salt(p.key.salt ^ 0x7123),
-                u,
-                v,
-                n as u32,
-                2,
-            ));
-            let rings =
-                0.5 + 0.5 * fmath::cos64(std::f64::consts::TAU * (6.0 * r / radius + 0.35 * warp));
-            p.sample_of(0.8 + 0.2 * rings, radius - r, p.lift(i, j))
-        }
-        Kind::Cells => {
-            let (x, y) = (u * n as f64, v * n as f64);
-            let (ix, iy) = (x.floor() as i64, y.floor() as i64);
-            let point = |a: i64, b: i64| -> (f64, f64) {
-                let (wa, wb) = (a.rem_euclid(n), b.rem_euclid(n));
-                (
-                    a as f64 + 0.1 + 0.8 * p.rand(wa, wb, 0x3C00),
-                    b as f64 + 0.1 + 0.8 * p.rand(wa, wb, 0x4C00),
-                )
-            };
-            let mut best = (f64::MAX, 0i64, 0i64, 0.0f64, 0.0f64);
-            for b in iy - 1..=iy + 1 {
-                for a in ix - 1..=ix + 1 {
-                    let (px, py) = point(a, b);
-                    let d2 = (px - x) * (px - x) + (py - y) * (py - y);
-                    if d2 < best.0 {
-                        best = (d2, a, b, px, py);
-                    }
-                }
+    p.sample_of(
+        RING_BASE + RING_DEPTH * rings,
+        RING_RADIUS - r,
+        p.lift(i, j),
+    )
+}
+
+/// Voronoi cells: one random point per grid cell; the joints are the cell borders.
+fn cells(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let (x, y) = (u * n as f64, v * n as f64);
+    let point = |a: i64, b: i64| cell_point(p, a, b, n);
+    let (ba, bb, bx, by) = nearest_cell_point(x, y, &point);
+    let mut edge = f64::MAX;
+    for b in bb - 2..=bb + 2 {
+        for a in ba - 2..=ba + 2 {
+            if a == ba && b == bb {
+                continue;
             }
-            let (_, ba, bb, bx, by) = best;
-            let mut edge = f64::MAX;
-            for b in bb - 2..=bb + 2 {
-                for a in ba - 2..=ba + 2 {
-                    if a == ba && b == bb {
-                        continue;
-                    }
-                    let (px, py) = point(a, b);
-                    let (dx, dy) = (px - bx, py - by);
-                    let len = (dx * dx + dy * dy).sqrt();
-                    if len <= 1e-12 {
-                        continue;
-                    }
-                    let (mx, my) = (0.5 * (px + bx), 0.5 * (py + by));
-                    let dist = ((mx - x) * dx + (my - y) * dy) / len;
-                    edge = edge.min(dist);
-                }
+            let (px, py) = point(a, b);
+            let (dx, dy) = (px - bx, py - by);
+            let len = (dx * dx + dy * dy).sqrt();
+            if len <= 1e-12 {
+                continue;
             }
-            p.sample_of(
-                1.0,
-                edge.max(0.0),
-                p.lift(ba.rem_euclid(n), bb.rem_euclid(n)),
-            )
+            // Distance to the bisector of the two points, on the near side.
+            let (mx, my) = (0.5 * (px + bx), 0.5 * (py + by));
+            let dist = ((mx - x) * dx + (my - y) * dy) / len;
+            edge = edge.min(dist);
         }
-        Kind::Hex => {
-            let rows = {
-                let r = (2.0 * n as f64 / 3f64.sqrt()).round() as i64;
-                (r + (r & 1)).max(2)
-            };
-            let x = u * n as f64;
-            let yr = v * rows as f64;
-            let y = yr * SQRT3_2;
-            let j0 = yr.floor() as i64;
-            let mut best = (f64::MAX, 0i64, 0i64, 0.0f64, 0.0f64);
-            for j in j0 - 1..=j0 + 1 {
-                let off = 0.5 * (j.rem_euclid(2)) as f64;
-                let cy = (j as f64 + 0.5) * SQRT3_2;
-                let i0 = (x - off).floor() as i64;
-                for i in i0 - 1..=i0 + 1 {
-                    let cx = i as f64 + 0.5 + off;
-                    let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
-                    if d2 < best.0 {
-                        best = (d2, i, j, x - cx, y - cy);
-                    }
-                }
-            }
-            let (_, i, j, dx, dy) = best;
-            let m = dx
-                .abs()
-                .max((0.5 * dx + SQRT3_2 * dy).abs())
-                .max((-0.5 * dx + SQRT3_2 * dy).abs());
-            p.sample_of(1.0, 0.5 - m, p.lift(i.rem_euclid(n), j.rem_euclid(rows)))
-        }
-        Kind::Stripes => {
-            let x = u * n as f64;
-            let i = (x.floor() as i64).clamp(0, n - 1);
-            let f = x - i as f64;
-            p.sample_of(1.0, f.min(1.0 - f), p.lift(i, 0))
-        }
-        Kind::Studs => {
-            let (x, y) = (u * n as f64, v * n as f64);
-            let (i, j) = (
-                (x.floor() as i64).clamp(0, n - 1),
-                (y.floor() as i64).clamp(0, n - 1),
-            );
-            let (dx, dy) = (x - i as f64 - 0.5, y - j as f64 - 0.5);
-            let radius = 0.34;
-            let r = (dx * dx + dy * dy).sqrt();
-            let dome = (1.0 - (r / radius) * (r / radius)).max(0.0).sqrt();
-            let lift = p.lift(i, j);
-            PatternSample {
-                height: (dome * lift).clamp(0.0, 1.0),
-                joint: 1.0 - smooth64(0.0, 0.03, radius - r),
+    }
+    p.sample_of(
+        1.0,
+        edge.max(0.0),
+        p.lift(ba.rem_euclid(n), bb.rem_euclid(n)),
+    )
+}
+
+/// The random point of grid cell `(a, b)` (any integers; the random part wraps to the tile).
+fn cell_point(p: &Pattern, a: i64, b: i64, n: i64) -> (f64, f64) {
+    let (wa, wb) = (a.rem_euclid(n), b.rem_euclid(n));
+    let (salt_x, salt_y) = SALT_CELL_POINT;
+    (
+        a as f64 + CELL_POINT_MIN + CELL_POINT_SPAN * p.rand(wa, wb, salt_x),
+        b as f64 + CELL_POINT_MIN + CELL_POINT_SPAN * p.rand(wa, wb, salt_y),
+    )
+}
+
+/// The cell `(a, b)` whose point is nearest to `(x, y)` among the 3 x 3 cells around it, and
+/// that point.
+fn nearest_cell_point(
+    x: f64,
+    y: f64,
+    point: &dyn Fn(i64, i64) -> (f64, f64),
+) -> (i64, i64, f64, f64) {
+    let (ix, iy) = (x.floor() as i64, y.floor() as i64);
+    let mut best = (f64::MAX, 0i64, 0i64, 0.0f64, 0.0f64);
+    for b in iy - 1..=iy + 1 {
+        for a in ix - 1..=ix + 1 {
+            let (px, py) = point(a, b);
+            let d2 = (px - x) * (px - x) + (py - y) * (py - y);
+            if d2 < best.0 {
+                best = (d2, a, b, px, py);
             }
         }
-        Kind::Weave => {
-            let n = (n + (n & 1)).max(2);
-            let (x, y) = (u * n as f64, v * n as f64);
-            let (i, j) = (x.floor() as i64, y.floor() as i64);
-            let (fx, fy) = (x - i as f64, y - j as f64);
-            let ph = p.edge(fy.min(1.0 - fy));
-            let pv = p.edge(fx.min(1.0 - fx));
-            let sj = if j.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
-            let si = if i.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
-            let pi = std::f64::consts::PI;
-            let level_h = 0.7 + 0.3 * fmath::sin64(pi * x) * sj;
-            let level_v = 0.7 - 0.3 * fmath::sin64(pi * y) * si;
-            let lh = 1.0 - 0.5 * p.jitter * p.rand(j.rem_euclid(n), 0, 0x5A00);
-            let lv = 1.0 - 0.5 * p.jitter * p.rand(i.rem_euclid(n), 1, 0x5A00);
-            PatternSample {
-                height: (level_h * ph * lh).max(level_v * pv * lv).clamp(0.0, 1.0),
-                joint: 1.0 - ph.max(pv),
+    }
+    let (_, a, b, px, py) = best;
+    (a, b, px, py)
+}
+
+/// Hexagons with unit width: an even number of rows of about `n` hexes each.
+fn hex(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let rows = {
+        let r = (2.0 * n as f64 / 3f64.sqrt()).round() as i64;
+        (r + (r & 1)).max(2)
+    };
+    let x = u * n as f64;
+    let yr = v * rows as f64;
+    let y = yr * SQRT3_2;
+    let j0 = yr.floor() as i64;
+    let mut best = (f64::MAX, 0i64, 0i64, 0.0f64, 0.0f64);
+    for j in j0 - 1..=j0 + 1 {
+        let off = 0.5 * (j.rem_euclid(2)) as f64;
+        let cy = (j as f64 + 0.5) * SQRT3_2;
+        let i0 = (x - off).floor() as i64;
+        for i in i0 - 1..=i0 + 1 {
+            let cx = i as f64 + 0.5 + off;
+            let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+            if d2 < best.0 {
+                best = (d2, i, j, x - cx, y - cy);
             }
         }
+    }
+    let (_, i, j, dx, dy) = best;
+    // Hex distance from the centre: the largest projection on the three edge normals.
+    let m = dx
+        .abs()
+        .max((0.5 * dx + SQRT3_2 * dy).abs())
+        .max((-0.5 * dx + SQRT3_2 * dy).abs());
+    p.sample_of(1.0, 0.5 - m, p.lift(i.rem_euclid(n), j.rem_euclid(rows)))
+}
+
+/// `n` stripes across `u`.
+fn stripes(p: &Pattern, u: f64, n: i64) -> PatternSample {
+    let x = u * n as f64;
+    let i = (x.floor() as i64).clamp(0, n - 1);
+    let f = x - i as f64;
+    p.sample_of(1.0, f.min(1.0 - f), p.lift(i, 0))
+}
+
+/// One round dome per cell.
+fn studs(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let ((i, j), (x, y)) = grid_cell(u, v, n);
+    let (dx, dy) = (x - i as f64 - 0.5, y - j as f64 - 0.5);
+    let r = (dx * dx + dy * dy).sqrt();
+    let dome = (1.0 - (r / STUD_RADIUS) * (r / STUD_RADIUS))
+        .max(0.0)
+        .sqrt();
+    let lift = p.lift(i, j);
+    PatternSample {
+        height: (dome * lift).clamp(0.0, 1.0),
+        joint: 1.0 - smooth64(0.0, STUD_EDGE, STUD_RADIUS - r),
+    }
+}
+
+/// Over-under weave: horizontal and vertical strands that rise and fall in turn.
+fn weave(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
+    let n = (n + (n & 1)).max(2);
+    let (x, y) = (u * n as f64, v * n as f64);
+    let (i, j) = (x.floor() as i64, y.floor() as i64);
+    let (fx, fy) = (x - i as f64, y - j as f64);
+    let ph = p.edge(fy.min(1.0 - fy));
+    let pv = p.edge(fx.min(1.0 - fx));
+    let sj = if j.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
+    let si = if i.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
+    let pi = std::f64::consts::PI;
+    let level_h = WEAVE_MID + WEAVE_SWING * fmath::sin64(pi * x) * sj;
+    let level_v = WEAVE_MID - WEAVE_SWING * fmath::sin64(pi * y) * si;
+    let lh = 1.0 - 0.5 * p.jitter * p.rand(j.rem_euclid(n), 0, SALT_WEAVE_STRAND);
+    let lv = 1.0 - 0.5 * p.jitter * p.rand(i.rem_euclid(n), 1, SALT_WEAVE_STRAND);
+    PatternSample {
+        height: (level_h * ph * lh).max(level_v * pv * lv).clamp(0.0, 1.0),
+        joint: 1.0 - ph.max(pv),
     }
 }
 

@@ -18,12 +18,22 @@
 //!   the CPU's order.
 //!
 //! Every kind (fBm, ridged, billow, cellular), basis (gradient, value, simplex) and cell value
-//! (nearest, second nearest, edge), with and without warp, runs on the GPU. The results are not
+//! (nearest, second nearest, edge), with and without warp, with and without the octave fade
+//! (HR7), runs on the GPU. The octave fade is host work: [`Settings::plan`] fades the plan for
+//! the pixel size of the request (`FbmPlan::faded`), so the octave records carry the faded
+//! amplitudes (f32 bits), the skipped octaves are not sent, and the mean of the faded part of
+//! the terms goes to the shader as the header word `bias`. The results are not
 //! bit-equal to the CPU (a GPU may fuse a multiply and an add, and `sqrt` is not exact), but
 //! within [`GpuTol::SMOOTH`] (2e-5 of the world height range) of it.
 //!
 //! # What runs on the CPU instead ([`NoiseKernel::supports`] is false)
 //!
+//! - **The kinds and the cell value of HR12** ([`CPU_ONLY_KINDS`]: Damped ridged, Damped
+//!   turbulence, Exponential; [`CPU_ONLY_CELL_VALUES`]: Exact edge). The kernel has no WGSL for
+//!   them, so with Auto and with GPU preferred they run on the CPU (`CpuReason::Unsupported`),
+//!   without an error or a notice. A port is possible: their sums use the same fixed-point
+//!   lattice steps; the damped turbulence adds a per-octave displacement and the exact edge a
+//!   second pass over the cells.
 //! - **Strong warp on fine detail.** A warp moves the position by `warp x n`, where `n` is a
 //!   noise in `-1..1` computed in f32. A difference of a few last bits of `n` moves the
 //!   position by up to about `warp x 2^-20` metres, and the height then changes by that distance
@@ -58,6 +68,7 @@
 //! sends jobs of at least 512 x 512 px (`MIN_PX_SOURCE`) to the GPU until GP2's calibration
 //! measures the real costs.
 
+use crate::invalid;
 use terrane_core::ctx::{EvalCtx, LevelInfo, Quality};
 use terrane_core::error::NodeError;
 use terrane_core::field::{FieldKind, Unit};
@@ -95,8 +106,21 @@ pub const MAX_OCTAVES: i64 = 16;
 /// Scale of F2 for the `second` cellular value (`terrane_pack_basic::noise::CELL_F2_SCALE`).
 pub const CELL_F2_SCALE: f32 = 0.625;
 
+/// Kinds of the node that the kernel declines (HR12: CPU only).
+pub const CPU_ONLY_KINDS: &[&str] = &["damped_ridged", "damped_turbulence", "exponential"];
+/// Cell values of the cellular kind that the kernel declines (HR12: CPU only).
+pub const CPU_ONLY_CELL_VALUES: &[&str] = &["exact_edge"];
+
+/// True when the parameters choose a kind or cell value without a GPU port.
+pub fn is_cpu_only(p: &Params) -> bool {
+    let kind = p.choice("kind").unwrap_or("");
+    CPU_ONLY_KINDS.contains(&kind)
+        || (kind == "cellular"
+            && CPU_ONLY_CELL_VALUES.contains(&p.choice("cell_value").unwrap_or("")))
+}
+
 /// Words of the uniform header (`NoiseHeader` in the WGSL).
-pub const HEADER_WORDS: usize = 24;
+pub const HEADER_WORDS: usize = 28;
 /// Words of the DIR2 table at the start of the table buffer.
 pub const DIR_WORDS: usize = 32;
 /// Words of one octave record.
@@ -126,12 +150,16 @@ static HEIGHT_OUT: &[GpuOutput] = &[GpuOutput {
     tol: GpuTol::SMOOTH,
 }];
 
-/// The kernel spec of `basic.noise`: impl_version 1 of the node, kernel version 1.
+/// The kernel spec of `basic.noise`: impl_version 1 of the node, kernel version 2 (HR7: the
+/// octave fade, the header word `bias`).
 pub static NOISE_KSPEC: GpuKernelSpec = GpuKernelSpec {
     outputs: HEIGHT_OUT,
     min_px: MIN_PX_SOURCE,
-    ..GpuKernelSpec::new("basic.noise", 1, 1)
+    ..GpuKernelSpec::new("basic.noise", 1, KERNEL_VERSION)
 };
+
+/// The version of this kernel: 2 since the octave fade (HR7).
+pub const KERNEL_VERSION: u32 = 2;
 
 /// The noise kind (option ids of the node's `kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,45 +170,103 @@ pub enum Kind {
     Cellular = 3,
 }
 
+/// The value of a cellular cell (option ids of the node's `cell_value`; header word
+/// [`H_CELL_VALUE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellValue {
+    /// Distance to the nearest feature point.
+    Nearest = 0,
+    /// Distance to the second nearest feature point.
+    Second = 1,
+    /// Distance to the edge between the two nearest cells.
+    Edge = 2,
+    /// The exact edge distance: CPU only, never sent to the GPU.
+    ExactEdge = 3,
+}
+
 /// The settings the kernel reads from the node's parameters, the same way the node reads them
 /// (`terrane_pack_basic::noise::NoiseSettings::from_params`; the tests compare both).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub kind: Kind,
     pub fbm: Fbm,
-    /// 0 nearest, 1 second nearest, 2 edge.
-    pub cell_value: u32,
+    pub cell_value: CellValue,
     pub jitter: f32,
     pub warp: Option<Warp>,
     pub amplitude: f32,
     pub base: f32,
+    /// The octave fade (HR7): fade the octaves shorter than 2 pixels of the request.
+    pub octave_fade: bool,
 }
 
 fn bad(id: &str, v: &str) -> NodeError {
     NodeError::bad_param(id, format!("unknown option `{v}`"))
 }
 
+/// Lacunarity of the warp fBm: the same value as `warp_fbm` of `terrane_pack_basic::noise`.
+const WARP_LACUNARITY: f32 = 2.0;
+/// Roughness (gain per octave) of the warp fBm: the same value as `warp_fbm` of
+/// `terrane_pack_basic::noise`.
+const WARP_ROUGHNESS: f32 = 0.5;
+
+fn parse_kind(p: &Params) -> Result<Kind, NodeError> {
+    Ok(match p.choice("kind")? {
+        "fbm" => Kind::Fbm,
+        "ridged" => Kind::Ridged,
+        "billow" => Kind::Billow,
+        "cellular" => Kind::Cellular,
+        k => return Err(bad("kind", k)),
+    })
+}
+
+fn parse_basis(p: &Params) -> Result<Basis, NodeError> {
+    Ok(match p.choice("basis")? {
+        "gradient" => Basis::Gradient,
+        "value" => Basis::Value,
+        "simplex" => Basis::Simplex,
+        b => return Err(bad("basis", b)),
+    })
+}
+
+fn parse_cell_value(p: &Params) -> Result<CellValue, NodeError> {
+    Ok(match p.choice("cell_value")? {
+        "nearest" => CellValue::Nearest,
+        "second" => CellValue::Second,
+        "edge" => CellValue::Edge,
+        // CPU only: `supports` declines it for the cellular kind before the WGSL could
+        // see it; other kinds ignore the cell value
+        "exact_edge" => CellValue::ExactEdge,
+        c => return Err(bad("cell_value", c)),
+    })
+}
+
+/// The domain warp of `warp_m` metres (`None` when it is off), as the node builds it.
+fn warp_settings(key: NoiseKey, period: f32, warp_m: f32) -> Result<Option<Warp>, NodeError> {
+    if warp_m <= 0.0 {
+        return Ok(None);
+    }
+    let wf = Fbm::new(
+        key.with_salt(WARP_SALT),
+        Basis::Gradient,
+        FbmMode::Standard,
+        period,
+        WARP_OCTAVES,
+        WARP_LACUNARITY,
+        WARP_ROUGHNESS,
+    )?;
+    Ok(Some(Warp::new(&wf, warp_m, 1)?))
+}
+
 impl Settings {
     /// Reads the settings; `node_seed` is `ctx.seed()`.
     pub fn from_params(p: &Params, node_seed: u64) -> Result<Self, NodeError> {
-        let kind = match p.choice("kind")? {
-            "fbm" => Kind::Fbm,
-            "ridged" => Kind::Ridged,
-            "billow" => Kind::Billow,
-            "cellular" => Kind::Cellular,
-            k => return Err(bad("kind", k)),
-        };
+        let kind = parse_kind(p)?;
         let mode = match kind {
             Kind::Ridged => FbmMode::Ridged,
             Kind::Billow => FbmMode::Billow,
             _ => FbmMode::Standard,
         };
-        let basis = match p.choice("basis")? {
-            "gradient" => Basis::Gradient,
-            "value" => Basis::Value,
-            "simplex" => Basis::Simplex,
-            b => return Err(bad("basis", b)),
-        };
+        let basis = parse_basis(p)?;
         let key = NoiseKey::new(combine_seeds(node_seed, p.seed("seed")?), SALT);
         let period = p.float32("period")?;
         let octaves = p.int("octaves")?.clamp(1, MAX_OCTAVES) as u32;
@@ -193,27 +279,8 @@ impl Settings {
             p.float32("lacunarity")?,
             p.float32("roughness")?,
         )?;
-        let cell_value = match p.choice("cell_value")? {
-            "nearest" => 0,
-            "second" => 1,
-            "edge" => 2,
-            c => return Err(bad("cell_value", c)),
-        };
-        let warp_m = p.float32("warp")?;
-        let warp = if warp_m > 0.0 {
-            let wf = Fbm::new(
-                key.with_salt(WARP_SALT),
-                Basis::Gradient,
-                FbmMode::Standard,
-                period,
-                WARP_OCTAVES,
-                2.0,
-                0.5,
-            )?;
-            Some(Warp::new(&wf, warp_m, 1)?)
-        } else {
-            None
-        };
+        let cell_value = parse_cell_value(p)?;
+        let warp = warp_settings(key, period, p.float32("warp")?)?;
         let amplitude = p.float32("amplitude")?;
         let base = p.float32("base")?;
         if !(amplitude.is_finite() && base.is_finite()) {
@@ -233,6 +300,18 @@ impl Settings {
             warp,
             amplitude,
             base,
+            octave_fade: p.bool("octave_fade")?,
+        })
+    }
+
+    /// The plan of the sum for pixels of `px_q` metres (Q32.32): faded when `octave_fade` is on
+    /// and the kind is a sum (`terrane_pack_basic::noise::NoiseSettings::plan`).
+    pub fn plan(&self, px_q: u64) -> Result<FbmPlan, NodeError> {
+        let plan = self.fbm.plan()?;
+        Ok(if self.octave_fade && self.kind != Kind::Cellular {
+            plan.faded(px_q)
+        } else {
+            plan
         })
     }
 }
@@ -258,42 +337,65 @@ pub fn warp_error(s: &Settings, plan: &FbmPlan) -> f32 {
     w.amp_m.abs() * WARP_POS_ERR * slope
 }
 
-/// The uniform header (24 words; the layout of `NoiseHeader` in the WGSL).
+// Word offsets of the uniform header: the `H_*` constants of `NoiseHeader` in the WGSL.
+/// First of the two words of the first sample's x index (i64).
+const H_IX0: usize = 0;
+/// First of the two words of the first sample's y index (i64).
+const H_IY0: usize = 2;
+/// First of the two words of the pixel size (Q32.32 metres).
+const H_PXQ: usize = 4;
+const H_KIND: usize = 6;
+const H_BASIS: usize = 7;
+const H_OCTAVES: usize = 8;
+const H_NORM: usize = 9;
+const H_AMPLITUDE: usize = 10;
+const H_BASE: usize = 11;
+const H_JITTER: usize = 12;
+const H_CELL_VALUE: usize = 13;
+/// 1 when the warp is on.
+const H_WARP: usize = 14;
+const H_WARP_AMP: usize = 15;
+const H_WARP_OCTAVES: usize = 16;
+const H_WARP_NORM_X: usize = 17;
+const H_WARP_NORM_Y: usize = 18;
+const H_G2: usize = 19;
+const H_SIMPLEX_SCALE: usize = 20;
+const H_GRADIENT_SCALE: usize = 21;
+const H_CELL_F2_SCALE: usize = 22;
+const H_SALT_Y: usize = 23;
+const H_BIAS: usize = 24;
+
+/// The uniform header (28 words; the layout of `NoiseHeader` in the WGSL; words 25..28 unused).
 pub fn header(s: &Settings, plan: &FbmPlan, grid: &Grid) -> [u32; HEADER_WORDS] {
     let mut h = [0u32; HEADER_WORDS];
-    let [x0, x1] = u64_words(grid.ix0 as u64);
-    let [y0, y1] = u64_words(grid.iy0 as u64);
-    let [p0, p1] = u64_words(grid.px_q);
-    h[0] = x0;
-    h[1] = x1;
-    h[2] = y0;
-    h[3] = y1;
-    h[4] = p0;
-    h[5] = p1;
-    h[6] = s.kind as u32;
-    h[7] = match s.fbm.basis {
+    h[H_IX0..H_IX0 + 2].copy_from_slice(&u64_words(grid.ix0 as u64));
+    h[H_IY0..H_IY0 + 2].copy_from_slice(&u64_words(grid.iy0 as u64));
+    h[H_PXQ..H_PXQ + 2].copy_from_slice(&u64_words(grid.px_q));
+    h[H_KIND] = s.kind as u32;
+    h[H_BASIS] = match s.fbm.basis {
         Basis::Value => 0,
         Basis::Gradient => 1,
         Basis::Simplex => 2,
     };
-    h[8] = plan.octaves.len() as u32;
-    h[9] = plan.norm.to_bits();
-    h[10] = s.amplitude.to_bits();
-    h[11] = s.base.to_bits();
-    h[12] = s.jitter.to_bits();
-    h[13] = s.cell_value;
+    h[H_OCTAVES] = plan.octaves.len() as u32;
+    h[H_NORM] = plan.norm.to_bits();
+    h[H_AMPLITUDE] = s.amplitude.to_bits();
+    h[H_BASE] = s.base.to_bits();
+    h[H_JITTER] = s.jitter.to_bits();
+    h[H_CELL_VALUE] = s.cell_value as u32;
     if let Some(w) = &s.warp {
-        h[14] = 1;
-        h[15] = w.amp_m.to_bits();
-        h[16] = w.x.octaves.len() as u32;
-        h[17] = w.x.norm.to_bits();
-        h[18] = w.y.norm.to_bits();
+        h[H_WARP] = 1;
+        h[H_WARP_AMP] = w.amp_m.to_bits();
+        h[H_WARP_OCTAVES] = w.x.octaves.len() as u32;
+        h[H_WARP_NORM_X] = w.x.norm.to_bits();
+        h[H_WARP_NORM_Y] = w.y.norm.to_bits();
     }
-    h[19] = simplex::G2.to_bits();
-    h[20] = simplex::SCALE2.to_bits();
-    h[21] = gradient::SCALE2.to_bits();
-    h[22] = CELL_F2_SCALE.to_bits();
-    h[23] = cellular::SALT_Y;
+    h[H_G2] = simplex::G2.to_bits();
+    h[H_SIMPLEX_SCALE] = simplex::SCALE2.to_bits();
+    h[H_GRADIENT_SCALE] = gradient::SCALE2.to_bits();
+    h[H_CELL_F2_SCALE] = CELL_F2_SCALE.to_bits();
+    h[H_SALT_Y] = cellular::SALT_Y;
+    h[H_BIAS] = plan.bias.to_bits();
     h
 }
 
@@ -345,18 +447,14 @@ fn header_bytes(h: &[u32; HEADER_WORDS]) -> Vec<u8> {
     h.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-fn invalid(e: impl std::fmt::Display) -> GpuError {
-    GpuError::Validation(e.to_string())
-}
-
 /// The noise on `r` on the GPU: one dispatch over the region, then the readback.
 pub fn render(
     gx: &mut dyn GpuCtx,
     r: Region,
     s: &Settings,
 ) -> Result<terrane_core::field::Field, GpuError> {
-    let plan = s.fbm.plan().map_err(invalid)?;
     let grid = Grid::from_region(&r).map_err(invalid)?;
+    let plan = s.plan(grid.px_q).map_err(invalid)?;
     let tab = gx.upload_raw(&table(s, &plan))?;
     let out = gx.alloc(r.w, r.h, 1)?;
     let prog = gx.program(
@@ -383,8 +481,12 @@ impl GpuKernel for NoiseKernel {
         &NOISE_KSPEC
     }
 
-    /// False for settings the CPU refuses and for strong warps on fine detail (module docs).
+    /// False for the CPU-only kinds, for settings the CPU refuses and for strong warps on fine
+    /// detail (module docs).
     fn supports(&self, p: &Params, _q: Quality, _l: LevelInfo, _c: &GpuCaps) -> bool {
+        if is_cpu_only(p) {
+            return false;
+        }
         let Ok(s) = Settings::from_params(p, 0) else {
             return false;
         };
@@ -434,8 +536,8 @@ mod tests {
             assert!(!code.contains(bad), "{bad}");
         }
         // the header size of the WGSL struct
-        assert!(NOISE_WGSL.contains("array<vec4<u32>, 6>"));
-        assert_eq!(HEADER_WORDS, 6 * 4);
+        assert!(NOISE_WGSL.contains("array<vec4<u32>, 7>"));
+        assert_eq!(HEADER_WORDS, 7 * 4);
     }
 
     fn params(kind: &str, warp: f64) -> Params {
@@ -469,11 +571,151 @@ mod tests {
                 assert_eq!(a.amplitude, b.amplitude);
                 assert_eq!(a.base, b.base);
                 assert_eq!(a.kind as u32, b.kind as u32);
+                assert_eq!(a.octave_fade, b.octave_fade);
+                // the same faded plan for every pixel size
+                for fade in [false, true] {
+                    let mut a = a.clone();
+                    let mut b = b.clone();
+                    a.octave_fade = fade;
+                    b.octave_fade = fade;
+                    for px_q in [1u64 << 32, 16 << 32, 64 << 32, 1000 << 32] {
+                        assert_eq!(a.plan(px_q).unwrap(), b.plan(px_q).unwrap());
+                    }
+                }
             }
         }
         let bad = params("x", 0.0);
         assert!(Settings::from_params(&bad, 0).is_err());
         assert!(!NOISE_KERNEL.supports(&bad, Quality::Preview, LevelInfo::FINAL, &caps()));
+    }
+
+    #[test]
+    fn declines_the_cpu_only_kinds_and_cell_values() {
+        let c = caps();
+        let (q, l) = (Quality::Final, LevelInfo::FINAL);
+        // every option of the node is either ported or declined
+        let options = |id: &str| match terrane_pack_basic::noise::SPEC
+            .params
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.kind)
+        {
+            Some(terrane_core::params::ParamKind::Enum { options, .. }) => options,
+            _ => &[],
+        };
+        for (kind, _) in options("kind") {
+            let p = params(kind, 0.0);
+            let declined = CPU_ONLY_KINDS.contains(kind);
+            assert_eq!(NOISE_KERNEL.supports(&p, q, l, &c), !declined, "{kind}");
+            assert_eq!(is_cpu_only(&p), declined, "{kind}");
+        }
+        for (cv, _) in options("cell_value") {
+            let p = params("cellular", 0.0).with("cell_value", ParamValue::Enum((*cv).into()));
+            let declined = CPU_ONLY_CELL_VALUES.contains(cv);
+            assert_eq!(NOISE_KERNEL.supports(&p, q, l, &c), !declined, "{cv}");
+            // the cell value only matters for the cellular kind
+            let fbm = params("fbm", 0.0).with("cell_value", ParamValue::Enum((*cv).into()));
+            assert!(NOISE_KERNEL.supports(&fbm, q, l, &c), "{cv}");
+        }
+        assert_eq!(options("kind").len(), 7);
+        assert_eq!(options("cell_value").len(), 4);
+    }
+
+    #[test]
+    fn cpu_only_lists_match_the_node() {
+        use terrane_core::params::{ParamValue, Params};
+        use terrane_pack_basic::noise::{NoiseSettings, SPEC};
+        for kind in CPU_ONLY_KINDS {
+            let p = Params::defaults(SPEC.params).with("kind", ParamValue::Enum((*kind).into()));
+            assert!(
+                NoiseSettings::from_params(&p, 0).unwrap().is_cpu_only(),
+                "{kind}"
+            );
+        }
+        for cv in CPU_ONLY_CELL_VALUES {
+            let p = Params::defaults(SPEC.params)
+                .with("kind", ParamValue::Enum("cellular".into()))
+                .with("cell_value", ParamValue::Enum((*cv).into()));
+            assert!(
+                NoiseSettings::from_params(&p, 0).unwrap().is_cpu_only(),
+                "{cv}"
+            );
+        }
+    }
+
+    /// The new kinds through the engine on the test device (lavapipe here) with Auto and with
+    /// GPU preferred, both strict: no error, CPU-tagged, no GPU job, the CPU's bits. Skipped
+    /// without a device. A 512 x 512 request so that Auto's cost rule would choose the GPU.
+    #[test]
+    fn auto_and_gpu_preferred_run_the_cpu_only_kinds_on_the_cpu() {
+        use std::sync::Arc;
+        use terrane_core::eval::backend::BackendTag;
+        use terrane_core::eval::budget::Budget;
+        use terrane_core::eval::engine::Engine;
+        use terrane_core::eval::exec::ParallelExecutor;
+        use terrane_core::eval::request::{CancelToken, DEFAULT_CONTEXT_RES, EvalOpts};
+        use terrane_core::gpu::cost::StaticCost;
+        use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
+        use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeDoc, PortRef};
+        use terrane_core::registry::Registry;
+        use terrane_core::world::WorldInfo;
+        use terrane_testkit_gpu::faulty::FaultyExecutor;
+        use terrane_testkit_gpu::runner;
+
+        let _serial = runner::serial();
+        let Some(device) = runner::device() else {
+            println!("skipped: no GPU device");
+            return;
+        };
+        let mut reg = Registry::new();
+        terrane_pack_basic::register(&mut reg);
+        let reg = Arc::new(reg);
+        // a fresh engine per run, so that no result comes from a cache
+        let engine =
+            || ParallelExecutor::new(Arc::new(Engine::new(reg.clone(), Budget::new(1 << 30))));
+        let base = EvalOpts {
+            world: WorldInfo::default(),
+            threads: runner::eval_threads(),
+            ..EvalOpts::build(DEFAULT_CONTEXT_RES)
+        };
+        let r = Region::on_grid(16.0, -40, 25, 512, 512);
+        let mut cases: Vec<Params> = CPU_ONLY_KINDS.iter().map(|k| params(k, 0.0)).collect();
+        cases.push(
+            params("cellular", 0.0).with("cell_value", ParamValue::Enum("exact_edge".into())),
+        );
+        for p in cases {
+            let mut g = GraphDoc::new();
+            let mut d = NodeDoc::new("basic.noise");
+            d.params = p.clone();
+            let id = g.add_node(d);
+            let g = GraphSnapshot::new(g, 0);
+            let port = PortRef::new(id, "height");
+            let cpu = engine().evaluate(&g, &port, r, &base, &CancelToken::new());
+            let cpu = cpu.result.unwrap();
+            for policy in [ComputePolicy::Auto, ComputePolicy::GpuPreferred] {
+                let mut k = GpuRegistry::for_nodes(&reg);
+                k.attach(&NOISE_KERNEL);
+                let fx =
+                    Arc::new(FaultyExecutor::new(device.clone()).with_selftest(SelfTest::Passed));
+                let setup = GpuSetup::new(fx.clone(), Arc::new(k), policy, Arc::new(StaticCost))
+                    .with_strict(true);
+                let o = EvalOpts {
+                    compute: Some(setup),
+                    ..base.clone()
+                };
+                let out = engine().evaluate(&g, &port, r, &o, &CancelToken::new());
+                let tags = out.exec.backends.get(&id).cloned().unwrap_or_default();
+                assert!(
+                    !tags.is_empty() && tags.iter().all(|t| *t == BackendTag::Cpu),
+                    "{policy:?} {p:?}: {tags:?}"
+                );
+                assert!(out.report.gpu_notices.is_empty());
+                assert!(fx.records().is_empty(), "{policy:?}: a GPU job ran");
+                let f = out.result.unwrap();
+                let (a, b) = (f.as_field().unwrap(), cpu.as_field().unwrap());
+                assert!(a.bits_eq(b), "{policy:?} {p:?}");
+            }
+        }
     }
 
     fn caps() -> GpuCaps {
@@ -505,7 +747,42 @@ mod tests {
         assert_eq!(h[8], 5);
         assert_eq!(h[14], 1);
         assert_eq!(h[16], WARP_OCTAVES);
+        assert_eq!(h[24], 0);
         assert_eq!(header_bytes(&h).len(), HEADER_WORDS * 4);
+    }
+
+    #[test]
+    fn octave_fade_sends_the_faded_plan() {
+        // 8 octaves of 4000 m on 64 m pixels: periods 62.5 ... 0.49 pixels, the octaves of
+        // 0.98 pixels and less are skipped, the one of 1.95 pixels is faded a little
+        let p = params("ridged", 0.0).with("octave_fade", ParamValue::Bool(true));
+        let s = Settings::from_params(&p, 3).unwrap();
+        let r = Region::on_grid(64.0, 0, 0, 8, 8);
+        let g = Grid::from_region(&r).unwrap();
+        let plan = s.plan(g.px_q).unwrap();
+        let full = s.fbm.plan().unwrap();
+        assert_eq!(plan.octaves.len(), 6);
+        assert!(plan.octaves[5].amp < full.octaves[5].amp);
+        assert_eq!(plan.octaves[4].amp, full.octaves[4].amp);
+        assert_ne!(plan.bias, 0.0);
+        let h = header(&s, &plan, &g);
+        assert_eq!(h[8], 6);
+        assert_eq!(f32::from_bits(h[24]), plan.bias);
+        let t = table(&s, &plan);
+        assert_eq!(t.len(), DIR_WORDS + 6 * RECORD_WORDS);
+        assert_eq!(
+            f32::from_bits(t[DIR_WORDS + 5 * RECORD_WORDS + 12]),
+            plan.octaves[5].amp
+        );
+        // cellular ignores it
+        let c = Settings::from_params(
+            &params("cellular", 0.0).with("octave_fade", ParamValue::Bool(true)),
+            3,
+        )
+        .unwrap();
+        assert_eq!(c.plan(g.px_q).unwrap(), c.fbm.plan().unwrap());
+        // the kernel spec carries the new kernel version
+        assert_eq!(NOISE_KSPEC.kernel_version, 2);
     }
 
     #[test]

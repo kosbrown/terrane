@@ -5,11 +5,16 @@
 //! Conventions: `u` runs from 0 at the footprint edge to 1 at its centre; `n` is the position in
 //! the footprint frame divided by the footprint radii (the footprint fills `|n| <= 1`); a
 //! normalised signed distance is negative inside and -1 at the centre.
+//!
+//! The cell lattices of Plate Field and Basalt Columns ([`cells`]) are hashed here too: a
+//! jittered square grid and a hex lattice (Terrane's own code, the method of the form3d
+//! Pattern's hex tiles; packs do not share code).
 
 use terrane_core::ops::curve::CurveTable;
 use terrane_core::ops::fmath;
+use terrane_core::ops::hash::hash_unit;
 
-/// The 13 kinds (names approved in `docs/names.md`).
+/// The 18 kinds (names in `docs/names.md`; the last five, from Cirque on, were added by HR14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Peak,
@@ -24,6 +29,11 @@ pub enum Kind {
     Scarp,
     Dome,
     Spire,
+    Cirque,
+    ValleyHead,
+    Badlands,
+    PlateField,
+    BasaltColumns,
     Custom,
 }
 
@@ -41,6 +51,11 @@ pub const KIND_OPTIONS: &[(&str, &str)] = &[
     ("scarp", "Scarp"),
     ("dome", "Dome"),
     ("spire", "Spire"),
+    ("cirque", "Cirque"),
+    ("valley_head", "Valley Head"),
+    ("badlands", "Badlands"),
+    ("plate_field", "Plate Field"),
+    ("basalt_columns", "Basalt Columns"),
     ("custom", "Custom"),
 ];
 
@@ -54,7 +69,7 @@ pub enum DetailMode {
 
 impl Kind {
     /// Every kind, in the order of [`KIND_OPTIONS`].
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Peak,
         Kind::Range,
         Kind::Cone,
@@ -67,6 +82,11 @@ impl Kind {
         Kind::Scarp,
         Kind::Dome,
         Kind::Spire,
+        Kind::Cirque,
+        Kind::ValleyHead,
+        Kind::Badlands,
+        Kind::PlateField,
+        Kind::BasaltColumns,
         Kind::Custom,
     ];
 
@@ -118,6 +138,10 @@ impl Kind {
             Kind::Dome => Profile::Dome,
             Kind::Isle => Profile::Shield,
             Kind::Spire => Profile::Spire,
+            // Cirque: the outer flank of its back wall
+            Kind::Cirque => Profile::Bell,
+            Kind::ValleyHead | Kind::PlateField | Kind::BasaltColumns => Profile::Plateau,
+            Kind::Badlands => Profile::Dome,
             Kind::Custom => Profile::Custom,
         }
     }
@@ -125,7 +149,13 @@ impl Kind {
     /// The fractal sum of the kind's detail noise.
     pub fn detail_mode(self) -> DetailMode {
         match self {
-            Kind::Peak | Kind::Range | Kind::Isle | Kind::Spire | Kind::Cone => DetailMode::Ridged,
+            Kind::Peak
+            | Kind::Range
+            | Kind::Isle
+            | Kind::Spire
+            | Kind::Cone
+            | Kind::Cirque
+            | Kind::Badlands => DetailMode::Ridged,
             Kind::Rolling | Kind::Basin => DetailMode::Billow,
             _ => DetailMode::Standard,
         }
@@ -133,20 +163,43 @@ impl Kind {
 
     /// True if the kind has radial streaks (ridges, gullies, rays) around its centre.
     pub fn radial(self) -> bool {
-        matches!(self, Kind::Peak | Kind::Cone | Kind::Impact | Kind::Spire)
+        matches!(
+            self,
+            Kind::Peak | Kind::Cone | Kind::Impact | Kind::Spire | Kind::Badlands
+        )
     }
 
     /// Octaves of the radial streak noise.
     pub fn radial_octaves(self) -> u32 {
         match self {
             Kind::Peak => 1,
+            // Badlands: many rills running down the slope
+            Kind::Badlands => 4,
             _ => 2,
         }
     }
 
     /// True if the kind adds a fine derivative-damped detail layer.
     pub fn fine(self) -> bool {
-        matches!(self, Kind::Peak | Kind::Range)
+        matches!(self, Kind::Peak | Kind::Range | Kind::Badlands)
+    }
+
+    /// The period of the kind's first detail octave as a share of Detail scale. Badlands has a
+    /// high drainage density: its rills are much closer than the detail of the other kinds.
+    pub fn detail_period_factor(self) -> f32 {
+        match self {
+            Kind::Badlands => BADLANDS_DETAIL_FACTOR,
+            _ => 1.0,
+        }
+    }
+
+    /// The cell lattice of the kind, if it has one.
+    pub fn lattice(self) -> Option<Lattice> {
+        match self {
+            Kind::PlateField => Some(Lattice::Plates),
+            Kind::BasaltColumns => Some(Lattice::Hex),
+            _ => None,
+        }
     }
 
     /// Sideways bend of the long axis, as a share of the cross radius (Range and Gorge).
@@ -432,6 +485,208 @@ pub fn ridge01(v: f32, sharp: f32) -> f32 {
     fmath::powf(r, 0.5 + 1.5 * sat(sharp))
 }
 
+/// Badlands: the first detail octave at this share of Detail scale (dense rills).
+pub const BADLANDS_DETAIL_FACTOR: f32 = 0.3;
+/// Plate Field: plate spacing as a share of Detail scale.
+pub const PLATE_SPACING_FACTOR: f64 = 0.5;
+/// Basalt Columns: column spacing (centre to centre) as a share of Detail scale.
+pub const COLUMN_SPACING_FACTOR: f64 = 0.1;
+/// Salt of the cell hashes (sites and levels).
+pub const SALT_CELLS: u32 = 0x4c46_0007;
+/// Cells narrower than this many pixels lose their relief (it would only alias); the relief
+/// fades in up to twice this width.
+pub const CELL_FADE_PX: f64 = 3.0;
+/// Plate Field: plate sites sit in the middle `1 - 2 * PLATE_JITTER_MARGIN` of their grid cell,
+/// so a 5 x 5 search always finds the nearest site and every neighbour that shares an edge band.
+const PLATE_JITTER_MARGIN: f64 = 0.15;
+/// `sqrt(3) / 2`: row spacing of the hex lattice in units of the column spacing.
+const SQRT3_2: f64 = 0.866_025_403_784_438_6;
+
+/// A cell lattice: the plates of Plate Field or the hex columns of Basalt Columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lattice {
+    /// One site per square grid cell, jittered: irregular polygons (a Voronoi diagram).
+    Plates,
+    /// A regular hex lattice: centres at `(spacing * (i + (j mod 2) / 2), spacing * sqrt(3)/2 * j)`.
+    Hex,
+}
+
+impl Lattice {
+    /// Distance between neighbouring cells (metres) for a Detail scale (metres).
+    pub fn spacing(self, detail_scale: f64) -> f64 {
+        match self {
+            Lattice::Plates => detail_scale * PLATE_SPACING_FACTOR,
+            Lattice::Hex => detail_scale * COLUMN_SPACING_FACTOR,
+        }
+    }
+}
+
+/// The settings of one cell evaluation, fixed for a whole node evaluation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellGrid {
+    pub lattice: Lattice,
+    /// Distance between neighbouring cells, metres.
+    pub spacing: f64,
+    /// Half width (metres) of the band at a cell edge where the levels of the two cells blend:
+    /// the step between plates or columns. At least one pixel, so steps do not alias.
+    pub step_width: f64,
+    /// Width (metres) of the bevel at a column's rim (Hex only).
+    pub bevel_width: f64,
+    /// 0..1: how much relief the cells have at this pixel size.
+    pub fade: f32,
+    pub seed: u64,
+}
+
+impl CellGrid {
+    /// The grid of `lattice` for Detail scale `detail_scale` (metres), pixels of `px` metres,
+    /// Ridge sharpness `sharp` (0..1: sharper steps and bevels) and the node's seed.
+    pub fn new(lattice: Lattice, detail_scale: f64, px: f64, sharp: f32, seed: u64) -> Self {
+        let spacing = lattice.spacing(detail_scale).max(1e-3);
+        let soft = 1.0 - sat(sharp) as f64;
+        let (step, bevel) = match lattice {
+            Lattice::Plates => (0.012 + 0.05 * soft, 0.0),
+            Lattice::Hex => (0.015 + 0.035 * soft, 0.04 + 0.1 * soft),
+        };
+        let cells_px = spacing / px.max(1e-9);
+        Self {
+            lattice,
+            spacing,
+            step_width: (step * spacing).max(px),
+            bevel_width: (bevel * spacing).max(px),
+            fade: smooth01(((cells_px - CELL_FADE_PX) / CELL_FADE_PX) as f32),
+            seed,
+        }
+    }
+}
+
+/// What a pixel's character reads from the cell lattice.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CellSample {
+    /// The hashed level (0..1) of the nearest cell, blended with its neighbours' levels inside
+    /// the step band at the cell edges (continuous everywhere).
+    pub level: f32,
+    /// 0 on a cell edge, 1 from the bevel width inwards (smooth).
+    pub rim: f32,
+    /// 0..1: the relief of the cells at this pixel size ([`CellGrid::fade`]).
+    pub fade: f32,
+    /// Lattice indices of the nearest cell.
+    pub id: [i64; 2],
+}
+
+/// One candidate cell: its site, its lattice indices and its squared distance.
+#[derive(Clone, Copy, Debug, Default)]
+struct Site {
+    pos: [f64; 2],
+    id: [i64; 2],
+    d2: f64,
+}
+
+/// Most candidate sites of a lookup (the 5 x 5 plate search).
+const MAX_SITES: usize = 25;
+
+/// The cell sample at `p` (footprint-frame metres).
+///
+/// Levels blend by the difference of squared distances `d_i^2 - d_min^2`, which is continuous
+/// everywhere (also where three cells meet), so the steps have no seams or cracks: the weight
+/// of cell `i` is `(1 - t)^2` with `t = (d_i^2 - d_min^2) / (2 spacing step_width)` clamped to
+/// 0..1, about the distance to the bisector over the step width. Its slope is steepest on the
+/// edge, so a step is one ramp (no shelf in the middle).
+pub fn cells(g: &CellGrid, p: [f64; 2]) -> CellSample {
+    let mut sites = [Site::default(); MAX_SITES];
+    let n = match g.lattice {
+        Lattice::Plates => plate_sites(g, p, &mut sites),
+        Lattice::Hex => hex_sites(g, p, &mut sites),
+    };
+    let sites = &mut sites[..n];
+    for s in sites.iter_mut() {
+        let (dx, dy) = (p[0] - s.pos[0], p[1] - s.pos[1]);
+        s.d2 = dx * dx + dy * dy;
+    }
+    // the first of equal distances wins: a fixed order, so the result is deterministic
+    let mut near = sites[0];
+    for s in sites.iter() {
+        if s.d2 < near.d2 {
+            near = *s;
+        }
+    }
+    let level_of = |s: &Site| hash_unit(g.seed, SALT_CELLS, s.id[0], s.id[1], 2) as f64;
+    let blend_scale = 2.0 * g.spacing * g.step_width;
+    let (mut sum, mut weights) = (0.0f64, 0.0f64);
+    let mut edge = f64::INFINITY;
+    for s in sites.iter() {
+        let delta = s.d2 - near.d2;
+        if s.id != near.id {
+            let (sx, sy) = (s.pos[0] - near.pos[0], s.pos[1] - near.pos[1]);
+            let separation = (sx * sx + sy * sy).sqrt().max(1e-9);
+            edge = edge.min(delta / (2.0 * separation));
+        }
+        let t = (delta / blend_scale).clamp(0.0, 1.0);
+        let w = (1.0 - t) * (1.0 - t);
+        if w > 0.0 {
+            sum += w * level_of(s);
+            weights += w;
+        }
+    }
+    let rim = match g.lattice {
+        Lattice::Plates => 1.0,
+        Lattice::Hex => smooth01((edge / g.bevel_width) as f32),
+    };
+    CellSample {
+        level: (sum / weights) as f32,
+        rim,
+        fade: g.fade,
+        id: near.id,
+    }
+}
+
+/// The 5 x 5 jittered sites around `p`; returns their count.
+fn plate_sites(g: &CellGrid, p: [f64; 2], out: &mut [Site; MAX_SITES]) -> usize {
+    let c = g.spacing;
+    let (ci, cj) = ((p[0] / c).floor() as i64, (p[1] / c).floor() as i64);
+    let span = 1.0 - 2.0 * PLATE_JITTER_MARGIN;
+    let mut n = 0;
+    for j in cj - 2..=cj + 2 {
+        for i in ci - 2..=ci + 2 {
+            let jx = PLATE_JITTER_MARGIN + span * hash_unit(g.seed, SALT_CELLS, i, j, 0) as f64;
+            let jy = PLATE_JITTER_MARGIN + span * hash_unit(g.seed, SALT_CELLS, i, j, 1) as f64;
+            out[n] = Site {
+                pos: [(i as f64 + jx) * c, (j as f64 + jy) * c],
+                id: [i, j],
+                d2: 0.0,
+            };
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The hex centre of lattice indices `(i, j)` for a spacing `c`.
+pub fn hex_centre(i: i64, j: i64, c: f64) -> [f64; 2] {
+    let offset = 0.5 * j.rem_euclid(2) as f64;
+    [(i as f64 + offset) * c, j as f64 * SQRT3_2 * c]
+}
+
+/// The 3 x 3 hex centres around `p` (the nearest and every centre within 0.86 spacings);
+/// returns their count.
+fn hex_sites(g: &CellGrid, p: [f64; 2], out: &mut [Site; MAX_SITES]) -> usize {
+    let c = g.spacing;
+    let row = (p[1] / (SQRT3_2 * c)).floor() as i64;
+    let mut n = 0;
+    for j in row - 1..=row + 1 {
+        let offset = 0.5 * j.rem_euclid(2) as f64;
+        let col = (p[0] / c - offset).floor() as i64;
+        for i in col - 1..=col + 1 {
+            out[n] = Site {
+                pos: hex_centre(i, j, c),
+                id: [i, j],
+                d2: 0.0,
+            };
+            n += 1;
+        }
+    }
+    n
+}
+
 /// The noise values a pixel's character reads (each in about -1..1; zero when unused).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Noises {
@@ -445,114 +700,293 @@ pub struct Noises {
     pub fine: f32,
     /// Noise along the long axis (Range, Gorge): the crest rises and falls with it.
     pub along: f32,
+    /// The cell lattice sample (Plate Field, Basalt Columns).
+    pub cell: CellSample,
 }
 
 /// The kind's character: the landform height at one pixel as a share of `height` (before the
-/// kind's sign). `nx` is the footprint-frame x after asymmetry (Scarp's cliff runs across it).
+/// kind's sign). `n` is the footprint-frame position over the radii, x after asymmetry: Scarp's
+/// cliff runs across x, Cirque and Valley Head open towards +x.
+///
+/// The gains inside the per-kind functions are visual tuning of each kind's look.
 #[allow(clippy::too_many_arguments)]
 pub fn character(
     kind: Kind,
     prof: Profile,
     u: f32,
-    nx: f32,
+    n: [f32; 2],
     nz: &Noises,
     rough: f32,
     sharp: f32,
     curve: Option<&CurveTable>,
 ) -> f32 {
-    let r = sat(rough);
-    let pf = |x: f32| profile(prof, x, curve);
-    let rd = ridge01(nz.detail, sharp);
-    let rr = ridge01(nz.radial, sharp);
+    let px = Pixel {
+        prof,
+        curve,
+        u,
+        n,
+        nz,
+        r: sat(rough),
+        sharp,
+        rd: ridge01(nz.detail, sharp),
+        rr: ridge01(nz.radial, sharp),
+    };
+    let (u, r) = (px.u, px.r);
     match kind {
-        Kind::Peak | Kind::Range => {
-            let f = if kind == Kind::Range {
-                // a soft foot and a crest that rises and falls along the axis
-                pf(u) * smooth01(u / 0.35) * (0.8 + 0.2 * nz.along)
-            } else {
-                pf(u)
-            };
-            let k = if kind == Kind::Range { 0.65 } else { 0.45 };
-            let ridges = if kind == Kind::Peak {
-                // broad spurs from the summit, faded in away from it
-                let w = smooth01((nz.radial_w - 0.3) / 0.7);
-                rd + (ridge01(nz.radial, 0.0) - rd) * 0.35 * w
-            } else {
-                rd
-            };
-            f * (1.0 - k * r * (1.0 - ridges)) + 0.1 * r * f * nz.fine
+        Kind::Peak => px.peak(),
+        Kind::Range => px.range(),
+        Kind::Cone => px.cone(),
+        Kind::Tableland => px.tableland(),
+        Kind::Gorge => px.gorge(),
+        Kind::Basin => px.scaled_by_detail(0.15),
+        Kind::Impact => px.impact(),
+        Kind::Rolling => px.rolling(),
+        Kind::Isle => px.isle(),
+        Kind::Scarp => px.scarp(),
+        Kind::Dome => px.scaled_by_detail(0.05),
+        Kind::Spire => px.spire(),
+        Kind::Cirque => {
+            let outer = px.pf((u + 0.04 * r * nz.detail) / CIRQUE_CREST_U);
+            cirque(outer, u, n, nz, r, sharp)
         }
-        Kind::Cone => {
-            const CR: f32 = 0.16;
-            let f = if u <= 1.0 - CR || prof != Profile::Cone {
-                pf(u)
-            } else {
-                let v = (u - (1.0 - CR)) / CR;
-                pf(1.0 - CR) - 0.3 * (1.0 - (1.0 - v) * (1.0 - v))
-            };
-            let env = 4.0 * u * (1.0 - u);
-            f - 0.14 * r * (1.0 - rr) * env * nz.radial_w + 0.03 * r * nz.detail * f
-        }
-        Kind::Tableland => {
-            let u2 = sat(u + 0.12 * r * nz.detail);
-            let f = pf(u2);
-            let t = if f < 1.0 {
-                f + (terrace(f, 3.0, sharp) - f) * 0.6
-            } else {
-                f
-            };
-            t * (1.0 + 0.03 * r * nz.detail)
-        }
-        Kind::Gorge => {
-            let f = pf(u);
-            let t = f + (terrace(f, 5.0, sharp) - f) * 0.7;
-            t * (1.0 + 0.08 * r * nz.detail)
-        }
-        Kind::Basin => {
-            let f = pf(u);
-            f * (1.0 + 0.15 * r * nz.detail)
-        }
-        Kind::Impact => {
-            let h = pf(u);
-            // rays on the ejecta blanket: zero at the edge and inside the rim (u = 0.45)
-            let outside = smooth01(u / 0.2) * smooth01((0.47 - u) / 0.06);
-            h + 0.06 * r * rr * nz.radial_w * outside + 0.03 * r * nz.detail * h.abs()
-        }
-        Kind::Rolling => {
-            let f = pf(u);
-            let hills = sat(0.5 * (nz.detail + 1.0));
-            f * (1.0 - (0.5 + 0.45 * r) * (1.0 - hills))
-        }
-        Kind::Isle => {
-            const SHELF: f32 = 0.08;
-            let shelf = 0.03 * smooth01(u / SHELF);
-            let inner = pf(((u - SHELF) / (1.0 - SHELF)).max(0.0));
-            let f = shelf + 0.97 * inner;
-            f * (1.0 - 0.6 * r * (1.0 - rd) * smooth01(u / 0.3))
-        }
-        Kind::Scarp => {
-            let e = nx + 0.15 * r * nz.detail;
-            let w = 0.03 + 0.2 * (1.0 - sat(sharp));
-            let step = smooth01((w - e) / (2.0 * w));
-            let top = 1.0 - 0.35 * sat(-e);
-            let h = step * top;
-            let h = h + (terrace(h, 6.0, sharp) - h) * 0.5 * (1.0 - sat((-e - w) / 0.3));
-            h * pf(u) * (1.0 + 0.04 * r * nz.detail)
-        }
-        Kind::Dome => {
-            let f = pf(u);
-            f * (1.0 + 0.05 * r * nz.detail)
-        }
-        Kind::Spire => {
-            let f = pf(u);
-            let t = f + (terrace(f, 8.0, sharp) - f) * 0.5;
-            t * (1.0 - 0.35 * r * nz.radial_w * (1.0 - rr)) + 0.03 * r * nz.detail * t
-        }
-        Kind::Custom => {
-            let f = pf(u);
-            f * (1.0 + 0.2 * r * nz.detail)
-        }
+        Kind::ValleyHead => valley_head(px.pf(u), n, nz, r, sharp),
+        Kind::Badlands => px.badlands(),
+        Kind::PlateField => px.plate_field(),
+        Kind::BasaltColumns => px.basalt_columns(),
+        Kind::Custom => px.scaled_by_detail(0.2),
     }
+}
+
+/// Range: the share of `u` over which the soft foot rises.
+const RANGE_FOOT_U: f32 = 0.35;
+/// Peak and Badlands: the radial weight from which the spurs and streaks fade in (over the
+/// remaining 0.7).
+const SPUR_START: f32 = 0.3;
+/// Cone: the share of `u` at the top that the crater takes (Cone profile only).
+const CONE_CRATER_U: f32 = 0.16;
+/// Isle: the share of `u` of the shallow shelf around the island.
+const ISLE_SHELF_U: f32 = 0.08;
+
+/// The inputs of [`character`] at one pixel.
+struct Pixel<'a> {
+    prof: Profile,
+    curve: Option<&'a CurveTable>,
+    u: f32,
+    n: [f32; 2],
+    nz: &'a Noises,
+    /// Roughness, saturated.
+    r: f32,
+    sharp: f32,
+    /// Ridged detail and ridged radial noise (0..1).
+    rd: f32,
+    rr: f32,
+}
+
+impl Pixel<'_> {
+    /// The side-view profile at `x`.
+    fn pf(&self, x: f32) -> f32 {
+        profile(self.prof, x, self.curve)
+    }
+
+    /// Basin, Dome, Custom: the profile scaled by the detail noise with gain `gain`.
+    fn scaled_by_detail(&self, gain: f32) -> f32 {
+        let f = self.pf(self.u);
+        f * (1.0 + gain * self.r * self.nz.detail)
+    }
+
+    /// Peak: ridged detail with broad spurs from the summit, faded in away from it.
+    fn peak(&self) -> f32 {
+        let (r, nz, rd) = (self.r, self.nz, self.rd);
+        let f = self.pf(self.u);
+        let w = smooth01((nz.radial_w - SPUR_START) / 0.7);
+        let ridges = rd + (ridge01(nz.radial, 0.0) - rd) * 0.35 * w;
+        f * (1.0 - 0.45 * r * (1.0 - ridges)) + 0.1 * r * f * nz.fine
+    }
+
+    /// Range: a soft foot and a crest that rises and falls along the axis.
+    fn range(&self) -> f32 {
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let f = self.pf(u) * smooth01(u / RANGE_FOOT_U) * (0.8 + 0.2 * nz.along);
+        f * (1.0 - 0.65 * r * (1.0 - self.rd)) + 0.1 * r * f * nz.fine
+    }
+
+    /// Cone: a crater at the top (Cone profile) and radial gullies on the flanks.
+    fn cone(&self) -> f32 {
+        const CR: f32 = CONE_CRATER_U;
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let f = if u <= 1.0 - CR || self.prof != Profile::Cone {
+            self.pf(u)
+        } else {
+            let v = (u - (1.0 - CR)) / CR;
+            self.pf(1.0 - CR) - 0.3 * (1.0 - (1.0 - v) * (1.0 - v))
+        };
+        let env = 4.0 * u * (1.0 - u);
+        f - 0.14 * r * (1.0 - self.rr) * env * nz.radial_w + 0.03 * r * nz.detail * f
+    }
+
+    /// Tableland: three terraces below a ragged edge.
+    fn tableland(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let u2 = sat(self.u + 0.12 * r * nz.detail);
+        let f = self.pf(u2);
+        let t = if f < 1.0 {
+            f + (terrace(f, 3.0, self.sharp) - f) * 0.6
+        } else {
+            f
+        };
+        t * (1.0 + 0.03 * r * nz.detail)
+    }
+
+    /// Gorge: five terraces on the walls.
+    fn gorge(&self) -> f32 {
+        let f = self.pf(self.u);
+        let t = f + (terrace(f, 5.0, self.sharp) - f) * 0.7;
+        t * (1.0 + 0.08 * self.r * self.nz.detail)
+    }
+
+    /// Impact: rays on the ejecta blanket, zero at the edge and inside the rim (u = 0.45).
+    fn impact(&self) -> f32 {
+        let (u, r, nz) = (self.u, self.r, self.nz);
+        let h = self.pf(u);
+        let outside = smooth01(u / 0.2) * smooth01((0.47 - u) / 0.06);
+        h + 0.06 * r * self.rr * nz.radial_w * outside + 0.03 * r * nz.detail * h.abs()
+    }
+
+    /// Rolling hills: the detail noise cuts the profile into hills.
+    fn rolling(&self) -> f32 {
+        let f = self.pf(self.u);
+        let hills = sat(0.5 * (self.nz.detail + 1.0));
+        f * (1.0 - (0.5 + 0.45 * self.r) * (1.0 - hills))
+    }
+
+    /// Isle: a shallow shelf around a ridged island.
+    fn isle(&self) -> f32 {
+        const SHELF: f32 = ISLE_SHELF_U;
+        let u = self.u;
+        let shelf = 0.03 * smooth01(u / SHELF);
+        let inner = self.pf(((u - SHELF) / (1.0 - SHELF)).max(0.0));
+        let f = shelf + 0.97 * inner;
+        f * (1.0 - 0.6 * self.r * (1.0 - self.rd) * smooth01(u / 0.3))
+    }
+
+    /// Scarp: a terraced cliff across x.
+    fn scarp(&self) -> f32 {
+        let (r, nz, sharp) = (self.r, self.nz, self.sharp);
+        let e = self.n[0] + 0.15 * r * nz.detail;
+        let w = 0.03 + 0.2 * (1.0 - sat(sharp));
+        let step = smooth01((w - e) / (2.0 * w));
+        let top = 1.0 - 0.35 * sat(-e);
+        let h = step * top;
+        let h = h + (terrace(h, 6.0, sharp) - h) * 0.5 * (1.0 - sat((-e - w) / 0.3));
+        h * self.pf(self.u) * (1.0 + 0.04 * r * nz.detail)
+    }
+
+    /// Spire: eight terraces with radial grooves.
+    fn spire(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let f = self.pf(self.u);
+        let t = f + (terrace(f, 8.0, self.sharp) - f) * 0.5;
+        t * (1.0 - 0.35 * r * nz.radial_w * (1.0 - self.rr)) + 0.03 * r * nz.detail * t
+    }
+
+    /// Badlands: dense rills (ridged detail), turned down the slope by the radial streaks.
+    fn badlands(&self) -> f32 {
+        let (r, nz, sharp) = (self.r, self.nz, self.sharp);
+        let f = self.pf(self.u);
+        let rills = ridge01(nz.detail, sharp);
+        let downslope = smooth01((nz.radial_w - SPUR_START) / 0.7);
+        let crests = rills + (ridge01(nz.radial, sharp) - rills) * 0.5 * downslope;
+        f * (1.0 - (0.4 + 0.45 * r) * (1.0 - crests)) + 0.08 * r * f * nz.fine
+    }
+
+    /// Plate Field: plates of the cell lattice at their own levels.
+    fn plate_field(&self) -> f32 {
+        let (r, nz) = (self.r, self.nz);
+        let f = self.pf(self.u);
+        let spread = 0.4 + 0.6 * r;
+        let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
+        f * top * (1.0 + 0.01 * r * nz.detail)
+    }
+
+    /// Basalt Columns: columns of the cell lattice with a bevel groove at their rims.
+    fn basalt_columns(&self) -> f32 {
+        let nz = self.nz;
+        let f = self.pf(self.u);
+        let spread = 0.1 + 0.3 * self.r;
+        let top = 1.0 - spread * (1.0 - faded_level(&nz.cell));
+        let groove = COLUMN_GROOVE * (1.0 - nz.cell.rim) * nz.cell.fade;
+        f * (top - groove)
+    }
+}
+
+/// Basalt Columns: depth of the bevel groove at a column's rim, as a share of the height.
+pub const COLUMN_GROOVE: f32 = 0.04;
+/// Cirque: `u` of the crest of the back wall. On the back axis of the default ellipse the crest
+/// is 0.6 radii behind the centre, so the cirque length (lip to crest) is 1.6 radii: 4.8 km at
+/// the default Size of 3 km and Height of 1.5 km, a length to height ratio of 3.2 (Evans and
+/// Cox 1974 measured 2 to 3.5).
+pub const CIRQUE_CREST_U: f32 = 0.4;
+/// Cirque: width (in `u`) of the headwall, from the crest down to the floor. At the defaults it
+/// falls about 1.4 km over about 1.1 km; the measured median slope of the back wall is about
+/// 55 degrees (`tests/kinds.rs`; Evans and Cox 1974: steeper than 30 degrees).
+pub const CIRQUE_HEADWALL_U: f32 = 0.38;
+/// Cirque: level of the floor as a share of the height.
+pub const CIRQUE_FLOOR: f32 = 0.06;
+/// Valley Head: x (footprint units) of the closed, rounded head; the valley opens towards +x.
+pub const VALLEY_HEAD_X: f32 = -0.35;
+/// Valley Head: half width of the valley, footprint units.
+pub const VALLEY_HALF_WIDTH: f32 = 0.32;
+/// Valley Head: floor level at the head as a share of the height; it falls to 0 at the open end.
+pub const VALLEY_HEAD_FLOOR: f32 = 0.45;
+
+/// The cell level with its relief faded out where the cells are too small for the pixels.
+fn faded_level(c: &CellSample) -> f32 {
+    0.5 + (c.level - 0.5) * c.fade
+}
+
+/// Cirque: a basin with a high, curved back wall and an open lip (towards +x).
+///
+/// Shaped after the cirque measures of Evans and Cox 1974 (Area 6(2)): a length to height
+/// ratio of 2 to 3.5 and a headwall steeper than 30 degrees above a gentle floor. The back wall
+/// is full height at the back (-x), half height on the side arms, and gone at the lip; its
+/// outer flank follows the profile (`outer`, the profile at `u / crest`), its headwall drops
+/// concavely to the floor.
+fn cirque(outer: f32, u: f32, n: [f32; 2], nz: &Noises, r: f32, sharp: f32) -> f32 {
+    let radius = (n[0] * n[0] + n[1] * n[1]).sqrt();
+    let facing = if radius > 1e-6 { n[0] / radius } else { 0.0 };
+    // 1 at the back, 0.5 on the arms, 0 over the lip (within about 40 degrees of +x)
+    let back = smooth01((0.75 - facing) / 1.5);
+    let floor = CIRQUE_FLOOR * smooth01(u / 0.3) * (1.0 + 0.15 * r * nz.detail);
+    // a ragged crest line
+    let u_wall = u + 0.04 * r * nz.detail;
+    let wall = if u_wall <= CIRQUE_CREST_U {
+        outer
+    } else {
+        let t = sat((u_wall - CIRQUE_CREST_U) / CIRQUE_HEADWALL_U);
+        // concave headwall: steep under the crest, easing onto the floor
+        fmath::powf(1.0 - t, 1.25 + 0.5 * sat(sharp))
+    };
+    let gullies = 1.0 - 0.35 * r * (1.0 - ridge01(nz.detail, sharp));
+    floor + back * wall * gullies * (1.0 - CIRQUE_FLOOR)
+}
+
+/// Valley Head: high ground (the profile `mass`) cut by a valley with a closed, rounded
+/// amphitheatre head at [`VALLEY_HEAD_X`] that opens downhill towards +x; the floor falls from
+/// the head to the footprint edge.
+fn valley_head(mass: f32, n: [f32; 2], nz: &Noises, r: f32, sharp: f32) -> f32 {
+    let mass = mass * (1.0 + 0.04 * r * nz.detail);
+    let behind_head = (n[0] - VALLEY_HEAD_X).min(0.0);
+    let from_axis = (behind_head * behind_head + n[1] * n[1]).sqrt();
+    // a ragged wall line
+    let from_axis = from_axis + 0.12 * r * nz.detail * VALLEY_HALF_WIDTH;
+    let wall_width = VALLEY_HALF_WIDTH * (0.25 + 0.45 * (1.0 - sat(sharp)));
+    let cut = smooth01((VALLEY_HALF_WIDTH - from_axis) / wall_width);
+    // the floor leaves the head level (no crease) and runs out level at the open end
+    let down = smooth01((n[0] - VALLEY_HEAD_X) / (1.0 - VALLEY_HEAD_X));
+    let floor = VALLEY_HEAD_FLOOR * (1.0 - down) * (1.0 + 0.1 * r * nz.detail);
+    let walls = terrace(mass, 4.0, sharp);
+    let mass = mass + (walls - mass) * 0.3 * cut;
+    mass + (mass.min(floor) - mass) * cut
 }
 
 /// Blend weight from the metric signed distance `d` (negative inside): 1 at `-feather` and
@@ -607,7 +1041,8 @@ mod tests {
 
     #[test]
     fn options_and_ids_round_trip() {
-        assert_eq!(KIND_OPTIONS.len(), 13);
+        assert_eq!(KIND_OPTIONS.len(), 18);
+        assert_eq!(KIND_OPTIONS.len(), Kind::ALL.len());
         for k in Kind::ALL {
             assert_eq!(Kind::from_id(k.id()), Some(k));
             assert!(!k.label().is_empty());
@@ -768,19 +1203,206 @@ mod tests {
             radial_w: 1.0,
             fine: 0.3,
             along: -0.5,
+            cell: CellSample {
+                level: 0.2,
+                rim: 0.5,
+                fade: 1.0,
+                id: [0, 0],
+            },
         };
         for k in Kind::ALL {
             let p = k.default_profile();
             for i in 0..=50 {
                 let u = i as f32 / 50.0;
-                for nx in [-1.0, 0.0, 0.5] {
-                    let v = character(k, p, u, nx, &nz, 1.0, 1.0, None);
+                for n in [[-1.0, 0.0], [0.0, 0.3], [0.5, -0.2], [0.0, 0.0]] {
+                    let v = character(k, p, u, n, &nz, 1.0, 1.0, None);
                     assert!(v.is_finite() && v.abs() <= 1.5, "{k:?} u {u}: {v}");
                 }
             }
             // at the edge every kind but Impact is (nearly) flat
-            let e = character(k, p, 0.0, 0.0, &nz, 0.5, 0.5, None);
+            let e = character(k, p, 0.0, [0.0, 1.0], &nz, 0.5, 0.5, None);
             assert!(e.abs() < 0.05, "{k:?} edge {e}");
         }
+    }
+
+    fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
+        (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
+    }
+
+    fn grid(lattice: Lattice, px: f64) -> CellGrid {
+        CellGrid::new(lattice, 1500.0, px, 0.5, 7)
+    }
+
+    #[test]
+    fn hex_cells_find_the_nearest_centre() {
+        let g = grid(Lattice::Hex, 10.0);
+        assert_eq!(g.spacing, 150.0);
+        for k in 0..2000 {
+            let p = [
+                k as f64 * 37.3 - 30_000.0,
+                (k * k % 977) as f64 * 11.1 - 5000.0,
+            ];
+            let c = cells(&g, p);
+            let near = hex_centre(c.id[0], c.id[1], g.spacing);
+            let d = dist2(p, near).sqrt();
+            // no other centre of a wide search is nearer
+            for j in c.id[1] - 3..=c.id[1] + 3 {
+                for i in c.id[0] - 3..=c.id[0] + 3 {
+                    let q = hex_centre(i, j, g.spacing);
+                    let e = dist2(p, q).sqrt();
+                    assert!(e >= d - 1e-9, "{p:?}: {:?} nearer than {:?}", [i, j], c.id);
+                }
+            }
+            assert!(d <= g.spacing / 3f64.sqrt() + 1e-9);
+        }
+    }
+
+    #[test]
+    fn hex_cell_count_per_area_is_the_lattice_density() {
+        // A window of whole lattice periods (8 columns, 4 row pairs) holds 64 cells; sampling
+        // it finely finds that many distinct cells with their centre inside.
+        let g = grid(Lattice::Hex, 1.0);
+        let c = g.spacing;
+        let (w, h) = (8.0 * c, 8.0 * SQRT3_2 * c);
+        let (x0, y0) = (-0.21 * c, -0.37 * c);
+        let mut ids = std::collections::BTreeSet::new();
+        let steps = 400;
+        for j in 0..steps {
+            for i in 0..steps {
+                let p = [
+                    x0 + w * (i as f64 + 0.5) / steps as f64,
+                    y0 + h * (j as f64 + 0.5) / steps as f64,
+                ];
+                let id = cells(&g, p).id;
+                let q = hex_centre(id[0], id[1], c);
+                if q[0] >= x0 && q[0] < x0 + w && q[1] >= y0 && q[1] < y0 + h {
+                    ids.insert(id);
+                }
+            }
+        }
+        let expected = w * h / (SQRT3_2 * c * c);
+        assert!((expected - 64.0).abs() < 1e-9);
+        assert!(
+            (ids.len() as f64 - expected).abs() <= 1.0,
+            "{} cells",
+            ids.len()
+        );
+    }
+
+    #[test]
+    fn plate_cells_find_the_nearest_jittered_site() {
+        let g = grid(Lattice::Plates, 10.0);
+        let mut sites = [Site::default(); MAX_SITES];
+        for k in 0..2000 {
+            let p = [
+                k as f64 * 53.1 - 40_000.0,
+                (k * 31 % 1013) as f64 * 17.7 - 9000.0,
+            ];
+            let c = cells(&g, p);
+            // brute force over a 9 x 9 neighbourhood of grid cells
+            let (ci, cj) = (
+                (p[0] / g.spacing).floor() as i64,
+                (p[1] / g.spacing).floor() as i64,
+            );
+            let mut best = (f64::INFINITY, [0i64; 2]);
+            for dj in [-4i64, 0, 4] {
+                for di in [-4i64, 0, 4] {
+                    let n = plate_sites(
+                        &g,
+                        [p[0] + di as f64 * g.spacing, p[1] + dj as f64 * g.spacing],
+                        &mut sites,
+                    );
+                    for s in &sites[..n] {
+                        let d2 = dist2(p, s.pos);
+                        if d2 < best.0 {
+                            best = (d2, s.id);
+                        }
+                    }
+                }
+            }
+            assert_eq!(c.id, best.1, "{p:?} near cell {ci} {cj}");
+        }
+    }
+
+    #[test]
+    fn cell_levels_are_continuous_across_edges() {
+        for lattice in [Lattice::Plates, Lattice::Hex] {
+            let g = grid(lattice, 4.0);
+            let step = 0.05;
+            let mut last = cells(&g, [0.0, 3.0]);
+            let mut changes = 0;
+            for k in 1..200_000 {
+                let p = [k as f64 * step, 3.0 + 0.3 * k as f64 * step];
+                let c = cells(&g, p);
+                // the steepest step is a level change of 1 over the step band
+                let jump = (c.level - last.level).abs() as f64;
+                assert!(
+                    jump < 4.0 * step / g.step_width,
+                    "{lattice:?} at {p:?}: {jump}"
+                );
+                assert!((c.rim - last.rim).abs() < 0.05, "{lattice:?} rim at {p:?}");
+                assert!((0.0..=1.0).contains(&c.level));
+                changes += usize::from(c.id != last.id);
+                last = c;
+            }
+            assert!(changes > 10, "{lattice:?}: {changes} cells crossed");
+        }
+    }
+
+    #[test]
+    fn cell_relief_fades_out_below_a_few_pixels() {
+        assert_eq!(grid(Lattice::Hex, 100.0).fade, 0.0);
+        assert_eq!(grid(Lattice::Hex, 10.0).fade, 1.0);
+        let mid = grid(Lattice::Hex, 150.0 / 4.5).fade;
+        assert!(mid > 0.0 && mid < 1.0);
+        // steps and bevels never get narrower than a pixel
+        let coarse = grid(Lattice::Hex, 50.0);
+        assert_eq!(coarse.step_width, 50.0);
+        assert_eq!(coarse.bevel_width, 50.0);
+        assert_eq!(Kind::PlateField.lattice(), Some(Lattice::Plates));
+        assert_eq!(Kind::Peak.lattice(), None);
+    }
+
+    #[test]
+    fn cirque_has_a_high_back_wall_a_low_floor_and_an_open_lip() {
+        let nz = Noises::default();
+        let at =
+            |u: f32, n: [f32; 2]| character(Kind::Cirque, Profile::Bell, u, n, &nz, 0.5, 0.5, None);
+        let crest_r = 1.0 - CIRQUE_CREST_U;
+        let back = at(CIRQUE_CREST_U, [-crest_r, 0.0]);
+        let lip = at(CIRQUE_CREST_U, [crest_r, 0.0]);
+        let floor = at(1.0, [0.0, 0.0]);
+        assert!(back > 0.9, "back wall {back}");
+        assert!(lip < 0.1, "lip {lip}");
+        assert!((floor - CIRQUE_FLOOR).abs() < 0.02, "floor {floor}");
+        let arm = at(CIRQUE_CREST_U, [0.0, crest_r]);
+        assert!(arm > lip && arm < back, "arm {arm}");
+        // length (lip to crest) over height at the default Size 3 km and Height 1.5 km
+        let ratio = (1.0 + crest_r) * 3000.0 / 1500.0;
+        assert!((2.0..=3.5).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn valley_head_is_closed_behind_and_open_downhill() {
+        let nz = Noises::default();
+        let at = |u: f32, n: [f32; 2]| {
+            character(
+                Kind::ValleyHead,
+                Profile::Plateau,
+                u,
+                n,
+                &nz,
+                0.5,
+                0.5,
+                None,
+            )
+        };
+        let plateau = at(0.8, [0.0, 0.6]);
+        let head = at(0.8, [VALLEY_HEAD_X + 0.05, 0.0]);
+        let behind = at(0.8, [VALLEY_HEAD_X - 0.4, 0.0]);
+        let down = at(0.8, [0.6, 0.0]);
+        assert!((plateau - 1.0).abs() < 0.05, "plateau {plateau}");
+        assert!((behind - 1.0).abs() < 0.05, "behind the head {behind}");
+        assert!(head < 0.5 && down < head, "head {head}, downhill {down}");
     }
 }

@@ -8,6 +8,7 @@ use egui::{Align, CornerRadius, DragValue, Layout, Rect, Response, Sense, Stroke
 use terrane_app_core::action::Tool;
 use terrane_app_core::edits::Edit;
 use terrane_core::data::ResourceId;
+use terrane_core::field::Unit;
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params, Transform3D};
 use terrane_core::paths::{Knot, PathCurve, PathSet};
@@ -247,6 +248,18 @@ fn plain(v: Option<ParamValue>, r: Response) -> Out {
     (v.map(|v| (v, Vec::new())), Some(r))
 }
 
+/// Integers stay exact in an `f64` below 2^53 (about 9e15); the number fields work in `f64`, so
+/// their range is clamped to ±1e15.
+const INT_FIELD_LIMIT: f64 = 1e15;
+/// Room in points kept right of the seed field for the "Dice" button and its gap.
+const DICE_BUTTON_ROOM_PT: f32 = 72.0;
+/// Room in points kept right of a file field for the "Choose…" button (icon, text and padding:
+/// about 94 pt) and its gap, so that the button ends inside the inspector.
+const CHOOSE_BUTTON_ROOM_PT: f32 = 104.0;
+/// The narrowest a text field next to a button gets, in points.
+const MIN_TEXT_FIELD_PT: f32 = 80.0;
+
+/// The widget of one parameter: dispatches on the kind of the parameter and its value.
 fn widget_ui(
     ui: &mut Ui,
     spec: &ParamSpec,
@@ -268,112 +281,26 @@ fn widget_ui(
             },
             ParamValue::Float(x),
         ) => {
-            let mut v = *x;
-            let dec = decimals_for(*step, *soft_min, *soft_max);
-            let r = if w == WidgetKind::Drag {
-                let r = ui.add_sized(
-                    vec2(
-                        ui.available_width().min(120.0),
-                        metrics::CONTROL_HEIGHT_DENSE,
-                    ),
-                    DragValue::new(&mut v)
-                        .range(*min..=*max)
-                        .speed(slider_step(*step, *soft_min, *soft_max))
-                        .fixed_decimals(dec)
-                        .suffix(unit_suffix(*unit)),
-                );
-                let r = r.accessible_name(label);
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::from_response(label, HitRole::NumberField, &r)
-                        .with_value(format!("{v:.dec$}")),
-                );
-                r
-            } else if w == WidgetKind::Dial {
-                ui.add(
-                    AngleDial::new(label, &mut v)
-                        .range(*min..=*max)
-                        .show_label(false),
-                )
-            } else {
-                let lo = soft_min.min(v).max(*min);
-                let hi = soft_max.max(v).min(*max);
-                ui.add(
-                    SliderField::new(label, &mut v, lo..=hi)
-                        .step(slider_step(*step, *soft_min, *soft_max))
-                        .decimals(dec)
-                        .suffix(unit_suffix(*unit))
-                        .show_label(false),
-                )
+            let range = FloatRange {
+                min: *min,
+                max: *max,
+                soft_min: *soft_min,
+                soft_max: *soft_max,
+                step: *step,
+                unit: *unit,
             };
-            plain((v != *x).then_some(ParamValue::Float(v)), r)
+            float_ui(ui, label, w, &range, *x)
         }
         (ParamKind::Int { min, max, .. }, ParamValue::Int(i)) => {
-            let lim = 1e15;
-            let (lo, hi) = ((*min as f64).max(-lim), (*max as f64).min(lim));
-            let mut v = *i as f64;
-            let r = if w == WidgetKind::Slider {
-                ui.add(
-                    SliderField::new(label, &mut v, lo..=hi)
-                        .step(1.0)
-                        .decimals(0)
-                        .show_label(false),
-                )
-            } else {
-                ui.add(
-                    StepperField::new(label, &mut v, lo..=hi)
-                        .step(1.0)
-                        .decimals(0)
-                        .show_label(false),
-                )
-            };
-            let nv = v.round() as i64;
-            plain((nv != *i).then_some(ParamValue::Int(nv)), r)
+            int_ui(ui, label, w, *min, *max, *i)
         }
         (ParamKind::Bool { .. }, ParamValue::Bool(b)) => {
             let mut v = *b;
             let r = controls::checkbox(ui, &mut v, label);
             plain((v != *b).then_some(ParamValue::Bool(v)), r)
         }
-        (ParamKind::Enum { options, .. }, ParamValue::Enum(e)) => {
-            let labels: Vec<&str> = options.iter().map(|o| o.1).collect();
-            let cur = options.iter().position(|o| o.0 == e).unwrap_or(0);
-            let mut idx = cur;
-            let r = if w == WidgetKind::Segmented {
-                ui.add(Segmented::new(label, &mut idx, &labels))
-            } else {
-                ui.add(
-                    PopupMenu::new(label, &mut idx, &labels).width(ui.available_width().min(200.0)),
-                )
-            };
-            let v = (idx != cur)
-                .then(|| options.get(idx).map(|o| ParamValue::Enum(o.0.to_string())))
-                .flatten();
-            plain(v, r)
-        }
-        (ParamKind::Seed, ParamValue::Seed(s)) => {
-            let mut nv = None;
-            let r = ui
-                .horizontal(|ui| {
-                    let w = (ui.available_width() - 72.0).max(80.0);
-                    let (r, text) = buffered_text(ui, label, &s.to_string(), "Seed", false, w);
-                    if let Some(t) = text {
-                        match crate::convert::parse_seed(&t) {
-                            Some(v) if v != *s => nv = Some(v),
-                            _ => {}
-                        }
-                    }
-                    if ui
-                        .add(Button::new("Dice").icon(Icon::Dice).dense(true))
-                        .clicked()
-                    {
-                        nv = Some(next_seed(*s, env.now));
-                    }
-                    r
-                })
-                .inner;
-            plain(nv.map(ParamValue::Seed), r)
-        }
+        (ParamKind::Enum { options, .. }, ParamValue::Enum(e)) => enum_ui(ui, label, w, options, e),
+        (ParamKind::Seed, ParamValue::Seed(s)) => seed_ui(ui, label, *s, env),
         (ParamKind::Vec2 { .. }, ParamValue::Vec2(a)) => {
             let mut v = *a;
             let r = vec_fields(ui, label, &mut v);
@@ -384,21 +311,7 @@ fn widget_ui(
             let r = vec_fields(ui, label, &mut v);
             plain((v != *a).then_some(ParamValue::Vec3(v)), r)
         }
-        (ParamKind::Angle { .. }, ParamValue::Angle(a)) => {
-            let mut v = *a;
-            let r = if w == WidgetKind::Slider {
-                ui.add(
-                    SliderField::new(label, &mut v, -180.0..=180.0)
-                        .step(1.0)
-                        .decimals(0)
-                        .suffix("°")
-                        .show_label(false),
-                )
-            } else {
-                ui.add(AngleDial::new(label, &mut v).show_label(false))
-            };
-            plain((v != *a).then_some(ParamValue::Angle(v)), r)
-        }
+        (ParamKind::Angle { .. }, ParamValue::Angle(a)) => angle_ui(ui, label, w, *a),
         (ParamKind::Color { .. }, ParamValue::Color(c)) => {
             let mut v = rgba_of(*c);
             let r = ui.add(ColorWell::new(label, &mut v));
@@ -413,262 +326,438 @@ fn widget_ui(
             }
             None => invalid(ui, spec),
         },
-        (ParamKind::Curve1D, ParamValue::Curve1D(c)) => {
-            let mut v = c.clone();
-            let lo = v.iter().map(|p| p[1]).fold(0.0f32, f32::min);
-            let hi = v.iter().map(|p| p[1]).fold(1.0f32, f32::max);
-            let r = ui.add(
-                CurveEditor::new(label, &mut v)
-                    .y_range(lo..=hi)
-                    .height(120.0),
-            );
-            plain((&v != c).then_some(ParamValue::Curve1D(v)), r)
-        }
+        (ParamKind::Curve1D, ParamValue::Curve1D(c)) => curve_ui(ui, label, c),
         (ParamKind::Text, ParamValue::Text(s)) => {
             let w = ui.available_width();
             let (r, t) = buffered_text(ui, label, s, "Text", spec_multiline(spec), w);
             plain(t.filter(|t| t != s).map(ParamValue::Text), r)
         }
         (ParamKind::FilePath { filters }, ParamValue::FilePath(p)) => {
-            let mut nv = None;
-            let r = ui
-                .horizontal(|ui| {
-                    // room for the "Choose…" button (icon, text, padding: ~94 px) and the gap;
-                    // 86 let the button end 15 px past the inspector (Import, Photo Gradient)
-                    let w = (ui.available_width() - 104.0).max(80.0);
-                    let (r, t) = buffered_text(ui, label, p, "No file chosen", false, w);
-                    if let Some(t) = t.filter(|t| t != p) {
-                        nv = Some(ParamValue::FilePath(t));
-                    }
-                    let choose = format!("Choose {label}");
-                    let b = ui
-                        .add(Button::new("Choose…").icon(Icon::FolderOpen).dense(true))
-                        .on_hover_text(&choose);
-                    if b.clicked() {
-                        env.requests.push(Request::ChooseFile {
-                            param: spec.id.to_string(),
-                            filters: filters.iter().map(|f| (*f).to_string()).collect(),
-                            current: p.clone(),
-                        });
-                    }
-                    r
-                })
-                .inner;
-            plain(nv, r)
+            file_path_ui(ui, spec, filters, p, env)
         }
         (ParamKind::Transform2D, ParamValue::Transform2D(t)) => {
             let mut v = *t;
-            let r = ui
-                .vertical(|ui| {
-                    let mut r =
-                        vec_row(ui, &format!("{label} move"), "Move", &mut v.translate, " m");
-                    r = r.union(number_row(
-                        ui,
-                        &format!("{label} rotate"),
-                        "Rotate",
-                        &mut v.rotate_deg,
-                        "°",
-                    ));
-                    r = r.union(vec_row(
-                        ui,
-                        &format!("{label} scale"),
-                        "Scale",
-                        &mut v.scale,
-                        "",
-                    ));
-                    edit_in_viewport(ui, env, Tool::Move);
-                    r
-                })
-                .inner;
+            let r = transform_rows(
+                ui,
+                env,
+                label,
+                &mut v.translate,
+                |ui, name| number_row(ui, name, "Rotate", &mut v.rotate_deg, "°"),
+                &mut v.scale,
+            );
             plain((v != *t).then_some(ParamValue::Transform2D(v)), r)
         }
         (ParamKind::Transform3D, ParamValue::Transform3D(t)) => {
             let mut v: Transform3D = *t;
-            let r = ui
-                .vertical(|ui| {
-                    let mut r =
-                        vec_row(ui, &format!("{label} move"), "Move", &mut v.translate, " m");
-                    r = r.union(vec_row(
-                        ui,
-                        &format!("{label} rotate"),
-                        "Rotate",
-                        &mut v.rotate_deg,
-                        "°",
-                    ));
-                    r = r.union(vec_row(
-                        ui,
-                        &format!("{label} scale"),
-                        "Scale",
-                        &mut v.scale,
-                        "",
-                    ));
-                    edit_in_viewport(ui, env, Tool::Move);
-                    r
-                })
-                .inner;
+            let r = transform_rows(
+                ui,
+                env,
+                label,
+                &mut v.translate,
+                |ui, name| vec_row(ui, name, "Rotate", &mut v.rotate_deg, "°"),
+                &mut v.scale,
+            );
             plain((v != *t).then_some(ParamValue::Transform3D(v)), r)
         }
-        (ParamKind::Region, ParamValue::Region(reg)) => {
-            let mut nv: Option<Option<DRect>> = None;
-            let r = ui
-                .vertical(|ui| match reg {
-                    None => {
-                        let r = controls::label(
-                            ui,
-                            TextRole::Body
-                                .rich("Whole world")
-                                .color(tokens(ui.ctx()).text_secondary),
-                        );
-                        ui.horizontal(|ui| {
-                            if ui.add(Button::new("Set region").dense(true)).clicked() {
-                                nv = Some(Some(default_region(&env.world)));
-                            }
-                            edit_in_viewport(ui, env, Tool::Region);
-                        });
-                        r
-                    }
-                    Some(rect) => {
-                        let mut mn = [rect.min.x, rect.min.y];
-                        let mut mx = [rect.max.x, rect.max.y];
-                        let mut r = vec_row(ui, &format!("{label} min"), "Min", &mut mn, " m");
-                        r = r.union(vec_row(ui, &format!("{label} max"), "Max", &mut mx, " m"));
-                        let changed =
-                            mn != [rect.min.x, rect.min.y] || mx != [rect.max.x, rect.max.y];
-                        if changed {
-                            nv = Some(Some(DRect::new(
-                                glam::DVec2::new(mn[0], mn[1]),
-                                glam::DVec2::new(mx[0], mx[1]),
-                            )));
-                        }
-                        ui.horizontal(|ui| {
-                            if ui.add(Button::new("Clear region").dense(true)).clicked() {
-                                nv = Some(None);
-                            }
-                            edit_in_viewport(ui, env, Tool::Region);
-                        });
-                        r
-                    }
-                })
-                .inner;
-            plain(nv.map(ParamValue::Region), r)
-        }
+        (ParamKind::Region, ParamValue::Region(reg)) => region_ui(ui, label, reg, env),
         (ParamKind::Paths { per_knot, closed }, ParamValue::Paths(p)) => {
             paths_ui(ui, spec, p, per_knot, *closed, env)
         }
-        (ParamKind::Paint { .. }, ParamValue::Paint(rid)) => {
-            let r = ui
-                .vertical(|ui| {
-                    let info = rid.and_then(|id| (env.paint)(id));
-                    let (rect, r) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::click());
-                    paint_preview(ui, rect, &env.world, info.as_ref());
-                    let r = r.on_hover_text("Painted strokes");
-                    HitRegistry::register(
-                        ui.ctx(),
-                        HitEntry::from_response(label, HitRole::Thumbnail, &r),
-                    );
-                    let text = match (&rid, &info) {
-                        (None, _) => "No strokes yet".to_string(),
-                        (Some(_), None) => "Paint layer is missing".to_string(),
-                        (Some(_), Some(i)) if i.damaged => "Paint layer is damaged".to_string(),
-                        (Some(_), Some(i)) => match i.strokes.len() {
-                            1 => "1 stroke".to_string(),
-                            n => format!("{n} strokes"),
-                        },
-                    };
-                    controls::label(
-                        ui,
-                        TextRole::Caption
-                            .rich(&text)
-                            .color(tokens(ui.ctx()).text_secondary),
-                    );
-                    edit_in_viewport(ui, env, Tool::Paint);
-                    r
-                })
-                .inner;
-            (None, Some(r))
-        }
-        (ParamKind::PaletteRef, ParamValue::PaletteRef(cur)) => {
-            let r = ui
-                .vertical(|ui| {
-                    let sel = cur
-                        .as_ref()
-                        .and_then(|c| env.palettes.iter().find(|p| &p.id == c));
-                    let (rect, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
-                    let t = tokens(ui.ctx());
-                    match sel {
-                        Some(p) => paint_gradient(ui.painter(), rect, &p.gradient),
-                        None => {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(metrics::RADIUS_CONTROL),
-                                t.field,
-                            );
-                        }
-                    }
-                    let mut names: Vec<&str> = vec!["None"];
-                    names.extend(env.palettes.iter().map(|p| p.name.as_str()));
-                    if let Some(c) = cur
-                        && sel.is_none()
-                    {
-                        names.push(c.as_str());
-                    }
-                    let cur_idx = match (cur, sel) {
-                        (None, _) => 0,
-                        (Some(_), Some(p)) => {
-                            1 + env.palettes.iter().position(|q| q.id == p.id).unwrap_or(0)
-                        }
-                        (Some(_), None) => names.len() - 1,
-                    };
-                    let mut idx = cur_idx;
-                    let r = ui.add(
-                        PopupMenu::new(label, &mut idx, &names)
-                            .width(ui.available_width().min(220.0)),
-                    );
-                    let nv = (idx != cur_idx).then(|| {
-                        if idx == 0 {
-                            Some(None)
-                        } else {
-                            env.palettes.get(idx - 1).map(|p| Some(p.id.clone()))
-                        }
-                    });
-                    (r, nv.flatten())
-                })
-                .inner;
-            plain(r.1.map(ParamValue::PaletteRef), r.0)
-        }
+        (ParamKind::Paint { .. }, ParamValue::Paint(rid)) => paint_ui(ui, label, rid, env),
+        (ParamKind::PaletteRef, ParamValue::PaletteRef(cur)) => palette_ref_ui(ui, label, cur, env),
         (ParamKind::LayerList { item, inputs }, ParamValue::List(items)) => {
             layer_list_ui(ui, spec, item, inputs, items, env)
         }
         (ParamKind::Table { columns, max_rows }, ParamValue::List(rows)) => {
-            let cols: Vec<_> = columns.iter().map(table_column).collect();
-            let mut cells = table_cells(columns, rows);
-            // a table with many columns (Habitat Layers has 10) is wider than the inspector:
-            // it scrolls sideways instead of widening the panel past the window
-            let out = egui::ScrollArea::horizontal()
-                .id_salt(("inspector-table", spec.id))
-                .show(ui, |ui| {
-                    TableEditor::new(label, &cols, &mut cells)
-                        .max_rows(*max_rows as usize)
-                        .show(ui)
-                })
-                .inner;
-            // a new row starts from the columns' declared defaults, not the widget's zeros
-            // (Habitat Layers: best temperature 10 °C, not 0; range 6 °C, not the 0.1 minimum)
-            for e in &out.events {
-                if let TableEvent::RowAdded(n) = e
-                    && let Some(row) = cells.get_mut(*n)
-                {
-                    *row = default_cells(columns);
-                }
-            }
-            let nv = (!out.events.is_empty())
-                .then(|| ParamValue::List(table_rows(columns, &cells, rows)));
-            plain(nv.filter(|v| v != value), out.response)
+            table_ui(ui, spec, columns, *max_rows, rows, value)
         }
         _ => invalid(ui, spec),
     }
+}
+
+/// The range, step and unit of a Float parameter, as the Float widget needs them.
+struct FloatRange {
+    min: f64,
+    max: f64,
+    soft_min: f64,
+    soft_max: f64,
+    step: f64,
+    unit: Unit,
+}
+
+/// A Float: a drag value, an angle dial or (the default) a slider over the soft range.
+fn float_ui(ui: &mut Ui, label: &str, w: WidgetKind, range: &FloatRange, x: f64) -> Out {
+    let FloatRange {
+        min,
+        max,
+        soft_min,
+        soft_max,
+        step,
+        unit,
+    } = range;
+    let mut v = x;
+    let dec = decimals_for(*step, *soft_min, *soft_max);
+    let r = if w == WidgetKind::Drag {
+        let r = ui.add_sized(
+            vec2(
+                ui.available_width().min(120.0),
+                metrics::CONTROL_HEIGHT_DENSE,
+            ),
+            DragValue::new(&mut v)
+                .range(*min..=*max)
+                .speed(slider_step(*step, *soft_min, *soft_max))
+                .fixed_decimals(dec)
+                .suffix(unit_suffix(*unit)),
+        );
+        let r = r.accessible_name(label);
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(label, HitRole::NumberField, &r)
+                .with_value(format!("{v:.dec$}")),
+        );
+        r
+    } else if w == WidgetKind::Dial {
+        ui.add(
+            AngleDial::new(label, &mut v)
+                .range(*min..=*max)
+                .show_label(false),
+        )
+    } else {
+        let lo = soft_min.min(v).max(*min);
+        let hi = soft_max.max(v).min(*max);
+        ui.add(
+            SliderField::new(label, &mut v, lo..=hi)
+                .step(slider_step(*step, *soft_min, *soft_max))
+                .decimals(dec)
+                .suffix(unit_suffix(*unit))
+                .show_label(false),
+        )
+    };
+    plain((v != x).then_some(ParamValue::Float(v)), r)
+}
+
+/// An Int: a slider or (the default) a stepper field.
+fn int_ui(ui: &mut Ui, label: &str, w: WidgetKind, min: i64, max: i64, i: i64) -> Out {
+    let (lo, hi) = (
+        (min as f64).max(-INT_FIELD_LIMIT),
+        (max as f64).min(INT_FIELD_LIMIT),
+    );
+    let mut v = i as f64;
+    let r = if w == WidgetKind::Slider {
+        ui.add(
+            SliderField::new(label, &mut v, lo..=hi)
+                .step(1.0)
+                .decimals(0)
+                .show_label(false),
+        )
+    } else {
+        ui.add(
+            StepperField::new(label, &mut v, lo..=hi)
+                .step(1.0)
+                .decimals(0)
+                .show_label(false),
+        )
+    };
+    let nv = v.round() as i64;
+    plain((nv != i).then_some(ParamValue::Int(nv)), r)
+}
+
+/// An Enum: a segmented control or (the default) a pop-up menu.
+fn enum_ui(
+    ui: &mut Ui,
+    label: &str,
+    w: WidgetKind,
+    options: &[(&'static str, &'static str)],
+    e: &str,
+) -> Out {
+    let labels: Vec<&str> = options.iter().map(|o| o.1).collect();
+    let cur = options.iter().position(|o| o.0 == e).unwrap_or(0);
+    let mut idx = cur;
+    let r = if w == WidgetKind::Segmented {
+        ui.add(Segmented::new(label, &mut idx, &labels))
+    } else {
+        ui.add(PopupMenu::new(label, &mut idx, &labels).width(ui.available_width().min(200.0)))
+    };
+    let v = (idx != cur)
+        .then(|| options.get(idx).map(|o| ParamValue::Enum(o.0.to_string())))
+        .flatten();
+    plain(v, r)
+}
+
+/// A Seed: a text field and the "Dice" button.
+fn seed_ui(ui: &mut Ui, label: &str, s: u64, env: &Env) -> Out {
+    let mut nv = None;
+    let r = ui
+        .horizontal(|ui| {
+            let w = (ui.available_width() - DICE_BUTTON_ROOM_PT).max(MIN_TEXT_FIELD_PT);
+            let (r, text) = buffered_text(ui, label, &s.to_string(), "Seed", false, w);
+            if let Some(t) = text {
+                match crate::convert::parse_seed(&t) {
+                    Some(v) if v != s => nv = Some(v),
+                    _ => {}
+                }
+            }
+            if ui
+                .add(Button::new("Dice").icon(Icon::Dice).dense(true))
+                .clicked()
+            {
+                nv = Some(next_seed(s, env.now));
+            }
+            r
+        })
+        .inner;
+    plain(nv.map(ParamValue::Seed), r)
+}
+
+/// An Angle: a slider of -180..180 degrees or (the default) a dial.
+fn angle_ui(ui: &mut Ui, label: &str, w: WidgetKind, a: f64) -> Out {
+    let mut v = a;
+    let r = if w == WidgetKind::Slider {
+        ui.add(
+            SliderField::new(label, &mut v, -180.0..=180.0)
+                .step(1.0)
+                .decimals(0)
+                .suffix("°")
+                .show_label(false),
+        )
+    } else {
+        ui.add(AngleDial::new(label, &mut v).show_label(false))
+    };
+    plain((v != a).then_some(ParamValue::Angle(v)), r)
+}
+
+/// A Curve1D: the curve editor, with a y range that holds every knot and at least 0..1.
+fn curve_ui(ui: &mut Ui, label: &str, c: &[[f32; 2]]) -> Out {
+    let mut v = c.to_vec();
+    let lo = v.iter().map(|p| p[1]).fold(0.0f32, f32::min);
+    let hi = v.iter().map(|p| p[1]).fold(1.0f32, f32::max);
+    let r = ui.add(
+        CurveEditor::new(label, &mut v)
+            .y_range(lo..=hi)
+            .height(120.0),
+    );
+    plain((v != c).then_some(ParamValue::Curve1D(v)), r)
+}
+
+/// A FilePath: a text field and the "Choose…" button, which asks for the file browser.
+fn file_path_ui(
+    ui: &mut Ui,
+    spec: &ParamSpec,
+    filters: &[&'static str],
+    p: &str,
+    env: &mut Env,
+) -> Out {
+    let label = spec.label;
+    let mut nv = None;
+    let r = ui
+        .horizontal(|ui| {
+            let w = (ui.available_width() - CHOOSE_BUTTON_ROOM_PT).max(MIN_TEXT_FIELD_PT);
+            let (r, t) = buffered_text(ui, label, p, "No file chosen", false, w);
+            if let Some(t) = t.filter(|t| t != p) {
+                nv = Some(ParamValue::FilePath(t));
+            }
+            let choose = format!("Choose {label}");
+            let b = ui
+                .add(Button::new("Choose…").icon(Icon::FolderOpen).dense(true))
+                .on_hover_text(&choose);
+            if b.clicked() {
+                env.requests.push(Request::ChooseFile {
+                    param: spec.id.to_string(),
+                    filters: filters.iter().map(|f| (*f).to_string()).collect(),
+                    current: p.to_string(),
+                });
+            }
+            r
+        })
+        .inner;
+    plain(nv, r)
+}
+
+/// The Move, Rotate and Scale rows of a transform and its "Edit in viewport" button.
+/// `rotate` draws the Rotate row (one number in 2D, three in 3D) under the given name.
+fn transform_rows<const N: usize>(
+    ui: &mut Ui,
+    env: &mut Env,
+    label: &str,
+    translate: &mut [f64; N],
+    rotate: impl FnOnce(&mut Ui, &str) -> Response,
+    scale: &mut [f64; N],
+) -> Response {
+    ui.vertical(|ui| {
+        let mut r = vec_row(ui, &format!("{label} move"), "Move", translate, " m");
+        r = r.union(rotate(ui, &format!("{label} rotate")));
+        r = r.union(vec_row(ui, &format!("{label} scale"), "Scale", scale, ""));
+        edit_in_viewport(ui, env, Tool::Move);
+        r
+    })
+    .inner
+}
+
+/// A Region: "Whole world" and "Set region", or the min and max corners and "Clear region".
+fn region_ui(ui: &mut Ui, label: &str, reg: &Option<DRect>, env: &mut Env) -> Out {
+    let mut nv: Option<Option<DRect>> = None;
+    let r = ui
+        .vertical(|ui| match reg {
+            None => {
+                let r = controls::label(
+                    ui,
+                    TextRole::Body
+                        .rich("Whole world")
+                        .color(tokens(ui.ctx()).text_secondary),
+                );
+                ui.horizontal(|ui| {
+                    if ui.add(Button::new("Set region").dense(true)).clicked() {
+                        nv = Some(Some(default_region(&env.world)));
+                    }
+                    edit_in_viewport(ui, env, Tool::Region);
+                });
+                r
+            }
+            Some(rect) => {
+                let mut mn = [rect.min.x, rect.min.y];
+                let mut mx = [rect.max.x, rect.max.y];
+                let mut r = vec_row(ui, &format!("{label} min"), "Min", &mut mn, " m");
+                r = r.union(vec_row(ui, &format!("{label} max"), "Max", &mut mx, " m"));
+                let changed = mn != [rect.min.x, rect.min.y] || mx != [rect.max.x, rect.max.y];
+                if changed {
+                    nv = Some(Some(DRect::new(
+                        glam::DVec2::new(mn[0], mn[1]),
+                        glam::DVec2::new(mx[0], mx[1]),
+                    )));
+                }
+                ui.horizontal(|ui| {
+                    if ui.add(Button::new("Clear region").dense(true)).clicked() {
+                        nv = Some(None);
+                    }
+                    edit_in_viewport(ui, env, Tool::Region);
+                });
+                r
+            }
+        })
+        .inner;
+    plain(nv.map(ParamValue::Region), r)
+}
+
+/// A Paint layer: a preview of its strokes, a caption and "Edit in viewport" (the strokes are
+/// painted in the viewport, never edited here).
+fn paint_ui(ui: &mut Ui, label: &str, rid: &Option<ResourceId>, env: &mut Env) -> Out {
+    let r = ui
+        .vertical(|ui| {
+            let info = rid.and_then(|id| (env.paint)(id));
+            let (rect, r) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::click());
+            paint_preview(ui, rect, &env.world, info.as_ref());
+            let r = r.on_hover_text("Painted strokes");
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::from_response(label, HitRole::Thumbnail, &r),
+            );
+            let text = match (&rid, &info) {
+                (None, _) => "No strokes yet".to_string(),
+                (Some(_), None) => "Paint layer is missing".to_string(),
+                (Some(_), Some(i)) if i.damaged => "Paint layer is damaged".to_string(),
+                (Some(_), Some(i)) => match i.strokes.len() {
+                    1 => "1 stroke".to_string(),
+                    n => format!("{n} strokes"),
+                },
+            };
+            controls::label(
+                ui,
+                TextRole::Caption
+                    .rich(&text)
+                    .color(tokens(ui.ctx()).text_secondary),
+            );
+            edit_in_viewport(ui, env, Tool::Paint);
+            r
+        })
+        .inner;
+    (None, Some(r))
+}
+
+/// A PaletteRef: a strip of the chosen palette and a pop-up of the palettes. A reference to a
+/// palette that no longer exists stays in the list under its id.
+fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> Out {
+    let r = ui
+        .vertical(|ui| {
+            let sel = cur
+                .as_ref()
+                .and_then(|c| env.palettes.iter().find(|p| &p.id == c));
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+            let t = tokens(ui.ctx());
+            match sel {
+                Some(p) => paint_gradient(ui.painter(), rect, &p.gradient),
+                None => {
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(metrics::RADIUS_CONTROL),
+                        t.field,
+                    );
+                }
+            }
+            let mut names: Vec<&str> = vec!["None"];
+            names.extend(env.palettes.iter().map(|p| p.name.as_str()));
+            if let Some(c) = cur
+                && sel.is_none()
+            {
+                names.push(c.as_str());
+            }
+            let cur_idx = match (cur, sel) {
+                (None, _) => 0,
+                (Some(_), Some(p)) => {
+                    1 + env.palettes.iter().position(|q| q.id == p.id).unwrap_or(0)
+                }
+                (Some(_), None) => names.len() - 1,
+            };
+            let mut idx = cur_idx;
+            let r = ui.add(
+                PopupMenu::new(label, &mut idx, &names).width(ui.available_width().min(220.0)),
+            );
+            let nv = (idx != cur_idx).then(|| {
+                if idx == 0 {
+                    Some(None)
+                } else {
+                    env.palettes.get(idx - 1).map(|p| Some(p.id.clone()))
+                }
+            });
+            (r, nv.flatten())
+        })
+        .inner;
+    plain(r.1.map(ParamValue::PaletteRef), r.0)
+}
+
+/// A Table: the table editor in a sideways scroll area.
+fn table_ui(
+    ui: &mut Ui,
+    spec: &ParamSpec,
+    columns: &[ParamSpec],
+    max_rows: u32,
+    rows: &[Params],
+    value: &ParamValue,
+) -> Out {
+    let cols: Vec<_> = columns.iter().map(table_column).collect();
+    let mut cells = table_cells(columns, rows);
+    // a table with many columns (Habitat Layers has 10) is wider than the inspector:
+    // it scrolls sideways instead of widening the panel past the window
+    let out = egui::ScrollArea::horizontal()
+        .id_salt(("inspector-table", spec.id))
+        .show(ui, |ui| {
+            TableEditor::new(spec.label, &cols, &mut cells)
+                .max_rows(max_rows as usize)
+                .show(ui)
+        })
+        .inner;
+    // a new row starts from the columns' declared defaults, not the widget's zeros
+    // (Habitat Layers: best temperature 10 °C, not 0; range 6 °C, not the 0.1 minimum)
+    for e in &out.events {
+        if let TableEvent::RowAdded(n) = e
+            && let Some(row) = cells.get_mut(*n)
+        {
+            *row = default_cells(columns);
+        }
+    }
+    let nv = (!out.events.is_empty()).then(|| ParamValue::List(table_rows(columns, &cells, rows)));
+    plain(nv.filter(|v| v != value), out.response)
 }
 
 fn spec_multiline(spec: &ParamSpec) -> bool {
@@ -708,7 +797,8 @@ fn edit_in_viewport(ui: &mut Ui, env: &mut Env, tool: Tool) {
 }
 
 /// A single-line (or multi-line) text field that commits on Enter or when focus leaves.
-/// Returns the response and the committed text.
+/// Returns the response and the committed text. Unlike the ui-kit table editor's
+/// `buffered_text`, it takes any text (the caller parses it) and does not select it on focus.
 pub fn buffered_text(
     ui: &mut Ui,
     label: &str,

@@ -1,0 +1,406 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "slope"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 12,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1800.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 23
+          },
+          "warp": {
+            "t": "Float",
+            "v": 800.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 260.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          200.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          250.0,
+          100.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Erosion",
+        "override_res": null,
+        "params": {
+          "erosion": {
+            "t": "Float",
+            "v": 2.5
+          },
+          "iterations": {
+            "t": "Int",
+            "v": 80
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          500.0,
+          100.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Water Adaptive",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "adaptive"
+          }
+        },
+        "pos": [
+          800.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Water Fixed",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "fixed"
+          }
+        },
+        "pos": [
+          800.0,
+          340.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Slope",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          800.0,
+          680.0
+        ],
+        "type": "datamaps.slope"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Colors",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1050.0,
+          680.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Pigment Adaptive",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "adaptive"
+          }
+        },
+        "pos": [
+          1300.0,
+          600.0
+        ],
+        "type": "weather.pigment_transport"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Pigment Fixed",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "fixed"
+          }
+        },
+        "pos": [
+          1300.0,
+          780.0
+        ],
+        "type": "weather.pigment_transport"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Drainage Adaptive",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "adaptive"
+          }
+        },
+        "pos": [
+          800.0,
+          840.0
+        ],
+        "type": "datamaps.drainage_metrics"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Drainage Fixed",
+        "override_res": null,
+        "params": {
+          "flow_spread": {
+            "t": "Enum",
+            "v": "fixed"
+          }
+        },
+        "pos": [
+          800.0,
+          980.0
+        ],
+        "type": "datamaps.drainage_metrics"
+      }
+    ]
+  },
+  "name": "HR8 adaptive MFD flow spread",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

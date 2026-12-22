@@ -1,6 +1,8 @@
 //! Noise kernels (E3). Module list by E0a.
 
 pub mod cellular;
+pub mod damped;
+pub mod exponential;
 pub mod fbm;
 pub mod gradient;
 pub mod simplex;

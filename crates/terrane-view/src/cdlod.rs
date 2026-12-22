@@ -120,6 +120,12 @@ pub struct Quadtree<'a> {
     pub ranges: &'a NodeRanges,
 }
 
+/// LOD bias added per try when a selection is over the triangle budget, in levels (a quarter
+/// level per try).
+const BIAS_STEP_LEVELS: f64 = 0.25;
+/// The selection gives up after this many extra bias levels (160 tries) and keeps the last one.
+const MAX_EXTRA_BIAS_LEVELS: f64 = 40.0;
+
 impl<'a> Quadtree<'a> {
     pub fn new(layout: &'a TerrainLayout, ranges: &'a NodeRanges) -> Self {
         Quadtree { layout, ranges }
@@ -232,14 +238,14 @@ impl<'a> Quadtree<'a> {
             let nodes = self.select_with_bias(view, &p);
             let triangles = nodes.len() as u64 * u64::from(NODE_TRIANGLES);
             let roots = nodes.iter().all(|n| n.level >= self.root_level());
-            if triangles <= budget || roots || p.bias > lod.bias + 40.0 {
+            if triangles <= budget || roots || p.bias > lod.bias + MAX_EXTRA_BIAS_LEVELS {
                 return Selection {
                     nodes,
                     bias: p.bias,
                     triangles,
                 };
             }
-            p.bias += 0.25;
+            p.bias += BIAS_STEP_LEVELS;
         }
     }
 

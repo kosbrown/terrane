@@ -1,14 +1,15 @@
 //! The status bar (plan 4): state, preview time, cache use, the compute chip (thread count, GPU
 //! adapter name or CPU, a warning mark after a GPU fallback; a click opens Settings >
-//! Performance), issues, the build state, the tool, and the single-letter keys of the focused
-//! pane. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
+//! Performance), issues, the build state, the tool, the messages panels post as
+//! [`StatusNotices`] (the graph's "larger than the view" after frame all, M2.5 HA2), and the
+//! single-letter keys of the focused pane. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
 //! status bar is drawn in every layout (see [`crate::overlays`]).
 
 use egui::{Align, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRegistry, HitRole};
@@ -133,6 +134,14 @@ pub fn focused_pane(ctx: &egui::Context, app: &AppState) -> String {
         .unwrap_or_else(|| app.ui.pane_name().to_string())
 }
 
+/// The texts of the panel messages live in this pass (posted in it or the previous one).
+pub fn live_notices(n: &StatusNotices, ctx: &egui::Context) -> Vec<String> {
+    n.live(ctx.cumulative_pass_nr())
+        .into_iter()
+        .map(|(_, m)| m.to_string())
+        .collect()
+}
+
 /// The status bar panel.
 #[derive(Default)]
 pub struct StatusBarPanel {
@@ -165,6 +174,7 @@ impl Panel for StatusBarPanel {
         let chip = compute_chip(&shown, cx.app.bridge.effective_threads(), fallback);
         let issues = cx.app.bridge.issues().len();
         let pane = focused_pane(&ctx, cx.app);
+        let notices = live_notices(cx.ext.get_or_default::<StatusNotices>(), &ctx);
         let mut parts = vec![state.to_string()];
         if let Some(ms) = cx.app.bridge.preview_ms() {
             parts.push(format!("Preview {}", format_ms(ms)));
@@ -205,6 +215,11 @@ impl Panel for StatusBarPanel {
             .hit(ui, &issue_text, HitRole::Label);
             let tool = format!("Tool: {}", cx.app.ui.tool.label());
             ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
+            for n in &notices {
+                ui.add_space(6.0);
+                ui.label(TextRole::Caption.rich(n).color(t.warn))
+                    .hit(ui, n, HitRole::Label);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 // right to left: draw the hints reversed so they read left to right
@@ -226,6 +241,7 @@ impl Panel for StatusBarPanel {
                 "issues": issues,
                 "pane": pane,
                 "keys": pane_keys(&pane).iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+                "notices": notices,
             }),
         );
         self.overlays.ui(&ctx, cx);

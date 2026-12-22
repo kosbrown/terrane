@@ -2,7 +2,7 @@
 //!
 //! Owner: E0b.
 
-use crate::region::{DRect, Region};
+use crate::region::{DRect, PX_RATIO_EPS, Region};
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
@@ -89,9 +89,9 @@ impl WorldInfo {
     /// The whole world as a region of `res` pixels across its width. The world origin must be a
     /// multiple of the pixel size for the region to cover it exactly (true for the default world).
     pub fn grid_region(&self, res: u32) -> Region {
-        // Float noise below 1e-9 px is ignored: 16384 / (16384 / 49) is 49.000000000000007, and
-        // a plain ceil would give 50 rows.
-        const EPS: f64 = 1e-9;
+        // Float noise is ignored: 16384 / (16384 / 49) is 49.000000000000007, and a plain ceil
+        // would give 50 rows.
+        const EPS: f64 = PX_RATIO_EPS;
         let px = self.px_for_res(res);
         let ix = (self.rect.min.x / px + EPS).floor() as i64;
         let iy = (self.rect.min.y / px + EPS).floor() as i64;

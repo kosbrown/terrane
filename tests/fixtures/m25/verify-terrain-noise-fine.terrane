@@ -1,0 +1,977 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 21,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "fbm gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "fbm simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          220.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "fbm value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          440.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "ridged gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          660.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "ridged simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          880.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "ridged value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          1100.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "billow gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "billow"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          1320.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "billow simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "billow"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          1540.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "billow value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "billow"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          1760.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "cellular gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "cellular"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          1980.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "cellular simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "cellular"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          2200.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "cellular value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "cellular"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          2420.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": "damped_ridged gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          2640.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": "damped_ridged simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          2860.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": "damped_ridged value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_ridged"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          3080.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": "damped_turbulence gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_turbulence"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          3300.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": "damped_turbulence simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_turbulence"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          3520.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": "damped_turbulence value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "damped_turbulence"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          3740.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": "exponential gradient",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "gradient"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "exponential"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          3960.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 19,
+        "label": "exponential simplex",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "exponential"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          4180.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 20,
+        "label": "exponential value",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "value"
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "exponential"
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 14
+          },
+          "period": {
+            "t": "Float",
+            "v": 1365.3333333333333
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          }
+        },
+        "pos": [
+          4400.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      }
+    ]
+  },
+  "name": "M2.5 verify terrain: noise kinds fine",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        4096.0,
+        4096.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

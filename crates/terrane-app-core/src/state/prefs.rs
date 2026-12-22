@@ -22,6 +22,9 @@ pub const MAX_RECENTS: usize = 12;
 pub const UI_SCALE_RANGE: (f32, f32) = (0.8, 2.0);
 /// Step of Ctrl+= / Ctrl+-.
 pub const UI_SCALE_STEP: f32 = 0.1;
+/// Smallest and largest preview resolution cap (plan 2.4): the range of a per-node resolution
+/// override.
+pub const PREVIEW_RES_RANGE: (u32, u32) = terrane_core::eval::request::OVERRIDE_RES_RANGE;
 
 /// Settings > Performance (plan 2.9, 2.10).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -223,7 +226,10 @@ impl Prefs {
     /// Bring values into their ranges.
     pub fn clamp(&mut self) {
         self.ui.scale = clamp_scale(self.ui.scale);
-        self.preview.res_cap = self.preview.res_cap.clamp(256, 8192);
+        self.preview.res_cap = self
+            .preview
+            .res_cap
+            .clamp(PREVIEW_RES_RANGE.0, PREVIEW_RES_RANGE.1);
         self.autosave.interval_s = self.autosave.interval_s.clamp(10, 3600);
         self.recents.truncate(MAX_RECENTS);
     }

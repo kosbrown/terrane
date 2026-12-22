@@ -39,7 +39,7 @@ use terrane_light::sky::{SKY_AZ, SKY_EL};
 
 use crate::lines::LineVertex;
 use crate::mesh_proxy::MeshProxy;
-use crate::modes::{DisplayMode, DisplaySettings, Features, FlatView, PipelineEnv};
+use crate::modes::{DisplayMode, DisplaySettings, FeaturePasses, FlatView, PipelineEnv};
 use crate::overlay::{MASK_CAP, MaskImage};
 use crate::points::{PointLayer, PreparedPoints};
 use crate::reference::ReferenceImage;
@@ -332,20 +332,53 @@ pub fn read_rgba8(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
 ) -> Result<Vec<u8>, ViewError> {
-    use wgpu::TextureFormat as F;
-    let bgra = match texture.format() {
-        F::Rgba8Unorm | F::Rgba8UnormSrgb => false,
-        F::Bgra8Unorm | F::Bgra8UnormSrgb => true,
-        f => {
-            return Err(ViewError::Readback(format!(
-                "format {f:?} is not RGBA8/BGRA8"
-            )));
-        }
-    };
+    let order = ChannelOrder::of(texture.format())?;
     let (w, h) = (texture.width(), texture.height());
     let row = w * 4;
     let padded =
         row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buf = copy_to_staging(device, queue, texture, padded);
+    let slice = buf.slice(..);
+    map_blocking(device, &slice)?;
+    let data = slice.get_mapped_range().map_err(readback_err)?;
+    let out = unpad_rows(&data, row, padded, h, order);
+    drop(data);
+    buf.unmap();
+    Ok(out)
+}
+
+/// The channel order of a readable colour texture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChannelOrder {
+    Rgba,
+    Bgra,
+}
+
+impl ChannelOrder {
+    fn of(format: wgpu::TextureFormat) -> Result<Self, ViewError> {
+        use wgpu::TextureFormat as F;
+        match format {
+            F::Rgba8Unorm | F::Rgba8UnormSrgb => Ok(ChannelOrder::Rgba),
+            F::Bgra8Unorm | F::Bgra8UnormSrgb => Ok(ChannelOrder::Bgra),
+            f => Err(ViewError::Readback(format!(
+                "format {f:?} is not RGBA8/BGRA8"
+            ))),
+        }
+    }
+}
+
+fn readback_err(e: impl std::fmt::Display) -> ViewError {
+    ViewError::Readback(e.to_string())
+}
+
+/// Copies `texture` into a new mappable buffer with rows of `padded` bytes and submits the copy.
+fn copy_to_staging(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    padded: u32,
+) -> wgpu::Buffer {
+    let (w, h) = (texture.width(), texture.height());
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("terrane-view-readback"),
         size: u64::from(padded) * u64::from(h),
@@ -375,34 +408,36 @@ pub fn read_rgba8(
         },
     );
     queue.submit([enc.finish()]);
-    let slice = buf.slice(..);
+    buf
+}
+
+/// Maps `slice` for reading and waits until the device is done.
+fn map_blocking(device: &wgpu::Device, slice: &wgpu::BufferSlice<'_>) -> Result<(), ViewError> {
     let (tx, rx) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
     device
         .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
-    rx.recv()
-        .map_err(|e| ViewError::Readback(e.to_string()))?
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
-    let data = slice
-        .get_mapped_range()
-        .map_err(|e| ViewError::Readback(e.to_string()))?;
+        .map_err(readback_err)?;
+    rx.recv().map_err(readback_err)?.map_err(readback_err)
+}
+
+/// The `h` rows of `row` bytes from `data` (rows of `padded` bytes), as RGBA.
+fn unpad_rows(data: &[u8], row: u32, padded: u32, h: u32, order: ChannelOrder) -> Vec<u8> {
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         let r = &data[y * padded as usize..y * padded as usize + row as usize];
-        if bgra {
-            for p in r.chunks_exact(4) {
-                out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+        match order {
+            ChannelOrder::Bgra => {
+                for p in r.chunks_exact(4) {
+                    out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+                }
             }
-        } else {
-            out.extend_from_slice(r);
+            ChannelOrder::Rgba => out.extend_from_slice(r),
         }
     }
-    drop(data);
-    buf.unmap();
-    Ok(out)
+    out
 }
 
 #[repr(C)]
@@ -494,11 +529,13 @@ pub struct ViewRenderer {
     attachments: Option<Attachments>,
     stats: RenderStats,
     generation: u64,
-    /// V2: water, points, overlays, lines, mesh proxy, reference image, Flat 2D.
-    v2: Features,
+    /// Water, points, overlays, lines, mesh proxy, reference image, Flat 2D (bind group 1).
+    features: FeaturePasses,
 }
 
-fn tex_entry(
+/// A sampled texture of the scene's bind groups, seen by both stages; `sample` overrides the
+/// float sample type.
+pub(crate) fn tex_entry(
     binding: u32,
     filterable: bool,
     dim: wgpu::TextureViewDimension,
@@ -516,7 +553,8 @@ fn tex_entry(
     }
 }
 
-fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+/// A uniform buffer of the scene's bind groups, seen by both stages.
+pub(crate) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -606,200 +644,257 @@ fn white_map(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuLightMap {
     }
 }
 
-impl ViewRenderer {
-    /// A renderer drawing into targets of `format` on `device`, with the default light (call
-    /// [`ViewRenderer::set_lighting`] with a [`SkyLighting`] computed off the UI thread to change
-    /// the sun).
-    pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        caps: Caps,
-    ) -> Self {
-        let caps = Caps {
-            msaa: if caps.msaa >= 4 { 4 } else { 1 },
-            ..caps
-        };
-        use wgpu::TextureViewDimension as D;
-        let terrain_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("terrane-terrain"),
-            entries: &[
-                uniform_entry(0),
-                tex_entry(1, false, D::D2Array, None),
-                tex_entry(2, false, D::D2, Some(wgpu::TextureSampleType::Sint)),
-                tex_entry(3, true, D::D2Array, None),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                tex_entry(5, true, D::D2, None),
-                tex_entry(6, true, D::D2, None),
-                tex_entry(7, false, D::D2, None),
-            ],
-        });
-        let sky_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("terrane-sky"),
-            entries: &[uniform_entry(0), tex_entry(1, false, D::D2, None)],
-        });
-        let v2_bgl = crate::modes::feature_bgl(device);
-        let terrain_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("terrane-terrain"),
-            bind_group_layouts: &[Some(&terrain_bgl), Some(&v2_bgl)],
-            immediate_size: 0,
-        });
-        let sky_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("terrane-sky"),
-            bind_group_layouts: &[Some(&sky_bgl)],
-            immediate_size: 0,
-        });
-        let terrain_sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("terrane-terrain"),
-            source: wgpu::ShaderSource::Wgsl(TERRAIN_WGSL.into()),
-        });
-        let sky_sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("terrane-sky"),
-            source: wgpu::ShaderSource::Wgsl(SKY_WGSL.into()),
-        });
-        let ms = wgpu::MultisampleState {
-            count: caps.msaa,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        };
-        let target = [Some(wgpu::ColorTargetState {
-            format,
+/// Multisample count used when the caps allow MSAA.
+const MSAA_SAMPLES: u32 = 4;
+/// Bytes of one grid vertex (`[u32; 4]`).
+const GRID_VERTEX_BYTES: u64 = std::mem::size_of::<[u32; 4]>() as u64;
+/// Bytes of one node instance (`[u32; 4]`).
+const NODE_INSTANCE_BYTES: u64 = std::mem::size_of::<[u32; 4]>() as u64;
+/// Node instances the instance buffer holds at first; it grows on demand.
+const INITIAL_INSTANCE_CAP: u64 = 256;
+
+/// Bind group 0 of the terrain pass: globals, heights, page table, colour pages, sampler, the
+/// two light maps and the sky table.
+fn terrain_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    use wgpu::TextureViewDimension as D;
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("terrane-terrain"),
+        entries: &[
+            uniform_entry(0),
+            tex_entry(1, false, D::D2Array, None),
+            tex_entry(2, false, D::D2, Some(wgpu::TextureSampleType::Sint)),
+            tex_entry(3, true, D::D2Array, None),
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            tex_entry(5, true, D::D2, None),
+            tex_entry(6, true, D::D2, None),
+            tex_entry(7, false, D::D2, None),
+        ],
+    })
+}
+
+/// Bind group 0 of the sky pass: the sky uniform and the sky table.
+fn sky_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("terrane-sky"),
+        entries: &[
+            uniform_entry(0),
+            tex_entry(1, false, wgpu::TextureViewDimension::D2, None),
+        ],
+    })
+}
+
+fn pipeline_layout(
+    device: &wgpu::Device,
+    label: &str,
+    bind_group_layouts: &[&wgpu::BindGroupLayout],
+) -> wgpu::PipelineLayout {
+    let layouts: Vec<Option<&wgpu::BindGroupLayout>> =
+        bind_group_layouts.iter().map(|l| Some(*l)).collect();
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &layouts,
+        immediate_size: 0,
+    })
+}
+
+fn shader_module(device: &wgpu::Device, label: &str, wgsl: &str) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    })
+}
+
+/// The colour target format and the multisampling shared by the terrain and the sky pass.
+struct PassTargets {
+    format: wgpu::TextureFormat,
+    multisample: wgpu::MultisampleState,
+}
+
+impl PassTargets {
+    /// The colour target: no blending.
+    fn color(&self) -> [Option<wgpu::ColorTargetState>; 1] {
+        [Some(wgpu::ColorTargetState {
+            format: self.format,
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let attrs_v = [wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Uint32x4,
-            offset: 0,
-            shader_location: 0,
-        }];
-        let attrs_i = [wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Uint32x4,
-            offset: 0,
-            shader_location: 1,
-        }];
-        let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("terrane-terrain"),
-            layout: Some(&terrain_pl),
-            vertex: wgpu::VertexState {
-                module: &terrain_sm,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: 16,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs_v,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: 16,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &attrs_i,
-                    }),
-                ],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: ms,
-            fragment: Some(wgpu::FragmentState {
-                module: &terrain_sm,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &target,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("terrane-sky"),
-            layout: Some(&sky_pl),
-            vertex: wgpu::VertexState {
-                module: &sky_sm,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: ms,
-            fragment: Some(wgpu::FragmentState {
-                module: &sky_sm,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &target,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("terrane-linear"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+        })]
+    }
+}
+
+/// The terrain pass: the CDLOD grid (vertex buffer 0) instanced per node (buffer 1), depth
+/// tested and written.
+fn terrain_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    targets: &PassTargets,
+) -> wgpu::RenderPipeline {
+    let attrs_v = [wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint32x4,
+        offset: 0,
+        shader_location: 0,
+    }];
+    let attrs_i = [wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint32x4,
+        offset: 0,
+        shader_location: 1,
+    }];
+    let color = targets.color();
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("terrane-terrain"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: GRID_VERTEX_BYTES,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs_v,
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: NODE_INSTANCE_BYTES,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attrs_i,
+                }),
+            ],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
             ..Default::default()
-        });
-        let verts = cdlod::grid_vertices();
-        let idx = cdlod::grid_indices();
-        let grid_vb = buffer_init(
-            device,
-            "terrane-grid",
-            bytemuck::cast_slice(&verts),
-            wgpu::BufferUsages::VERTEX,
-        );
-        let grid_ib = buffer_init(
-            device,
-            "terrane-grid-idx",
-            bytemuck::cast_slice(&idx),
-            wgpu::BufferUsages::INDEX,
-        );
-        let instance_cap = 256u64;
-        let instance_vb = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrane-nodes"),
-            size: instance_cap * 16,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let globals_ub = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrane-globals"),
-            size: std::mem::size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let sky_ub = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrane-sky"),
-            size: std::mem::size_of::<SkyUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: targets.multisample,
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &color,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The sky pass: one full-screen triangle without vertex buffers, behind everything (depth
+/// always passes and is not written).
+fn sky_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    targets: &PassTargets,
+) -> wgpu::RenderPipeline {
+    let color = targets.color();
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("terrane-sky"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: targets.multisample,
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &color,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The clamped bilinear sampler of the colour pages and the light maps.
+fn linear_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("terrane-linear"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+/// The vertex and index buffers of the CDLOD grid (`idx` are its indices).
+fn grid_buffers(device: &wgpu::Device, idx: &[u32]) -> (wgpu::Buffer, wgpu::Buffer) {
+    let verts = cdlod::grid_vertices();
+    let vb = buffer_init(
+        device,
+        "terrane-grid",
+        bytemuck::cast_slice(&verts),
+        wgpu::BufferUsages::VERTEX,
+    );
+    let ib = buffer_init(
+        device,
+        "terrane-grid-idx",
+        bytemuck::cast_slice(idx),
+        wgpu::BufferUsages::INDEX,
+    );
+    (vb, ib)
+}
+
+/// The per-node instance buffer for `cap` nodes.
+fn instance_buffer(device: &wgpu::Device, cap: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("terrane-nodes"),
+        size: cap * NODE_INSTANCE_BYTES,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// A uniform buffer that holds one `T`, written each frame.
+fn uniform_buffer<T>(device: &wgpu::Device, label: &str) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: std::mem::size_of::<T>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// The 1 x 1 textures bound until the terrain is set: heights, colour pages and a page table
+/// whose only entry means "no page".
+struct Placeholders {
+    heights: wgpu::Texture,
+    colors: wgpu::Texture,
+    page_table: wgpu::Texture,
+}
+
+impl Placeholders {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let heights = texture(
             device,
             "terrane-heights",
             wgpu::TextureFormat::R32Float,
             [1, 1, 1],
         );
-        let colors_placeholder = texture(
+        let colors = texture(
             device,
             "terrane-colors",
             wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -819,43 +914,110 @@ impl ViewRenderer {
             8,
             bytemuck::cast_slice(&[[-1i32, -1i32]]),
         );
-        let sky_table = texture(
-            device,
-            "terrane-sky-table",
-            wgpu::TextureFormat::Rgba32Float,
-            [SKY_AZ as u32, SKY_EL as u32, 1],
-        );
+        Placeholders {
+            heights,
+            colors,
+            page_table,
+        }
+    }
+}
+
+/// The sky table texture filled from `lighting`.
+fn sky_table_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    lighting: &SkyLighting,
+) -> wgpu::Texture {
+    let sky_table = texture(
+        device,
+        "terrane-sky-table",
+        wgpu::TextureFormat::Rgba32Float,
+        [SKY_AZ as u32, SKY_EL as u32, 1],
+    );
+    write_layer(
+        queue,
+        &sky_table,
+        0,
+        [SKY_AZ as u32, SKY_EL as u32],
+        16,
+        bytemuck::cast_slice(&lighting.sky_texels),
+    );
+    sky_table
+}
+
+fn sky_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sky_ub: &wgpu::Buffer,
+    sky_table: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("terrane-sky"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: sky_ub.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(
+                    &sky_table.create_view(&wgpu::TextureViewDescriptor::default()),
+                ),
+            },
+        ],
+    })
+}
+
+impl ViewRenderer {
+    /// A renderer drawing into targets of `format` on `device`, with the default light (call
+    /// [`ViewRenderer::set_lighting`] with a [`SkyLighting`] computed off the UI thread to change
+    /// the sun).
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        caps: Caps,
+    ) -> Self {
+        let caps = Caps {
+            msaa: if caps.msaa >= MSAA_SAMPLES {
+                MSAA_SAMPLES
+            } else {
+                1
+            },
+            ..caps
+        };
+        let terrain_bgl = terrain_bind_group_layout(device);
+        let sky_bgl = sky_bind_group_layout(device);
+        let feature_bgl = crate::modes::feature_bgl(device);
+        let terrain_pl = pipeline_layout(device, "terrane-terrain", &[&terrain_bgl, &feature_bgl]);
+        let sky_pl = pipeline_layout(device, "terrane-sky", &[&sky_bgl]);
+        let terrain_sm = shader_module(device, "terrane-terrain", TERRAIN_WGSL);
+        let sky_sm = shader_module(device, "terrane-sky", SKY_WGSL);
+        let targets = PassTargets {
+            format,
+            multisample: wgpu::MultisampleState {
+                count: caps.msaa,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+        };
+        let terrain_pipeline = terrain_pipeline(device, &terrain_pl, &terrain_sm, &targets);
+        let sky_pipeline = sky_pipeline(device, &sky_pl, &sky_sm, &targets);
+        let idx = cdlod::grid_indices();
+        let (grid_vb, grid_ib) = grid_buffers(device, &idx);
+        let instance_cap = INITIAL_INSTANCE_CAP;
+        let instance_vb = instance_buffer(device, instance_cap);
+        let globals_ub = uniform_buffer::<Globals>(device, "terrane-globals");
+        let sky_ub = uniform_buffer::<SkyUniform>(device, "terrane-sky");
+        let placeholders = Placeholders::new(device, queue);
         let lighting = SkyLighting::default();
-        write_layer(
-            queue,
-            &sky_table,
-            0,
-            [SKY_AZ as u32, SKY_EL as u32],
-            16,
-            bytemuck::cast_slice(&lighting.sky_texels),
-        );
-        let sky_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("terrane-sky"),
-            layout: &sky_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: sky_ub.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &sky_table.create_view(&wgpu::TextureViewDescriptor::default()),
-                    ),
-                },
-            ],
-        });
-        let ao = white_map(device, queue);
-        let lit = white_map(device, queue);
-        let v2 = Features::new(
+        let sky_table = sky_table_texture(device, queue, &lighting);
+        let sky_bg = sky_bind_group(device, &sky_bgl, &sky_ub, &sky_table);
+        let features = FeaturePasses::new(
             device,
             queue,
-            v2_bgl,
+            feature_bgl,
             &PipelineEnv {
                 device,
                 layout: &terrain_pl,
@@ -872,7 +1034,7 @@ impl ViewRenderer {
             terrain_pipeline,
             sky_pipeline,
             terrain_bgl,
-            sampler,
+            sampler: linear_sampler(device),
             grid_vb,
             grid_ib,
             grid_index_count: idx.len() as u32,
@@ -880,13 +1042,13 @@ impl ViewRenderer {
             instance_cap,
             globals_ub,
             sky_ub,
-            heights,
+            heights: placeholders.heights,
             colors: None,
-            colors_placeholder,
-            page_table,
+            colors_placeholder: placeholders.colors,
+            page_table: placeholders.page_table,
             sky_table,
-            ao,
-            lit,
+            ao: white_map(device, queue),
+            lit: white_map(device, queue),
             terrain_bg: None,
             sky_bg,
             layout: None,
@@ -897,7 +1059,7 @@ impl ViewRenderer {
             attachments: None,
             stats: RenderStats::default(),
             generation: 0,
-            v2,
+            features,
         }
     }
 
@@ -1187,8 +1349,8 @@ impl ViewRenderer {
 
     /// Sets a prepared water depth image (`None` removes the water).
     pub fn set_water_map(&mut self, m: Option<WaterMap>) {
-        self.v2.water.set(&self.device, &self.queue, m);
-        self.v2.invalidate();
+        self.features.water.set(&self.device, &self.queue, m);
+        self.features.invalidate();
         self.generation += 1;
     }
 
@@ -1202,8 +1364,8 @@ impl ViewRenderer {
 
     /// Sets a prepared overlay mask (`None` removes it).
     pub fn set_overlay_mask_image(&mut self, m: Option<&MaskImage>) {
-        self.v2.mask.set(&self.device, &self.queue, m);
-        self.v2.invalidate();
+        self.features.mask.set(&self.device, &self.queue, m);
+        self.features.invalidate();
         self.generation += 1;
     }
 
@@ -1215,14 +1377,14 @@ impl ViewRenderer {
 
     /// Sets prepared point layers.
     pub fn set_prepared_points(&mut self, p: PreparedPoints) {
-        self.v2.points.set(p);
+        self.features.points.set(p);
         self.generation += 1;
     }
 
     /// The points that are drawn (indices into each layer's point set), the same for every
     /// camera.
     pub fn drawn_points(&self) -> Vec<Vec<u32>> {
-        self.v2
+        self.features
             .points
             .prepared()
             .drawn(crate::points::point_limit(&self.caps))
@@ -1234,33 +1396,33 @@ impl ViewRenderer {
             .caps
             .max_texture_px
             .min(self.device.limits().max_texture_dimension_2d);
-        self.v2
+        self.features
             .reference
             .set(&self.device, &self.queue, r.as_ref(), cap);
-        self.v2.invalidate();
+        self.features.invalidate();
         self.generation += 1;
     }
 
     /// Sets the mesh proxy (`None` removes it).
     pub fn set_mesh_proxy(&mut self, m: Option<MeshProxy>) {
-        self.v2.mesh.set(m);
+        self.features.mesh.set(m);
         self.generation += 1;
     }
 
     /// Sets the lines (pairs of vertices) drawn by the following renders; an empty slice clears
     /// them.
     pub fn draw_lines(&mut self, lines: &[LineVertex]) {
-        self.v2.lines.set(lines);
+        self.features.lines.set(lines);
         self.generation += 1;
     }
 
     /// Numbers of the V2 passes of the last render.
     pub fn feature_stats(&self) -> FeatureStats {
         FeatureStats {
-            points: self.v2.points.count(),
-            water_nodes: self.v2.water.node_count(),
-            line_segments: self.v2.lines.segments() as u32,
-            mesh_as_box: self.v2.mesh.drawn_as_box(),
+            points: self.features.points.count(),
+            water_nodes: self.features.water.node_count(),
+            line_segments: self.features.lines.segments() as u32,
+            mesh_as_box: self.features.mesh.drawn_as_box(),
         }
     }
 
@@ -1578,12 +1740,7 @@ impl ViewRenderer {
                 .write_buffer(&self.globals_ub, 0, bytemuck::bytes_of(&gl));
             if instances.len() as u64 > self.instance_cap {
                 self.instance_cap = (instances.len() as u64).next_power_of_two();
-                self.instance_vb = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("terrane-nodes"),
-                    size: self.instance_cap * 16,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                self.instance_vb = instance_buffer(&self.device, self.instance_cap);
             }
             if !instances.is_empty() {
                 self.queue
@@ -1620,8 +1777,9 @@ impl ViewRenderer {
                 nodes: &nodes,
                 point_limit: crate::points::point_limit(&self.caps),
                 triangle_budget: self.caps.triangle_budget,
+                render_scale: self.caps.render_scale,
             };
-            self.v2.prepare(&self.device, &self.queue, &frame);
+            self.features.prepare(&self.device, &self.queue, &frame);
         }
         self.stats = stats;
         let flat_mode = s.display.mode == DisplayMode::Flat2d;
@@ -1668,31 +1826,31 @@ impl ViewRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let v2_bg = self.v2.bind_group().filter(|_| self.layout.is_some());
+            let feature_bg = self.features.bind_group().filter(|_| self.layout.is_some());
             if s.sky && !flat_mode {
                 pass.set_pipeline(&self.sky_pipeline);
                 pass.set_bind_group(0, &self.sky_bg, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if let (Some(bg), Some(fbg)) = (&self.terrain_bg, v2_bg) {
+            if let (Some(bg), Some(fbg)) = (&self.terrain_bg, feature_bg) {
                 pass.set_bind_group(0, bg, &[]);
                 pass.set_bind_group(1, fbg, &[]);
                 if flat_mode {
-                    self.v2.draw_flat(&mut pass);
+                    self.features.draw_flat(&mut pass);
                 } else if !instances.is_empty() {
                     pass.set_pipeline(&self.terrain_pipeline);
                     pass.set_vertex_buffer(0, self.grid_vb.slice(..));
                     pass.set_vertex_buffer(1, self.instance_vb.slice(..));
                     pass.set_index_buffer(self.grid_ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..self.grid_index_count, 0, 0..instances.len() as u32);
-                    self.v2.water.draw(
+                    self.features.water.draw(
                         &mut pass,
                         &self.grid_vb,
                         &self.grid_ib,
                         self.grid_index_count,
                     );
                 }
-                self.v2.draw_geometry(&mut pass);
+                self.features.draw_geometry(&mut pass);
             }
         }
         self.queue.submit([enc.finish()]);

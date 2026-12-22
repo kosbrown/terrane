@@ -53,6 +53,9 @@ pub type Cands = [u32; CANDS];
 pub enum BodyKind {
     Sea,
     Lake,
+    /// Water below a fixed level (Water Bodies' Below level joined to the edge, HR10): fresh
+    /// water like a lake, but its level is never clamped to a fine pass.
+    Level,
 }
 
 /// One water body of the coarse table.
@@ -182,15 +185,41 @@ pub struct FineWater {
     pub levels: Vec<f32>,
 }
 
+/// Order-preserving map of a finite f32 to u32 (the heap key of the spill search).
 #[inline]
 fn key(v: f32) -> u32 {
-    // Order-preserving map of a finite f32 to u32.
     let b = v.to_bits();
     if b & 0x8000_0000 != 0 {
         !b
     } else {
         b | 0x8000_0000
     }
+}
+
+/// The inverse of [`key`].
+#[inline]
+fn unkey(k: u32) -> f32 {
+    f32::from_bits(if k & 0x8000_0000 != 0 {
+        k & 0x7fff_ffff
+    } else {
+        !k
+    })
+}
+
+/// The in-bounds 4-neighbours of `(x, y)` in a `w x h` grid, as indices, in the order east,
+/// north, west, south (+x, +y, -x, -y; +y is north).
+fn neighbours4(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item = usize> {
+    [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)]
+        .into_iter()
+        .filter_map(move |(dx, dy)| {
+            let nx = x as i64 + dx;
+            let ny = y as i64 + dy;
+            if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                None
+            } else {
+                Some(ny as usize * w + nx as usize)
+            }
+        })
 }
 
 /// Fine spill height of body `id` (index) inside its clamp window, `None` when no path leaves.
@@ -236,24 +265,14 @@ fn spill(
             && c.label[cell] != l
             && c.filled[cell] < b.level
         {
-            let v = f32::from_bits(if k & 0x8000_0000 != 0 {
-                k & 0x7fff_ffff
-            } else {
-                !k
-            });
-            return Some(v);
+            return Some(unkey(k));
         }
-        for (dx, dy) in [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)] {
-            let nx = x as i64 + dx;
-            let ny = y as i64 + dy;
-            if nx < 0 || ny < 0 || nx >= ww as i64 || ny >= wh as i64 {
-                continue;
-            }
-            let j = ny as usize * ww + nx as usize;
+        for j in neighbours4(x, y, ww, wh) {
             if done[j] {
                 continue;
             }
-            let v = h[(y0 + ny as usize) * w + x0 + nx as usize];
+            let (nx, ny) = (j % ww, j / ww);
+            let v = h[(y0 + ny) * w + x0 + nx];
             heap.push(Reverse((k.max(key(v)), j as u32)));
         }
     }
@@ -271,27 +290,91 @@ pub fn fine_water(
     cancel: Option<&AtomicBool>,
 ) -> Result<FineWater, NodeError> {
     let map = CellMap::new(&c.region, &hr);
+    let cover = BlockCover::of(&area);
     let [hx, hy] = hr.world_px();
-    let [ax, ay] = area.world_px();
-    let bp = BLOCK_PX as i64;
-    let bx0 = ax.div_euclid(bp);
-    let by0 = ay.div_euclid(bp);
-    let bx1 = (ax + area.w as i64 - 1).div_euclid(bp);
-    let by1 = (ay + area.h as i64 - 1).div_euclid(bp);
-    let m = WINDOW_PX as i64;
-    let need = [
-        bx0 * bp - m,
-        by0 * bp - m,
-        (bx1 + 1) * bp + m - 1,
-        (by1 + 1) * bp + m - 1,
-    ];
+    let need = cover.need;
     if need[0] < hx || need[1] < hy || need[2] >= hx + hr.w as i64 || need[3] >= hy + hr.h as i64 {
         return Err(NodeError::Contract(format!(
             "water bodies: input region {hr:?} does not hold the flood windows of {area:?}"
         )));
     }
-    let w = hr.w as usize;
-    // Bodies present in the block cover.
+    let present = bodies_in_cover(c, &map, need, [hx, hy]);
+    let (levels, active) = clamp_levels(c, &map, h, &hr, &present, cancel)?;
+    let flood = BlockFlood {
+        c,
+        map: &map,
+        h,
+        w: hr.w as usize,
+        origin: [hx, hy],
+        active: &active,
+        levels: &levels,
+    };
+    let blocks = cover.blocks();
+    let stop = AtomicBool::new(false);
+    let results = par::map_chunks(blocks.len(), 1, |range| {
+        let mut out = Vec::new();
+        for bi in range {
+            if stop.load(Ordering::Relaxed) || cancel.is_some_and(|f| f.load(Ordering::Relaxed)) {
+                stop.store(true, Ordering::Relaxed);
+                return out;
+            }
+            out.push(flood.block(blocks[bi], &area));
+        }
+        out
+    });
+    if stop.load(Ordering::Relaxed) {
+        return Err(NodeError::Cancelled);
+    }
+    Ok(FineWater {
+        body: paste_blocks(results.into_iter().flatten(), &area),
+        levels,
+    })
+}
+
+/// The world-aligned blocks that cover a compute area, and the fine pixel box their windows
+/// need.
+struct BlockCover {
+    /// Block indices `[x0, y0, x1, y1]` (inclusive).
+    blocks: [i64; 4],
+    /// World pixel box `[x0, y0, x1, y1]` (inclusive) of the blocks grown by [`WINDOW_PX`].
+    need: [i64; 4],
+}
+
+impl BlockCover {
+    fn of(area: &Region) -> Self {
+        let [ax, ay] = area.world_px();
+        let bp = BLOCK_PX as i64;
+        let bx0 = ax.div_euclid(bp);
+        let by0 = ay.div_euclid(bp);
+        let bx1 = (ax + area.w as i64 - 1).div_euclid(bp);
+        let by1 = (ay + area.h as i64 - 1).div_euclid(bp);
+        let m = WINDOW_PX as i64;
+        let need = [
+            bx0 * bp - m,
+            by0 * bp - m,
+            (bx1 + 1) * bp + m - 1,
+            (by1 + 1) * bp + m - 1,
+        ];
+        Self {
+            blocks: [bx0, by0, bx1, by1],
+            need,
+        }
+    }
+
+    /// The block indices `(bx, by)`, row by row.
+    fn blocks(&self) -> Vec<(i64, i64)> {
+        let [bx0, by0, bx1, by1] = self.blocks;
+        (by0..=by1)
+            .flat_map(|by| (bx0..=bx1).map(move |bx| (bx, by)))
+            .collect()
+    }
+}
+
+/// The bodies that are a candidate of some coarse cell under the blocks of `need` (the block
+/// cover without its window margin). `origin` is the world pixel of the input's first pixel.
+fn bodies_in_cover(c: &Coarse, map: &CellMap, need: [i64; 4], origin: [i64; 2]) -> BTreeSet<u32> {
+    let [hx, hy] = origin;
+    let m = WINDOW_PX as i64;
     let mut present = BTreeSet::new();
     for y in (need[1] + m - hy) as usize..=(need[3] - m - hy) as usize {
         let mut last = usize::MAX;
@@ -308,9 +391,23 @@ pub fn fine_water(
             }
         }
     }
+    present
+}
+
+/// The fine level of every body and whether it is present: a small lake whose clamp window
+/// lies inside the input gets `min(coarse level, fine spill height)`.
+fn clamp_levels(
+    c: &Coarse,
+    map: &CellMap,
+    h: &[f32],
+    hr: &Region,
+    present: &BTreeSet<u32>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Vec<f32>, Vec<bool>), NodeError> {
+    let [hx, hy] = hr.world_px();
     let mut levels: Vec<f32> = c.bodies.iter().map(|b| b.level).collect();
     let mut active = vec![false; c.bodies.len()];
-    for &l in &present {
+    for &l in present {
         let id = (l - 1) as usize;
         let Some(b) = c.body(l) else { continue };
         active[id] = true;
@@ -320,7 +417,7 @@ pub fn fine_water(
                 && win[1] >= hy
                 && win[2] < hx + hr.w as i64
                 && win[3] < hy + hr.h as i64;
-            if inside && let Some(s) = spill(c, &map, h, &hr, id, win) {
+            if inside && let Some(s) = spill(c, map, h, hr, id, win) {
                 levels[id] = levels[id].min(s);
             }
         }
@@ -328,18 +425,38 @@ pub fn fine_water(
             return Err(NodeError::Cancelled);
         }
     }
-    // Per block connectivity.
-    let blocks: Vec<(i64, i64)> = (by0..=by1)
-        .flat_map(|by| (bx0..=bx1).map(move |bx| (bx, by)))
-        .collect();
-    let stop = AtomicBool::new(false);
-    // Candidate bodies of a pixel: (label, is seed) per candidate slot, label 0 = not wet.
-    let wet = |x: usize, y: usize| -> [(u32, bool); CANDS] {
+    Ok((levels, active))
+}
+
+/// The wet test and the window flood of the blocks.
+struct BlockFlood<'a> {
+    c: &'a Coarse,
+    map: &'a CellMap,
+    /// Fine heights on the input region, `w` pixels wide.
+    h: &'a [f32],
+    w: usize,
+    /// World pixel of the input's first pixel.
+    origin: [i64; 2],
+    active: &'a [bool],
+    levels: &'a [f32],
+}
+
+/// The candidate bodies of a pixel: (label, is seed) per candidate slot, label 0 = not wet.
+type Wet = [(u32, bool); CANDS];
+
+/// The bodies of one block: its box `(x0, y0, x1, y1)` in world pixels (inclusive) and the
+/// body per pixel, row by row.
+type BlockBodies = (i64, i64, i64, i64, Vec<u32>);
+
+impl BlockFlood<'_> {
+    /// The candidate bodies of an input pixel.
+    fn wet(&self, x: usize, y: usize) -> Wet {
+        let c = self.c;
         let mut out = [(0u32, false); CANDS];
-        let Some(cell) = map.cell(x, y) else {
+        let Some(cell) = self.map.cell(x, y) else {
             return out;
         };
-        let v = h[y * w + x];
+        let v = self.h[y * self.w + x];
         let mut fill = f32::NAN;
         for (o, &l) in out.iter_mut().zip(c.cand[cell].iter()) {
             let id = l.wrapping_sub(1) as usize;
@@ -347,112 +464,113 @@ pub fn fine_water(
             let drained = c.label[cell] != l
                 && c.bodies.get(id).is_some_and(|b| {
                     if fill.is_nan() {
-                        fill = map.bilinear(&c.filled, x, y);
+                        fill = self.map.bilinear(&c.filled, x, y);
                     }
                     fill < b.level - DRAINED_M
                 });
-            if l != 0 && active[id] && !drained && v < levels[id] {
+            if l != 0 && self.active[id] && !drained && v < self.levels[id] {
                 *o = (l, c.interior[cell] && c.label[cell] == l);
             }
         }
         out
-    };
-    // The body of a pixel when every candidate is decided without the flood.
-    let quick = |v: &[(u32, bool); CANDS]| -> Option<u32> {
-        for &(l, seed) in v {
-            if l == 0 {
-                continue;
+    }
+
+    /// The bodies of block `(bx, by)` inside `area`. Pixels whose body is not decided by
+    /// [`quick_body`] take the result of the window flood.
+    fn block(&self, (bx, by): (i64, i64), area: &Region) -> BlockBodies {
+        let [hx, hy] = self.origin;
+        let [ax, ay] = area.world_px();
+        let bp = BLOCK_PX as i64;
+        // The block inside the area, in world pixels.
+        let gx0 = (bx * bp).max(ax);
+        let gy0 = (by * bp).max(ay);
+        let gx1 = ((bx + 1) * bp - 1).min(ax + area.w as i64 - 1);
+        let gy1 = ((by + 1) * bp - 1).min(ay + area.h as i64 - 1);
+        // Quick cases: nothing wet, or every wet pixel is a seed.
+        let mut any_band = false;
+        let mut vals = Vec::with_capacity(((gx1 - gx0 + 1) * (gy1 - gy0 + 1)) as usize);
+        for gy in gy0..=gy1 {
+            for gx in gx0..=gx1 {
+                let v = quick_body(&self.wet((gx - hx) as usize, (gy - hy) as usize));
+                any_band |= v.is_none();
+                vals.push(v.unwrap_or(u32::MAX));
             }
-            return if seed { Some(l) } else { None };
         }
-        Some(0)
-    };
-    let results = par::map_chunks(blocks.len(), 1, |range| {
-        let mut out = Vec::new();
-        for bi in range {
-            if stop.load(Ordering::Relaxed) || cancel.is_some_and(|f| f.load(Ordering::Relaxed)) {
-                stop.store(true, Ordering::Relaxed);
-                return out;
-            }
-            let (bx, by) = blocks[bi];
-            // The block inside the area, in area coordinates.
-            let gx0 = (bx * bp).max(ax);
-            let gy0 = (by * bp).max(ay);
-            let gx1 = ((bx + 1) * bp - 1).min(ax + area.w as i64 - 1);
-            let gy1 = ((by + 1) * bp - 1).min(ay + area.h as i64 - 1);
-            // Quick cases: nothing wet, or every wet pixel is a seed.
-            let mut any_band = false;
-            let mut vals = Vec::with_capacity(((gx1 - gx0 + 1) * (gy1 - gy0 + 1)) as usize);
+        if any_band {
+            let m = WINDOW_PX as i64;
+            let (wx0, wy0) = (bx * bp - m, by * bp - m);
+            let ww = (bp + 2 * m) as usize;
+            let (lab, seen) = self.flood_window(wx0, wy0, ww);
+            let mut k = 0;
             for gy in gy0..=gy1 {
                 for gx in gx0..=gx1 {
-                    let v = quick(&wet((gx - hx) as usize, (gy - hy) as usize));
-                    any_band |= v.is_none();
-                    vals.push(v.unwrap_or(u32::MAX));
+                    if vals[k] == u32::MAX {
+                        let i = ((gy - wy0) as usize) * ww + (gx - wx0) as usize;
+                        vals[k] = (0..CANDS).find(|&s| seen[i][s]).map_or(0, |s| lab[i][s].0);
+                    }
+                    k += 1;
                 }
             }
-            if any_band {
-                // Flood the window from its seeds.
-                let wx0 = bx * bp - m;
-                let wy0 = by * bp - m;
-                let ww = (bp + 2 * m) as usize;
-                let wh = ww;
-                let mut lab = vec![[(0u32, false); CANDS]; ww * wh];
-                let mut seen = vec![[false; CANDS]; ww * wh];
-                let mut q = VecDeque::new();
-                for y in 0..wh {
-                    for x in 0..ww {
-                        let gx = (wx0 + x as i64 - hx) as usize;
-                        let gy = (wy0 + y as i64 - hy) as usize;
-                        let i = y * ww + x;
-                        lab[i] = wet(gx, gy);
-                        for k in 0..CANDS {
-                            if lab[i][k].1 {
-                                seen[i][k] = true;
-                                q.push_back((i as u32, k as u8));
-                            }
-                        }
-                    }
-                }
-                while let Some((i, k)) = q.pop_front() {
-                    let i = i as usize;
-                    let (x, y) = (i % ww, i / ww);
-                    let l = lab[i][k as usize].0;
-                    for (dx, dy) in [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)] {
-                        let nx = x as i64 + dx;
-                        let ny = y as i64 + dy;
-                        if nx < 0 || ny < 0 || nx >= ww as i64 || ny >= wh as i64 {
-                            continue;
-                        }
-                        let j = ny as usize * ww + nx as usize;
-                        if let Some(kj) = lab[j].iter().position(|e| e.0 == l)
-                            && !seen[j][kj]
-                        {
-                            seen[j][kj] = true;
-                            q.push_back((j as u32, kj as u8));
-                        }
-                    }
-                }
-                let mut k = 0;
-                for gy in gy0..=gy1 {
-                    for gx in gx0..=gx1 {
-                        if vals[k] == u32::MAX {
-                            let i = ((gy - wy0) as usize) * ww + (gx - wx0) as usize;
-                            vals[k] = (0..CANDS).find(|&s| seen[i][s]).map_or(0, |s| lab[i][s].0);
-                        }
-                        k += 1;
-                    }
-                }
-            }
-            out.push((gx0, gy0, gx1, gy1, vals));
         }
-        out
-    });
-    if stop.load(Ordering::Relaxed) {
-        return Err(NodeError::Cancelled);
+        (gx0, gy0, gx1, gy1, vals)
     }
+
+    /// Flood the square window of `ww` pixels at world pixel `(wx0, wy0)` from its seeds,
+    /// 4-connected per candidate body. Returns the candidates and the reached slots per pixel.
+    fn flood_window(&self, wx0: i64, wy0: i64, ww: usize) -> (Vec<Wet>, Vec<[bool; CANDS]>) {
+        let [hx, hy] = self.origin;
+        let wh = ww;
+        let mut lab = vec![[(0u32, false); CANDS]; ww * wh];
+        let mut seen = vec![[false; CANDS]; ww * wh];
+        let mut q = VecDeque::new();
+        for y in 0..wh {
+            for x in 0..ww {
+                let gx = (wx0 + x as i64 - hx) as usize;
+                let gy = (wy0 + y as i64 - hy) as usize;
+                let i = y * ww + x;
+                lab[i] = self.wet(gx, gy);
+                for k in 0..CANDS {
+                    if lab[i][k].1 {
+                        seen[i][k] = true;
+                        q.push_back((i as u32, k as u8));
+                    }
+                }
+            }
+        }
+        while let Some((i, k)) = q.pop_front() {
+            let i = i as usize;
+            let l = lab[i][k as usize].0;
+            for j in neighbours4(i % ww, i / ww, ww, wh) {
+                if let Some(kj) = lab[j].iter().position(|e| e.0 == l)
+                    && !seen[j][kj]
+                {
+                    seen[j][kj] = true;
+                    q.push_back((j as u32, kj as u8));
+                }
+            }
+        }
+        (lab, seen)
+    }
+}
+
+/// The body of a pixel when every candidate is decided without the flood: `Some(0)` when dry,
+/// `Some(l)` when the first wet candidate is a seed, `None` when the flood must decide.
+fn quick_body(v: &Wet) -> Option<u32> {
+    for &(l, seed) in v {
+        if l == 0 {
+            continue;
+        }
+        return if seed { Some(l) } else { None };
+    }
+    Some(0)
+}
+
+/// The block results onto the compute area.
+fn paste_blocks(blocks: impl Iterator<Item = BlockBodies>, area: &Region) -> Vec<u32> {
+    let [ax, ay] = area.world_px();
     let aw = area.w as usize;
     let mut body = vec![0u32; area.pixel_count() as usize];
-    for (gx0, gy0, gx1, _gy1, vals) in results.into_iter().flatten() {
+    for (gx0, gy0, gx1, _gy1, vals) in blocks {
         let bw = (gx1 - gx0 + 1) as usize;
         for (k, v) in vals.into_iter().enumerate() {
             let x = (gx0 - ax) as usize + k % bw;
@@ -460,7 +578,7 @@ pub fn fine_water(
             body[y * aw + x] = v;
         }
     }
-    Ok(FineWater { body, levels })
+    body
 }
 
 /// Halo in fine pixels of the flood itself (without the shore band).
@@ -592,5 +710,26 @@ mod tests {
         let c = coarse_one_lake(10.0);
         assert!(is_small(&c, &c.bodies[0], 4.0));
         assert!(!is_small(&c, &c.bodies[0], 0.25));
+    }
+
+    #[test]
+    fn unkey_inverts_key_and_key_keeps_the_order() {
+        let vals = [-1e6f32, -2.5, -0.0, 0.0, 1e-3, 7.25, 3e5];
+        for v in vals {
+            assert_eq!(unkey(key(v)).to_bits(), v.to_bits());
+        }
+        for w in vals.windows(2) {
+            assert!(key(w[0]) <= key(w[1]));
+        }
+    }
+
+    #[test]
+    fn neighbours4_go_east_north_west_south_inside_the_grid() {
+        assert_eq!(
+            neighbours4(1, 1, 3, 3).collect::<Vec<_>>(),
+            vec![5, 7, 3, 1]
+        );
+        assert_eq!(neighbours4(0, 0, 3, 3).collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(neighbours4(2, 2, 3, 3).collect::<Vec<_>>(), vec![7, 5]);
     }
 }

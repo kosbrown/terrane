@@ -152,6 +152,21 @@ pub fn check(root: &Path) -> Result<Vec<Finding>, String> {
     Ok(scan(root, &files, &deny))
 }
 
+/// Runs [`check`], prints one `<path>:<line>: deny-listed name` line per hit and returns the
+/// number of hits.
+pub fn report(root: &Path) -> Result<usize, String> {
+    let found = check(root)?;
+    for x in &found {
+        println!(
+            "{}:{}: deny-listed name `{}`",
+            x.path.display(),
+            x.line,
+            x.name
+        );
+    }
+    Ok(found.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

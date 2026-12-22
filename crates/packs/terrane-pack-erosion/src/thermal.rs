@@ -279,14 +279,6 @@ pub fn halo_px(detail: u32) -> u32 {
     2 * detail * sum + 2 * LEVELS[0] + 8
 }
 
-fn grid(r: Region) -> Grid {
-    Grid {
-        w: r.w as usize,
-        h: r.h as usize,
-        px: r.px,
-    }
-}
-
 fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeError> {
     let s = settings(ctx.p(), v)?;
     let h = ctx
@@ -313,7 +305,7 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     let run = {
         let c = &*ctx;
         talus::run(
-            grid(p),
+            Grid::of(p),
             &s.cfg,
             area.as_deref(),
             removal.as_deref(),
@@ -350,10 +342,11 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     }))
 }
 
-/// Local pyramid of the tile phase on the input's padded region: `(region, height, debris,
-/// local change)`; `None` when the fast path applies.
+/// Result of the tile phase: work region, height, debris and local change.
 type Local = (Region, Vec<f32>, Vec<f32>, Vec<f32>);
 
+/// The local pyramid of the tile phase on the input's padded region; `None` when the fast
+/// path applies.
 fn local_passes(
     ctx: &EvalCtx,
     st: &ThermalState,
@@ -414,7 +407,7 @@ fn local_passes(
         let init = Layers::from_surface(&start, &deb);
         let s0: Vec<i64> = (0..n).map(|i| init.surface(i)).collect();
         let run = talus::run(
-            grid(wj),
+            Grid::of(wj),
             &s.cfg,
             area_j.as_deref(),
             rem_j.as_deref(),

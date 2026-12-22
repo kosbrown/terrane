@@ -7,7 +7,28 @@
 //! - the streams of Hydraulic Erosion at simulation resolution 512 cover at least 80 % of the
 //!   main streams at 1024 (stream mask dilated by 2 cells; target of E1b, rule 4 structural).
 //!
-//! The terrain comes from `basic.noise` (a dev-dependency only).
+//! HR4 (nonlinear hillslope creep in Hydraulic Erosion):
+//!
+//! - `creep` 0 gives the bits of the node without the parameter (the default);
+//! - with creep on, 1 and 4 threads give the same bits (tile phase at 4x included), and rule 3b
+//!   (tile invariance through the coarse path) passes on the node with creep on by default;
+//! - the fixture project `tests/fixtures/m25/HR4.terrane` (with and without creep) and the
+//!   golden `hydraulic_creep/height` with its hillshade (convex hilltops between channels).
+//!   `TERRANE_BLESS=1` rewrites both.
+//!
+//! HR9 (bedrock floor and painted outlets in Hydraulic Erosion):
+//!
+//! - with bedrock = input - 10 m no cell drops more than 10 m (at S and 4x finer);
+//! - in the automatic mode a 65 degree cliff keeps its mean slope within 2 degrees;
+//! - a painted outlet drains a closed basin (the flow reaches the mask);
+//! - mode None ignores a connected bedrock input; 1 and 4 threads give the same bits;
+//! - rules 2, 3a and 3b (tiled = whole) with the automatic mode and with the Input mode and the
+//!   outlets in set 0;
+//! - the fixture `tests/fixtures/m25/HR9.terrane` and the goldens `hydraulic_bedrock/height`
+//!   and `hydraulic_outlets/height` with their hillshades (`TERRANE_BLESS=1` rewrites them).
+//!
+//! The terrain comes from `basic.noise` (a dev-dependency only); the HR9 cliff, bowl and disc
+//! come from a test-only source node (`test.hr9_shape`).
 
 #![allow(clippy::unwrap_used)]
 
@@ -230,4 +251,960 @@ fn flow_mask_finer_than_s_keeps_the_streams() {
         n_fine as f64 >= 0.6 * n_s as f64,
         "finer request lost the streams: {n_fine} of {n_s}"
     );
+}
+
+// ---- HR4: nonlinear hillslope creep ------------------------------------------------------
+
+/// Creep coefficient (m^2 per year) of the HR4 fixture and golden.
+const FIXTURE_CREEP: f64 = 0.003;
+
+#[test]
+fn creep_zero_gives_the_bits_of_the_default() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    let (doc0, _, id0) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("creep", ParamValue::Float(0.0)),
+            ("critical_slope", ParamValue::Angle(20.0)),
+        ],
+    );
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 128, 128);
+    for port in ["height", "flow", "deposit"] {
+        let a = eval_on(&doc, id, port, r, 1024, None);
+        let b = eval_on(&doc0, id0, port, r, 1024, None);
+        assert!(a.bits_eq(&b), "`{port}` changed with creep 0");
+    }
+}
+
+#[test]
+fn creep_one_and_four_threads_give_the_same_bits() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("creep", ParamValue::Float(0.5)),
+        ],
+    );
+    let (plain, _, pid) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    // 4x finer than S: the tile phase runs too
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 192, 192);
+    let a = eval_on(&doc, id, "height", r, 1024, Some(1));
+    let b = eval_on(&doc, id, "height", r, 1024, Some(4));
+    assert!(a.all_finite());
+    assert!(a.bits_eq(&b), "creep: 1 and 4 threads differ");
+    let c = eval_on(&plain, pid, "height", r, 1024, None);
+    assert!(!a.bits_eq(&c), "creep changed nothing");
+}
+
+/// Hydraulic Erosion with creep on by default, for the harness (random sets draw creep too,
+/// but set 0 is the default, which is off for the real node).
+struct CreepOn;
+
+fn creep_on_spec() -> &'static terrane_core::spec::NodeSpec {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    static SPEC: std::sync::OnceLock<&'static terrane_core::spec::NodeSpec> =
+        std::sync::OnceLock::new();
+    SPEC.get_or_init(|| {
+        let base = &terrane_pack_erosion::hydraulic::HYDRO_SPEC;
+        let params: Vec<ParamSpec> = base
+            .params
+            .iter()
+            .map(|p| {
+                let mut p = *p;
+                if p.id == "creep"
+                    && let ParamKind::Float {
+                        ref mut default, ..
+                    } = p.kind
+                {
+                    *default = 0.5;
+                }
+                p
+            })
+            .collect();
+        let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+        Box::leak(Box::new(terrane_core::spec::NodeSpec { params, ..*base }))
+    })
+}
+
+impl terrane_core::node::Node for CreepOn {
+    fn spec(&self) -> &'static terrane_core::spec::NodeSpec {
+        creep_on_spec()
+    }
+    fn halo_m(&self, p: &terrane_core::params::Params, px: f64, input: &str) -> f64 {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.halo_m(p, px, input)
+    }
+    fn align_px(&self, p: &terrane_core::params::Params) -> u32 {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.align_px(p)
+    }
+    fn conformance(&self) -> terrane_core::node::ConformanceCfg {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.conformance()
+    }
+    fn prepare(
+        &self,
+        ctx: &mut terrane_core::ctx::PrepareCtx,
+    ) -> Result<terrane_core::node::GlobalState, terrane_core::error::NodeError> {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.prepare(ctx)
+    }
+    fn eval(
+        &self,
+        ctx: &mut terrane_core::ctx::EvalCtx,
+    ) -> Result<(), terrane_core::error::NodeError> {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.eval(ctx)
+    }
+}
+
+/// Plan HR4: tile phase rule 3b (and 3a, 2) with creep on in every parameter set.
+#[test]
+fn creep_passes_rules_2_and_3_of_the_harness() {
+    use terrane_testkit::conformance::{Checker, Rule};
+    let rep = Checker::new(Arc::new(CreepOn))
+        .tier(terrane_testkit::cfg::Tier::from_env())
+        .only(&[Rule::Determinism, Rule::TilesA, Rule::TilesB])
+        .run();
+    println!("{}", rep.summary());
+    assert!(rep.is_ok(), "{}", rep.summary());
+    assert!(rep.passed(Rule::TilesB), "{}", rep.summary());
+}
+
+fn fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m25/HR4.terrane")
+}
+
+/// The HR4 fixture: lower ridged mountains (700 m) with the rolling hills of N11, eroded at
+/// S = 1024 with 80 iterations at erosion 2.5 without creep ("Hydraulic Erosion") and with
+/// creep 0.003 m^2 per year, critical slope 35 degrees ("With Creep"). Creep is a law of
+/// soil-mantled hills: on slopes far above the critical slope it smooths whole mountains.
+pub fn creep_project() -> Project {
+    let mut p = Project::new("HR4 hillslope creep");
+    let g = &mut p.graph;
+    let mut add = |t: &str, label: &str, pos: [f32; 2], set: &[(&str, ParamValue)]| {
+        let mut n = NodeDoc::new(t);
+        n.label = Some(label.to_string());
+        n.pos = pos;
+        for (k, v) in set {
+            n.params.set(*k, v.clone());
+        }
+        g.add_node(n)
+    };
+    let mountains = add(
+        "basic.noise",
+        "Mountains",
+        [0.0, 0.0],
+        &[
+            ("kind", ParamValue::Enum("ridged".into())),
+            ("seed", ParamValue::Seed(23)),
+            ("period", ParamValue::Float(7000.0)),
+            ("warp", ParamValue::Float(800.0)),
+            ("amplitude", ParamValue::Float(700.0)),
+            ("base", ParamValue::Float(300.0)),
+        ],
+    );
+    let hills = add(
+        "basic.noise",
+        "Hills",
+        [0.0, 160.0],
+        &[
+            ("seed", ParamValue::Seed(5)),
+            ("period", ParamValue::Float(2500.0)),
+            ("amplitude", ParamValue::Float(260.0)),
+        ],
+    );
+    let terrain = add(
+        "basic.field_math",
+        "Terrain",
+        [240.0, 80.0],
+        &[("operation", ParamValue::Enum("add".into()))],
+    );
+    let plain = add(
+        "erosion.hydraulic_erosion",
+        "Hydraulic Erosion",
+        [480.0, 0.0],
+        &[
+            ("sim_res", ParamValue::Int(1024)),
+            ("iterations", ParamValue::Int(80)),
+            ("erosion", ParamValue::Float(2.5)),
+        ],
+    );
+    let creep = add(
+        "erosion.hydraulic_erosion",
+        "With Creep",
+        [480.0, 280.0],
+        &[
+            ("sim_res", ParamValue::Int(1024)),
+            ("iterations", ParamValue::Int(80)),
+            ("erosion", ParamValue::Float(2.5)),
+            ("creep", ParamValue::Float(FIXTURE_CREEP)),
+            ("critical_slope", ParamValue::Angle(35.0)),
+        ],
+    );
+    // every wire runs from a `height` output
+    let wire = |g: &mut GraphDoc, a: NodeId, b: NodeId, input: &str| {
+        g.connect(Edge {
+            from: PortRef::new(a, "height"),
+            to: PortRef::new(b, input),
+            slot: 0,
+        })
+        .unwrap();
+    };
+    wire(g, mountains, terrain, "a");
+    wire(g, hills, terrain, "b");
+    wire(g, terrain, plain, "height");
+    wire(g, terrain, creep, "height");
+    p
+}
+
+fn label_id(doc: &Project, label: &str) -> NodeId {
+    *doc.graph
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label.as_deref() == Some(label))
+        .unwrap()
+        .0
+}
+
+/// Mean absolute Laplacian (m) over the pixels where `sel` is true.
+fn roughness(h: &Field, sel: &[bool]) -> f64 {
+    let w = h.region.w as usize;
+    let d = h.data();
+    let (mut s, mut n) = (0.0f64, 0usize);
+    for y in 1..h.region.h as usize - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x;
+            if sel[i] {
+                let l = d[i - 1] + d[i + 1] + d[i - w] + d[i + w] - 4.0 * d[i];
+                s += l.abs() as f64;
+                n += 1;
+            }
+        }
+    }
+    s / n.max(1) as f64
+}
+
+/// The fixture file equals the built project; with creep the hillslopes are smoother and the
+/// golden (centre crop at 1024 px = S) with its hillshade shows convex hilltops between the
+/// channels.
+#[test]
+fn creep_fixture_and_golden() {
+    use terrane_testkit::golden::{Golden, bless_requested};
+    use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
+    let path = fixture_path();
+    let built = creep_project();
+    if bless_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        built.save(&path).unwrap();
+    }
+    let doc = Project::load(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (TERRANE_BLESS=1 writes it)", path.display()))
+        .project;
+    assert_eq!(
+        doc.graph, built.graph,
+        "the file differs from the built project"
+    );
+    let reg = registry();
+    assert!(doc.graph.check(&reg).is_empty());
+    let res = 1024u32;
+    let r = doc.world.grid_region(res);
+    let with = eval_on(&doc, label_id(&doc, "With Creep"), "height", r, res, None);
+    let without = eval_on(
+        &doc,
+        label_id(&doc, "Hydraulic Erosion"),
+        "height",
+        r,
+        res,
+        None,
+    );
+    let flow = eval_on(&doc, label_id(&doc, "With Creep"), "flow", r, res, None);
+    assert!(with.all_finite());
+    // hillslopes: the 40 % of pixels with the least flow
+    let mut sorted = flow.data().to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let low = sorted[sorted.len() * 4 / 10];
+    let hill: Vec<bool> = flow.data().iter().map(|v| *v <= low).collect();
+    let (r_with, r_without) = (roughness(&with, &hill), roughness(&without, &hill));
+    println!("hillslope roughness: with creep {r_with:.3}, without {r_without:.3}");
+    assert!(r_with < 0.8 * r_without, "{r_with} vs {r_without}");
+    let c = Region::on_grid(with.region.px, 384, 384, 256, 256);
+    let crop = with.crop(&c).unwrap();
+    let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    golden
+        .check_field("hydraulic_creep/height", &crop, 2.0 / 65535.0)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let hs = hillshade(&crop, ShadeOpts::default());
+    let png = encode_png(crop.region.w, crop.region.h, 1, &hs).unwrap();
+    golden
+        .check_bytes("hydraulic_creep/height.hillshade.png", &png)
+        .unwrap_or_else(|e| panic!("{e}"));
+}
+
+// ---- HR9: bedrock floor and painted outlets -----------------------------------------------
+
+/// Test shapes (HR9): `cliff`, a slope rising to the north with a 200 m cliff of 65 degrees at
+/// y = 8150..8243 m; `bowl`, a closed basin centred in the world; `disc`, a mask of radius
+/// 400 m at the world centre. Pointwise on world positions.
+struct Shape;
+
+static SHAPES: &[(&str, &str)] = &[("cliff", "Cliff"), ("bowl", "Bowl"), ("disc", "Disc")];
+
+static SHAPE_SPEC: terrane_core::spec::NodeSpec = terrane_core::spec::NodeSpec {
+    help: "Test shapes of HR9.",
+    params: &[terrane_core::params::ParamSpec::new(
+        "shape",
+        "Shape",
+        terrane_core::params::ParamKind::Enum {
+            options: SHAPES,
+            default: "cliff",
+        },
+    )],
+    outputs: &[
+        terrane_core::spec::OutputSpec::new(
+            "height",
+            "Height",
+            terrane_core::data::PortKind::Height,
+        ),
+        terrane_core::spec::OutputSpec::new("mask", "Mask", terrane_core::data::PortKind::Mask),
+    ],
+    ..terrane_core::spec::NodeSpec::new("test.hr9_shape", "HR9 Shape", "test")
+};
+
+/// Bottom and height of the test cliff (m) and its slope (65 degrees).
+const CLIFF_Y0: f64 = 8150.0;
+const CLIFF_RISE: f64 = 200.0;
+const CLIFF_TAN: f64 = 2.1445069;
+
+fn shape_height(shape: &str, x: f64, y: f64) -> f64 {
+    use terrane_core::ops::fmath::{cos64, sin64};
+    match shape {
+        "bowl" => {
+            let (dx, dy) = ((x - 8192.0) / 8192.0, (y - 8192.0) / 8192.0);
+            200.0 + 800.0 * (dx * dx + dy * dy) + 20.0 * sin64(x / 410.0) * cos64(y / 370.0)
+        }
+        _ => {
+            let step = ((y - CLIFF_Y0) * CLIFF_TAN / CLIFF_RISE).clamp(0.0, 1.0) * CLIFF_RISE;
+            300.0 + 0.04 * y + 15.0 * sin64(x / 310.0) * cos64(y / 270.0) + step
+        }
+    }
+}
+
+impl terrane_core::node::Node for Shape {
+    fn spec(&self) -> &'static terrane_core::spec::NodeSpec {
+        &SHAPE_SPEC
+    }
+    fn eval(
+        &self,
+        ctx: &mut terrane_core::ctx::EvalCtx,
+    ) -> Result<(), terrane_core::error::NodeError> {
+        use terrane_core::field::FieldKind;
+        let r = ctx.region();
+        let shape = ctx.p().choice("shape")?.to_string();
+        let pos = |x: u32, y: u32| {
+            (
+                r.origin.x + (x as f64 + 0.5) * r.px,
+                r.origin.y + (y as f64 + 0.5) * r.px,
+            )
+        };
+        let h = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let (wx, wy) = pos(x, y);
+            shape_height(&shape, wx, wy) as f32
+        });
+        let m = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
+            let (wx, wy) = pos(x, y);
+            let (dx, dy) = (wx - 8192.0, wy - 8192.0);
+            if dx * dx + dy * dy < 400.0 * 400.0 {
+                1.0
+            } else {
+                0.0
+            }
+        });
+        ctx.set("height", h);
+        ctx.set("mask", m);
+        Ok(())
+    }
+}
+
+fn registry_hr9() -> Arc<Registry> {
+    let mut r = Registry::new();
+    terrane_pack_basic::register(&mut r);
+    terrane_pack_erosion::register(&mut r);
+    r.add(Shape);
+    Arc::new(r)
+}
+
+fn eval_hr9(doc: &Project, id: NodeId, port: &str, region: Region, threads: Option<u32>) -> Field {
+    let engine = Engine::new(registry_hr9(), Budget::new(2 << 30));
+    let snap = GraphSnapshot::new(doc.graph.clone(), 0);
+    let opts = EvalOpts {
+        world: doc.world.clone(),
+        threads,
+        ..EvalOpts::build(1024)
+    };
+    match engine
+        .evaluate(
+            &snap,
+            &PortRef::new(id, port),
+            region,
+            &opts,
+            &CancelToken::new(),
+        )
+        .unwrap_or_else(|e| panic!("`{port}`: {e:?}"))
+    {
+        Data::Field(f) => (*f).clone(),
+        d => panic!("`{port}`: not a field: {d:?}"),
+    }
+}
+
+fn wire(g: &mut GraphDoc, a: NodeId, out: &str, b: NodeId, input: &str) {
+    g.connect(Edge {
+        from: PortRef::new(a, out),
+        to: PortRef::new(b, input),
+        slot: 0,
+    })
+    .unwrap();
+}
+
+/// Ridged mountains (as `graph`), a bedrock 10 m below them (Field Math, subtract 10) on the
+/// `bedrock` input, and Hydraulic Erosion with `set`.
+fn bedrock_graph(set: &[(&str, ParamValue)]) -> (Project, NodeId, NodeId) {
+    let (mut p, src, node) = graph("erosion.hydraulic_erosion", set);
+    let g = &mut p.graph;
+    let mut m = NodeDoc::new("basic.field_math");
+    m.params
+        .set("operation", ParamValue::Enum("subtract".into()));
+    m.params.set("b_value", ParamValue::Float(10.0));
+    let bed = g.add_node(m);
+    wire(g, src, "height", bed, "a");
+    wire(g, bed, "height", node, "bedrock");
+    (p, src, node)
+}
+
+/// Largest drop `input - output` (m) over the pixels.
+fn largest_drop(out: &Field, inp: &Field) -> f32 {
+    out.data()
+        .iter()
+        .zip(inp.data())
+        .map(|(o, i)| i - o)
+        .fold(f32::MIN, f32::max)
+}
+
+/// Plan HR9: with bedrock = input - 10 m no cell drops more than 10 m, at S and in the tile
+/// phase 4x finer than S (incision, droplets, relaxation); without the floor some cells do.
+/// The deposits still rise above the input.
+#[test]
+fn bedrock_ten_metres_below_lets_no_cell_drop_more_than_ten_metres() {
+    let set = |mode: &str| {
+        vec![
+            ("sim_res", ParamValue::Int(256)),
+            ("iterations", ParamValue::Int(40)),
+            ("erosion", ParamValue::Float(3.0)),
+            ("bedrock_mode", ParamValue::Enum(mode.into())),
+        ]
+    };
+    let (held, src, id) = bedrock_graph(&set("input"));
+    let (free, _, fid) = bedrock_graph(&set("none"));
+    let s = held.world.grid_region(256);
+    let g = held.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let fine = Region::on_grid(g.px, gx + 384, gy + 384, 256, 256);
+    for (r, what) in [(s, "at S"), (fine, "4x finer")] {
+        let inp = eval_on(&held, src, "height", r, 1024, None);
+        let out = eval_on(&held, id, "height", r, 1024, None);
+        let without = eval_on(&free, fid, "height", r, 1024, None);
+        let (d, d0) = (largest_drop(&out, &inp), largest_drop(&without, &inp));
+        println!("{what}: largest drop with the floor {d:.4} m, without {d0:.2} m");
+        assert!(out.all_finite());
+        assert!(d0 > 15.0, "{what}: the test needs deeper cuts ({d0})");
+        assert!(d <= 10.0 + 1e-3, "{what}: dropped {d} m");
+        let rise = -largest_drop(&inp, &out);
+        assert!(rise < 0.0 || rise.is_finite());
+        assert!(
+            out.data().iter().zip(inp.data()).any(|(o, i)| o > i),
+            "{what}: no deposit"
+        );
+    }
+}
+
+/// Slope angle (degrees) of every pixel of `h` (central differences; NaN on the border).
+fn angles(h: &Field) -> Vec<f64> {
+    let (w, hh) = (h.region.w as usize, h.region.h as usize);
+    let d = h.data();
+    (0..w * hh)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            if x == 0 || y == 0 || x + 1 == w || y + 1 == hh {
+                return f64::NAN;
+            }
+            let gx = (d[i + 1] - d[i - 1]) as f64 / (2.0 * h.region.px);
+            let gy = (d[i + w] - d[i - w]) as f64 / (2.0 * h.region.px);
+            terrane_core::ops::fmath::atan2_64(terrane_core::ops::fmath::hypot64(gx, gy), 1.0)
+                .to_degrees()
+        })
+        .collect()
+}
+
+/// Mean slope angle (degrees) of `h` over the pixels where `sel` is true.
+fn mean_angle(h: &Field, sel: &[bool]) -> f64 {
+    let a = angles(h);
+    let (s, n) = a
+        .iter()
+        .zip(sel)
+        .filter(|(v, s)| **s && v.is_finite())
+        .fold((0.0, 0usize), |(s, n), (v, _)| (s + v, n + 1));
+    s / n.max(1) as f64
+}
+
+fn cliff_project(mode: &str) -> (Project, NodeId, NodeId) {
+    let mut p = Project::new("HR9 cliff");
+    let g = &mut p.graph;
+    let src = g.add_node(NodeDoc::new("test.hr9_shape"));
+    let mut e = NodeDoc::new("erosion.hydraulic_erosion");
+    for (k, v) in [
+        ("sim_res", ParamValue::Int(1024)),
+        ("iterations", ParamValue::Int(40)),
+        ("erosion", ParamValue::Float(2.5)),
+        ("bedrock_mode", ParamValue::Enum(mode.into())),
+    ] {
+        e.params.set(k, v);
+    }
+    let node = g.add_node(e);
+    wire(g, src, "height", node, "height");
+    (p, src, node)
+}
+
+/// Plan HR9: in the automatic mode a 65 degree cliff (above the cliff angle of 45 degrees, so
+/// bare rock) keeps its mean slope within 2 degrees, at S and 4x finer; without a floor the
+/// rivers and the relaxation cut it back by more.
+#[test]
+fn auto_bedrock_keeps_a_cliff_within_two_degrees() {
+    let (doc, src, id) = cliff_project("auto");
+    let (plain, _, pid) = cliff_project("none");
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    // rows around the cliff (y = 8150..8243 m, pixels 509..515 at 16 m)
+    let at_s = Region::on_grid(g.px, gx + 256, gy + 480, 512, 64);
+    let g4 = doc.world.grid_region(4096);
+    let [hx, hy] = g4.world_px();
+    let fine = Region::on_grid(g4.px, hx + 1536, hy + 1984, 256, 128);
+    for (r, what) in [(at_s, "at S"), (fine, "4x finer")] {
+        let inp = eval_hr9(&doc, src, "height", r, None);
+        let out = eval_hr9(&doc, id, "height", r, None);
+        let without = eval_hr9(&plain, pid, "height", r, None);
+        // the cliff core: input slope above 60 degrees
+        let sel: Vec<bool> = angles(&inp).iter().map(|a| *a > 60.0).collect();
+        let n = sel.iter().filter(|s| **s).count();
+        assert!(n > 100, "{what}: cliff pixels {n}");
+        let (a_in, a_out, a_free) = (
+            mean_angle(&inp, &sel),
+            mean_angle(&out, &sel),
+            mean_angle(&without, &sel),
+        );
+        println!(
+            "{what}: cliff slope input {a_in:.2}, auto bedrock {a_out:.2}, no floor {a_free:.2} \
+             ({n} px)"
+        );
+        assert!(out.all_finite());
+        assert!((a_out - a_in).abs() <= 2.0, "{what}: {a_out} vs {a_in}");
+        assert!(
+            (a_free - a_in).abs() > 2.0,
+            "{what}: the plain node kept it: {a_free}"
+        );
+    }
+}
+
+fn bowl_project(outlets: bool) -> (Project, NodeId, NodeId) {
+    let mut p = Project::new("HR9 bowl");
+    let g = &mut p.graph;
+    let mut s = NodeDoc::new("test.hr9_shape");
+    s.params.set("shape", ParamValue::Enum("bowl".into()));
+    let src = g.add_node(s);
+    let mut e = NodeDoc::new("erosion.hydraulic_erosion");
+    e.params.set("sim_res", ParamValue::Int(256));
+    let node = g.add_node(e);
+    wire(g, src, "height", node, "height");
+    if outlets {
+        let mut d = NodeDoc::new("test.hr9_shape");
+        d.params.set("shape", ParamValue::Enum("disc".into()));
+        let disc = g.add_node(d);
+        wire(g, disc, "mask", node, "outlets");
+    }
+    (p, src, node)
+}
+
+/// Plan HR9: a painted outlet drains a closed basin: the flow reaches the mask (flow mask
+/// above 0.5 next to it), where without it the basin is a lake without streams.
+#[test]
+fn painted_outlet_drains_a_closed_basin() {
+    let (open, _, id) = bowl_project(true);
+    let (closed, _, cid) = bowl_project(false);
+    let r = open.world.grid_region(256);
+    let mask = {
+        let (d, _, _) = bowl_project(true);
+        let disc = *d
+            .graph
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.type_id == "test.hr9_shape")
+            .nth(1)
+            .unwrap()
+            .0;
+        eval_hr9(&d, disc, "mask", r, None)
+    };
+    let f_open = eval_hr9(&open, id, "flow", r, None);
+    let f_closed = eval_hr9(&closed, cid, "flow", r, None);
+    // the ring of cells within 3 pixels of the outlet
+    let w = r.w as usize;
+    let near: Vec<bool> = (0..w * w)
+        .map(|i| {
+            let (x, y) = ((i % w) as i64, (i / w) as i64);
+            mask.data()[i] < 0.5
+                && (-3..=3).any(|dy| {
+                    (-3..=3).any(|dx| {
+                        let (u, v) = (x + dx, y + dy);
+                        u >= 0
+                            && v >= 0
+                            && (u as usize) < w
+                            && (v as usize) < w
+                            && mask.data()[v as usize * w + u as usize] > 0.5
+                    })
+                })
+        })
+        .collect();
+    let peak = |f: &Field| {
+        f.data()
+            .iter()
+            .zip(&near)
+            .filter(|(_, n)| **n)
+            .map(|(v, _)| *v)
+            .fold(0.0f32, f32::max)
+    };
+    let (p_open, p_closed) = (peak(&f_open), peak(&f_closed));
+    println!("flow next to the outlet: {p_open:.3} with, {p_closed:.3} without");
+    assert!(p_open > 0.5, "the flow does not reach the outlet: {p_open}");
+    assert!(p_closed < 0.2, "the closed bowl already drains: {p_closed}");
+}
+
+/// HR9: `bedrock_mode` None ignores a connected bedrock input (same bits as the node without
+/// it), and the floor and the outlets give the same bits for 1 and 4 threads (tile phase at 4x).
+#[test]
+fn bedrock_none_ignores_the_input_and_threads_give_the_same_bits() {
+    let base = || vec![("sim_res", ParamValue::Int(256))];
+    let (doc, _, id) = graph("erosion.hydraulic_erosion", &base());
+    let (with_in, _, wid) = bedrock_graph(&base());
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 192, 192);
+    for port in ["height", "flow"] {
+        let a = eval_on(&doc, id, port, r, 1024, None);
+        let b = eval_on(&with_in, wid, port, r, 1024, None);
+        assert!(a.bits_eq(&b), "`{port}`: mode None used the input");
+    }
+    for mode in ["input", "auto"] {
+        let mut set = base();
+        set.push(("bedrock_mode", ParamValue::Enum(mode.into())));
+        let (mut d, src, id) = bedrock_graph(&set);
+        // a painted outlet from the low ground
+        let mut b = NodeDoc::new("basic.band_select");
+        b.params.set("low", ParamValue::Float(-1000.0));
+        b.params.set("high", ParamValue::Float(500.0));
+        let bs = d.graph.add_node(b);
+        wire(&mut d.graph, src, "height", bs, "height");
+        wire(&mut d.graph, bs, "mask", id, "outlets");
+        let one = eval_on(&d, id, "height", r, 1024, Some(1));
+        let four = eval_on(&d, id, "height", r, 1024, Some(4));
+        assert!(one.all_finite());
+        assert!(one.bits_eq(&four), "{mode}: 1 and 4 threads differ");
+        let plain = eval_on(&doc, id_of_erosion(&doc), "height", r, 1024, None);
+        assert!(!one.bits_eq(&plain), "{mode}: nothing changed");
+    }
+}
+
+fn id_of_erosion(doc: &Project) -> NodeId {
+    *doc.graph
+        .nodes
+        .iter()
+        .find(|(_, n)| n.type_id == "erosion.hydraulic_erosion")
+        .unwrap()
+        .0
+}
+
+/// Hydraulic Erosion with another default for one enum parameter, for the harness (set 0 is
+/// the default; the harness connects every optional input, so `bedrock` and `outlets` too).
+struct WithDefault(&'static terrane_core::spec::NodeSpec);
+
+fn spec_with(id: &str, value: &'static str) -> &'static terrane_core::spec::NodeSpec {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    let base = &terrane_pack_erosion::hydraulic::HYDRO_SPEC;
+    let params: Vec<ParamSpec> = base
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            if p.id == id
+                && let ParamKind::Enum {
+                    ref mut default, ..
+                } = p.kind
+            {
+                *default = value;
+            }
+            p
+        })
+        .collect();
+    let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+    Box::leak(Box::new(terrane_core::spec::NodeSpec { params, ..*base }))
+}
+
+impl terrane_core::node::Node for WithDefault {
+    fn spec(&self) -> &'static terrane_core::spec::NodeSpec {
+        self.0
+    }
+    fn halo_m(&self, p: &terrane_core::params::Params, px: f64, input: &str) -> f64 {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.halo_m(p, px, input)
+    }
+    fn align_px(&self, p: &terrane_core::params::Params) -> u32 {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.align_px(p)
+    }
+    fn conformance(&self) -> terrane_core::node::ConformanceCfg {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.conformance()
+    }
+    fn prepare(
+        &self,
+        ctx: &mut terrane_core::ctx::PrepareCtx,
+    ) -> Result<terrane_core::node::GlobalState, terrane_core::error::NodeError> {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.prepare(ctx)
+    }
+    fn eval(
+        &self,
+        ctx: &mut terrane_core::ctx::EvalCtx,
+    ) -> Result<(), terrane_core::error::NodeError> {
+        terrane_pack_erosion::hydraulic::HydraulicErosion.eval(ctx)
+    }
+}
+
+fn bedrock_rules(mode: &'static str) {
+    use terrane_testkit::conformance::{Checker, Rule};
+    let rep = Checker::new(Arc::new(WithDefault(spec_with("bedrock_mode", mode))))
+        .tier(terrane_testkit::cfg::Tier::from_env())
+        .only(&[Rule::Determinism, Rule::TilesA, Rule::TilesB])
+        .run();
+    println!("{}", rep.summary());
+    assert!(rep.is_ok(), "{}", rep.summary());
+    assert!(rep.passed(Rule::TilesB), "{}", rep.summary());
+}
+
+/// Plan HR9: tiled = whole (rule 3b, with 2 and 3a) with the automatic bedrock in set 0.
+#[test]
+fn bedrock_auto_passes_rules_2_and_3_of_the_harness() {
+    bedrock_rules("auto");
+}
+
+/// Plan HR9: tiled = whole (rule 3b, with 2 and 3a) with the bedrock input and the outlet mask
+/// connected in set 0.
+#[test]
+fn bedrock_input_passes_rules_2_and_3_of_the_harness() {
+    bedrock_rules("input");
+}
+
+fn hr9_fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m25/HR9.terrane")
+}
+
+/// Amplitude of the ridged mountains of the HR9 fixture (m).
+const FIXTURE_AMPLITUDE: f64 = 1800.0;
+
+/// Upper height of the low ground that the HR9 fixture paints as outlets (m).
+const FIXTURE_OUTLET_HIGH: f64 = 1000.0;
+
+/// The HR9 fixture: the terrain of the HR4 fixture with 1800 m ridged mountains
+/// eroded at S = 1024 with 80 iterations at erosion 2.5: without extras ("Hydraulic
+/// Erosion"), with the automatic bedrock ("With Bedrock"), with a bedrock 10 m below the input
+/// ("Bedrock 10 m" -> "With Floor") and with the low ground below 1000 m painted as outlets
+/// ("Low Ground" -> "With Outlets").
+pub fn bedrock_project() -> Project {
+    let mut p = creep_project();
+    p.name = "HR9 bedrock floor and painted outlets".into();
+    let terrain = label_id(&p, "Terrain");
+    let creep = label_id(&p, "With Creep");
+    p.graph.remove_node(creep);
+    // steeper mountains than HR4: their walls pass the cliff angle
+    let mountains = label_id(&p, "Mountains");
+    if let Some(n) = p.graph.nodes.get_mut(&mountains) {
+        n.params
+            .set("amplitude", ParamValue::Float(FIXTURE_AMPLITUDE));
+    }
+    let g = &mut p.graph;
+    let mut add = |t: &str, label: &str, pos: [f32; 2], set: &[(&str, ParamValue)]| {
+        let mut n = NodeDoc::new(t);
+        n.label = Some(label.to_string());
+        n.pos = pos;
+        for (k, v) in set {
+            n.params.set(*k, v.clone());
+        }
+        g.add_node(n)
+    };
+    let solve = [
+        ("sim_res", ParamValue::Int(1024)),
+        ("iterations", ParamValue::Int(80)),
+        ("erosion", ParamValue::Float(2.5)),
+    ];
+    let with = |extra: (&'static str, ParamValue)| {
+        let mut v = solve.to_vec();
+        v.push(extra);
+        v
+    };
+    let auto = add(
+        "erosion.hydraulic_erosion",
+        "With Bedrock",
+        [480.0, 280.0],
+        &with(("bedrock_mode", ParamValue::Enum("auto".into()))),
+    );
+    let bed = add(
+        "basic.field_math",
+        "Bedrock 10 m",
+        [240.0, 560.0],
+        &[
+            ("operation", ParamValue::Enum("subtract".into())),
+            ("b_value", ParamValue::Float(10.0)),
+        ],
+    );
+    let floor = add(
+        "erosion.hydraulic_erosion",
+        "With Floor",
+        [480.0, 560.0],
+        &with(("bedrock_mode", ParamValue::Enum("input".into()))),
+    );
+    let low = add(
+        "basic.band_select",
+        "Low Ground",
+        [240.0, 840.0],
+        &[
+            ("low", ParamValue::Float(-1000.0)),
+            ("high", ParamValue::Float(FIXTURE_OUTLET_HIGH)),
+            ("falloff", ParamValue::Float(0.0)),
+        ],
+    );
+    let outlets = add(
+        "erosion.hydraulic_erosion",
+        "With Outlets",
+        [480.0, 840.0],
+        &solve,
+    );
+    wire(g, terrain, "height", auto, "height");
+    wire(g, terrain, "height", bed, "a");
+    wire(g, terrain, "height", floor, "height");
+    wire(g, bed, "height", floor, "bedrock");
+    wire(g, terrain, "height", low, "height");
+    wire(g, terrain, "height", outlets, "height");
+    wire(g, low, "mask", outlets, "outlets");
+    p
+}
+
+/// HR9 fixture and goldens: the file equals the built project; "With Floor" drops no cell more
+/// than 10 m; the automatic bedrock keeps more steep ground than the plain node; the outlets
+/// give more stream pixels; the goldens (centre crops at 1024 px = S) with their hillshades.
+/// `TERRANE_BLESS=1` rewrites the fixture and the goldens.
+#[test]
+fn bedrock_fixture_and_goldens() {
+    use terrane_testkit::golden::{Golden, bless_requested};
+    use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
+    let path = hr9_fixture_path();
+    let built = bedrock_project();
+    if bless_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        built.save(&path).unwrap();
+    }
+    let doc = Project::load(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (TERRANE_BLESS=1 writes it)", path.display()))
+        .project;
+    assert_eq!(
+        doc.graph, built.graph,
+        "the file differs from the built project"
+    );
+    let reg = registry();
+    assert!(doc.graph.check(&reg).is_empty());
+    let res = 1024u32;
+    let r = doc.world.grid_region(res);
+    let get = |label: &str, port: &str| eval_on(&doc, label_id(&doc, label), port, r, res, None);
+    let input = get("Terrain", "height");
+    let plain = get("Hydraulic Erosion", "height");
+    let auto = get("With Bedrock", "height");
+    let floor = get("With Floor", "height");
+    let outlets = get("With Outlets", "height");
+    let lo = input.data().iter().cloned().fold(f32::MAX, f32::min);
+    let outlet_px = input
+        .data()
+        .iter()
+        .filter(|v| (**v as f64) < FIXTURE_OUTLET_HIGH)
+        .count();
+    println!("input lowest {lo:.1} m, {outlet_px} px below the outlet height");
+    for f in [&auto, &floor, &outlets] {
+        assert!(f.all_finite());
+    }
+    let d = largest_drop(&floor, &input);
+    println!("With Floor: largest drop {d:.4} m");
+    assert!(d <= 10.0 + 1e-3, "{d}");
+    let steep = |f: &Field| angles(f).iter().filter(|a| **a > 45.0).count();
+    let (s_in, s_plain, s_auto) = (steep(&input), steep(&plain), steep(&auto));
+    println!("pixels steeper than 45 degrees: input {s_in}, plain {s_plain}, bedrock {s_auto}");
+    let top = input.data().iter().cloned().fold(f32::MIN, f32::max);
+    let soil = 10.0 + 10.0 * top.max(0.0) / 1000.0;
+    let (d_auto, d_plain) = (largest_drop(&auto, &input), largest_drop(&plain, &input));
+    println!(
+        "largest drop: bedrock {d_auto:.2} m (soil at most {soil:.1} m), plain {d_plain:.1} m"
+    );
+    assert!(d_auto <= soil + 1e-2, "{d_auto} vs {soil}");
+    assert!(d_plain > soil, "{d_plain}");
+    // bare rock: the cliffs of the input stay (they wear away without the floor)
+    let kept = |f: &Field| {
+        let (a, b) = (angles(&input), angles(f));
+        a.iter()
+            .zip(&b)
+            .filter(|(x, y)| **x > 50.0 && **y > 48.0)
+            .count()
+    };
+    let (k_plain, k_auto) = (kept(&plain), kept(&auto));
+    println!("input cliffs (above 50 degrees) still above 48: plain {k_plain}, bedrock {k_auto}");
+    assert!(k_auto > k_plain, "{k_auto} vs {k_plain}");
+    // the outlets drain the low ground: no sediment-filled lake there (the plain node fills
+    // its closed basins up to the spill level)
+    let low = get("Low Ground", "mask");
+    let fill = |f: &Field| {
+        let (s, n) = f
+            .data()
+            .iter()
+            .zip(input.data())
+            .zip(low.data())
+            .filter(|(_, m)| **m > 0.5)
+            .fold((0.0f64, 0usize), |(s, n), ((o, i), _)| {
+                (s + (o - i) as f64, n + 1)
+            });
+        s / n.max(1) as f64
+    };
+    let (f_plain, f_out) = (fill(&plain), fill(&outlets));
+    println!("mean change on the low ground: plain {f_plain:.2} m, with outlets {f_out:.2} m");
+    assert!(f_out < f_plain - 5.0, "{f_out} vs {f_plain}");
+    let c = Region::on_grid(r.px, 384, 384, 256, 256);
+    let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    for (name, f) in [
+        ("hydraulic_bedrock", &auto),
+        ("hydraulic_outlets", &outlets),
+    ] {
+        let crop = f.crop(&c).unwrap();
+        golden
+            .check_field(&format!("{name}/height"), &crop, 2.0 / 65535.0)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let hs = hillshade(&crop, ShadeOpts::default());
+        let png = encode_png(crop.region.w, crop.region.h, 1, &hs).unwrap();
+        golden
+            .check_bytes(&format!("{name}/height.hillshade.png"), &png)
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
 }

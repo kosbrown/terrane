@@ -108,25 +108,42 @@ pub fn project_json(p: &Project, reg: &Registry) -> Value {
     })
 }
 
+/// Width of the label column of the text form.
+const LABEL_WIDTH: usize = 14;
+
 /// The text form of [`build_json`] or [`project_json`].
 pub fn to_text(v: &Value) -> String {
-    let mut s = String::new();
-    let line = |s: &mut String, k: &str, val: &Value| {
-        let t = match val {
-            Value::String(x) => x.clone(),
-            other => other.to_string(),
-        };
-        s.push_str(&format!("{k:<14}{t}\n"));
-    };
     if v.get("program").is_some() {
-        for k in ["version", "features", "cores", "auto_threads", "nodes"] {
-            line(&mut s, k, &v[k]);
-        }
-        if let Some(p) = v["registry_problems"].as_array().filter(|p| !p.is_empty()) {
-            line(&mut s, "problems", &json!(p.len()));
-        }
-        return s;
+        build_text(v)
+    } else {
+        project_text(v)
     }
+}
+
+/// One `label  value` line; a string value is written without quotes.
+fn line(s: &mut String, k: &str, val: &Value) {
+    let t = match val {
+        Value::String(x) => x.clone(),
+        other => other.to_string(),
+    };
+    s.push_str(&format!("{k:<LABEL_WIDTH$}{t}\n"));
+}
+
+/// The text form of [`build_json`].
+fn build_text(v: &Value) -> String {
+    let mut s = String::new();
+    for k in ["version", "features", "cores", "auto_threads", "nodes"] {
+        line(&mut s, k, &v[k]);
+    }
+    if let Some(p) = v["registry_problems"].as_array().filter(|p| !p.is_empty()) {
+        line(&mut s, "problems", &json!(p.len()));
+    }
+    s
+}
+
+/// The text form of [`project_json`].
+fn project_text(v: &Value) -> String {
+    let mut s = String::new();
     for k in ["name", "file"] {
         if !v[k].is_null() {
             line(&mut s, k, &v[k]);
@@ -134,14 +151,14 @@ pub fn to_text(v: &Value) -> String {
     }
     let w = &v["world"];
     s.push_str(&format!(
-        "{:<14}{} .. {} m, height {} m, sea level {}, seed {}\n",
+        "{:<LABEL_WIDTH$}{} .. {} m, height {} m, sea level {}, seed {}\n",
         "world", w["min"], w["max"], w["height_range"], w["sea_level"], w["seed"]
     ));
     for k in ["edges", "resources", "unknown_types"] {
         line(&mut s, k, &v[k]);
     }
     let nodes = v["nodes"].as_array().cloned().unwrap_or_default();
-    s.push_str(&format!("nodes         {}\n", nodes.len()));
+    line(&mut s, "nodes", &json!(nodes.len()));
     for n in &nodes {
         let label = n["label"].as_str().unwrap_or("");
         let mark = if n["known"] == json!(true) {
@@ -159,7 +176,7 @@ pub fn to_text(v: &Value) -> String {
     }
     let issues = v["issues"].as_array().cloned().unwrap_or_default();
     if !issues.is_empty() {
-        s.push_str(&format!("issues        {}\n", issues.len()));
+        line(&mut s, "issues", &json!(issues.len()));
         for i in &issues {
             s.push_str(&format!(
                 "  node {}: {}\n",
@@ -170,7 +187,7 @@ pub fn to_text(v: &Value) -> String {
     }
     for k in ["load_warnings", "resource_problems"] {
         for x in v[k].as_array().cloned().unwrap_or_default() {
-            s.push_str(&format!("warning       {}\n", x.as_str().unwrap_or("")));
+            line(&mut s, "warning", &json!(x.as_str().unwrap_or("")));
         }
     }
     s

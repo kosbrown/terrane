@@ -22,7 +22,11 @@
 //! so tiles equal the whole bit for bit.
 
 use crate::glyphs;
-use crate::sheet::{Label, Settings, Shape, Sheet, grid_spacing};
+use crate::sheet::{
+    COAST_WIDTH, GRID_WIDTH, INDEX_WIDTH, Label, Settings, Shape, Sheet, grid_spacing,
+};
+use crate::style::Style;
+use terrane_color::topographic as topo;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::ops::{fmath, gradient, par};
@@ -107,39 +111,7 @@ pub fn render(
     furniture: &[Shape],
     cancel: &(dyn Fn() -> bool + Sync),
 ) -> Result<Field, NodeError> {
-    let px = r.px;
-    let px_per_unit = sheet.unit / px;
-    let h_one = single(inp.height);
-    let grad = gradient::gradient(&h_one, r)?;
-    let hc = on(&h_one, &r)?;
-    let tint = match inp.tint {
-        Some(t) => Some(on(t, &r)?),
-        None => None,
-    };
-    let (water, wgrad) = match inp.water {
-        Some(w) => {
-            let w1 = single(w);
-            (Some(on(&w1, &r)?), Some(gradient::gradient(&w1, r)?))
-        }
-        None => (None, None),
-    };
-    let gap = label_gaps(r, labels);
-    let st = &s.style;
-    let ls = lights(s.light_azimuth);
-    let lw = (s.line_width * px_per_unit).max(MIN_LINE_PX) as f32;
-    let interval = s.interval as f32;
-    let n_index = s.index_every as i64;
-    let jstep = s.index_interval() as f32;
-    let sea_level = sheet.sea_level as f32;
-    let (lo, hi) = sheet.height_range;
-    let land_lo = if s.sea { lo.max(sheet.sea_level) } else { lo } as f32;
-    let land_span = ((hi as f32) - land_lo).max(1e-6);
-    let depth_span = (sheet.sea_level as f32 - lo as f32)
-        .max(4.0 * interval)
-        .max(1e-6);
-    let has_sea = s.sea && (lo as f32) < sea_level;
-    let gsp = grid_spacing(s, sheet);
-    let relief = s.hillshade * st.relief;
+    let painter = Painter::new(r, s, sheet, inp, labels)?;
     let w = r.w as usize;
     let mut out = Field::with_channels(FieldKind::Color, r, 4).with_unit(Unit::None);
     par::for_rows_mut(&mut out, |rows, band| {
@@ -148,128 +120,263 @@ pub fn render(
         }
         for (k, o) in band.chunks_exact_mut(4).enumerate() {
             let i = rows.start as usize * w + k;
-            let (x, y) = ((i % w) as i64, (i / w) as i64);
-            let h = hc.data()[i];
-            let (gx, gy) = (grad.data()[2 * i], grad.data()[2 * i + 1]);
-            if !h.is_finite() {
-                o[..3].copy_from_slice(&st.paper);
-                o[3] = 1.0;
-                continue;
-            }
-            let sea = s.sea && h < sea_level;
-            // 1. base
-            let mut c = if sea {
-                let c = st.sea.sample((sea_level - h) / depth_span);
-                [c.r, c.g, c.b]
-            } else if let Some(t) = &tint {
-                let d = &t.data()[i * t.channels.max(1) as usize..];
-                let v = |j: usize| {
-                    let v = d.get(j).copied().unwrap_or(0.0);
-                    if v.is_finite() {
-                        v.clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    }
-                };
-                [v(0), v(1), v(2)]
-            } else {
-                let t = if st.stepped {
-                    let band = ((h - land_lo) / interval).floor();
-                    ((band + 0.5) * interval) / land_span
-                } else {
-                    (h - land_lo) / land_span
-                };
-                let c = st.land.sample(t);
-                mix(st.paper, [c.r, c.g, c.b], st.tint_mix)
-            };
-            // 2. water
-            let wa = water
-                .as_ref()
-                .map(|f| {
-                    let v = f.data()[i];
-                    if v.is_finite() {
-                        v.clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    }
-                })
-                .unwrap_or(0.0);
-            c = mix(c, st.water, wa);
-            // 3. hillshade
-            if !sea && relief > 0.0 {
-                let m = 1.0 + relief * (shade(gx, gy, s.exaggeration, &ls) - 1.0) * (1.0 - wa);
-                let m = m.max(0.0);
-                c = [c[0] * m, c[1] * m, c[2] * m];
-            }
-            let p = r.pixel_center(x, y);
-            // 4. grid
-            if s.grid && gsp > 0.0 {
-                let dx = (p.x - (p.x / gsp).round() * gsp).abs() / px;
-                let dy = (p.y - (p.y / gsp).round() * gsp).abs() / px;
-                let cov = line_cov(dx.min(dy) as f32, (0.6 * lw).max(1.0));
-                c = mix(c, st.grid, cov * st.grid_alpha);
-            }
-            let keep = 1.0 - gap[i];
-            let gl = (gx * gx + gy * gy).sqrt() * px as f32;
-            // 5. contours
-            if s.contours && gl > 0.0 && gl.is_finite() && keep > 0.0 {
-                let spacing = interval / gl;
-                let k = (h / interval).round();
-                let is_index = n_index > 0 && (k as i64).rem_euclid(n_index) == 0;
-                let under = |level: f32| s.sea && level < sea_level;
-                if !is_index {
-                    let level = k * interval;
-                    let d = (h - level).abs() / gl;
-                    let fade = fmath::smoothstep(1.5 * lw, 3.0 * lw, spacing);
-                    let (col, a) = if under(level) {
-                        (st.depth, 0.8)
-                    } else {
-                        (st.contour, st.contour_alpha)
-                    };
-                    c = mix(c, col, line_cov(d, lw) * fade * a * keep);
-                }
-                if n_index > 0 {
-                    let kj = (h / jstep).round();
-                    let level = kj * jstep;
-                    let d = (h - level).abs() / gl;
-                    let iw = 2.0 * lw;
-                    let fade = fmath::smoothstep(1.2 * iw, 2.5 * iw, jstep / gl);
-                    let (col, a) = if under(level) {
-                        (st.depth, 1.0)
-                    } else {
-                        (st.index, st.index_alpha)
-                    };
-                    c = mix(c, col, line_cov(d, iw) * fade * a * keep);
-                }
-            }
-            // 6. coast and water edge
-            if has_sea && gl > 0.0 && gl.is_finite() {
-                let d = (h - sea_level).abs() / gl;
-                c = mix(c, st.coast, line_cov(d, 1.5 * lw) * keep);
-            }
-            if let (Some(wf), Some(wg)) = (&water, &wgrad) {
-                let v = wf.data()[i];
-                let (ax, ay) = (wg.data()[2 * i], wg.data()[2 * i + 1]);
-                let g = (ax * ax + ay * ay).sqrt() * px as f32;
-                if v.is_finite() && g > 0.0 && g.is_finite() {
-                    let d = (v - 0.5).abs() / g;
-                    c = mix(c, st.water_line, line_cov(d, lw) * keep);
-                }
-            }
-            for (j, v) in c.iter().enumerate() {
-                o[j] = if v.is_finite() {
-                    v.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-            }
-            o[3] = 1.0;
+            o.copy_from_slice(&painter.pixel(i, (i % w) as i64, (i / w) as i64));
         }
     });
     if cancel() {
         return Err(NodeError::Cancelled);
     }
-    // Labels: halo, then text.
+    draw_labels(&mut out, labels, &s.style);
+    if cancel() {
+        return Err(NodeError::Cancelled);
+    }
+    for sh in furniture {
+        draw_shape(&mut out, sh, s);
+    }
+    Ok(out)
+}
+
+/// Everything a pixel of the sheet reads: its inputs on the region and the style values worked
+/// out once per render.
+struct Painter<'a> {
+    r: Region,
+    s: &'a Settings,
+    st: &'a Style,
+    /// Height (channel 0) on the region.
+    height: Field,
+    /// Height gradient on the region, two channels.
+    grad: Field,
+    tint: Option<Field>,
+    water: Option<Field>,
+    /// Water mask gradient on the region, two channels.
+    water_grad: Option<Field>,
+    /// Label box coverage per pixel (contours stop there).
+    gap: Vec<f32>,
+    lights: [([f32; 3], f32); 3],
+    /// Contour line width, pixels.
+    lw: f32,
+    interval: f32,
+    /// Every n-th contour is an index contour (0: none).
+    n_index: i64,
+    /// Index contour interval, metres.
+    index_interval: f32,
+    sea_level: f32,
+    /// Lowest land height of the tint, and the height span of the tint.
+    land_lo: f32,
+    land_span: f32,
+    /// Depth span of the sea colour.
+    depth_span: f32,
+    has_sea: bool,
+    /// Grid spacing, metres.
+    grid_spacing: f64,
+    /// Hillshade strength (setting times style).
+    relief: f32,
+}
+
+impl<'a> Painter<'a> {
+    fn new(
+        r: Region,
+        s: &'a Settings,
+        sheet: &Sheet,
+        inp: &Inputs,
+        labels: &[Label],
+    ) -> Result<Self, NodeError> {
+        let px_per_unit = sheet.unit / r.px;
+        let h_one = single(inp.height);
+        let grad = gradient::gradient(&h_one, r)?;
+        let height = on(&h_one, &r)?;
+        let tint = match inp.tint {
+            Some(t) => Some(on(t, &r)?),
+            None => None,
+        };
+        let (water, water_grad) = match inp.water {
+            Some(w) => {
+                let w1 = single(w);
+                (Some(on(&w1, &r)?), Some(gradient::gradient(&w1, r)?))
+            }
+            None => (None, None),
+        };
+        let interval = s.interval as f32;
+        let sea_level = sheet.sea_level as f32;
+        let (lo, hi) = sheet.height_range;
+        let land_lo = if s.sea { lo.max(sheet.sea_level) } else { lo } as f32;
+        Ok(Painter {
+            r,
+            s,
+            st: &s.style,
+            height,
+            grad,
+            tint,
+            water,
+            water_grad,
+            gap: label_gaps(r, labels),
+            lights: lights(s.light_azimuth),
+            lw: (s.line_width * px_per_unit).max(MIN_LINE_PX) as f32,
+            interval,
+            n_index: s.index_every as i64,
+            index_interval: s.index_interval() as f32,
+            sea_level,
+            land_lo,
+            land_span: ((hi as f32) - land_lo).max(1e-6),
+            depth_span: topo::depth_span(sea_level, lo as f32, interval).max(1e-6),
+            has_sea: s.sea && (lo as f32) < sea_level,
+            grid_spacing: grid_spacing(s, sheet),
+            relief: s.hillshade * s.style.relief,
+        })
+    }
+
+    /// The colour of pixel `i` at `(x, y)`: the steps of the module doc in order.
+    fn pixel(&self, i: usize, x: i64, y: i64) -> [f32; 4] {
+        let (s, st) = (self.s, self.st);
+        let h = self.height.data()[i];
+        if !h.is_finite() {
+            return [st.paper[0], st.paper[1], st.paper[2], 1.0];
+        }
+        let (gx, gy) = (self.grad.data()[2 * i], self.grad.data()[2 * i + 1]);
+        let sea = s.sea && h < self.sea_level;
+        let mut c = self.base_colour(i, h, sea);
+        let wa = self.water_cover(i);
+        c = mix(c, st.water, wa);
+        if !sea && self.relief > 0.0 {
+            c = self.apply_hillshade(c, gx, gy, wa);
+        }
+        if s.grid && self.grid_spacing > 0.0 {
+            c = mix(c, st.grid, self.grid_coverage(x, y) * st.grid_alpha);
+        }
+        let keep = 1.0 - self.gap[i];
+        let gl = (gx * gx + gy * gy).sqrt() * self.r.px as f32;
+        if s.contours && gl > 0.0 && gl.is_finite() && keep > 0.0 {
+            c = self.contour_lines(c, h, gl, keep);
+        }
+        c = self.coast_and_water_edge(c, i, h, gl, keep);
+        [unit01(c[0]), unit01(c[1]), unit01(c[2]), 1.0]
+    }
+
+    /// Step 1: sea colour by depth, the wired colour, or the land tint by height over paper.
+    fn base_colour(&self, i: usize, h: f32, sea: bool) -> [f32; 3] {
+        let st = self.st;
+        if sea {
+            let c = st.sea.sample((self.sea_level - h) / self.depth_span);
+            return [c.r, c.g, c.b];
+        }
+        if let Some(t) = &self.tint {
+            let d = &t.data()[i * t.channels.max(1) as usize..];
+            let v = |j: usize| unit01(d.get(j).copied().unwrap_or(0.0));
+            return [v(0), v(1), v(2)];
+        }
+        let (interval, land_lo, land_span) = (self.interval, self.land_lo, self.land_span);
+        let t = if st.stepped {
+            let band = ((h - land_lo) / interval).floor();
+            ((band + 0.5) * interval) / land_span
+        } else {
+            (h - land_lo) / land_span
+        };
+        let c = st.land.sample(t);
+        mix(st.paper, [c.r, c.g, c.b], st.tint_mix)
+    }
+
+    /// Step 2: the water mask at pixel `i` (0 without one).
+    fn water_cover(&self, i: usize) -> f32 {
+        self.water
+            .as_ref()
+            .map(|f| unit01(f.data()[i]))
+            .unwrap_or(0.0)
+    }
+
+    /// Step 3: the hillshade, weaker under water cover `wa`.
+    fn apply_hillshade(&self, c: [f32; 3], gx: f32, gy: f32, wa: f32) -> [f32; 3] {
+        let lit = shade(gx, gy, self.s.exaggeration, &self.lights);
+        let m = 1.0 + self.relief * (lit - 1.0) * (1.0 - wa);
+        let m = m.max(0.0);
+        [c[0] * m, c[1] * m, c[2] * m]
+    }
+
+    /// Step 4: coverage of the grid lines at pixel `(x, y)`.
+    fn grid_coverage(&self, x: i64, y: i64) -> f32 {
+        let (gsp, px) = (self.grid_spacing, self.r.px);
+        let p = self.r.pixel_center(x, y);
+        let dx = (p.x - (p.x / gsp).round() * gsp).abs() / px;
+        let dy = (p.y - (p.y / gsp).round() * gsp).abs() / px;
+        line_cov(dx.min(dy) as f32, (GRID_WIDTH as f32 * self.lw).max(1.0))
+    }
+
+    /// Step 5: plain and index contours (depth lines under the sea) at height `h`, where the
+    /// gradient is `gl` metres per pixel; `keep` is 0 under a label.
+    fn contour_lines(&self, mut c: [f32; 3], h: f32, gl: f32, keep: f32) -> [f32; 3] {
+        let (s, st, lw) = (self.s, self.st, self.lw);
+        let (interval, n_index, jstep) = (self.interval, self.n_index, self.index_interval);
+        let spacing = interval / gl;
+        let k = (h / interval).round();
+        let is_index = n_index > 0 && (k as i64).rem_euclid(n_index) == 0;
+        let under = |level: f32| s.sea && level < self.sea_level;
+        if !is_index {
+            let level = k * interval;
+            let d = (h - level).abs() / gl;
+            // Plain contours fade out where they come closer than three line widths.
+            let fade = fmath::smoothstep(1.5 * lw, 3.0 * lw, spacing);
+            let (col, a) = if under(level) {
+                (st.depth, topo::DEPTH_CONTOUR_ALPHA)
+            } else {
+                (st.contour, st.contour_alpha)
+            };
+            c = mix(c, col, line_cov(d, lw) * fade * a * keep);
+        }
+        if n_index > 0 {
+            let kj = (h / jstep).round();
+            let level = kj * jstep;
+            let d = (h - level).abs() / gl;
+            let iw = INDEX_WIDTH as f32 * lw;
+            let fade = fmath::smoothstep(1.2 * iw, 2.5 * iw, jstep / gl);
+            let (col, a) = if under(level) {
+                (st.depth, 1.0)
+            } else {
+                (st.index, st.index_alpha)
+            };
+            c = mix(c, col, line_cov(d, iw) * fade * a * keep);
+        }
+        c
+    }
+
+    /// Step 6: the coastline (sea level) and the water edge (water mask 0.5).
+    fn coast_and_water_edge(
+        &self,
+        mut c: [f32; 3],
+        i: usize,
+        h: f32,
+        gl: f32,
+        keep: f32,
+    ) -> [f32; 3] {
+        let (st, lw) = (self.st, self.lw);
+        if self.has_sea && gl > 0.0 && gl.is_finite() {
+            let d = (h - self.sea_level).abs() / gl;
+            c = mix(c, st.coast, line_cov(d, COAST_WIDTH as f32 * lw) * keep);
+        }
+        if let (Some(wf), Some(wg)) = (&self.water, &self.water_grad) {
+            let v = wf.data()[i];
+            let (ax, ay) = (wg.data()[2 * i], wg.data()[2 * i + 1]);
+            let g = (ax * ax + ay * ay).sqrt() * self.r.px as f32;
+            if v.is_finite() && g > 0.0 && g.is_finite() {
+                let d = (v - 0.5).abs() / g;
+                c = mix(c, st.water_line, line_cov(d, lw) * keep);
+            }
+        }
+        c
+    }
+}
+
+/// A finite value clamped to `0..1`; 0 for NaN and infinities.
+#[inline]
+fn unit01(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Draws the labels: a paper halo, then the text.
+fn draw_labels(out: &mut Field, labels: &[Label], st: &Style) {
+    let px = out.region.px;
     for l in labels {
         let size_px = l.size / px;
         if size_px < MIN_TEXT_PX {
@@ -278,22 +385,9 @@ pub fn render(
         let (segs, width) = glyphs::layout(&l.text);
         let segs = place_segments(&segs, width, l.pos, l.dir, l.size);
         let sw = (TEXT_STROKE * l.size).max(px);
-        draw_segments(
-            &mut out,
-            &segs,
-            sw + 2.0 * TEXT_HALO * l.size,
-            st.paper,
-            0.8,
-        );
-        draw_segments(&mut out, &segs, sw, st.text, 1.0);
+        draw_segments(out, &segs, sw + 2.0 * TEXT_HALO * l.size, st.paper, 0.8);
+        draw_segments(out, &segs, sw, st.text, 1.0);
     }
-    if cancel() {
-        return Err(NodeError::Cancelled);
-    }
-    for sh in furniture {
-        draw_shape(&mut out, sh, s);
-    }
-    Ok(out)
 }
 
 /// Channel 0 of a field (heights and masks have one channel already).

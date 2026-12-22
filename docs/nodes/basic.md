@@ -1,7 +1,8 @@
 # Pack basic (N01)
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
-slope, a blur, the Convert node the graph inserts between kinds, and the Output node that marks
+slope, a blur, a band equalizer (Frequency Bands), mask morphology (Mask Morphology, Mask
+Regions), the Convert node the graph inserts between kinds, and the Output node that marks
 what a build writes. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
@@ -12,7 +13,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 
 | Node | Type id | Locality | Speed (release) | Notes |
 |---|---|---|---|---|
-| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below |
+| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only, option names awaiting approval |
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
@@ -23,6 +24,9 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Convert | `basic.convert` | Pointwise | about 4 ns/px per output | tag `convert` |
 | Blur | `basic.blur` | Halo (3 x radius) | 10 ns/px at 6 px radius, 57 ns/px at 48 px | grows with the radius |
 | Output | `basic.output` | Pointwise | about 4 ns/px | tag `output` |
+| Frequency Bands | `basic.frequency_bands` | Pull | about 100 ns/px, 6 changed bands; 11 ns/px one band | M2.5 (HR2); label awaiting approval |
+| Mask Morphology | `basic.mask_morphology` | Halo (2 x radius + feather) | 40-130 ns/px at 200 m (test build) | M2.5 (HR3); grows with the radius; label awaiting approval |
+| Mask Regions | `basic.mask_regions` | Global {256, 1024, 2048} | 2-3 ns/px tile phase; `prepare` 45-370 ms at S = 1024 (test build) | M2.5 (HR3); label awaiting approval |
 
 ## Noise
 
@@ -30,14 +34,30 @@ Makes a height field from noise. Use it as the start of most terrains. The patte
 world positions, so it does not move when you change the resolution or build in tiles.
 
 - **Kind**: fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and
-  sharp valleys. Cellular gives cells around random points.
-- **Basis** (not for Cellular): the noise inside each octave. Gradient is smooth, Value is
-  blockier, Simplex has fewer grid lines.
+  sharp valleys. Cellular gives cells around random points. Three kinds of M2.5 (HR12) run on
+  the CPU only:
+  - **Damped ridged**: sharp crests with smooth valleys and clean steep flanks. Each octave is
+    damped by the slope of the octaves before it, and weighted by their ridges.
+  - **Damped turbulence**: round hills (billows) whose fine detail fades on steep slopes and is
+    bent along them.
+  - **Exponential**: many gentle slopes and a few steep ones, as in real terrain.
+- **Basis** (not for Cellular and Exponential): the noise inside each octave. Gradient is
+  smooth, Value is blockier, Simplex has fewer grid lines.
 - **Period**: size of the largest features in metres.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
   much smaller each layer is, and how strong it is.
+- **Octave Fade** (M2.5, HR7; fBm, Ridged, Billow and Exponential; off by default): fades out the
+  octaves that are smaller than two pixels of the current request and skips those of one pixel
+  or less. Zoomed-out views and small previews get faster (16 octaves on 64 m pixels: 3 to 6
+  times) and stop shimmering, and they come closer to the averaged full-size result. Requests
+  with fine pixels are unchanged. Off keeps the exact result of older projects. The result now
+  depends on the pixel size of the request (as intended), so a coarse preview has less fine
+  detail than the final build.
 - **Cell Value**, **Jitter** (Cellular only): Nearest gives pits that rise away from each point,
-  Second nearest gives domes, Edge gives ridges along the cell borders. Jitter 0 gives a grid.
+  Second nearest gives domes, Edge gives ridges along the cell borders. **Exact edge** (M2.5,
+  HR12, CPU only) is the true distance to the nearest cell border: valleys along the borders
+  with straight, even flanks, like pyramids on each cell (Edge, F2 - F1, bends its flanks).
+  Jitter 0 gives a grid.
 - **Warp**: bends the pattern by up to this many metres. 0 is off.
 - **Amplitude**, **Base**: the height from the lowest to the highest point, and the height of
   the lowest point. The result lies between Base and Base + Amplitude.
@@ -47,6 +67,72 @@ in fixed point (`terrane_core::noise`), optionally warped (`noise::warp`, 4 grad
 the same period), then the fractal sum `noise::fbm` (about -1..1) mapped to `u = 0.5 n + 0.5`, or
 the cellular distance `noise::cellular` (F1, 0.625 F2 or F2 - F1, each at most 1); the height is
 `base + amplitude * u`. Details in the module docs of `crates/packs/terrane-pack-basic/src/noise.rs`.
+
+The kinds of HR12 (module docs of `terrane_core::noise::damped`, `noise::exponential` and
+`noise::cellular`):
+
+- **Damped ridged** and **Damped turbulence** (`noise::damped`; de Carpentier and Bidarra 2009,
+  "Interactive GPU-based procedural heightfield brushes", and de Carpentier's article on its
+  procedural extensions; the ridge weight of Musgrave's ridged multifractal, 1994). Each position
+  keeps the slope `D` of the octaves so far (the sum of `amplitude x 2 r dn`, `r = 1 - |n|`, for
+  the ridge, `amplitude x 2 dn` for the billow; per lattice unit of each octave, without the sign
+  of `n`, so that `D` has no jumps). An octave's term is divided by `1 + 0.25 D . D`. Damped
+  ridged adds `r^2` times a weight that follows the ridges so far (`w = min(1, 2 r^2 w)`), and
+  maps the sum to -1..1. Damped turbulence adds the billow `2 |n| - 1` and evaluates each octave
+  at the position moved by `0.03 D` periods. Same octave keys, offsets and amplitudes as the fBm.
+- **Exponential** (`noise::exponential`; after Parberry 2015, "Modeling real-world terrain with
+  exponentially distributed noise", JCGT 4(2)): gradient noise in which each lattice corner's
+  gradient has its direction from the hash, as in Gradient, and a size from a hashed table of
+  the 256 quantiles of the exponential distribution with mean 1. Summed as fBm, then
+  `x / sqrt(1 + x^2)` keeps the result inside -1..1 without flat tops. One octave's slopes have a
+  coefficient of variation of 0.69 (plain gradient noise: 0.40; a pure exponential: 1), with the
+  histogram falling from its first bins and a long tail.
+- **Exact edge** (`noise::cellular::edge_distance2`; the idea of Inigo Quilez's article on
+  Voronoi edge distances): after the nearest point `m` is found, the least distance to the
+  bisectors of `m` and every other point, `(|r|^2 - |m|^2) / (2 |r - m|)`. The 5 x 5 cells around
+  the pixel are enough unless a farther point could still be nearer (then more rings are
+  searched), so the result is exact: 0 on a border, changing by at most one lattice unit per
+  lattice unit. `u = min(1.5 d, 1)`.
+
+These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
+inspector shows "the GPU kernel does not support these settings"), with the same result.
+
+**Octave Fade** (HR7; `terrane_core::noise::fbm`, `FbmPlan::faded`). The clamping method of
+Norton, Rockwood and Skolmoski 1982 ("Clamping: a method of antialiased textured surfaces by
+bandwidth limiting in object space", SIGGRAPH), as described for fractal sums in the
+antialiasing section of Lagae et al. 2010 (procedural noise survey) and by Musgrave in Ebert et
+al. 2003: a term whose frequency is too high for the pixels is replaced by its average value,
+with a smooth transition. For each octave the period in pixels `P` of the request is computed
+in integers (`2^80 / (frequency x pixel size)` in Q16.16), and the octave gets the weight
+`w = smoothstep(1, 2, P)`: 1 from 2 pixels (the Nyquist period), falling to 0 at 1 pixel. The
+octave's amplitude is multiplied by `w` and the rest `(1 - w)` of its term is replaced by the
+term's mean (0 for fBm and Exponential; measured constants for the folded Ridged and Billow
+terms: -0.106, 0.189, -0.286 for value, gradient, simplex ridges, -0.242, -0.502, -0.068 for
+billows); an octave with `w = 0` is not evaluated. The normalisation stays that of the full sum.
+The weights depend only on the pixel size of the request, so all tiles of a request agree bit
+for bit. Not offered for Cellular (one octave) and the damped kinds: their terms are weighted
+by the octaves before them, so a faded octave has no fixed mean to fade toward, and fading them
+toward 0 made coarse results worse (below). The GPU kernel receives the faded amplitudes and
+the mean as f32 bits from the host and gives the CPU result within its tolerance.
+
+Measured effect (`noise::tests::octave_fade_brings_coarse_results_closer_to_the_filtered_fine_result`,
+16 octaves, period 2000 m, roughness 0.5): RMS difference between a 128 px request of 32 m
+pixels and the 4 x 4 box-filtered 512 px request of 8 m pixels, in units of the amplitude:
+
+| Kind | Fade off | Fade on |
+|---|---:|---:|
+| fBm | 0.00110 | 0.00086 |
+| Ridged | 0.00339 | 0.00288 |
+| Billow | 0.00214 | 0.00174 |
+| Exponential | 0.00148 | 0.00116 |
+| Damped ridged (fade toward 0, not offered) | 0.00199 | 0.00386 |
+| Damped turbulence (fade toward 0, not offered) | 0.00121 | 0.00226 |
+
+With rougher sums the gain is larger (roughness 0.85: fBm 0.0159 to 0.0066, Ridged 0.0288 to
+0.0136). Limits: the fade edges are fixed (1 and 2 pixels; wider edges, 2 and 4 pixels, removed
+visible detail and made fBm of roughness 0.5 worse than no fade); the warp noise is not faded
+(4 octaves at the base period, rarely below 2 pixels); octaves between 1 and 2 pixels still
+alias a little.
 
 **Cost.** The defaults (fBm, gradient, 8 octaves) take about 54 ns per pixel in release builds.
 The cost grows with the octave count and with Warp, and depends on the basis:
@@ -64,8 +150,42 @@ The cost grows with the octave count and with Warp, and depends on the basis:
 | fBm with Warp | **124** | 366 |
 | cellular with Warp | 100 | 223 |
 
-So more than about 12 gradient octaves, simplex sums at small pixel sizes, and any Warp go above
-the 100 ns guideline. The test build is about 3x slower for the gradient and simplex bases,
+The kinds of HR12, 8 octaves, period 4000 m, no warp (release and test build; release measured on
+a quiet machine, `cargo test --release -p terrane-pack-basic --lib noise::tests::new_kinds_speed
+-- --ignored --nocapture`; under load from other builds the figures rose by up to 1.6x):
+
+| Setting | Release | Test build |
+|---|---:|---:|
+| Damped ridged, gradient | 59 | 68 |
+| Damped ridged, value | 50 | 51 |
+| Damped ridged, simplex | 90 | 116 |
+| Damped turbulence, gradient | 98 | 101 |
+| Damped turbulence, value | 73 | 78 |
+| Damped turbulence, simplex | **215** | 206 |
+| Exponential | 48 | 44 |
+| Cellular, Exact edge, period 4000 m | 94 | 96 |
+
+Octave Fade, fBm gradient, period 4000 m, 256 x 256 px, release, one thread, ns per pixel
+(`cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored
+--nocapture`; measured while another agent was building, so the figures vary by about 1.4x; the
+check `octave_fade_makes_coarse_requests_at_least_twice_as_fast` asserts at least 2x for 16
+octaves on 64 m pixels and measured 182 against 30 ns):
+
+| Setting | Fade off | Fade on |
+|---|---:|---:|
+| 8 octaves, 4 m pixels (no octave below 2 px) | 67 | 67 |
+| 8 octaves, 16 m pixels | 45 | 44 |
+| 8 octaves, 64 m pixels | 61 | 43 |
+| 8 octaves, 256 m pixels | 99 | 32 |
+| 16 octaves, 4 m pixels | 169 | 68 |
+| 16 octaves, 16 m pixels | 160 | 44 |
+| 16 octaves, 64 m pixels | 190 | 61 |
+| 16 octaves, 256 m pixels | 193 | 41 |
+
+So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
+small pixel sizes, any Warp, and Damped
+turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
+gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,
 because terrane-core keeps overflow checks there; the node's conformance bound is 250 ns in test
 builds and 100 ns in release builds.
 
@@ -123,6 +243,179 @@ reaches about three times as far. Small radii remove noise; large radii keep onl
 shapes. The cost grows with the radius (about 10 ns per pixel at a radius of 6 pixels, 57 ns at
 48 pixels). When the reach is more than 512 pixels the program blurs a coarser copy and scales it
 up, and says so. The result can be painted in with the mask.
+
+## Frequency Bands
+
+A band equalizer for heights. The node splits the height into up to 8 bands of detail, from fine
+to coarse, and gives each band its own weight: boost the big shapes, soften the middle detail or
+sharpen the fine detail in one node. The label and type id are proposed in `docs/names.md`
+(2026-12-20) and wait for the user's approval.
+
+**Method.** A Laplacian pyramid (Burt and Adelson 1983, "The Laplacian Pyramid as a Compact Image
+Code") that is not decimated and whose scales are fixed in world metres, so a band looks the same
+in every tile and at every preview resolution. With the Gaussian low-pass `LP_k` of standard
+deviation `sigma_k = Finest Scale x 2^k` metres and `LP_-1` = the input:
+
+```text
+band_k = LP_(k-1) - LP_k              band 1 (k = 0) holds the detail finer than Finest Scale
+rest   = LP_(n-1)                     the broad shape coarser than the last band; never changed
+out    = in + mask x sum((w_k - 1) x band_k)
+```
+
+With every weight at 1 the output has exactly the input's bits. A low-pass is only computed when
+a band next to it has a weight other than 1, so unchanged bands cost nothing.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Finest Scale | `base_scale` | 1 to 5,000 m (default 50) | the scale between band 1 and band 2; each further band is twice as coarse |
+| Bands | `bands` | 1 to 8 (default 6) | how many bands; what is coarser than the last band stays as it is |
+| Band 1 ... Band 8 | `band_1` ... `band_8` | 0 to 3 (default 1) | weight of the band: 0 removes it, 1 keeps it, above 1 boosts it |
+
+Inputs: **Height**, **Mask** (optional; fades the change in, 1 where there is no mask).
+Outputs: **Height**, **Removed** (a Scalar in metres: input minus result; negative where the
+node added height).
+
+Examples (the goldens, Finest Scale 128 m on the default world): big shapes `1, 1, 1, 1.3, 1.8,
+2.2`; soft middle `1, 1, 0.3, 0.2, 0.4, 1`; sharp detail `2.6, 2.0, 1.4, 1, 1, 1`.
+
+**Tiles and resolution (Pull).** A low-pass of up to 48 pixels at the request's pixel size is the
+exact Gaussian (it reads 3 sigma around the request). A coarser one reads a world-aligned coarse
+level of the input, blurs it there by 24 to 48 coarse pixels and scales it up with Catmull-Rom, as
+the volume rule of the surface nodes does (plan 3.6). Tiles equal the whole: at 4,096 px in
+2,048 px tiles the result was bit-equal in the test.
+
+**Cost.** CPU only (no GPU kernel in M2.5). The cost grows with the number of changed bands and
+with the size of the exact low-passes: one thread on 1024 x 1024 pixels of 16 m (test build, packs at opt-level 3) took 11 ns per pixel with only band 1 changed, 92 ns with six bands from 16 m changed (all exact), 100 ns with six bands from 50 m (two from coarse levels) and 112 ns with eight bands. The worst case is a band whose low-pass is just under 48 pixels (about 57 ns for that band alone, as for Blur). Memory: one field per computed low-pass plus the
+input grown by the largest exact halo (up to 144 px on each side).
+
+**Limits.** The bands of a Gaussian pyramid overlap with their neighbours: a weight on one band
+also changes the next finer and the next coarser band a little (in the spectral test a weight of 2
+on one band changes the power two bands away by less than 20 %). Weights far above 1 on the
+finest band make pixel noise sharper too. A Finest Scale below about one pixel leaves band 1
+nearly empty at that preview resolution.
+
+## Mask Morphology
+
+Grows, shrinks, opens or closes a mask by a disc of a radius in metres. Use it to widen a river
+mask into a bank, to remove small specks and thin spurs from a mask (Open), to fill small holes
+and narrow gaps (Close), or to find only those thin parts or narrow gaps (the top-hats). The label,
+type id and operation names are proposed in `docs/names.md` (2026-12-20) and wait for the user's
+approval.
+
+**Method.** Binary mathematical morphology with a disc (Serra 1982, "Image Analysis and
+Mathematical Morphology"). The mask is cut at Threshold into a set `A`. Distances come from the
+exact Euclidean distance transform `ops::distance` (Felzenszwalb and Huttenlocher 2012); a
+distance `e` is measured to the edge half-way between the outermost pixel centres of a set and
+the next ones, so a straight edge moves by the radius at every resolution.
+
+| Operation | Result |
+|---|---|
+| Grow | every place within Radius of `A` (dilation) |
+| Shrink | the places of `A` more than Radius from its edge (erosion) |
+| Open | Shrink, then Grow: parts narrower than the disc (islands, spurs, necks) are removed; the rest keeps its shape |
+| Close | Grow, then Shrink: gaps and holes narrower than the disc are filled; the rest keeps its shape |
+| Top-hat (bright) | `A` minus Open: only the thin parts Open removes |
+| Top-hat (dark) | Close minus `A`: only the narrow gaps Close fills (computed as the bright top-hat of the outside, which is the same set) |
+
+Feather gives the last step a soft edge: the hard result stays 1 and fades to 0 over Feather
+metres beyond its edge (`1 - smoothstep(r, r + f, e)` for a grow, `smoothstep(r - f, r, e)` for a
+shrink). A shrunk or opened mask never fades past the input's edge, and a closed mask keeps all
+of the input. With Feather 0 the result is exactly 0 or 1.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Operation | `operation` | Grow, Shrink, Open, Close, Top-hat (bright), Top-hat (dark) (ids `grow shrink open close tophat_bright tophat_dark`) | see above |
+| Radius | `radius` | 0 to 16,384 m (default 200) | radius of the disc; parts and gaps narrower than twice the radius are removed or filled |
+| Threshold | `threshold` | 0 to 1 (default 0.5) | mask values at or above it count as inside |
+| Feather | `feather` | 0 to 16,384 m (default 100) | width of the soft edge |
+
+Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
+
+**Tiles and resolution (Halo).** The halo is the sum of the distance reaches of the steps:
+`radius + feather` plus one pixel for Grow, `radius` plus one pixel for Shrink, and both for the
+two-step operations (about `2 x radius + feather`). Tiles equal the whole bit for bit. A halo above
+512 pixels makes the evaluator run the node on a coarser grid and scale it up (plan 2.3, Halo).
+The edge of a mask cut at a threshold moves by up to half a pixel between resolutions, so rule 4
+(resolution coherence) runs in the harness with a bound of 5 % RMS of the range instead of 2 %
+(measured 3.7 % on the harness pattern with the defaults). A structural test also checks every
+operation: at 256 and 512 px the masks cover each other within one coarse pixel for at least 95 %
+of their pixels (top-hats: two pixels); the RMS difference is 5-9 % of the range on an fBm
+highland mask whose own RMS difference is 4 %.
+
+**Cost.** One distance transform per step, each over the request grown by its reach. One thread
+on 1024 x 1024 pixels of 16 m (test build, packs at opt-level 3; two runs while another build
+shared the machine, so the spread is wide): Grow 200 m with Feather 100 m 40-61 ns per pixel,
+Shrink 200 m 45-64 ns, Open 200 m with Feather 100 m 100-128 ns, Close 800 m 76-85 ns, Top-hat
+(bright) 200 m 64-108 ns. The two-step operations can pass the 100 ns guideline. The cost grows
+with the radius through the halo. Memory: about
+four fields of the request grown by the halo.
+
+**Limits.** The disc is digital: a large disc opened by a smaller one can lose a few rim pixels
+(8 of 709 in the test), so the top-hats also pick up one-pixel steps of a jagged edge; a Feather
+of a pixel or two hides them. A radius below half a pixel changes nothing at that resolution.
+CPU only.
+
+## Mask Regions
+
+Works on the connected areas of a mask: removes the areas below a size, keeps only the largest
+areas, draws the skeleton (centre line) of every area, or gives the distance from the edge to the
+centre line. Use it to clean specks out of a lake or snow mask, to keep only the main island, or
+to make a ridge line or a valley floor from a mask. The label, type id and mode names are
+proposed in `docs/names.md` (2026-12-20) and wait for the user's approval.
+
+**Method.** These operations are not local, so the node is Global: `prepare` runs once on the
+whole world (plus 5 %) at the simulation resolution S, with one pixel of outside around it so
+every area has an edge.
+
+- **Remove small areas**, **Keep largest areas**: the inside pixels are labelled into
+  8-connected areas in a fixed scan order (two-pass union-find, Rosenfeld and Pfaltz 1966). An
+  area is kept when it covers at least Minimum Area, or when it is one of the N largest (equal
+  sizes: the area found first, scanning rows from the south). The result keeps the input's own
+  mask values inside kept areas (soft edges stay soft) and is 0 elsewhere.
+- **Skeleton**: thinning with the two-subiteration parallel method of Zhang and Suen 1984 ("A
+  fast parallel algorithm for thinning digital patterns", CACM 27(3)); every subiteration decides
+  all pixels from the same image, so the result is the same for every thread count. Then the
+  corner pixels of the two-pixel staircases the method leaves on diagonals are removed (four
+  directional passes that keep 8-connectivity), and side branches shorter than twice the depth of
+  the area at their fork are removed (a pixel step or a small bump of the edge makes a branch
+  about as long as that depth; a lobe makes a much longer one). The result is a line about one S
+  pixel wide inside the mask.
+- **Centre distance**: `d_edge / (d_edge + d_skeleton)` inside the mask, from two exact distance
+  transforms (`ops::distance`): 0 at the edge, 1 on the skeleton, rising in between.
+
+The tile phase (every refine level and tile) samples the state at the world position of each
+pixel (nearest for the keep map, bilinear for distances) and intersects it with the
+full-resolution mask, so edges stay sharp at any resolution. An outside pixel at S takes the keep
+decision of the nearest area pixel within 2 S pixels, so a soft fringe at full resolution follows
+its area.
+
+| Parameter | Id | Range | Meaning |
+|---|---|---|---|
+| Mode | `mode` | Remove small areas, Keep largest areas, Skeleton, Centre distance (ids `remove_small keep_largest skeleton centre_distance`) | see above |
+| Threshold | `threshold` | 0 to 1 (default 0.5) | mask values at or above it are inside an area |
+| Minimum Area (km²) | `min_area` | 0 to 1,000,000 km² (default 1); Remove small areas | areas smaller than this are removed |
+| Areas to Keep | `keep_count` | 1 to 10,000 (default 1); Keep largest areas | how many of the largest areas stay |
+| Simulation resolution | `sim_res` | 0 to 2048 (0 = the project setting) | S, the grid on which the areas are found |
+
+Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
+
+**Tiles and resolution (Global).** The areas, the skeleton and the distances are decided at S
+(at most 2048 across the world); refine levels and tiles only sample them, so tiles equal the
+whole bit for bit (checked at 1024 px in 512 px tiles). Rule 4 passes with the plain RMS bound
+(0.8 % of the range). A different S can change the result (the coarse-path accuracy is reported:
+RMS 17 % of the range at S = request / 4 on the test pattern, as areas merge or split at a
+coarser S).
+
+**Cost.** The tile phase is 2-3 ns per pixel (one thread). `prepare` at S = 1024 (one thread,
+test build, a blob mask): 45-50 ms for the areas, 370 ms for the skeleton, 310-320 ms for the
+centre distance. The distance transforms work on the grid grown by their band, which can reach half the
+grid for one area that covers the world; hence S at most 2048. CPU only.
+
+**Limits.** Areas smaller than one S pixel are decided at S: they take the decision of an area
+within 2 S pixels, else they are removed. Two areas that touch at full resolution but not at S (or
+the other way round) are counted as S sees them. The skeleton of a jagged edge still has some
+side branches, and holes in an area give small loops (thinning keeps the topology); blur the mask
+first for a cleaner centre line. A 2 x 2 block thins away completely (a property of the method).
 
 ## Output
 

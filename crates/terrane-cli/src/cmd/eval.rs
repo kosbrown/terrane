@@ -37,7 +37,7 @@ use terrane_core::eval::request::{
 };
 use terrane_core::eval::tiled::{self, TiledOpts};
 use terrane_core::field::{Field, FieldKind};
-use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
+use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::io::common::{IoError, IoResult, Norm, export_job, wait_export};
 use terrane_core::io::image_out::{
     ExrPrecision, FieldEncoding, SvgStyle, encode_field, f32_from_field, write_exr,
@@ -45,10 +45,11 @@ use terrane_core::io::image_out::{
 };
 use terrane_core::io::points_out::{write_points_csv, write_points_ply};
 use terrane_core::maskset::MaskSet;
-use terrane_core::node::ActionResult;
+use terrane_core::node::{ActionResult, Node};
 use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
+use terrane_core::spec::{ActionSpec, NodeSpec};
 use terrane_core::world::WorldInfo;
 
 /// Largest `--res` (the PNG and EXR single-file cap of plan 5).
@@ -325,7 +326,7 @@ pub fn selftest_kernels(
     setup: &Setup,
     target: NodeId,
 ) -> Vec<(String, SelftestOutcome)> {
-    use terrane_core::gpu::types::{ComputePolicy, GpuSetup, SelfTest};
+    use terrane_core::gpu::types::SelfTest;
     let mut done = Vec::new();
     let (Some(gs), Some(store)) = (&setup.compute, &setup.selftest) else {
         return done;
@@ -339,19 +340,7 @@ pub fn selftest_kernels(
         compute: None,
         ..eval_opts(project, setup)
     };
-    let gpu_opts = EvalOpts {
-        compute: Some(
-            GpuSetup::new(
-                gs.executor.clone(),
-                gs.kernels.clone(),
-                ComputePolicy::GpuPreferred,
-                gs.cost.clone(),
-            )
-            .with_strict(true),
-        ),
-        ..eval_opts(project, setup)
-    };
-    let span = project.world.height_span();
+    let gpu_opts = strict_gpu_opts(project, setup, gs);
     for id in nodes {
         let Some(doc) = project.graph.nodes.get(&id) else {
             continue;
@@ -368,47 +357,81 @@ pub fn selftest_kernels(
         }
         // Passed for the run, so the planner puts the node on the GPU; replaced below.
         store(ks.type_id, ks.kernel_version, SelfTest::Passed);
-        let mut outcome = SelftestOutcome::Passed;
-        for o in ks.outputs {
-            let t = PortRef::new(id, o.id);
-            let cpu = match evaluate_with(setup, project, &cpu_opts, &t, SELFTEST_RES, false) {
-                Ok(Data::Field(f)) => f,
-                Ok(_) => continue,
-                Err(e) => {
-                    outcome = SelftestOutcome::Untested(format!("`{}` on the CPU: {e}", o.id));
-                    break;
-                }
-            };
-            let gpu = match evaluate_with(setup, project, &gpu_opts, &t, SELFTEST_RES, false) {
-                Ok(Data::Field(f)) => f,
-                Ok(_) => {
-                    outcome = SelftestOutcome::Failed(format!("`{}` is not a field", o.id));
-                    break;
-                }
-                Err(e) => {
-                    outcome = SelftestOutcome::Failed(format!("`{}`: {e}", o.id));
-                    break;
-                }
-            };
-            let rep = o.tol.compare(cpu.data(), gpu.data(), o.scale.value(span));
-            if !rep.pass || cpu.data().len() != gpu.data().len() {
-                outcome = SelftestOutcome::Failed(format!("`{}` out of tolerance: {rep:?}", o.id));
-                break;
-            }
-        }
-        let (result, line) = match &outcome {
-            SelftestOutcome::Passed => (SelfTest::Passed, "passed".to_string()),
-            SelftestOutcome::Failed(why) => (SelfTest::Failed, format!("failed ({why}); CPU")),
-            SelftestOutcome::Untested(why) => (SelfTest::Pending, format!("not run ({why})")),
-        };
-        store(ks.type_id, ks.kernel_version, result);
-        eprintln!(
-            "terrane: GPU self-test of `{}` v{}: {line}",
-            ks.type_id, ks.kernel_version
-        );
+        let outcome = compare_kernel_outputs(project, setup, id, ks.outputs, &cpu_opts, &gpu_opts);
+        record(store, ks.type_id, ks.kernel_version, &outcome);
         done.push((ks.type_id.to_string(), outcome));
     }
     done
+}
+
+/// Evaluation options that run attached kernels on the GPU in a fresh session, with GPU
+/// errors as failures (strict).
+fn strict_gpu_opts(
+    project: &Project,
+    setup: &Setup,
+    gs: &terrane_core::gpu::types::GpuSetup,
+) -> EvalOpts {
+    use terrane_core::gpu::types::{ComputePolicy, GpuSetup};
+    EvalOpts {
+        compute: Some(
+            GpuSetup::new(
+                gs.executor.clone(),
+                gs.kernels.clone(),
+                ComputePolicy::GpuPreferred,
+                gs.cost.clone(),
+            )
+            .with_strict(true),
+        ),
+        ..eval_opts(project, setup)
+    }
+}
+
+/// Evaluates every field output of node `id` at [`SELFTEST_RES`] on the CPU and on the GPU and
+/// compares them with the output's tolerance. The first problem decides the outcome.
+fn compare_kernel_outputs(
+    project: &Project,
+    setup: &Setup,
+    id: NodeId,
+    outputs: &[terrane_core::gpu::types::GpuOutput],
+    cpu_opts: &EvalOpts,
+    gpu_opts: &EvalOpts,
+) -> SelftestOutcome {
+    let span = project.world.height_span();
+    for o in outputs {
+        let t = PortRef::new(id, o.id);
+        let cpu = match evaluate_with(setup, project, cpu_opts, &t, SELFTEST_RES, false) {
+            Ok(Data::Field(f)) => f,
+            Ok(_) => continue,
+            Err(e) => return SelftestOutcome::Untested(format!("`{}` on the CPU: {e}", o.id)),
+        };
+        let gpu = match evaluate_with(setup, project, gpu_opts, &t, SELFTEST_RES, false) {
+            Ok(Data::Field(f)) => f,
+            Ok(_) => return SelftestOutcome::Failed(format!("`{}` is not a field", o.id)),
+            Err(e) => return SelftestOutcome::Failed(format!("`{}`: {e}", o.id)),
+        };
+        let rep = o.tol.compare(cpu.data(), gpu.data(), o.scale.value(span));
+        if !rep.pass || cpu.data().len() != gpu.data().len() {
+            return SelftestOutcome::Failed(format!("`{}` out of tolerance: {rep:?}", o.id));
+        }
+    }
+    SelftestOutcome::Passed
+}
+
+/// Stores the self-test result of a kernel and writes its line to stderr.
+fn record(
+    store: &crate::SelftestStore,
+    type_id: &str,
+    kernel_version: u32,
+    outcome: &SelftestOutcome,
+) {
+    use terrane_core::gpu::types::SelfTest;
+    let (result, line) = match outcome {
+        SelftestOutcome::Passed => (SelfTest::Passed, "passed".to_string()),
+        SelftestOutcome::Failed(why) => (SelfTest::Failed, format!("failed ({why}); CPU")),
+        SelftestOutcome::Untested(why) => (SelfTest::Pending, format!("not run ({why})")),
+    };
+    store(type_id, kernel_version, result);
+    eprintln!("terrane: GPU self-test of `{type_id}` v{kernel_version}: {line}");
 }
 
 /// Maps an evaluation error to a CLI error (cancel = exit 2).
@@ -721,19 +744,10 @@ pub fn write_data(
 ) -> Result<Written, CliError> {
     let fmt = OutFormat::of(path)?;
     match (d, fmt) {
-        (Data::Field(f), OutFormat::Png | OutFormat::Exr) => {
-            let (enc, clipped) = setup.pool.install(|| {
-                raster_encoding(f, fmt, world, norm).map(|e| (e, clipped_pixels(f, e)))
-            })?;
-            export_file(setup, path, || encode_field(f, enc))?;
-            if let Some(c) = &clipped {
-                eprintln!("{}", clipped_warning(path, f.kind, norm, c));
-            }
-            Ok(Written {
-                clipped,
-                ..Written::default()
-            })
-        }
+        (Data::Field(f), OutFormat::Png | OutFormat::Exr) => Ok(Written {
+            clipped: write_raster(f, fmt, path, world, norm, setup)?,
+            ..Written::default()
+        }),
         (Data::Masks(m), OutFormat::Exr) => {
             let bytes = setup.pool.install(|| encode_maskset_exr(m))?;
             export_file(setup, path, move || Ok(bytes))?;
@@ -788,6 +802,27 @@ pub fn write_data(
     }
 }
 
+/// Writes a field as a PNG or EXR raster: the encoding and the clip count are worked out in the
+/// setup's pool, the file is written by an IO thread, and a clip warning goes to stderr.
+/// Returns the clipped pixels, if any.
+fn write_raster(
+    f: &Field,
+    fmt: OutFormat,
+    path: &Path,
+    world: &WorldInfo,
+    norm: NormMode,
+    setup: &Setup,
+) -> Result<Option<Clipped>, CliError> {
+    let (enc, clipped) = setup
+        .pool
+        .install(|| raster_encoding(f, fmt, world, norm).map(|e| (e, clipped_pixels(f, e))))?;
+    export_file(setup, path, || encode_field(f, enc))?;
+    if let Some(c) = &clipped {
+        eprintln!("{}", clipped_warning(path, f.kind, norm, c));
+    }
+    Ok(clipped)
+}
+
 /// A short name of the kind of a value.
 pub fn data_kind(d: &Data) -> &'static str {
     match d {
@@ -807,6 +842,10 @@ const SUN: [f64; 3] = [-0.5, 0.5, std::f64::consts::FRAC_1_SQRT_2];
 /// Lambert shading of the surface normal from central differences (one-sided at the borders,
 /// clamped), sun from the north-west at 45 degrees; flat ground is `round(255 / sqrt 2)` = 180.
 /// Only `+ - * / sqrt` in f64: the same bits on every machine.
+///
+/// `terrane_testkit::images::hillshade` is a separate Lambert shade for test images (settable
+/// sun, std trig). They are not merged: this one must stay libm-free with its exact sun, and
+/// merging would change the bits of the CLI hillshade PNG or of the testkit goldens.
 pub fn hillshade(f: &Field) -> Vec<u8> {
     let (w, h) = (f.w() as i64, f.h() as i64);
     let px = f.region.px;
@@ -890,34 +929,50 @@ fn run_eval(
         summary["clipped"] = c.to_json();
     }
     if let Data::Masks(_) = &data {
-        if let Some((w, h)) = written.size {
-            summary["size"] = json!([w, h]);
-        }
-        summary["channels"] = written
-            .channels
-            .iter()
-            .map(|(name, r)| match r {
-                Some((lo, hi)) => json!({"name": name, "range": [lo, hi]}),
-                None => json!({"name": name}),
-            })
-            .collect();
+        add_mask_summary(&mut summary, &written);
     }
     if let Data::Field(f) = &data {
-        summary["size"] = json!([f.w(), f.h()]);
-        summary["field_kind"] = json!(format!("{:?}", f.kind));
-        if let Some((lo, hi)) = f.min_max(0) {
-            summary["range"] = json!([lo, hi]);
-        }
+        add_field_summary(&mut summary, f);
         if f.kind == FieldKind::Height && !a.no_hillshade {
-            let hp = a
-                .hillshade
-                .clone()
-                .unwrap_or_else(|| default_hillshade_path(&a.out));
-            export_file(setup, &hp, || hillshade_png(f))?;
-            summary["hillshade"] = json!(hp.display().to_string());
+            summary["hillshade"] = json!(write_hillshade(a, setup, f)?.display().to_string());
         }
     }
     Ok(summary)
+}
+
+/// The size and the channels (name and value range) of a written mask set.
+fn add_mask_summary(summary: &mut Value, written: &Written) {
+    if let Some((w, h)) = written.size {
+        summary["size"] = json!([w, h]);
+    }
+    summary["channels"] = written
+        .channels
+        .iter()
+        .map(|(name, r)| match r {
+            Some((lo, hi)) => json!({"name": name, "range": [lo, hi]}),
+            None => json!({"name": name}),
+        })
+        .collect();
+}
+
+/// The size, kind and value range of a field.
+fn add_field_summary(summary: &mut Value, f: &Field) {
+    summary["size"] = json!([f.w(), f.h()]);
+    summary["field_kind"] = json!(format!("{:?}", f.kind));
+    if let Some((lo, hi)) = f.min_max(0) {
+        summary["range"] = json!([lo, hi]);
+    }
+}
+
+/// Writes the hillshade of a height field to `--hillshade` (default next to `--out`); returns
+/// its path.
+fn write_hillshade(a: &EvalArgs, setup: &Setup, f: &Field) -> Result<PathBuf, CliError> {
+    let hp = a
+        .hillshade
+        .clone()
+        .unwrap_or_else(|| default_hillshade_path(&a.out));
+    export_file(setup, &hp, || hillshade_png(f))?;
+    Ok(hp)
 }
 
 /// Parses `<node>:<action>`; the node part may itself be a label.
@@ -938,6 +993,50 @@ fn run_action(
     reg: &Arc<Registry>,
 ) -> Result<Value, CliError> {
     let (node_sel, action_id) = split_action(act)?;
+    let ResolvedAction {
+        id,
+        doc,
+        node,
+        action: aspec,
+    } = resolve_action(project, reg, node_sel, action_id)?;
+    let res = aspec.needs.inputs_res.unwrap_or(a.res);
+    let mut b = action_backend(project, setup, id, doc, node.spec(), aspec, res)?;
+    std::fs::create_dir_all(&a.out)
+        .map_err(|e| CliError::Failed(format!("{}: {e}", a.out.display())))?;
+    // node code runs in the evaluation pool (plan 2.9), like every evaluation step
+    let out_dir = a.out.clone();
+    let result = setup
+        .pool
+        .install(|| b.run_action(node.as_ref(), action_id, ViewInfo::default(), Some(out_dir)))
+        .map_err(|e| match e {
+            terrane_core::error::NodeError::Cancelled => CliError::Cancelled,
+            e => CliError::Failed(format!("node {} action `{action_id}`: {e}", id.0)),
+        })?;
+    let mut summary = json!({
+        "node": id.0,
+        "action": action_id,
+        "res": res,
+    });
+    summary["result"] = describe_result(&result, &a.out, action_id, &project.world, a.norm, setup)?;
+    Ok(summary)
+}
+
+/// A node of the project and one of its actions.
+struct ResolvedAction<'p> {
+    id: NodeId,
+    doc: &'p NodeDoc,
+    node: Arc<dyn Node>,
+    action: &'static ActionSpec,
+}
+
+/// The node `node_sel`, its document, its implementation and its action `action_id`; usage
+/// errors name what is missing.
+fn resolve_action<'p>(
+    project: &'p Project,
+    reg: &Registry,
+    node_sel: &str,
+    action_id: &str,
+) -> Result<ResolvedAction<'p>, CliError> {
     let (id, _) = find_node(&project.graph, node_sel)?;
     let doc = project
         .graph
@@ -963,7 +1062,25 @@ fn run_action(
                 .join(", ")
         ))
     })?;
-    let res = aspec.needs.inputs_res.unwrap_or(a.res);
+    Ok(ResolvedAction {
+        id,
+        doc,
+        node: node.clone(),
+        action: aspec,
+    })
+}
+
+/// The backend an action runs on: the node's parameters, the world at `res`, its paint
+/// resources and, when the action needs them, its evaluated inputs.
+fn action_backend(
+    project: &Project,
+    setup: &Setup,
+    id: NodeId,
+    doc: &NodeDoc,
+    spec: &'static NodeSpec,
+    aspec: &ActionSpec,
+    res: u32,
+) -> Result<MemBackend, CliError> {
     let region = project.world.grid_region(res);
     let mut b = MemBackend::new(spec, region)
         .with_world(project.world.clone())
@@ -989,24 +1106,7 @@ fn run_action(
             }
         }
     }
-    std::fs::create_dir_all(&a.out)
-        .map_err(|e| CliError::Failed(format!("{}: {e}", a.out.display())))?;
-    // node code runs in the evaluation pool (plan 2.9), like every evaluation step
-    let out_dir = a.out.clone();
-    let result = setup
-        .pool
-        .install(|| b.run_action(node.as_ref(), action_id, ViewInfo::default(), Some(out_dir)))
-        .map_err(|e| match e {
-            terrane_core::error::NodeError::Cancelled => CliError::Cancelled,
-            e => CliError::Failed(format!("node {} action `{action_id}`: {e}", id.0)),
-        })?;
-    let mut summary = json!({
-        "node": id.0,
-        "action": action_id,
-        "res": res,
-    });
-    summary["result"] = describe_result(&result, &a.out, action_id, &project.world, a.norm, setup)?;
-    Ok(summary)
+    Ok(b)
 }
 
 /// The JSON form of an action result; `Image` and `Paths` results are written to `dir` as
@@ -1049,13 +1149,9 @@ pub fn describe_result(
         }
         ActionResult::Image(f) => {
             let path = dir.join(format!("{action_id}.png"));
-            let (enc, clipped) = setup.pool.install(|| {
-                raster_encoding(f, OutFormat::Png, world, norm).map(|e| (e, clipped_pixels(f, e)))
-            })?;
-            export_file(setup, &path, || encode_field(f, enc))?;
+            let clipped = write_raster(f, OutFormat::Png, &path, world, norm, setup)?;
             let mut v = json!({"kind": "Image", "size": [f.w(), f.h()], "path": path.display().to_string()});
             if let Some(c) = &clipped {
-                eprintln!("{}", clipped_warning(&path, f.kind, norm, c));
                 v["clipped"] = c.to_json();
             }
             v
@@ -1630,9 +1726,11 @@ mod tests {
         setup.compute = Some(gs.with_strict(true));
         assert!(setup.backend_name().starts_with("gpu/"));
         // the PNG tolerance: the kernel's, plus one 16-bit quantisation step
+        /// One step of a 16-bit PNG over the normalised range 0..1.
+        const PNG16_STEP: f32 = 1.0 / 65535.0;
         let png_tol = GpuTol {
-            max_abs: GpuTol::SMOOTH.max_abs + 1.0 / 65535.0,
-            rms: GpuTol::SMOOTH.rms + 1.0 / 65535.0,
+            max_abs: GpuTol::SMOOTH.max_abs + PNG16_STEP,
+            rms: GpuTol::SMOOTH.rms + PNG16_STEP,
             outlier_fraction: 0.0,
         };
         let p = landscape();

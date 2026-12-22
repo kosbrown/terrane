@@ -386,6 +386,182 @@ pub fn local_levels(px: f64, px_s: f64, factors: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+// ---- HR9: bedrock floor -------------------------------------------------------------------
+
+/// The automatic bedrock of Hydraulic Erosion (HR9, own design): the height minus a soil depth
+/// that grows with the elevation above the sea and falls to zero on slopes steeper than the
+/// cliff angle, so cliffs are bare rock and stay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoBedrock {
+    /// Soil depth at sea level (m).
+    pub depth: f64,
+    /// Extra soil depth per metre above the sea (m per m).
+    pub rise: f64,
+    /// Cliff angle (radians): no soil at or above it.
+    pub cliff: f64,
+    /// Width of the fade below the cliff angle (radians).
+    pub fade: f64,
+    /// Sea level (m).
+    pub sea_level: f64,
+}
+
+impl AutoBedrock {
+    /// The soil depth (m) at height `z` on a slope of gradient `s` (rise over run).
+    pub fn soil(&self, z: f64, s: f64) -> f64 {
+        let theta = fmath::atan2_64(s.abs(), 1.0);
+        let lo = (self.cliff - self.fade).max(0.0);
+        let t = if theta >= self.cliff {
+            1.0
+        } else if theta <= lo {
+            0.0
+        } else {
+            let u = (theta - lo) / (self.cliff - lo).max(1e-9);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let base = self.depth + self.rise * (z - self.sea_level).max(0.0);
+        if base.is_finite() {
+            base.max(0.0) * (1.0 - t)
+        } else {
+            0.0
+        }
+    }
+
+    /// The bedrock of heights `h` (`w` x `hh` cells of `px` metres): `h - soil`. The slope
+    /// takes per axis the steeper of the two one-sided differences (so the rim and the foot of
+    /// a cliff are bare rock too); every cell depends only on its 3 x 3 neighbourhood, so a tile with a one-pixel halo gives the same bits as the whole.
+    /// Non-finite heights give no floor (`-inf`).
+    pub fn bedrock(&self, h: &[f32], w: usize, hh: usize, px: f64) -> Vec<f32> {
+        let at = |x: usize, y: usize| h[y * w + x] as f64;
+        let mut out = Vec::with_capacity(h.len());
+        for y in 0..hh {
+            let (y0, y1) = (y.saturating_sub(1), (y + 1).min(hh.saturating_sub(1)));
+            for x in 0..w {
+                let (x0, x1) = (x.saturating_sub(1), (x + 1).min(w.saturating_sub(1)));
+                let z = at(x, y);
+                if !z.is_finite() {
+                    out.push(f32::NEG_INFINITY);
+                    continue;
+                }
+                // the steeper of the two one-sided differences per axis: the rim and the foot
+                // of a cliff count as cliff too
+                let d = |a: f64, b: f64| if (a - b).is_nan() { 0.0 } else { (a - b).abs() };
+                let dx = d(at(x1, y), z).max(d(z, at(x0, y))) / px;
+                let dy = d(at(x, y1), z).max(d(z, at(x, y0))) / px;
+                let s = fmath::hypot64(dx, dy);
+                let s = if s.is_finite() { s } else { f64::INFINITY };
+                out.push((z - self.soil(z, s)) as f32);
+            }
+        }
+        out
+    }
+}
+
+/// Bedrock values of `f` on `r` (as [`onto`]); non-finite values give no floor (`-inf`).
+pub fn bedrock_on(f: &Field, r: Region) -> Vec<f32> {
+    onto(f, r)
+        .data()
+        .iter()
+        .step_by(f.channels.max(1) as usize)
+        .map(|v| if v.is_finite() { *v } else { f32::NEG_INFINITY })
+        .collect()
+}
+
+/// The floor `min(bedrock, height)` of every cell: the bedrock never lifts the ground.
+pub fn floor_of(bedrock: &[f32], height: &[f32]) -> Vec<f32> {
+    bedrock
+        .iter()
+        .zip(height)
+        .map(|(b, z)| {
+            if b.is_nan() {
+                f32::NEG_INFINITY
+            } else {
+                b.min(*z)
+            }
+        })
+        .collect()
+}
+
+/// `h = max(h, floor)` in place.
+pub fn clamp_to_floor(h: &mut [f32], floor: &[f32]) {
+    for (v, f) in h.iter_mut().zip(floor) {
+        if *v < *f {
+            *v = *f;
+        }
+    }
+}
+
+/// Share of `K dt` that a cell of hardness 1 (the Hardness mask) resists: hard rock erodes at a
+/// fifth of the rate. The solve ([`crate::stream`]) and the tile phase of the hydraulic nodes
+/// must use the same value, so their streams agree.
+pub const HARDNESS_RESISTANCE: f64 = 0.8;
+
+/// Rate of the talus relaxation inside the hydraulic nodes (the share of the excess over the
+/// talus slope that moves per step, see [`crate::talus::relax`]).
+pub const RELAX_RATE: f64 = 0.2;
+
+/// [`crate::talus::relax`] without a floor, [`relax_floored`] with one.
+#[allow(clippy::too_many_arguments)]
+pub fn relax_with_floor(
+    g: crate::talus::Grid,
+    h: &[f32],
+    talus: f64,
+    rate: f64,
+    area: Option<&[f32]>,
+    iterations: u32,
+    floor: Option<&[f32]>,
+    flow: Option<&mut [f32]>,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<Vec<f32>, NodeError> {
+    match floor {
+        None => crate::talus::relax(g, h, talus, rate, area, iterations, flow, cancel),
+        Some(fl) => relax_floored(g, h, talus, rate, area, iterations, fl, flow, cancel),
+    }
+}
+
+/// [`crate::talus::relax`] above a floor: one step at a time, cells at their floor (bare rock)
+/// send nothing (they still receive), and after every step `h = max(h, floor)`. The clamp
+/// only acts where a cell sent more than its loose layer; it adds that little material back.
+#[allow(clippy::too_many_arguments)]
+pub fn relax_floored(
+    g: crate::talus::Grid,
+    h: &[f32],
+    talus: f64,
+    rate: f64,
+    area: Option<&[f32]>,
+    iterations: u32,
+    floor: &[f32],
+    mut flow: Option<&mut [f32]>,
+    mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<Vec<f32>, NodeError> {
+    if floor.len() != h.len() || area.is_some_and(|a| a.len() != h.len()) {
+        return Err(NodeError::Contract("relax_floored: sizes differ".into()));
+    }
+    let mut cur = h.to_vec();
+    for it in 0..iterations {
+        let wgt: Vec<f32> = (0..cur.len())
+            .map(|i| {
+                if cur[i] > floor[i] {
+                    area.map_or(1.0, |a| a[i])
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        cur = crate::talus::relax(
+            g,
+            &cur,
+            talus,
+            rate,
+            Some(&wgt),
+            1,
+            flow.as_deref_mut(),
+            |_| cancel(it),
+        )?;
+        clamp_to_floor(&mut cur, floor);
+    }
+    Ok(cur)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,5 +730,124 @@ mod tests {
         assert_eq!(out.get("snow").unwrap().region, r);
         assert!(out.get("wear").is_some());
         assert!(mask_set(None, r, vec![("bad key", Field::new(FieldKind::Mask, r))]).is_err());
+    }
+
+    fn auto() -> AutoBedrock {
+        AutoBedrock {
+            depth: 10.0,
+            rise: 0.01,
+            cliff: fmath::to_radians64(45.0),
+            fade: fmath::to_radians64(10.0),
+            sea_level: 0.0,
+        }
+    }
+
+    /// HR9: the soil is `depth` at sea level on flat ground, grows with the elevation, thins
+    /// over the fade and is zero at and above the cliff angle.
+    #[test]
+    fn auto_soil_rises_with_elevation_and_is_zero_on_cliffs() {
+        let a = auto();
+        assert!((a.soil(0.0, 0.0) - 10.0).abs() < 1e-12);
+        assert!((a.soil(1000.0, 0.0) - 20.0).abs() < 1e-9);
+        assert!(
+            (a.soil(-50.0, 0.0) - 10.0).abs() < 1e-12,
+            "no less soil below the sea"
+        );
+        let t = |deg: f64| fmath::tan64(fmath::to_radians64(deg));
+        assert!((a.soil(0.0, t(34.0)) - 10.0).abs() < 1e-9);
+        let mid = a.soil(0.0, t(40.0));
+        assert!(mid > 0.0 && mid < 10.0, "{mid}");
+        assert_eq!(a.soil(0.0, t(45.5)), 0.0);
+        assert_eq!(a.soil(0.0, f64::INFINITY), 0.0);
+        assert_eq!(a.soil(f64::INFINITY, 0.0), 0.0);
+    }
+
+    /// HR9: the automatic bedrock of a tile with a one-pixel ring equals the whole grid's.
+    #[test]
+    fn auto_bedrock_of_a_tile_with_a_ring_equals_the_whole() {
+        let (w, h) = (40usize, 30usize);
+        let z: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as f32, (i / w) as f32);
+                300.0 + 40.0 * fmath::sin(x * 0.4) + 25.0 * y + if x > 20.0 { 60.0 } else { 0.0 }
+            })
+            .collect();
+        let whole = auto().bedrock(&z, w, h, 8.0);
+        let (x0, y0, tw, th) = (9usize, 7usize, 17usize, 12usize);
+        let sub: Vec<f32> = (0..(tw + 2) * (th + 2))
+            .map(|i| z[(y0 - 1 + i / (tw + 2)) * w + x0 - 1 + i % (tw + 2)])
+            .collect();
+        let part = auto().bedrock(&sub, tw + 2, th + 2, 8.0);
+        for y in 0..th {
+            for x in 0..tw {
+                let a = whole[(y0 + y) * w + x0 + x];
+                let b = part[(y + 1) * (tw + 2) + x + 1];
+                assert_eq!(a.to_bits(), b.to_bits(), "({x}, {y})");
+            }
+        }
+        assert!(whole.iter().zip(&z).all(|(b, z)| b <= z));
+        let nan = auto().bedrock(&[f32::NAN, 1.0, 2.0, 3.0], 2, 2, 1.0);
+        assert_eq!(nan[0], f32::NEG_INFINITY);
+        assert!(nan[1..].iter().all(|v| v.is_finite()));
+    }
+
+    /// HR9: floors never lift the ground; the floored relaxation keeps every cell at or above
+    /// its floor and bare rock (a cell at its floor) sends nothing.
+    #[test]
+    fn floored_relaxation_keeps_bare_rock() {
+        assert_eq!(
+            floor_of(&[5.0, f32::NAN, f32::NEG_INFINITY], &[3.0, 2.0, 1.0]),
+            vec![3.0, f32::NEG_INFINITY, f32::NEG_INFINITY]
+        );
+        let g = crate::talus::Grid {
+            w: 12,
+            h: 12,
+            px: 1.0,
+        };
+        // a 10 m wall at x = 6 with 2 m of loose ground on the high side
+        let h: Vec<f32> = (0..144)
+            .map(|i| if i % 12 >= 6 { 10.0 } else { 0.0 })
+            .collect();
+        let floor: Vec<f32> = h.iter().map(|v| (v - 2.0).max(0.0)).collect();
+        let out = relax_floored(g, &h, 0.8, 0.2, None, 20, &floor, None, never).unwrap();
+        assert!(out.iter().zip(&floor).all(|(a, f)| a >= f));
+        // the wall stands: its foot rose by what slid off, its top is at most 2 m lower
+        for y in 0..12 {
+            assert!(out[y * 12 + 6] >= 8.0, "{}", out[y * 12 + 6]);
+        }
+        let plain = crate::talus::relax(g, &h, 0.8, 0.2, None, 20, None, never).unwrap();
+        assert!(
+            plain[6] < 8.0,
+            "the plain relaxation cuts the wall: {}",
+            plain[6]
+        );
+        assert!(relax_floored(g, &h, 0.8, 0.2, None, 1, &floor[1..], None, never).is_err());
+    }
+
+    /// The tile phase works in f32: the cast keeps the value it always had there.
+    #[test]
+    fn hardness_resistance_in_f32_is_the_f32_literal() {
+        assert_eq!(HARDNESS_RESISTANCE as f32, 0.8f32);
+    }
+
+    /// With a floor the helper is [`relax_floored`]; without one it is the plain relaxation.
+    #[test]
+    fn relax_with_floor_dispatches_on_the_floor() {
+        let g = crate::talus::Grid::of(Region::on_grid(1.0, 0, 0, 8, 8));
+        let h: Vec<f32> = (0..64)
+            .map(|i| if i % 8 >= 4 { 6.0 } else { 0.0 })
+            .collect();
+        let floor = vec![1.0f32; 64];
+        let plain = crate::talus::relax(g, &h, 0.8, RELAX_RATE, None, 5, None, never).unwrap();
+        let none = relax_with_floor(g, &h, 0.8, RELAX_RATE, None, 5, None, None, never).unwrap();
+        assert_eq!(plain, none);
+        let floored = relax_floored(g, &h, 0.8, RELAX_RATE, None, 5, &floor, None, never).unwrap();
+        let some =
+            relax_with_floor(g, &h, 0.8, RELAX_RATE, None, 5, Some(&floor), None, never).unwrap();
+        assert_eq!(floored, some);
+    }
+
+    fn never(_: u32) -> Result<(), NodeError> {
+        Ok(())
     }
 }

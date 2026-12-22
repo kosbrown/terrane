@@ -16,7 +16,7 @@
 //! well, see `color_well`), `Stop position` (number field), `Delete stop` (button).
 
 use egui::{
-    CornerRadius, DragAndDrop, DragValue, EventFilter, Key, Mesh, Pos2, Rect, Response, Sense,
+    CornerRadius, DragAndDrop, DragValue, EventFilter, Id, Key, Mesh, Pos2, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
 };
 use terrane_color::{Gradient, GradientStop, Rgba};
@@ -219,7 +219,6 @@ pub fn paint_gradient(painter: &egui::Painter, rect: Rect, g: &Gradient) {
 
 impl Widget for GradientEditor<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let t = tokens(ui.ctx());
         let GradientEditor {
             label,
             gradient,
@@ -232,301 +231,26 @@ impl Widget for GradientEditor<'_> {
 
         let out = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let w = ui.available_width().max(160.0);
-            let (bar, bar_resp) = ui.allocate_exact_size(Vec2::new(w, BAR_HEIGHT), Sense::CLICK);
-            let (row, _) =
-                ui.allocate_exact_size(Vec2::new(w, metrics::MIN_TARGET), Sense::hover());
-            // The markers stay inside the widget: inset the usable bar by half a hit area.
-            let track = Rect::from_x_y_ranges(
-                bar.left() + MARKER * 0.5..=bar.right() - MARKER * 0.5,
-                bar.y_range(),
-            );
-            let tear_y = row.bottom() + TEAR_OFF;
-
-            let mut responses = Vec::with_capacity(gradient.len());
-            for (i, s) in gradient.stops().iter().enumerate() {
-                let x = track.left() + s.pos * track.width();
-                let r = Rect::from_center_size(
-                    Pos2::new(x, row.center().y),
-                    Vec2::splat(metrics::MIN_TARGET),
-                );
-                responses.push(ui.interact(
-                    r,
-                    base.with(("stop", st.keys[i])),
-                    Sense::click_and_drag(),
-                ));
-            }
+            let (frame, bar_resp) = EditorFrame::allocate(ui, base);
+            let responses = frame.marker_responses(ui, gradient, &st);
             if let Some(f) = st.focus_next.take()
                 && let Some(i) = st.index(Some(f))
             {
                 responses[i].request_focus();
             }
-            let mut delete: Option<usize> = None;
-            let mut tearing: Option<u64> = None;
-            let mut moved: Option<(usize, f32)> = None;
-            let mut insert_at: Option<f32> = None;
-            for (i, resp) in responses.iter().enumerate() {
-                let key = st.keys[i];
-                if resp.drag_started() || resp.clicked() || resp.gained_focus() {
-                    st.selected = Some(key);
-                }
-                if resp.drag_started()
-                    && let Some(p) = ui
-                        .input(|i| i.pointer.press_origin())
-                        .or(resp.interact_pointer_pos())
-                {
-                    st.grab = resp.rect.center().x - p.x;
-                    resp.request_focus();
-                }
-                if (resp.dragged() || resp.drag_stopped())
-                    && let Some(p) = resp.interact_pointer_pos()
-                {
-                    if p.y > tear_y && gradient.len() > 1 {
-                        tearing = Some(key);
-                    } else {
-                        moved = Some((i, pos_at(track, p.x + st.grab)));
-                    }
-                }
-                if resp.drag_stopped()
-                    && let Some(p) = resp.interact_pointer_pos()
-                    && p.y > tear_y
-                {
-                    delete = Some(i);
-                }
-                if resp.double_clicked() {
-                    delete = Some(i);
-                }
-                if resp.has_focus() {
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            resp.id,
-                            EventFilter {
-                                horizontal_arrows: true,
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    let (dx, _) = crate::widgets::color_well::arrow_steps(ui);
-                    if dx != 0.0 {
-                        moved = Some((i, gradient.stops()[i].pos + dx * KEY_STEP));
-                    }
-                    let (del, ins) = ui.input(|inp| {
-                        (
-                            inp.key_pressed(Key::Delete) || inp.key_pressed(Key::Backspace),
-                            inp.key_pressed(Key::Insert),
-                        )
-                    });
-                    if del {
-                        delete = Some(i);
-                    } else if ins {
-                        insert_at = midpoint_after(gradient, i);
-                    }
-                }
-            }
-            if let Some((i, pos)) = moved
-                && (gradient.stops()[i].pos - pos.clamp(0.0, 1.0)).abs() > 0.0
-                && let Some(j) = move_stop(gradient, i, pos)
-            {
-                st.moved(i, j);
-                changed = true;
-            }
+            let mut edits = marker_interactions(ui, &frame, &responses, gradient, &mut st);
             if bar_resp.clicked()
                 && let Some(p) = bar_resp.interact_pointer_pos()
             {
-                insert_at = Some(pos_at(track, p.x));
+                edits.insert_at = Some(pos_at(frame.track, p.x));
             }
-            if let Some(pos) = insert_at
-                && let Some(j) = add_stop(gradient, pos)
-            {
-                let k = st.inserted(j);
-                st.selected = Some(k);
-                st.focus_next = Some(k);
-                changed = true;
-            }
-            if let Some(i) = delete
-                && i < st.keys.len()
-                && delete_stop(gradient, i)
-            {
-                let had_focus = responses.get(i).is_some_and(Response::has_focus);
-                st.keys.remove(i);
-                let n = i.min(st.keys.len() - 1);
-                st.selected = Some(st.keys[n]);
-                if had_focus {
-                    st.focus_next = Some(st.keys[n]);
-                }
-                changed = true;
-            }
-
-            // Drop target over bar and markers.
-            let drop_rect = bar.union(row);
-            let drop = ui.interact(drop_rect, base.with("drop"), Sense::hover());
-            let hovering = drop.dnd_hover_payload::<ColorDrop>().is_some();
-            if let Some(payload) = drop.dnd_release_payload::<ColorDrop>() {
-                let x = drop
-                    .interact_pointer_pos()
-                    .or_else(|| ui.input(|i| i.pointer.latest_pos()))
-                    .map_or(0.5, |p| pos_at(track, p.x));
-                let replaced = matches!(*payload, ColorDrop::Gradient(_));
-                if let Some(j) = apply_drop(gradient, &payload, x) {
-                    if replaced {
-                        st.sync(0);
-                        st.sync(gradient.len());
-                        st.selected = st.keys.first().copied();
-                    } else {
-                        let k = st.inserted(j);
-                        st.selected = Some(k);
-                    }
-                    changed = true;
-                }
-            }
-
-            // Paint.
-            if ui.is_rect_visible(drop_rect) {
-                let p = ui.painter();
-                paint_gradient(p, bar, gradient);
-                p.rect_stroke(
-                    bar,
-                    CornerRadius::same(metrics::RADIUS_CONTROL),
-                    Stroke::new(metrics::BORDER, t.control_border),
-                    StrokeKind::Inside,
-                );
-                if hovering {
-                    p.rect_stroke(
-                        drop_rect.expand(2.0),
-                        CornerRadius::same(metrics::RADIUS_CONTROL),
-                        Stroke::new(metrics::FOCUS_RING, t.accent),
-                        StrokeKind::Outside,
-                    );
-                }
-                for (i, s) in gradient.stops().iter().enumerate() {
-                    let key = st.keys.get(i).copied();
-                    let x = track.left() + s.pos * track.width();
-                    let c = Pos2::new(x, row.center().y);
-                    let m = Rect::from_center_size(c, Vec2::splat(MARKER));
-                    let sel = st.selected.is_some() && st.selected == key;
-                    let focused = key
-                        .and_then(|k| responses.iter().find(|r| r.id == base.with(("stop", k))))
-                        .is_some_and(Response::has_focus);
-                    if tearing.is_some() && tearing == key {
-                        p.rect(
-                            m,
-                            CornerRadius::same(2),
-                            to_color32(s.color),
-                            Stroke::new(2.0, t.error),
-                            StrokeKind::Outside,
-                        );
-                        continue;
-                    }
-                    if sel {
-                        p.line_segment(
-                            [Pos2::new(x, bar.bottom()), Pos2::new(x, m.top())],
-                            Stroke::new(1.0, t.accent),
-                        );
-                    }
-                    p.rect(
-                        m,
-                        CornerRadius::same(2),
-                        to_color32(s.color),
-                        if sel {
-                            Stroke::new(2.0, t.accent)
-                        } else {
-                            Stroke::new(1.0, t.control_border)
-                        },
-                        StrokeKind::Outside,
-                    );
-                    if focused {
-                        p.rect_stroke(
-                            m.expand(4.0),
-                            CornerRadius::same(metrics::RADIUS_CONTROL),
-                            Stroke::new(metrics::FOCUS_RING, t.focus),
-                            StrokeKind::Outside,
-                        );
-                    }
-                }
-            }
-            // Registry: after the edits, with the positions the stops have now.
-            for (i, s) in gradient.stops().iter().enumerate() {
-                let Some(&key) = st.keys.get(i) else { continue };
-                let id = base.with(("stop", key));
-                let x = track.left() + s.pos * track.width();
-                let r = Rect::from_center_size(
-                    Pos2::new(x, row.center().y),
-                    Vec2::splat(metrics::MIN_TARGET),
-                );
-                let lbl = format!("{label} stop {}", i + 1);
-                let focused = ui.memory(|m| m.has_focus(id));
-                if let Some(resp) = responses.iter().find(|r| r.id == id) {
-                    resp.widget_info(|| WidgetInfo::slider(true, f64::from(s.pos), &lbl));
-                }
-                let mut e = HitEntry::new(lbl.as_str(), HitRole::Slider, r)
-                    .with_id(id)
-                    .with_value(format!("{:.3}", s.pos))
-                    .with_selected(st.selected == Some(key));
-                e.focused = focused;
-                HitRegistry::register(ui.ctx(), e);
-            }
-            HitRegistry::register(
-                ui.ctx(),
-                HitEntry::from_response(label.as_str(), HitRole::Pane, &bar_resp)
-                    .with_pane(label.as_str())
-                    .with_value(gradient.len().to_string()),
-            );
-
+            changed |= apply_marker_edits(&edits, &responses, gradient, &mut st);
+            let (hovering, dropped) = frame.drop_target(ui, gradient, &mut st);
+            changed |= dropped;
+            frame.paint(ui, gradient, &st, &responses, edits.tearing, hovering);
+            frame.register_hits(ui, &label, gradient, &st, &responses, &bar_resp);
             if stop_row {
-                let sel = st.index(st.selected).unwrap_or(0).min(gradient.len() - 1);
-                let stop = gradient.stops()[sel];
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.add(
-                        egui::Label::new(
-                            TextRole::Label
-                                .rich(&format!("Stop {}", sel + 1))
-                                .color(t.text_secondary),
-                        )
-                        .selectable(false),
-                    );
-                    let mut c = stop.color;
-                    if ui.add(ColorWell::new("Stop color", &mut c)).changed()
-                        && gradient.set(sel, GradientStop::new(stop.pos, c)).is_ok()
-                    {
-                        changed = true;
-                    }
-                    ui.add(
-                        egui::Label::new(TextRole::Label.rich("at").color(t.text_secondary))
-                            .selectable(false),
-                    );
-                    let mut pos = stop.pos;
-                    let pr = ui
-                        .add_sized(
-                            Vec2::new(56.0, metrics::CONTROL_HEIGHT_DENSE),
-                            DragValue::new(&mut pos)
-                                .range(0.0..=1.0)
-                                .speed(0.005)
-                                .fixed_decimals(2),
-                        )
-                        .accessible_name("Stop position");
-                    if pr.changed()
-                        && let Some(j) = move_stop(gradient, sel, pos)
-                    {
-                        st.moved(sel, j);
-                        changed = true;
-                    }
-                    HitRegistry::register(
-                        ui.ctx(),
-                        HitEntry::from_response("Stop position", HitRole::NumberField, &pr)
-                            .with_value(format!("{pos:.2}")),
-                    );
-                    let del = ui.add_enabled(
-                        gradient.len() > 1,
-                        IconButton::new(Icon::Trash, "Delete stop"),
-                    );
-                    if del.clicked() && delete_stop(gradient, sel) {
-                        st.keys.remove(sel);
-                        let n = sel.min(st.keys.len() - 1);
-                        st.selected = Some(st.keys[n]);
-                        changed = true;
-                    }
-                });
+                changed |= stop_row_ui(ui, gradient, &mut st);
             }
             bar_resp
         });
@@ -537,6 +261,400 @@ impl Widget for GradientEditor<'_> {
         }
         r
     }
+}
+
+/// The ids and rectangles of the editor in one frame.
+struct EditorFrame {
+    base: Id,
+    /// The gradient bar.
+    bar: Rect,
+    /// The row of stop markers under the bar.
+    row: Rect,
+    /// The bar inset by half a marker on each side: the markers stay inside the widget.
+    track: Rect,
+    /// A marker dragged below this y is torn off (deleted on release).
+    tear_y: f32,
+}
+
+impl EditorFrame {
+    /// Allocate the bar and the marker row; returns the frame and the response of the bar.
+    fn allocate(ui: &mut Ui, base: Id) -> (Self, Response) {
+        let w = ui.available_width().max(160.0);
+        let (bar, bar_resp) = ui.allocate_exact_size(Vec2::new(w, BAR_HEIGHT), Sense::CLICK);
+        let (row, _) = ui.allocate_exact_size(Vec2::new(w, metrics::MIN_TARGET), Sense::hover());
+        let track = Rect::from_x_y_ranges(
+            bar.left() + MARKER * 0.5..=bar.right() - MARKER * 0.5,
+            bar.y_range(),
+        );
+        let tear_y = row.bottom() + TEAR_OFF;
+        let frame = Self {
+            base,
+            bar,
+            row,
+            track,
+            tear_y,
+        };
+        (frame, bar_resp)
+    }
+
+    /// The x of a stop position on the track.
+    fn marker_x(&self, pos: f32) -> f32 {
+        self.track.left() + pos * self.track.width()
+    }
+
+    /// The hit area of the marker of a stop position.
+    fn marker_hit_rect(&self, pos: f32) -> Rect {
+        Rect::from_center_size(
+            Pos2::new(self.marker_x(pos), self.row.center().y),
+            Vec2::splat(metrics::MIN_TARGET),
+        )
+    }
+
+    fn marker_id(&self, key: u64) -> Id {
+        self.base.with(("stop", key))
+    }
+
+    /// One response per stop, with an id that follows the stop (its key), not its index.
+    fn marker_responses(&self, ui: &Ui, gradient: &Gradient, st: &EditorState) -> Vec<Response> {
+        gradient
+            .stops()
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                ui.interact(
+                    self.marker_hit_rect(s.pos),
+                    self.marker_id(st.keys[i]),
+                    Sense::click_and_drag(),
+                )
+            })
+            .collect()
+    }
+
+    /// The drop target over the bar and the markers: a dropped colour adds a stop, a dropped
+    /// gradient replaces this one. Returns whether a drop hovers and whether one changed the
+    /// gradient.
+    fn drop_target(&self, ui: &Ui, gradient: &mut Gradient, st: &mut EditorState) -> (bool, bool) {
+        let drop_rect = self.bar.union(self.row);
+        let drop = ui.interact(drop_rect, self.base.with("drop"), Sense::hover());
+        let hovering = drop.dnd_hover_payload::<ColorDrop>().is_some();
+        let Some(payload) = drop.dnd_release_payload::<ColorDrop>() else {
+            return (hovering, false);
+        };
+        let x = drop
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.latest_pos()))
+            .map_or(0.5, |p| pos_at(self.track, p.x));
+        let replaced = matches!(*payload, ColorDrop::Gradient(_));
+        let Some(j) = apply_drop(gradient, &payload, x) else {
+            return (hovering, false);
+        };
+        if replaced {
+            st.sync(0);
+            st.sync(gradient.len());
+            st.selected = st.keys.first().copied();
+        } else {
+            let k = st.inserted(j);
+            st.selected = Some(k);
+        }
+        (hovering, true)
+    }
+
+    /// Paint the bar, the drop highlight and the markers (a torn-off marker in red, the
+    /// selected one with a line to the bar, the focused one with a ring).
+    fn paint(
+        &self,
+        ui: &Ui,
+        gradient: &Gradient,
+        st: &EditorState,
+        responses: &[Response],
+        tearing: Option<u64>,
+        hovering: bool,
+    ) {
+        let drop_rect = self.bar.union(self.row);
+        if !ui.is_rect_visible(drop_rect) {
+            return;
+        }
+        let t = tokens(ui.ctx());
+        let p = ui.painter();
+        paint_gradient(p, self.bar, gradient);
+        p.rect_stroke(
+            self.bar,
+            CornerRadius::same(metrics::RADIUS_CONTROL),
+            Stroke::new(metrics::BORDER, t.control_border),
+            StrokeKind::Inside,
+        );
+        if hovering {
+            p.rect_stroke(
+                drop_rect.expand(2.0),
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                Stroke::new(metrics::FOCUS_RING, t.accent),
+                StrokeKind::Outside,
+            );
+        }
+        for (i, s) in gradient.stops().iter().enumerate() {
+            let key = st.keys.get(i).copied();
+            let x = self.marker_x(s.pos);
+            let c = Pos2::new(x, self.row.center().y);
+            let m = Rect::from_center_size(c, Vec2::splat(MARKER));
+            let sel = st.selected.is_some() && st.selected == key;
+            let focused = key
+                .and_then(|k| responses.iter().find(|r| r.id == self.marker_id(k)))
+                .is_some_and(Response::has_focus);
+            if tearing.is_some() && tearing == key {
+                p.rect(
+                    m,
+                    CornerRadius::same(2),
+                    to_color32(s.color),
+                    Stroke::new(2.0, t.error),
+                    StrokeKind::Outside,
+                );
+                continue;
+            }
+            if sel {
+                p.line_segment(
+                    [Pos2::new(x, self.bar.bottom()), Pos2::new(x, m.top())],
+                    Stroke::new(1.0, t.accent),
+                );
+            }
+            p.rect(
+                m,
+                CornerRadius::same(2),
+                to_color32(s.color),
+                if sel {
+                    Stroke::new(2.0, t.accent)
+                } else {
+                    Stroke::new(1.0, t.control_border)
+                },
+                StrokeKind::Outside,
+            );
+            if focused {
+                p.rect_stroke(
+                    m.expand(4.0),
+                    CornerRadius::same(metrics::RADIUS_CONTROL),
+                    Stroke::new(metrics::FOCUS_RING, t.focus),
+                    StrokeKind::Outside,
+                );
+            }
+        }
+    }
+
+    /// Register the stops (after the edits, with the positions they have now) and the bar.
+    fn register_hits(
+        &self,
+        ui: &Ui,
+        label: &str,
+        gradient: &Gradient,
+        st: &EditorState,
+        responses: &[Response],
+        bar_resp: &Response,
+    ) {
+        for (i, s) in gradient.stops().iter().enumerate() {
+            let Some(&key) = st.keys.get(i) else { continue };
+            let id = self.marker_id(key);
+            let r = self.marker_hit_rect(s.pos);
+            let lbl = format!("{label} stop {}", i + 1);
+            let focused = ui.memory(|m| m.has_focus(id));
+            if let Some(resp) = responses.iter().find(|r| r.id == id) {
+                resp.widget_info(|| WidgetInfo::slider(true, f64::from(s.pos), &lbl));
+            }
+            let mut e = HitEntry::new(lbl.as_str(), HitRole::Slider, r)
+                .with_id(id)
+                .with_value(format!("{:.3}", s.pos))
+                .with_selected(st.selected == Some(key));
+            e.focused = focused;
+            HitRegistry::register(ui.ctx(), e);
+        }
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(label, HitRole::Pane, bar_resp)
+                .with_pane(label)
+                .with_value(gradient.len().to_string()),
+        );
+    }
+}
+
+/// What the pointer and the keys did to the markers in one frame.
+#[derive(Default)]
+struct MarkerEdits {
+    /// The stop to delete (double click, Delete, or released below the tear-off line).
+    delete: Option<usize>,
+    /// The key of the stop dragged below the tear-off line.
+    tearing: Option<u64>,
+    /// A stop index and its new position.
+    moved: Option<(usize, f32)>,
+    /// Where to add a stop (Insert key, or a click on the bar).
+    insert_at: Option<f32>,
+}
+
+/// Select, drag, tear off, double-click and the keys (arrows move, Delete removes, Insert adds
+/// after) of each marker.
+fn marker_interactions(
+    ui: &Ui,
+    frame: &EditorFrame,
+    responses: &[Response],
+    gradient: &Gradient,
+    st: &mut EditorState,
+) -> MarkerEdits {
+    let mut edits = MarkerEdits::default();
+    for (i, resp) in responses.iter().enumerate() {
+        let key = st.keys[i];
+        if resp.drag_started() || resp.clicked() || resp.gained_focus() {
+            st.selected = Some(key);
+        }
+        if resp.drag_started()
+            && let Some(p) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(resp.interact_pointer_pos())
+        {
+            st.grab = resp.rect.center().x - p.x;
+            resp.request_focus();
+        }
+        if (resp.dragged() || resp.drag_stopped())
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            if p.y > frame.tear_y && gradient.len() > 1 {
+                edits.tearing = Some(key);
+            } else {
+                edits.moved = Some((i, pos_at(frame.track, p.x + st.grab)));
+            }
+        }
+        if resp.drag_stopped()
+            && let Some(p) = resp.interact_pointer_pos()
+            && p.y > frame.tear_y
+        {
+            edits.delete = Some(i);
+        }
+        if resp.double_clicked() {
+            edits.delete = Some(i);
+        }
+        if resp.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    resp.id,
+                    EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let (dx, _) = crate::widgets::color_well::arrow_steps(ui);
+            if dx != 0.0 {
+                edits.moved = Some((i, gradient.stops()[i].pos + dx * KEY_STEP));
+            }
+            let (del, ins) = ui.input(|inp| {
+                (
+                    inp.key_pressed(Key::Delete) || inp.key_pressed(Key::Backspace),
+                    inp.key_pressed(Key::Insert),
+                )
+            });
+            if del {
+                edits.delete = Some(i);
+            } else if ins {
+                edits.insert_at = midpoint_after(gradient, i);
+            }
+        }
+    }
+    edits
+}
+
+/// Apply a move, then an insert, then a delete; returns whether the gradient changed.
+fn apply_marker_edits(
+    edits: &MarkerEdits,
+    responses: &[Response],
+    gradient: &mut Gradient,
+    st: &mut EditorState,
+) -> bool {
+    let mut changed = false;
+    if let Some((i, pos)) = edits.moved
+        && (gradient.stops()[i].pos - pos.clamp(0.0, 1.0)).abs() > 0.0
+        && let Some(j) = move_stop(gradient, i, pos)
+    {
+        st.moved(i, j);
+        changed = true;
+    }
+    if let Some(pos) = edits.insert_at
+        && let Some(j) = add_stop(gradient, pos)
+    {
+        let k = st.inserted(j);
+        st.selected = Some(k);
+        st.focus_next = Some(k);
+        changed = true;
+    }
+    if let Some(i) = edits.delete
+        && i < st.keys.len()
+        && delete_stop(gradient, i)
+    {
+        let had_focus = responses.get(i).is_some_and(Response::has_focus);
+        st.keys.remove(i);
+        let n = i.min(st.keys.len() - 1);
+        st.selected = Some(st.keys[n]);
+        if had_focus {
+            st.focus_next = Some(st.keys[n]);
+        }
+        changed = true;
+    }
+    changed
+}
+
+/// The row of the selected stop: its colour well, its position and a delete button. Returns
+/// whether the gradient changed.
+fn stop_row_ui(ui: &mut Ui, gradient: &mut Gradient, st: &mut EditorState) -> bool {
+    let t = tokens(ui.ctx());
+    let mut changed = false;
+    let sel = st.index(st.selected).unwrap_or(0).min(gradient.len() - 1);
+    let stop = gradient.stops()[sel];
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add(
+            egui::Label::new(
+                TextRole::Label
+                    .rich(&format!("Stop {}", sel + 1))
+                    .color(t.text_secondary),
+            )
+            .selectable(false),
+        );
+        let mut c = stop.color;
+        if ui.add(ColorWell::new("Stop color", &mut c)).changed()
+            && gradient.set(sel, GradientStop::new(stop.pos, c)).is_ok()
+        {
+            changed = true;
+        }
+        ui.add(
+            egui::Label::new(TextRole::Label.rich("at").color(t.text_secondary)).selectable(false),
+        );
+        let mut pos = stop.pos;
+        let pr = ui
+            .add_sized(
+                Vec2::new(56.0, metrics::CONTROL_HEIGHT_DENSE),
+                DragValue::new(&mut pos)
+                    .range(0.0..=1.0)
+                    .speed(0.005)
+                    .fixed_decimals(2),
+            )
+            .accessible_name("Stop position");
+        if pr.changed()
+            && let Some(j) = move_stop(gradient, sel, pos)
+        {
+            st.moved(sel, j);
+            changed = true;
+        }
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response("Stop position", HitRole::NumberField, &pr)
+                .with_value(format!("{pos:.2}")),
+        );
+        let del = ui.add_enabled(
+            gradient.len() > 1,
+            IconButton::new(Icon::Trash, "Delete stop"),
+        );
+        if del.clicked() && delete_stop(gradient, sel) {
+            st.keys.remove(sel);
+            let n = sel.min(st.keys.len() - 1);
+            st.selected = Some(st.keys[n]);
+            changed = true;
+        }
+    });
+    changed
 }
 
 #[cfg(test)]

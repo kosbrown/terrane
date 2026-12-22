@@ -28,11 +28,12 @@ use terrane_ui_kit::hit::HitRegistry;
 
 use super::clock::VirtualClock;
 use super::probes::ScriptProbes;
-use super::script::{Compare, Condition, Step, StepKind, TARGET_RETRY_FRAMES, Target, Wait};
+use super::script::{Compare, Condition, Rgba, Step, StepKind, TARGET_RETRY_FRAMES, Target, Wait};
 use super::target::{find_entry, resolve};
 use crate::action::Action;
 use crate::core::AppCore;
 use crate::dispatch::{Outcome, dispatch};
+use crate::keymap::Chord;
 use crate::panel::Slot;
 use crate::state::AppState;
 
@@ -465,156 +466,24 @@ impl ScriptRunner {
         if self.step_frames == 0 {
             self.step_started = Instant::now();
         }
-        let resolve_or_retry = |this: &mut Self, t: &Target| -> Result<Option<Pos2>, String> {
-            match resolve(&snap.reg, t) {
-                Ok(p) => Ok(Some(p)),
-                Err(e) if this.step_frames < TARGET_RETRY_FRAMES => {
-                    let _ = e;
-                    this.step_frames += 1;
-                    Ok(None)
-                }
-                Err(e) => Err(e.0),
-            }
-        };
         match step.kind {
-            StepKind::Action { id, args } => {
-                let action = match Action::from_id(&id, &args) {
-                    Ok(a) => a,
-                    Err(e) => return Begin::Fail(e),
-                };
-                let app = core.app_mut();
-                let outcome = dispatch(app, action);
-                if let Some((s, t)) = outcome.toast() {
-                    app.toast(s, t);
-                }
-                match outcome {
-                    Outcome::Done | Outcome::Started => {
-                        self.phase = Phase::Settle(1);
-                        Begin::Wait
-                    }
-                    Outcome::NotAvailable(l) => Begin::Fail(format!(
-                        "action `{id}`: {l}: {}",
-                        crate::core::NOT_AVAILABLE
-                    )),
-                    Outcome::Refused(m) => Begin::Fail(format!("action `{id}` refused: {m}")),
-                    Outcome::Failed(m) => Begin::Fail(format!("action `{id}` failed: {m}")),
-                }
-            }
+            StepKind::Action { id, args } => self.begin_action(core, &id, &args),
             StepKind::Click {
                 target,
                 button,
                 count,
                 modifiers,
                 force,
-            } => {
-                let pos = match resolve_or_retry(self, &target) {
-                    Ok(Some(p)) => p,
-                    Ok(None) => {
-                        self.phase = Phase::Start;
-                        return Begin::Wait;
-                    }
-                    Err(e) => return Begin::Fail(e),
-                };
-                if !force
-                    && let Ok(Some(e)) = find_entry(&snap.reg, &target)
-                    && !e.enabled
-                {
-                    // A new pop-up or dialog is laid out once invisible (and disabled) before it
-                    // is shown: give it the same frames as a target that is not there yet.
-                    if self.step_frames < TARGET_RETRY_FRAMES {
-                        self.step_frames += 1;
-                        self.phase = Phase::Start;
-                        return Begin::Wait;
-                    }
-                    return Begin::Fail(format!(
-                        "{:?} is disabled (add \"force\": true to click it anyway)",
-                        e.label
-                    ));
-                }
-                self.pending.push_back(vec![Event::PointerMoved(pos)]);
-                if modifiers != Modifiers::NONE {
-                    self.pending
-                        .push_back(vec![Event::ModifiersChanged(modifiers)]);
-                }
-                for _ in 0..count {
-                    self.pending
-                        .push_back(vec![button_event(pos, button, true, modifiers)]);
-                    self.pending
-                        .push_back(vec![button_event(pos, button, false, modifiers)]);
-                }
-                if modifiers != Modifiers::NONE {
-                    self.pending
-                        .push_back(vec![Event::ModifiersChanged(Modifiers::NONE)]);
-                }
-                self.phase = Phase::Settle(1);
-                Begin::Wait
-            }
+            } => self.begin_click(snap, &target, button, count, modifiers, force),
             StepKind::Drag {
                 from,
                 to,
                 button,
                 steps,
                 modifiers,
-            } => {
-                let a = match resolve_or_retry(self, &from) {
-                    Ok(Some(p)) => p,
-                    Ok(None) => {
-                        self.phase = Phase::Start;
-                        return Begin::Wait;
-                    }
-                    Err(e) => return Begin::Fail(format!("drag from: {e}")),
-                };
-                let b = match resolve(&snap.reg, &to) {
-                    Ok(p) => p,
-                    Err(e) => return Begin::Fail(format!("drag to: {e}")),
-                };
-                self.pending.push_back(vec![
-                    Event::ModifiersChanged(modifiers),
-                    Event::PointerMoved(a),
-                ]);
-                self.pending
-                    .push_back(vec![button_event(a, button, true, modifiers)]);
-                for i in 1..=steps {
-                    let t = i as f32 / steps as f32;
-                    self.pending
-                        .push_back(vec![Event::PointerMoved(a.lerp(b, t))]);
-                }
-                self.pending.push_back(vec![
-                    button_event(b, button, false, modifiers),
-                    Event::ModifiersChanged(Modifiers::NONE),
-                ]);
-                self.phase = Phase::Settle(1);
-                Begin::Wait
-            }
+            } => self.begin_drag(snap, &from, &to, button, steps, modifiers),
             StepKind::Key { chord, .. } => {
-                let m = Modifiers {
-                    alt: chord.alt,
-                    ctrl: chord.ctrl,
-                    shift: chord.shift,
-                    mac_cmd: false,
-                    command: chord.ctrl,
-                };
-                let mut ev = vec![Event::ModifiersChanged(m)];
-                let clipboard = chord.ctrl && !chord.alt && !chord.shift;
-                match chord.key {
-                    Key::C if clipboard => ev.push(Event::Copy),
-                    Key::X if clipboard => ev.push(Event::Cut),
-                    Key::V if clipboard => ev.push(Event::Paste(
-                        core.app().clipboard.clone().unwrap_or_default(),
-                    )),
-                    key => {
-                        for pressed in [true, false] {
-                            ev.push(Event::Key {
-                                key,
-                                physical_key: Some(key),
-                                pressed,
-                                repeat: false,
-                                modifiers: m,
-                            });
-                        }
-                    }
-                }
-                ev.push(Event::ModifiersChanged(Modifiers::NONE));
+                let ev = key_events(core, &chord);
                 self.pending.push_back(ev);
                 self.phase = Phase::Settle(1);
                 Begin::Wait
@@ -628,52 +497,8 @@ impl ScriptRunner {
                 at,
                 delta,
                 modifiers,
-            } => {
-                let p = match resolve_or_retry(self, &at) {
-                    Ok(Some(p)) => p,
-                    Ok(None) => {
-                        self.phase = Phase::Start;
-                        return Begin::Wait;
-                    }
-                    Err(e) => return Begin::Fail(e),
-                };
-                self.pending.push_back(vec![Event::PointerMoved(p)]);
-                self.pending.push_back(vec![
-                    Event::ModifiersChanged(modifiers),
-                    Event::MouseWheel {
-                        unit: MouseWheelUnit::Point,
-                        delta,
-                        phase: TouchPhase::Move,
-                        source: MouseWheelSource::Unknown,
-                        modifiers,
-                    },
-                    Event::ModifiersChanged(Modifiers::NONE),
-                ]);
-                self.phase = Phase::Settle(1);
-                Begin::Wait
-            }
-            StepKind::Wait(w) => match w {
-                Wait::Frames(0) => Begin::Done,
-                Wait::Frames(n) => {
-                    self.phase = Phase::Frames(n);
-                    Begin::Wait
-                }
-                Wait::Seconds(s) => match self.clock.frames_for(s) {
-                    0 => Begin::Done,
-                    n => {
-                        self.phase = Phase::Frames(n);
-                        Begin::Wait
-                    }
-                },
-                Wait::Until(cond) => {
-                    let deadline = self.step_started + Duration::from_secs_f64(step.timeout);
-                    if !needs_image(&cond) && eval(&cond, snap, None).is_ok() {
-                        return Begin::Done;
-                    }
-                    self.phase = Phase::Until(cond, deadline);
-                    Begin::Wait
-                }
-            },
+            } => self.begin_scroll(snap, &at, delta, modifiers),
+            StepKind::Wait(w) => self.begin_wait(snap, w, step.timeout),
             StepKind::Screenshot(p) => {
                 let p = self.out_path(&p);
                 self.request_capture(CaptureFor::Screenshot(p.clone()), snap.clone(), Some(p));
@@ -701,6 +526,189 @@ impl ScriptRunner {
                     Ok(()) => Begin::Done,
                     Err(m) => Begin::Fail(format!("assert failed: {m}")),
                 }
+            }
+        }
+    }
+
+    /// Run the action of an action step; the app then settles for a frame.
+    fn begin_action(&mut self, core: &mut AppCore, id: &str, args: &Value) -> Begin {
+        let action = match Action::from_id(id, args) {
+            Ok(a) => a,
+            Err(e) => return Begin::Fail(e),
+        };
+        let app = core.app_mut();
+        let outcome = dispatch(app, action);
+        if let Some((s, t)) = outcome.toast() {
+            app.toast(s, t);
+        }
+        match outcome {
+            Outcome::Done | Outcome::Started => {
+                self.phase = Phase::Settle(1);
+                Begin::Wait
+            }
+            Outcome::NotAvailable(l) => Begin::Fail(format!(
+                "action `{id}`: {l}: {}",
+                crate::core::NOT_AVAILABLE
+            )),
+            Outcome::Refused(m) => Begin::Fail(format!("action `{id}` refused: {m}")),
+            Outcome::Failed(m) => Begin::Fail(format!("action `{id}` failed: {m}")),
+        }
+    }
+
+    /// The screen position of a target. A target that is not there yet gets
+    /// [`TARGET_RETRY_FRAMES`] frames to appear: until then the step starts again next frame
+    /// (`Err(Begin::Wait)`); after that it fails (`Err(Begin::Fail)`).
+    fn target_or_retry(&mut self, snap: &Snapshot, t: &Target) -> Result<Pos2, Begin> {
+        match resolve(&snap.reg, t) {
+            Ok(p) => Ok(p),
+            Err(_) if self.step_frames < TARGET_RETRY_FRAMES => {
+                self.step_frames += 1;
+                self.phase = Phase::Start;
+                Err(Begin::Wait)
+            }
+            Err(e) => Err(Begin::Fail(e.0)),
+        }
+    }
+
+    /// A click (or `count` clicks) on a target, with modifiers held. A disabled target fails
+    /// unless `force` is set.
+    fn begin_click(
+        &mut self,
+        snap: &Snapshot,
+        target: &Target,
+        button: PointerButton,
+        count: u32,
+        modifiers: Modifiers,
+        force: bool,
+    ) -> Begin {
+        let pos = match self.target_or_retry(snap, target) {
+            Ok(p) => p,
+            Err(b) => return b,
+        };
+        if !force
+            && let Ok(Some(e)) = find_entry(&snap.reg, target)
+            && !e.enabled
+        {
+            // A new pop-up or dialog is laid out once invisible (and disabled) before it
+            // is shown: give it the same frames as a target that is not there yet.
+            if self.step_frames < TARGET_RETRY_FRAMES {
+                self.step_frames += 1;
+                self.phase = Phase::Start;
+                return Begin::Wait;
+            }
+            return Begin::Fail(format!(
+                "{:?} is disabled (add \"force\": true to click it anyway)",
+                e.label
+            ));
+        }
+        self.pending.push_back(vec![Event::PointerMoved(pos)]);
+        if modifiers != Modifiers::NONE {
+            self.pending
+                .push_back(vec![Event::ModifiersChanged(modifiers)]);
+        }
+        for _ in 0..count {
+            self.pending
+                .push_back(vec![button_event(pos, button, true, modifiers)]);
+            self.pending
+                .push_back(vec![button_event(pos, button, false, modifiers)]);
+        }
+        if modifiers != Modifiers::NONE {
+            self.pending
+                .push_back(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        }
+        self.phase = Phase::Settle(1);
+        Begin::Wait
+    }
+
+    /// A drag from one target to another in `steps` pointer moves.
+    fn begin_drag(
+        &mut self,
+        snap: &Snapshot,
+        from: &Target,
+        to: &Target,
+        button: PointerButton,
+        steps: u32,
+        modifiers: Modifiers,
+    ) -> Begin {
+        let a = match self.target_or_retry(snap, from) {
+            Ok(p) => p,
+            Err(Begin::Fail(e)) => return Begin::Fail(format!("drag from: {e}")),
+            Err(b) => return b,
+        };
+        let b = match resolve(&snap.reg, to) {
+            Ok(p) => p,
+            Err(e) => return Begin::Fail(format!("drag to: {e}")),
+        };
+        self.pending.push_back(vec![
+            Event::ModifiersChanged(modifiers),
+            Event::PointerMoved(a),
+        ]);
+        self.pending
+            .push_back(vec![button_event(a, button, true, modifiers)]);
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            self.pending
+                .push_back(vec![Event::PointerMoved(a.lerp(b, t))]);
+        }
+        self.pending.push_back(vec![
+            button_event(b, button, false, modifiers),
+            Event::ModifiersChanged(Modifiers::NONE),
+        ]);
+        self.phase = Phase::Settle(1);
+        Begin::Wait
+    }
+
+    /// A mouse wheel scroll over a target, with modifiers held.
+    fn begin_scroll(
+        &mut self,
+        snap: &Snapshot,
+        at: &Target,
+        delta: egui::Vec2,
+        modifiers: Modifiers,
+    ) -> Begin {
+        let p = match self.target_or_retry(snap, at) {
+            Ok(p) => p,
+            Err(b) => return b,
+        };
+        self.pending.push_back(vec![Event::PointerMoved(p)]);
+        self.pending.push_back(vec![
+            Event::ModifiersChanged(modifiers),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta,
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Unknown,
+                modifiers,
+            },
+            Event::ModifiersChanged(Modifiers::NONE),
+        ]);
+        self.phase = Phase::Settle(1);
+        Begin::Wait
+    }
+
+    /// A wait for frames, for seconds of the virtual clock, or until a condition holds (at most
+    /// `timeout` seconds).
+    fn begin_wait(&mut self, snap: &Snapshot, w: Wait, timeout: f64) -> Begin {
+        match w {
+            Wait::Frames(0) => Begin::Done,
+            Wait::Frames(n) => {
+                self.phase = Phase::Frames(n);
+                Begin::Wait
+            }
+            Wait::Seconds(s) => match self.clock.frames_for(s) {
+                0 => Begin::Done,
+                n => {
+                    self.phase = Phase::Frames(n);
+                    Begin::Wait
+                }
+            },
+            Wait::Until(cond) => {
+                let deadline = self.step_started + Duration::from_secs_f64(timeout);
+                if !needs_image(&cond) && eval(&cond, snap, None).is_ok() {
+                    return Begin::Done;
+                }
+                self.phase = Phase::Until(cond, deadline);
+                Begin::Wait
             }
         }
     }
@@ -904,6 +912,41 @@ fn needs_image(c: &Condition) -> bool {
     }
 }
 
+/// The input events of a key chord in one frame. Ctrl C, Ctrl X and Ctrl V become the copy, cut
+/// and paste events egui expects (paste with the app's clipboard); every other key is a press and
+/// a release.
+fn key_events(core: &AppCore, chord: &Chord) -> Vec<Event> {
+    let m = Modifiers {
+        alt: chord.alt,
+        ctrl: chord.ctrl,
+        shift: chord.shift,
+        mac_cmd: false,
+        command: chord.ctrl,
+    };
+    let mut ev = vec![Event::ModifiersChanged(m)];
+    let clipboard = chord.ctrl && !chord.alt && !chord.shift;
+    match chord.key {
+        Key::C if clipboard => ev.push(Event::Copy),
+        Key::X if clipboard => ev.push(Event::Cut),
+        Key::V if clipboard => ev.push(Event::Paste(
+            core.app().clipboard.clone().unwrap_or_default(),
+        )),
+        key => {
+            for pressed in [true, false] {
+                ev.push(Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers: m,
+                });
+            }
+        }
+    }
+    ev.push(Event::ModifiersChanged(Modifiers::NONE));
+    ev
+}
+
 /// Evaluate a condition; `Err` says what did not hold.
 fn eval(c: &Condition, snap: &Snapshot, img: Option<&ColorImage>) -> Result<(), String> {
     match c {
@@ -940,107 +983,153 @@ fn eval(c: &Condition, snap: &Snapshot, img: Option<&ColorImage>) -> Result<(), 
             selected,
             focused,
             value,
-        } => {
-            let found = find_entry(&snap.reg, target);
-            let entry = match (found, *exists) {
-                (Ok(_), false) => return Err(format!("{target:?} exists")),
-                (Err(_), false) => return Ok(()),
-                (Err(e), true) => return Err(e.0),
-                (Ok(None), true) => return Ok(()),
-                (Ok(Some(e)), true) => e,
-            };
-            let check = |what: &str, want: Option<bool>, got: Option<bool>| -> Result<(), String> {
-                match want {
-                    Some(w) if got != Some(w) => Err(format!(
-                        "{:?}: {what} is {}, expected {w}",
-                        entry.label,
-                        got.map_or("unknown".to_string(), |g| g.to_string())
-                    )),
-                    _ => Ok(()),
-                }
-            };
-            check("enabled", *enabled, Some(entry.enabled))?;
-            check("selected", *selected, entry.selected)?;
-            check("focused", *focused, Some(entry.focused))?;
-            if let Some(v) = value
-                && entry.value.as_deref() != Some(v.as_str())
-            {
-                return Err(format!(
-                    "{:?}: value is {:?}, expected {v:?}",
-                    entry.label, entry.value
-                ));
-            }
-            Ok(())
-        }
+        } => eval_target(
+            snap,
+            target,
+            *exists,
+            *enabled,
+            *selected,
+            *focused,
+            value.as_deref(),
+        ),
         Condition::Golden {
             path,
             pane,
             tolerance,
             max_differ,
-        } => {
-            let img = img.ok_or("no image")?;
-            let part = match pane {
-                None => img.clone(),
-                Some(p) => {
-                    let rect = snap
-                        .reg
-                        .pane(p)
-                        .ok_or_else(|| format!("no pane {p:?}"))?
-                        .rect;
-                    super::golden::crop(img, rect, snap.ppp)
-                        .ok_or_else(|| format!("pane {p:?} is outside the image"))?
-                }
-            };
-            super::golden::check(
-                &part,
-                path,
-                *tolerance,
-                *max_differ,
-                super::golden::bless_requested(),
-                &snap.out_dir,
-            )
-            .map(|_| ())
-        }
+        } => eval_golden(
+            snap,
+            img.ok_or("no image")?,
+            path,
+            pane.as_deref(),
+            *tolerance,
+            *max_differ,
+        ),
         Condition::Pixel {
             at,
             eq,
             ne,
             tolerance,
-        } => {
-            let img = img.ok_or("no image")?;
-            let p = resolve(&snap.reg, at).map_err(|e| e.0)?;
-            let (x, y) = (
-                (p.x * snap.ppp).floor() as i64,
-                (p.y * snap.ppp).floor() as i64,
-            );
-            let [w, h] = img.resolution();
-            if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
-                return Err(format!("pixel ({x}, {y}) is outside the {w} x {h} image"));
-            }
-            let c = img.pixels()[y as usize * w + x as usize].to_srgba_unmultiplied();
-            let close = |want: [u8; 4]| (0..3).all(|i| c[i].abs_diff(want[i]) <= *tolerance);
-            let hex = |c: [u8; 4]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
-            if let Some(want) = eq
-                && !close(want.0)
-            {
-                return Err(format!(
-                    "pixel ({x}, {y}) is {}, expected {} (tolerance {tolerance})",
-                    hex(c),
-                    hex(want.0)
-                ));
-            }
-            if let Some(not) = ne
-                && close(not.0)
-            {
-                return Err(format!(
-                    "pixel ({x}, {y}) is {}, expected anything but {} (tolerance {tolerance})",
-                    hex(c),
-                    hex(not.0)
-                ));
-            }
-            Ok(())
-        }
+        } => eval_pixel(snap, img.ok_or("no image")?, at, *eq, *ne, *tolerance),
     }
+}
+
+/// A target condition: whether the target exists and, when it must, its enabled, selected and
+/// focused flags (`None` is not checked) and its value.
+fn eval_target(
+    snap: &Snapshot,
+    target: &Target,
+    exists: bool,
+    enabled: Option<bool>,
+    selected: Option<bool>,
+    focused: Option<bool>,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let found = find_entry(&snap.reg, target);
+    let entry = match (found, exists) {
+        (Ok(_), false) => return Err(format!("{target:?} exists")),
+        (Err(_), false) => return Ok(()),
+        (Err(e), true) => return Err(e.0),
+        (Ok(None), true) => return Ok(()),
+        (Ok(Some(e)), true) => e,
+    };
+    let check = |what: &str, want: Option<bool>, got: Option<bool>| -> Result<(), String> {
+        match want {
+            Some(w) if got != Some(w) => Err(format!(
+                "{:?}: {what} is {}, expected {w}",
+                entry.label,
+                got.map_or("unknown".to_string(), |g| g.to_string())
+            )),
+            _ => Ok(()),
+        }
+    };
+    check("enabled", enabled, Some(entry.enabled))?;
+    check("selected", selected, entry.selected)?;
+    check("focused", focused, Some(entry.focused))?;
+    if let Some(v) = value
+        && entry.value.as_deref() != Some(v)
+    {
+        return Err(format!(
+            "{:?}: value is {:?}, expected {v:?}",
+            entry.label, entry.value
+        ));
+    }
+    Ok(())
+}
+
+/// A golden condition: the image, or the part of one pane, matches the golden PNG at `path`.
+fn eval_golden(
+    snap: &Snapshot,
+    img: &ColorImage,
+    path: &Path,
+    pane: Option<&str>,
+    tolerance: u8,
+    max_differ: f64,
+) -> Result<(), String> {
+    let part = match pane {
+        None => img.clone(),
+        Some(p) => {
+            let rect = snap
+                .reg
+                .pane(p)
+                .ok_or_else(|| format!("no pane {p:?}"))?
+                .rect;
+            super::golden::crop(img, rect, snap.ppp)
+                .ok_or_else(|| format!("pane {p:?} is outside the image"))?
+        }
+    };
+    super::golden::check(
+        &part,
+        path,
+        tolerance,
+        max_differ,
+        super::golden::bless_requested(),
+        &snap.out_dir,
+    )
+    .map(|_| ())
+}
+
+/// A pixel condition: the pixel under a target is (`eq`) or is not (`ne`) a colour, within
+/// `tolerance` per channel.
+fn eval_pixel(
+    snap: &Snapshot,
+    img: &ColorImage,
+    at: &Target,
+    eq: Option<Rgba>,
+    ne: Option<Rgba>,
+    tolerance: u8,
+) -> Result<(), String> {
+    let p = resolve(&snap.reg, at).map_err(|e| e.0)?;
+    let (x, y) = (
+        (p.x * snap.ppp).floor() as i64,
+        (p.y * snap.ppp).floor() as i64,
+    );
+    let [w, h] = img.resolution();
+    if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+        return Err(format!("pixel ({x}, {y}) is outside the {w} x {h} image"));
+    }
+    let c = img.pixels()[y as usize * w + x as usize].to_srgba_unmultiplied();
+    let close = |want: [u8; 4]| (0..3).all(|i| c[i].abs_diff(want[i]) <= tolerance);
+    let hex = |c: [u8; 4]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    if let Some(want) = eq
+        && !close(want.0)
+    {
+        return Err(format!(
+            "pixel ({x}, {y}) is {}, expected {} (tolerance {tolerance})",
+            hex(c),
+            hex(want.0)
+        ));
+    }
+    if let Some(not) = ne
+        && close(not.0)
+    {
+        return Err(format!(
+            "pixel ({x}, {y}) is {}, expected anything but {} (tolerance {tolerance})",
+            hex(c),
+            hex(not.0)
+        ));
+    }
+    Ok(())
 }
 
 fn compare_value(pointer: &str, v: Option<&Value>, c: &Compare) -> Result<(), String> {

@@ -227,185 +227,30 @@ impl Panel for ToolbarPanel {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         Self::wake_sidebar(cx);
-        let t = tokens(ui.ctx());
         let width = ui.ctx().content_rect().width();
         self.width = width;
         let lay = layout_for(width);
-        let res_cap = cx.app.prefs.preview.res_cap;
-        let mut res_idx = PREVIEW_RES
-            .iter()
-            .position(|r| *r == res_cap)
-            .unwrap_or(PREVIEW_RES.len());
-        let res_labels: Vec<String> = PREVIEW_RES
-            .iter()
-            .map(|r| r.to_string())
-            .chain(std::iter::once(res_cap.to_string()))
-            .collect();
-        let res_opts: Vec<&str> = res_labels.iter().map(String::as_str).collect();
         let mut profile = *cx.ext.get_or_default::<BuildProfileChoice>();
-        let pinned = cx.app.pinned.is_some();
-        let mut tools_enabled = serde_json::Map::new();
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let r = ui.add(
-                IconButton::new(Icon::Menu, "Sidebar")
-                    .selected(cx.app.ui.sidebar_visible)
-                    .tooltip(false),
-            );
-            if tooltip(r, "Sidebar", Some("Ctrl Alt S")).clicked() {
-                cx.app.queue(Action::ToggleSidebar);
-            }
-            let mut b = Button::new("Node").icon(Icon::Plus).dense(true);
-            if lay.labels {
-                b = b.shortcut("Tab");
-            }
-            let r = ui.add(b);
-            if tooltip(r, "Add a node", Some("Tab")).clicked() {
-                cx.app.queue(Action::AddNodeDialog);
-            }
-            controls::separator(ui);
-            for (tool, icon, key) in TOOLS {
-                let state = tool_state(cx.app, tool);
-                tools_enabled.insert(tool.label().into(), state.is_ok().into());
-                let r = icon_or_label(
-                    ui,
-                    lay.labels,
-                    icon,
-                    tool.label(),
-                    Some(key),
-                    cx.app.ui.tool == tool,
-                    state.is_ok(),
-                );
-                let r = match &state {
-                    Err(why) => r.on_disabled_hover_text(why),
-                    Ok(()) => r,
-                };
-                if r.clicked() {
-                    cx.app.queue(Action::Tool(tool));
-                }
-            }
-            controls::separator(ui);
-            if !lay.overflow.contains(&Overflow::PreviewRes) {
-                if lay.labels {
-                    ui.label(TextRole::Label.rich("Preview").color(t.text_secondary));
-                }
-                let n = if res_idx < PREVIEW_RES.len() {
-                    PREVIEW_RES.len()
-                } else {
-                    res_opts.len()
-                };
-                let r = ui.add(PopupMenu::new(
-                    Overflow::PreviewRes.label(),
-                    &mut res_idx,
-                    &res_opts[..n],
-                ));
-                if r.changed()
-                    && let Some(v) = PREVIEW_RES.get(res_idx)
-                {
-                    cx.app.queue(Action::PreviewRes(*v));
-                }
-            }
-            if !lay.overflow.contains(&Overflow::Pin) {
-                let r = icon_or_label(
-                    ui,
-                    lay.labels,
-                    Icon::Pin,
-                    if lay.labels { "Pin" } else { "Pin preview" },
-                    Some("Ctrl P"),
-                    pinned,
-                    true,
-                );
-                if r.clicked() {
-                    cx.app.queue(Action::PinPreview);
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let tools_enabled = ui
+            .horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let r = ui.add(
-                    IconButton::new(Icon::Sliders, "Inspector")
-                        .selected(cx.app.ui.inspector_visible)
-                        .tooltip(false),
-                );
-                if tooltip(r, "Inspector", Some("Ctrl Alt I")).clicked() {
-                    cx.app.queue(Action::ToggleInspector);
+                left_group(ui, cx, lay.labels);
+                controls::separator(ui);
+                let tools_enabled = tool_buttons(ui, cx, lay.labels);
+                controls::separator(ui);
+                if !lay.overflow.contains(&Overflow::PreviewRes) {
+                    preview_res_menu(ui, cx, lay.labels);
                 }
-                if cx.app.bridge.build_running() {
-                    if ui.add(Button::new("Cancel").dense(true)).clicked() {
-                        cx.app.queue(Action::CancelBuild);
-                    }
-                    controls::tag(ui, "Building", Some(terrane_ui_kit::tokens::Status::Info));
-                } else {
-                    let mut b = Button::primary("Build").dense(true);
-                    if lay.labels {
-                        b = b.shortcut("Ctrl B");
-                    }
-                    let r = ui.add(b);
-                    if tooltip(r, "Build", Some("Ctrl B")).clicked() {
-                        cx.app.queue(Action::Build);
-                    }
+                if !lay.overflow.contains(&Overflow::Pin) {
+                    pin_button(ui, cx, lay.labels);
                 }
-                if !lay.overflow.contains(&Overflow::Profile) {
-                    let mut i = profile.0;
-                    if ui
-                        .add(PopupMenu::new(Overflow::Profile.label(), &mut i, &PROFILES))
-                        .changed()
-                    {
-                        profile = BuildProfileChoice(i);
-                    }
-                    if lay.labels {
-                        ui.label(TextRole::Label.rich("Profile").color(t.text_secondary));
-                    }
-                }
-                if !lay.overflow.is_empty() {
-                    let more = ui.add(IconButton::new(Icon::More, MORE_LABEL));
-                    let _ = egui::Popup::menu(&more).show(|ui| {
-                        ui.set_min_width(200.0);
-                        for o in &lay.overflow {
-                            match o {
-                                Overflow::Pin => {
-                                    if ui
-                                        .add(
-                                            MenuItem::new("Pin preview")
-                                                .icon(Icon::Pin)
-                                                .shortcut("Ctrl P")
-                                                .checked(pinned),
-                                        )
-                                        .clicked()
-                                    {
-                                        cx.app.queue(Action::PinPreview);
-                                    }
-                                }
-                                Overflow::PreviewRes => {
-                                    crate::util::caption(ui, "Preview resolution");
-                                    for r in PREVIEW_RES {
-                                        if ui
-                                            .add(
-                                                MenuItem::new(format!("{r} px"))
-                                                    .checked(r == res_cap),
-                                            )
-                                            .clicked()
-                                        {
-                                            cx.app.queue(Action::PreviewRes(r));
-                                        }
-                                    }
-                                }
-                                Overflow::Profile => {
-                                    crate::util::caption(ui, "Profile");
-                                    for (i, p) in PROFILES.iter().enumerate() {
-                                        if ui
-                                            .add(MenuItem::new(*p).checked(i == profile.0))
-                                            .clicked()
-                                        {
-                                            profile = BuildProfileChoice(i);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            });
-        });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    right_group(ui, cx, &lay, &mut profile);
+                });
+                tools_enabled
+            })
+            .inner;
         *cx.ext.get_or_default::<BuildProfileChoice>() = profile;
         let probe = serde_json::json!({
             "width": width,
@@ -417,6 +262,222 @@ impl Panel for ToolbarPanel {
         cx.ext
             .get_or_default::<ScriptProbes>()
             .set("toolbar", probe);
+    }
+}
+
+/// The sidebar toggle and the `+ Node` button.
+fn left_group(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
+    let r = ui.add(
+        IconButton::new(Icon::Menu, "Sidebar")
+            .selected(cx.app.ui.sidebar_visible)
+            .tooltip(false),
+    );
+    if tooltip(r, "Sidebar", Some("Ctrl Alt S")).clicked() {
+        cx.app.queue(Action::ToggleSidebar);
+    }
+    let mut b = Button::new("Node").icon(Icon::Plus).dense(true);
+    if labels {
+        b = b.shortcut("Tab");
+    }
+    let r = ui.add(b);
+    if tooltip(r, "Add a node", Some("Tab")).clicked() {
+        cx.app.queue(Action::AddNodeDialog);
+    }
+}
+
+/// The tool buttons; a tool that cannot work on the selected node is disabled and says why.
+/// Returns whether each tool is enabled, by label, for the probe.
+fn tool_buttons(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    labels: bool,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut tools_enabled = serde_json::Map::new();
+    for (tool, icon, key) in TOOLS {
+        let state = tool_state(cx.app, tool);
+        tools_enabled.insert(tool.label().into(), state.is_ok().into());
+        let r = icon_or_label(
+            ui,
+            labels,
+            icon,
+            tool.label(),
+            Some(key),
+            cx.app.ui.tool == tool,
+            state.is_ok(),
+        );
+        let r = match &state {
+            Err(why) => r.on_disabled_hover_text(why),
+            Ok(()) => r,
+        };
+        if r.clicked() {
+            cx.app.queue(Action::Tool(tool));
+        }
+    }
+    tools_enabled
+}
+
+/// The preview resolution pop-up. A cap that is not one of [`PREVIEW_RES`] (set in the
+/// preferences) shows as an extra, last entry.
+fn preview_res_menu(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
+    let t = tokens(ui.ctx());
+    let res_cap = cx.app.prefs.preview.res_cap;
+    let mut res_idx = PREVIEW_RES
+        .iter()
+        .position(|r| *r == res_cap)
+        .unwrap_or(PREVIEW_RES.len());
+    let res_labels: Vec<String> = PREVIEW_RES
+        .iter()
+        .map(|r| r.to_string())
+        .chain(std::iter::once(res_cap.to_string()))
+        .collect();
+    let res_opts: Vec<&str> = res_labels.iter().map(String::as_str).collect();
+    if labels {
+        ui.label(TextRole::Label.rich("Preview").color(t.text_secondary));
+    }
+    let n = if res_idx < PREVIEW_RES.len() {
+        PREVIEW_RES.len()
+    } else {
+        res_opts.len()
+    };
+    let r = ui.add(PopupMenu::new(
+        Overflow::PreviewRes.label(),
+        &mut res_idx,
+        &res_opts[..n],
+    ));
+    if r.changed()
+        && let Some(v) = PREVIEW_RES.get(res_idx)
+    {
+        cx.app.queue(Action::PreviewRes(*v));
+    }
+}
+
+/// The pin button.
+fn pin_button(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
+    let r = icon_or_label(
+        ui,
+        labels,
+        Icon::Pin,
+        if labels { "Pin" } else { "Pin preview" },
+        Some("Ctrl P"),
+        cx.app.pinned.is_some(),
+        true,
+    );
+    if r.clicked() {
+        cx.app.queue(Action::PinPreview);
+    }
+}
+
+/// The right-hand group, laid out right to left: the inspector toggle, Build (or Cancel while a
+/// build runs), the profile pop-up and the overflow button.
+fn right_group(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    lay: &ToolbarLayout,
+    profile: &mut BuildProfileChoice,
+) {
+    let r = ui.add(
+        IconButton::new(Icon::Sliders, "Inspector")
+            .selected(cx.app.ui.inspector_visible)
+            .tooltip(false),
+    );
+    if tooltip(r, "Inspector", Some("Ctrl Alt I")).clicked() {
+        cx.app.queue(Action::ToggleInspector);
+    }
+    build_controls(ui, cx, lay.labels);
+    if !lay.overflow.contains(&Overflow::Profile) {
+        profile_menu(ui, lay.labels, profile);
+    }
+    if !lay.overflow.is_empty() {
+        overflow_menu(ui, cx, &lay.overflow, profile);
+    }
+}
+
+/// Build, or Cancel and a "Building" tag while a build runs.
+fn build_controls(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
+    if cx.app.bridge.build_running() {
+        if ui.add(Button::new("Cancel").dense(true)).clicked() {
+            cx.app.queue(Action::CancelBuild);
+        }
+        controls::tag(ui, "Building", Some(terrane_ui_kit::tokens::Status::Info));
+    } else {
+        let mut b = Button::primary("Build").dense(true);
+        if labels {
+            b = b.shortcut("Ctrl B");
+        }
+        let r = ui.add(b);
+        if tooltip(r, "Build", Some("Ctrl B")).clicked() {
+            cx.app.queue(Action::Build);
+        }
+    }
+}
+
+/// The profile pop-up (right to left: the pop-up, then its label).
+fn profile_menu(ui: &mut Ui, labels: bool, profile: &mut BuildProfileChoice) {
+    let t = tokens(ui.ctx());
+    let mut i = profile.0;
+    if ui
+        .add(PopupMenu::new(Overflow::Profile.label(), &mut i, &PROFILES))
+        .changed()
+    {
+        *profile = BuildProfileChoice(i);
+    }
+    if labels {
+        ui.label(TextRole::Label.rich("Profile").color(t.text_secondary));
+    }
+}
+
+/// The `>>` button and its menu of the items that left the bar.
+fn overflow_menu(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    items: &[Overflow],
+    profile: &mut BuildProfileChoice,
+) {
+    let more = ui.add(IconButton::new(Icon::More, MORE_LABEL));
+    let _ = egui::Popup::menu(&more).show(|ui| {
+        ui.set_min_width(200.0);
+        for o in items {
+            match o {
+                Overflow::Pin => overflow_pin(ui, cx),
+                Overflow::PreviewRes => overflow_preview_res(ui, cx),
+                Overflow::Profile => overflow_profile(ui, profile),
+            }
+        }
+    });
+}
+
+/// "Pin preview" in the overflow menu.
+fn overflow_pin(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    let item = MenuItem::new("Pin preview")
+        .icon(Icon::Pin)
+        .shortcut("Ctrl P")
+        .checked(cx.app.pinned.is_some());
+    if ui.add(item).clicked() {
+        cx.app.queue(Action::PinPreview);
+    }
+}
+
+/// The preview resolutions in the overflow menu.
+fn overflow_preview_res(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    let res_cap = cx.app.prefs.preview.res_cap;
+    crate::util::caption(ui, "Preview resolution");
+    for r in PREVIEW_RES {
+        if ui
+            .add(MenuItem::new(format!("{r} px")).checked(r == res_cap))
+            .clicked()
+        {
+            cx.app.queue(Action::PreviewRes(r));
+        }
+    }
+}
+
+/// The build profiles in the overflow menu.
+fn overflow_profile(ui: &mut Ui, profile: &mut BuildProfileChoice) {
+    crate::util::caption(ui, "Profile");
+    for (i, p) in PROFILES.iter().enumerate() {
+        if ui.add(MenuItem::new(*p).checked(i == profile.0)).clicked() {
+            *profile = BuildProfileChoice(i);
+        }
     }
 }
 

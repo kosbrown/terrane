@@ -38,6 +38,7 @@ use terrane_core::params::{
     Cond, CondValue, ParamKind, ParamSpec, Params, Transform2D, Transform3D,
 };
 use terrane_core::paths::{Knot, PathCurve, PathSet};
+use terrane_core::region::Region;
 use terrane_core::spec::{ActionNeeds, ActionSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
@@ -563,74 +564,20 @@ fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeEr
     // Source pixels per output pixel along the denser axis: the reading level.
     let mpu = pl.metres_per_unit();
     let level = raster::level_for_ratio(r.px / mpu.x.max(mpu.y));
-
-    let want_h = ctx.wants("height") || ctx.wants("mask");
-    let mut chan = Plane::channel(img, s.channel_for(img.channels))?;
-    let bad = chan.sanitize();
-    if bad > 0 {
-        ctx.warn(format!("{bad} pixels are not numbers; they read as 0."));
-    }
-    let step = quant_step(img.sample);
-    // An 8-bit height image terraces; an SVG drawing is 8-bit too, but its flat fills do not.
-    let eight_bit = img.sample == SampleType::U8 && !src.svg;
-    if eight_bit {
-        ctx.warn(EIGHT_BIT_NOTICE.into());
-    }
-    let deband_on = s.deband.unwrap_or(eight_bit);
-    if want_h
-        && deband_on
-        && let Some(step) = step
-    {
-        chan = raster::deband(&chan, step, s.deband_radius, &cancel)?;
-    }
-    ctx.cancelled()?;
-    let (vmin, vmax) = chan.min_max().unwrap_or((0.0, 1.0));
-    let (low, high) = (s.low, s.high);
-    let sp = span(low, high);
-    let stretch_span = f64::from(vmax) - f64::from(vmin);
-    let to_height = |v: f32| -> f64 {
-        match s.levels {
-            Levels::Map => low + f64::from(v) * (high - low),
-            Levels::Stretch => {
-                let u = if stretch_span > 0.0 {
-                    (f64::from(v) - f64::from(vmin)) / stretch_span
-                } else {
-                    0.0
-                };
-                low + u * (high - low)
-            }
-            Levels::Metres => f64::from(v),
-        }
+    let uv = SourceUv {
+        pl: &pl,
+        world: &world,
+        edge: s.edge,
+        r,
     };
+    let want_h = ctx.wants("height") || ctx.wants("mask");
+    let chan = prepare_height_channel(ctx, s, &src, want_h, &cancel)?;
+    ctx.cancelled()?;
+    let map = HeightMap::new(s, &chan);
     let chan = raster::box_down(&chan, level, &cancel)?;
-    let csampler = Sampler::new(&chan, img.w, img.h, level, s.edge, s.filter);
-    let [ox, oy] = r.world_px();
-    let w = r.w as usize;
-    let mut height = Field::new(FieldKind::Height, r).with_unit(Unit::Metres);
-    let mut mask = Field::new(FieldKind::Mask, r);
     if want_h {
-        par::for_rows_mut_n(&mut [&mut height, &mut mask], |rows, out| {
-            if cancel.is_set() {
-                return;
-            }
-            let mut v = [0.0f32];
-            for (j, y) in rows.enumerate() {
-                for x in 0..w {
-                    let p = pixel_centre(ox + x as i64, oy + i64::from(y), r.px);
-                    let uv = pl.source_uv(margin_point(p, &world, s.edge));
-                    let k = j * w + x;
-                    if csampler.coverage(uv.x, uv.y) == 0.0 {
-                        out[0][k] = low as f32;
-                        out[1][k] = 0.0;
-                        continue;
-                    }
-                    csampler.read(uv.x, uv.y, &mut v);
-                    let hgt = to_height(v[0]);
-                    out[0][k] = hgt as f32;
-                    out[1][k] = ((hgt - low) / sp).clamp(0.0, 1.0) as f32;
-                }
-            }
-        });
+        let csampler = Sampler::new(&chan, img.w, img.h, level, s.edge, s.filter);
+        let (height, mask) = sample_height_and_mask(&uv, &csampler, &map, &cancel);
         ctx.cancelled()?;
         if ctx.wants("height") {
             ctx.set("height", height);
@@ -642,31 +589,164 @@ fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeEr
     if ctx.wants("color") {
         let rgba = raster::box_down(&Plane::rgba_linear(img)?, level, &cancel)?;
         let rs = Sampler::new(&rgba, img.w, img.h, level, s.edge, s.filter);
-        let mut color = Field::new(FieldKind::Color, r);
-        par::for_rows_mut(&mut color, |rows, out| {
-            if cancel.is_set() {
-                return;
-            }
-            for (j, y) in rows.enumerate() {
-                for x in 0..w {
-                    let p = pixel_centre(ox + x as i64, oy + i64::from(y), r.px);
-                    let uv = pl.source_uv(margin_point(p, &world, s.edge));
-                    let k = (j * w + x) * 4;
-                    if rs.coverage(uv.x, uv.y) == 0.0 {
-                        continue;
-                    }
-                    rs.read(uv.x, uv.y, &mut out[k..k + 4]);
-                    for c in &mut out[k..k + 4] {
-                        *c = c.max(0.0);
-                    }
-                    out[k + 3] = out[k + 3].min(1.0);
-                }
-            }
-        });
+        let color = sample_color(&uv, &rs, &cancel);
         ctx.cancelled()?;
         ctx.set("color", color);
     }
     Ok(())
+}
+
+/// The height channel of the image: non-numbers read as 0 (with a warning), and an 8-bit
+/// height image is debanded when `want_h` (by default; the SVG drawing is 8-bit too, but its
+/// flat fills do not terrace).
+fn prepare_height_channel(
+    ctx: &mut EvalCtx,
+    s: &Settings,
+    src: &Source,
+    want_h: bool,
+    cancel: &Cancel,
+) -> Result<Plane, NodeError> {
+    let img = &src.image;
+    let mut chan = Plane::channel(img, s.channel_for(img.channels))?;
+    let bad = chan.sanitize();
+    if bad > 0 {
+        ctx.warn(format!("{bad} pixels are not numbers; they read as 0."));
+    }
+    let step = quant_step(img.sample);
+    let eight_bit = img.sample == SampleType::U8 && !src.svg;
+    if eight_bit {
+        ctx.warn(EIGHT_BIT_NOTICE.into());
+    }
+    let deband_on = s.deband.unwrap_or(eight_bit);
+    if want_h
+        && deband_on
+        && let Some(step) = step
+    {
+        chan = raster::deband(&chan, step, s.deband_radius, cancel)?;
+    }
+    Ok(chan)
+}
+
+/// How an image value becomes a height (the Levels setting), with the value range of the
+/// channel for Stretch.
+struct HeightMap {
+    levels: Levels,
+    low: f64,
+    high: f64,
+    vmin: f32,
+    stretch_span: f64,
+    /// `high - low`, never 0 (for the mask).
+    span: f64,
+}
+
+impl HeightMap {
+    fn new(s: &Settings, chan: &Plane) -> Self {
+        let (vmin, vmax) = chan.min_max().unwrap_or((0.0, 1.0));
+        HeightMap {
+            levels: s.levels,
+            low: s.low,
+            high: s.high,
+            vmin,
+            stretch_span: f64::from(vmax) - f64::from(vmin),
+            span: span(s.low, s.high),
+        }
+    }
+
+    /// The height of image value `v`, metres.
+    fn height(&self, v: f32) -> f64 {
+        let (low, high) = (self.low, self.high);
+        match self.levels {
+            Levels::Map => low + f64::from(v) * (high - low),
+            Levels::Stretch => {
+                let u = if self.stretch_span > 0.0 {
+                    (f64::from(v) - f64::from(self.vmin)) / self.stretch_span
+                } else {
+                    0.0
+                };
+                low + u * (high - low)
+            }
+            Levels::Metres => f64::from(v),
+        }
+    }
+}
+
+/// The source position read by each output pixel of `r`.
+struct SourceUv<'a> {
+    pl: &'a Placement,
+    world: &'a WorldInfo,
+    edge: Edge,
+    r: Region,
+}
+
+impl SourceUv<'_> {
+    /// The source position of output pixel `(x, y)` of `r` (see [`margin_point`]).
+    fn at(&self, x: usize, y: u32) -> DVec2 {
+        let [ox, oy] = self.r.world_px();
+        let p = pixel_centre(ox + x as i64, oy + i64::from(y), self.r.px);
+        self.pl.source_uv(margin_point(p, self.world, self.edge))
+    }
+}
+
+/// Height and mask on the region: Low and 0 outside the image.
+fn sample_height_and_mask(
+    uv: &SourceUv,
+    csampler: &Sampler,
+    map: &HeightMap,
+    cancel: &Cancel,
+) -> (Field, Field) {
+    let r = uv.r;
+    let w = r.w as usize;
+    let mut height = Field::new(FieldKind::Height, r).with_unit(Unit::Metres);
+    let mut mask = Field::new(FieldKind::Mask, r);
+    par::for_rows_mut_n(&mut [&mut height, &mut mask], |rows, out| {
+        if cancel.is_set() {
+            return;
+        }
+        let mut v = [0.0f32];
+        for (j, y) in rows.enumerate() {
+            for x in 0..w {
+                let p = uv.at(x, y);
+                let k = j * w + x;
+                if csampler.coverage(p.x, p.y) == 0.0 {
+                    out[0][k] = map.low as f32;
+                    out[1][k] = 0.0;
+                    continue;
+                }
+                csampler.read(p.x, p.y, &mut v);
+                let hgt = map.height(v[0]);
+                out[0][k] = hgt as f32;
+                out[1][k] = ((hgt - map.low) / map.span).clamp(0.0, 1.0) as f32;
+            }
+        }
+    });
+    (height, mask)
+}
+
+/// Linear RGBA on the region (clear outside the image), alpha at most 1.
+fn sample_color(uv: &SourceUv, rs: &Sampler, cancel: &Cancel) -> Field {
+    let r = uv.r;
+    let w = r.w as usize;
+    let mut color = Field::new(FieldKind::Color, r);
+    par::for_rows_mut(&mut color, |rows, out| {
+        if cancel.is_set() {
+            return;
+        }
+        for (j, y) in rows.enumerate() {
+            for x in 0..w {
+                let p = uv.at(x, y);
+                let k = (j * w + x) * 4;
+                if rs.coverage(p.x, p.y) == 0.0 {
+                    continue;
+                }
+                rs.read(p.x, p.y, &mut out[k..k + 4]);
+                for c in &mut out[k..k + 4] {
+                    *c = c.max(0.0);
+                }
+                out[k + 3] = out[k + 3].min(1.0);
+            }
+        }
+    });
+    color
 }
 
 /// The mesh branch.

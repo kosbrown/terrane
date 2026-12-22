@@ -1,4 +1,13 @@
-//! terrane-view: wgpu viewport renderer, no egui (plan 2.7). Module list by E0a.
+//! terrane-view: wgpu viewport renderer, no egui (plan 2.7).
+//!
+//! - [`renderer`]: the renderer, its caps and passes (sky, terrain, features), offscreen targets.
+//! - [`camera`]: orbit camera, projections, the LOD metric and picking rays.
+//! - [`cdlod`]: CDLOD quadtree and node selection within a triangle budget.
+//! - [`pages`]: array-texture pages of the terrain and their page table.
+//! - [`lighting`]: sun, sky light, the sky table and light maps.
+//! - [`modes`]: display modes, the Flat 2D map and the feature passes (bind group 1).
+//! - [`water`], [`points`], [`lines`], [`overlay`], [`reference`], [`mesh_proxy`],
+//!   [`topographic`]: the feature passes and their CPU preparation.
 
 pub mod camera;
 pub mod cdlod;
@@ -11,4 +20,5 @@ pub mod pages;
 pub mod points;
 pub mod reference;
 pub mod renderer;
+pub mod topographic;
 pub mod water;

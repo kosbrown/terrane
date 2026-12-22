@@ -1,7 +1,8 @@
 //! Horizon scan: ambient occlusion, sky visibility, bent normal and horizon angles (plan 2.6).
 //!
-//! Owner: L1. The WGSL kernel of GP5 copies the step pattern ([`STEPS`]) and the direction
-//! rotation ([`ROTATION_4X4`], [`direction`]) from this file; both are described here once.
+//! Owner: L1. The planned WGSL kernel (GP5) will copy the step pattern ([`STEPS`]) and the
+//! direction rotation ([`ROTATION_4X4`], [`direction`]) from this file; both are described here
+//! once.
 //!
 //! # Method
 //!
@@ -59,7 +60,7 @@
 //! Parallel loops: `ops::par::for_rows_mut_n` over sample rows, blur rows and output rows. Every
 //! value comes from a fixed set of inputs, so the bits do not depend on the thread count.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use terrane_core::ctx::Quality;
 use terrane_core::error::NodeError;
@@ -67,6 +68,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::ops::{fmath, par};
 use terrane_core::region::Region;
 
+use crate::cancelled;
 use crate::pyramid::MaxPyramid;
 
 /// Near-field radius in base pixels; beyond it the scan uses [`FAR_DIRS`] directions.
@@ -125,8 +127,7 @@ pub const ROTATION_4X4: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 
 
 /// Rotation fraction `r` in (0, 1) of world sample `(gx, gy)`.
 pub fn rotation_fraction(gx: i64, gy: i64) -> f32 {
-    let idx = (gy & 3) as usize * 4 + (gx & 3) as usize;
-    (ROTATION_4X4[idx] as f32 + 0.5) / 16.0
+    (ROTATION_4X4[rotation_index(gx, gy)] as f32 + 0.5) / 16.0
 }
 
 /// Unit vector `(cos a, sin a)` of direction `i` of `n` with rotation fraction `r`:
@@ -332,10 +333,18 @@ impl<'a> Lv<'a> {
     }
 }
 
+/// Level 0 of the fine field: heights and their world origin and size.
+struct BaseLevel<'a> {
+    data: &'a [f32],
+    x0: i64,
+    y0: i64,
+    w: i64,
+    h: i64,
+}
+
 struct Scanner<'a> {
     fine: Vec<Lv<'a>>,
-    /// Level-0 heights of the fine field: data, origin, width, height.
-    base: (&'a [f32], i64, i64, i64, i64),
+    base: BaseLevel<'a>,
     coarse: Option<(&'a CoarseHeights, i64)>,
     coarse_lv: Vec<Lv<'a>>,
     /// Coarse pyramid level for each fine step level (`None`: bilinear on coarse level 0).
@@ -352,74 +361,147 @@ struct Scanner<'a> {
     near_to_far: Vec<Vec<u8>>,
 }
 
-impl Scanner<'_> {
+impl<'a> Scanner<'a> {
+    /// Prepares the direction tables, the step ranges and the pyramid levels of one scan.
+    /// `coarse` is the coarse field with its pixel size as a multiple of `px`.
+    fn new(
+        fine: &'a MaxPyramid,
+        coarse: Option<(&'a CoarseHeights, i64)>,
+        p: &HorizonParams,
+        px: f64,
+    ) -> Result<Self, NodeError> {
+        let radius_px = (p.radius_m / px) as f32;
+        let near_r = radius_px.min(NEAR_RADIUS_PX);
+        let near_steps = steps_upto(near_r);
+        let far_start = near_steps.max(steps_upto(NEAR_RADIUS_PX));
+        let far_steps = far_start..steps_upto(radius_px).max(far_start);
+        let near_n = p.near_dirs as usize;
+        let (near_dirs, far_dirs, near_to_far) = direction_tables(near_n);
+        let l0 = fine
+            .level(0)
+            .ok_or_else(|| NodeError::Contract("empty pyramid".into()))?;
+        let [base_x0, base_y0] = l0.region.world_px();
+        Ok(Scanner {
+            fine: Lv::levels(fine),
+            base: BaseLevel {
+                data: l0.data(),
+                x0: base_x0,
+                y0: base_y0,
+                w: l0.region.w as i64,
+                h: l0.region.h as i64,
+            },
+            coarse,
+            coarse_lv: coarse
+                .map(|(c, _)| Lv::levels(&c.pyramid))
+                .unwrap_or_default(),
+            coarse_level: coarse_levels(coarse.map(|(_, f)| f)),
+            coarse_origin: coarse
+                .map(|(c, _)| c.heights.region.world_px())
+                .unwrap_or([0, 0]),
+            px_m: px as f32,
+            fine_radius: p.fine_radius_px as f32,
+            near_steps,
+            far_steps,
+            near_n,
+            near_dirs,
+            far_dirs,
+            near_to_far,
+        })
+    }
+
     /// Height and slope distance (base pixels) of one step, `None` where there is no data.
+    /// Inside the fine radius the fine field is read first; where it has no full cell, and
+    /// beyond the fine radius, the coarse field.
     fn sample(&self, wx: i64, wy: i64, st: &Step, dir: [f32; 2]) -> Option<(f32, f32)> {
         let ox = st.dist_px * dir[0];
         let oy = st.dist_px * dir[1];
         let sx = wx + ifloor(0.5 + ox);
         let sy = wy + ifloor(0.5 + oy);
         if st.dist_px <= self.fine_radius {
-            if st.level == 0 {
-                // Bilinear at the exact point (pixel centres at integers).
-                let (ix, iy) = (ifloor(ox), ifloor(oy));
-                let (fx, fy) = (ix as f32, iy as f32);
-                let (x0, y0) = (wx + ix, wy + iy);
-                let (d, bx, by, bw, bh) = self.base;
-                let (lx, ly) = (x0 - bx, y0 - by);
-                if lx >= 0 && ly >= 0 && lx + 1 < bw && ly + 1 < bh {
-                    let w = bw as usize;
-                    let i = ly as usize * w + lx as usize;
-                    let (tx, ty) = (ox - fx, oy - fy);
-                    let v = fmath::lerp(
-                        fmath::lerp(d[i], d[i + 1], tx),
-                        fmath::lerp(d[i + w], d[i + w + 1], tx),
-                        ty,
-                    );
-                    if v.is_finite() {
-                        return Some((v, st.dist_px));
-                    }
-                }
-            } else if let Some(v) = self
-                .fine
-                .get(st.level as usize)
-                .and_then(|lv| lv.full(sx >> st.level, sy >> st.level))
-            {
-                return Some((
-                    v,
-                    cell_dist(wx, wy, sx >> st.level, sy >> st.level, 1i64 << st.level),
-                ));
+            let fine = if st.level == 0 {
+                self.fine_bilinear(wx, wy, ox, oy, st.dist_px)
+            } else {
+                self.fine_pyramid(wx, wy, sx, sy, st.level)
+            };
+            if fine.is_some() {
+                return fine;
             }
         }
+        let (_, factor) = self.coarse?;
+        match self.coarse_level[st.level as usize] {
+            Some(m) => self.coarse_pyramid(wx, wy, sx, sy, factor, m),
+            None => self.coarse_bilinear(wx, wy, ox, oy, st.dist_px),
+        }
+    }
+
+    /// Bilinear fine height at offset `(ox, oy)` from pixel `(wx, wy)` (pixel centres at
+    /// integers); the slope distance is `dist` itself.
+    fn fine_bilinear(&self, wx: i64, wy: i64, ox: f32, oy: f32, dist: f32) -> Option<(f32, f32)> {
+        let (ix, iy) = (ifloor(ox), ifloor(oy));
+        let (fx, fy) = (ix as f32, iy as f32);
+        let (x0, y0) = (wx + ix, wy + iy);
+        let b = &self.base;
+        let (lx, ly) = (x0 - b.x0, y0 - b.y0);
+        if !(lx >= 0 && ly >= 0 && lx + 1 < b.w && ly + 1 < b.h) {
+            return None;
+        }
+        let w = b.w as usize;
+        let d = b.data;
+        let i = ly as usize * w + lx as usize;
+        let (tx, ty) = (ox - fx, oy - fy);
+        let v = fmath::lerp(
+            fmath::lerp(d[i], d[i + 1], tx),
+            fmath::lerp(d[i + w], d[i + w + 1], tx),
+            ty,
+        );
+        v.is_finite().then_some((v, dist))
+    }
+
+    /// The fine max-pyramid cell of `level` that holds pixel `(sx, sy)`, if fully covered.
+    fn fine_pyramid(&self, wx: i64, wy: i64, sx: i64, sy: i64, level: u8) -> Option<(f32, f32)> {
+        let (cx, cy) = (sx >> level, sy >> level);
+        let v = self.fine.get(level as usize)?.full(cx, cy)?;
+        Some((v, cell_dist(wx, wy, cx, cy, 1i64 << level)))
+    }
+
+    /// The coarse max-pyramid cell of level `m` that holds pixel `(sx, sy)`; `factor` is the
+    /// coarse pixel size in fine pixels.
+    fn coarse_pyramid(
+        &self,
+        wx: i64,
+        wy: i64,
+        sx: i64,
+        sy: i64,
+        factor: i64,
+        m: usize,
+    ) -> Option<(f32, f32)> {
+        let (cx, cy) = (sx.div_euclid(factor) >> m, sy.div_euclid(factor) >> m);
+        let v = self.coarse_lv.get(m)?.full(cx, cy)?;
+        Some((v, cell_dist(wx, wy, cx, cy, factor << m)))
+    }
+
+    /// Bilinear coarse height (in f64 positions) at offset `(ox, oy)` from fine pixel
+    /// `(wx, wy)`; the slope distance is `dist` itself.
+    fn coarse_bilinear(&self, wx: i64, wy: i64, ox: f32, oy: f32, dist: f32) -> Option<(f32, f32)> {
         let (c, f) = self.coarse?;
-        if let Some(m) = self.coarse_level[st.level as usize] {
-            let (cx, cy) = (sx.div_euclid(f) >> m, sy.div_euclid(f) >> m);
-            let v = self.coarse_lv.get(m)?.full(cx, cy)?;
-            Some((v, cell_dist(wx, wy, cx, cy, f << m)))
-        } else {
-            let h = &c.heights;
-            let [cx0, cy0] = self.coarse_origin;
-            let fx = (wx as f64 + 0.5 + ox as f64) / f as f64 - 0.5 - cx0 as f64;
-            let fy = (wy as f64 + 0.5 + oy as f64) / f as f64 - 0.5 - cy0 as f64;
-            let x0 = fx.floor();
-            let y0 = fy.floor();
-            if x0 < 0.0
-                || y0 < 0.0
-                || x0 + 1.0 >= h.region.w as f64
-                || y0 + 1.0 >= h.region.h as f64
-            {
-                return None;
-            }
-            let tx = (fx - x0) as f32;
-            let ty = (fy - y0) as f32;
-            let (xi, yi) = (x0 as u32, y0 as u32);
-            let a = h.get(xi, yi, 0)?;
-            let b = h.get(xi + 1, yi, 0)?;
-            let cc = h.get(xi, yi + 1, 0)?;
-            let d = h.get(xi + 1, yi + 1, 0)?;
-            let v = fmath::lerp(fmath::lerp(a, b, tx), fmath::lerp(cc, d, tx), ty);
-            v.is_finite().then_some((v, st.dist_px))
+        let h = &c.heights;
+        let [cx0, cy0] = self.coarse_origin;
+        let fx = (wx as f64 + 0.5 + ox as f64) / f as f64 - 0.5 - cx0 as f64;
+        let fy = (wy as f64 + 0.5 + oy as f64) / f as f64 - 0.5 - cy0 as f64;
+        let x0 = fx.floor();
+        let y0 = fy.floor();
+        if x0 < 0.0 || y0 < 0.0 || x0 + 1.0 >= h.region.w as f64 || y0 + 1.0 >= h.region.h as f64 {
+            return None;
         }
+        let tx = (fx - x0) as f32;
+        let ty = (fy - y0) as f32;
+        let (xi, yi) = (x0 as u32, y0 as u32);
+        let a = h.get(xi, yi, 0)?;
+        let b = h.get(xi + 1, yi, 0)?;
+        let cc = h.get(xi, yi + 1, 0)?;
+        let d = h.get(xi + 1, yi + 1, 0)?;
+        let v = fmath::lerp(fmath::lerp(a, b, tx), fmath::lerp(cc, d, tx), ty);
+        v.is_finite().then_some((v, dist))
     }
 
     fn march(
@@ -465,74 +547,12 @@ impl Scanner<'_> {
     }
 }
 
-/// The distance (base pixels) a cell's slope is measured over: from the centre of pixel
-/// `(wx, wy)` to the centre of cell `(cx, cy)` of size `c` base pixels, plus `(c - 1) / 2`. For
-/// a single pixel this is the exact distance; for a larger cell the maximum lies on average about
-/// half a cell beyond its centre on rising ground, which the second term accounts for.
-pub fn cell_dist(wx: i64, wy: i64, cx: i64, cy: i64, c: i64) -> f32 {
-    let half = (c - 1) as f32 * 0.5;
-    let dx = (cx * c - wx) as f32 + half;
-    let dy = (cy * c - wy) as f32 + half;
-    (dx * dx + dy * dy).sqrt() + half
-}
-
-/// `floor(x)` as an integer, exact for finite `|x| < 2^62` (no libm call in the inner loop).
-#[inline]
-fn ifloor(x: f32) -> i64 {
-    let t = x as i64;
-    if (t as f32) > x { t - 1 } else { t }
-}
-
-fn steps_upto(r: f32) -> usize {
-    STEPS.iter().take_while(|s| s.dist_px <= r).count()
-}
-
-fn cancelled(c: Option<&AtomicBool>) -> bool {
-    c.is_some_and(|c| c.load(Ordering::Relaxed))
-}
-
-/// Runs the horizon scan on `out`.
-///
-/// `height` is the fine field (the tile plus [`HorizonParams::halo_px`] in tiles; the whole image
-/// in direct mode) and must cover `out` on the same grid. `coarse` is the coarse world field (its
-/// pixel size an integer multiple of the fine one, on the same world lattice). Without `coarse`
-/// the scan reaches at most `fine_radius_px`. Errors: bad settings, mismatched grids, cancel.
-pub fn horizon_scan(
-    height: &Field,
-    out: Region,
-    coarse: Option<&CoarseHeights>,
-    p: &HorizonParams,
-    cancel: Option<&AtomicBool>,
-) -> Result<HorizonOutput, NodeError> {
-    p.validate()?;
-    if !height.region.same_grid(&out) || out.is_empty() {
-        return Err(NodeError::Contract(
-            "horizon scan: output region not on the height field's grid".into(),
-        ));
-    }
-    let px = height.region.px;
-    let coarse = match coarse {
-        Some(c) => {
-            let ratio = c.heights.region.px / px;
-            let f = ratio.round();
-            if !(f >= 1.0 && (ratio - f).abs() < 1e-9 * f) {
-                return Err(NodeError::Contract(format!(
-                    "horizon scan: coarse pixel size {} is not a whole multiple of {px}",
-                    c.heights.region.px
-                )));
-            }
-            Some((c, f as i64))
-        }
-        None => None,
-    };
-    let fine_level = p.fine_level();
-    let fine = MaxPyramid::build_levels(height, 0, fine_level as u32)?;
-    let radius_px = (p.radius_m / px) as f32;
-    let near_r = radius_px.min(NEAR_RADIUS_PX);
-    let near_steps = steps_upto(near_r);
-    let far_start = near_steps.max(steps_upto(NEAR_RADIUS_PX));
-    let far_steps = far_start..steps_upto(radius_px).max(far_start);
-    let near_n = p.near_dirs as usize;
+/// Near directions, far directions and the nearest far direction of each near one, for each of
+/// the 16 rotations of [`ROTATION_4X4`].
+#[allow(clippy::type_complexity)]
+fn direction_tables(
+    near_n: usize,
+) -> (Vec<Vec<[f32; 2]>>, Vec<[[f32; 2]; FAR_DIRS]>, Vec<Vec<u8>>) {
     let mut near_dirs = Vec::with_capacity(16);
     let mut far_dirs = Vec::with_capacity(16);
     let mut near_to_far = Vec::with_capacity(16);
@@ -559,12 +579,15 @@ pub fn horizon_scan(
                 .collect::<Vec<_>>(),
         );
     }
-    let l0 = fine
-        .level(0)
-        .ok_or_else(|| NodeError::Contract("empty pyramid".into()))?;
-    let [l0x, l0y] = l0.region.world_px();
+    (near_dirs, far_dirs, near_to_far)
+}
+
+/// The coarse pyramid level read by each fine step level: the largest level `m` whose cell
+/// (`factor << m` fine pixels) still fits in the step's cell; `None` (bilinear on coarse level 0)
+/// where the step's cell is smaller than one coarse pixel, or without a coarse field.
+fn coarse_levels(factor: Option<i64>) -> [Option<usize>; 16] {
     let mut coarse_level = [None; 16];
-    if let Some((_, f)) = coarse {
+    if let Some(f) = factor {
         for (l, cl) in coarse_level.iter_mut().enumerate() {
             let cell = 1i64 << l;
             if cell >= f {
@@ -576,191 +599,387 @@ pub fn horizon_scan(
             }
         }
     }
-    let sc = Scanner {
-        fine: Lv::levels(&fine),
-        base: (l0.data(), l0x, l0y, l0.region.w as i64, l0.region.h as i64),
-        coarse,
-        coarse_lv: coarse
-            .map(|(c, _)| Lv::levels(&c.pyramid))
-            .unwrap_or_default(),
-        coarse_level,
-        coarse_origin: coarse
-            .map(|(c, _)| c.heights.region.world_px())
-            .unwrap_or([0, 0]),
-        px_m: px as f32,
-        fine_radius: p.fine_radius_px as f32,
-        near_steps,
-        far_steps,
-        near_n,
-        near_dirs,
-        far_dirs,
-        near_to_far,
-    };
+    coarse_level
+}
 
-    // Sample grid (world sample indices; sample (gx, gy) sits on world pixel (gx*s, gy*s)).
-    let s = p.stride() as i64;
-    let [ox, oy] = out.world_px();
-    let ga = [ox.div_euclid(s), oy.div_euclid(s)];
-    let up = if s > 1 { 1 } else { 0 };
-    let gb = [
-        (ox + out.w as i64 - 1).div_euclid(s) + up,
-        (oy + out.h as i64 - 1).div_euclid(s) + up,
-    ];
-    let bm = if p.blur { 2 } else { 0 };
-    let raw_r = grid_region(
-        px * s as f64,
-        [ga[0] - bm, ga[1] - bm],
-        [gb[0] + bm, gb[1] + bm],
-    );
-    let want_bent = p.bent_normal;
-    let want_hor = p.horizon_angles;
-    let [hx0, hy0] = height.region.world_px();
-    let hw = height.region.w as i64;
-    let hh = height.region.h as i64;
-    let height_at = |wx: i64, wy: i64| -> Option<f32> {
-        let (x, y) = (wx - hx0, wy - hy0);
-        if x < 0 || y < 0 || x >= hw || y >= hh {
+/// The distance (base pixels) a cell's slope is measured over: from the centre of pixel
+/// `(wx, wy)` to the centre of cell `(cx, cy)` of size `c` base pixels, plus `(c - 1) / 2`. For
+/// a single pixel this is the exact distance; for a larger cell the maximum lies on average about
+/// half a cell beyond its centre on rising ground, which the second term accounts for.
+pub fn cell_dist(wx: i64, wy: i64, cx: i64, cy: i64, c: i64) -> f32 {
+    let half = (c - 1) as f32 * 0.5;
+    let dx = (cx * c - wx) as f32 + half;
+    let dy = (cy * c - wy) as f32 + half;
+    (dx * dx + dy * dy).sqrt() + half
+}
+
+/// `floor(x)` as an integer, exact for finite `|x| < 2^62` (no libm call in the inner loop).
+#[inline]
+fn ifloor(x: f32) -> i64 {
+    let t = x as i64;
+    if (t as f32) > x { t - 1 } else { t }
+}
+
+fn steps_upto(r: f32) -> usize {
+    STEPS.iter().take_while(|s| s.dist_px <= r).count()
+}
+
+/// Relative tolerance of the check that the coarse pixel size is a whole multiple of the fine one.
+const RATIO_TOL: f64 = 1e-9;
+/// Depth sigma of the depth-aware blur and upsampling, in sample spacings: the weight of a
+/// neighbour falls to 1/2 at a height step of this many sample spacings (in metres).
+const DEPTH_SIGMA_SAMPLES: f64 = 2.0;
+/// Per-axis weights of the 5 x 5 blur: a 5-tap tent with half weight at the rim, which averages
+/// the 4 x 4 rotation pattern exactly.
+const BLUR_TAPS: [f32; 5] = [0.5, 1.0, 1.0, 1.0, 0.5];
+/// Half width of the blur in samples.
+const BLUR_RADIUS: i64 = 2;
+/// A bent normal shorter than this has no direction; the output is straight up.
+const MIN_NORMAL_LEN: f32 = 1e-12;
+
+/// Channels of a raw (and blurred) sample: sky visibility.
+const RAW_AO: usize = 0;
+/// 1 where the sample has a height, 0 where it has none.
+const RAW_VALID: usize = 1;
+/// The sample's height (metres), for the depth-aware weights.
+const RAW_HEIGHT: usize = 2;
+/// First of the 3 bent-normal channels (unnormalised), if requested.
+const RAW_BENT: usize = 3;
+
+/// The channels of a raw sample: [`RAW_AO`], [`RAW_VALID`], [`RAW_HEIGHT`], then the bent normal
+/// (3, if requested) and the [`FAR_DIRS`] horizon angles (if requested).
+#[derive(Clone, Copy)]
+struct RawLayout {
+    channels: usize,
+    bent: bool,
+    horizon: bool,
+    /// First horizon-angle channel.
+    horizon_channel: usize,
+}
+
+impl RawLayout {
+    fn new(p: &HorizonParams) -> Self {
+        let horizon_channel = RAW_BENT + if p.bent_normal { 3 } else { 0 };
+        RawLayout {
+            channels: horizon_channel + if p.horizon_angles { FAR_DIRS } else { 0 },
+            bent: p.bent_normal,
+            horizon: p.horizon_angles,
+            horizon_channel,
+        }
+    }
+
+    /// Writes the value of open ground (sky visibility 1, normal straight up, no horizon).
+    fn write_open_sky(&self, o: &mut [f32]) {
+        o.fill(0.0);
+        o[RAW_AO] = 1.0;
+        if self.bent {
+            o[RAW_BENT + 2] = 1.0;
+        }
+    }
+}
+
+/// The sample grid of one scan in world sample indices: sample `(gx, gy)` sits on world pixel
+/// `(gx * stride, gy * stride)`; `min ..= max` covers the output region.
+struct SampleGrid {
+    stride: i64,
+    min: [i64; 2],
+    max: [i64; 2],
+    /// Sample spacing in metres.
+    spacing_m: f64,
+}
+
+impl SampleGrid {
+    fn new(out: Region, p: &HorizonParams, px: f64) -> Self {
+        let s = p.stride() as i64;
+        let [ox, oy] = out.world_px();
+        let up = if s > 1 { 1 } else { 0 };
+        SampleGrid {
+            stride: s,
+            min: [ox.div_euclid(s), oy.div_euclid(s)],
+            max: [
+                (ox + out.w as i64 - 1).div_euclid(s) + up,
+                (oy + out.h as i64 - 1).div_euclid(s) + up,
+            ],
+            spacing_m: px * s as f64,
+        }
+    }
+
+    /// The grid region grown by `margin` samples on every side.
+    fn region(&self, margin: i64) -> Region {
+        grid_region(
+            self.spacing_m,
+            [self.min[0] - margin, self.min[1] - margin],
+            [self.max[0] + margin, self.max[1] + margin],
+        )
+    }
+}
+
+/// Finite fine heights by world pixel.
+struct HeightLookup<'a> {
+    data: &'a [f32],
+    x0: i64,
+    y0: i64,
+    w: i64,
+    h: i64,
+    channels: usize,
+}
+
+impl<'a> HeightLookup<'a> {
+    fn new(height: &'a Field) -> Self {
+        let [x0, y0] = height.region.world_px();
+        HeightLookup {
+            data: height.data(),
+            x0,
+            y0,
+            w: height.region.w as i64,
+            h: height.region.h as i64,
+            channels: height.channels as usize,
+        }
+    }
+
+    fn at(&self, wx: i64, wy: i64) -> Option<f32> {
+        let (x, y) = (wx - self.x0, wy - self.y0);
+        if x < 0 || y < 0 || x >= self.w || y >= self.h {
             return None;
         }
-        let v = height.data()[(y * hw + x) as usize * height.channels as usize];
+        let v = self.data[(y * self.w + x) as usize * self.channels];
         v.is_finite().then_some(v)
-    };
+    }
+}
 
-    // Raw samples: channels 0 ao, 1 valid, 2 height, 3..6 bent, then 8 horizon angles.
-    let nch = 3 + if want_bent { 3 } else { 0 } + if want_hor { FAR_DIRS } else { 0 };
-    let mut raw = Field::with_channels(FieldKind::Scalar, raw_r, nch as u8);
-    let hor_c = 3 + if want_bent { 3 } else { 0 };
-    let rw = raw_r.w as usize;
-    let [rx0, ry0] = raw_r.world_px();
-    par::for_rows_mut(&mut raw, |rows, band| {
-        if cancelled(cancel) {
-            return;
-        }
-        let mut near = vec![0.0f32; sc.near_n];
-        let mut far = [0.0f32; FAR_DIRS];
-        for (r, y) in rows.enumerate() {
-            let gy = ry0 + y as i64;
-            for x in 0..rw {
-                let gx = rx0 + x as i64;
-                let o = &mut band[(r * rw + x) * nch..(r * rw + x + 1) * nch];
-                let (wx, wy) = (gx * s, gy * s);
-                let Some(h0) = height_at(wx, wy) else {
-                    o.fill(0.0);
-                    o[0] = 1.0;
-                    if want_bent {
-                        o[5] = 1.0;
-                    }
-                    continue;
-                };
-                let rot = (gy & 3) as usize * 4 + (gx & 3) as usize;
-                sc.scan_point((wx, wy), rot, h0, &mut near, &mut far);
-                o[1] = 1.0;
-                o[2] = h0;
-                let mut ao = 0.0f32;
-                for sl in near.iter() {
-                    ao += 1.0 / (1.0 + sl * sl);
-                }
-                o[0] = ao / sc.near_n as f32;
-                if want_bent {
-                    let rot = (gy & 3) as usize * 4 + (gx & 3) as usize;
-                    let mut v = [0.0f32; 3];
-                    for (i, sl) in near.iter().enumerate() {
-                        let e = fmath::atan(*sl);
-                        let w = 1.0 / (1.0 + sl * sl);
-                        let tb = 0.5 * (e + std::f32::consts::FRAC_PI_2);
-                        let (sb, cb) = fmath::sin_cos(tb);
-                        let d = sc.near_dirs[rot][i];
-                        v[0] += w * cb * d[0];
-                        v[1] += w * cb * d[1];
-                        v[2] += w * sb;
-                    }
-                    o[3..6].copy_from_slice(&v);
-                }
-                if want_hor {
-                    let rot = (gy & 3) as usize * 4 + (gx & 3) as usize;
-                    let mut best = far;
-                    for (i, sl) in near.iter().enumerate() {
-                        let j = sc.near_to_far[rot][i] as usize;
-                        best[j] = best[j].max(*sl);
-                    }
-                    for (j, b) in best.iter().enumerate() {
-                        o[hor_c + j] = fmath::atan(*b);
-                    }
-                }
-            }
-        }
-    });
+/// Index of sample `(gx, gy)` into [`ROTATION_4X4`].
+#[inline]
+fn rotation_index(gx: i64, gy: i64) -> usize {
+    (gy & 3) as usize * 4 + (gx & 3) as usize
+}
+
+/// Runs the horizon scan on `out`.
+///
+/// `height` is the fine field (the tile plus [`HorizonParams::halo_px`] in tiles; the whole image
+/// in direct mode) and must cover `out` on the same grid. `coarse` is the coarse world field (its
+/// pixel size an integer multiple of the fine one, on the same world lattice). Without `coarse`
+/// the scan reaches at most `fine_radius_px`. Errors: bad settings, mismatched grids, cancel.
+pub fn horizon_scan(
+    height: &Field,
+    out: Region,
+    coarse: Option<&CoarseHeights>,
+    p: &HorizonParams,
+    cancel: Option<&AtomicBool>,
+) -> Result<HorizonOutput, NodeError> {
+    p.validate()?;
+    if !height.region.same_grid(&out) || out.is_empty() {
+        return Err(NodeError::Contract(
+            "horizon scan: output region not on the height field's grid".into(),
+        ));
+    }
+    let px = height.region.px;
+    let coarse = coarse_factor(coarse, px)?;
+    let fine = MaxPyramid::build_levels(height, 0, p.fine_level() as u32)?;
+    let scanner = Scanner::new(&fine, coarse, p, px)?;
+    let grid = SampleGrid::new(out, p, px);
+    let layout = RawLayout::new(p);
+    let heights = HeightLookup::new(height);
+
+    let blur_margin = if p.blur { BLUR_RADIUS } else { 0 };
+    let raw = scan_raw(&scanner, &grid, blur_margin, layout, &heights, cancel);
     if cancelled(cancel) {
         return Err(NodeError::Cancelled);
     }
-
-    // Depth sigma in metres.
-    let sigma = (2.0 * px * s as f64) as f32;
+    let sigma = (DEPTH_SIGMA_SAMPLES * px * grid.stride as f64) as f32;
     let blurred = if p.blur {
-        let br = grid_region(px * s as f64, ga, gb);
-        let mut b = Field::with_channels(FieldKind::Scalar, br, nch as u8);
-        let bw = br.w as usize;
-        let [bx0, by0] = br.world_px();
-        let rv = GridRef::new(&raw);
-        const W: [f32; 5] = [0.5, 1.0, 1.0, 1.0, 0.5];
-        par::for_rows_mut(&mut b, |rows, band| {
-            if cancelled(cancel) {
-                return;
-            }
-            let mut acc = vec![0.0f32; nch];
-            for (r, y) in rows.enumerate() {
-                let gy = by0 + y as i64;
-                for x in 0..bw {
-                    let gx = bx0 + x as i64;
-                    let o = &mut band[(r * bw + x) * nch..(r * bw + x + 1) * nch];
-                    let c = rv.at(gx, gy);
-                    if c[1] == 0.0 {
-                        o.copy_from_slice(c);
-                        continue;
-                    }
-                    let hc = c[2];
-                    acc.fill(0.0);
-                    let mut wsum = 0.0f32;
-                    for (j, wy) in W.iter().enumerate() {
-                        for (i, wx) in W.iter().enumerate() {
-                            let n = rv.at(gx + i as i64 - 2, gy + j as i64 - 2);
-                            if n[1] == 0.0 {
-                                continue;
-                            }
-                            let dh = (n[2] - hc) / sigma;
-                            let w = wx * wy / (1.0 + dh * dh);
-                            wsum += w;
-                            acc[0] += w * n[0];
-                            if want_bent {
-                                for k in 3..6 {
-                                    acc[k] += w * n[k];
-                                }
-                            }
-                        }
-                    }
-                    o.copy_from_slice(c);
-                    o[0] = acc[0] / wsum;
-                    if want_bent {
-                        for k in 3..6 {
-                            o[k] = acc[k] / wsum;
-                        }
-                    }
-                }
-            }
-        });
-        b
+        blur_raw(&raw, &grid, layout, sigma, cancel)
     } else {
         raw
     };
     if cancelled(cancel) {
         return Err(NodeError::Cancelled);
     }
+    Ok(upsample(&blurred, out, &grid, layout, &heights, sigma))
+}
 
-    // Upsample (depth-aware bilinear) onto the output.
+/// The coarse field with its pixel size as a whole multiple of the fine pixel size `px`.
+fn coarse_factor(
+    coarse: Option<&CoarseHeights>,
+    px: f64,
+) -> Result<Option<(&CoarseHeights, i64)>, NodeError> {
+    let Some(c) = coarse else {
+        return Ok(None);
+    };
+    let ratio = c.heights.region.px / px;
+    let f = ratio.round();
+    if !(f >= 1.0 && (ratio - f).abs() < RATIO_TOL * f) {
+        return Err(NodeError::Contract(format!(
+            "horizon scan: coarse pixel size {} is not a whole multiple of {px}",
+            c.heights.region.px
+        )));
+    }
+    Ok(Some((c, f as i64)))
+}
+
+/// Scans every sample of the grid grown by `margin` samples (see [`RawLayout`] for the
+/// channels).
+fn scan_raw(
+    scanner: &Scanner,
+    grid: &SampleGrid,
+    margin: i64,
+    layout: RawLayout,
+    heights: &HeightLookup,
+    cancel: Option<&AtomicBool>,
+) -> Field {
+    let raw_region = grid.region(margin);
+    let raw_channels = layout.channels;
+    let mut raw = Field::with_channels(FieldKind::Scalar, raw_region, raw_channels as u8);
+    let rw = raw_region.w as usize;
+    let [rx0, ry0] = raw_region.world_px();
+    let s = grid.stride;
+    par::for_rows_mut(&mut raw, |rows, band| {
+        if cancelled(cancel) {
+            return;
+        }
+        let mut near = vec![0.0f32; scanner.near_n];
+        let mut far = [0.0f32; FAR_DIRS];
+        for (r, y) in rows.enumerate() {
+            let gy = ry0 + y as i64;
+            for x in 0..rw {
+                let gx = rx0 + x as i64;
+                let i = r * rw + x;
+                let o = &mut band[i * raw_channels..(i + 1) * raw_channels];
+                let (wx, wy) = (gx * s, gy * s);
+                let Some(h0) = heights.at(wx, wy) else {
+                    layout.write_open_sky(o);
+                    continue;
+                };
+                let rot = rotation_index(gx, gy);
+                scanner.scan_point((wx, wy), rot, h0, &mut near, &mut far);
+                write_raw_sample(scanner, layout, o, rot, h0, &near, &far);
+            }
+        }
+    });
+    raw
+}
+
+/// Writes the raw channels of one sample from its near and far slopes.
+fn write_raw_sample(
+    scanner: &Scanner,
+    layout: RawLayout,
+    o: &mut [f32],
+    rot: usize,
+    h0: f32,
+    near: &[f32],
+    far: &[f32; FAR_DIRS],
+) {
+    o[RAW_VALID] = 1.0;
+    o[RAW_HEIGHT] = h0;
+    let mut ao = 0.0f32;
+    for sl in near.iter() {
+        ao += 1.0 / (1.0 + sl * sl);
+    }
+    o[RAW_AO] = ao / scanner.near_n as f32;
+    if layout.bent {
+        let mut v = [0.0f32; 3];
+        for (i, sl) in near.iter().enumerate() {
+            let e = fmath::atan(*sl);
+            let w = 1.0 / (1.0 + sl * sl);
+            let tb = 0.5 * (e + std::f32::consts::FRAC_PI_2);
+            let (sb, cb) = fmath::sin_cos(tb);
+            let d = scanner.near_dirs[rot][i];
+            v[0] += w * cb * d[0];
+            v[1] += w * cb * d[1];
+            v[2] += w * sb;
+        }
+        o[RAW_BENT..RAW_BENT + 3].copy_from_slice(&v);
+    }
+    if layout.horizon {
+        let mut best = *far;
+        for (i, sl) in near.iter().enumerate() {
+            let j = scanner.near_to_far[rot][i] as usize;
+            best[j] = best[j].max(*sl);
+        }
+        for (j, b) in best.iter().enumerate() {
+            o[layout.horizon_channel + j] = fmath::atan(*b);
+        }
+    }
+}
+
+/// The depth-aware 5 x 5 blur of the sky visibility and the bent normal on the sample grid.
+fn blur_raw(
+    raw: &Field,
+    grid: &SampleGrid,
+    layout: RawLayout,
+    sigma: f32,
+    cancel: Option<&AtomicBool>,
+) -> Field {
+    let raw_channels = layout.channels;
+    let br = grid.region(0);
+    let mut b = Field::with_channels(FieldKind::Scalar, br, raw_channels as u8);
+    let bw = br.w as usize;
+    let [bx0, by0] = br.world_px();
+    let raw_view = GridRef::new(raw);
+    par::for_rows_mut(&mut b, |rows, band| {
+        if cancelled(cancel) {
+            return;
+        }
+        let mut acc = vec![0.0f32; raw_channels];
+        for (r, y) in rows.enumerate() {
+            let gy = by0 + y as i64;
+            for x in 0..bw {
+                let gx = bx0 + x as i64;
+                let i = r * bw + x;
+                let o = &mut band[i * raw_channels..(i + 1) * raw_channels];
+                let c = raw_view.at(gx, gy);
+                if c[RAW_VALID] == 0.0 {
+                    o.copy_from_slice(c);
+                    continue;
+                }
+                let hc = c[RAW_HEIGHT];
+                acc.fill(0.0);
+                let mut wsum = 0.0f32;
+                for (j, wy) in BLUR_TAPS.iter().enumerate() {
+                    for (i, wx) in BLUR_TAPS.iter().enumerate() {
+                        let n =
+                            raw_view.at(gx + i as i64 - BLUR_RADIUS, gy + j as i64 - BLUR_RADIUS);
+                        if n[RAW_VALID] == 0.0 {
+                            continue;
+                        }
+                        let dh = (n[RAW_HEIGHT] - hc) / sigma;
+                        let w = wx * wy / (1.0 + dh * dh);
+                        wsum += w;
+                        acc[RAW_AO] += w * n[RAW_AO];
+                        if layout.bent {
+                            for k in RAW_BENT..RAW_BENT + 3 {
+                                acc[k] += w * n[k];
+                            }
+                        }
+                    }
+                }
+                o.copy_from_slice(c);
+                o[RAW_AO] = acc[RAW_AO] / wsum;
+                if layout.bent {
+                    for k in RAW_BENT..RAW_BENT + 3 {
+                        o[k] = acc[k] / wsum;
+                    }
+                }
+            }
+        }
+    });
+    b
+}
+
+/// Depth-aware bilinear upsampling of the sample grid onto the output region.
+fn upsample(
+    blurred: &Field,
+    out: Region,
+    grid: &SampleGrid,
+    layout: RawLayout,
+    heights: &HeightLookup,
+    sigma: f32,
+) -> HorizonOutput {
     let mut ao = Field::new(FieldKind::Mask, out);
     ao.unit = Unit::Ratio;
-    let mut bent = want_bent.then(|| Field::with_channels(FieldKind::Scalar, out, 3));
-    let mut hor = want_hor.then(|| {
+    let mut bent = layout
+        .bent
+        .then(|| Field::with_channels(FieldKind::Scalar, out, 3));
+    let mut hor = layout.horizon.then(|| {
         let mut f = Field::with_channels(FieldKind::Scalar, out, FAR_DIRS as u8);
         f.unit = Unit::Radians;
         f
@@ -772,15 +991,17 @@ pub fn horizon_scan(
     if let Some(h) = hor.as_mut() {
         outs.push(h);
     }
+    let [ox, oy] = out.world_px();
     let ow = out.w as usize;
-    let bv = GridRef::new(&blurred);
+    let s = grid.stride;
+    let blurred_view = GridRef::new(blurred);
     par::for_rows_mut_n(&mut outs, |rows, bands| {
-        let mut acc = vec![0.0f32; nch];
+        let mut acc = vec![0.0f32; layout.channels];
         for (r, y) in rows.enumerate() {
             let wy = oy + y as i64;
             for x in 0..ow {
                 let wx = ox + x as i64;
-                let hp = height_at(wx, wy).unwrap_or(0.0);
+                let pixel_height = heights.at(wx, wy).unwrap_or(0.0);
                 let gx0 = wx.div_euclid(s);
                 let gy0 = wy.div_euclid(s);
                 let tx = wx.rem_euclid(s) as f32 / s as f32;
@@ -793,11 +1014,11 @@ pub fn horizon_scan(
                         if wb == 0.0 {
                             continue;
                         }
-                        let n = bv.at(gx0 + i as i64, gy0 + j as i64);
-                        if n[1] == 0.0 {
+                        let n = blurred_view.at(gx0 + i as i64, gy0 + j as i64);
+                        if n[RAW_VALID] == 0.0 {
                             continue;
                         }
-                        let dh = (n[2] - hp) / sigma;
+                        let dh = (n[RAW_HEIGHT] - pixel_height) / sigma;
                         let w = wb / (1.0 + dh * dh);
                         wsum += w;
                         for (a, v) in acc.iter_mut().zip(n) {
@@ -805,43 +1026,44 @@ pub fn horizon_scan(
                         }
                     }
                 }
-                let i = r * ow + x;
                 if wsum > 0.0 {
                     for a in acc.iter_mut() {
                         *a /= wsum;
                     }
                 } else {
-                    acc.fill(0.0);
-                    acc[0] = 1.0;
-                    if want_bent {
-                        acc[5] = 1.0;
-                    }
+                    layout.write_open_sky(&mut acc);
                 }
-                bands[0][i] = acc[0].clamp(0.0, 1.0);
-                let mut k = 1;
-                if want_bent {
-                    let v = [acc[3], acc[4], acc[5]];
-                    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                    let n = if l > 1e-12 {
-                        [v[0] / l, v[1] / l, v[2] / l]
-                    } else {
-                        [0.0, 0.0, 1.0]
-                    };
-                    bands[k][i * 3..i * 3 + 3].copy_from_slice(&n);
-                    k += 1;
-                }
-                if want_hor {
-                    bands[k][i * FAR_DIRS..(i + 1) * FAR_DIRS]
-                        .copy_from_slice(&acc[hor_c..hor_c + FAR_DIRS]);
-                }
+                write_output_pixel(&acc, layout, r * ow + x, bands);
             }
         }
     });
-    Ok(HorizonOutput {
+    HorizonOutput {
         ao,
         bent_normal: bent,
         horizon: hor,
-    })
+    }
+}
+
+/// Writes output pixel `i` from its upsampled raw channels `acc`: the clamped sky visibility,
+/// the normalised bent normal and the horizon angles, each into its own band.
+fn write_output_pixel(acc: &[f32], layout: RawLayout, i: usize, bands: &mut [&mut [f32]]) {
+    bands[0][i] = acc[RAW_AO].clamp(0.0, 1.0);
+    let mut k = 1;
+    if layout.bent {
+        let v = [acc[RAW_BENT], acc[RAW_BENT + 1], acc[RAW_BENT + 2]];
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let n = if l > MIN_NORMAL_LEN {
+            [v[0] / l, v[1] / l, v[2] / l]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        bands[k][i * 3..i * 3 + 3].copy_from_slice(&n);
+        k += 1;
+    }
+    if layout.horizon {
+        let c = layout.horizon_channel;
+        bands[k][i * FAR_DIRS..(i + 1) * FAR_DIRS].copy_from_slice(&acc[c..c + FAR_DIRS]);
+    }
 }
 
 fn grid_region(px: f64, a: [i64; 2], b: [i64; 2]) -> Region {

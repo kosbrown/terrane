@@ -205,17 +205,94 @@ fn corner_list(idx: &[usize; 4], wts: &[f32; 4], out: &mut Vec<(usize, f32)>) {
     out.extend(idx.iter().copied().zip(wts.iter().copied()));
 }
 
-#[allow(clippy::too_many_arguments)]
-fn trace(
+/// Gain of the slope on the squared speed of a droplet per step.
+const SPEED_GAIN: f32 = 4.0;
+
+/// A cut in the loose layer takes at most this share of the loose material under the brush.
+const LOOSE_TAKE_SHARE: f32 = 0.5;
+
+/// `h` at the bilinear corners `idx` with the weights `wts`.
+#[inline]
+fn bilinear(h: &[f32], idx: &[usize; 4], wts: &[f32; 4]) -> f32 {
+    h[idx[0]] * wts[0] + h[idx[1]] * wts[1] + h[idx[2]] * wts[2] + h[idx[3]] * wts[3]
+}
+
+/// A droplet position: cell and fraction (pixel centres at +0.5).
+#[derive(Clone, Copy)]
+struct Pos {
+    cx: i64,
+    cy: i64,
+    fx: f32,
+    fy: f32,
+}
+
+/// The cells and weights that a deposit or a cut at `at` touches, into `bw`: the brush when
+/// `use_brush`, else the bilinear corners `idx`, `wts`. False when the brush leaves the work
+/// region (in the halo only).
+fn footprint(
     s: &Surf,
     cfg: &DropCfg,
-    px: f32,
-    mut cx: i64,
-    mut cy: i64,
-    mut fx: f32,
-    mut fy: f32,
+    use_brush: bool,
+    at: Pos,
+    (idx, wts): (&[usize; 4], &[f32; 4]),
+    bw: &mut Vec<(usize, f32)>,
+) -> bool {
+    if use_brush {
+        brush(s, at.cx, at.cy, at.fx, at.fy, cfg.brush, bw)
+    } else {
+        corner_list(idx, wts, bw);
+        true
+    }
+}
+
+/// Deposit `amt` metres over the footprint `bw`. Returns the deposited amount.
+fn deposit_step(s: &Surf, bw: &[(usize, f32)], amt: f32, out: &mut Contrib) -> f32 {
+    let mut put = 0.0f32;
+    for &(i, w) in bw {
+        let a = amt * w * s.dep(i);
+        out.dh.push((i as u32, a));
+        put += a;
+    }
+    out.deposited += put as f64;
+    put
+}
+
+/// Cut up to `amt` metres from the footprint `bw`, never below `floor` (the height the
+/// droplet moves to). With Loose only, the cut takes only the loose layer, in shares of its
+/// depth under the footprint. Returns the amount taken.
+fn erode_step(
+    s: &Surf,
+    cfg: &DropCfg,
+    bw: &mut [(usize, f32)],
+    mut amt: f32,
+    floor: f32,
     out: &mut Contrib,
-) {
+) -> f32 {
+    if let Some(l) = s.loose.filter(|_| cfg.loose_only) {
+        let avail: f32 = bw.iter().map(|&(i, w)| w * l[i].max(0.0)).sum();
+        amt = amt.min(LOOSE_TAKE_SHARE * avail);
+        if avail > 0.0 {
+            for e in bw.iter_mut() {
+                e.1 = e.1 * l[e.0].max(0.0) / avail;
+            }
+        }
+    }
+    let mut taken = 0.0f32;
+    if amt > 0.0 {
+        for &(i, w) in bw.iter() {
+            let a = (amt * w * s.cut(i)).min((s.h[i] - floor).max(0.0));
+            if a > 0.0 {
+                out.dh.push((i as u32, -a));
+                taken += a;
+            }
+        }
+    }
+    out.eroded += taken as f64;
+    taken
+}
+
+fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
+    let mut at = start;
     let (mut dx, mut dy) = (0.0f32, 0.0f32);
     let mut speed = 1.0f32;
     let mut water = 1.0f32;
@@ -225,11 +302,11 @@ fn trace(
     let mut bw: Vec<(usize, f32)> = Vec::new();
     let mut last: Option<([usize; 4], [f32; 4])> = None;
     for _ in 0..cfg.steps {
-        let Some((idx, wts, tx, ty)) = corners(s, cx, cy, fx, fy) else {
+        let Some((idx, wts, tx, ty)) = corners(s, at.cx, at.cy, at.fx, at.fy) else {
             return; // left the work region: the load is lost
         };
         let hh = [s.h[idx[0]], s.h[idx[1]], s.h[idx[2]], s.h[idx[3]]];
-        let h0 = hh[0] * wts[0] + hh[1] * wts[1] + hh[2] * wts[2] + hh[3] * wts[3];
+        let h0 = bilinear(s.h, &idx, &wts);
         let gx = ((hh[1] - hh[0]) * (1.0 - ty) + (hh[3] - hh[2]) * ty) / px;
         let gy = ((hh[2] - hh[0]) * (1.0 - tx) + (hh[3] - hh[1]) * tx) / px;
         dx = dx * cfg.inertia - gx * (1.0 - cfg.inertia);
@@ -243,108 +320,61 @@ fn trace(
         out.dens
             .push((idx[0] as u32, water, dx * water, dy * water));
         // move one pixel
-        let nfx = fx + dx;
-        let nfy = fy + dy;
+        let nfx = at.fx + dx;
+        let nfy = at.fy + dy;
         let (sx, sy) = (nfx.floor(), nfy.floor());
-        let (ncx, ncy) = (cx + sx as i64, cy + sy as i64);
-        let (nfx, nfy) = (nfx - sx, nfy - sy);
-        let Some((nidx, nwts, _, _)) = corners(s, ncx, ncy, nfx, nfy) else {
+        let next = Pos {
+            cx: at.cx + sx as i64,
+            cy: at.cy + sy as i64,
+            fx: nfx - sx,
+            fy: nfy - sy,
+        };
+        let Some((nidx, nwts, _, _)) = corners(s, next.cx, next.cy, next.fx, next.fy) else {
             return;
         };
-        let h1 = s.h[nidx[0]] * nwts[0]
-            + s.h[nidx[1]] * nwts[1]
-            + s.h[nidx[2]] * nwts[2]
-            + s.h[nidx[3]] * nwts[3];
+        let h1 = bilinear(s.h, &nidx, &nwts);
         let dh = h1 - h0;
         let slope = -dh / px;
         let cap = slope.max(cfg.min_slope) * speed * water * cfg.capacity * px;
         if sed > cap || dh > 0.0 {
-            if cfg.deposit > 0.0 {
-                let amt = if dh > 0.0 {
-                    dh.min(sed)
-                } else {
-                    (sed - cap) * cfg.deposit
-                };
-                if amt > 0.0 {
-                    if use_brush {
-                        if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
-                            return;
-                        }
-                    } else {
-                        corner_list(&idx, &wts, &mut bw);
-                    }
-                    let mut put = 0.0f32;
-                    for &(i, w) in &bw {
-                        let a = amt * w * s.dep(i);
-                        out.dh.push((i as u32, a));
-                        put += a;
-                    }
-                    out.deposited += put as f64;
-                    sed -= put;
+            let amt = if dh > 0.0 {
+                dh.min(sed)
+            } else {
+                (sed - cap) * cfg.deposit
+            };
+            if cfg.deposit > 0.0 && amt > 0.0 {
+                if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+                    return;
                 }
+                sed -= deposit_step(s, &bw, amt, out);
             }
         } else {
-            let mut amt = ((cap - sed) * cfg.erode).min(-dh).min(max_cut);
+            let amt = ((cap - sed) * cfg.erode).min(-dh).min(max_cut);
             if amt > 0.0 {
-                if use_brush {
-                    if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
-                        return; // the brush leaves the work region (halo only)
-                    }
-                } else {
-                    corner_list(&idx, &wts, &mut bw);
+                if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+                    return;
                 }
-                let loose = s.loose.filter(|_| cfg.loose_only);
-                if let Some(l) = loose {
-                    // only the loose layer: shares by the loose depth under the brush
-                    let avail: f32 = bw.iter().map(|&(i, w)| w * l[i].max(0.0)).sum();
-                    amt = amt.min(0.5 * avail);
-                    if avail > 0.0 {
-                        for e in bw.iter_mut() {
-                            e.1 = e.1 * l[e.0].max(0.0) / avail;
-                        }
-                    }
-                }
-                // never cut a pixel below the point the droplet moves to
-                let floor = h1;
-                let mut taken = 0.0f32;
-                if amt > 0.0 {
-                    for &(i, w) in &bw {
-                        let a = (amt * w * s.cut(i)).min((s.h[i] - floor).max(0.0));
-                        if a > 0.0 {
-                            out.dh.push((i as u32, -a));
-                            taken += a;
-                        }
-                    }
-                }
-                amt = taken;
-                out.eroded += amt as f64;
-                sed += amt;
+                sed += erode_step(s, cfg, &mut bw, amt, h1, out);
             }
         }
-        speed = (speed * speed + slope * 4.0).max(0.0).sqrt().min(MAX_SPEED);
+        speed = (speed * speed + slope * SPEED_GAIN)
+            .max(0.0)
+            .sqrt()
+            .min(MAX_SPEED);
         water *= 1.0 - cfg.evaporate;
-        cx = ncx;
-        cy = ncy;
-        fx = nfx;
-        fy = nfy;
+        at = next;
         last = Some((nidx, nwts));
     }
+    // the rest of the load spreads over the footprint (no mound at the end of a path)
     if cfg.deposit > 0.0
         && sed > 0.0
         && let Some((idx, wts)) = last
     {
-        if use_brush {
-            // the rest of the load spreads over the brush (no mound at the end of a path)
-            if !brush(s, cx, cy, fx, fy, cfg.brush, &mut bw) {
-                return;
-            }
-            for &(i, w) in &bw {
-                out.dh.push((i as u32, sed * w));
-            }
-        } else {
-            for c in 0..4 {
-                out.dh.push((idx[c] as u32, sed * wts[c]));
-            }
+        if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+            return;
+        }
+        for &(i, w) in &bw {
+            out.dh.push((i as u32, sed * w));
         }
         out.deposited += sed as f64;
     }
@@ -394,7 +424,13 @@ fn droplet_pass(
                 }
                 let fx = hash::hash_unit(cfg.seed, SALT_JX, wx, wy, round);
                 let fy = hash::hash_unit(cfg.seed, SALT_JY, wx, wy, round);
-                trace(surf, cfg, px, wx - ox, wy - oy, fx, fy, &mut c);
+                let start = Pos {
+                    cx: wx - ox,
+                    cy: wy - oy,
+                    fx,
+                    fy,
+                };
+                trace(surf, cfg, px, start, &mut c);
             }
         }
         c

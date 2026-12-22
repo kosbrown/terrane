@@ -1,5 +1,12 @@
 //! terrane-gpu: the GPU compute runtime (plan 2.10). Depends on core and wgpu, no egui.
-//! Module list by E0a.
+//!
+//! - [`adapter`], [`caps`], [`heap`]: adapter list and choice, capability record, heap sizes.
+//! - [`device`], [`error`], [`recover`], [`watchdog`]: the compute device, error mapping, device
+//!   loss and the job watchdog.
+//! - [`executor`], [`pool`], [`readback`]: the `GpuExecutor` on wgpu, its buffer pool and the
+//!   readback.
+//! - [`selftest`], [`calibrate`], [`store`]: the self-test, the cost calibration and their store.
+//! - [`fault`]: fault injection for tests.
 
 pub mod adapter;
 pub mod calibrate;

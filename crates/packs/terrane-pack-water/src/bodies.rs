@@ -8,38 +8,58 @@
 //!   shapes as outlets gives the lake table (each lake at its spill level); lakes shallower or
 //!   smaller than the limits are dropped. Receivers (Rho8) and drainage area (weighted by
 //!   `rain`) give the stream polylines; the overflow of every lake held by the dam is traced
-//!   downstream as a stream; MFD accumulation gives the `flow` map.
+//!   downstream as a stream; MFD accumulation gives the `flow` map. Its exponent law is the
+//!   parameter Flow spread (HR8): Adaptive (default) sets the exponent of each cell from its
+//!   steepest downslope gradient (Qin, Zhu, Pei, Li, Zhou and Yang 2007, IJGIS 21(4)), so the
+//!   flow keeps together on slopes and spreads on plains; Fixed uses exponent 1.1 everywhere
+//!   (Freeman 1991; the result before HR8). Only the `flow` output depends on it.
 //! - `eval` (tile phase): the constrained local flood of [`crate::flood`] decides, per fine
 //!   pixel, which body it belongs to; forced lakes are pointwise; streams are drawn from their
 //!   polylines with a width that grows with the drainage area; the shore distance is a banded
 //!   signed distance to the standing water.
 //!
+//! **Flood** (HR10) chooses the standing water besides the sea and the lake shapes:
+//!
+//! - *Fill basins* (default): every hollow of the priority-flood fills to its spill level, as
+//!   above.
+//! - *From point*: only the hollow (priority-flood lake) under the flood point fills, to its
+//!   spill level, whatever its size; a point on no hollow gives no lake and a warning.
+//! - *Below level*: all ground below the flood level is water, pointwise; with *Only joined to
+//!   the edge* only the ground joined to the map edge below the level (a body of the
+//!   constrained local flood, like the sea).
+//! - *Smooth over mask*: inside the flood mask the water surface is the Laplace surface through
+//!   the ground heights on the mask border (solved at S by `ops::laplace`, a multigrid solve);
+//!   water where that surface is above the ground. This smooths lakes over rough ground, for
+//!   example a painted lake on a noisy plain.
+//!
 //! Reduced (plan): static fill, no time-stepped flow.
 
 use crate::common::{
     band_cover, chaikin, crop_vec, field_of, height_on, input, mask_on, mask_set, metres, number,
-    on_region, sim_res_param,
+    on_region, par_pixels, sim_res_param,
 };
 use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
 use glam::DVec2;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::distance::{halo_px as band_halo_px, signed_edt_banded};
-use terrane_core::ops::flow::priority_flood::{Grid, NONE, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{HashKey, MFD_EXPONENT, Router, mfd, route};
-use terrane_core::ops::flow::streams::extract;
+use terrane_core::ops::flow::priority_flood::{Flooded, Grid, NONE, Outlets, priority_flood};
+use terrane_core::ops::flow::routing::{
+    HashKey, MFD_EXPONENT, MfdExponent, Receivers, Router, mfd_with, route,
+};
+use terrane_core::ops::flow::streams::{Streams, extract};
 use terrane_core::ops::fmath;
+use terrane_core::ops::laplace::{self, LaplaceCfg};
 use terrane_core::ops::par;
 use terrane_core::ops::resample::sample_bilinear;
 use terrane_core::ops::sdf::{Polyline, SegmentGrid};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{PathSet, draw_tolerance};
-use terrane_core::region::Region;
+use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Largest shore band in pixels (the halo pays for it).
@@ -54,12 +74,35 @@ pub const STREAM_Q_MAX: f64 = 256.0;
 pub const TYPE_RIVER: f32 = 1.0;
 pub const TYPE_LAKE: f32 = 2.0;
 pub const TYPE_SEA: f32 = 3.0;
+/// Default flood point: the centre of the default 16,384 m world.
+pub const DEFAULT_FLOOD_POINT_M: [f64; 2] = [8192.0, 8192.0];
+/// Largest error of the Laplace water surface (metres); finer than the f32 steps of heights of
+/// a few thousand metres is not useful.
+pub const SURFACE_TOLERANCE_M: f32 = 5e-3;
+/// Most V-cycles of the Laplace water surface (the error shrinks by about 0.4 per cycle).
+pub const SURFACE_MAX_CYCLES: u32 = 60;
+/// A flood mask value at or above this is inside the mask.
+pub const MASK_INSIDE: f32 = 0.5;
 
 static SEA_MODES: &[(&str, &str)] = &[
     ("world", "World sea level"),
     ("custom", "Custom level"),
     ("none", "No sea"),
 ];
+
+static FLOOD_OPTIONS: &[(&str, &str)] = &[
+    ("fill", "Fill basins"),
+    ("point", "From point"),
+    ("level", "Below level"),
+    ("mask", "Smooth over mask"),
+];
+
+const fn flood_is(id: &'static str) -> Cond {
+    Cond::Is {
+        param: "flood",
+        value: CondValue::Enum(id),
+    }
+}
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -81,6 +124,40 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Sea")
     .help("The sea level when Sea is set to Custom level."),
+    ParamSpec::new(
+        "flood",
+        "Flood",
+        ParamKind::Enum {
+            options: FLOOD_OPTIONS,
+            default: "fill",
+        },
+    )
+    .group("Lakes")
+    .help("Which ground holds standing water besides the sea and the lake shapes. Fill basins: every hollow fills up to its lowest pass. From point: only the hollow under the flood point fills, up to its pass. Below level: ground below the flood level is water. Smooth over mask: inside the flood mask the water surface is a smooth surface spanned by the ground on the mask's border."),
+    ParamSpec::new(
+        "flood_point",
+        "Flood point",
+        ParamKind::Vec2 {
+            default: DEFAULT_FLOOD_POINT_M,
+        },
+    )
+    .group("Lakes")
+    .visible_when(flood_is("point"))
+    .help("The point whose hollow fills, in world metres (x, y). A point on a slope or a pass fills nothing."),
+    metres(
+        "flood_level",
+        "Flood level",
+        (-20_000.0, 20_000.0),
+        (-200.0, 1000.0),
+        100.0,
+    )
+    .group("Lakes")
+    .visible_when(flood_is("level"))
+    .help("Ground below this height is water."),
+    ParamSpec::new("flood_edge", "Only joined to the edge", ParamKind::Bool { default: false })
+        .group("Lakes")
+        .visible_when(flood_is("level"))
+        .help("On: only low ground joined to the map edge below the flood level is water; enclosed hollows stay dry. Off: all ground below the level is water."),
     metres(
         "min_depth",
         "Smallest lake depth",
@@ -89,6 +166,7 @@ static PARAMS: &[ParamSpec] = &[
         0.5,
     )
     .group("Lakes")
+    .visible_when(flood_is("fill"))
     .help("Hollows shallower than this stay dry."),
     number(
         "min_area",
@@ -98,6 +176,7 @@ static PARAMS: &[ParamSpec] = &[
         0.02,
     )
     .group("Lakes")
+    .visible_when(flood_is("fill"))
     .help("Hollows smaller than this many square kilometres stay dry."),
     metres(
         "shape_depth",
@@ -129,6 +208,16 @@ static PARAMS: &[ParamSpec] = &[
     metres("stream_depth", "Stream depth", (0.0, 50.0), (0.1, 3.0), 0.8)
         .group("Streams")
         .help("Water depth of a stream where it starts."),
+    ParamSpec::new(
+        "flow_spread",
+        "Flow spread",
+        ParamKind::Enum {
+            options: FLOW_SPREADS,
+            default: "adaptive",
+        },
+    )
+    .group("Streams")
+    .help("How water divides among the lower neighbours in the Flow map. Adaptive: the steeper the ground, the more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: the same moderate spread everywhere (the result before this option existed)."),
     metres(
         "shore_band",
         "Shore band",
@@ -141,17 +230,24 @@ static PARAMS: &[ParamSpec] = &[
     sim_res_param(),
 ];
 
+/// Options of `flow_spread` (HR8; names in docs/names.md).
+static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
 pub static SPEC: NodeSpec = NodeSpec {
+    // 2: HR8, adaptive MFD exponent of the `flow` output by default.
+    impl_version: 2,
     help: "Fills hollows with lakes, low ground by the edge with sea, and draws streams where \
            water collects. Lakes end at their real shore and fill only up to their lowest \
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
-           force a lake inside each shape.",
+           force a lake inside each shape. Flood picks other ways to place water: the hollow \
+           under one point, all ground below a level, or a smooth surface over a painted mask.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("dam", "Dam", PortKind::Height).optional(),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
+        InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -182,9 +278,37 @@ pub static SPEC: NodeSpec = NodeSpec {
     ..NodeSpec::new("water.water_bodies", "Water Bodies", "water")
 };
 
+/// The `flood` option: which ground holds standing water besides the sea and the shapes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Flood {
+    /// Every priority-flood hollow that passes the limits (the behaviour before HR10).
+    FillBasins,
+    /// Only the hollow under this world point (metres).
+    FromPoint(DVec2),
+    /// Ground below `level`; with `joined_to_edge` only where joined to the map edge.
+    BelowLevel { level: f32, joined_to_edge: bool },
+    /// The Laplace surface over the `flood_mask` input.
+    SmoothOverMask,
+}
+
+impl Flood {
+    pub fn from_params(p: &Params) -> Result<Self, NodeError> {
+        Ok(match p.choice("flood")? {
+            "point" => Flood::FromPoint(p.vec2("flood_point")?),
+            "level" => Flood::BelowLevel {
+                level: p.float32("flood_level")?,
+                joined_to_edge: p.bool("flood_edge")?,
+            },
+            "mask" => Flood::SmoothOverMask,
+            _ => Flood::FillBasins,
+        })
+    }
+}
+
 /// Settings read from the params.
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
+    pub flood: Flood,
     /// `None` = no sea.
     pub sea_level: Option<f32>,
     pub min_depth: f32,
@@ -194,6 +318,8 @@ pub struct Settings {
     pub stream_width: f64,
     pub stream_depth: f64,
     pub shore_band: f64,
+    /// MFD exponent law of the `flow` output.
+    pub flow_spread: MfdExponent,
 }
 
 impl Settings {
@@ -204,6 +330,7 @@ impl Settings {
             _ => Some(world_sea),
         };
         Ok(Self {
+            flood: Flood::from_params(p)?,
             sea_level,
             min_depth: p.float32("min_depth")?.max(0.0),
             min_area_m2: p.float("min_area")?.max(0.0) * 1e6,
@@ -212,6 +339,10 @@ impl Settings {
             stream_width: p.float("stream_width")?.max(0.01),
             stream_depth: p.float("stream_depth")?.max(0.0),
             shore_band: p.float("shore_band")?.max(1e-3),
+            flow_spread: match p.choice("flow_spread")? {
+                "fixed" => MfdExponent::Fixed(MFD_EXPONENT),
+                _ => MfdExponent::ADAPTIVE,
+            },
         })
     }
 
@@ -250,12 +381,16 @@ pub struct WaterState {
     pub dam_lakes: usize,
     /// Overflow traces of dam lakes (world metres), for tests and statistics.
     pub overflows: Vec<Vec<DVec2>>,
+    /// Smooth over mask: the Laplace water surface at S (the ground outside the mask).
+    pub flood_surface: Option<Arc<Field>>,
 }
 
 impl SimState for WaterState {
     fn bytes(&self) -> u64 {
         let n = self.coarse.label.len() as u64;
-        n * (4 + 4 * flood::CANDS as u64 + 1 + 4) + self.flow.bytes()
+        n * (4 + 4 * flood::CANDS as u64 + 1 + 4)
+            + self.flow.bytes()
+            + self.flood_surface.as_ref().map_or(0, |f| f.bytes())
     }
 }
 
@@ -343,6 +478,25 @@ pub fn sea_cells(h: &[f32], grid: Grid, level: f32) -> Vec<bool> {
     sea
 }
 
+/// Cells per chunk of the parallel loops over the cells of S.
+const CHUNK: usize = 4096;
+
+/// Resolution (pixels across the world) of the lattice that keys the Rho8 routing numbers: the
+/// same lattice as the base level of Hydraulic Erosion, so both find the same main drainage.
+const ROUTING_BASE_RES: u32 = 512;
+
+/// Dam height (m) at the outlet of a lake from which the lake counts as held by the dam.
+const DAM_MIN_M: f32 = 0.01;
+
+/// Chaikin rounds that smooth the stream and overflow polylines.
+const STREAM_CHAIKIN_ROUNDS: u32 = 2;
+
+/// Longest overflow trace of a dam lake, in grid perimeters (a guard against long walks).
+const OVERFLOW_TRACE_PERIMETERS: usize = 4;
+
+/// Smallest stream threshold in cells of drainage area.
+const MIN_STREAM_CELLS: f64 = 2.0;
+
 fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let s = Settings::from_params(ctx.p(), ctx.world().sea_level)?;
     let hf = ctx
@@ -361,25 +515,8 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let h_field = Field::from_vec(FieldKind::Height, pr, 1, &h)?;
     let shapes = shape_lakes(ctx.paths("lake_shapes"), &h_field, s.shape_depth)?;
     ctx.cancelled()?;
-    // Forced lakes are carved and act as outlets.
-    let mut outlet_mask = vec![false; n];
-    if !shapes.is_empty() {
-        let carved = par::map_chunks(n, 4096, |range| {
-            range
-                .map(|i| {
-                    let (x, y) = grid.xy(i as u32);
-                    let p = pr.pixel_center(x as i64, y as i64);
-                    shape_bed(&shapes, s.shape_depth, p, h[i]).map(|(_, b)| b)
-                })
-                .collect::<Vec<_>>()
-        });
-        for (i, c) in carved.into_iter().flatten().enumerate() {
-            if let Some(b) = c {
-                h[i] = b;
-                outlet_mask[i] = true;
-            }
-        }
-    }
+    // Forced lakes are carved and act as outlets, together with the sea.
+    let mut outlet_mask = carve_shape_lakes(&mut h, &shapes, s.shape_depth, pr, grid);
     let sea = match s.sea_level {
         Some(l) => sea_cells(&h, grid, l),
         None => vec![false; n],
@@ -388,28 +525,134 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         *o |= *s;
     }
     let outlets = Outlets::edges_and_mask(&outlet_mask);
+    let flood_surface = flood_surface(ctx, &s, &h, pr)?;
     let fl = priority_flood(&h, grid, &outlets)?;
     ctx.progress(0.3);
     ctx.cancelled()?;
-    // The body table.
-    let cell_m2 = pr.px * pr.px;
+    let world = ctx.world().rect;
+    let keep = kept_lakes(ctx, &fl, &s, (pr, world), &sea);
+    let mut table = body_table(&fl, &keep, &h, &sea, grid, &s);
+    if let Some(d) = &dam {
+        for &(b, _, outlet) in &table.deepest {
+            table.bodies[(b - 1) as usize].dam = outlet_on_dam(outlet, d, grid);
+        }
+    }
+    let interior = interior_seeds(&table, grid);
+    let cand = candidates(&table.label, grid);
+    ctx.progress(0.5);
+    ctx.cancelled()?;
+    // Routing, drainage area and streams.
+    let rain = mask_on(ctx.field("rain"), pr, 1.0);
+    let res = (ctx.world().rect.size().x / pr.px).round().max(1.0) as u32;
+    let factor = (res / ROUTING_BASE_RES).max(1);
+    let key = HashKey::for_region(ctx.seed(), &pr, factor);
+    let (recv, _) = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?;
+    let acc = recv.accumulate(&recv.stack()?, rain.as_deref())?;
+    let thr = (s.stream_area_m2 / (pr.px * pr.px)).max(MIN_STREAM_CELLS) as f32;
+    let streams = extract(&recv, &acc, thr, &pr)?;
+    ctx.cancelled()?;
+    let mut lines = stream_lines(&streams, thr);
+    let overflows = dam_overflows(&table, &recv, &acc, thr, pr);
+    for pts in &overflows {
+        lines.push(pts.line.clone());
+    }
+    let stream_grid = if lines.is_empty() {
+        None
+    } else {
+        let reach = 0.5 * s.width_at(STREAM_Q_MAX) + pr.px;
+        Some(SegmentGrid::new(&lines, reach)?)
+    };
+    let flow = flow_map(&fl.filled, &recv, &outlets, rain.as_deref(), thr, &s, pr)?;
+    let Table { bodies, label, .. } = table;
+    let lakes = bodies.iter().filter(|b| b.kind == BodyKind::Lake).count();
+    let dam_lakes = bodies.iter().filter(|b| b.dam).count();
+    ctx.stat("lakes", lakes as f64);
+    ctx.stat("dam_lakes", dam_lakes as f64);
+    ctx.stat("shape_lakes", shapes.len() as f64);
+    ctx.stat(
+        "sea_share",
+        sea.iter().filter(|v| **v).count() as f64 / n as f64,
+    );
+    ctx.progress(1.0);
+    Ok(GlobalState::new(WaterState {
+        coarse: Coarse {
+            region: pr,
+            label: Arc::new(label),
+            cand: Arc::new(cand),
+            interior: Arc::new(interior),
+            filled: Arc::new(fl.filled),
+            bodies: Arc::new(bodies),
+        },
+        shapes,
+        streams: stream_grid,
+        flow: Arc::new(Field::from_vec(FieldKind::Mask, pr, 1, &flow)?),
+        lakes,
+        dam_lakes,
+        overflows: overflows.into_iter().map(|o| o.points).collect(),
+        flood_surface,
+    }))
+}
+
+/// Carve the forced lakes of `shapes` into `h` (on region `pr` of grid `grid`). Returns the
+/// carved cells: they are outlets of the flood.
+fn carve_shape_lakes(
+    h: &mut [f32],
+    shapes: &[ShapeLake],
+    depth: f64,
+    pr: Region,
+    grid: Grid,
+) -> Vec<bool> {
+    let n = grid.len();
+    let mut carved_mask = vec![false; n];
+    if shapes.is_empty() {
+        return carved_mask;
+    }
+    let hr: &[f32] = h;
+    let carved = par::map_chunks(n, CHUNK, |range| {
+        range
+            .map(|i| {
+                let (x, y) = grid.xy(i as u32);
+                let p = pr.pixel_center(x as i64, y as i64);
+                shape_bed(shapes, depth, p, hr[i]).map(|(_, b)| b)
+            })
+            .collect::<Vec<_>>()
+    });
+    for (i, c) in carved.into_iter().flatten().enumerate() {
+        if let Some(b) = c {
+            h[i] = b;
+            carved_mask[i] = true;
+        }
+    }
+    carved_mask
+}
+
+/// The body table of the prepare phase.
+struct Table {
+    /// The sea (body 1 when there is one), the level body, then the kept lakes in flood order.
+    bodies: Vec<Body>,
+    /// Body id per cell (index + 1 into `bodies`), 0 for dry cells.
+    label: Vec<u32>,
+    /// `(body id, deepest cell, outlet cell)` of every kept lake.
+    deepest: Vec<(u32, u32, u32)>,
+}
+
+/// The body table: the sea, the level body of Below level joined to the edge, and the lakes of
+/// the flood `fl` that `keep` keeps, with their cell boxes.
+fn body_table(
+    fl: &Flooded,
+    keep: &[bool],
+    h: &[f32],
+    sea: &[bool],
+    grid: Grid,
+    s: &Settings,
+) -> Table {
+    let n = grid.len();
     let mut bodies: Vec<Body> = Vec::new();
     let mut label = vec![0u32; n];
-    let bbox_of = |cells: &mut dyn Iterator<Item = usize>| {
-        let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-        for i in cells {
-            let (x, y) = grid.xy(i as u32);
-            b[0] = b[0].min(x as i64);
-            b[1] = b[1].min(y as i64);
-            b[2] = b[2].max(x as i64);
-            b[3] = b[3].max(y as i64);
-        }
-        b
-    };
     if let Some(level) = s.sea_level
         && sea.iter().any(|v| *v)
     {
-        let bbox = bbox_of(&mut (0..n).filter(|i| sea[*i]));
+        let bbox = cell_box(grid, (0..n).filter(|i| sea[*i]));
         bodies.push(Body {
             kind: BodyKind::Sea,
             level,
@@ -422,11 +665,11 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             }
         }
     }
-    // Lakes that pass the limits, in flood order.
+    add_level_body(&mut bodies, &mut label, h, sea, grid, s.flood);
     let mut lake_body = vec![0u32; fl.lakes.len() + 1];
     let mut deepest = Vec::new();
     for lk in &fl.lakes {
-        if lk.max_depth() < s.min_depth || (lk.cells as f64) * cell_m2 < s.min_area_m2 {
+        if !keep[(lk.id - 1) as usize] {
             continue;
         }
         bodies.push(Body {
@@ -438,47 +681,50 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         lake_body[lk.id as usize] = bodies.len() as u32;
         deepest.push((bodies.len() as u32, lk.deepest, lk.outlet));
     }
-    let mut boxes = vec![[i64::MAX, i64::MAX, i64::MIN, i64::MIN]; bodies.len()];
+    // the box of a lake holds its cells and its outlet
+    let mut boxes = vec![EMPTY_BOX; bodies.len()];
     for (i, lab) in label.iter_mut().enumerate() {
         let l = fl.lake[i];
         if l != 0 {
             let b = lake_body[l as usize];
             if b != 0 {
                 *lab = b;
-                let (x, y) = grid.xy(i as u32);
-                let bx = &mut boxes[(b - 1) as usize];
-                bx[0] = bx[0].min(x as i64);
-                bx[1] = bx[1].min(y as i64);
-                bx[2] = bx[2].max(x as i64);
-                bx[3] = bx[3].max(y as i64);
+                grow_box(&mut boxes[(b - 1) as usize], grid.xy(i as u32));
             }
         }
     }
     for &(b, _, outlet) in &deepest {
         let bx = &mut boxes[(b - 1) as usize];
-        let (x, y) = grid.xy(outlet);
-        bx[0] = bx[0].min(x as i64);
-        bx[1] = bx[1].min(y as i64);
-        bx[2] = bx[2].max(x as i64);
-        bx[3] = bx[3].max(y as i64);
-        let body = &mut bodies[(b - 1) as usize];
-        body.bbox = *bx;
-        if let Some(d) = &dam {
-            body.dam = (0..9).any(|k| {
-                let (dx, dy) = (k % 3 - 1, k / 3 - 1);
-                let (ox, oy) = grid.xy(outlet);
-                let (nx, ny) = (ox as i64 + dx, oy as i64 + dy);
-                nx >= 0
-                    && ny >= 0
-                    && nx < grid.w as i64
-                    && ny < grid.h as i64
-                    && d[(ny as u32 * grid.w + nx as u32) as usize] > 0.01
-            });
-        }
+        grow_box(bx, grid.xy(outlet));
+        bodies[(b - 1) as usize].bbox = *bx;
     }
-    // Seeds: cells whose 8 neighbours carry the same label (outside the grid counts as the
-    // same), and the deepest cell of every lake.
-    let mut interior: Vec<bool> = par::map_chunks(n, 4096, |range| {
+    Table {
+        bodies,
+        label,
+        deepest,
+    }
+}
+
+/// True when the dam `dam` (m) is higher than [`DAM_MIN_M`] at the lake outlet or one of its
+/// 8 neighbours.
+fn outlet_on_dam(outlet: u32, dam: &[f32], grid: Grid) -> bool {
+    (0..9).any(|k| {
+        let (dx, dy) = (k % 3 - 1, k / 3 - 1);
+        let (ox, oy) = grid.xy(outlet);
+        let (nx, ny) = (ox as i64 + dx, oy as i64 + dy);
+        nx >= 0
+            && ny >= 0
+            && nx < grid.w as i64
+            && ny < grid.h as i64
+            && dam[(ny as u32 * grid.w + nx as u32) as usize] > DAM_MIN_M
+    })
+}
+
+/// Seeds of the flood: cells whose 8 neighbours carry the same label (outside the grid counts
+/// as the same), and the deepest cell of every lake.
+fn interior_seeds(table: &Table, grid: Grid) -> Vec<bool> {
+    let label = &table.label;
+    let mut interior: Vec<bool> = par::map_chunks(grid.len(), CHUNK, |range| {
         range
             .map(|i| {
                 let l = label[i];
@@ -491,12 +737,16 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             .collect::<Vec<bool>>()
     })
     .concat();
-    for &(_, d, _) in &deepest {
+    for &(_, d, _) in &table.deepest {
         interior[d as usize] = true;
     }
-    // Candidates: the nearest labelled cells within DILATE cells (Chebyshev), nearest first,
-    // lowest id on ties; a cell's own label comes first.
-    let cand: Vec<Cands> = par::map_chunks(n, 4096, |range| {
+    interior
+}
+
+/// Candidates of every cell: the nearest labelled cells within [`DILATE`] cells (Chebyshev),
+/// nearest first, lowest id on ties; a cell's own label comes first.
+fn candidates(label: &[u32], grid: Grid) -> Vec<Cands> {
+    par::map_chunks(grid.len(), CHUNK, |range| {
         range
             .map(|i| {
                 let (x, y) = grid.xy(i as u32);
@@ -526,44 +776,56 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             })
             .collect::<Vec<Cands>>()
     })
-    .concat();
-    ctx.progress(0.5);
-    ctx.cancelled()?;
-    // Routing, drainage area and streams.
-    let rain = mask_on(ctx.field("rain"), pr, 1.0);
-    let res = (ctx.world().rect.size().x / pr.px).round().max(1.0) as u32;
-    let factor = (res / 512).max(1);
-    let key = HashKey::for_region(ctx.seed(), &pr, factor);
-    let (recv, _) = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?;
-    let acc = recv.accumulate(&recv.stack()?, rain.as_deref())?;
-    let thr = (s.stream_area_m2 / cell_m2).max(2.0) as f32;
-    let streams = extract(&recv, &acc, thr, &pr)?;
-    ctx.cancelled()?;
-    let mut lines: Vec<Polyline> = Vec::new();
+    .concat()
+}
+
+/// The smoothed stream polylines, with the discharge in units of the threshold `thr` as their
+/// attribute.
+fn stream_lines(streams: &Streams, thr: f32) -> Vec<Polyline> {
+    let mut lines = Vec::new();
     for l in &streams.lines {
         let q: Vec<f32> = l.discharge.iter().map(|d| d / thr).collect();
-        let (pts, q) = chaikin(&l.points, &q, 2);
+        let (pts, q) = chaikin(&l.points, &q, STREAM_CHAIKIN_ROUNDS);
         if pts.len() >= 2 {
             lines.push(Polyline::new(pts, false).with_attrs(q));
         }
     }
+    lines
+}
+
+/// The overflow of a dam lake: its smoothed trace (world metres) and its stream polyline.
+struct Overflow {
+    points: Vec<DVec2>,
+    line: Polyline,
+}
+
+/// The overflow of every lake held by the dam, traced down the receivers from its outlet
+/// until it leaves the grid or reaches another body.
+fn dam_overflows(
+    table: &Table,
+    recv: &Receivers,
+    acc: &[f32],
+    thr: f32,
+    pr: Region,
+) -> Vec<Overflow> {
+    let grid = recv.grid;
     let mut overflows = Vec::new();
-    for (bi, b) in bodies.iter().enumerate() {
+    for (bi, b) in table.bodies.iter().enumerate() {
         if !b.dam {
             continue;
         }
-        let Some(&(_, _, outlet)) = deepest.iter().find(|d| d.0 == bi as u32 + 1) else {
+        let Some(&(_, _, outlet)) = table.deepest.iter().find(|d| d.0 == bi as u32 + 1) else {
             continue;
         };
         let mut cells = vec![outlet];
         let mut c = outlet;
-        while cells.len() < 4 * (grid.w + grid.h) as usize {
+        while cells.len() < OVERFLOW_TRACE_PERIMETERS * (grid.w + grid.h) as usize {
             let r = recv.recv[c as usize];
             if r == NONE {
                 break;
             }
             cells.push(r);
-            let l = label[r as usize];
+            let l = table.label[r as usize];
             if l != 0 && l != bi as u32 + 1 {
                 break;
             }
@@ -580,52 +842,224 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             })
             .collect();
         let qv = (acc[outlet as usize] / thr).max(1.0);
-        let (pts, _) = chaikin(&pts, &[], 2);
-        overflows.push(pts.clone());
+        let (pts, _) = chaikin(&pts, &[], STREAM_CHAIKIN_ROUNDS);
         let nq = pts.len();
-        lines.push(Polyline::new(pts, false).with_attrs(vec![qv; nq]));
+        let line = Polyline::new(pts.clone(), false).with_attrs(vec![qv; nq]);
+        overflows.push(Overflow { points: pts, line });
     }
-    let stream_grid = if lines.is_empty() {
-        None
-    } else {
-        let reach = 0.5 * s.width_at(STREAM_Q_MAX) + pr.px;
-        Some(SegmentGrid::new(&lines, reach)?)
-    };
-    // MFD flow map.
-    let m = mfd(&fl.filled, &recv, &outlets, MFD_EXPONENT)?;
-    let macc = m.accumulate(&m.order()?, rain.as_deref())?;
+    overflows
+}
+
+/// The `flow` map: MFD accumulation on the filled surface, as `ln(1 + A / thr)` normalised by
+/// its largest value.
+fn flow_map(
+    filled: &[f32],
+    recv: &Receivers,
+    outlets: &Outlets,
+    rain: Option<&[f32]>,
+    thr: f32,
+    s: &Settings,
+    pr: Region,
+) -> Result<Vec<f32>, NodeError> {
+    let m = mfd_with(filled, recv, outlets, s.flow_spread, pr.px)?;
+    let macc = m.accumulate(&m.order()?, rain)?;
     let top = macc.iter().fold(1.0f32, |a, b| a.max(*b));
     let norm = fmath::ln(1.0 + top / thr).max(1e-6);
-    let flow: Vec<f32> = macc
+    Ok(macc
         .iter()
         .map(|a| fmath::saturate(fmath::ln(1.0 + a / thr) / norm))
-        .collect();
-    let lakes = bodies.iter().filter(|b| b.kind == BodyKind::Lake).count();
-    let dam_lakes = bodies.iter().filter(|b| b.dam).count();
-    ctx.stat("lakes", lakes as f64);
-    ctx.stat("dam_lakes", dam_lakes as f64);
-    ctx.stat("shape_lakes", shapes.len() as f64);
-    ctx.stat(
-        "sea_share",
-        sea.iter().filter(|v| **v).count() as f64 / n as f64,
-    );
-    ctx.progress(1.0);
-    Ok(GlobalState::new(WaterState {
-        coarse: Coarse {
-            region: pr,
-            label: Arc::new(label),
-            cand: Arc::new(cand),
-            interior: Arc::new(interior),
-            filled: Arc::new(fl.filled),
-            bodies: Arc::new(bodies),
-        },
-        shapes,
-        streams: stream_grid,
-        flow: Arc::new(Field::from_vec(FieldKind::Mask, pr, 1, &flow)?),
-        lakes,
-        dam_lakes,
-        overflows,
-    }))
+        .collect())
+}
+
+/// The empty cell box: every cell grows it.
+const EMPTY_BOX: [i64; 4] = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+
+/// Grow the cell box `b` (`[x0, y0, x1, y1]`, inclusive) to hold cell `(x, y)`.
+fn grow_box(b: &mut [i64; 4], (x, y): (u32, u32)) {
+    b[0] = b[0].min(x as i64);
+    b[1] = b[1].min(y as i64);
+    b[2] = b[2].max(x as i64);
+    b[3] = b[3].max(y as i64);
+}
+
+/// Cell box `[x0, y0, x1, y1]` (inclusive) of `cells`.
+fn cell_box(grid: Grid, cells: impl Iterator<Item = usize>) -> [i64; 4] {
+    let mut b = EMPTY_BOX;
+    for i in cells {
+        grow_box(&mut b, grid.xy(i as u32));
+    }
+    b
+}
+
+/// Below level joined to the edge: one body of the cells below the level that are joined to
+/// the map edge and are not sea (8-connected at S, like the sea). The other options add none.
+fn add_level_body(
+    bodies: &mut Vec<Body>,
+    label: &mut [u32],
+    h: &[f32],
+    sea: &[bool],
+    grid: Grid,
+    flood: Flood,
+) {
+    let Flood::BelowLevel {
+        level,
+        joined_to_edge: true,
+    } = flood
+    else {
+        return;
+    };
+    let joined = sea_cells(h, grid, level);
+    let cells: Vec<usize> = (0..h.len()).filter(|&i| joined[i] && !sea[i]).collect();
+    if cells.is_empty() {
+        return;
+    }
+    bodies.push(Body {
+        kind: BodyKind::Level,
+        level,
+        bbox: cell_box(grid, cells.iter().copied()),
+        dam: false,
+    });
+    let id = bodies.len() as u32;
+    for i in cells {
+        label[i] = id;
+    }
+}
+
+/// Which priority-flood lakes become water bodies, indexed by lake id - 1.
+fn kept_lakes(
+    ctx: &mut PrepareCtx,
+    fl: &Flooded,
+    s: &Settings,
+    (pr, world): (Region, DRect),
+    sea: &[bool],
+) -> Vec<bool> {
+    let cell_m2 = pr.px * pr.px;
+    match s.flood {
+        Flood::FillBasins => fl
+            .lakes
+            .iter()
+            .map(|lk| {
+                !(lk.max_depth() < s.min_depth || (lk.cells as f64) * cell_m2 < s.min_area_m2)
+            })
+            .collect(),
+        Flood::FromPoint(p) => {
+            let mut keep = vec![false; fl.lakes.len()];
+            match point_lake(fl, (pr, world), sea, p) {
+                Ok(id) => keep[(id - 1) as usize] = true,
+                Err(why) => ctx.warn(format!(
+                    "Water Bodies: the flood point ({:.0} m, {:.0} m) {why}, so no lake fills. \
+                     Move the point into a hollow.",
+                    p.x, p.y
+                )),
+            }
+            keep
+        }
+        Flood::BelowLevel { .. } | Flood::SmoothOverMask => vec![false; fl.lakes.len()],
+    }
+}
+
+/// The priority-flood lake id under world point `p` (on the flood grid `pr` that covers the
+/// world rectangle), or why there is none.
+fn point_lake(
+    fl: &Flooded,
+    (pr, world): (Region, DRect),
+    sea: &[bool],
+    p: DVec2,
+) -> Result<u32, &'static str> {
+    if !p.is_finite() || !world.contains(p) || !pr.rect().contains(p) {
+        return Err("is outside the world");
+    }
+    let [ix, iy] = pr.world_px();
+    let x = ((p.x / pr.px).floor() as i64 - ix).clamp(0, pr.w as i64 - 1);
+    let y = ((p.y / pr.px).floor() as i64 - iy).clamp(0, pr.h as i64 - 1);
+    let i = (y * pr.w as i64 + x) as usize;
+    if sea[i] {
+        return Err("is in the sea");
+    }
+    match fl.lake[i] {
+        0 => Err("lies on no hollow (the ground there drains away)"),
+        id => Ok(id),
+    }
+}
+
+/// The fixed values of the Laplace surface: the ground, except that a fixed cell next to the
+/// mask takes the lowest ground of its 3 x 3 cells. A simulation cell is coarse: on a sloping
+/// border the surface interpolated between the cell centres would stand up to a cell's slope
+/// above the fine ground at the mask edge and end there in a wall of water. Lowered border
+/// values put the shore where the surface meets the ground, inside the mask.
+fn border_heights(h: &[f32], fixed: &[bool], grid: Grid) -> Vec<f32> {
+    let lowest_around = |i: usize| -> Option<f32> {
+        let mut next_to_mask = false;
+        let mut lowest = h[i];
+        for k in 0..8 {
+            if let Some(j) = grid.neighbour(i as u32, k) {
+                next_to_mask |= !fixed[j as usize];
+                lowest = lowest.min(h[j as usize]);
+            }
+        }
+        next_to_mask.then_some(lowest)
+    };
+    par::map_chunks(h.len(), 4096, |range| {
+        range
+            .map(|i| {
+                if fixed[i] {
+                    lowest_around(i).unwrap_or(h[i])
+                } else {
+                    h[i]
+                }
+            })
+            .collect::<Vec<f32>>()
+    })
+    .concat()
+}
+
+/// Smooth over mask: the Laplace surface through the ground `h` on the border of the flood mask
+/// (at S; see [`border_heights`]), or `None` with a warning when there is no usable mask.
+fn flood_surface(
+    ctx: &mut PrepareCtx,
+    s: &Settings,
+    h: &[f32],
+    pr: Region,
+) -> Result<Option<Arc<Field>>, NodeError> {
+    if s.flood != Flood::SmoothOverMask {
+        return Ok(None);
+    }
+    let Some(mask) = mask_on(ctx.field("flood_mask"), pr, 0.0) else {
+        ctx.warn(
+            "Water Bodies: Flood is Smooth over mask, but nothing is connected to Flood mask, \
+             so no water is added. Connect a mask."
+                .into(),
+        );
+        return Ok(None);
+    };
+    let fixed: Vec<bool> = mask.iter().map(|m| *m < MASK_INSIDE).collect();
+    let why = if fixed.iter().all(|f| *f) {
+        Some("is empty")
+    } else if !fixed.iter().any(|f| *f) {
+        Some("covers the whole map and has no border")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        ctx.warn(format!(
+            "Water Bodies: the flood mask {why}, so no water is added."
+        ));
+        return Ok(None);
+    }
+    let mut surface = border_heights(h, &fixed, Grid::of(&pr)?);
+    let cfg = LaplaceCfg {
+        tolerance: SURFACE_TOLERANCE_M,
+        max_cycles: SURFACE_MAX_CYCLES,
+    };
+    let cancel = ctx.cancel_handle();
+    let report = laplace::solve(pr.w, pr.h, &mut surface, &fixed, &cfg, cancel.as_deref())?;
+    ctx.stat("flood_surface_cycles", report.cycles as f64);
+    Ok(Some(Arc::new(Field::from_vec(
+        FieldKind::Height,
+        pr,
+        1,
+        &surface,
+    )?)))
 }
 
 /// Halo in pixels of the tile phase: shore band, block and window of the flood.
@@ -679,6 +1113,35 @@ struct Px {
     id: f32,
 }
 
+/// The outputs that a refine level below the request leaves at 0, with their field kinds.
+const PREVIEW_ZERO_OUTPUTS: &[(&str, FieldKind)] = &[
+    ("water_depth", FieldKind::Height),
+    ("water", FieldKind::Mask),
+    ("lakes", FieldKind::Mask),
+    ("sea", FieldKind::Mask),
+    ("streams", FieldKind::Mask),
+    ("fresh_water", FieldKind::Mask),
+    ("flow", FieldKind::Mask),
+    ("water_type", FieldKind::Scalar),
+    ("shore_distance", FieldKind::Scalar),
+    ("lake_id", FieldKind::Scalar),
+];
+
+/// The outputs of a refine level below the request: the height `h` (on the output region) as
+/// the height and the water surface, every other output 0.
+fn set_preview_outputs(ctx: &mut EvalCtx, h: Vec<f32>) -> Result<(), NodeError> {
+    let r = ctx.region();
+    let z = vec![0.0f32; r.pixel_count() as usize];
+    ctx.set("height", field_of(FieldKind::Height, r, h.clone())?);
+    ctx.set("water_surface", field_of(FieldKind::Height, r, h)?);
+    for &(id, kind) in PREVIEW_ZERO_OUTPUTS {
+        ctx.set(id, field_of(kind, r, z.clone())?);
+    }
+    let masks = mask_set(ctx.masks("masks"), r, Vec::new())?;
+    ctx.set("masks", masks);
+    Ok(())
+}
+
 fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     ctx.cancelled()?;
     let r = ctx.region();
@@ -687,36 +1150,10 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
         .global::<WaterState>()
         .ok_or_else(|| NodeError::Contract("water.water_bodies: no prepare state".into()))?;
     let hr = input(ctx, "height")?.region;
-    let n = r.pixel_count() as usize;
     if !ctx.level().is_final {
         // A refine level below the request: only the height is read later (cheap).
         let (h, _) = beds(ctx, st, &s, hr)?;
-        let h = crop_vec(&h, hr, r)?;
-        let z = vec![0.0f32; n];
-        ctx.set("height", field_of(FieldKind::Height, r, h.clone())?);
-        ctx.set("water_surface", field_of(FieldKind::Height, r, h)?);
-        for id in [
-            "water_depth",
-            "water",
-            "lakes",
-            "sea",
-            "streams",
-            "fresh_water",
-            "flow",
-        ] {
-            let k = if id == "water_depth" {
-                FieldKind::Height
-            } else {
-                FieldKind::Mask
-            };
-            ctx.set(id, field_of(k, r, z.clone())?);
-        }
-        for id in ["water_type", "shore_distance", "lake_id"] {
-            ctx.set(id, field_of(FieldKind::Scalar, r, z.clone())?);
-        }
-        let masks = mask_set(ctx.masks("masks"), r, Vec::new())?;
-        ctx.set("masks", masks);
-        return Ok(());
+        return set_preview_outputs(ctx, crop_vec(&h, hr, r)?);
     }
     let band = s.band_at(r.px);
     let bp = band_halo_px(band, r.px) + 1;
@@ -731,85 +1168,75 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let bodies = &st.coarse.bodies;
     let n_bodies = bodies.len() as u32;
     let aw = area.w as usize;
-    let stop = AtomicBool::new(false);
     let px = r.px;
     let [ox, oy] = area.offset_of(&r).map_or([0, 0], |o| o);
     let (ox, oy) = (ox as usize, oy as usize);
-    let rw = r.w as usize;
+    let flood_a = flood_levels(ctx, st, &s, area, &bed_a)?;
+    let flood_at = |i: usize| flood_a.as_ref().map(|f| f[i]).filter(|z| !z.is_nan());
+    let flood_id = (n_bodies + 1 + st.shapes.len() as u32) as f32;
     // Standing water on the area (for the shore distance) and per pixel values on `r`.
     let standing: Vec<f32> = (0..bed_a.len())
         .map(|i| {
-            if shape_a[i] != 0 || fw.body[i] != 0 {
+            if shape_a[i] != 0 || fw.body[i] != 0 || flood_at(i).is_some() {
                 1.0
             } else {
                 0.0
             }
         })
         .collect();
-    let rows = par::map_chunks(r.h as usize, 16, |ys| {
-        if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
-            stop.store(true, Ordering::Relaxed);
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(ys.len() * rw);
-        for y in ys {
-            for x in 0..rw {
-                let ai = (y + oy) * aw + x + ox;
-                let b = bed_a[ai];
-                let mut v = Px {
-                    surface: b,
-                    ..Px::default()
-                };
-                if shape_a[ai] != 0 {
-                    let k = (shape_a[ai] - 1) as usize;
-                    let level = st.shapes[k].level;
-                    v.surface = level.max(b);
-                    v.depth = (level - b).max(0.0);
-                    v.lake = 1.0;
-                    v.kind = TYPE_LAKE;
-                    v.id = (n_bodies + 1 + k as u32) as f32;
-                } else if fw.body[ai] != 0 {
-                    let l = fw.body[ai];
-                    let level = fw.levels[(l - 1) as usize];
-                    v.surface = level.max(b);
-                    v.depth = (level - b).max(0.0);
-                    if bodies[(l - 1) as usize].kind == BodyKind::Sea {
-                        v.sea = 1.0;
-                        v.kind = TYPE_SEA;
-                    } else {
-                        v.lake = 1.0;
-                        v.kind = TYPE_LAKE;
-                        v.id = l as f32;
-                    }
-                } else if let Some(g) = &st.streams {
-                    let p = r.pixel_center(x as i64, y as i64);
-                    if let Some(nr) = g.nearest(p) {
-                        let q = nr.attr as f64;
-                        let half = 0.5 * s.width_at(q);
-                        let c = band_cover(nr.dist, half, px);
-                        if c > 0.0 {
-                            v.stream = c;
-                            v.depth = (s.depth_at(q) as f32) * c;
-                            v.surface = b + v.depth;
-                            if c >= 0.5 {
-                                v.kind = TYPE_RIVER;
-                            }
-                        }
+    let v = par_pixels(r, cancel.as_deref(), "water.water_bodies", |x, y| {
+        let ai = (y + oy) * aw + x + ox;
+        let b = bed_a[ai];
+        let mut v = Px {
+            surface: b,
+            ..Px::default()
+        };
+        if shape_a[ai] != 0 {
+            let k = (shape_a[ai] - 1) as usize;
+            let level = st.shapes[k].level;
+            v.surface = level.max(b);
+            v.depth = (level - b).max(0.0);
+            v.lake = 1.0;
+            v.kind = TYPE_LAKE;
+            v.id = (n_bodies + 1 + k as u32) as f32;
+        } else if fw.body[ai] != 0 {
+            let l = fw.body[ai];
+            let level = fw.levels[(l - 1) as usize];
+            v.surface = level.max(b);
+            v.depth = (level - b).max(0.0);
+            if bodies[(l - 1) as usize].kind == BodyKind::Sea {
+                v.sea = 1.0;
+                v.kind = TYPE_SEA;
+            } else {
+                v.lake = 1.0;
+                v.kind = TYPE_LAKE;
+                v.id = l as f32;
+            }
+        } else if let Some(z) = flood_at(ai) {
+            v.surface = z;
+            v.depth = z - b;
+            v.lake = 1.0;
+            v.kind = TYPE_LAKE;
+            v.id = flood_id;
+        } else if let Some(g) = &st.streams {
+            let p = r.pixel_center(x as i64, y as i64);
+            if let Some(nr) = g.nearest(p) {
+                let q = nr.attr as f64;
+                let half = 0.5 * s.width_at(q);
+                let c = band_cover(nr.dist, half, px);
+                if c > 0.0 {
+                    v.stream = c;
+                    v.depth = (s.depth_at(q) as f32) * c;
+                    v.surface = b + v.depth;
+                    if c >= 0.5 {
+                        v.kind = TYPE_RIVER;
                     }
                 }
-                out.push(v);
             }
         }
-        out
-    });
-    if stop.load(Ordering::Relaxed) {
-        return Err(NodeError::Cancelled);
-    }
+        v
+    })?;
     ctx.cancelled()?;
-    let v: Vec<Px> = rows.into_iter().flatten().collect();
-    if v.len() != n {
-        return Err(NodeError::Failed("water.water_bodies: pixel count".into()));
-    }
     let col = |f: &dyn Fn(&Px) -> f32| -> Vec<f32> { v.iter().map(f).collect() };
     let standing_f = field_of(FieldKind::Mask, area, standing)?;
     let shore = signed_edt_banded(&standing_f, r, 0.5, band)?;
@@ -858,6 +1285,46 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     Ok(())
 }
 
+/// The water surface of the flood options that place water per pixel (Below level not joined
+/// to the edge, Smooth over mask) on `area`, NaN where there is none; `None` for the others.
+fn flood_levels(
+    ctx: &EvalCtx,
+    st: &WaterState,
+    s: &Settings,
+    area: Region,
+    bed: &[f32],
+) -> Result<Option<Vec<f32>>, NodeError> {
+    let w = area.w as usize;
+    let per_pixel = |f: &(dyn Fn(usize) -> f32 + Sync)| -> Vec<f32> {
+        par::map_chunks(bed.len(), 4096, |range| range.map(f).collect::<Vec<f32>>()).concat()
+    };
+    match s.flood {
+        Flood::BelowLevel {
+            level,
+            joined_to_edge: false,
+        } => Ok(Some(per_pixel(&|i| {
+            if bed[i] < level { level } else { f32::NAN }
+        }))),
+        Flood::SmoothOverMask => {
+            let (Some(surface), Some(mask)) = (
+                st.flood_surface.as_deref(),
+                mask_on(ctx.field("flood_mask"), area, 0.0),
+            ) else {
+                return Ok(None);
+            };
+            Ok(Some(per_pixel(&|i| {
+                if mask[i] < MASK_INSIDE {
+                    return f32::NAN;
+                }
+                let p = area.pixel_center((i % w) as i64, (i / w) as i64);
+                let z = sample_bilinear(surface, p, 0);
+                if z > bed[i] { z } else { f32::NAN }
+            })))
+        }
+        Flood::FillBasins | Flood::FromPoint(_) | Flood::BelowLevel { .. } => Ok(None),
+    }
+}
+
 /// Water Bodies.
 pub struct WaterBodies;
 
@@ -867,7 +1334,7 @@ impl Node for WaterBodies {
     }
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
         match input {
-            "height" | "dam" => halo_px() as f64 * px,
+            "height" | "dam" | "flood_mask" => halo_px() as f64 * px,
             _ => 0.0,
         }
     }
@@ -882,5 +1349,39 @@ impl Node for WaterBodies {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         eval_impl(ctx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use terrane_core::params::ParamValue;
+
+    #[test]
+    fn flow_spread_is_read() {
+        let p = Params::normalize(PARAMS, &Params::new()).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert_eq!(s.flow_spread, MfdExponent::ADAPTIVE);
+        let raw = Params::new().with("flow_spread", ParamValue::Enum("fixed".into()));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert_eq!(s.flow_spread, MfdExponent::Fixed(MFD_EXPONENT));
+        assert_eq!(SPEC.impl_version, 2);
+    }
+
+    /// The preview table names every output except the two heights and the mask set, once.
+    #[test]
+    fn preview_zero_outputs_cover_the_other_outputs() {
+        let mut want: Vec<&str> = SPEC
+            .outputs
+            .iter()
+            .map(|o| o.id)
+            .filter(|id| !["height", "water_surface", "masks"].contains(id))
+            .collect();
+        let mut got: Vec<&str> = PREVIEW_ZERO_OUTPUTS.iter().map(|o| o.0).collect();
+        want.sort_unstable();
+        got.sort_unstable();
+        assert_eq!(got, want);
     }
 }

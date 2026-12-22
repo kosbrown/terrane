@@ -104,12 +104,28 @@ pub struct Camera {
     pub ortho_height: f64,
 }
 
+/// Aspect ratio (width / height) of the default camera.
+const DEFAULT_ASPECT: f64 = 16.0 / 10.0;
+/// Size of the framed box relative to the view: a 5 % border around it.
+const FRAME_MARGIN: f64 = 1.05;
+/// Orthographic depth range: this fraction of the depth span (plus 1 m) is added before the
+/// near and after the far plane, so the box never touches a clip plane.
+const DEPTH_SLACK: f64 = 0.01;
+/// Perspective far plane: 1 % beyond the farthest corner (plus 1 m).
+const FAR_SLACK: f64 = 1.01;
+/// Perspective near plane: 1 % in front of the nearest corner.
+const NEAR_SLACK: f64 = 0.99;
+/// Smallest near / far ratio: keeps the depth precision usable (1 : 100,000).
+const MIN_NEAR_FAR_RATIO: f64 = 1e-5;
+/// Smallest near plane distance in metres.
+const MIN_NEAR_M: f64 = 0.01;
+
 impl Default for Camera {
     /// The Isometric view of the default world (16,384 m square, heights 0 to 4,096 m).
     fn default() -> Self {
         Camera::isometric(
             Aabb::new(DVec3::ZERO, DVec3::new(16_384.0, 16_384.0, 4_096.0)),
-            16.0 / 10.0,
+            DEFAULT_ASPECT,
         )
     }
 }
@@ -148,12 +164,12 @@ impl Camera {
             hx = hx.max(d.dot(right).abs());
             hy = hy.max(d.dot(up).abs());
         }
-        self.ortho_height = 2.0 * hy.max(hx / aspect).max(1e-3) * 1.05;
+        self.ortho_height = 2.0 * hy.max(hx / aspect).max(1e-3) * FRAME_MARGIN;
         let radius = (bounds.diagonal() * 0.5).max(1e-3);
         // The bounding sphere fits the narrower of the two fields of view.
         let t = (self.fov_y_rad() * 0.5).tan();
         let half = t.min(t * aspect).atan();
-        let persp = radius / half.sin().max(1e-6) * 1.05;
+        let persp = radius / half.sin().max(1e-6) * FRAME_MARGIN;
         // In orthographic projection the eye only has to clear the box.
         self.distance = match self.projection {
             Projection::Perspective => persp,
@@ -288,10 +304,15 @@ impl ViewParams {
         }
         let span = (dmax - dmin).max(1.0);
         let (near, far) = match camera.projection {
-            Projection::Orthographic => (dmin - 0.01 * span - 1.0, dmax + 0.01 * span + 1.0),
+            Projection::Orthographic => (
+                dmin - DEPTH_SLACK * span - 1.0,
+                dmax + DEPTH_SLACK * span + 1.0,
+            ),
             Projection::Perspective => {
-                let far = (dmax * 1.01 + 1.0).max(1.0);
-                let near = (dmin * 0.99).max(far * 1e-5).max(0.01);
+                let far = (dmax * FAR_SLACK + 1.0).max(1.0);
+                let near = (dmin * NEAR_SLACK)
+                    .max(far * MIN_NEAR_FAR_RATIO)
+                    .max(MIN_NEAR_M);
                 (near, far.max(near * 2.0))
             }
         };

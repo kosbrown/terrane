@@ -1,0 +1,434 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "mask"
+        }
+      }
+    ],
+    "next_id": 12,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Terrain",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Highlands",
+        "override_res": null,
+        "params": {
+          "falloff": {
+            "t": "Float",
+            "v": 15.0
+          },
+          "high": {
+            "t": "Float",
+            "v": 16384.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 1020.0
+          }
+        },
+        "pos": [
+          240.0,
+          0.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Grown",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 150.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "grow"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          480.0,
+          240.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Shrunk",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 150.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "shrink"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          480.0,
+          360.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Opened",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "open"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 400.0
+          }
+        },
+        "pos": [
+          480.0,
+          480.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Closed",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "close"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 400.0
+          }
+        },
+        "pos": [
+          480.0,
+          600.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Thin Parts",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 50.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "tophat_bright"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 400.0
+          }
+        },
+        "pos": [
+          480.0,
+          720.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Narrow Gaps",
+        "override_res": null,
+        "params": {
+          "feather": {
+            "t": "Float",
+            "v": 50.0
+          },
+          "operation": {
+            "t": "Enum",
+            "v": "tophat_dark"
+          },
+          "radius": {
+            "t": "Float",
+            "v": 400.0
+          }
+        },
+        "pos": [
+          480.0,
+          840.0
+        ],
+        "type": "basic.mask_morphology"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Small Areas Removed",
+        "override_res": null,
+        "params": {
+          "min_area": {
+            "t": "Float",
+            "v": 4.0
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "remove_small"
+          }
+        },
+        "pos": [
+          480.0,
+          960.0
+        ],
+        "type": "basic.mask_regions"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Largest Areas",
+        "override_res": null,
+        "params": {
+          "keep_count": {
+            "t": "Int",
+            "v": 3
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "keep_largest"
+          }
+        },
+        "pos": [
+          480.0,
+          1080.0
+        ],
+        "type": "basic.mask_regions"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": "Skeleton",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "skeleton"
+          }
+        },
+        "pos": [
+          480.0,
+          1200.0
+        ],
+        "type": "basic.mask_regions"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": "Centre Distance",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "centre_distance"
+          }
+        },
+        "pos": [
+          480.0,
+          1320.0
+        ],
+        "type": "basic.mask_regions"
+      }
+    ]
+  },
+  "name": "HR3 mask morphology and mask regions",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

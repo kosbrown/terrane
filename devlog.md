@@ -87,8 +87,282 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-21
+
+- **20:16** `81beac1` Names: the user approved all HG2 names (gate HG2 open) (3 files)
+  - All 47 rows of the HG2 table change from proposed to approved; the user's reply was "Approve all names". The names test requires a registered node only for approved rows of the Nodes by pack tables; HG2 rows may name nodes of later packages. Strict check TERRANE_NAMES_STRICT=1: 10 of 10 pass.
+- **15:47** `32f960e` Clean code: cleanup report (2 files)
+  - Report of the clean-code work (1674db54..d5f4f4e): method, before and after numbers per area, review findings, CI and UI test results, skipped items and open items with owners. The HTML is self-contained (no external requests).
+- **13:32** `d5f4f4e` Clean code: review fixes (13 files)
+  - Fixes from the review of the clean-code refactor. No result changes. - distance::halo_px doc says truly how it differs from node::halo_px. - blur: own TAP_RADIUS_EPS (1e-9) for the Gaussian tap radius, not PX_RATIO_EPS. - color: VARIATION_L_STEP is VARIATION_L_MAX, with a correct doc. - xtask ci: module doc wrapped at 100 columns. - app-core dispatch: each action group lists its variants once; dis
+- **10:55** `1575fe8` Clean code (packs-b): Color Layers on_region and named steps (1 files)
+- **10:55** `fe57488` Clean code (packs-b): Grid::of and named slip-face and ripple constants (3 files)
+- **10:45** `e0372b4` Clean code (packs-b): split Volume Displace eval into its three stages (1 files)
+  - eval calls moved_vertices, rasterize_mesh and fill_uncovered_and_overhang. The overhang scale (a quarter of the amplitude) and the vertex chunk rows are named. Height, overhang and stats are bit-equal for noise and pattern sources.
+- **10:44** `1803661` Clean code (packs-b): split the Import image branch (1 files)
+  - eval_image calls prepare_height_channel, a HeightMap for the Levels mapping, SourceUv (the one world-to-source map used by both loops), sample_height_and_mask and sample_color. Height, mask, colour and warnings are bit-equal for PNG, WebP and SVG sources with every level, edge and filter mode tried.
+- **10:44** `6703f66` Clean code (packs-b): split Sketch Height render into its three steps (1 files)
+  - The band closure calls add_bake_offset, apply_strokes (with stroke_segments_in_band and stroke_pixel_span) and naturalize_band; naturalize_target names the 0/1 weight target. Same stroke order and f32 maths; output bit-equal for every profile, with and without naturalize.
+- **10:44** `afddec0` Clean code (packs-b): Gully Carve per-pixel steps (1 files)
+  - The band loop now reads height and slope and calls direction_bins (blend edges named BIN_BLEND), meander_offset and gully_at; the nesting drops from seven levels to four. Candidate and pattern are bit-equal to the old code.
+- **10:42** `3667e90` Clean code (packs-b): Surface Style recipes as one fn per style (2 files)
+  - The style is a Style enum read once (a lookup parallel to STYLES); each recipe is its own function and the defaults, common settings and seeds are applied in normalize_stages. The recipe numbers stay as they are (the table in the module docs). Fine Detail keeps its kind as an FbmMode in place of a bool. Stage params are equal to the old ones for every style.
+- **10:36** `a303ef7` Clean code (packs-b): route assist window and step cost, Route Grade notes (2 files)
+  - The A* search uses a Window (margin share named), step_cost and trace_back; the cancel interval is CANCEL_EVERY_STEPS. Route Grade eval uses road_notes, road_stats and one RASTER_OUTPUTS table in place of two parallel arrays. Paths are equal to the old search.
+- **10:36** `a0a3a1d` Clean code (packs-b): split the route profile solve (1 files)
+  - solve calls pin_grade_floors, target_profile, smoothing_lambda and close_loop; the grade margin is GRADE_MARGIN. Profiles and conflicts are bit-equal.
+- **10:36** `be2521d` Clean code (packs-b): Detail Transfer high_pass helper (1 files)
+  - The four copies of 'field minus its blur' are one high_pass function, and the statistics branch is amplitude_modulated. Same calls in the same order; output bit-equal.
+- **10:36** `6d9b321` Clean code (packs-b): Ice Flow crevasse helpers and constants (1 files)
+  - crevasse_cut replaces the two copies of the cut expression; ice_and_crevasses holds the per-pixel loop. The crevasse fade, value band, largest share and chunk rows are named; the stale too_many_arguments allow on solve is gone. The pixel centre stays inline: Region::pixel_center rounds differently. Outputs are bit-equal.
+- **10:36** `b9bae5d` Clean code (packs-b): split the shallow ice time loop (1 files)
+  - run keeps its work arrays in a Scratch struct and calls choose_time_step, outflow_limit and update_thickness (with limited_rate). The end tolerance and the dt_max floor are named. Band order of the lost and added sums is unchanged; results are bit-equal in both step modes.
+- **10:36** `9dba675` Clean code (packs-b): split the ice carve epoch into named steps (1 files)
+  - The epoch loop calls plug_flow, trough_near, cut_depth and moraine_weight. The hardness gain, the ice cover threshold, the speed cap, the edge reach, the pressure fade start, the cover and thickness guards and the moraine ring width and weight are named constants. Results are bit-equal (Ice Carve prepare and tile outputs checked against the old code).
+- **10:24** `34747f1` Clean code (tools): split the eval summary into named steps (1 files)
+  - run_eval calls add_mask_summary, add_field_summary and write_hillshade. The JSON is unchanged (keys are sorted by serde_json's map).
+- **10:14** `cac0583` Clean code (tools): cross-reference the two hillshades, name the PNG step (3 files)
+  - The CLI and testkit hillshades each say why the other exists and why they stay apart. The GPU tolerance tests name the 16-bit PNG step PNG16_STEP.
+- **10:14** `3ba2e46` Clean code (tools): split the tsan step into named steps (1 files)
+  - run calls print_exclusions, prepare_report_dir and run_package. The --tsan --dry-run output is unchanged.
+- **10:14** `1521b9a` Clean code (tools): one idea per golden bless test (1 files)
+  - bless_flow_for_fields becomes seven tests (missing, bless then match, tolerance, region or unit mismatch, rebless, corrupt file, no temporary files) with a shared blessed_golden helper. Test code only.
+- **10:12** `58f6af3` Clean code (tools): eval self-test, raster write and action in named steps (1 files)
+  - selftest_kernels calls strict_gpu_opts, compare_kernel_outputs (early returns instead of a break chain) and record. write_data and the Image action result share write_raster. run_action calls resolve_action and action_backend. Messages, files and JSON are unchanged.
+- **10:12** `5d1cc99` Clean code (tools): split the info text form by mode (1 files)
+  - to_text picks build_text or project_text. The label column width is LABEL_WIDTH, and the nodes, issues and warning headers use the same line helper instead of hand-padded strings. The text is byte-equal.
+- **10:08** `2984e1d` Clean code (packs-b): Map Sheet SVG writer, pixel painter and label grid (3 files)
+  - export_svg uses an SvgWriter with one method per part (header, grid, contour groups, water and coast, labels, furniture) and one simplified_contours helper. render builds a Painter once and calls one method per step of the module doc. The grid, index, coast and font ratios shared by the raster and SVG sheets are named in sheet.rs; the SVG depth contours use topo::DEPTH_CONTOUR_ALPHA. label_in_cell
+- **10:08** `05b10cc` Clean code (packs-b): split contour trace into march, incidence and stitch (1 files)
+  - trace now calls march_cells (marching squares per row band), an Incidence table with one shared run lookup for other and degree, and stitch_chains (open chains first, then loops). Output is the same (checked point for point against the old trace).
+- **10:02** `c4fb099` Clean code (packs-b): split pattern sample into one fn per kind (1 files)
+  - Pattern::sample is now the wrap plus a dispatch to masonry, planks, rings, cells, hex, stripes, studs and weave. The hash salts and the shape numbers (ring and stud radius, ring centre jitter, cell point range, grain, ring and weave levels) are named constants. Kind::from_id is a lookup in a table parallel to KINDS. Results are bit-equal (checked against the old sample over all kinds).
+- **10:01** `50a858b` Clean code (tools): split the bench kernel lists and main into named steps (2 files)
+  - Kernel::new with bytes, estimate and note setters replaces the 10-field literals. kernels() concatenates blur, noise, flow, codec, store, resample and par kernels in the same order; light_kernels() concatenates pyramid, horizon, sun and picking kernels. real_main calls build_inputs, time_kernel (quietest_run, time_once), cost_inputs and write_report. The cost inputs are a CostInput struct, to_mark
+- **09:55** `fd29a9e` Clean code (tools): split the CI run into named steps (3 files)
+  - run() is now a short list of steps: check_fmt, check_names, check_clippy_copies, check_one_wgpu, check_wgpu_free, select_crates, lint_and_test_groups, feature_steps (trial GPU kernels, CLI binary), run_tsan and print_summary. git and cargo_out share command_stdout; names::report prints the deny-list hits for both callers. The agent-env defaults are named constants, Kind::target_dir_name builds the
+- **09:52** `de72b27` Clean code (tools): conformance harness steps, names and rule table (1 files)
+  - run_at splits into replay_in_child, make_rig, Rig::finish_in_child and run_rules. Rig::build wires fixtures through fixture_source and connect_source, with named salt constants. Rule 8 names its absolute floor and the height pair; rule 9 splits the primary check from the JSON round-trip. Rig.s is now Rig.setup. The rule 2 row lists the 2, 3 and 7 thread runs of the full tier.
+- **09:52** `9511a5d` Clean code (tools): split the rule-6 child run into named steps (1 files)
+  - run_child now calls SandboxDirs::prepare, child_command, wait_with_timeout and read_outcome. The poll interval and the stderr tail length are named. Messages are unchanged.
+- **09:47** `ca1cfc9` Clean code (tools): name the palette generator tuning constants (1 files)
+  - The variation, jitter and rock-mix numbers get named constants. generate splits into role_colors and assemble_palette; the id format is one helper; the range message uses the count constants. All 2,400 palettes are bit-equal.
+- **09:47** `2f882e3` Clean code (tools): split kmeans_oklab into named steps (1 files)
+  - Seeding, assignment, update with empty-cluster reseed and weights become their own functions. The limit 64 is MAX_CLUSTERS. Results are bit-equal (checked by a hash of all clusters before and after).
+- **09:43** `3683f53` Clean code (packs-a): split Output problems into three checks (1 files)
+  - problems() calls name_problems, format_problems and naming_problems; the messages keep their order. The Output tests pass.
+- **09:43** `48df702` Clean code (packs-a): Noise id lookups and warp constants (1 files)
+  - NoiseKind::from_id and CellValue::from_id replace the inline id matches; warp_of builds the warp settings, and WARP_LACUNARITY and WARP_ROUGHNESS name its numbers. The basic goldens and conformance tests pass bit-equal.
+- **09:40** `cb33068` Clean code (packs-a): split densify into named steps (1 files)
+  - knots_finite, segment_pieces, piece_length and knot_arcs leave densify; the two copies of the piece length sum are one function. The path goldens and the common.rs tests pass bit-equal.
+- **09:40** `bd9da53` Clean code (packs-a): one segment-set and halving helper for Roughen (1 files)
+  - segment_set and first_free_halving replace the copied segment-set build and the copied 'try, halve, else fall back' loops of the fractal and meander modes, with the same factors and add_seg order. VARIATION_SPAN names the 0.8 of the bend lengths and amplitudes, and smooth01 gets a doc. The path goldens and the no-self-crossing tests pass bit-equal.
+- **09:40** `131fa34` Clean code (packs-a): split the droplet trace into named steps (1 files)
+  - bilinear, footprint (brush or corners, once for the deposit, the cut and the final drop), deposit_step and erode_step leave trace; a Pos struct carries the droplet position. SPEED_GAIN and LOOSE_TAKE_SHARE are named. The f32 sums keep their order: the droplet tests, the erosion goldens and the thread-equality tests pass bit-equal.
+- **09:40** `6ae7675` Clean code (packs-a): split the stream-power solve and Hydraulic Erosion prepare (6 files)
+  - stream::solve_ext becomes a short driver: Solver::run_level, level_inputs, erode_iteration, level_start, level_soil, route_step, stream_power_step, deposition_step (deposit_at, donor_cap), clamp_lake_area and paste_finest, with the progress, cancel and totals in a Run struct. relax_with_floor (common.rs) and creep_with_floor replace the four None/Some floor dispatches; talus::Grid::of and CreepGri
+- **09:24** `6d1bd33` Clean code (packs-a): split the pigment routing into named steps (1 files)
+  - route_pigment_with becomes a driver over pickup_settle_shares, transport, settle_lakes and blend_shares, with the same f64 accumulation order. The deposit settle boost, the cancel stride and the chunk size are named. The weather fixture and the mass-conservation tests pass bit-equal.
+- **09:24** `ea27ebd` Clean code (packs-a): name the Plants climate numbers (1 files)
+  - The flatness slopes of the wetness estimate, the near-water gain, the wetness mid-point, metres per kilometre and degrees per radian are named. The per-pixel climate moves into Climate::at and the cover factor into Weights::habitat, with the same f32 expressions. The life goldens and tests pass bit-equal.
+- **09:24** `9905906` Clean code (packs-a): Rock Scatter presets as named values (1 files)
+  - RockPreset::TALUS and RockPreset::CHANNEL replace the six 'if channel' literal pairs of FragmentOp::rock, with the unit and the reason of each field. Same values, so the life goldens and tests pass bit-equal.
+- **08:45** `8ec74ad` Clean code (packs-a): one small function per landform character (1 files)
+  - character dispatches to one method per kind on a Pixel struct (peak, range, cone, tableland, gorge, impact, rolling, isle, scarp, spire, badlands, plate_field, basalt_columns, scaled_by_detail for Basin, Dome and Custom). The Range foot, spur start, cone crater and isle shelf shares are named; the other per-kind gains stay literals as visual tuning. The f32 expressions are copied unchanged, so the
+- **08:45** `c45dbe1` Clean code (packs-a): split the Landform renderer and eval into named steps (1 files)
+  - Renderer::rows becomes a driver over one method per step of the module doc (frame_positions, apply_warp, apply_twist, apply_meander, signed_distances, apply_irregularity, blend_weights, character_noises, combine_row), with row_of for the base and profile-mask rows. The noise plans move into NoisePlans::new, the DetailMode to FbmMode match becomes a From impl, and the block loop moves into render_b
+- **08:40** `d8d9576` Clean code (packs-a): split the constrained flood into named steps (1 files)
+  - fine_water becomes a driver over BlockCover, bodies_in_cover, clamp_levels, BlockFlood (wet, block, flood_window), quick_body and paste_blocks. unkey is the named inverse of key, and neighbours4 holds the 4-neighbour loop of the spill search and the window flood, in the same east, south, west, north order (with tests). Results are bit-equal: the water goldens and the tile-invariance tests pass.
+- **08:40** `48bed75` Clean code (packs-a): split River Channel prepare and meander migrate (2 files)
+  - River: centrelines, Valley::of (axis, long profile, floor half-width), the elevation curve, bend_of and segment_grids leave prepare_impl; super_smooth is gone (moving_average), the bend smoothing calls meander::smooth3, and the bounds margin, line samples, Chaikin rounds, floor spread, smoothing passes, hardness resistance and progress stride are named. The pixel loop uses par_pixels. Meander: the
+- **08:40** `e115625` Clean code (packs-a): split Water Bodies prepare into named steps (2 files)
+  - prepare_impl becomes a driver over carve_shape_lakes, body_table, outlet_on_dam, interior_seeds, candidates, stream_lines, dam_overflows and flow_map; grow_box replaces the two copied box updates. The chunk size, the routing base resolution, the dam test, the Chaikin rounds, the overflow trace limit and the smallest stream threshold get named constants. The preview branch of eval reads a table of 
+- **08:31** `6ed3fbc` Clean code (view-gpu): one idea per point decimation test (1 files)
+  - The software point limit, the stable subset under camera moves and the whole-pixel pan are three tests; many_points_scene() holds the shared set-up. The assertions are unchanged.
+- **08:27** `5a46268` Clean code (view-gpu): split the RGBA8 readback and map the terrane-view modules (2 files)
+  - read_rgba8 is ChannelOrder::of, copy_to_staging, map_blocking and unpad_rows, with one readback_err. lib.rs lists the modules. Same bytes: every golden matches with difference 0.
+- **08:27** `5db446c` Clean code (view-gpu): name the rule-12 fixture salts and split the strict fault check (2 files)
+  - parity.rs: first_port() replaces three copies of the first-output lookup, SALT_PER_INPUT and MASK_SOURCE_SALT name the fixture salts, strict_fault_fails() is its own step. terrane-gpu lib.rs gets a module map. Same graphs, same salts.
+- **08:24** `0b7f9e0` Clean code (view-gpu): name the camera, LOD bias and point radius constants (3 files)
+  - FRAME_MARGIN, DEPTH_SLACK, FAR_SLACK, NEAR_SLACK, MIN_NEAR_FAR_RATIO, MIN_NEAR_M and DEFAULT_ASPECT in the camera; BIAS_STEP_LEVELS and MAX_EXTRA_BIAS_LEVELS in the CDLOD selection; DEFAULT_POINT_RADIUS_PX and POINT_RADIUS_RANGE_PX for points. Same values.
+- **08:24** `583153e` Clean code (view-gpu): split the renderer constructor and the feature prepare step (2 files)
+  - ViewRenderer::new puts named parts together: terrain_bind_group_layout, sky_bind_group_layout, pipeline_layout, shader_module, terrain_pipeline, sky_pipeline, grid_buffers, instance_buffer, uniform_buffer, Placeholders, sky_table_texture and sky_bind_group. MSAA_SAMPLES, GRID_VERTEX_BYTES, NODE_INSTANCE_BYTES and INITIAL_INSTANCE_CAP name the bare numbers. modes::Features is now FeaturePasses (fie
+- **08:22** `a5826f1` Clean code (view-gpu): one shared harness for the viewport render tests (3 files)
+  - tests/common/mod.rs holds the device, the scene helpers, render, iso, diff, the manifest text and check_golden with a GoldenSet (V1: tests/golden, V2: tests/golden/v2 and TERRANE_V2_SHOTS). render.rs and features.rs keep only their own helpers. Every golden matches with difference 0.
+- **08:20** `42a9ea6` Clean code (view-gpu): GPU kernels share helpers, name the noise header and split thermal steps (14 files)
+  - One invalid() helper in terrane-gpu-kernels and one runner::serial_device() for the parity tests. noise: CellValue enum, parse_kind, parse_basis, parse_cell_value, warp_settings, WARP_LACUNARITY and WARP_ROUGHNESS, named header word offsets (the H_* of the WGSL). thermal: validate_window, window_offset, run_flags and State::from_ctx. The layers test is split into one test per configuration plus th
+- **08:15** `f88ba79` Clean code (view-gpu): split the GPU self-test probe and the calibration into named steps (2 files)
+  - run_gpu returns a ProbeRunError (Gpu or NotRun) instead of a nested Result. probe is precheck, probe_backends, run_gpu and compare_outputs; KernelResult::new builds every result. calibrate is measure_transfers, time_kernel and kernel_cost, with named time units (NS_PER_S, NS_PER_MS, MIN_TRANSFER_NS). Same decisions, the same detail texts.
+- **08:13** `e7baff1` Clean code (view-gpu): split the horizon scan, sun sweep and picker into named steps (5 files)
+  - horizon_scan becomes coarse_factor, Scanner::new, scan_raw, blur_raw and upsample, with named raw channels (RAW_AO, RAW_VALID, RAW_HEIGHT, RAW_BENT), one write_open_sky, one rotation_index, and named constants for the blur taps, the depth sigma and the tolerances. Scanner::sample picks fine_bilinear, fine_pyramid, coarse_pyramid or coarse_bilinear. sun_sweep: lattice_bounds, HeightSampler, LimbWin
+- **08:00** `0caf24d` Clean code (core): split the banded EDT into column pass and lower envelope (1 files)
+  - column_distances() is the column pass; LowerEnvelope holds the parabola envelope of one row with named fields (apex_x, apex_height, boundary_x for the paper's v, f, z) and builds and samples it. Same arithmetic.
+- **07:49** `fa5058c` Clean code (core): one pixel-ratio tolerance, Region::union, split engine error test (11 files)
+  - - PX_RATIO_EPS (region.rs) names the 1e-9 float-noise tolerance of pixel sizes and ratios at all nine sites; whole_ratio() replaces the copied whole-ratio check in blur::low_pass_lod and flow::inherit. - distance::halo_px says why it differs from node::halo_px (kept apart). - Region::union replaces the planner's private union(). - The engine test error_and_blocked_states becomes six tests, one ide
+- **07:30** `9164b2b` Clean code (core): split the evaluator's long functions into named steps (7 files)
+  - - Engine::run_step: run_resample_step, run_bypass_step, StepBackend::new, bind_inputs, bind_context, run_prepare, try_gpu, apply_mask_blend; RunCtx carries opts, cancel and snapshot (no too_many_arguments). - Engine::run_outputs: run_ready_step, hold_value, cancel_rest, release_consumed_inputs, slot_outputs. - The pull pass and the target error mapping are one shared helper for the reference and t
+- **07:30** `7d273d8` Clean code (core): split the stale register_all test (1 files)
+  - The packs are no longer stubs. One test checks that the registry has no problems, one (feature trial-nodes) that it holds every trial node.
+- **07:30** `da60203` Clean code (core): name chunk sizes and limits in the ops kernels (5 files)
+  - MASK_CHUNK (streams), PASS_CHUNK (scatter), MAX_EVEN_ODD_BANDS (sdf), UNREACHED (flats), and the MFD contour lengths CONTOUR_CARDINAL and CONTOUR_DIAGONAL plus MAX_REFINE_FACTOR (routing). Same values.
+- **07:01** `dba058a` Clean code (app): split the Nodes tab ui into steps (1 files)
+  - Finding A25. The NodesTab ui is split into search_keys, search_field, rows_ui, section_rows, drag_row_to_graph and footer_ui. The order of painting and of side effects is unchanged.
+- **06:55** `99cf66b` Clean code (app): split the colour picker body into its parts (1 files)
+  - picker_ui calls lc_plane, hue_strip, numeric_sliders and hex_row, in the same order, then stores the state (finding A27).
+- **06:53** `acb9292` Clean code (app): split RenderBridge::apply_done per job kind (1 files)
+  - apply_prepared, apply_colors, apply_light, apply_tile, apply_overlay and apply_reference take the long arms out of the 163-line match. Same field updates in the same order (finding A10, the apply_done part; the file is not split into a directory module).
+- **06:51** `e76202a` Clean code (app): the outline carries a status tone, not a word match (1 files)
+  - OutlineItem gets tone: Option<Status>, set once from the NodeState by state_tone; tone_color maps it with Tokens::status_color. The colour of every state stays the same; the word is only for display (finding A20).
+- **06:51** `fb394fd` Clean code (app): name MIN_CHROME_ZOOM in the graph canvas (1 files)
+  - The three z.max(0.5) of the card chrome use one named constant (finding A24, constant part only).
+- **06:51** `96a500a` Clean code (app): name the toast width and margin; extract toast_card (1 files)
+  - TOAST_WIDTH_PT (340) and TOAST_MARGIN_X_PT (12) replace the literals; the content width 316 is computed from them. toast_card takes the card out of a 12-level closure (finding A35).
+- **06:51** `b806c4b` Clean code (app): prepare_scene and show_rung are test helpers (1 files)
+  - Only tests call them, so they are cfg(test) instead of allow(dead_code). The docs of prepare_scene_for and show_rung_of now carry the description (finding A30).
+- **06:32** `23c2649` Clean code (app): split the viewport ui into its frame phases (1 files)
+  - ui now reads as a list of calls: sync_view_state, update_backend, frame_first_terrain, handle_forwarded, handle_preset_keys, navigate, render_image, the tools, header_chips_ui, compass_ui, the captions, options_bar_ui, context_menu_ui and finish_frame. FrameInfo carries the rectangle, sizes, clock, animation length and bounds of the frame, and act() replaces the six-argument handle_action calls. S
+- **06:28** `63fcc07` Clean code (app): split StackPanel::row_ui into painting and widget steps (1 files)
+  - paint_row_frame, paint_grip_and_category, bypass_or_base, status_dot, paint_status_tag, layout_side_chips (SideChip), paint_hidden_count, paint_title, side_chip_widgets, bypass_widget, row_gestures and row_context_menu (RowAt). The layout numbers 12, 28, 76 and 10 become ROW_GRIP_X, ROW_CATEGORY_X, BYPASS_WIDE_W and CHIP_PAD. Same painting and widget order (finding A3).
+- **06:26** `67e2470` Clean code (app): split CurveEditor::ui into steps (1 files)
+  - knot_interactions (returns KnotEdits), add_knot_on_click, paint_plot, register_knots and selected_knot_row. eval_curve already names its method (monotone cubic). Same order of edits and painting (finding A7).
+- **06:26** `97de2d9` Clean code (app): split GradientEditor::ui into steps (1 files)
+  - EditorFrame holds the bar, marker row, track and tear-off line of one frame, with allocate, marker_responses, drop_target, paint and register_hits. marker_interactions returns MarkerEdits; apply_marker_edits and stop_row_ui do the rest. Same order of edits and painting (finding A6).
+- **06:23** `109b594` Clean code (app): split LayerList::show into steps; one paint_grip (3 files)
+  - reserve_rows, row_keys (returns a RowKey), row_menu, paint_row_background, row_controls and footer_ui take the parts out of show; the nesting goes from 8 to 4 levels. controls::paint_grip paints the six-dot grip of the layer list and the stack rows; each caller keeps its own spacing and radius (findings A5, A18).
+- **06:20** `949d05b` Clean code (app): split the script runner and parser into one function per kind (2 files)
+  - Runner::begin_step routes to begin_action, begin_click, begin_drag, begin_scroll and begin_wait; key_events builds the events of a chord. target_or_retry replaces the resolve_or_retry closure and its three copies of the retry arm (and the 'let _ = e' binding). eval routes to eval_target, eval_golden and eval_pixel. parse_step uses parse_click, parse_drag, parse_key, parse_scroll and parse_caption;
+- **06:12** `0a8d40c` Clean code (app): module doc lines for six panel test modules (6 files)
+  - Finding A39.
+- **06:12** `cf91158` Clean code (app): split Toolbar::ui into its groups (1 files)
+  - left_group, tool_buttons, preview_res_menu, pin_button, right_group, build_controls, profile_menu and overflow_menu with one function per overflow item. The nesting goes from 12 levels to 4 (finding A11).
+- **06:12** `436e472` Clean code (app): split dispatch by action group (2 files)
+  - dispatch routes to file_action, edit_action, view_action, graph_action and window_action. spawn_new_window, recover_from and set_preview_res are named helpers. gesture_tx and edit_selected_nodes replace two duplicated blocks each. PREVIEW_RES_RANGE names the 256..8192 range in dispatch and prefs (findings A2, A13, A15).
+- **06:12** `3bcdb2e` Clean code (app): split the inspector single_ui into its sections (1 files)
+  - header_ui, resolution_ui, banner_ui, mask_inputs_ui (with paint_mask_button and mask_strength_row) and actions_ui replace the '// ----' sections. banner_ui reuses label_of_node instead of a copy (finding A8).
+- **06:12** `73ec679` Clean code (app): split the inspector widget_ui into one function per parameter kind (1 files)
+  - widget_ui is now a short dispatcher; Float, Int, Enum, Seed, Angle, Curve1D, FilePath, Region, Paint, PaletteRef and Table each get a function. The Transform2D and Transform3D arms share transform_rows. The magic numbers 1e15, 72, 104 and 80 become named constants with a reason. buffered_text says how it differs from the ui-kit one. Same widgets, labels and order (findings A1, A12, A16, A34).
+- **06:10** `a720522` Clean code (core): one panic_message and guarded_result helper (5 files)
+  - Four copies of the panic payload text helper become one in error.rs, and the catch_unwind-to-NodeError::Panic pattern becomes guarded_result.
+- **05:56** `1674db5` M2.5 report: class colours fix and Topographic display mode; devlog (3 files)
+- **05:55** `bddd828` M2.5 final: M2.5 report (45 files)
+  - Final check of M2.5: cargo xtask ci --all (2546 passed after one rerun of a load-dependent cancel test, 0 failed, 30 ignored), full-tier conformance of basic, datamaps, erosion, water, path, landform (30 of 30), rule 12 of the noise kernel (3 of 3). Report in Markdown and self-contained HTML, five app screenshots and a gallery of 38 images of the new nodes, kinds and options.
+- **03:23** `feee610` M2.5 gaps: handoff note of gap fixer round 2 batch 2 (1 files)
+- **03:21** `020f661` M2.5 gaps: Water Bodies golden hillshades and goldens of From point, Below level, Smooth over mask (12 files)
+  - Hillshade of the default golden's water surface; water_surface and water_depth goldens with hillshades for the three new flood options.
+- **03:20** `b5e6f1c` M2.5 gaps: handoff note of gap fixer round 2 batch 1 (1 files)
+- **03:18** `1cf0fe5` M2.5 gaps: draft M2.5 report closes the M2 known issues fixed by HA1 and HA2 (3 files)
+  - docs/dev/m25-report.md is a draft (the lead completes it at the merge) with the section that closes the two M2 known issues; HA1 and HA2 handoffs point to it; HA2 deviation (notice not in the status bar) marked closed.
+- **03:16** `edb5b20` M2.5 gaps: goldens of Coastal Fetch (17 files)
+  - far_field.rs coastal_fetch_goldens: 256 px goldens (tgf, hillshade, false colour) of the HR5 archipelago and of fetch and exposure without wind and with a west wind.
+- **03:15** `cf4b3e5` M2.5 gaps: the status bar shows the graph's 'larger than the view' notice (5 files)
+  - New StatusNotices in terrane-app-core (panel messages for the status bar, live one pass after posting). The graph panel posts LARGER_NOTICE there instead of drawing it in the canvas; the status bar shows live notices in the warning colour, registers them as labels and in the statusbar probe. Tests: app-core unit test, graph_panel, sidebar_ui the_status_bar_says_when_the_graph_is_larger_than_the_vi
+- **03:14** `6214308` M2.5 gaps: goldens of the new Noise kinds, Exact edge and Octave Fade (17 files)
+  - tests/noise_goldens.rs: Damped ridged, Damped turbulence, Exponential, Exact edge (HR12) and the fade on fBm/Ridged at 256 px and fBm at 64 px (HR7), each with a hillshade.
+- **03:13** `c7a8557` M2.5 gaps: rule 4 of Mask Morphology runs through check_pack (5 % RMS bound) (3 files)
+  - Thresholded edges move by half a pixel between resolutions; measured 3.7 % on the harness pattern. New test rule_4_runs_through_check_pack; the structural test stays.
+- **02:25** `ca96229` M2.5 gaps: handoff note of gap fixer round 1 batch 1 (1 files)
+  - What was fixed (names test for approved M2.5 options, HR8 CPU/GPU stream mask test, Move tool for the flood point) and what needs the user or the lead (approvals, golden reviews, M2.5 report text for HA1/HA2).
+- **02:24** `d2578ce` M2.5 gaps: the Move tool moves the flood point of Water Bodies (5 files)
+  - HR10 scope: the flood point is a Vec2 in world metres moved with the Move tool. The viewport lists world-point Vec2 parameters (WORLD_POINTS: water.water_bodies flood_point); find_target offers one while it is shown (Flood = From point), Xf::Point moves it (no turn or scale). Tests: kittest drag of the X axis and the centre, one undo step each; unit tests of Xf::Point and of the list. Dev-dependen
+- **02:22** `2b8f42f` M2.5 gaps: water_view UI script asserts golden screenshots; gap handoff r1-b2 (6 files)
+  - Goldens for Water off/on in tiers A and B, looked at; both tiers pass without bless.
+- **02:21** `03eb896` M2.5 gaps: test that the erosion stream mask is bit-equal for CPU and forced GPU (1 files)
+  - HR8 DoD: the noise -> Hydraulic Erosion graph of tests/fixtures/m25/HR8.terrane is evaluated with --compute cpu and --compute gpu --gpu-allow-software (lavapipe); the erosion flow output (f32 EXR, 256 px) must match bit for bit and the noise must have run on the GPU. Skips only with TERRANE_GPU_TESTS=skip.
+- **02:15** `2c472f5` M2.5 gaps: names test checks approved M2.5 option rows against the nodes (1 files)
+  - HR14/HG2: once an M2.5 option row of the proposed table is approved in place, every name must be an option, output, action or class label of its node(s). The test also runs on a copy with all M2.5 rows approved (all names are used today) and reports a planted misspelt name.
+- **02:14** `79ac24e` M2.5 gaps: Curvature impl_version 2 is tested, HR13 handoff no longer says it stays 1 (2 files)
+  - b65b2c0 changed results for sigma above 16 px; the new test shows the node output differs from the one-pixel stencil there and is bit-identical below.
+- **02:14** `f5aa899` M2.5 gaps: strict names check sees Landform Classes classes and bracketed option names (1 files)
+  - The proposed-option parser cut every cell at the first ' (' so Top-hat (bright)/(dark) were never checked; names are now split outside brackets and only remark brackets are dropped. used_labels also collects the class labels of datamaps.landform_classes (CLASSES). Strict run now lists 64 names (was 52).
+- **01:22** `d5cb506` M2.5 verify crosspack: CI test steps run with --no-fail-fast (1 files)
+  - The quick tier over all crates stopped at the first failing test binary: a load-dependent rule-11 speed failure in terrane-pack-basic left the tests of the 30 headless crates after it (landform, path, water, weather, panels, ...) unrun. The test steps now pass --no-fail-fast; test test_steps_run_every_crate_after_a_failure.
+- **00:49** `fc57f5a` Viewport: Topographic mode review fixes (19 files)
+  - - Map lines and tints follow a height blended between two page levels (fractional pixel level through height_lod), so contours no longer break or jump at level seams in perspective. - Line widths and crowd thresholds in screen pixels (the uniform carries the render scale), lines drawn by pixel coverage: in software mode the plain contours show as thin lines at the whole-terrain framing instead of 
+- **00:17** `a19dbd0` Viewport: Topographic display mode (24 files)
+  - A new display mode after Height ramp: soft hypsometric tints (the Map Sheet's topographic colours, now shared in terrane_color::topographic), brown contours with darker major lines, a soft hillshade and the sea below the world sea level in pale blue. Flat 2D gets a Map look option with the same shading. Renderer and UI goldens for the new look; existing goldens unchanged.
+- **00:00** `6efb782` M2.5 verify crosspack: Water Bodies docs, Flow spread also changes the flow mask (1 files)
+  - Compared every output of the M2 fixtures (tests/fixtures/m2/N*.terrane, 128 px) between the M2 merge build and HEAD: only Water Bodies flow and its mask set (key flow) differ, as HR8 intends. The page said Flow spread changes only the flow output.
+
 ### 2026-12-20
 
+- **23:30** `ed39429` M2.5 verify contract: rule 12 of the noise kernel over the ported kinds (1 files)
+  - With the HR12 kinds in the option list, random parameter sets 1 and 3 drew Exponential, which the kernel declines, so rule 12 checked only sets 0 and 2. New test rule_12_with_the_ported_kinds_runs_every_set_on_the_gpu runs rule 12 on the node with the CPU-only kind and cell value options removed (same type id and version), asserts no set is declined for its kind, and that set 1 now runs on the GPU
+- **23:27** `d60f61b` Class maps show one fixed colour per class; inspector thumbnails use the default display (5 files)
+  - Landform Classes and Map Clusters (output "class") were drawn as grey values in the viewport and the inspector. The datamaps display now has a categorical mode: class id n takes colour n of CLASS_COLORS (crests warm, valleys cool), id 0 and non-finite values a dark no-class grey. The inspector thumbnails now use the same default display as the viewport (the app passes display_rgba), so the data ma
+- **23:25** `66aece6` M2.5 verify contract: the no-f64 noise source check covers damped.rs and exponential.rs (1 files)
+  - The HR12 noise files were not in noise::value::tests::no_f64_in_noise_sources (the plan's no-f64 rule for noise/). They pass; the list now includes them so a later f64 is caught.
+- **23:21** `524781e` M2.5 verify contract: Noise test wrappers declare the documented cost of the slow kinds (1 files)
+  - new_kinds_pass_conformance failed rule 11 (101-102 ns per pixel against the 100 ns guideline) for Cellular Exact edge (94 ns on a quiet machine) and Damped turbulence (82-98 ns) whenever anything else ran. The wrappers of those two settings now set max_ns_per_px to 2x the guideline, as plan 2.3 rule 11 asks for documented slower settings; test slow_kinds_declare_their_documented_cost.
+- **22:32** `a1a5a47` M2.5 verify app: handoff note (1 files)
+  - What the app verifier checked, the six fixes with their tests, and what is reported as not fixed.
+- **22:26** `15fd33c` M2.5 verify app: Creep slider shows and reaches the useful values (2 files)
+  - Hydraulic Erosion's Creep slider ran 0 to 1 with two decimals, so the HR4 fixture's 0.003 showed as 0.00 and the slider could not set the useful 0.002-0.01 band. Soft range is now 0 to 0.05 in 0.0005 steps; hard range and default unchanged, typed values up to 100 still work. Test: creep_slider_covers_the_useful_values.
+- **22:26** `3f7e2ef` M2.5 verify terrain: fixtures and handoff (7 files)
+  - Realistic M2.5 chains used to verify the terrain lens, and the handoff note with the findings.
+- **22:16** `b65b2c0` M2.5 verify terrain: curvature samples wide-smoothed ground sigma/8 apart (3 files)
+  - At fine pixels (3.5 m) with 150 m smoothing, the f32 rounding of the blur dominated 1-px second differences, so Feature Select Valley/Soil and rock and multi-scale Curvature masks were salt-and-pepper noise. The stencil is now sigma/8 above 16 px of sigma (bowl error 33% -> 1.3%). It is bit-identical below that. impl_version 2, and the halo grows by the stencil.
+- **22:14** `9538761` M2.5 verify app: HR4, HR8 and HR9 fixture cards no longer overlap (4 files)
+  - Hydraulic Erosion cards (about 210 px tall) were 160 px apart in HR4 and HR9, and the Water Bodies cards of HR8 150 px apart, so the fixtures opened in the app with cards on top of each other. Positions only; the HR4 and HR9 builders in the erosion tests carry the same positions (creep_fixture_and_golden and bedrock_fixture_and_goldens pass: the files equal the built graphs, goldens unchanged).
+- **22:04** `5fe1d8d` M2.5 verify app: HR10 fixture cards no longer overlap (1 files)
+  - The five Water Bodies cards (about 300 px tall) were 200 px apart and Smooth Area / Smooth Area Mask 150 px apart, so opening tests/fixtures/m25/HR10.terrane in the app showed cards on top of each other. Only node positions change (a column 330 px apart); evaluation and goldens are untouched.
+- **21:57** `7a2de0c` M2.5 verify app: Feature Select Seam without Height B says why (2 files)
+  - Switching Feature Select to Seam with only Height wired gave a black mask and no word in the app (Issues 0). The node now warns 'Seam compares Height with Height B: connect Height B, or the mask stays empty.' Results are unchanged. Test feature_select::tests::seam_without_b_gives_a_notice; pack conformance passes.
+- **21:42** `f0a94e4` M2.5 verify terrain: Path Roughen meander checks cancel after every bend (1 files)
+  - With an amplitude far above the wavelength (amplitude 1000 m, wavelength 10 m, both inside the hard ranges) one bend takes up to tens of ms and the old check every 256 bends gave about 1.5 s cancel latency on a 14 km line (rule 5: 100 ms). Test meander_with_tiny_bends_cancels_quickly.
+- **21:36** `2c7cae3` M2.5 verify app: two-line output captions are not covered (1 files)
+  - Thumbnail captions wrap at the 56 px image width (Drainage Metrics 'Wetness index' and 'Valley width', Water Bodies 'Water surface'), but the widget reserved one 16 px line, so the eye button below covered the second line. The widget now reserves the caption's whole height. Test thumbnail::tests::a_two_line_caption_gets_its_whole_height.
+- **21:21** `6e9beca` M2.5 verify app: parameter dropdowns open on click (2 files)
+  - Every Enum parameter in the inspector (Mask Morphology Operation, Mask Regions and Feature Select Mode, Landform Kind, Noise Kind, ...) is a PopupMenu with the row's context menu on the same response. egui's Popup::context_menu uses the same default popup id and closes it on every primary click, so the list never opened. The pointer context menu now has its own id. Test widgets::dropdown_with_a_co
+- **20:53** `b7b8cbd` README: M2.5 status and what M2.5 adds (1 files)
+- **20:12** `a085fc1` M2.5 HR8: handoff note (1 files)
+  - Handoff note of HR8: API, verification, bench, deviations.
+- **19:42** `1d9f800` M2.5 HR8: Adaptive MFD exponent in ops::flow (12 files)
+  - ops::flow::routing gets MfdExponent (Fixed, Adaptive after Qin et al. 2007) and mfd_with; mfd keeps its bits. Water Bodies, Pigment Transport and Drainage Metrics get the parameter Flow spread (Adaptive default, Fixed = old result) and impl_version 2. Drainage Metrics wetness goldens re-blessed (Fixed was checked bit-equal against the old goldens first). Bench row mfd_adaptive_accumulate; fixture 
+- **18:21** `4dbcdf8` M2.5 HA2: Graph frame all keeps node titles readable (6 files)
+  - Frame all never zooms below the title zoom (50 %). A larger graph is shown around the viewed node with a notice; Ctrl +/-/0 over the graph zoom the canvas. Card titles are registered in the HitRegistry. Tests for 5/20/60-node graphs, UI script steps on N12 and chain-alpine (tiers A and B).
+- **18:10** `dc1c41c` M2.5 HR14: New Landform kinds (17 files)
+  - Cirque (Evans and Cox 1974 proportions), Valley Head, Badlands, Plate Field and Basalt Columns as additive Landform kinds; seam-free cell lattices (jittered plates, hex columns), goldens for the new kinds (old goldens unchanged), Cirque slope and column count tests, contact sheet of all 18 kinds, fixture project and docs.
+- **17:58** `45ffd5c` M2.5 HR9: Bedrock floor and painted outlet mask in Hydraulic Erosion (11 files)
+  - Hydraulic Erosion gets bedrock_mode (None, Input, From elevation and slope), the optional inputs bedrock and outlets, and the soil parameters of the automatic bedrock. No step cuts below min(bedrock, input); painted outlets join the priority-flood outlets. Defaults keep the old bits (impl_version 2, old goldens unchanged). Tests, fixture tests/fixtures/m25/HR9.terrane, goldens hydraulic_bedrock an
+- **17:38** `7a26876` M2.5 HR11: Path Roughen node (fractal and meander) (14 files)
+  - New Vector node path.path_roughen: Fractal (midpoint displacement, Fournier, Fussell and Carpenter 1982) and Meander (hashed half-sine bends). Hash keyed on arc length, ends fixed, knot values interpolated, self-crossing pieces halved up to 4 times. Fixture tests/fixtures/m25/HR11.terrane with goldens, docs/nodes/path.md, handoff.
+- **17:17** `4a753f5` M2.5 HR10: Flood tools in Water Bodies (8 files)
+  - Water Bodies gets the flood parameter: Fill basins (default, same bits), From point (the priority-flood lake under a world point), Below level (pointwise, or joined to the edge as a fine-flooded body) and Smooth over mask (Laplace surface over a new optional flood_mask input). New terrane_core::ops::laplace: multigrid Laplace solve with fixed cells, thread-count invariant. Tests, per-option confor
+- **16:07** `59d1b07` M2.5 HR10: Water Bodies goldens before the flood options (7 files)
+  - Bit-exact goldens of the default Water Bodies outputs (two basins, sea, a lake shape), blessed with the code before the flood parameter.
+- **16:04** `d146027` M2.5 HR13: Feature Select node and multi-scale curvature (24 files)
+  - New datamaps.feature_select (Valley, Blob, Facing slope, Seam, Soil and rock; Lindeberg 1998, Koenderink and van Doorn 1992) and a scales parameter for Curvature (default 1 keeps the old bits, checked against the earlier goldens). Tests, goldens, HR13 fixture, docs and handoff note.
+- **15:56** `412adf9` M2.5 HR7: Noise octave fade by pixel size (opt-in) (8 files)
+  - New Noise parameter octave_fade (default off, old results bit-equal, impl_version stays 1): octaves below 2 pixels of the request fade out (smoothstep(1, 2, period in px)), those of 1 pixel or less are skipped, and the faded part of ridged and billow terms is replaced by the term's mean (clamping, Norton, Rockwood and Skolmoski 1982). FbmPlan gains bias, with_octave_weights and faded. The GPU nois
+- **15:45** `be316d4` M2.5 HR13: Curvature goldens before the scales parameter (5 files)
+  - Bit-exact goldens of Curvature (default, plan/convex) on the testkit Ridges terrain, blessed with the unchanged HR6 code, so the one-scale result can be checked after HR13.
+- **15:41** `00a49c2` M2.5 HR6: Landform classes and terrain metrics (30 files)
+  - Four datamaps nodes: Landform Classes (geomorphons, Jasiewicz and Stepinski 2013, with pre-smoothing), Terrain Metrics (position index, ruggedness index, rugosity at an exact radius), Drainage Metrics (Global: wetness index from MFD accumulation at S, valley width) and Map Clusters (Global: k-means++ with hashed seeds at S, nearest centre per pixel). Analytic tests, class agreement test for rule 4
+- **15:19** `44abe6f` M2.5 HR12: More noise kinds, first set (9 files)
+  - Noise kinds Damped ridged, Damped turbulence (derivative damping, de Carpentier and Bidarra 2009), Exponential (exponential gradient sizes, Parberry 2015) and the cellular value Exact edge (exact Voronoi edge distance). CPU only: the GPU kernel declines them. Old kinds keep their bits; conformance rules 1-11 pass in both tiers; docs, fixture project and handoff note.
+- **14:59** `3f2fbaf` M2.5 HR5: Coastal Fetch data map (7 files)
+  - New node datamaps.coastal_fetch: effective fetch (Shore Protection Manual 1984) from rays walked over a world-aligned land pyramid, interleaved 4x4 ray rotation with a masked 5x5 average, shore band from the nearest water cell, far field through the coarse context field as in Occlusion. Outputs fetch (m) and exposure. Analytic tests, far-field tile test, fixture project tests/fixtures/m25/HR5.terr
+- **14:16** `065a5ad` M2.5 HR4: handoff note, full-tier results (1 files)
+- **14:02** `ce9865b` M2.5 HR3: Mask Morphology and Mask Regions nodes (19 files)
+  - Mask Morphology (Halo): grow, shrink, open, close and both top-hats by a disc (Serra 1982) on the exact EDT of ops::distance, with a feather. Mask Regions (Global): remove small areas, keep largest areas, Zhang-Suen 1984 skeleton with staircase removal and side-branch pruning, centre distance; decided at S, edges from the full-resolution mask. Goldens, CLI fixture tests/fixtures/m25/HR3.terrane, d
+- **13:46** `53622b0` M2.5 HR4: Nonlinear hillslope creep in Hydraulic Erosion (10 files)
+  - New creep kernel (Roering, Kirchner and Dietrich 1999; Roering et al. 2001): explicit flux-form steps of q = K S / (1 - (S/Sc)^2) between the channels in every solve iteration, outlets take the export. Hydraulic Erosion gains creep (m^2/yr, default 0 = off, bit-equal to before) and critical_slope (35 deg). Analytic, volume, thread and rule 3b tests; fixture tests/fixtures/m25/HR4.terrane and golde
+- **13:21** `d43fac9` M2.5 HR2: Frequency Bands node (band equalizer) (16 files)
+  - New node basic.frequency_bands (Pull): an undecimated, world-anchored Laplacian pyramid (Burt and Adelson 1983) with up to 8 weighted bands, optional mask, outputs height and removed. Exact Gaussians up to 48 px, coarse LOD levels above. Goldens of three presets, spectral test, 4096 px whole vs 2048 px tiles, conformance quick and full, CLI fixture tests/fixtures/m25/HR2.terrane, docs page section
+- **12:57** `ee28c95` M2.5 HA1: Water shows with the height view (View > Water) (10 files)
+  - With View > Water on, viewing the height of a node that has a water_depth output (or a mask set) asks for it in the same preview request; the engine runs the node once per rung and returns both outputs, the render bridge draws the water on the height. View tab names the source; probe backend/water_nodes. Tests: core preview, engine bridge, render bridge GPU, view tab, UI script water_view (tiers A
+- **12:36** `107c0a7` Agents: clean, readable code rules (user request) (1 files)
+- **12:32** `92e1f4d` M2.5 HG2: Names for the new nodes (name gate) (4 files)
+  - Names test accepts proposed rows; strict check TERRANE_NAMES_STRICT=1 fails while a used node or option is only proposed (planted-row test). Approval table docs/dev/m25/names-for-approval.md. No name marked approved.
+- **12:26** `47934e2` Research: approval checklist of the Hesiod ideas (all approved 2026-12-20); devlog (2 files)
+- **12:26** `81b7d59` Plan check: coverage rows, M2.5 and M3 crate order, HL6 option names (4 files)
+  - - plan.html: add the 7 'Added by the user' coverage rows that the page never showed, with a filter button; counts now equal plan.json (112 features: 66 from the list and 46 approved ideas; 66 in v1, 36 reduced, 10 later). - HR8 now depends on HR13 too: both work in the datamaps crate, and HR8 re-blesses the datamaps goldens. - M3: HL10 after HL1 (both change the Output node), HL20 after HL9 and HL
+- **12:22** `7ea9a2b` Plan page: build progress, milestone M2.5 and later ideas (1 files)
+  - Hero: the build phase runs; M0, M1 and M2 are built and merged, M2.5 is in progress, M3 to M5 are planned. New Build progress strip with one card per milestone (status chip, merged PR, report link). Status table: In progress chip for M2.5 and links to the HTML reports. New panel 'Ideas from the Hesiod review' (approved 2026-12-20, ID mapping, clean-room rule, link to research/hesiod-review.html). 
+- **12:16** `9402293` Plan: M0-M2 built, new milestone M2.5 and later ideas from the Hesiod review (5 files)
+  - Status of every work package (done with PR and merge, standing, planned) and a milestones list in plan.json; status block, Status column and a change-log section in PLAN.md; status section and package states in plan.html. New milestone M2.5 (HG2, HR2-HR14, HA1, HA2) and HL1-HL31 in M3-M5 from the approved ideas of 2026-12-20, with the review-to-package ID mapping, the clean-room rule and the L6/L7
+- **05:28** `47b611b` Merge pull request #4: M2 node packs (0 files)
+  - M2: node packs (74 nodes in 19 packs), viewport V2/A8, colour library, first GPU kernels
 - **04:27** `e3e774b` Research: clean-room review of Hesiod (ideas only, no code or text taken) (2 files)
 - **04:27** `3144204` River Channel: blend floodplain level and width over near axis segments (4 files)
   - The floodplain level, the valley-floor half-width and the distance came from the single nearest axis segment. On the inner side of a bend the nearest segment jumps, so the values jumped and left dark blocky marks along the floodplain edge. A soft minimum over every segment nearly as close as the nearest one makes them continuous. New helper SegmentGrid::within in ops::sdf. River Channel impl_versi

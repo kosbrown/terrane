@@ -4,17 +4,20 @@
 //! [`crate::renderer::ViewSettings`]) holds the mode and the options of the overlays, the water
 //! look and the tiling preview. All V2 shaders are composed with V1's `terrain.wgsl` into one
 //! module ([`SCENE_WGSL`]) so they share its page look-ups; their resources are bind group 1
-//! ([`Features`]).
+//! ([`FeaturePasses`]).
 //!
-//! Modes: Lit (sun, sky, light maps), Albedo (the surface colour, unlit), Height ramp, Slope
-//! (degrees as a ramp), AO (sky visibility), Shadow (sun visibility times the cosine), Normal
-//! (normal as a colour), LOD wireframe (CDLOD grid lines tinted by level), Mask overlay and
-//! Contour overlay (Lit with the overlay), Flat 2D (a top-down map, north up, with an optional
-//! tiling preview that repeats the terrain to check its edges).
+//! Modes: Lit (sun, sky, light maps), Albedo (the surface colour, unlit), Height ramp,
+//! Topographic (a topographic map draped on the terrain, [`crate::topographic`]), Slope (degrees
+//! as a ramp), AO (sky visibility), Shadow (sun visibility times the cosine), Normal (normal as a
+//! colour), LOD wireframe (CDLOD grid lines tinted by level), Mask overlay and Contour overlay
+//! (Lit with the overlay), Flat 2D (a top-down map, north up, with an optional tiling preview
+//! that repeats the terrain to check its edges; shaded like Lit, or like Topographic with
+//! [`DisplaySettings::map_look`]).
 
 use glam::{DMat4, DVec2, DVec4};
 
 use crate::camera::{Camera, Projection};
+use crate::topographic::{TopographicLook, TopographicUniform};
 use crate::water::WaterStyle;
 
 /// The terrain shader with every V2 shader: one module, one set of page look-ups.
@@ -22,6 +25,8 @@ pub const SCENE_WGSL: &str = concat!(
     include_str!("../shaders/terrain.wgsl"),
     "\n",
     include_str!("../shaders/overlay.wgsl"),
+    "\n",
+    include_str!("../shaders/topographic.wgsl"),
     "\n",
     include_str!("../shaders/water.wgsl"),
     "\n",
@@ -40,6 +45,9 @@ pub enum DisplayMode {
     Albedo,
     /// Height as a colour ramp (low blue, high white), with a little relief shading.
     HeightRamp,
+    /// A topographic map draped on the terrain: soft height tints, brown contours with darker
+    /// major lines, a soft hillshade and the sea in pale blue ([`crate::topographic`]).
+    Topographic,
     /// Slope as a colour ramp (flat green, steep red), with a little relief shading.
     Slope,
     /// Sky visibility (the AO light map) in grey.
@@ -61,10 +69,11 @@ pub enum DisplayMode {
 
 impl DisplayMode {
     /// Every mode in menu order.
-    pub const ALL: [DisplayMode; 11] = [
+    pub const ALL: [DisplayMode; 12] = [
         DisplayMode::Lit,
         DisplayMode::Albedo,
         DisplayMode::HeightRamp,
+        DisplayMode::Topographic,
         DisplayMode::Slope,
         DisplayMode::Ao,
         DisplayMode::Shadow,
@@ -90,6 +99,7 @@ impl DisplayMode {
             DisplayMode::Shadow => 5,
             DisplayMode::Normal => 6,
             DisplayMode::LodWireframe => 7,
+            DisplayMode::Topographic => 8,
         }
     }
 
@@ -99,6 +109,7 @@ impl DisplayMode {
             DisplayMode::Lit => "Lit",
             DisplayMode::Albedo => "Albedo",
             DisplayMode::HeightRamp => "Height ramp",
+            DisplayMode::Topographic => "Topographic",
             DisplayMode::Slope => "Slope",
             DisplayMode::Ao => "AO",
             DisplayMode::Shadow => "Shadow",
@@ -167,6 +178,11 @@ pub struct DisplaySettings {
     /// Draw the mesh proxy.
     pub mesh: bool,
     pub tiling: TilingPreview,
+    /// Flat 2D draws the Topographic look instead of Lit (a map).
+    pub map_look: bool,
+    /// World sea level (metres, with the vertical exaggeration of the shown heights): the
+    /// Topographic mode draws the ground below it as sea.
+    pub sea_level_m: f32,
 }
 
 impl Default for DisplaySettings {
@@ -183,14 +199,28 @@ impl Default for DisplaySettings {
             points: true,
             mesh: true,
             tiling: TilingPreview::default(),
+            map_look: false,
+            sea_level_m: 0.0,
         }
     }
 }
 
 impl DisplaySettings {
-    /// Whether the contour lines are drawn.
+    /// How the terrain is shaded: the mode, except Flat 2D with the map look, which shades like
+    /// Topographic.
+    pub fn shading(&self) -> DisplayMode {
+        if self.mode == DisplayMode::Flat2d && self.map_look {
+            DisplayMode::Topographic
+        } else {
+            self.mode
+        }
+    }
+
+    /// Whether the contour lines of [`ContourStyle`] are drawn over the shading (the
+    /// Topographic look draws its own map contours instead).
     pub fn shows_contours(&self) -> bool {
-        self.contours.always || self.mode == DisplayMode::ContourOverlay
+        let overlay = self.contours.always || self.mode == DisplayMode::ContourOverlay;
+        overlay && self.shading() != DisplayMode::Topographic
     }
 
     /// Whether the overlay mask is drawn (when one is set).
@@ -327,6 +357,7 @@ pub(crate) struct FeatureUniform {
     pub clear: [f32; 4],
     pub mesh_color: [f32; 4],
     pub misc: [f32; 4],
+    pub topo: TopographicUniform,
 }
 
 /// Shader flags (overlay.wgsl `FLAG_*`).
@@ -337,40 +368,21 @@ pub(crate) mod flag {
     pub const WATER: u32 = 8;
     pub const TILING: u32 = 16;
     pub const TILE_BORDERS: u32 = 32;
-}
-
-fn tex_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
+    pub const WATER_TINT: u32 = 64;
 }
 
 /// The layout of bind group 1: the feature uniform, the mask (R8Unorm, filtered), the reference
 /// image (RGBA8 sRGB, filtered) and the water depth (R32Float, read with `textureLoad`).
 pub(crate) fn feature_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    use crate::renderer::{tex_entry, uniform_entry};
+    use wgpu::TextureViewDimension::D2;
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("terrane-features"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            tex_entry(1, true),
-            tex_entry(2, true),
-            tex_entry(3, false),
+            uniform_entry(0),
+            tex_entry(1, true, D2, None),
+            tex_entry(2, true, D2, None),
+            tex_entry(3, false, D2, None),
         ],
     })
 }
@@ -489,7 +501,7 @@ impl PipelineEnv<'_> {
 }
 
 /// Everything V2 adds to the renderer: bind group 1, its images and the extra passes.
-pub(crate) struct Features {
+pub(crate) struct FeaturePasses {
     bgl: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     bind_group: Option<wgpu::BindGroup>,
@@ -500,9 +512,10 @@ pub(crate) struct Features {
     pub lines: crate::lines::LinePass,
     pub mesh: crate::mesh_proxy::MeshPass,
     flat: wgpu::RenderPipeline,
+    topographic: TopographicLook,
 }
 
-/// What [`Features::prepare`] needs from the renderer.
+/// What [`FeaturePasses::prepare`] needs from the renderer.
 pub(crate) struct Frame<'a> {
     pub settings: &'a DisplaySettings,
     pub flat: Option<FlatView>,
@@ -522,9 +535,11 @@ pub(crate) struct Frame<'a> {
     pub point_limit: usize,
     /// Triangle budget (the mesh proxy above it draws as a box).
     pub triangle_budget: u64,
+    /// Render pixels per screen pixel (Topographic line widths are in screen pixels).
+    pub render_scale: f32,
 }
 
-impl Features {
+impl FeaturePasses {
     /// The V2 state for a renderer whose scene pipelines use `layout` (bind groups 0 and 1)
     /// and `module` ([`SCENE_WGSL`]).
     pub fn new(
@@ -532,7 +547,7 @@ impl Features {
         queue: &wgpu::Queue,
         bgl: wgpu::BindGroupLayout,
         env: &PipelineEnv<'_>,
-    ) -> Features {
+    ) -> FeaturePasses {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrane-features"),
             size: std::mem::size_of::<FeatureUniform>() as u64,
@@ -549,7 +564,7 @@ impl Features {
             wgpu::CompareFunction::Always,
             None,
         );
-        Features {
+        FeaturePasses {
             bgl,
             uniform,
             bind_group: None,
@@ -560,6 +575,7 @@ impl Features {
             lines: crate::lines::LinePass::new(device, env),
             mesh: crate::mesh_proxy::MeshPass::new(device, env),
             flat,
+            topographic: TopographicLook::new(),
         }
     }
 
@@ -568,8 +584,17 @@ impl Features {
         self.bind_group = None;
     }
 
-    /// Writes the uniform and the per-frame buffers; returns bind group 1.
+    /// Writes the uniform and the per-frame buffers and makes bind group 1 if it is missing.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &Frame<'_>) {
+        let (flags, water) = self.feature_flags(f);
+        let u = self.frame_uniform(f, flags);
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+        self.prepare_passes(device, queue, f, water);
+        self.ensure_bind_group(device);
+    }
+
+    /// The shader flags of this frame ([`flag`]) and whether the water pass draws.
+    fn feature_flags(&self, f: &Frame<'_>) -> (u32, bool) {
         let s = f.settings;
         let mut flags = 0;
         if s.shows_mask() && self.mask.present() {
@@ -591,6 +616,16 @@ impl Features {
         if s.tiling.borders {
             flags |= flag::TILE_BORDERS;
         }
+        if s.shading() == DisplayMode::Topographic && s.water && self.water.present() {
+            flags |= flag::WATER_TINT;
+        }
+        (flags, water)
+    }
+
+    /// The feature uniform of this frame.
+    fn frame_uniform(&self, f: &Frame<'_>, flags: u32) -> FeatureUniform {
+        let s = f.settings;
+        let shading = s.shading();
         let range = s.height_range.unwrap_or(f.heights);
         let rel = |r: Option<terrane_core::region::DRect>| match r {
             Some(r) => [
@@ -615,10 +650,11 @@ impl Features {
             None => (DVec2::ZERO, 1.0, [1.0, 1.0]),
         };
         let wsize = self.water.size();
-        let u = FeatureUniform {
+        let interval = s.contour_interval(range);
+        FeatureUniform {
             view_proj: crate::camera::to_f32_cols(&vp),
-            mode: [s.mode.shader_id(), flags, s.contours.major_every, 0],
-            heights: [range.0, range.1, s.slope_max_deg, s.contour_interval(range)],
+            mode: [shading.shader_id(), flags, s.contours.major_every, 0],
+            heights: [range.0, range.1, s.slope_max_deg, interval],
             contour: s.contours.color,
             mask_color: self.mask.color(),
             mask_rect: rel(self.mask.rect()),
@@ -644,8 +680,21 @@ impl Features {
             clear: f.clear,
             mesh_color: self.mesh.color(),
             misc: [if f.flat.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
-        };
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+            topo: self
+                .topographic
+                .uniform(range, s.sea_level_m, interval, f.render_scale),
+        }
+    }
+
+    /// Prepares the per-frame buffers of the water, points, mesh proxy and lines passes.
+    fn prepare_passes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        f: &Frame<'_>,
+        water: bool,
+    ) {
+        let s = f.settings;
         if water {
             self.water.prepare(device, queue, f.nodes);
         } else {
@@ -662,6 +711,10 @@ impl Features {
         };
         self.lines.set_extra(outline);
         self.lines.prepare(device, queue, f.origin);
+    }
+
+    /// Makes bind group 1 if it is missing (after [`FeaturePasses::invalidate`]).
+    fn ensure_bind_group(&mut self, device: &wgpu::Device) {
         if self.bind_group.is_none() {
             self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("terrane-features"),
@@ -688,7 +741,7 @@ impl Features {
         }
     }
 
-    /// Bind group 1 (after [`Features::prepare`]).
+    /// Bind group 1 (after [`FeaturePasses::prepare`]).
     pub fn bind_group(&self) -> Option<&wgpu::BindGroup> {
         self.bind_group.as_ref()
     }
@@ -717,14 +770,52 @@ mod tests {
         let mut labels: Vec<_> = DisplayMode::ALL.iter().map(|m| m.label()).collect();
         labels.sort_unstable();
         labels.dedup();
-        assert_eq!(labels.len(), 11);
+        assert_eq!(labels.len(), 12);
         assert_eq!(DisplayMode::default(), DisplayMode::Lit);
         assert_eq!(DisplayMode::Flat2d.shader_id(), 0);
         assert_eq!(DisplayMode::MaskOverlay.shader_id(), 0);
         assert_eq!(DisplayMode::LodWireframe.shader_id(), 7);
+        assert_eq!(DisplayMode::Topographic.shader_id(), 8);
+        assert_eq!(DisplayMode::Topographic.label(), "Topographic");
         let ids: std::collections::BTreeSet<u32> =
             DisplayMode::ALL.iter().map(|m| m.shader_id()).collect();
-        assert_eq!(ids.len(), 8);
+        assert_eq!(ids.len(), 9);
+    }
+
+    #[test]
+    fn topographic_comes_after_the_height_ramp_in_the_menu() {
+        let at = |m| DisplayMode::ALL.iter().position(|x| *x == m);
+        let ramp = at(DisplayMode::HeightRamp).expect("height ramp");
+        assert_eq!(at(DisplayMode::Topographic), Some(ramp + 1));
+    }
+
+    #[test]
+    fn flat_2d_shades_like_lit_or_with_the_map_look() {
+        let mut s = DisplaySettings {
+            mode: DisplayMode::Flat2d,
+            ..DisplaySettings::default()
+        };
+        assert_eq!(s.shading(), DisplayMode::Flat2d);
+        assert_eq!(s.shading().shader_id(), DisplayMode::Lit.shader_id());
+        s.map_look = true;
+        assert_eq!(s.shading(), DisplayMode::Topographic);
+        // The map look belongs to Flat 2D only.
+        s.mode = DisplayMode::Slope;
+        assert_eq!(s.shading(), DisplayMode::Slope);
+    }
+
+    #[test]
+    fn topographic_draws_its_own_contours() {
+        let mut s = DisplaySettings {
+            mode: DisplayMode::Topographic,
+            ..DisplaySettings::default()
+        };
+        s.contours.always = true;
+        assert!(!s.shows_contours());
+        s.mode = DisplayMode::Flat2d;
+        assert!(s.shows_contours());
+        s.map_look = true;
+        assert!(!s.shows_contours());
     }
 
     #[test]
@@ -811,7 +902,10 @@ mod tests {
     #[test]
     fn feature_uniform_is_a_multiple_of_16() {
         assert_eq!(std::mem::size_of::<FeatureUniform>() % 16, 0);
-        assert_eq!(std::mem::size_of::<FeatureUniform>(), 64 + 17 * 16);
+        assert_eq!(
+            std::mem::size_of::<FeatureUniform>(),
+            64 + 17 * 16 + std::mem::size_of::<TopographicUniform>()
+        );
     }
 
     #[test]
@@ -831,8 +925,44 @@ mod tests {
             "fn vs_mesh",
             "fn fs_mesh",
             "fn v2_finish",
+            "fn v2_topographic",
         ] {
             assert!(SCENE_WGSL.contains(e), "{e}");
+        }
+    }
+
+    #[test]
+    fn scene_module_parses_and_validates() {
+        let module = naga::front::wgsl::parse_str(SCENE_WGSL)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(SCENE_WGSL)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(SCENE_WGSL)));
+    }
+
+    #[test]
+    fn shader_mode_numbers_match_the_shaders() {
+        for (m, name) in [
+            (DisplayMode::HeightRamp, "MODE_HEIGHT"),
+            (DisplayMode::LodWireframe, "MODE_WIRE"),
+            (DisplayMode::Topographic, "MODE_TOPOGRAPHIC"),
+        ] {
+            let decl = format!("const {name}: u32 = {}u;", m.shader_id());
+            assert!(SCENE_WGSL.contains(&decl), "{decl}");
+        }
+    }
+
+    #[test]
+    fn shader_land_table_matches_the_uniform() {
+        let stops = crate::topographic::LAND_STOPS;
+        for decl in [
+            format!("const TOPO_LAND_STOPS: u32 = {stops}u;"),
+            format!("land: array<vec4<f32>, {stops}>,"),
+        ] {
+            assert!(SCENE_WGSL.contains(&decl), "{decl}");
         }
     }
 }

@@ -214,15 +214,6 @@ fn compare(label: &str, cpu: &Field, gpu: &Field, span: f32) -> f32 {
     rep.max_abs / span
 }
 
-fn device() -> Option<(
-    std::sync::MutexGuard<'static, ()>,
-    Arc<terrane_gpu::executor::WgpuExecutor>,
-)> {
-    let g = runner::serial();
-    let d = runner::device()?;
-    Some((g, d))
-}
-
 // ---- tests ----------------------------------------------------------------------------------
 
 /// Rule 12 through the testkit runner (all ten checks, tier from `TERRANE_TIER`).
@@ -247,7 +238,9 @@ fn rule_12() {
 
 #[test]
 fn every_setting_matches_the_cpu() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let span = WorldInfo::default().height_span();
     // odd size and offset, 8 m pixels
     let r = Region::on_grid(8.0, -77, 131, 203, 97);
@@ -283,7 +276,9 @@ fn exec_caps(exec: &Arc<terrane_gpu::executor::WgpuExecutor>) -> terrane_core::g
 
 #[test]
 fn far_corner_of_a_256k_grid() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let span = world.height_span();
     let far = far_corner_region(&world, GRID_256K, 256);
@@ -332,7 +327,9 @@ fn row_stats(f: &Field) -> (usize, f32) {
 
 #[test]
 fn gpu_tiles_equal_gpu_whole() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let whole = Region::on_grid(4.0, 1001, -333, 150, 110);
     for (label, p) in settings() {
         let w = gpu(&exec, &p, whole);
@@ -352,7 +349,9 @@ fn gpu_tiles_equal_gpu_whole() {
 
 #[test]
 fn a_4096_request_in_2048_tiles_has_no_seam() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let world = WorldInfo::default();
     let span = world.height_span();
     let p = set(params(), "kind", e("ridged"));
@@ -470,7 +469,9 @@ fn stale_kernel_is_refused() {
 #[test]
 #[ignore = "speed table, run by hand"]
 fn speed_table() {
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let r = Region::on_grid(16.0, 0, 0, 1024, 1024);
     let rows: Vec<(String, Params)> = vec![
         ("defaults (gradient, 8 octaves)".into(), params()),
@@ -520,7 +521,9 @@ impl GpuKernel for AlwaysNoise {
 #[ignore = "calibration table, run by hand"]
 fn warp_error_calibration() {
     use terrane_gpu_kernels::noise::{Settings, warp_error};
-    let Some((_g, exec)) = device() else { return };
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
     let r = Region::on_grid(2.0, 5000, -7000, 384, 384);
     let mut worst = 0.0f32;
     for kind in ["fbm", "ridged", "billow", "cellular"] {
@@ -561,4 +564,169 @@ fn warp_error_calibration() {
         worst < 1.0 / 3.0,
         "the estimate is not conservative enough: {worst}"
     );
+}
+
+// ---- octave fade (HR7) ----------------------------------------------------------------------
+
+/// The Noise node with the octave fade on by default, so that the rule-12 harness draws its
+/// parameter sets around a faded sum.
+struct FadedNoise(&'static NodeSpec);
+
+impl Node for FadedNoise {
+    fn spec(&self) -> &'static NodeSpec {
+        self.0
+    }
+    fn conformance(&self) -> ConformanceCfg {
+        basic_noise::Noise.conformance()
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        basic_noise::Noise.eval(ctx)
+    }
+}
+
+fn faded_noise() -> Arc<FadedNoise> {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    let params: Vec<ParamSpec> = basic_noise::SPEC
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            if let (ParamKind::Bool { default }, "octave_fade") = (&mut p.kind, p.id) {
+                *default = true;
+            }
+            p
+        })
+        .collect();
+    let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+    Arc::new(FadedNoise(Box::leak(Box::new(NodeSpec {
+        params,
+        ..basic_noise::SPEC
+    }))))
+}
+
+/// Rule 12 with the octave fade on, at three pixel sizes (request sizes on the default world:
+/// quick 128, 256 and 512 px; full 256, 512 and 1024 px).
+#[test]
+fn rule_12_with_the_octave_fade_at_three_pixel_sizes() {
+    use terrane_testkit_gpu::parity::GpuChecker;
+    if runner::device().is_none() {
+        println!("skipped: no GPU device");
+        return;
+    }
+    let tier = Tier::from_env();
+    let sizes = match tier {
+        Tier::Quick => [128, 256, 512],
+        Tier::Full => [256, 512, 1024],
+    };
+    for size in sizes {
+        let report = GpuChecker::new(faded_noise(), &NOISE_KERNEL)
+            .tier(tier)
+            .size(size)
+            .run();
+        println!("{size} px:\n{}", report.summary());
+        for c in Check::ALL {
+            assert!(report.passed(c), "{size} px, {c:?}:\n{}", report.summary());
+        }
+    }
+}
+
+/// Every summed setting with the fade on at three pixel sizes (8, 32 and 128 m: no octave,
+/// some octaves and most octaves faded), strict GPU against the CPU.
+#[test]
+fn every_setting_with_the_octave_fade_matches_the_cpu() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let span = WorldInfo::default().height_span();
+    for px in [8.0, 32.0, 128.0] {
+        let r = Region::on_grid(px, -77, 131, 203, 97);
+        for (label, p) in settings() {
+            if label.starts_with("cellular") {
+                continue;
+            }
+            let p = set(p, "octave_fade", ParamValue::Bool(true));
+            let c = cpu(&p, r);
+            let g = gpu(&exec, &p, r);
+            let d = compare(&format!("{label} fade at {px} m"), &c, &g, span);
+            println!("{label}, fade at {px} m: max {d:.2e} of the span");
+        }
+    }
+}
+
+#[test]
+fn the_new_kernel_version_is_tested_again() {
+    use terrane_core::gpu::cost::CostTable;
+    // self-test results and costs are stored per kernel version: the fade (HR7) raised it, so
+    // results stored for the old kernel are not used for the new one
+    assert_eq!(NOISE_KSPEC.kernel_version, 2);
+    assert_ne!(
+        CostTable::key("basic.noise", NOISE_KSPEC.kernel_version),
+        CostTable::key("basic.noise", 1)
+    );
+}
+
+// ---- rule 12 over the ported kinds only (M2.5 verify) ------------------------------------------
+
+/// The Noise node with the kind and cell value options that the kernel declines (HR12: CPU only)
+/// removed, so that every random parameter set of rule 12 runs on the GPU. With the full option
+/// lists, sets 1 and 3 draw Exponential and the harness leaves them out.
+fn ported_noise() -> Arc<FadedNoise> {
+    use terrane_core::params::{ParamKind, ParamSpec};
+    use terrane_gpu_kernels::noise::{CPU_ONLY_CELL_VALUES, CPU_ONLY_KINDS};
+    let params: Vec<ParamSpec> = basic_noise::SPEC
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            let cpu_only: &[&str] = match p.id {
+                "kind" => CPU_ONLY_KINDS,
+                "cell_value" => CPU_ONLY_CELL_VALUES,
+                _ => &[],
+            };
+            if let ParamKind::Enum { options, .. } = &mut p.kind {
+                let kept: Vec<(&'static str, &'static str)> = options
+                    .iter()
+                    .filter(|(id, _)| !cpu_only.contains(id))
+                    .copied()
+                    .collect();
+                *options = Box::leak(kept.into_boxed_slice());
+            }
+            p
+        })
+        .collect();
+    let params: &'static [ParamSpec] = Box::leak(params.into_boxed_slice());
+    Arc::new(FadedNoise(Box::leak(Box::new(NodeSpec {
+        params,
+        ..basic_noise::SPEC
+    }))))
+}
+
+#[test]
+fn rule_12_with_the_ported_kinds_runs_every_set_on_the_gpu() {
+    use terrane_testkit_gpu::parity::GpuChecker;
+    if runner::device().is_none() {
+        println!("skipped: no GPU device");
+        return;
+    }
+    let report = GpuChecker::new(ported_noise(), &NOISE_KERNEL)
+        .tier(Tier::from_env())
+        .run();
+    let summary = report.summary();
+    println!("{summary}");
+    for c in Check::ALL {
+        assert!(report.passed(c), "{c:?}:\n{summary}");
+    }
+    // A set may still be declined for another documented reason (a strong warp on fine
+    // detail), but never for its kind or cell value, and set 1 (Exponential with the full
+    // option lists) now runs on the GPU.
+    let node = ported_noise();
+    for set in 0..Tier::from_env().param_sets(&node.conformance()) {
+        let p = terrane_testkit::cfg::random_params(
+            node.spec().params,
+            set,
+            terrane_testkit::cfg::PARAM_SEED,
+        );
+        assert!(!terrane_gpu_kernels::noise::is_cpu_only(&p), "set {set}");
+    }
+    assert!(summary.contains("set 1:"), "set 1 left out:\n{summary}");
 }

@@ -23,26 +23,41 @@
 //!   is carried to the fine level bilinearly. The node does not read `ctx.parent`: a parent
 //!   covers only its own region, and the local steps need a halo, so every level is rebuilt
 //!   from the state (whole world) and the node's own input.
+//! - Hillslope creep (HR4, Hydraulic Erosion only): `creep` (K, m^2 per year, 0 = off) and
+//!   `critical_slope` (Sc) run the nonlinear creep law of Roering et al. (1999, 2001) between
+//!   the channels in every iteration of the solve ([`crate::creep`]); one iteration is
+//!   [`CREEP_YEARS_PER_ITERATION`] years of creep. With `creep` 0 the result is unchanged.
+//! - Bedrock floor and painted outlets (HR9, Hydraulic Erosion only, own design):
+//!   `bedrock_mode` None (default), Input (the optional `bedrock` input) or From elevation and
+//!   slope ([`crate::common::AutoBedrock`]: the height minus a soil depth that rises with the
+//!   elevation above the sea and falls to zero above the cliff angle). No step of the solve
+//!   and no step of the tile phase (incision, droplets, relaxation) cuts a cell below its floor
+//!   `min(bedrock, input)`: `h = max(h, floor)` after every step; deposits may cover it. The
+//!   optional `outlets` mask: cells above 0.5 are outlets of the priority-flood, with the map
+//!   edge and the sea. With None and no outlets the result is the same bits as before.
 
 use crate::common::{
-    Cancel, angle, box_down, channel, crop_vec, field_of, finite_copy, flag, flow_mask, input, int,
-    local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth, same_px,
-    sim_res_param, soft_mask, tan_deg, up_linear,
+    AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
+    clamp_to_floor, crop_vec, field_of, finite_copy, flag, floor_of, flow_mask, input, int,
+    local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth,
+    relax_with_floor, same_px, sim_res_param, soft_mask, tan_deg, up_linear,
 };
+use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg};
 use crate::incise::incise;
-use crate::stream::{self, StreamCfg, StreamIn};
-use crate::talus::{self, Grid};
+use crate::stream::{self, StreamCfg, StreamExtra, StreamIn, StreamOut};
+use crate::talus::Grid;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{Field, FieldKind};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::{fmath, hash};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::world::WorldInfo;
 
 /// `K dt` per iteration at erosion strength 1.
 pub const KDT_PER_STRENGTH: f64 = 0.015;
@@ -60,6 +75,12 @@ pub const DAMP_DEPTH_M: f32 = 2.0;
 pub const SEDIMENT_SCALE: f32 = 20.0;
 /// Flow mask above which a pixel counts as a stream (rule 4 structural test).
 pub const STREAM_THRESHOLD: f32 = 0.5;
+/// Model time of one solve iteration for the hillslope creep (years).
+pub const CREEP_YEARS_PER_ITERATION: f64 = 10_000.0;
+/// Most creep steps per solve iteration.
+pub const CREEP_MAX_STEPS: u32 = 32;
+/// Width of the fade of the automatic soil depth below the cliff angle (degrees).
+pub const CLIFF_FADE_DEG: f64 = 10.0;
 /// Local pyramid factors of the tile phase.
 const LEVELS: [u32; 2] = [4, 1];
 
@@ -69,6 +90,19 @@ pub enum Variant {
     Hydraulic,
     CutDeepen,
 }
+
+/// Options of `bedrock_mode` (HR9; names in docs/names.md).
+static BEDROCK_MODES: &[(&str, &str)] = &[
+    ("none", "None"),
+    ("input", "Input"),
+    ("auto", "From elevation and slope"),
+];
+
+/// Upper end of the Creep slider (m² per year); typed values go up to 100.
+pub const CREEP_SLIDER_MAX: f64 = 0.05;
+
+/// Step of the Creep slider (m² per year).
+pub const CREEP_STEP: f64 = 0.0005;
 
 const SEED: ParamSpec = ParamSpec::new("seed", "Seed", ParamKind::Seed)
     .help("Changes the random choices of the flow routing and the droplets.");
@@ -110,6 +144,68 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     flag("preserve_volume", "Preserve volume", false)
         .group("Solve")
         .help("Scales the deposits so they hold exactly the worn material."),
+    // Slider 0 to 0.05 in steps of 0.0005 (shown with 4 decimals): the useful values (0.002 to
+    // 0.01 on the default world, docs/nodes/erosion.md) must be visible and reachable by drag;
+    // with the generic 0..1 slider (2 decimals, step 0.01) 0.003 showed as "0.00".
+    ParamSpec::new(
+        "creep",
+        "Creep",
+        ParamKind::Float {
+            min: 0.0,
+            max: 100.0,
+            soft_min: 0.0,
+            soft_max: CREEP_SLIDER_MAX,
+            default: 0.0,
+            step: CREEP_STEP,
+            unit: Unit::None,
+            log: false,
+        },
+    )
+    .group("Solve")
+    .help(
+        "Soil creep between the channels in square metres per year (one solve step is \
+         10,000 years). Rounds the hilltops and keeps the slopes straight below the critical \
+         slope. 0 is off; 0.002 to 0.01 gives rounded hills on the default world.",
+    )
+    .mutation(0.3),
+    angle("critical_slope", "Critical slope", 35.0)
+        .group("Solve")
+        .help(
+            "Slope angle that creeping soil cannot pass: near it the creep grows very fast, \
+             so hillsides steepen toward this angle but not beyond.",
+        )
+        .mutation(0.1),
+    ParamSpec::new(
+        "bedrock_mode",
+        "Bedrock",
+        ParamKind::Enum {
+            options: BEDROCK_MODES,
+            default: "none",
+        },
+    )
+    .group("Bedrock")
+    .help(
+        "A floor that no erosion cuts below; deposits may cover it. None: no floor. Input: the \
+         Bedrock input. From elevation and slope: the height minus a soil depth, with no soil \
+         on cliffs, so cliffs stay.",
+    ),
+    metres("soil_depth", "Soil depth", (0.0, 1000.0), (0.0, 50.0), 10.0)
+        .group("Bedrock")
+        .help(
+            "From elevation and slope: depth of the erodible soil at sea level on gentle slopes.",
+        ),
+    number("soil_rise", "Soil rise", (0.0, 1000.0), (0.0, 50.0), 10.0)
+        .group("Bedrock")
+        .help(
+            "From elevation and slope: extra soil depth in metres for every 1000 m above sea \
+             level.",
+        ),
+    angle("cliff_angle", "Cliff angle", 45.0)
+        .group("Bedrock")
+        .help(
+            "From elevation and slope: slopes this steep have no soil, so they keep their \
+             shape. The soil thins over the 10 degrees below this angle.",
+        ),
     metres(
         "mask_depth",
         "Mask depth",
@@ -178,6 +274,8 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
         InputSpec::new("loose", "Loose", PortKind::Height).optional(),
+        InputSpec::new("bedrock", "Bedrock", PortKind::Height).optional(),
+        InputSpec::new("outlets", "Outlets", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -271,6 +369,17 @@ impl SimState for HydroState {
     }
 }
 
+/// The bedrock floor of Hydraulic Erosion (HR9).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BedrockMode {
+    /// No floor (the default; the result of the node before HR9).
+    None,
+    /// The `bedrock` input.
+    Input,
+    /// The height minus a soil depth from elevation and slope.
+    Auto(AutoBedrock),
+}
+
 /// Settings read from the params.
 #[derive(Clone, Copy, Debug)]
 struct Settings {
@@ -284,9 +393,29 @@ struct Settings {
     preserve: bool,
     mask_depth: f32,
     seed: u64,
+    /// Creep coefficient K (m^2 per year; 0 off) and critical slope (tan).
+    creep: f64,
+    critical: f64,
+    /// Bedrock floor (HR9).
+    bedrock: BedrockMode,
 }
 
-fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeError> {
+/// The bedrock mode of the params (`sea_level` of the world, m).
+pub fn bedrock_mode(p: &Params, sea_level: f64) -> Result<BedrockMode, NodeError> {
+    Ok(match p.choice("bedrock_mode")? {
+        "input" => BedrockMode::Input,
+        "auto" => BedrockMode::Auto(AutoBedrock {
+            depth: finite_or_zero(p.float("soil_depth")?).clamp(0.0, 1000.0),
+            rise: finite_or_zero(p.float("soil_rise")?).clamp(0.0, 1000.0) / 1000.0,
+            cliff: fmath::to_radians64(p.angle_deg("cliff_angle")?.clamp(1.0, 89.0)),
+            fade: fmath::to_radians64(CLIFF_FADE_DEG),
+            sea_level,
+        }),
+        _ => BedrockMode::None,
+    })
+}
+
+fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings, NodeError> {
     let seed = hash::combine_seeds(node_seed, p.seed("seed")?);
     let ac_km2 = p.float("channel_area")?.max(1e-6);
     let common = Settings {
@@ -300,6 +429,9 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
         preserve: false,
         mask_depth: p.float32("mask_depth")?.max(1e-3),
         seed,
+        creep: 0.0,
+        critical: 1.0,
+        bedrock: BedrockMode::None,
     };
     Ok(match v {
         Variant::Hydraulic => Settings {
@@ -307,6 +439,9 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
             talus: tan_deg(p.angle_deg("talus")?),
             droplets: p.float32("droplets")?.clamp(0.0, 1.0),
             preserve: p.bool("preserve_volume")?,
+            creep: finite_or_zero(p.float("creep")?).clamp(0.0, 100.0),
+            critical: tan_deg(p.angle_deg("critical_slope")?.clamp(1.0, 85.0)),
+            bedrock: bedrock_mode(p, sea)?,
             ..common
         },
         Variant::CutDeepen => Settings {
@@ -314,6 +449,22 @@ fn settings(p: &Params, node_seed: u64, v: Variant) -> Result<Settings, NodeErro
             ..common
         },
     })
+}
+
+fn finite_or_zero(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// The creep settings of the solve: `k` (m^2 per year), `critical` (tan), channel area `ac`
+/// (m^2).
+pub fn creep_cfg(k: f64, critical: f64, ac: f64) -> CreepCfg {
+    CreepCfg {
+        k,
+        critical,
+        years: CREEP_YEARS_PER_ITERATION,
+        channel_area: ac,
+        max_steps: CREEP_MAX_STEPS,
+    }
 }
 
 /// Droplet settings of the detail step at amount `a` (0..1).
@@ -345,20 +496,101 @@ pub fn halo_px(v: Variant) -> u32 {
     LEVELS[0] * (per + 1) + per + drops + 8
 }
 
+/// The flow mask is full at a drainage area of the world area divided by this: a sixteenth of
+/// the world, the size of a main river's basin.
+const FULL_FLOW_DIVISOR: f64 = 16.0;
+
+/// Smallest full-flow drainage area (m^2, 10 ha), so a small world still has streams.
+const MIN_FULL_FLOW_M2: f64 = 1e5;
+
+/// Shortest flow vector (after the resampling) that still has a direction.
+const MIN_DIR_LEN: f32 = 1e-6;
+
+/// Natural log of the drainage area (m^2) at which the flow mask is full.
 fn ln_full(world_w: f64) -> f32 {
-    fmath::ln64((world_w * world_w / 16.0).max(1e5)) as f32
+    fmath::ln64((world_w * world_w / FULL_FLOW_DIVISOR).max(MIN_FULL_FLOW_M2)) as f32
 }
 
 fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeError> {
-    let s = settings(ctx.p(), ctx.seed(), v)?;
+    let s = settings(ctx.p(), ctx.seed(), v, ctx.world().sea_level as f64)?;
     let h = ctx
         .field("height")
         .ok_or_else(|| NodeError::MissingInput("height".into()))?
         .clone();
     let p = h.region;
-    let world = ctx.world().clone();
+    let cfg = stream_cfg(&s, v, ctx.world(), p);
+    // Cut Deepen has no Loose and no Outlets input
+    let extra_input = |ctx: &PrepareCtx, id: &str| {
+        if v == Variant::Hydraulic {
+            ctx.field(id).cloned()
+        } else {
+            None
+        }
+    };
+    let loose = extra_input(ctx, "loose");
+    let (hard, rain, area) = (
+        ctx.field("hardness").cloned(),
+        ctx.field("rain").cloned(),
+        ctx.field("area").cloned(),
+    );
+    let inp = StreamIn {
+        height: &h,
+        hardness: hard.as_ref(),
+        rain: rain.as_ref(),
+        area: area.as_ref(),
+        loose: loose.as_ref(),
+    };
+    let creep = if s.creep > 0.0 {
+        creep_cfg(s.creep, s.critical, fmath::exp64(s.ln_ac as f64))
+    } else {
+        CreepCfg::OFF
+    };
+    let bedrock = bedrock_field(ctx, s.bedrock, &h)?;
+    let outlets = extra_input(ctx, "outlets");
+    let extra = StreamExtra {
+        bedrock: bedrock.as_ref(),
+        outlets: outlets.as_ref(),
+    };
+    let out = {
+        let c = &*ctx;
+        stream::solve_ext(&inp, &cfg, &creep, &extra, &mut |f| {
+            c.progress(f);
+            c.cancelled()
+        })?
+    };
+    ctx.cancelled()?;
+    if creep.is_on() {
+        ctx.stat("creep_exported_m3", out.creep_exported);
+        if out.creep_saturated {
+            ctx.warn(
+                "Creep: the creep is too strong for this pixel size and runs slower than asked."
+                    .into(),
+            );
+        }
+    }
+    let h_in = finite_copy(&h);
+    let mut h_out = out.height.clone();
+    if s.preserve && !preserve_volume(&mut h_out, &h_in) {
+        ctx.warn("Preserve volume: nothing was deposited, so the wear could not be kept.".into());
+    }
+    let cell = p.px * p.px;
+    let volume_delta: f64 = h_out
+        .iter()
+        .zip(&h_in)
+        .map(|(o, i)| (*o - *i) as f64)
+        .sum::<f64>()
+        * cell;
+    ctx.stat("volume_delta", volume_delta);
+    ctx.stat("exported_m3", out.exported);
+    ctx.stat("levels", out.levels as f64);
+    hydro_state(out, h_in, &h_out, s.kdt, volume_delta)
+}
+
+/// The settings of the solve for the node settings `s` of variant `v`, on the prepare
+/// region `p` of the world `world`.
+fn stream_cfg(s: &Settings, v: Variant, world: &WorldInfo, p: Region) -> StreamCfg {
     let sim_res = (world.rect.size().x / p.px).round().max(1.0) as u32;
-    let cfg = StreamCfg {
+    StreamCfg {
         kdt: s.kdt,
         m: 0.5,
         deposition: s.deposition,
@@ -375,68 +607,81 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
         base_res: BASE_RES,
         sim_res,
         sea_level: world.sea_level,
-    };
-    let loose = if v == Variant::Hydraulic {
-        ctx.field("loose").cloned()
-    } else {
-        None
-    };
-    let (hard, rain, area) = (
-        ctx.field("hardness").cloned(),
-        ctx.field("rain").cloned(),
-        ctx.field("area").cloned(),
-    );
-    let inp = StreamIn {
-        height: &h,
-        hardness: hard.as_ref(),
-        rain: rain.as_ref(),
-        area: area.as_ref(),
-        loose: loose.as_ref(),
-    };
-    let out = {
-        let c = &*ctx;
-        stream::solve(&inp, &cfg, &mut |f| {
-            c.progress(f);
-            c.cancelled()
-        })?
-    };
-    ctx.cancelled()?;
-    let h_in = finite_copy(&h);
-    let mut h_out = out.height.clone();
-    if s.preserve {
-        let wear: f64 = h_out
-            .iter()
-            .zip(&h_in)
-            .map(|(o, i)| (*i - *o).max(0.0) as f64)
-            .sum();
-        let dep: f64 = h_out
-            .iter()
-            .zip(&h_in)
-            .map(|(o, i)| (*o - *i).max(0.0) as f64)
-            .sum();
-        if dep > 0.0 {
-            let k = wear / dep;
-            for (o, i) in h_out.iter_mut().zip(&h_in) {
-                if *o > *i {
-                    *o = (*i as f64 + (*o - *i) as f64 * k) as f32;
-                }
-            }
-        } else if wear > 0.0 {
-            ctx.warn(
-                "Preserve volume: nothing was deposited, so the wear could not be kept.".into(),
-            );
-        }
     }
-    let cell = p.px * p.px;
-    let volume_delta: f64 = h_out
+}
+
+/// The bedrock of the solve for the bedrock mode (HR9): the Bedrock input, the automatic
+/// bedrock of the heights `h`, or none. Warns when the mode and the input disagree.
+fn bedrock_field(
+    ctx: &mut PrepareCtx,
+    mode: BedrockMode,
+    h: &Field,
+) -> Result<Option<Field>, NodeError> {
+    let bed_in = ctx.field("bedrock").cloned();
+    Ok(match mode {
+        BedrockMode::None => {
+            if bed_in.is_some() {
+                ctx.warn(
+                    "Bedrock: the Bedrock input is connected but the mode is None, so it is \
+                     not used."
+                        .into(),
+                );
+            }
+            None
+        }
+        BedrockMode::Input => {
+            if bed_in.is_none() {
+                ctx.warn("Bedrock: the mode is Input but the Bedrock input is empty.".into());
+            }
+            bed_in
+        }
+        BedrockMode::Auto(a) => {
+            let p = h.region;
+            let hv = finite_copy(h);
+            Some(field_of(
+                FieldKind::Height,
+                p,
+                a.bedrock(&hv, p.w as usize, p.h as usize, p.px),
+            )?)
+        }
+    })
+}
+
+/// Preserve volume: scale the deposits of `h_out` (above the input `h_in`) so that they hold
+/// the volume of the wear. Returns false when there is wear but no deposit to scale.
+fn preserve_volume(h_out: &mut [f32], h_in: &[f32]) -> bool {
+    let wear: f64 = h_out
         .iter()
-        .zip(&h_in)
-        .map(|(o, i)| (*o - *i) as f64)
-        .sum::<f64>()
-        * cell;
-    ctx.stat("volume_delta", volume_delta);
-    ctx.stat("exported_m3", out.exported);
-    ctx.stat("levels", out.levels as f64);
+        .zip(h_in)
+        .map(|(o, i)| (*i - *o).max(0.0) as f64)
+        .sum();
+    let dep: f64 = h_out
+        .iter()
+        .zip(h_in)
+        .map(|(o, i)| (*o - *i).max(0.0) as f64)
+        .sum();
+    if dep > 0.0 {
+        let k = wear / dep;
+        for (o, i) in h_out.iter_mut().zip(h_in) {
+            if *o > *i {
+                *o = (*i as f64 + (*o - *i) as f64 * k) as f32;
+            }
+        }
+        true
+    } else {
+        wear <= 0.0
+    }
+}
+
+/// The prepare state from the solve `out`, the input `h_in` and the output `h_out` at S.
+fn hydro_state(
+    out: StreamOut,
+    h_in: Vec<f32>,
+    h_out: &[f32],
+    kdt: f64,
+    volume_delta: f64,
+) -> Result<GlobalState, NodeError> {
+    let p = out.region;
     let delta: Vec<f32> = h_out.iter().zip(&h_in).map(|(o, i)| o - i).collect();
     let wear: Vec<f32> = delta.iter().map(|d| (-d).max(0.0)).collect();
     let dep: Vec<f32> = delta.iter().map(|d| d.max(0.0)).collect();
@@ -459,16 +704,45 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
         deposit: Arc::new(field_of(FieldKind::Height, p, dep)?),
         sediment: Arc::new(field_of(FieldKind::Mask, p, sed)?),
         soil: Arc::new(field_of(FieldKind::Height, p, out.soil)?),
-        kdt: s.kdt,
+        kdt,
         volume_delta,
     }))
+}
+
+/// The floor `min(bedrock, height)` on `r` for heights `hv` on `r` (HR9), or `None` without a
+/// bedrock. The automatic bedrock reads the slope of `src` (heights on a region around `r`
+/// with at least a one-pixel ring, so every tile gets the same bits).
+fn floor_on(
+    ctx: &EvalCtx,
+    mode: BedrockMode,
+    src: &Field,
+    hv: &[f32],
+    r: Region,
+) -> Result<Option<Vec<f32>>, NodeError> {
+    let bed = match mode {
+        BedrockMode::None => return Ok(None),
+        BedrockMode::Input => match ctx.field("bedrock") {
+            Some(b) => bedrock_on(b, r),
+            None => return Ok(None),
+        },
+        BedrockMode::Auto(a) => {
+            let g = src.region;
+            let b = a.bedrock(&finite_copy(src), g.w as usize, g.h as usize, g.px);
+            if g == r {
+                b
+            } else {
+                bedrock_on(&field_of(FieldKind::Height, g, b)?, r)
+            }
+        }
+    };
+    Ok(Some(floor_of(&bed, hv)))
 }
 
 /// Work region, heights and local change of the tile phase.
 type LocalResult = (Region, Vec<f32>, Vec<f32>);
 
-/// The heights of the tile phase on the input's padded region: `(height, local change)`;
-/// `None` when the fast path applies.
+/// The heights of the tile phase on the input's padded region: `(work region, height, local
+/// change)`; `None` when the fast path applies.
 fn local_passes(
     ctx: &EvalCtx,
     st: &HydroState,
@@ -494,6 +768,11 @@ fn local_passes(
     let hard_w = mask_on(ctx.field("hardness"), w, 0.0);
     let area_w = mask_on(ctx.field("area"), w, 1.0);
     let cancel = Cancel::of(ctx);
+    // the user's bedrock on the work region (HR9), box-averaged per level like the input
+    let bed_w = match (s.bedrock, ctx.field("bedrock")) {
+        (BedrockMode::Input, Some(b)) => Some(bedrock_on(b, w)),
+        _ => None,
+    };
     let mut prev: Option<(Region, Vec<f32>)> = None;
     let mut last = None;
     for (li, &f) in levels.iter().enumerate() {
@@ -531,14 +810,29 @@ fn local_passes(
                 *a += *b;
             }
         }
-        let g = Grid {
-            w: wj.w as usize,
-            h: wj.h as usize,
-            px: wj.px,
+        // the floor of this level (HR9): no step below `min(bedrock, input)`
+        let floor: Option<Vec<f32>> = match s.bedrock {
+            BedrockMode::None => None,
+            BedrockMode::Input => match &bed_w {
+                Some(b) => Some(floor_of(&box_down(b, w, f)?.0, &in_j)),
+                None => None,
+            },
+            BedrockMode::Auto(a) => Some(floor_of(
+                &a.bedrock(&in_j, wj.w as usize, wj.h as usize, wj.px),
+                &in_j,
+            )),
         };
+        if let Some(fl) = &floor {
+            clamp_to_floor(&mut h, fl);
+        }
+        let g = Grid::of(wj);
         let sqrt_a: Vec<f32> = ln_a.data().iter().map(|l| fmath::exp(0.5 * l)).collect();
         let kdt: Vec<f32> = (0..n)
-            .map(|i| (st.kdt * s.incision as f64) as f32 * (1.0 - 0.8 * hard_j[i]) * area_j[i])
+            .map(|i| {
+                (st.kdt * s.incision as f64) as f32
+                    * (1.0 - HARDNESS_RESISTANCE as f32 * hard_j[i])
+                    * area_j[i]
+            })
             .collect();
         let dirs: Vec<[f32; 2]> = (0..n)
             .map(|i| [dir_f.data()[2 * i], dir_f.data()[2 * i + 1]])
@@ -548,6 +842,9 @@ fn local_passes(
             h = incise(g, &h, &sqrt_a, &kdt, &dirs, INCISION_STEPS, |_| {
                 ctx.cancelled()
             })?;
+            if let Some(fl) = &floor {
+                clamp_to_floor(&mut h, fl);
+            }
         }
         if f == 1 && v == Variant::Hydraulic && s.droplets > 0.0 {
             let d =
@@ -555,14 +852,18 @@ fn local_passes(
                     ctx.cancelled()
                 })?;
             h = d.h;
+            if let Some(fl) = &floor {
+                clamp_to_floor(&mut h, fl);
+            }
         }
-        h = talus::relax(
+        h = relax_with_floor(
             g,
             &h,
             s.talus,
-            0.2,
+            RELAX_RATE,
             Some(&area_j),
             THERMAL_STEPS,
+            floor.as_deref(),
             None,
             |_| ctx.cancelled(),
         )?;
@@ -586,7 +887,7 @@ fn ctx_label(v: Variant) -> &'static str {
 fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
     ctx.cancelled()?;
     let r = ctx.region();
-    let s = settings(ctx.p(), ctx.seed(), v)?;
+    let s = settings(ctx.p(), ctx.seed(), v, ctx.world().sea_level as f64)?;
     let st = ctx
         .global::<HydroState>()
         .ok_or_else(|| NodeError::Contract(format!("{}: no prepare state", ctx_label(v))))?
@@ -598,12 +899,15 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
         None => {
             let a = onto(hin, r);
             let d = onto(&st.delta, r);
-            let h: Vec<f32> = a
+            let mut h: Vec<f32> = a
                 .data()
                 .iter()
                 .zip(d.data())
                 .map(|(x, y)| if x.is_finite() { x + y } else { *y })
                 .collect();
+            if let Some(fl) = floor_on(ctx, s.bedrock, hin, &finite_copy(&a), r)? {
+                clamp_to_floor(&mut h, &fl);
+            }
             (h, vec![0.0; n])
         }
     };
@@ -637,7 +941,7 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
             for i in 0..n {
                 let (x, y) = (dir_s.data()[2 * i], dir_s.data()[2 * i + 1]);
                 let l = (x * x + y * y).sqrt();
-                if l > 1e-6 {
+                if l > MIN_DIR_LEN {
                     dir.data_mut()[2 * i] = x / l;
                     dir.data_mut()[2 * i + 1] = y / l;
                 }
@@ -738,5 +1042,45 @@ impl Node for CutDeepen {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         eval_impl(ctx, Variant::CutDeepen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Creep slider shows and reaches the useful values (found in the app: the HR4 fixture's
+    /// 0.003 showed as "0.00" on a 0..1 slider with step 0.01).
+    #[test]
+    fn creep_slider_covers_the_useful_values() {
+        let spec = HYDRO_PARAMS
+            .iter()
+            .find(|p| p.id == "creep")
+            .expect("creep parameter");
+        let ParamKind::Float {
+            min,
+            max,
+            soft_min,
+            soft_max,
+            default,
+            step,
+            ..
+        } = spec.kind
+        else {
+            panic!("creep is a float");
+        };
+        assert_eq!(
+            (min, max, default),
+            (0.0, 100.0, 0.0),
+            "range and default unchanged"
+        );
+        assert_eq!(soft_min, 0.0);
+        // the useful range 0.002 ... 0.01 is a fifth of the slider, at least 16 steps
+        assert!((0.01..=0.05).contains(&soft_max), "{soft_max}");
+        assert!((0.01 - 0.002) / step >= 16.0, "{step}");
+        // 0.003 is a slider step, and the step needs at least 3 decimals to show it
+        let n = 0.003 / step;
+        assert!((n - n.round()).abs() < 1e-9, "{n}");
+        assert!(step < 0.001);
     }
 }

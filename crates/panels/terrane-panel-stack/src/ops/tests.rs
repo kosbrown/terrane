@@ -1,3 +1,5 @@
+//! Tests of the stack edit operations (`ops.rs`).
+
 use super::*;
 use crate::chain::detect;
 use crate::test_nodes;

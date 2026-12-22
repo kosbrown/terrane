@@ -18,7 +18,7 @@ use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::param_ui::{PaintInfo, PaletteChoice, Request};
-use crate::thumbs::ThumbCache;
+use crate::thumbs::{OutputColors, ThumbCache};
 
 /// The panel id (the core's inspector slot).
 pub const PANEL_ID: PanelId = PanelId("inspector");
@@ -49,6 +49,8 @@ pub struct InspectorPanel {
     /// Row state by key (selected layer, selected path).
     pub(crate) memory: HashMap<String, usize>,
     pub(crate) thumbs: ThumbCache,
+    /// The default display of output ports, for the thumbnails (set by the app).
+    pub(crate) output_colors: Option<OutputColors>,
     /// A drag gesture is open (EndGesture when the pointer is released).
     pub(crate) gesture: bool,
     /// The file browser was opened for this node parameter.
@@ -77,6 +79,7 @@ impl InspectorPanel {
             clipboard: None,
             memory: HashMap::new(),
             thumbs: ThumbCache::new(),
+            output_colors: None,
             gesture: false,
             pending_file: None,
             pending_action: None,
@@ -85,6 +88,12 @@ impl InspectorPanel {
             builtin_palettes: None,
             probe: Value::Null,
         }
+    }
+
+    /// Draw the output thumbnails with the ports' default display (the viewport's colours).
+    pub fn with_output_colors(mut self, colors: OutputColors) -> Self {
+        self.output_colors = Some(colors);
+        self
     }
 
     /// The value clipboard.

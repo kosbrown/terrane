@@ -109,9 +109,11 @@ fn png_values(bytes: &[u8]) -> (u32, u32, Vec<f32>) {
 #[test]
 fn eval_gpu_software_strict() {
     use terrane_core::gpu::types::GpuTol;
+    /// One step of a 16-bit PNG over the normalised range 0..1.
+    const PNG16_STEP: f32 = 1.0 / 65535.0;
     let png_tol = GpuTol {
-        max_abs: GpuTol::SMOOTH.max_abs + 1.0 / 65535.0,
-        rms: GpuTol::SMOOTH.rms + 1.0 / 65535.0,
+        max_abs: GpuTol::SMOOTH.max_abs + PNG16_STEP,
+        rms: GpuTol::SMOOTH.rms + PNG16_STEP,
         outlier_fraction: 0.0,
     };
     let dir = tempfile::tempdir().unwrap();

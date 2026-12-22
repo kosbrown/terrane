@@ -1,0 +1,498 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 10,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Fbm 16",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Fbm 16 Fade",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Ridged 16",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          0.0,
+          180.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Ridged 16 Fade",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          260.0,
+          180.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Billow 16",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "billow"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          0.0,
+          360.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Billow 16 Fade",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "billow"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          260.0,
+          360.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Exponential 16",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "exponential"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          0.0,
+          540.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Exponential 16 Fade",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "exponential"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          260.0,
+          540.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Ridged Simplex Warp",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": false
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "warp": {
+            "t": "Float",
+            "v": 600.0
+          }
+        },
+        "pos": [
+          0.0,
+          720.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Ridged Simplex Warp Fade",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 16
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "octave_fade": {
+            "t": "Bool",
+            "v": true
+          },
+          "basis": {
+            "t": "Enum",
+            "v": "simplex"
+          },
+          "warp": {
+            "t": "Float",
+            "v": 600.0
+          }
+        },
+        "pos": [
+          260.0,
+          720.0
+        ],
+        "type": "basic.noise"
+      }
+    ]
+  },
+  "name": "HR7 octave fade",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

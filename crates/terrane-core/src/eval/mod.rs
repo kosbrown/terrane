@@ -16,3 +16,11 @@ pub mod resample_adapter;
 pub mod sched;
 pub mod threads;
 pub mod tiled;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Lock `m`, also after another thread panicked while it held the lock. A node panic is turned
+/// into an error, so the shared state of the evaluator must stay usable after one.
+pub(crate) fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
