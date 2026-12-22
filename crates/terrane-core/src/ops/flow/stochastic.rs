@@ -22,9 +22,10 @@
 //!   rivers, but their mean has no D8 or Rho8 streaks.
 //!
 //! Cost: the work is the number of walks (`cells / block^2 * particles`) times the mean path
-//! length, which on real terrain is hundreds of cells. Blocks keep the walk count down (a
-//! stratified, weight-importance-sampled choice of start cells); more particles lower the noise
-//! like `1 / sqrt(particles)`.
+//! length, which on real terrain is hundreds to thousands of cells. Blocks keep the walk count
+//! down (a stratified, weight-importance-sampled choice of start cells; the default block grows
+//! with the grid, see [`StochasticKey::for_region`]); more particles lower the noise like
+//! `1 / sqrt(particles)`.
 //!
 //! Determinism: the random numbers of particle `k` of world block `(bx, by)` are
 //! `hash(seed, mix(salt, k), bx, by, t)` (`t` = 0 picks the start cell, `t` = 1.. the steps), so
@@ -46,11 +47,17 @@ use crate::region::Region;
 /// Hash salt of the particle walks.
 pub const STOCHASTIC_SALT: u32 = 0x5354_4f43; // "STOC"
 
-/// Default side of a source block in pixels.
+/// Smallest default side of a source block in pixels.
 pub const DEFAULT_BLOCK: u32 = 4;
 
 /// Default particles per source block (one walk per 4 cells with [`DEFAULT_BLOCK`]).
 pub const DEFAULT_PARTICLES: u32 = 4;
+
+/// Source blocks across the longer side of a grid by default: larger grids get larger blocks,
+/// so the walk count stays near `256^2 * DEFAULT_PARTICLES` (262 144). The work is the walk
+/// count times the mean path length, which grows with the grid: on an eroded 4506 px grid the
+/// mean path is about 1450 cells, and one walk per 4 cells took 370 s there.
+pub const DEFAULT_BLOCKS_ACROSS: u32 = 256;
 
 /// Largest particle count per block (keeps the fixed-point sums far from overflow).
 pub const MAX_PARTICLES: u32 = 1024;
@@ -99,13 +106,18 @@ pub struct StochasticKey {
 }
 
 impl StochasticKey {
-    /// The key of a grid that covers `region`, with the default density ([`DEFAULT_BLOCK`],
-    /// [`DEFAULT_PARTICLES`]).
+    /// The key of a grid that covers `region`, with the default density: [`DEFAULT_PARTICLES`]
+    /// per block, blocks of [`DEFAULT_BLOCK`] px or, on grids wider than
+    /// `DEFAULT_BLOCK * DEFAULT_BLOCKS_ACROSS`, of `side / DEFAULT_BLOCKS_ACROSS` px (rounded
+    /// up, at most [`MAX_BLOCK`]).
     pub fn for_region(seed: u64, region: &Region) -> Self {
+        let side = region.w.max(region.h);
         Self {
             seed,
             origin: region.world_px(),
-            block: DEFAULT_BLOCK,
+            block: side
+                .div_ceil(DEFAULT_BLOCKS_ACROSS)
+                .clamp(DEFAULT_BLOCK, MAX_BLOCK),
             particles: DEFAULT_PARTICLES,
         }
     }
@@ -544,6 +556,15 @@ mod tests {
         assert_eq!(b.len(), 2);
         assert_eq!(b.block(0), ([-1, 1], 0..3, 0..3));
         assert_eq!(b.block(1), ([0, 1], 3..6, 0..3));
+    }
+
+    #[test]
+    fn default_blocks_grow_with_the_grid() {
+        let block = |n: u32| StochasticKey::for_region(1, &Region::on_grid(1.0, 0, 0, n, n)).block;
+        assert_eq!(block(64), DEFAULT_BLOCK);
+        assert_eq!(block(1075), 5);
+        assert_eq!(block(4506), 18);
+        assert_eq!(block(1 << 16), MAX_BLOCK);
     }
 
     #[test]

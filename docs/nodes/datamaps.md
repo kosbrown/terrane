@@ -315,8 +315,8 @@ resolution S (the project's context resolution, at most 2048 px across the world
   - *Routed* (default): exact accumulation in topological order; the result before M3.
   - *Stochastic*: the mean of random walks along the same multiple-flow split
     (`ops::flow::stochastic`, after McDonald and Cordonnier 2026, ACM TOG 45(4)); on average
-    the same area, with grainy, braided wet lines that change with the seed. Slower (seconds at
-    S = 1024).
+    the same area, with grainy, braided wet lines that change with the seed. Slower (about 3 s
+    at S = 1024).
 
 Input: **Height**. Outputs:
 

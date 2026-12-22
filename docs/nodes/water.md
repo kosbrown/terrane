@@ -144,12 +144,13 @@ Settings:
     in topological order; the result before M3 bit for bit.
   - *Stochastic*: random walks along the same split (`ops::flow::stochastic`, after McDonald
     and Cordonnier 2026, "Stochastic Geomorphological Transport for Terrain Erosion
-    Simulation", ACM TOG 45(4)). Walks start in every 4 x 4 pixel block of the simulation grid
-    (4 per block, the start cell picked by rain weight), step to one lower neighbour picked
-    with the split's probabilities, and deposit their water on every cell they pass. The sum
-    divided by the walk count has the Routed map as its mean; the map is grainy and braided
-    and changes with the seed. Slower: the work grows with the length of the flow paths
-    (seconds at S = 1024).
+    Simulation", ACM TOG 45(4)). Walks start in every block of the simulation grid (4 x 4
+    pixels, or 1/256 of the grid side when that is larger; 4 walks per block, the start cell
+    picked by rain weight), step to one lower neighbour picked with the split's probabilities,
+    and deposit their water on every cell they pass. The sum divided by the walk count has the
+    Routed map as its mean; the map is grainy and braided and changes with the seed. Slower
+    than Routed: the work grows with the length of the flow paths (about 3 s at S = 1024,
+    under a minute at S = 4096).
 - **Shore band**: shore distance is measured up to this far from the water line (at most
   63 pixels).
 - **Simulation resolution**.
