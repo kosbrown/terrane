@@ -46,6 +46,18 @@
 //! together with the grid edge and the sea. Without both the result is the same bits as
 //! [`solve_with`].
 //!
+//! **Tectonic uplift** (HL4, [`StreamExtra::uplift`]): with an uplift mask every iteration
+//! first raises each cell by `U dt` (the mask times [`Uplift::total_m`] divided by the number of
+//! iterations of all levels), then routes and erodes. Together with step 3 this is the implicit
+//! stream-power equation with uplift of Braun and Willett (2013, with `n = 1`):
+//! `h_i' = (h_i + U dt + F h_r') / (1 + F)`; at steady state `U dt = F (h_i - h_r)`, the
+//! slope-area relation `S = (U / K)^(1/n) A^(-m/n)` with `K = K dt / dt`. Outlets (the grid edge,
+//! the sea and the painted outlets) are the base level and do not rise. The bedrock floor stays
+//! where it was (uplifted ground above it is erodible). Users paint where land rises and the
+//! ridges and valleys come out of the solve, as in the uplift-driven terrain of Cordonnier et
+//! al. (2016) and Schott et al. (2023, ACM TOG 42(5)). Without the mask nothing of this runs and
+//! the result is the same bits as before.
+//!
 //! **Sequential by nature** (plan 2.9): the flood, the stack and both stack passes follow one
 //! global order on the calling thread; routing, the relaxation and the resampling use
 //! `ops::par`. The result does not depend on the thread count.
@@ -113,6 +125,17 @@ pub struct StreamExtra<'a> {
     pub bedrock: Option<&'a Field>,
     /// Outlet mask: cells above [`OUTLET_THRESHOLD`] are outlets.
     pub outlets: Option<&'a Field>,
+    /// Tectonic uplift (HL4).
+    pub uplift: Option<Uplift<'a>>,
+}
+
+/// Tectonic uplift of the solve (HL4).
+#[derive(Clone, Copy)]
+pub struct Uplift<'a> {
+    /// Where the land rises (0..1), on any grid that covers the prepare region.
+    pub mask: &'a Field,
+    /// Uplift over the whole solve (m) where the mask is 1: the uplift rate times the duration.
+    pub total_m: f64,
 }
 
 /// Result of the solve on the prepare region.
@@ -135,6 +158,8 @@ pub struct StreamOut {
     /// True when the creep ran with fewer steps than its coefficient asks (see
     /// [`crate::creep::CreepPlan::saturated`]).
     pub creep_saturated: bool,
+    /// Uplift over the whole solve (m) per cell; `None` without uplift (HL4).
+    pub uplift: Option<Vec<f32>>,
     /// Number of levels.
     pub levels: u32,
 }
@@ -193,6 +218,8 @@ struct Level {
     h: Vec<f32>,
     recv: Receivers,
     soil: Vec<f32>,
+    /// Uplift so far (m) per cell; empty without uplift (HL4).
+    uplift: Vec<f32>,
 }
 
 /// Run the solve. `cancel(progress)` is called before every iteration and between its steps
@@ -271,11 +298,15 @@ pub fn solve_ext(
     cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
 ) -> Result<StreamOut, NodeError> {
     let (base, k) = base_level(&inp.height.region, cfg);
+    let eroding_iterations = cfg.iterations + k * cfg.fine_iterations;
     let solver = Solver {
         inp: *inp,
         cfg: *cfg,
         creep: *creep_cfg,
         extra: *extra,
+        uplift_per_iteration: extra
+            .uplift
+            .map_or(0.0, |u| u.total_m / eroding_iterations.max(1) as f64),
     };
     let mut run = Run {
         cancel,
@@ -317,6 +348,8 @@ struct Solver<'a> {
     cfg: StreamCfg,
     creep: CreepCfg,
     extra: StreamExtra<'a>,
+    /// Uplift `U dt` (m) of one iteration where the uplift mask is 1 (HL4).
+    uplift_per_iteration: f64,
 }
 
 /// The running state of the solve over all levels: the progress, the cancel check and the
@@ -361,6 +394,8 @@ struct LevelInputs {
     sea: Vec<bool>,
     /// Outlets of the creep: the grid edge and `sea` (empty when the creep is off).
     creep_fixed: Vec<bool>,
+    /// Uplift `U dt` (m) of one iteration per cell, 0 at outlets; `None` without uplift (HL4).
+    uplift: Option<Vec<f32>>,
     key: HashKey,
 }
 
@@ -419,6 +454,11 @@ impl Solver<'_> {
             recv: vec![NONE; lv.grid.len()],
         };
         let mut soil = level_soil(prev, region)?;
+        let mut uplifted = if lv.uplift.is_some() {
+            level_uplift(prev, region)?
+        } else {
+            Vec::new()
+        };
         run.creep_saturated |= self.creep.is_on() && self.creep.plan(region.px).saturated;
         let iters = if l == 0 {
             self.cfg.iterations
@@ -428,6 +468,11 @@ impl Solver<'_> {
         for it in 0..iters.max(1) {
             run.check()?;
             run.done += 1;
+            if it < iters
+                && let Some(u) = &lv.uplift
+            {
+                uplift_step(&mut h, &mut uplifted, u);
+            }
             let filled;
             (recv, filled) = route_step(prev, &h, &lv)?;
             if it >= iters {
@@ -454,6 +499,7 @@ impl Solver<'_> {
             h,
             recv,
             soil,
+            uplift: uplifted,
         })
     }
 
@@ -487,6 +533,14 @@ impl Solver<'_> {
         } else {
             Vec::new()
         };
+        let uplift = self.extra.uplift.map(|u| {
+            let fixed = edge_or(&sea, grid.w as usize, grid.h as usize);
+            uplift_rates(
+                &mask_or(Some(u.mask), region, 0.0),
+                &fixed,
+                self.uplift_per_iteration,
+            )
+        });
         Ok(LevelInputs {
             region,
             grid,
@@ -497,6 +551,7 @@ impl Solver<'_> {
             weight,
             sea,
             creep_fixed,
+            uplift,
             key: HashKey::for_region(self.cfg.seed, &region, 1 << l),
         })
     }
@@ -584,6 +639,44 @@ fn level_soil(prev: Option<&Level>, region: Region) -> Result<Vec<f32>, NodeErro
     };
     let sf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.soil)?;
     Ok(finite_copy(&resample(&sf, region, Filter::Bilinear)))
+}
+
+/// The uplift of the levels below so far, on this level (bilinear: the mask is 0..1 and a
+/// cubic would overshoot); zero on the base level.
+fn level_uplift(prev: Option<&Level>, region: Region) -> Result<Vec<f32>, NodeError> {
+    match prev {
+        None => Ok(vec![0.0f32; region.pixel_count() as usize]),
+        Some(pl) => {
+            let uf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.uplift)?;
+            Ok(finite_copy(&resample(&uf, region, Filter::Bilinear)))
+        }
+    }
+}
+
+/// Uplift `U dt` (m) of one iteration per cell: `per_iteration` times the mask, 0 on the
+/// outlets `fixed` (the base level does not rise).
+fn uplift_rates(mask: &[f32], fixed: &[bool], per_iteration: f64) -> Vec<f32> {
+    mask.iter()
+        .zip(fixed)
+        .map(|(m, f)| {
+            if *f {
+                0.0
+            } else {
+                (*m as f64 * per_iteration) as f32
+            }
+        })
+        .collect()
+}
+
+/// The uplift of one iteration (HL4): raises `h` by `u` and adds it to the running total
+/// `uplifted` (when that is kept).
+fn uplift_step(h: &mut [f32], uplifted: &mut [f32], u: &[f32]) {
+    for (v, d) in h.iter_mut().zip(u) {
+        *v += *d;
+    }
+    for (t, d) in uplifted.iter_mut().zip(u) {
+        *t += *d;
+    }
 }
 
 /// `K dt` per cell: the hardness resists, the erodibility mask scales and a loose layer
@@ -795,6 +888,7 @@ fn paste_finest(
     let mut dir = vec![[0.0f32; 2]; n];
     let mut sed_out = vec![0.0f64; n];
     let mut soil = vec![0.0f32; n];
+    let mut uplift = (!fin.uplift.is_empty()).then(|| vec![0.0f32; n]);
     let [ox, oy] = p.offset_of(&fin.region).ok_or_else(|| {
         NodeError::Contract("stream: the finest level is not inside the prepare region".into())
     })?;
@@ -811,6 +905,9 @@ fn paste_finest(
             sed_out[o] = *s;
         }
         soil[o] = fin.soil[i];
+        if let (Some(u), Some(f)) = (uplift.as_mut(), fin.uplift.get(i)) {
+            u[o] = *f;
+        }
         let r = fin.recv.recv[i];
         if r != NONE
             && let Some(k) = grid.direction(i as u32, r)
@@ -830,6 +927,7 @@ fn paste_finest(
         exported: run.exported,
         creep_exported: run.creep_exported,
         creep_saturated: run.creep_saturated,
+        uplift,
         levels,
     })
 }
@@ -1070,6 +1168,7 @@ mod tests {
         let extra = StreamExtra {
             bedrock: Some(&bed),
             outlets: None,
+            uplift: None,
         };
         let cc = CreepCfg {
             k: 0.02,
@@ -1132,6 +1231,7 @@ mod tests {
         let extra = StreamExtra {
             bedrock: None,
             outlets: Some(&mask),
+            uplift: None,
         };
         let closed = solve(&inp, &c, &mut never).unwrap();
         let open = solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
@@ -1152,5 +1252,190 @@ mod tests {
         // directions point into the outlet, which has none
         let centre = 32 * 64 + 32;
         assert_eq!(open.dir[centre], [0.0, 0.0]);
+    }
+    /// A flat, slightly rough plateau 2 m above its open edges (HL4 tests).
+    fn plateau(r: Region) -> Field {
+        Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let (xf, yf) = (x as f32, y as f32);
+            2.0 + 0.3 * fmath::sin(xf * 0.7) * fmath::cos(yf * 0.53)
+        })
+    }
+
+    /// The receiver of cell `i` on a `w`-wide grid from the flow direction; `None` at outlets.
+    fn receiver_of(dir: [f32; 2], i: usize, w: usize) -> Option<(usize, f64)> {
+        let step = |v: f32| (v > 0.3) as i64 - (v < -0.3) as i64;
+        let (dx, dy) = (step(dir[0]), step(dir[1]));
+        if dx == 0 && dy == 0 {
+            return None;
+        }
+        let (x, y) = ((i % w) as i64 + dx, (i / w) as i64 + dy);
+        let len = if dx != 0 && dy != 0 {
+            std::f64::consts::SQRT_2
+        } else {
+            1.0
+        };
+        Some((y as usize * w + x as usize, len))
+    }
+
+    /// Median of `v` (sorted in place); 0 for an empty slice.
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    }
+
+    /// Least-squares slope of `y` over `x`.
+    fn fit_slope(points: &[(f64, f64)]) -> f64 {
+        let n = points.len() as f64;
+        let (mx, my) = points
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+        let (sxy, sxx) = points.iter().fold((0.0, 0.0), |(a, b), (x, y)| {
+            (a + (x - mx) * (y - my), b + (x - mx) * (x - mx))
+        });
+        sxy / sxx
+    }
+
+    /// HL4 definition of done: with uniform uplift a synthetic catchment reaches the steady
+    /// slope-area relation `S = (U / K)^(1/n) A^(-m/n)` (Braun and Willett 2013; here `n = 1`,
+    /// `U / K = U dt / K dt`) within 5 %: the median slope of every drainage-area class (powers
+    /// of two, at least 5 cells) is within 5 % of the relation, the fitted exponent of
+    /// `ln S` over `ln A` is within 5 % of `-m`, and 99 % of the single cells are within 5 %.
+    /// A few cells near divides keep alternating between two Rho8 receivers of nearly equal
+    /// slope, so they settle into a two-step cycle around the relation instead of on it.
+    #[test]
+    fn uniform_uplift_reaches_the_steady_slope_area_relation() {
+        let (w, px) = (48usize, 8.0);
+        let p = Region::on_grid(px, 0, 0, w as u32, w as u32);
+        let h = plateau(p);
+        let ones = Field::from_fn(FieldKind::Mask, p, |_, _, _| 1.0);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = StreamCfg {
+            kdt: 0.1,
+            deposition: 0.0,
+            iterations: 1500,
+            thermal_iterations: 0,
+            base_res: 64,
+            ..cfg(w as u32)
+        };
+        let u_dt = 0.5;
+        let extra = StreamExtra {
+            uplift: Some(Uplift {
+                mask: &ones,
+                total_m: u_dt * c.iterations as f64,
+            }),
+            ..StreamExtra::default()
+        };
+        let out = solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        assert_eq!(out.levels, 1);
+        // (drainage area m^2, slope) of every cell with a receiver
+        let cells: Vec<(f64, f64)> = (0..w * w)
+            .filter_map(|i| {
+                let (r, len) = receiver_of(out.dir[i], i, w)?;
+                let slope = (out.height[i] - out.height[r]) as f64 / (px * len);
+                Some((fmath::exp64(out.ln_area[i] as f64), slope))
+            })
+            .collect();
+        assert!(cells.len() > (w - 2) * (w - 2) * 9 / 10, "cells that drain");
+        let ratio = |(a, s): (f64, f64)| s / (u_dt / c.kdt * fmath::powf64(a, -c.m));
+        let off = cells
+            .iter()
+            .filter(|x| (ratio(**x) - 1.0).abs() > 0.05)
+            .count();
+        println!("{} cells, {off} off by more than 5 %", cells.len());
+        assert!(off * 100 <= cells.len(), "{off} cells off");
+        let cell = px * px;
+        let mut class = 1.0;
+        while class * cell <= cells.iter().map(|x| x.0).fold(0.0, f64::max) {
+            let mut r: Vec<f64> = cells
+                .iter()
+                .filter(|(a, _)| (class..2.0 * class).contains(&(a / cell + 1e-6)))
+                .map(|x| ratio(*x))
+                .collect();
+            if r.len() >= 5 {
+                let m = median(&mut r);
+                println!(
+                    "area {class} to {} cells: {} cells, median ratio {m:.4}",
+                    2.0 * class,
+                    r.len()
+                );
+                assert!((m - 1.0).abs() < 0.05, "area class {class}: {m}");
+            }
+            class *= 2.0;
+        }
+        let logs: Vec<(f64, f64)> = cells
+            .iter()
+            .filter(|(_, s)| *s > 0.0)
+            .map(|(a, s)| (fmath::ln64(*a), fmath::ln64(*s)))
+            .collect();
+        let exponent = fit_slope(&logs);
+        println!("fitted exponent {exponent:.4} (expected {})", -c.m);
+        assert!((exponent / -c.m - 1.0).abs() < 0.05, "{exponent}");
+        // the land rose: mountains grew out of the 2 m plateau
+        let relief = out.height.iter().cloned().fold(f32::MIN, f32::max);
+        assert!(relief > 20.0, "relief {relief}");
+        let up = out.uplift.as_ref().unwrap();
+        assert_eq!(up[w + 1], (u_dt * c.iterations as f64) as f32);
+        assert_eq!(up[0], 0.0, "the edge is the base level");
+    }
+
+    /// HL4: a painted uplift ridge rises above the plain over several levels, the uplift is
+    /// reported, and 1 and 4 threads give the same bits; without the mask the result is the
+    /// bits of `solve_ext` without uplift.
+    #[test]
+    fn painted_uplift_ridge_rises_and_threads_agree() {
+        let p = Region::on_grid(8.0, 0, 0, 66, 66);
+        let h = plateau(p);
+        let ridge = Field::from_fn(FieldKind::Mask, p, |x, _, _| {
+            fmath::saturate(1.0 - (x as f32 - 33.0).abs() / 8.0)
+        });
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = cfg(64);
+        let extra = StreamExtra {
+            uplift: Some(Uplift {
+                mask: &ridge,
+                total_m: 300.0,
+            }),
+            ..StreamExtra::default()
+        };
+        let go = || solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let a = pool(1).install(go);
+        let b = pool(4).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.height), bits(&b.height));
+        assert_eq!(a.levels, 2);
+        assert!(a.height.iter().all(|v| v.is_finite()));
+        let at = |x: usize| a.height[33 * 66 + x] - h.data()[33 * 66 + x];
+        assert!(at(33) > 100.0, "the ridge rose by {}", at(33));
+        assert!(at(5).abs() < 5.0, "the plain stays: {}", at(5));
+        let up = a.uplift.as_ref().unwrap();
+        assert!(
+            (250.0..=300.0).contains(&up[33 * 66 + 33]),
+            "{}",
+            up[33 * 66 + 33]
+        );
+        let plain = solve(&inp, &c, &mut never).unwrap();
+        let none = solve_ext(
+            &inp,
+            &c,
+            &CreepCfg::OFF,
+            &StreamExtra::default(),
+            &mut never,
+        )
+        .unwrap();
+        assert_eq!(bits(&plain.height), bits(&none.height));
+        assert!(none.uplift.is_none());
     }
 }

@@ -58,6 +58,11 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   1000 m above sea level (default 10).
 - **Cliff angle** (Bedrock): From elevation and slope: slopes this steep have no soil (bare
   rock); the soil thins over the 10° below it (default 45°).
+- **Uplift rate** (Uplift): how fast the land rises where the Uplift input is 1, in metres
+  per year (default 0.001 = 1 mm per year; 0 to 0.1). Used only with the Uplift input.
+- **Duration** (Uplift): years of uplift over the whole solve (default 1,000,000; 1000 to
+  100 million). The total uplift is Uplift rate x Duration (default 1000 m). See "Tectonic
+  uplift" below.
 - **Mask depth** (Masks): wear or deposit depth that gives a full mask.
 - **Seed**, **Simulation resolution**.
 
@@ -65,7 +70,7 @@ Inputs: height; optional hardness (mask, hard rock wears 5 times slower at 1), r
 weights the drainage area), area (mask, where erosion acts), loose (height: depth of loose
 material, which wears up to 3 times faster), bedrock (height: the floor of the Input mode),
 outlets (mask: cells above 0.5 are outlets where water and sediment leave the map, like the
-map edge and the sea), masks (passed through). Outputs: the eroded height;
+map edge and the sea), uplift (mask: where the land rises, 0..1), masks (passed through). Outputs: the eroded height;
 `flow` (drainage mask, 0 below 10^4 m² to 1 at a sixteenth of the world area), `flow_dir`
 (unit vectors of the routing), `wear` and `deposit` masks, `sediment` (sediment flux mask),
 `soil_flow` (material moved by the slope relaxation, m), and the mask set with `wear`,
@@ -131,6 +136,46 @@ Own design (no paper): a floor under the erosion and outlets painted by hand.
   painted as outlets: the mean change there is +2.1 m against +229 m of lake sediment
   without). Goldens `tests/golden/hydraulic_bedrock/height` and
   `tests/golden/hydraulic_outlets/height` (+ hillshades), centre crops at S.
+
+### Tectonic uplift (HL4)
+
+Paint where the land rises; the ridges and valleys come out of the solve. The solve is the
+implicit stream-power equation with uplift of Braun and Willett (2013, Geomorphology 180-181,
+with `n = 1`), the uplift-driven terrain idea of Cordonnier et al. (2016, Computer
+Graphics Forum 35(2)) and Schott et al. (2023, ACM TOG 42(5)):
+
+    h_i' = (h_i + U dt + F h_r') / (1 + F),   F = K dt A^m / d
+
+- **How**: every solve step first raises each cell by `U dt` = Uplift input x Uplift rate x
+  Duration / (number of solve steps of all levels), then routes, erodes and deposits as
+  before. The mask is area-averaged onto each level of the solve. The outlets (the map edge,
+  the sea and the painted outlets) are the base level: they do not rise. The bedrock floor
+  (HR9) stays where it was: the uplifted ground above it is erodible.
+- **Steady state**: with uniform uplift each cell settles where `U dt = F (h_i - h_r)`, the
+  slope-area relation `S = (U / K)^(1/n) A^(-m/n)` with `K = K dt / dt`. Steep, narrow
+  ridges come from fast uplift or weak erosion; raise Erosion to keep the mountains lower.
+- **Masks**: Wear, Deposit, Preserve volume and the deposit detail of the tile phase measure
+  the change against the input plus the uplift, so the uplift is not a deposit. The statistic
+  `uplift_m3` reports the uplifted volume; `volume_delta` still is output minus input.
+- **Model time**: Duration only sets the uplift per step; the erosion per step stays
+  `K dt` = 0.015 x Erosion, and the creep keeps its own 10,000 years per step.
+- **Old projects**: without the Uplift input (any rate and duration), and with the input but
+  rate 0, every result is the same bits as before (goldens unchanged, `impl_version` stays 2).
+- **Checks**: on a 48 x 48 catchment under uniform uplift (1500 steps, `stream::tests`) the
+  median slope of every drainage-area class (1 to 256 cells) lies within 0.01 % of the
+  relation, the fitted exponent of `ln S` over `ln A` is -0.5000, and 2114 of 2116 cells are
+  within 5 % (two divide cells alternate between two Rho8 receivers of nearly equal slope and
+  cycle around the relation, within 10 %); a painted ridge rises over two levels; 1 and 4
+  threads give the same bits, also in the tile phase 4x above S (`tests/nodes.rs`); the pack
+  conformance (rules 1 to 11, 3b included) connects every optional input, so the Uplift input
+  too.
+- **Fixture and golden**: `tests/fixtures/m3/HL4.terrane`: a low rolling plain (114 to
+  149 m) and a ridge-shaped uplift mask ("Ridge", a band of one-octave ridged noise standing
+  in for a painted mask), at S = 1024 with 80 iterations at erosion 2.5, without ("Hydraulic
+  Erosion") and with uplift 1 mm per year for 1 million years ("With Uplift"). Under the full
+  mask the land rises by 917 m on average (323 to 1000 m: valleys cut into it), the plain away
+  from the mask changes by a median of 0.7 m, and dendritic valleys run off both flanks of the
+  range. Golden `tests/golden/hydraulic_uplift/height` (+ hillshade), a centre crop at S.
 
 ### Hillslope creep (HR4)
 
@@ -302,6 +347,11 @@ itself (a floor shortens the cuts and the routing work; more outlets change the 
 from the floor: the clamp costs well under 1 % of a step. At 2048 px (tile phase 2x above S,
 4 threads): plain 22.3 s, automatic 20.3 s, input 15.8 s. None costs nothing.
 
+Tectonic uplift (HL4) adds one addition per cell and step: on the HL4 fixture (S = 1024, 80
+iterations, one thread, release CLI, load 5) "Hydraulic Erosion" 22.7 s and "With Uplift"
+21.8 s for the whole world including the noise sources; peak memory 258 MB (4 threads). No
+Uplift input costs nothing.
+
 ## Limits
 
 - Rivers that cross a plain that a lake filled with sediment follow the flat routing of the
@@ -323,5 +373,11 @@ from the floor: the clamp costs well under 1 % of a step. At 2048 px (tile phase
   as the plain node). The clamp after a relaxation or creep step adds a little volume. The
   floor of the automatic mode follows the input's slope at each resolution, so it is a little
   different at S and above S. Outlet cells do not erode; a little sediment can settle on them.
+- Tectonic uplift (HL4): the uplift runs only in the solve at S; the tile phase above S
+  carries its change. Outlets (edge, sea, painted) do not rise, so uplift painted over the sea
+  keeps the sea floor in place. A range much narrower than its height steepens to the talus
+  angle on its flanks (the relaxation limits it). The two time scales (Duration for the
+  uplift, 10,000 years per step for the creep) are independent. A few divide cells cycle
+  between two receivers instead of settling (see Checks).
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.

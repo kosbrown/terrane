@@ -27,6 +27,19 @@
 //! - the fixture `tests/fixtures/m25/HR9.terrane` and the goldens `hydraulic_bedrock/height`
 //!   and `hydraulic_outlets/height` with their hillshades (`TERRANE_BLESS=1` rewrites them).
 //!
+//! HL4 (tectonic uplift in Hydraulic Erosion):
+//!
+//! - without the Uplift input (any rate and duration) and with the input but rate 0 the result
+//!   is the bits of the default node;
+//! - with uplift, 1 and 4 threads give the same bits (tile phase at 4x included); rule 3b with
+//!   the uplift runs in `conformance_hydraulic_erosion` (the harness connects every optional
+//!   input, so the Uplift input too);
+//! - the fixture `tests/fixtures/m3/HL4.terrane` (a low plain with a ridge-shaped uplift mask,
+//!   eroded with and without uplift) and the golden `hydraulic_uplift/height` with its
+//!   hillshade: the ridge rises by hundreds of metres and is cut into valleys and spurs.
+//!   `TERRANE_BLESS=1` rewrites both. The steady slope-area relation is checked on the solve
+//!   itself (`stream::tests`).
+//!
 //! The terrain comes from `basic.noise` (a dev-dependency only); the HR9 cliff, bowl and disc
 //! come from a test-only source node (`test.hr9_shape`).
 
@@ -1207,4 +1220,250 @@ fn bedrock_fixture_and_goldens() {
             .check_bytes(&format!("{name}/height.hillshade.png"), &png)
             .unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+// ---- HL4: tectonic uplift ----------------------------------------------------------------
+
+/// Total uplift of the HL4 fixture where the mask is 1 (m): 1 mm per year for 1 million years.
+const FIXTURE_UPLIFT_RATE: f64 = 0.001;
+const FIXTURE_UPLIFT_YEARS: f64 = 1_000_000.0;
+
+/// Ridged noise height (m, of 1000) above which the HL4 fixture's ridge mask is full, and the
+/// width of its soft edge (m).
+const RIDGE_LOW: f64 = 850.0;
+const RIDGE_FALLOFF: f64 = 250.0;
+
+fn hl4_fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m3/HL4.terrane")
+}
+
+/// The HL4 fixture: a low rolling plain ("Plain") and a ridge-shaped uplift mask ("Ridge",
+/// a band of one-octave ridged noise, standing in for a painted mask), eroded at S = 1024 with
+/// 80 iterations at erosion 2.5 without uplift ("Hydraulic Erosion") and with the ridge rising
+/// 1 mm per year for 1 million years ("With Uplift").
+pub fn uplift_project() -> Project {
+    let mut p = Project::new("HL4 uplift-driven mountain growth");
+    let g = &mut p.graph;
+    let mut add = |t: &str, label: &str, pos: [f32; 2], set: &[(&str, ParamValue)]| {
+        let mut n = NodeDoc::new(t);
+        n.label = Some(label.to_string());
+        n.pos = pos;
+        for (k, v) in set {
+            n.params.set(*k, v.clone());
+        }
+        g.add_node(n)
+    };
+    let plain = add(
+        "basic.noise",
+        "Plain",
+        [0.0, 0.0],
+        &[
+            ("seed", ParamValue::Seed(11)),
+            ("period", ParamValue::Float(3000.0)),
+            ("amplitude", ParamValue::Float(60.0)),
+            ("base", ParamValue::Float(100.0)),
+        ],
+    );
+    let ridge_noise = add(
+        "basic.noise",
+        "Ridge Noise",
+        [0.0, 280.0],
+        &[
+            ("kind", ParamValue::Enum("ridged".into())),
+            ("seed", ParamValue::Seed(4)),
+            ("octaves", ParamValue::Int(1)),
+            ("period", ParamValue::Float(14000.0)),
+            ("warp", ParamValue::Float(1200.0)),
+            ("amplitude", ParamValue::Float(1000.0)),
+            ("base", ParamValue::Float(0.0)),
+        ],
+    );
+    let ridge = add(
+        "basic.band_select",
+        "Ridge",
+        [240.0, 280.0],
+        &[
+            ("low", ParamValue::Float(RIDGE_LOW)),
+            ("high", ParamValue::Float(5000.0)),
+            ("falloff", ParamValue::Float(RIDGE_FALLOFF)),
+        ],
+    );
+    let solve = [
+        ("sim_res", ParamValue::Int(1024)),
+        ("iterations", ParamValue::Int(80)),
+        ("erosion", ParamValue::Float(2.5)),
+    ];
+    let without = add(
+        "erosion.hydraulic_erosion",
+        "Hydraulic Erosion",
+        [480.0, 0.0],
+        &solve,
+    );
+    let mut set = solve.to_vec();
+    set.push(("uplift_rate", ParamValue::Float(FIXTURE_UPLIFT_RATE)));
+    set.push(("duration", ParamValue::Float(FIXTURE_UPLIFT_YEARS)));
+    let with = add(
+        "erosion.hydraulic_erosion",
+        "With Uplift",
+        [480.0, 280.0],
+        &set,
+    );
+    wire(g, plain, "height", without, "height");
+    wire(g, plain, "height", with, "height");
+    wire(g, ridge_noise, "height", ridge, "height");
+    wire(g, ridge, "mask", with, "uplift");
+    p
+}
+
+/// Without the Uplift input the rate and duration change nothing; with the input and rate 0
+/// the result is the bits of the default node.
+#[test]
+fn uplift_off_gives_the_bits_of_the_default() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    let (unwired, _, uid) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("uplift_rate", ParamValue::Float(0.005)),
+            ("duration", ParamValue::Float(3e6)),
+        ],
+    );
+    let (mut zero, src, zid) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("uplift_rate", ParamValue::Float(0.0)),
+        ],
+    );
+    let mut b = NodeDoc::new("basic.band_select");
+    b.params.set("low", ParamValue::Float(500.0));
+    let bs = zero.graph.add_node(b);
+    wire(&mut zero.graph, src, "height", bs, "height");
+    wire(&mut zero.graph, bs, "mask", zid, "uplift");
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 128, 128);
+    for port in ["height", "flow", "wear", "deposit"] {
+        let a = eval_on(&doc, id, port, r, 1024, None);
+        let b = eval_on(&unwired, uid, port, r, 1024, None);
+        let c = eval_on(&zero, zid, port, r, 1024, None);
+        assert!(a.bits_eq(&b), "`{port}` changed without the input");
+        assert!(a.bits_eq(&c), "`{port}` changed with rate 0");
+    }
+}
+
+/// With uplift, 1 and 4 threads give the same bits, also 4x finer than S (tile phase).
+#[test]
+fn uplift_one_and_four_threads_give_the_same_bits() {
+    let mut doc = uplift_project();
+    let with = label_id(&doc, "With Uplift");
+    if let Some(n) = doc.graph.nodes.get_mut(&with) {
+        n.params.set("sim_res", ParamValue::Int(256));
+        n.params.set("iterations", ParamValue::Int(24));
+    }
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 192, 192);
+    let a = eval_on(&doc, with, "height", r, 1024, Some(1));
+    let b = eval_on(&doc, with, "height", r, 1024, Some(4));
+    assert!(a.all_finite());
+    assert!(a.bits_eq(&b), "uplift: 1 and 4 threads differ");
+}
+
+/// HL4 fixture and golden: the file equals the built project; under the ridge the land rises
+/// by hundreds of metres and is cut into valleys (a wide spread of heights and streams on the
+/// ridge), the plain away from the ridge stays within a few metres of the plain without
+/// uplift; the wear and deposit masks do not count the uplift as a deposit; the golden (centre
+/// crop at 1024 px = S) with its hillshade. `TERRANE_BLESS=1` rewrites the fixture and golden.
+#[test]
+fn uplift_fixture_and_golden() {
+    use terrane_testkit::golden::{Golden, bless_requested};
+    use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
+    let path = hl4_fixture_path();
+    let built = uplift_project();
+    if bless_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        built.save(&path).unwrap();
+    }
+    let doc = Project::load(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (TERRANE_BLESS=1 writes it)", path.display()))
+        .project;
+    assert_eq!(
+        doc.graph, built.graph,
+        "the file differs from the built project"
+    );
+    let reg = registry();
+    assert!(doc.graph.check(&reg).is_empty());
+    let res = 1024u32;
+    let r = doc.world.grid_region(res);
+    let get = |label: &str, port: &str| eval_on(&doc, label_id(&doc, label), port, r, res, None);
+    let input = get("Plain", "height");
+    let mask = get("Ridge", "mask");
+    let plain = get("Hydraulic Erosion", "height");
+    let with = get("With Uplift", "height");
+    let deposit = get("With Uplift", "deposit");
+    let flow = get("With Uplift", "flow");
+    assert!(with.all_finite());
+    let core: Vec<usize> = (0..mask.data().len())
+        .filter(|i| mask.data()[*i] > 0.99)
+        .collect();
+    let far: Vec<usize> = (0..mask.data().len())
+        .filter(|i| mask.data()[*i] < 1e-3)
+        .collect();
+    assert!(
+        core.len() > 10_000 && far.len() > 10_000,
+        "{} {}",
+        core.len(),
+        far.len()
+    );
+    let rise: Vec<f64> = core
+        .iter()
+        .map(|i| (with.data()[*i] - input.data()[*i]) as f64)
+        .collect();
+    let mean_rise = rise.iter().sum::<f64>() / rise.len() as f64;
+    let (lo, hi) = rise
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+    println!(
+        "ridge core: {} px, rise mean {mean_rise:.0} m, from {lo:.0} to {hi:.0} m",
+        core.len()
+    );
+    let total = FIXTURE_UPLIFT_RATE * FIXTURE_UPLIFT_YEARS;
+    assert!(
+        mean_rise > 0.3 * total && hi <= total + 50.0,
+        "{mean_rise} {hi}"
+    );
+    // valleys: the rise spreads over hundreds of metres, not a raised block
+    assert!(hi - lo > 0.3 * total, "{lo} {hi}");
+    let mut far_change: Vec<f32> = far
+        .iter()
+        .map(|i| (with.data()[*i] - plain.data()[*i]).abs())
+        .collect();
+    far_change.sort_by(f32::total_cmp);
+    let far_change = far_change[far_change.len() / 2];
+    println!("away from the ridge: median change against the plain solve {far_change:.2} m");
+    assert!(far_change < 5.0, "{far_change}");
+    let core_mean =
+        |f: &Field| core.iter().map(|i| f.data()[*i] as f64).sum::<f64>() / core.len() as f64;
+    let (dep, streams) = (
+        core_mean(&deposit),
+        core.iter().filter(|i| flow.data()[**i] > 0.5).count(),
+    );
+    println!("ridge core: mean deposit mask {dep:.3}, {streams} stream px");
+    assert!(dep < 0.2, "the uplift counts as a deposit: {dep}");
+    assert!(streams > 50, "{streams}");
+    let c = Region::on_grid(r.px, 384, 384, 256, 256);
+    let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    let crop = with.crop(&c).unwrap();
+    golden
+        .check_field("hydraulic_uplift/height", &crop, 2.0 / 65535.0)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let hs = hillshade(&crop, ShadeOpts::default());
+    let png = encode_png(crop.region.w, crop.region.h, 1, &hs).unwrap();
+    golden
+        .check_bytes("hydraulic_uplift/height.hillshade.png", &png)
+        .unwrap_or_else(|e| panic!("{e}"));
 }
