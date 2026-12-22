@@ -1,10 +1,15 @@
 //! The Outline tab (plan 4): every node of the document in a keyboard-navigable list with its
 //! status word. Click selects; with the list focused Up/Down move the selection, Home/End jump,
 //! Enter views the node (the viewport shows its output).
+//!
+//! HL11: a Sort control orders the list by graph position (default) or by the node's compute
+//! time in its last computing preview rung, slowest first. The time sort is stable: equal times
+//! and nodes without a time keep the position order, and a node keeps its time while a new
+//! request runs, so rows do not jump while the preview computes.
 
 use egui::{Key, Modifiers, Sense, Ui};
 use terrane_app_core::action::Action;
-use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::engine_bridge::{NodeState, short_time};
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_core::graph::NodeId;
@@ -14,6 +19,7 @@ use terrane_ui_kit::theme::controls::focus_ring;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens};
 use terrane_ui_kit::widgets::empty_state::EmptyState;
+use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::nodes_tab::square_color;
 use crate::sidebar::SidebarTab;
@@ -33,7 +39,35 @@ pub struct OutlineItem {
     /// The colour of the status word: none for a neutral state.
     pub tone: Option<Status>,
     pub bypass: bool,
+    /// Compute time of the node in its last computing preview rung, milliseconds (HL11).
+    pub time_ms: Option<f64>,
 }
+
+/// The order of the outline (HL11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OutlineSort {
+    /// Left to right, then top to bottom (the graph's reading order).
+    #[default]
+    Position,
+    /// Slowest node first; nodes without a time last.
+    Time,
+}
+
+impl OutlineSort {
+    /// Every order, in the Sort control's order.
+    pub const ALL: [OutlineSort; 2] = [OutlineSort::Position, OutlineSort::Time];
+
+    /// The word of the Sort control.
+    pub const fn label(self) -> &'static str {
+        match self {
+            OutlineSort::Position => "Position",
+            OutlineSort::Time => "Time",
+        }
+    }
+}
+
+/// HitRegistry label of the Sort control.
+pub const SORT_LABEL: &str = "Sort";
 
 /// The outline of the document: nodes ordered by graph position (left to right, then top to
 /// bottom, then id), with their status words.
@@ -68,9 +102,32 @@ pub fn items(app: &AppState) -> Vec<OutlineItem> {
                 status,
                 tone,
                 bypass: n.bypass,
+                time_ms: app.bridge.node_status(*id).and_then(|s| s.time_ms),
             }
         })
         .collect()
+}
+
+/// Order `list` (in position order, as [`items`] returns it) by `sort`. Stable: equal times
+/// and nodes without a time keep their position order.
+pub fn sort_items(list: &mut [OutlineItem], sort: OutlineSort) {
+    if sort == OutlineSort::Time {
+        // slowest first; `None` (never computed) after every time
+        list.sort_by(|a, b| match (a.time_ms, b.time_ms) {
+            (Some(x), Some(y)) => y.total_cmp(&x),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+    }
+}
+
+/// The trailing text of a row: the status word, after the time when sorted by time.
+pub fn trailing_text(item: &OutlineItem, sort: OutlineSort) -> String {
+    match (sort, item.time_ms) {
+        (OutlineSort::Time, Some(ms)) => format!("{} · {}", short_time(ms), item.status),
+        _ => item.status.clone(),
+    }
 }
 
 /// The index after a key: Up/Down by one, Home/End to the ends (`None` = no key).
@@ -108,6 +165,9 @@ pub struct OutlineTab {
     focus: bool,
     focused: bool,
     shown: usize,
+    sort: OutlineSort,
+    /// Node ids in the shown order (for the probe).
+    order: Vec<u64>,
 }
 
 impl SidebarTab for OutlineTab {
@@ -121,14 +181,21 @@ impl SidebarTab for OutlineTab {
         self.focus = true;
     }
     fn probe(&self) -> serde_json::Value {
-        serde_json::json!({ "focused": self.focused, "shown": self.shown })
+        serde_json::json!({
+            "focused": self.focused,
+            "shown": self.shown,
+            "sort": self.sort.label(),
+            "order": self.order,
+        })
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         let t = tokens(ui.ctx());
-        let list = items(cx.app);
+        let mut list = items(cx.app);
+        sort_items(&mut list, self.sort);
         self.shown = list.len();
-        caption(ui, &format!("{} nodes", list.len()));
+        self.order = list.iter().map(|i| i.id.0).collect();
+        self.header_ui(ui, list.len());
         if list.is_empty() {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {
@@ -198,12 +265,13 @@ impl SidebarTab for OutlineTab {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 for it in &list {
                     let selected = cx.app.selection.contains(it.id);
+                    let trailing = trailing_text(it, self.sort);
                     let r = row(
                         ui,
                         egui::Id::unique(("outline-row", it.id.0)),
                         &RowSpec {
                             label: &it.label,
-                            trailing: Some(&it.status),
+                            trailing: Some(&trailing),
                             trailing_color: Some(tone_color(&t, it.tone)),
                             square: Some(square_color(&t, &it.category)),
                             selected,
@@ -231,6 +299,30 @@ impl SidebarTab for OutlineTab {
             cx.app.queue(Action::ViewNode(v));
         }
         note(ui, "Up and Down select, Enter views the node");
+    }
+}
+
+impl OutlineTab {
+    /// The node count and, once there are nodes, the Sort control.
+    fn header_ui(&mut self, ui: &mut Ui, count: usize) {
+        ui.horizontal(|ui| {
+            caption(ui, &format!("{count} nodes"));
+            if count == 0 {
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let labels = OutlineSort::ALL.map(OutlineSort::label);
+                let mut index = OutlineSort::ALL
+                    .iter()
+                    .position(|s| *s == self.sort)
+                    .unwrap_or(0);
+                ui.add(Segmented::new(SORT_LABEL, &mut index, &labels))
+                    .on_hover_text(
+                        "Order by graph position, or by the last preview time (slowest first)",
+                    );
+                self.sort = OutlineSort::ALL.get(index).copied().unwrap_or_default();
+            });
+        });
     }
 }
 
@@ -270,6 +362,68 @@ mod tests {
         assert!(v[1].bypass);
         assert_eq!(v[3].status, "unknown type");
         assert_eq!(v[3].label, "gone.type");
+    }
+
+    fn timed(id: u64, time_ms: Option<f64>) -> OutlineItem {
+        OutlineItem {
+            id: NodeId(id),
+            label: format!("N{id}"),
+            category: String::new(),
+            status: "done".into(),
+            tone: None,
+            bypass: false,
+            time_ms,
+        }
+    }
+
+    fn ids(list: &[OutlineItem]) -> Vec<u64> {
+        list.iter().map(|i| i.id.0).collect()
+    }
+
+    #[test]
+    fn time_sort_puts_the_slowest_first_and_untimed_last() {
+        let mut list = vec![
+            timed(1, None),
+            timed(2, Some(5.0)),
+            timed(3, Some(40.0)),
+            timed(4, None),
+            timed(5, Some(12.0)),
+        ];
+        sort_items(&mut list, OutlineSort::Time);
+        assert_eq!(ids(&list), [3, 5, 2, 1, 4]);
+    }
+
+    #[test]
+    fn time_sort_is_stable_for_equal_times() {
+        let mut list = vec![
+            timed(7, Some(10.0)),
+            timed(2, Some(10.0)),
+            timed(9, Some(10.0)),
+        ];
+        sort_items(&mut list, OutlineSort::Time);
+        assert_eq!(ids(&list), [7, 2, 9], "position order is kept");
+        sort_items(&mut list, OutlineSort::Time);
+        assert_eq!(ids(&list), [7, 2, 9], "sorting again changes nothing");
+    }
+
+    #[test]
+    fn position_sort_keeps_the_list() {
+        let mut list = vec![timed(1, Some(1.0)), timed(2, Some(50.0))];
+        sort_items(&mut list, OutlineSort::Position);
+        assert_eq!(ids(&list), [1, 2]);
+    }
+
+    #[test]
+    fn the_time_sort_shows_the_time_before_the_status() {
+        assert_eq!(
+            trailing_text(&timed(1, Some(42.4)), OutlineSort::Time),
+            "42 ms · done"
+        );
+        assert_eq!(trailing_text(&timed(1, None), OutlineSort::Time), "done");
+        assert_eq!(
+            trailing_text(&timed(1, Some(42.4)), OutlineSort::Position),
+            "done"
+        );
     }
 
     #[test]

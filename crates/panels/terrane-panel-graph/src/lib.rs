@@ -6,9 +6,11 @@
 //! - [`model`]: ports, kinds, shapes and card geometry.
 //! - [`ops`]: graph edits as pure functions (connect with Convert insertion and loop refusal,
 //!   delete with auto-bridge, insert on a wire, quick-add).
+//! - [`card_timing`]: the time badge of a card (HL11).
 //! - [`tidy`], [`frames`], [`view`], [`quick_add`], [`perf`].
 
 pub mod canvas;
+pub mod card_timing;
 pub mod frames;
 pub mod model;
 pub mod ops;

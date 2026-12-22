@@ -37,6 +37,7 @@ use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::context_menu::context_menu;
 
+use crate::card_timing::{self, CardTiming};
 use crate::frames;
 use crate::model::{self, PortShape, Side};
 use crate::ops::{self, Pending};
@@ -48,7 +49,7 @@ use crate::view::{self, Framed, View};
 /// The id of the graph panel.
 pub const PANEL_ID: PanelId = PanelId("graph");
 /// The HitRegistry pane of the editor slot.
-const PANE: &str = "editor";
+pub(crate) const PANE: &str = "editor";
 /// The notice shown while frame all could not fit the graph at the title zoom (HA2).
 pub const LARGER_NOTICE: &str =
     "The graph is larger than the view \u{b7} Ctrl - zooms out (titles hide below 50 %)";
@@ -996,13 +997,18 @@ impl GraphPanel {
                 format!("{label}: {} {dir}", model::kind_word(kind))
             }
             Hit::Node(n) => {
-                let err = match app.bridge.node_status(n).map(|s| &s.state) {
+                let status = app.bridge.node_status(n);
+                let err = match status.map(|s| &s.state) {
                     Some(NodeState::Error(e)) => Some(e.clone()),
                     _ => None,
                 };
-                match err.or_else(|| self.issues.1.get(&n).cloned()) {
-                    Some(m) => m,
-                    None => return,
+                let problem = err.or_else(|| self.issues.1.get(&n).cloned());
+                // HL11: the time badge's sentence, which names the preview rung
+                let timing = status.and_then(CardTiming::of).map(|t| t.tooltip());
+                match (problem, timing) {
+                    (Some(p), Some(t)) => format!("{p}\n{t}"),
+                    (Some(text), None) | (None, Some(text)) => text,
+                    (None, None) => return,
                 }
             }
             _ => return,
@@ -1535,13 +1541,14 @@ impl GraphPanel {
                 );
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
             }
-            if let Some(ms) = app.bridge.node_status(c.id).and_then(|s| s.time_ms) {
-                painter.text(
+            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
+                card_timing::paint(
+                    ui,
+                    painter,
                     pos2(r.right() - 8.0 * z, info_y),
-                    Align2::RIGHT_CENTER,
-                    format_ms(ms),
-                    FontId::new(metrics::TEXT_CAPTION * z, egui::FontFamily::Monospace),
-                    t.text_secondary,
+                    z,
+                    &timing,
+                    c.id,
                 );
             }
         } else if let Some(s) = status {
