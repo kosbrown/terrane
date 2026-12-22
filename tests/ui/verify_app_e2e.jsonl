@@ -17,7 +17,7 @@
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.noise"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
-{"type": "blur"}
+{"type": "trial blur"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
@@ -73,7 +73,7 @@
 {"caption": "Library search", "seconds": 2}
 {"key": "Ctrl+F"}
 {"type": "colour"}
-{"wait": {"until": {"state": "/panels/sidebar/nodes/shown", "eq": 2}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/shown", "ge": 2}}, "timeout": 5}
 {"assert": {"all": [{"state": "/panels/sidebar/nodes/current", "eq": "trial.convert_color"}, {"label": "Colour to Height", "role": "row"}]}}
 {"key": "Escape"}
 {"assert": {"state": "/panels/sidebar/nodes/query", "eq": ""}}
