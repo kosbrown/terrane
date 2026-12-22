@@ -1,6 +1,6 @@
 # Terrane M2.5 report: refinements
 
-> **M2.5 BUILT, NOT YET MERGED** (2026-12-21). Final check on branch `claude/terrane-refinements`.
+> **M2.5 BUILT AND MERGED** (PR #5, merge 5dcad3b, 2026-12-21). Final check on branch `claude/terrane-refinements`.
 > `cargo xtask ci --all` (quick tier, every crate): **2546 passed, 0 failed, 30 ignored** (7959 s; one load-dependent cancel-latency failure in the first run passed when its test binary ran again, section 3).
 > Conformance of the changed packs in the full tier (release): **6 of 6 packs (basic, datamaps, erosion, water, path, landform), 30 of 30 conformance tests pass rules 1-11** (5489 s).
 > Rule 12 of the noise kernel in the full tier on lavapipe: **3 of 3 tests pass** (26.6 s).

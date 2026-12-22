@@ -1,6 +1,6 @@
-# Terrane: build plan (M0, M1 and M2 are built; M2.5 is active)
+# Terrane: build plan (M0, M1, M2 and M2.5 are built; M3 is active)
 
-## Status on 2026-12-20
+## Status on 2026-12-22
 
 | Milestone | Title | State | Merged | Report |
 |---|---|---|---|---|
@@ -8,16 +8,17 @@
 | M0 | Engine and contract | **Built and merged** | PR #1 (merge 1cc5373, 2026-12-18) and PR #2 (merge e4dd54b, 2026-12-19) | [`dev/m0-report.md`](dev/m0-report.md) |
 | M1 | App shell | **Built and merged** | PR #3, merge 6d5d571, 2026-12-19 | [`dev/m1-report.md`](dev/m1-report.md) |
 | M2 | Node packs and tools | **Built and merged** | PR #4, merge 47b611b, 2026-12-20 | [`dev/m2-report.md`](dev/m2-report.md) |
-| M2.5 | Refinements (approved ideas of 2026-12-20) | **Active, next** | - | written at the merge |
-| M3 | Build, render, polish | Planned, after M2.5 | - | - |
+| M2.5 | Refinements (approved ideas of 2026-12-20) | **Built and merged** | PR #5, merge 5dcad3b, 2026-12-21 | [`dev/m25-report.md`](dev/m25-report.md) |
+| M3 | Build, render, polish | **Active** | - | written at the merge |
 | M4 | Proof and delivery | Planned | - | - |
 | M5 | End phase (after delivery) | Planned | - | - |
 
 - **M0** (22 packages, the gate G1 included): exit check `cargo xtask ci --full` 901 passed, 0 failed; ThreadSanitizer 0 reports. The node contract and GPU contract part A are frozen. The user approved all names on 2026-12-18 (gate G1).
 - **M1** (13 packages, GP1b and the deferred light rows of Q1a included): 1465 tests passed; 28 of 28 UI script runs ok.
 - **M2** (26 packages): 74 nodes in 19 packs (N01-N19), V2, A8, A10, GP2, GP3, GP4a, GP4b. `cargo xtask ci --all`: 2272 passed, 0 failed, 17 ignored. Full-tier conformance: 19 of 19 packs. Rule 12 GPU parity: 3 of 3 kernels on lavapipe. N14 (ice) is in the reduced v1 form of 3.14, not cut. Known issues: section 9 of the M2 report. At the merge the lead fixed the River Channel floodplain seams (review idea R1, River Channel `impl_version` 2).
-- **Not fully as planned** (details in the `statusNote` of each package in the JSON): N14 reduced v1 form; N12 routes an unguided river along the main drainage stem and does not carve streams; N15 Mask Collector has six fixed Masks inputs (not variadic); GP4a checked the 4096 tiled build in its nearest form (no build driver before B4); Q1a measured the light kernels later (Q1a-light, M1); P0 is `docs/plan.html`, not `docs/plan/index.html`.
-- **What is next:** M2.5 (section 6 and "Change of 2026-12-20" in section 11), then M3. M3 starts only after the M2.5 merge. Open gate: HG2 (names of the new nodes), before the M2.5 merge.
+- **M2.5** (16 packages: HG2, HR2-HR14, HA1, HA2): 84 nodes in 19 packs (10 new nodes and many new options). `cargo xtask ci --all` after the clean-code work: 2571 passed, 0 failed, 30 ignored. Full-tier conformance: 30 of 30 tests in 6 packs. Rule 12 GPU parity of the noise kernel: 3 of 3. The user approved all names on 2026-12-21 (gate HG2); the strict names check passes. Also merged with M2.5 (not packages): the Topographic display mode of the viewport (`dev/handoff/topographic.md`), one fixed colour per class for class maps (commit d60f61b), and a clean-code refactor of every crate with no change of results ([`dev/cleanup-report.md`](dev/cleanup-report.md)). Known issues: section 9 of the [M2.5 report](dev/m25-report.md). The old `viewport_presets_golden` UI goldens still show the removed box walls (the re-bless waits for the user). The UI scripts `open_fixture` and `verify_app_e2e` expect `trial.blur` first in the search.
+- **Not fully as planned** (details in the `statusNote` of each package in the JSON): N14 reduced v1 form; N12 routes an unguided river along the main drainage stem and does not carve streams; N15 Mask Collector has six fixed Masks inputs (not variadic); GP4a checked the 4096 tiled build in its nearest form (no build driver before B4); Q1a measured the light kernels later (Q1a-light, M1); P0 is `docs/plan.html`, not `docs/plan/index.html`. M2.5: each package lists its deviations in its `statusNote` (for example, HR7 fades octaves between 1 px and 2 px, not 2 px and 4 px; HR6 adds a Scale parameter to Landform Classes; HA2 lets Ctrl - zoom the graph).
+- **What is next:** M3 (Build, render, polish) is active: B2, B3, B4, A9, L2, N20, A11, GP5, GP6, HL1-HL22 and HL28 (section 6). M4 and M5 stay planned. No gate is open. Changes reach `main` only by merged pull requests (user rule of 2026-12-22, "merge only").
 - Measured numbers so far: `docs/perf/m0` (Q1a, Q1a-light). Every other time, memory size and frame rate in this plan is still an estimate until Q1b.
 
 Terrane is an original native Linux desktop app for procedural terrain design: Rust (cargo 1.97), eframe/egui with the wgpu backend, a wgpu 3D viewport, multithreaded CPU evaluation (rayon) for every node (section 2.9), and optional GPU compute kernels (wgpu compute shaders) for selected nodes (section 2.10). Every run time, memory size and frame rate in this plan is an estimate unless it names a measurement. Package Q1a measured the core and light kernels after M0 and M1 (`docs/perf/m0`); Q1b replaces the other estimates with measurements.
@@ -138,6 +139,7 @@ Dependency order: `color -> core -> {testkit, light} -> packs -> nodes -> {cli, 
 - Module lists (`lib.rs`, `mod.rs`) are written in full by E0a with stub modules. Owners fill module bodies; they never edit the lists. E0a also declares every bench target and dev-dependency named in this plan, with an empty stub file per bench.
 - Dev profile: `[profile.dev] opt-level = 1, debug = "line-tables-only"`; `[profile.dev.package."*"] opt-level = 2`; `terrane-core`, `terrane-light`, `terrane-color` and every pack crate at `opt-level = 3` with debug assertions on. Release: `lto = "thin"`, `codegen-units = 4`, `panic = "unwind"`.
 - Maths that affects results uses `ops::fmath` (wrappers over `libm`). `clippy.toml` disallows `f32::sin/cos/exp/powf/mul_add` and the f64 forms in core, light and packs.
+- **Merge only** (user rule, 2026-12-22): changes reach `main` only by merged pull requests. No agent commits or pushes to `main` directly.
 - CI exists from E0a: `cargo xtask ci` (quick tier: fmt, clippy `-D warnings`, tests of changed crates, `cargo tree -d` wgpu check, name deny-list) and `cargo xtask ci --full` (release profile, all crates, registry-wide conformance, full parameter sets; run by the integrator at merges and nightly).
 
 Crates (versions seen on crates.io on 2026-12-17): eframe/egui/egui-wgpu/egui_extras/egui_kittest 0.38.1, rayon 1.12, glam 0.34, bytemuck 1.25, blake3 1.8, serde 1, serde_json 1, image 0.25, png 0.18, tiff 0.11, exr 1.74, zstd 0.14, lz4_flex 0.14, tobj 4.0, gltf 1.4, stl_io 0.11, kurbo 0.13, crossbeam-channel 0.5, thiserror 2, clap 4.6, libm, half, ab_glyph, criterion 0.8, proptest. `rfd` only behind the off-by-default feature `native-dialogs`.
@@ -686,7 +688,7 @@ All names were chosen to be generic and original. The names the critics flagged 
 - **Noise**: fBm, ridged, billow, cellular; world-space lattice hashed from (cell, seed). Pointwise.
 - **Constant**, **Field Math** (two inputs: add, subtract, multiply, max, min, smooth max/min with radius k, average, difference), **Mask Blend** (lerp by mask), **Remap** (range + Curve1D), **Clamp**, **Invert**, **Band Select** (height or slope band to mask), **Convert** (tag `convert`), **Blur** (Gaussian, Halo 3 sigma), **Output** (tag `output`: port, format, depth, layout, naming, normalisation; accepts Height, Mask, Color, Points; a height or water-surface input can be written as a mesh).
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Frequency Bands** (M2.5, HR2): Laplacian pyramid (Burt and Adelson 1983) on world-anchored scales, up to 8 bands with a weight each, optional mask. Pull (coarse bands read a declared LOD region).
 - **Mask Morphology** (M2.5, HR3): Grow, Shrink, Open, Close, Top-hat (Serra 1982) with an exact distance transform. Halo = radius.
 - **Mask Regions** (M2.5, HR3): remove small areas, keep the largest areas, skeleton (Zhang and Suen 1984), centre distance. Global (decided at S, edges refined at full resolution).
@@ -701,7 +703,7 @@ All names were chosen to be generic and original. The names the critics flagged 
   Pointwise when `conform = 0`, else Pull with a declared LOD region. Estimated 15-60 ms at 1K; Peak is about 300-500 ns per pixel per the critics' estimate.
 - **Plane**: level + tilt.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Landform** kinds Cirque (Evans and Cox 1974), Valley Head, Badlands, Plate Field, Basalt Columns (M2.5, HR14). The old kinds keep their result.
 
 ### 3.3 path (N03)
@@ -712,7 +714,7 @@ All names were chosen to be generic and original. The names the critics flagged 
 - **Flatten Area**: closed path to a level (absolute, boundary mean from `ctx.coarse`, per-knot) with feather and bank slope.
 - Distance kernel `ops::sdf`: segments in a uniform grid, 3 x 3 cell test, returns distance, arc length, side, attributes.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Path Roughen** (M2.5, HR11): midpoint displacement (Fournier, Fussell and Carpenter 1982) or meander bends, hashed on arc length so an edit far away does not move the start. Vector.
 
 ### 3.4 route (N04)
@@ -721,7 +723,7 @@ All names were chosen to be generic and original. The names the critics flagged 
   `eval`: nearest point gives arc length and lateral distance; `upper = z_r + e*cut_slope`, `lower = z_r - e*fill_slope`; `h = smin(smax(h_in, lower), upper)`; ditch in cut. Output equals input outside `max_influence`.
 - **Action "Assist route"** on Route Grade (`ActionResult::Paths`): least-cost path between two selected knots on the 1024 coarse grid, A* over 16 neighbours with grade, water and turn costs (Galin et al. 2010), simplified into editable knots.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Road Network** (M5, HL29): a network that links several towns and reuses roads (Molinero and Hernando 2020; Galin et al. 2011). Output Paths for Route Grade.
 
 ### 3.5 paint (N05)
@@ -738,7 +740,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Step Terraces**.
 - **Surface Style** (one node replaces a chain): styles Layered rock, Jointed rock, Weathered, Sediment-soft, Alpine, Desert rock; `scale`, `strength`, `age`, `seed`. Action "Expand" returns a `GraphPatch` that replaces the node by the equivalent chain.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Rock Layers** mode Per block: each Voronoi block gets its own strata offset and tilt; the volume rule holds (M5, HL27).
 
 ### 3.7 rock (N07)
@@ -746,7 +748,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Gully Carve**: noise stretched along the low-passed gradient, two phase-shifted samples; uses `ops::volume`.
 - **Rock presets**: parameter sets for Rock Layers and Rock Joints (by `type_id` string, no crate dependency): sandstone-like, limestone-like, layered rock.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Branching Gullies** (M3, HL7): a multi-octave procedural erosion filter; gullies follow the accumulated gradient. Licence check of the reference shader first. Gully Carve stays (one scale, volume rule).
 
 ### 3.8 compose (N08)
@@ -754,7 +756,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Placement**: transform any field (Transform2D, z scale/offset, edge mode, filter). Pull. Limit from 2.5: above 8K a rotated or scaled source is read at 8K.
 - **Detail Transfer** (transposition). `D_s = S - LP(S)`; modulation `M = a * (1 + slope_adapt*(slope - mean slope))`; **`D' = M*D_s - LP_sigma(M*D_s)`** (high-passed again after modulation, so the integral is zero); Add `out = T + gain*D'`; Replace `out = LP(T) + gain*D'`. Add keeps the target volume for every setting.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Point Stamp** (M3, HL9): stamp a shape or any height at points or along a path; Max (order independent) or Add (fixed order).
 - **Seamless Tile** (M3, HL20): make any field tile; Cross-fade or Best cut (Efros and Freeman 2001). Global.
 - **Gradient Blend** and **Cliff Boost** (M3, HL21): Poisson image editing (Perez, Gangnet and Blake 2003), solved at S. Global.
@@ -769,7 +771,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Variant**: warp layout and reseed detail of a fixed input. Pull.
 - `core::variation::propose(graph, selection, strength, rng)` (in core, package E0b): new seeds plus jitter of params that declare `mutation`.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Terrain Resynthesis** (M5, HL26): expand or reshuffle a real DEM from its own patches (Efros and Freeman 2001; Guerin et al. 2016). Global.
 
 ### 3.11 erosion (N11; kernels inside the pack crate)
@@ -779,7 +781,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Thermal Erosion** (thermal and gravitational). Two layers (bedrock, debris), Jacobi over 8 neighbours; `talus`, `iterations`, `talus_detail`, `mode` Talus | Collapse, `anisotropy`, `direction`, `area` and `removal` masks, `erode_bedrock = false` (the no-erosion option). Out `height`, `debris`, `wear`, `soil_flow` (accumulated loose-material flux), `masks`. Mass exact outside removal areas on the CPU; within 1e-5 relative with the GPU kernel. `prepare` runs all `iterations` at S on the CPU. The tile phase adds the parent delta and runs `talus_detail` iterations in a pyramid at 1/4, 1/2, full with `align_px` 4. GPU kernel in v1 (GP4b, third on the cut list) for the tile phase only: it helps in builds and preview rungs above S, not at or below S.
 - **Talus Apron** (thermal limited to slopes above a cliff angle; debris only), **Debris Settle** (droplets that move only the loose layer; out `soil_flow`), **Cut Deepen** (incision with no deposition, alternated with Collapse), **Rill Lines** (droplets with deposition off; path density mask and `flow_dir`).
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Hydraulic Erosion**: nonlinear hillslope creep q = K S / (1 - (S/Sc)^2) between channels (M2.5, HR4; Roering et al. 1999, 2001; off by default); bedrock input, bedrock mode and painted outlet mask (M2.5, HR9; defaults keep the old result). Later: uplift input (M3, HL4; Braun and Willett 2013, Schott et al. 2023), random receivers per iteration (M3, HL5; Schott et al. 2023), droplets with discharge and momentum maps (M5, HL23; McDonald's articles, not soillib).
 
 ### 3.12 water (N12)
@@ -790,7 +792,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
   `prepare`: labelled priority-flood (Barnes et al. 2014) gives the lake table; sea; dam overflow traced as a stream; MFD accumulation to stream polylines.
   `eval`: **a constrained local priority-flood inside each lake's dilated mask, seeded only from cells connected to the coarse lake interior; the lake level is clamped to the lowest fine height along the coarse outlet cell.** So a lake ends at its real fine shore and does not fill separate hollows behind thin ridges. Halo = dilation width + 256 px; lakes larger than a tile are consistent because connectivity is taken through the halo and the coarse interior. Reduced: static fill, no time-stepped flow.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Water Bodies** option flood: Fill basins (today), From point, Below level, Smooth over mask (Laplace surface) (M2.5, HR10). Flooding from the map edges is the existing Sea setting Custom level.
 - **Coastline Shaper** (M3, HL3): beach or cliff profile at the shore (Dean 1977, h = A y^(2/3); Bruun 1954). Halo.
 - **Water Flow** (M5, HL30): shallow water with virtual pipes (Mei, Decaudin and Hu 2007). CPU first.
@@ -815,7 +817,7 @@ Stroke model in `core::paint`: polyline strokes with radius, hardness, value, op
 - **Slope**, **Curvature**, **Occlusion** (horizon scan), **Sun Shadow** (sun sweep; time of day; action "Use viewport sun" returns `ParamEdits`), **Sun Exposure**, **Soil Cover** (static estimate from slope, concavity and flow; a wired `sediment` or `soil_flow` replaces the estimate), **Direction Hue** (Vector2 to colour).
 - Geological maps are the standard outputs of the simulation nodes (`sediment`, `soil_flow`, `wear`, `snow_depth`, `flow_dir`); this pack supplies a default display gradient for each.
 
-**Added by the approved ideas of 2026-12-20** (labels proposed in `docs/names.md`, gate HG2):
+**Added by the approved ideas of 2026-12-20** (labels in `docs/names.md`, approved on 2026-12-21, gate HG2):
 - **Coastal Fetch** (M2.5, HR5): mean ray distance to land from each water cell (Shore Protection Manual 1984); outputs fetch and exposure. Far-field scheme of Occlusion.
 - **Landform Classes** (geomorphons, Jasiewicz and Stepinski 2013), **Terrain Metrics** (TPI, TRI, rugosity), **Drainage Metrics** (wetness index, valley width; Global) and **Map Clusters** (k-means at S; Global) (M2.5, HR6).
 - **Feature Select** (Valley, Blob, Facing slope, Seam, Soil and rock) and a `scales` parameter for Curvature (M2.5, HR13).
@@ -933,7 +935,9 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 
 **The `workPackages` list in the JSON part of this plan is the only source for ownership, dependencies and definitions of done.** The table below is a summary of it.
 
-**State on 2026-12-20:** P0, G1, M0, M1 and M2 are done (built and merged); I0 is a standing role; M2.5 is active; M3, M4 and M5 are planned. The Status column below says this per row; the JSON has `status`, `builtIn`, `report` and `statusNote` for each package and a `milestones` list.
+**State on 2026-12-22:** P0, G1, M0, M1, M2 and M2.5 are done (built and merged); I0 is a standing role; M3 is active; M4 and M5 are planned. The Status column below says this per row; the JSON has `status`, `builtIn`, `report` and `statusNote` for each package and a `milestones` list.
+
+**Order from 2026-12-22.** M2.5 is merged (PR #5, merge 5dcad3b, 2026-12-21). M3 is active. Each M3 package starts when the packages it depends on (table below) are done. Changes reach `main` only by merged pull requests.
 
 **Order from 2026-12-20.** M2.5 (Refinements) starts now and must merge before M3 starts. HG2 goes first: the names test accepts proposed rows, so the build agents can register nodes with the proposed labels. Then one agent per crate at a time: basic HR2, then HR3, then HR12, then HR7 (HR7 also changes the GP3 noise kernel; the HR12 kinds run on the CPU because the GP3 kernel declines them); datamaps HR5, then HR6, then HR13; erosion HR4, then HR9; water HR10; path HR11; landform HR14; app viewport HA1 (render bridge and preview requests); graph panel HA2. HR8 (adaptive MFD in `terrane-core` `ops::flow`) goes last, after HR4, HR9, HR10, HR5, HR6 and HR13 (the datamaps crate is free then), because it changes the flow goldens of the water, weather and datamaps packs. The user approves the new names (HG2) before the M2.5 merge. The later ideas HL1-HL31 run in M3, M4 and M5 after the packages they depend on (table below).
 
@@ -986,22 +990,22 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 | GP3 | GPU kernel: noise | M2 | GP1a, GP1c, E1b, E3, N01 | Done |
 | GP4a | GPU kernel: blur | M2 | GP1a, GP1c, E1b, E2, N01 | Done |
 | GP4b | GPU kernel: thermal erosion tile phase | M2 | GP1a, GP1c, E1b, N11 | Done |
-| HG2 | Names for the new nodes (name gate) | M2.5 | G1 | Planned (open gate) |
-| HR2 | Frequency Bands node (band equalizer) (review R2) | M2.5 | N01, E2, HG2 | Planned |
-| HR3 | Mask Morphology and Mask Regions nodes (review R3) | M2.5 | N01, E2, HR2, HG2 | Planned |
-| HR12 | More noise kinds, first set (review R12) | M2.5 | N01, E3, GP3, HR3, HG2 | Planned |
-| HR7 | Noise octave fade by pixel size (opt-in) (review R7) | M2.5 | N01, E3, GP3, HR12 | Planned |
-| HR5 | Coastal Fetch data map (review R5) | M2.5 | N16, L1, HG2 | Planned |
-| HR6 | Landform classes and terrain metrics (review R6) | M2.5 | N16, E4, HR5, HG2 | Planned |
-| HR13 | Feature Select node and multi-scale curvature (review R13) | M2.5 | N16, HR6, HG2 | Planned |
-| HR4 | Nonlinear hillslope creep in Hydraulic Erosion (review R4) | M2.5 | N11 | Planned |
-| HR9 | Bedrock floor and painted outlet mask in Hydraulic Erosion (review R9) | M2.5 | N11, E4, HR4, HG2 | Planned |
-| HR10 | Flood tools in Water Bodies (review R10) | M2.5 | N12, E4, HG2 | Planned |
-| HR11 | Path Roughen node (fractal and meander) (review R11) | M2.5 | N03, HG2 | Planned |
-| HR14 | New Landform kinds (review R14) | M2.5 | N02, HG2 | Planned |
-| HR8 | Adaptive MFD exponent in ops::flow (review R8) | M2.5 | E4, HR4, HR9, HR10, HR5, HR6, HR13, HG2 | Planned |
-| HA1 | Water shows with the height view (View > Water) (review A1) | M2.5 | A7, A1, V2, N12 | Planned |
-| HA2 | Graph frame-all keeps node titles readable (review A2) | M2.5 | A3 | Planned |
+| HG2 | Names for the new nodes (name gate) | M2.5 | G1 | Done (approved 2026-12-21) |
+| HR2 | Frequency Bands node (band equalizer) (review R2) | M2.5 | N01, E2, HG2 | Done |
+| HR3 | Mask Morphology and Mask Regions nodes (review R3) | M2.5 | N01, E2, HR2, HG2 | Done |
+| HR12 | More noise kinds, first set (review R12) | M2.5 | N01, E3, GP3, HR3, HG2 | Done |
+| HR7 | Noise octave fade by pixel size (opt-in) (review R7) | M2.5 | N01, E3, GP3, HR12 | Done |
+| HR5 | Coastal Fetch data map (review R5) | M2.5 | N16, L1, HG2 | Done |
+| HR6 | Landform classes and terrain metrics (review R6) | M2.5 | N16, E4, HR5, HG2 | Done |
+| HR13 | Feature Select node and multi-scale curvature (review R13) | M2.5 | N16, HR6, HG2 | Done |
+| HR4 | Nonlinear hillslope creep in Hydraulic Erosion (review R4) | M2.5 | N11 | Done |
+| HR9 | Bedrock floor and painted outlet mask in Hydraulic Erosion (review R9) | M2.5 | N11, E4, HR4, HG2 | Done |
+| HR10 | Flood tools in Water Bodies (review R10) | M2.5 | N12, E4, HG2 | Done |
+| HR11 | Path Roughen node (fractal and meander) (review R11) | M2.5 | N03, HG2 | Done |
+| HR14 | New Landform kinds (review R14) | M2.5 | N02, HG2 | Done |
+| HR8 | Adaptive MFD exponent in ops::flow (review R8) | M2.5 | E4, HR4, HR9, HR10, HR5, HR6, HR13, HG2 | Done |
+| HA1 | Water shows with the height view (View > Water) (review A1) | M2.5 | A7, A1, V2, N12 | Done |
+| HA2 | Graph frame-all keeps node titles readable (review A2) | M2.5 | A3 | Done |
 | B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5, MT1b, GP0 | Planned |
 | B3 | Tiled export | M3 | E5, B1, MT1a | Planned |
 | B4 | CLI build commands | M3 | E9, B2, B3, GP1a | Planned |
@@ -1220,7 +1224,7 @@ See the JSON `risks` list (42 items; 10 are about threads and GPU compute; 8 are
 15. First GPU set and its cut order: Noise, Blur, Thermal Erosion tile phase, then Occlusion; `prepare` of every simulation (the drainage solve of Hydraulic Erosion included) stays on the multithreaded CPU; cuts in the order of section 8; second set in M5. Recommended: accept.
 
 16. **Answered 2026-12-20.** Approve the ideas of the clean-room review of Hesiod: R2-R14, L1-L31, N1 (keep Clamp, Constant, Remap, Path, Path Resample, Slope), A1 (water with the height view) and A2 (readable graph after frame all)? Answer: approve all, deny none. Planned as M2.5 and HL1-HL31 (section 11).
-17. **Open (gate HG2).** Approve the new labels, type ids and option names in `docs/names.md` (status "proposed 2026-12-20, awaiting approval"). Recommended: read the table once before the M2.5 merge and rename anything you know from another product; the rows of the HL packages can wait until before each package merges.
+17. **Answered 2026-12-21 (gate HG2).** Approve the new labels, type ids and option names in `docs/names.md` (status "proposed 2026-12-20, awaiting approval")? Answer: "Approve all names". All 47 rows of the HG2 table are approved, the HL rows included (commit 81beac1).
 
 ## 11. Critic findings and answers
 
