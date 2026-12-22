@@ -865,7 +865,16 @@ impl EngineBridge {
                 self.in_flight = None;
             }
             PreviewEvent::Notice { text, .. } => self.toasts.push((Status::Info, text)),
-            PreviewEvent::Finished { .. } => self.in_flight = None,
+            PreviewEvent::Finished { .. } => {
+                self.in_flight = None;
+                // Upstream nodes the plan did not need (a skipped Wire Point, Send or Receive, an
+                // input a Switch does not pick; HL14) never report: they are not computing.
+                for st in self.status.values_mut() {
+                    if st.state == NodeState::Computing {
+                        st.state = NodeState::Idle;
+                    }
+                }
+            }
         }
     }
 

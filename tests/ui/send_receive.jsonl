@@ -1,0 +1,45 @@
+# HL14 Switch, Wire Point, Send and Receive: open the HL14 fixture (Rolling Hills and Ridges into
+# Pick, a Switch; Pick into Send "terrain"; Receive "terrain" into Dot, a Wire Point, into Smooth),
+# view Smooth, select the Send (a dashed line joins it to its Receive), refuse a wire
+# that would close a loop through the hidden link, rename the channel (the link breaks, the wire
+# is allowed), undo, then save, reopen and view again. A refused channel change is tested in
+# terrane-core (graph::links tests); a script action that is refused ends a script.
+{"caption": "Open the HL14 fixture and view Smooth", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/HL14.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 6}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 5}, {"state": "/panels/graph/drawn/nodes", "eq": 7}, {"state": "/panels/graph/drawn/wires", "eq": 5}]}}
+{"caption": "Selecting the Send shows its hidden link to the Receive", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"wait": {"frames": 3}}
+{"screenshot": "send_receive_link.png"}
+{"dump_ui": "send_receive_link.json"}
+{"caption": "A wire from Smooth back into Pick would close a loop through the link", "seconds": 2}
+{"drag": {"from": {"node": 6, "port": "out:height"}, "to": {"node": 2, "port": "in:more"}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/message", "eq": "This would create a loop"}, {"state": "/doc/edges", "eq": 5}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "Rename the Receive channel: the link breaks and the wire is allowed", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 4, "param": "channel", "value": {"t": "Text", "v": "other"}}}
+{"action": "graph.end_gesture"}
+{"drag": {"from": {"node": 6, "port": "out:height"}, "to": {"node": 2, "port": "in:more"}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 6}, {"state": "/history/undo_label", "eq": "Connect"}]}}
+{"screenshot": "send_receive_unlinked.png"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/doc/edges", "eq": 5}}
+{"caption": "Save, reopen: the links come back", "seconds": 2}
+{"action": "file.save_to", "args": {"path": "${out}/hl14 links.terrane"}}
+{"wait": {"until": {"state": "/doc/dirty", "eq": false}}, "timeout": 20}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 5}
+{"action": "file.open_path", "args": {"path": "${out}/hl14 links.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 6}}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 5}, {"state": "/panels/graph/drawn/wires", "eq": 5}]}}
+{"screenshot": "send_receive_reopened.png"}

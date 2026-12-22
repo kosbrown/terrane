@@ -2,8 +2,8 @@
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
 slope, a blur, a band equalizer (Frequency Bands), mask morphology (Mask Morphology, Mask
-Regions), the Convert node the graph inserts between kinds, and the Output node that marks
-what a build writes. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
+Regions), the Convert node the graph inserts between kinds, the Output node that marks
+what a build writes, and the wiring helpers Switch, Wire Point, Send and Receive. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
 Speeds are for one CPU core, 1024 x 1024 pixels of 16 m, measured on the 4-core development
@@ -27,6 +27,10 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Frequency Bands | `basic.frequency_bands` | Pull | about 100 ns/px, 6 changed bands; 11 ns/px one band | M2.5 (HR2); label awaiting approval |
 | Mask Morphology | `basic.mask_morphology` | Halo (2 x radius + feather) | 40-130 ns/px at 200 m (test build) | M2.5 (HR3); grows with the radius; label awaiting approval |
 | Mask Regions | `basic.mask_regions` | Global {256, 1024, 2048} | 2-3 ns/px tile phase; `prepare` 45-370 ms at S = 1024 (test build) | M2.5 (HR3); label awaiting approval |
+| Switch | `basic.switch` | Pointwise | 0 ns/px (shares the picked field) | M3 (HL14); computes only the picked input |
+| Wire Point | `basic.wire_point` | Pointwise | 0 (skipped by evaluation) | M3 (HL14) |
+| Send | `basic.send` | Pointwise | 0 (skipped by evaluation) | M3 (HL14); hidden link by channel |
+| Receive | `basic.receive` | Pointwise | 0 (skipped by evaluation) | M3 (HL14); hidden link by channel |
 
 ## Noise
 
@@ -416,6 +420,33 @@ within 2 S pixels, else they are removed. Two areas that touch at full resolutio
 the other way round) are counted as S sees them. The skeleton of a jagged edge still has some
 side branches, and holes in an area give small loops (thinning keeps the topology); blur the mask
 first for a cleaner centre line. A 2 x 2 block thins away completely (a property of the method).
+
+## Switch
+
+Picks one of several heights and passes it on unchanged. Index 1 picks A, 2 picks B, and 3 and
+up pick the wires of More in their order. Only the picked input is computed, so switching between
+two versions of a graph costs nothing for the version that is not shown. An index whose input has
+no wire is an error that names the input. Bypass passes A on.
+
+## Wire Point
+
+A dot on a wire with one input and one output. It passes the height on unchanged; use it to
+route long wires around other nodes. Evaluation skips it: it takes neither time nor memory and
+does not change the cached results of the nodes after it.
+
+## Send and Receive
+
+A link without a drawn wire. A Send node takes a height; every Receive node with the same
+Channel gives it out again, anywhere in the graph. The link counts as a real wire: a link that
+would make a loop is refused (when you connect a wire, when you change a channel, and when you
+delete a Send whose channel another Send would take over), and a graph with Send and Receive
+gives the same results and cache entries as the graph with a direct wire. Channels are compared
+without surrounding spaces; an empty channel links nothing. When two Send nodes use one channel,
+the first one added is used and the graph check reports the other. A Receive whose channel has no
+Send reports that. The graph shows the channel on both cards, and a dashed line from the Send to
+its Receive nodes while one of them is selected. The Receive card has no input port; a wire into
+it from a script or an older file is reported, and used only while no Send has the channel. These nodes carry heights; connect a mask through
+the Convert node the graph adds.
 
 ## Output
 

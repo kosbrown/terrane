@@ -6,6 +6,11 @@
 //! [`GraphSnapshot`] is a cheap, shared, read-only copy the evaluator plans against.
 //! [`GraphPatch`] is a list of edits that applies atomically and returns its inverse; actions
 //! return one (`ActionResult::GraphEdits`).
+//!
+//! Send and Receive nodes link by a channel name without a drawn wire; [`links`] makes that
+//! link a real edge for the loop checks and resolves it (and Wire Points) for evaluation (HL14).
+
+pub mod links;
 
 use crate::data::Connect;
 use crate::params::{ParamValue, Params};
@@ -184,12 +189,13 @@ impl GraphDoc {
         self.edges.iter().filter(|e| e.from.node == id).collect()
     }
 
-    /// Every node `id` depends on (transitively), not including `id`.
+    /// Every node `id` depends on (transitively), not including `id`. Hidden links count.
     pub fn upstream(&self, id: NodeId) -> BTreeSet<NodeId> {
+        let edges = self.edges_with_links();
         let mut seen = BTreeSet::new();
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
-            for e in self.edges.iter().filter(|e| e.to.node == n) {
+            for e in edges.iter().filter(|e| e.to.node == n) {
                 if seen.insert(e.from.node) {
                     stack.push(e.from.node);
                 }
@@ -199,13 +205,21 @@ impl GraphDoc {
         seen
     }
 
-    /// Nodes in dependency order; ties by id (deterministic). Errors on a loop.
+    /// The drawn wires and the hidden links of Send and Receive nodes.
+    pub fn edges_with_links(&self) -> Vec<Edge> {
+        let mut v = self.edges.clone();
+        v.extend(links::hidden_edges(self));
+        v
+    }
+
+    /// Nodes in dependency order; ties by id (deterministic). Errors on a loop (hidden links
+    /// count).
     pub fn topo_order(&self) -> Result<Vec<NodeId>, GraphError> {
+        let edges = self.edges_with_links();
         let mut indeg: BTreeMap<NodeId, usize> = self.nodes.keys().map(|k| (*k, 0)).collect();
         // An edge from a node that does not exist (a damaged document) is ignored here: it is
         // not a loop (`check` reports the missing source).
-        for e in self
-            .edges
+        for e in edges
             .iter()
             .filter(|e| self.nodes.contains_key(&e.from.node))
         {
@@ -221,7 +235,7 @@ impl GraphDoc {
         let mut out = Vec::with_capacity(self.nodes.len());
         while let Some(n) = ready.pop_first() {
             out.push(n);
-            for e in self.edges.iter().filter(|e| e.from.node == n) {
+            for e in edges.iter().filter(|e| e.from.node == n) {
                 if let Some(d) = indeg.get_mut(&e.to.node) {
                     *d -= 1;
                     if *d == 0 {
@@ -246,6 +260,10 @@ impl GraphDoc {
         if self.topo_order().is_err() {
             push(NodeId(u64::MAX), "the graph has a loop".into());
         }
+        for (node, msg) in self.link_issues() {
+            push(node, msg);
+        }
+        let hidden = links::hidden_edges(self);
         for (id, n) in &self.nodes {
             let Some(spec) = reg.spec(&n.type_id) else {
                 push(*id, format!("unknown node type `{}`", n.type_id));
@@ -256,7 +274,10 @@ impl GraphDoc {
             }
             let inc = self.incoming(*id);
             for i in spec.inputs {
-                let count = inc.iter().filter(|e| e.to.port == i.id).count();
+                let linked = hidden
+                    .iter()
+                    .filter(|e| e.to.node == *id && e.to.port == i.id);
+                let count = inc.iter().filter(|e| e.to.port == i.id).count() + linked.count();
                 if i.required && count == 0 {
                     push(*id, format!("required input `{}` is not connected", i.id));
                 }
@@ -298,6 +319,106 @@ impl GraphDoc {
                     ),
                     Some(_) => {}
                 }
+            }
+        }
+        out
+    }
+}
+
+impl GraphDoc {
+    /// Set (`Some`) or remove (`None`) a parameter; returns the old value. A change of the
+    /// channel of a Send or Receive node that would close a loop through the hidden link is
+    /// refused with [`GraphError::Cycle`] and changes nothing.
+    pub fn set_param(
+        &mut self,
+        node: NodeId,
+        param: &str,
+        value: Option<ParamValue>,
+    ) -> Result<Option<ParamValue>, GraphError> {
+        let n = self.nodes.get(&node).ok_or(GraphError::NoNode(node))?;
+        let relinks = param == links::CHANNEL_PARAM && links::is_link_end(&n.type_id);
+        let had_loop = relinks && self.topo_order().is_err();
+        let old = self.write_param(node, param, value)?;
+        if relinks && !had_loop && self.topo_order().is_err() {
+            self.write_param(node, param, old)?;
+            return Err(GraphError::Cycle);
+        }
+        Ok(old)
+    }
+
+    /// Remove a node and its wires like [`GraphDoc::remove_node`], but refuse with
+    /// [`GraphError::Cycle`] when removing a Send node would hand its channel to another Send
+    /// whose link closes a loop.
+    fn remove_node_checked(&mut self, id: NodeId) -> Result<(NodeDoc, Vec<Edge>), GraphError> {
+        let relinks = self
+            .nodes
+            .get(&id)
+            .is_some_and(|n| links::channel(n).is_some() && n.type_id == links::SEND_TYPE);
+        let had_loop = relinks && self.topo_order().is_err();
+        let (node, edges) = self.remove_node(id).ok_or(GraphError::NoNode(id))?;
+        if relinks && !had_loop && self.topo_order().is_err() {
+            self.nodes.insert(id, node);
+            self.edges.extend(edges);
+            return Err(GraphError::Cycle);
+        }
+        Ok((node, edges))
+    }
+
+    fn write_param(
+        &mut self,
+        node: NodeId,
+        param: &str,
+        value: Option<ParamValue>,
+    ) -> Result<Option<ParamValue>, GraphError> {
+        let n = self.nodes.get_mut(&node).ok_or(GraphError::NoNode(node))?;
+        Ok(match value {
+            Some(v) => {
+                let old = n.params.get(param).cloned();
+                n.params.set(param, v);
+                old
+            }
+            None => n.params.remove(param),
+        })
+    }
+
+    /// Problems of the hidden links: a drawn wire into a Receive, a Receive whose channel has no
+    /// Send (or no channel), and a channel with more than one Send.
+    fn link_issues(&self) -> Vec<(NodeId, String)> {
+        let senders = links::senders(self);
+        let mut out = Vec::new();
+        for e in self
+            .edges
+            .iter()
+            .filter(|e| links::is_wire_into_receive(self, e))
+        {
+            out.push((
+                e.to.node,
+                "a Receive node gets its input from the Send node of its channel; remove the wire"
+                    .to_string(),
+            ));
+        }
+        for (id, n) in self
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.type_id == links::RECEIVE_TYPE)
+        {
+            match links::channel(n) {
+                None => out.push((*id, "the Receive node has no channel; name one".into())),
+                Some(c) if !senders.contains_key(c) => {
+                    out.push((*id, format!("no Send node has the channel `{c}`")))
+                }
+                Some(_) => {}
+            }
+        }
+        for (c, ids) in senders.iter().filter(|(_, ids)| ids.len() > 1) {
+            for id in &ids[1..] {
+                out.push((
+                    *id,
+                    format!(
+                        "the channel `{c}` has {} Send nodes; only the first one is used",
+                        ids.len()
+                    ),
+                ));
             }
         }
         out
@@ -424,7 +545,7 @@ fn apply_op(doc: &mut GraphDoc, op: &GraphOp) -> Result<Vec<GraphOp>, GraphError
             vec![GraphOp::RemoveNode { id: *id }]
         }
         GraphOp::RemoveNode { id } => {
-            let (node, edges) = doc.remove_node(*id).ok_or(GraphError::NoNode(*id))?;
+            let (node, edges) = doc.remove_node_checked(*id)?;
             let mut inv = vec![GraphOp::AddNode { id: *id, node }];
             inv.extend(edges.into_iter().map(GraphOp::Connect));
             inv
@@ -440,15 +561,7 @@ fn apply_op(doc: &mut GraphDoc, op: &GraphOp) -> Result<Vec<GraphOp>, GraphError
             vec![GraphOp::Connect(e.clone())]
         }
         GraphOp::SetParam { node, param, value } => {
-            let n = doc.nodes.get_mut(node).ok_or(GraphError::NoNode(*node))?;
-            let old = match value {
-                Some(v) => {
-                    let old = n.params.get(param).cloned();
-                    n.params.set(param.clone(), v.clone());
-                    old
-                }
-                None => n.params.remove(param),
-            };
+            let old = doc.set_param(*node, param, value.clone())?;
             vec![GraphOp::SetParam {
                 node: *node,
                 param: param.clone(),
@@ -472,11 +585,14 @@ fn apply_op(doc: &mut GraphDoc, op: &GraphOp) -> Result<Vec<GraphOp>, GraphError
 pub struct GraphSnapshot {
     doc: Arc<GraphDoc>,
     revision: u64,
+    /// The edges evaluation uses (hidden links added, pass-through nodes skipped).
+    resolved: Arc<Vec<Edge>>,
 }
 
 impl GraphSnapshot {
     pub fn new(doc: GraphDoc, revision: u64) -> Self {
         Self {
+            resolved: Arc::new(links::resolved_edges(&doc)),
             doc: Arc::new(doc),
             revision,
         }
@@ -495,11 +611,12 @@ impl GraphSnapshot {
         self.doc.nodes.get(&id)
     }
 
-    /// The sources connected to an input, in slot order.
+    /// The sources connected to an input, in slot order. A Receive input is fed by the Send of
+    /// its channel, and every source is followed through pass-through nodes (Send, Receive, Wire
+    /// Point) to the node that computes it (see [`links`]).
     pub fn inputs(&self, id: NodeId, port: &str) -> Vec<&PortRef> {
         let mut v: Vec<_> = self
-            .doc
-            .edges
+            .resolved
             .iter()
             .filter(|e| e.to.node == id && e.to.port == port)
             .collect();

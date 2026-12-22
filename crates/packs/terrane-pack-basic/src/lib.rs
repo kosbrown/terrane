@@ -1,4 +1,4 @@
-//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions.
+//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions, Switch, Wire Point, Send, Receive.
 //!
 //! Owner: N01 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
@@ -19,6 +19,10 @@
 //! | `basic.frequency_bands` | Frequency Bands | Pull | band equalizer (HR2, M2.5) |
 //! | `basic.mask_morphology` | Mask Morphology | Halo (radius steps) | grow, shrink, open, close, top-hats (HR3, M2.5) |
 //! | `basic.mask_regions` | Mask Regions | Global {256, 1024, 2048} | areas by size, skeleton, centre distance (HR3, M2.5) |
+//! | `basic.switch` | Switch | Pointwise | picks one input by index, no copy (HL14, M3) |
+//! | `basic.wire_point` | Wire Point | Pointwise | a dot on a wire, skipped by evaluation (HL14, M3) |
+//! | `basic.send` | Send | Pointwise | hidden link by channel name, skipped by evaluation (HL14, M3) |
+//! | `basic.receive` | Receive | Pointwise | the other end of a Send (HL14, M3) |
 //!
 //! The Noise and Blur nodes keep their parameter ids stable and raise `impl_version` on any
 //! change of their result: GP3 and GP4a attach GPU kernels to them by type id and version.
@@ -38,11 +42,14 @@ pub mod mask_regions;
 pub mod noise;
 pub mod output;
 pub mod remap;
+pub mod send_receive;
+pub mod switch;
+pub mod wire_point;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 14;
+pub const NODE_COUNT: usize = 18;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -60,6 +67,10 @@ pub fn register(r: &mut Registry) {
     r.add(frequency_bands::FrequencyBands);
     r.add(mask_morphology::MaskMorphology);
     r.add(mask_regions::MaskRegions);
+    r.add(switch::Switch);
+    r.add(wire_point::WirePoint);
+    r.add(send_receive::Send);
+    r.add(send_receive::Receive);
 }
 
 #[cfg(test)]
@@ -123,6 +134,11 @@ mod tests {
             // proposed 2026-12-20 (HR3), awaiting approval in docs/names.md
             ("Mask Morphology", "basic.mask_morphology"),
             ("Mask Regions", "basic.mask_regions"),
+            // HL14 (M3), approved in docs/names.md
+            ("Switch", "basic.switch"),
+            ("Wire Point", "basic.wire_point"),
+            ("Send", "basic.send"),
+            ("Receive", "basic.receive"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

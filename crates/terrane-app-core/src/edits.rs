@@ -246,19 +246,11 @@ impl Edit {
                 Edit::Connect(e.clone())
             }
             Edit::SetParam { node, param, value } => {
-                let n = p
-                    .graph
-                    .nodes
-                    .get_mut(node)
-                    .ok_or(EditError::NoNode(*node))?;
-                let old = match value {
-                    Some(v) => {
-                        let old = n.params.get(param).cloned();
-                        n.params.set(param.clone(), v.clone());
-                        old
-                    }
-                    None => n.params.remove(param),
-                };
+                if !p.graph.nodes.contains_key(node) {
+                    return Err(EditError::NoNode(*node));
+                }
+                // a new channel of a Send or Receive node must not close a hidden loop (HL14)
+                let old = p.graph.set_param(*node, param, value.clone())?;
                 Edit::SetParam {
                     node: *node,
                     param: param.clone(),

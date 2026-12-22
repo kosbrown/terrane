@@ -28,7 +28,7 @@ use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
-use terrane_core::graph::{Edge, GraphDoc, NodeId, PortRef};
+use terrane_core::graph::{Edge, GraphDoc, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, TextRole, Weight};
@@ -60,6 +60,9 @@ const WIRE_HIT: f32 = 6.0;
 /// The card chrome (category bar, the offset of the status dot, ports) stops shrinking below
 /// this zoom (50 %), so it stays visible and hittable.
 const MIN_CHROME_ZOOM: f32 = 0.5;
+/// Dash and gap length (screen points) of the line drawn for a hidden Send-Receive link.
+const HIDDEN_LINK_DASH: f32 = 6.0;
+const HIDDEN_LINK_GAP: f32 = 4.0;
 
 /// Something on the canvas under a point.
 #[derive(Clone, Debug, PartialEq)]
@@ -1244,6 +1247,7 @@ impl GraphPanel {
             ));
             stats.wires += 1;
         }
+        self.paint_hidden_links(&painter, rect, &t, app, reg);
         // cards
         let adapters = ops::adapters(g, reg);
         for c in cards.iter().filter(|c| c.visible) {
@@ -1305,6 +1309,42 @@ impl GraphPanel {
         }
         self.paint_overlay(&painter, rect, &t, g.nodes.len());
         self.stats = stats;
+    }
+
+    /// The hidden links of Send and Receive nodes (HL14): a dashed line from a Send to each of
+    /// its Receive nodes while either end is selected.
+    fn paint_hidden_links(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        t: &Tokens,
+        app: &AppState,
+        reg: &Registry,
+    ) {
+        let g = &app.doc.project.graph;
+        for e in links::hidden_edges(g) {
+            let shown = app.selection.contains(e.from.node) || app.selection.contains(e.to.node);
+            let (Some(a), Some(b)) = (
+                self.port_screen(rect, g, reg, &e.from, Side::Out),
+                g.nodes.get(&e.to.node).map(|n| {
+                    let r = model::card_rect(n, reg.spec(&n.type_id));
+                    self.view.to_screen(rect, [r[0], (r[1] + r[3]) * 0.5])
+                }),
+            ) else {
+                continue;
+            };
+            if !shown || !Rect::from_two_pos(a, b).intersects(rect) {
+                continue;
+            }
+            let stroke = Stroke::new(metrics::WIRE, model::kind_color(t, PortKind::Height));
+            let pts = view::wire_points(a, b, self.view.wire_segments());
+            painter.extend(Shape::dashed_line(
+                &pts,
+                stroke,
+                HIDDEN_LINK_DASH,
+                HIDDEN_LINK_GAP,
+            ));
+        }
     }
 
     /// The colour and message for a wire dragged over `target`.
@@ -1526,6 +1566,9 @@ impl GraphPanel {
                 let w = g.size().x;
                 painter.galley(pos2(x, info_y - g.size().y / 2.0), g, t.text_secondary);
                 x += w + 6.0 * z;
+            }
+            if let Some(ch) = links::channel(n) {
+                x = channel_chip(painter, pos2(x, info_y), z, &small, t, ch);
             }
             if let Some(res) = n.override_res {
                 let g = painter.layout_no_wrap(res_chip(res), small.clone(), t.text_secondary);
@@ -1886,6 +1929,31 @@ fn cat_word(cat: &str) -> String {
             s
         }
     }
+}
+
+/// Draws the channel name of a Send or Receive node as an outlined chip with its left edge at
+/// `at.x`, centred on `at.y`; returns the x after it.
+fn channel_chip(
+    painter: &egui::Painter,
+    at: Pos2,
+    z: f32,
+    font: &FontId,
+    t: &Tokens,
+    channel: &str,
+) -> f32 {
+    let g = painter.layout_no_wrap(channel.to_string(), font.clone(), t.text);
+    let chip = Rect::from_min_size(
+        pos2(at.x, at.y - g.size().y / 2.0 - 1.0),
+        g.size() + vec2(8.0 * z, 2.0),
+    );
+    painter.rect_stroke(
+        chip,
+        metrics::RADIUS_CONTROL,
+        Stroke::new(1.0, model::kind_color(t, PortKind::Height)),
+        StrokeKind::Inside,
+    );
+    painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text);
+    chip.right() + 6.0 * z
 }
 
 /// The resolution chip of an override ("1K", "512").
