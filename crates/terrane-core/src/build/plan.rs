@@ -238,15 +238,7 @@ impl BuildPlan {
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let nodes = plan_nodes(
-            input,
-            &outputs,
-            &opts,
-            &snap,
-            reference,
-            &region,
-            &mut notices,
-        )?;
+        let nodes = plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
         let key = build_key(input, &world, &region);
@@ -494,7 +486,6 @@ fn plan_nodes(
     opts: &EvalOpts,
     snap: &BackendSnapshot,
     reference: Region,
-    region: &Region,
     notices: &mut Vec<String>,
 ) -> Result<BTreeMap<NodeId, NodePlan>, PlanError> {
     let mut nodes = BTreeMap::new();
@@ -523,7 +514,7 @@ fn plan_nodes(
                     notices.push(n.clone());
                 }
             }
-            merge_plan(input, &plan, &reference, region, &mut nodes);
+            merge_plan(input, &plan, &reference, &mut nodes);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
@@ -535,7 +526,6 @@ fn merge_plan(
     input: &BuildInput<'_>,
     plan: &Plan,
     reference: &Region,
-    region: &Region,
     nodes: &mut BTreeMap<NodeId, NodePlan>,
 ) {
     let reg = input.engine.registry();
@@ -551,7 +541,7 @@ fn merge_plan(
             StepKind::Prepare => {
                 let s = step.region.w.max(step.region.h);
                 entry.sim_res = Some(s);
-                entry.refine_levels = refine_levels(s, region.w.max(region.h));
+                entry.refine_levels = refine_levels(s, world_res_across(input));
             }
             StepKind::Eval if step.region.same_grid(reference) => {
                 let pad = step.region.pixel_count() as f64 / tile_px;
@@ -597,6 +587,37 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
             .max()
             .unwrap_or(1),
     }
+}
+
+/// The build resolution across the whole world (the larger side of the world grid at the
+/// profile's resolution). Refine levels compare S with this, not with the size of a region
+/// build, because both count pixels across the world.
+fn world_res_across(input: &BuildInput<'_>) -> u32 {
+    let whole = input.world.grid_region(input.profile.res);
+    whole.w.max(whole.h)
+}
+
+/// Share of the world grid that a build region covers (1 for a whole-world build). A refine
+/// level is computed only over the part of the world the build asks for.
+fn region_share(input: &BuildInput<'_>, region: &Region) -> f64 {
+    let whole = input
+        .world
+        .grid_region(input.profile.res)
+        .pixel_count()
+        .max(1);
+    (region.pixel_count() as f64 / whole as f64).min(1.0)
+}
+
+/// Bytes of the refine levels of the nodes for a build covering `share` of the world.
+fn refine_bytes(nodes: &BTreeMap<NodeId, NodePlan>, share: f64) -> u64 {
+    nodes
+        .values()
+        .flat_map(|n| n.refine_levels.iter().map(move |&l| (l, n.channels)))
+        .map(|(l, c)| {
+            let world_bytes = u64::from(l) * u64::from(l) * 4 * u64::from(c);
+            (world_bytes as f64 * share).ceil() as u64
+        })
+        .sum()
 }
 
 /// Refine levels S x 4, S x 16 ... below the request resolution `r` (plan 2.5 point 5).
@@ -694,11 +715,7 @@ fn estimate_build(
             Some(s * s * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
         })
         .sum();
-    let refine: u64 = nodes
-        .values()
-        .flat_map(|n| n.refine_levels.iter().map(move |&l| (l, n.channels)))
-        .map(|(l, c)| u64::from(l) * u64::from(l) * 4 * u64::from(c))
-        .sum();
+    let refine = refine_bytes(nodes, region_share(input, region));
     let peak_worker = peak_worker_bytes(nodes, tile_area);
     let budget = input.profile.mem_budget.unwrap_or(input.budget);
     let tile_cache = tile_cache_bytes(budget);

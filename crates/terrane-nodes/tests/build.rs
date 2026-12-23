@@ -324,6 +324,43 @@ fn every_output_kind_is_written_and_tiled_matches_direct() {
     assert!(frac < COLOUR_OUTLIERS, "colour outliers {frac}");
 }
 
+/// A region build plans the same refine levels as the whole-world build (both count pixels
+/// across the world), with refine bytes for its share of the world only.
+#[test]
+fn region_builds_plan_the_refine_levels_of_the_build_resolution() {
+    use glam::DVec2;
+    use terrane_core::region::DRect;
+    const RES: u32 = 8192;
+    const SIM_RES: u32 = 1024;
+    let doc = chain_with_outputs("alpine");
+    let g = GraphSnapshot::new(doc.graph.clone(), 0);
+    let r = rig(1, 6144 * MIB);
+    let whole = plan(&r, &doc, &g, &profile(RES, 2048, SIM_RES));
+    let mut quarter = profile(RES, 2048, SIM_RES);
+    let world = doc.world.rect;
+    let mid = (world.min + world.max) * 0.5;
+    quarter.region = Some(DRect::new(world.min, DVec2::new(mid.x, mid.y)));
+    let part = plan(&r, &doc, &g, &quarter);
+    let levels = |p: &BuildPlan| -> Vec<(NodeId, Vec<u32>)> {
+        p.nodes
+            .iter()
+            .filter(|(_, n)| n.sim_res.is_some())
+            .map(|(id, n)| (*id, n.refine_levels.clone()))
+            .collect()
+    };
+    assert!(
+        levels(&whole).iter().any(|(_, l)| !l.is_empty()),
+        "{:?}",
+        levels(&whole)
+    );
+    assert_eq!(levels(&part), levels(&whole));
+    let (w, q) = (whole.estimate.refine_bytes, part.estimate.refine_bytes);
+    assert!(
+        q > 0 && q * 4 <= w + 4 && q * 4 + 4 >= w,
+        "quarter {q}, whole {w}"
+    );
+}
+
 #[test]
 #[ignore = "measurement; see the module docs"]
 fn build_size() {
