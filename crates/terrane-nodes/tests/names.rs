@@ -745,6 +745,32 @@ fn strict_no_used_name_is_only_proposed() {
     }
 }
 
+/// Rows of M4 names whose approval by the user is recorded in `docs/dev/m4/names-approval.md`
+/// (2026-12-23, "Approve all names"). Their status must read `approved` in `docs/names.md`.
+const USER_APPROVED_M4_ROWS: &[&str] = &[
+    "Tempestarium export (new)",
+    "Output Tempestarium layout (new)",
+    "Explainer and video commands (new)",
+];
+
+/// The recorded M4 approval is applied: the rows above are no longer only proposed, so the
+/// strict check passes for the Tempestarium layout option of Output.
+#[test]
+fn recorded_m4_approvals_are_applied() {
+    let md = names_md();
+    for name in USER_APPROVED_M4_ROWS {
+        let status = rows(&md)
+            .into_iter()
+            .find(|(_, _, c)| c.first() == Some(name))
+            .and_then(|(_, _, c)| c.last().map(|s| s.to_string()));
+        assert_eq!(
+            status.as_deref(),
+            Some("approved"),
+            "row `{name}` of docs/names.md"
+        );
+    }
+}
+
 /// The labels of the options of every Enum parameter of `type_id`.
 fn option_labels(r: &Registry, type_id: &str) -> BTreeSet<String> {
     let n = r
