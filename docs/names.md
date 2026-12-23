@@ -347,6 +347,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Examples command (new) | `terrane examples render` (named in the plan) and its flags `--examples`, `--out`, `--res`, `--only`; document setting `examples.show`; files `assets/examples/<type id>.terrane` and `docs/nodes/examples/<type id>.png` | HL24, M4 | proposed |
 | Output USD scene options (new) | Up Axis (parameter); Z up, Y up (its options); Curves (variadic path input of Output) | HL25, M4 | proposed |
 | Linux package (new) | `cargo xtask package` and its flags `--no-build`, `--out`, `--third-party`; archive `terrane-<version>-linux-<arch>.tar.gz`; `install.sh` (flag `--uninstall`); menu entry `terrane.desktop` (Name "Terrane", GenericName "Terrain Designer"); `Terrane-<version>-<arch>.AppImage` (first argument `terrane` runs the command-line tool); scripts `packaging/appimage.sh`, `packaging/test-clean.sh` | D1, M4 | proposed |
+| Explainer and video commands (new) | flags of `cargo xtask explainer`: `--out`, `--video` (values `embed`, `link`); flags of `cargo xtask video`: `--no-build`, `--out`, `--keep-raw`; files `terrane-explainer.html`, `terrane-demo.mp4`, `terrane-demo.webm` | D2, M4 | proposed |
 | Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | approved |
 | Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |
 | Rock Layers modes (new) | Per block | HL27, M5 | approved |
