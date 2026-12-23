@@ -348,5 +348,6 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Node menu items (new) | Copy parameters, Paste parameters, Add note, Edit note (the menu shows Add note... and Edit note..., which open a field) | HL13, M3 | proposed |
 | Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | proposed |
 | Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | proposed |
+| Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | proposed |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
