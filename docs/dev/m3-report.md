@@ -1,6 +1,6 @@
 # Terrane M3 report: build, render, polish
 
-> **M3 BUILT, NOT MERGED.** Final check on branch `claude/m3-build` (2026-12-23).
+> **M3 BUILT AND MERGED (PR #7, merge 9c0c74f, 2026-12-23).** Final check on branch `claude/m3-build` (2026-12-23).
 > `cargo xtask ci --all` (quick tier, every crate): **3212 passed, 4 failed, 44 ignored (11820 s). The 4 failures pass when run again: 3 are timing bounds under machine load, 1 was a test race, fixed in `da7fa19` (section 4).**
 > Conformance of the changed packs in the full tier (release): **7 of 7 packs (basic, compose, datamaps, erosion, render, rock, water), 34 of 34 conformance tests pass rules 1-11 (8269 s).**
 > Rule 12 in the full tier on lavapipe: **4 of 4 rule-12 tests pass (noise 3, horizon scan 1); 16 of 16 kernel parity tests pass (207 s).**
