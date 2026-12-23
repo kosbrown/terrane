@@ -24,7 +24,9 @@
 //!
 //! **Node ranges.** CDLOD needs the height range of every node for culling. [`NodeRanges`] keeps
 //! per level the min/max of the blocks of [`BLOCK_PX`] level pixels (one CDLOD node of that
-//! level), computed from the uploaded pages (block plus gutter).
+//! level), computed from the uploaded pages (block plus gutter). It also keeps the range of each
+//! block together with every finer block under it (the subtree): a coarser texel is a mean, so
+//! the finer levels under a block can go above or below the range of the block itself.
 
 use glam::DVec2;
 use terrane_core::field::{Field, FieldKind};
@@ -443,14 +445,58 @@ fn half(src: &Field, dst: Region) -> Field {
     out
 }
 
-/// Blocks of one level (columns, rows) and their height ranges.
-type LevelRanges = ([u32; 2], Vec<Option<(f32, f32)>>);
+/// A height range `(lowest, highest)` in metres.
+pub type HeightRange = (f32, f32);
+
+/// Which height range of a block [`NodeRanges`] gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeSpan {
+    /// The texels of the block and its gutter, in its own level.
+    Block,
+    /// The block and every finer block under it. A coarser texel is the mean of finer ones, so
+    /// a finer level can go above or below the range of the coarser block that holds it.
+    Subtree,
+}
+
+/// The blocks of one level and their height ranges.
+#[derive(Clone, Debug)]
+struct LevelRanges {
+    /// Blocks per side (columns, rows).
+    blocks: [u32; 2],
+    /// Per block, row by row: the range of [`RangeSpan::Block`].
+    block: Vec<Option<HeightRange>>,
+    /// Per block, row by row: the range of [`RangeSpan::Subtree`].
+    subtree: Vec<Option<HeightRange>>,
+}
+
+impl LevelRanges {
+    fn span(&self, span: RangeSpan) -> &[Option<HeightRange>] {
+        match span {
+            RangeSpan::Block => &self.block,
+            RangeSpan::Subtree => &self.subtree,
+        }
+    }
+
+    /// The index of block `(x, y)`, `None` outside the level.
+    fn index(&self, x: u32, y: u32) -> Option<usize> {
+        (x < self.blocks[0] && y < self.blocks[1]).then(|| (y * self.blocks[0] + x) as usize)
+    }
+}
+
+/// The smallest range that holds `a` and `b`.
+pub fn union_range(a: Option<HeightRange>, b: Option<HeightRange>) -> Option<HeightRange> {
+    match (a, b) {
+        (Some((a0, a1)), Some((b0, b1))) => Some((a0.min(b0), a1.max(b1))),
+        (a, None) => a,
+        (None, b) => b,
+    }
+}
 
 /// Height ranges of CDLOD nodes, from the uploaded pages.
 #[derive(Clone, Debug)]
 pub struct NodeRanges {
     layout: TerrainLayout,
-    /// Per GPU level: blocks (columns, rows) and their ranges.
+    /// Per GPU level, from `min_level`.
     levels: Vec<LevelRanges>,
 }
 
@@ -461,8 +507,13 @@ impl NodeRanges {
             .levels()
             .map(|l| {
                 let [w, h] = layout.level_size(l);
-                let b = [w.div_ceil(BLOCK_PX), h.div_ceil(BLOCK_PX)];
-                (b, vec![None; (b[0] * b[1]) as usize])
+                let blocks = [w.div_ceil(BLOCK_PX), h.div_ceil(BLOCK_PX)];
+                let count = (blocks[0] * blocks[1]) as usize;
+                LevelRanges {
+                    blocks,
+                    block: vec![None; count],
+                    subtree: vec![None; count],
+                }
             })
             .collect();
         NodeRanges {
@@ -476,7 +527,7 @@ impl NodeRanges {
         let Some(i) = id.level.checked_sub(self.layout.min_level) else {
             return;
         };
-        let Some((bs, v)) = self.levels.get_mut(i as usize) else {
+        let Some(level) = self.levels.get_mut(i as usize) else {
             return;
         };
         let t = self.layout.texels() as usize;
@@ -484,13 +535,13 @@ impl NodeRanges {
             return;
         }
         let per = self.layout.page_px / BLOCK_PX;
+        let mut changed = Vec::new();
         for by in 0..per {
             for bx in 0..per {
-                let gx = id.x * per + bx;
-                let gy = id.y * per + by;
-                if gx >= bs[0] || gy >= bs[1] {
+                let (gx, gy) = (id.x * per + bx, id.y * per + by);
+                let Some(k) = level.index(gx, gy) else {
                     continue;
-                }
+                };
                 // Block texels plus the gutter on every side (the bilinear and morph spill).
                 let x0 = (bx * BLOCK_PX) as usize;
                 let y0 = (by * BLOCK_PX) as usize;
@@ -504,16 +555,23 @@ impl NodeRanges {
                         }
                     }
                 }
-                v[(gy * bs[0] + gx) as usize] = (lo <= hi).then_some((lo, hi));
+                level.block[k] = (lo <= hi).then_some((lo, hi));
+                changed.push((gx, gy));
             }
         }
+        self.update_subtrees(i as usize, changed);
     }
 
-    /// Height range of node `(level, x, y)` (node `x` covers level pixels `64 x .. 64 x + 64`).
-    /// Levels finer than any uploaded data use the coarser block that contains them; levels
-    /// coarser than the last page level take the union of their children. `None` if no data
-    /// covers the node.
-    pub fn range(&self, level: u32, x: u32, y: u32) -> Option<(f32, f32)> {
+    /// Height range of node `(level, x, y)` (node `x` covers level pixels `64 x .. 64 x + 64`):
+    /// the range of its own block ([`RangeSpan::Block`]).
+    pub fn range(&self, level: u32, x: u32, y: u32) -> Option<HeightRange> {
+        self.span_range(RangeSpan::Block, level, x, y)
+    }
+
+    /// Height range of node `(level, x, y)` for `span`. Levels finer than any uploaded data use
+    /// the coarser block that contains them; levels coarser than the last page level take the
+    /// union of their children. `None` if no data covers the node.
+    pub fn span_range(&self, span: RangeSpan, level: u32, x: u32, y: u32) -> Option<HeightRange> {
         let max = self.layout.max_level();
         if level > max {
             let d = level - max;
@@ -521,18 +579,16 @@ impl NodeRanges {
                 return None;
             }
             let n = 1u32 << d;
-            let mut acc: Option<(f32, f32)> = None;
-            let bs = self.levels.last()?.0;
-            let span = |i: u32, lim: u32| {
+            let bs = self.levels.last()?.blocks;
+            let children = |i: u32, lim: u32| {
                 let a = (u64::from(i) * u64::from(n)).min(u64::from(lim)) as u32;
                 let b = ((u64::from(i) + 1) * u64::from(n)).min(u64::from(lim)) as u32;
                 a..b
             };
-            for cy in span(y, bs[1]) {
-                for cx in span(x, bs[0]) {
-                    if let Some((a, b)) = self.range(max, cx, cy) {
-                        acc = Some(acc.map_or((a, b), |(p, q)| (p.min(a), q.max(b))));
-                    }
+            let mut acc = None;
+            for cy in children(y, bs[1]) {
+                for cx in children(x, bs[0]) {
+                    acc = union_range(acc, self.span_range(span, max, cx, cy));
                 }
             }
             return acc;
@@ -544,11 +600,8 @@ impl NodeRanges {
             y >>= d.min(31);
         }
         while l <= max {
-            let (bs, v) = &self.levels[(l - self.layout.min_level) as usize];
-            if x < bs[0]
-                && y < bs[1]
-                && let Some(r) = v[(y * bs[0] + x) as usize]
-            {
+            let ranges = &self.levels[(l - self.layout.min_level) as usize];
+            if let Some(r) = ranges.index(x, y).and_then(|k| ranges.span(span)[k]) {
                 return Some(r);
             }
             l += 1;
@@ -559,14 +612,37 @@ impl NodeRanges {
     }
 
     /// Range of the whole terrain (the root), `None` before any page.
-    pub fn total(&self) -> Option<(f32, f32)> {
-        let mut acc: Option<(f32, f32)> = None;
-        for (_, v) in &self.levels {
-            for (a, b) in v.iter().flatten() {
-                acc = Some(acc.map_or((*a, *b), |(p, q)| (p.min(*a), q.max(*b))));
+    pub fn total(&self) -> Option<HeightRange> {
+        self.levels
+            .iter()
+            .flat_map(|level| level.block.iter())
+            .fold(None, |acc, r| union_range(acc, *r))
+    }
+
+    /// Recomputes the subtree ranges of the blocks `changed` of level index `i` and of every
+    /// coarser block above them.
+    fn update_subtrees(&mut self, mut i: usize, mut changed: Vec<(u32, u32)>) {
+        while i < self.levels.len() && !changed.is_empty() {
+            for &(x, y) in &changed {
+                let mut acc = self.levels[i]
+                    .index(x, y)
+                    .and_then(|k| self.levels[i].block[k]);
+                if let Some(finer) = i.checked_sub(1).map(|f| &self.levels[f]) {
+                    for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        if let Some(k) = finer.index(2 * x + cx, 2 * y + cy) {
+                            acc = union_range(acc, finer.subtree[k]);
+                        }
+                    }
+                }
+                if let Some(k) = self.levels[i].index(x, y) {
+                    self.levels[i].subtree[k] = acc;
+                }
             }
+            changed = changed.iter().map(|&(x, y)| (x / 2, y / 2)).collect();
+            changed.sort_unstable();
+            changed.dedup();
+            i += 1;
         }
-        acc
     }
 }
 
@@ -744,5 +820,40 @@ mod tests {
             rs.update(id, &lvs.page(id).expect("p"));
         }
         assert_eq!(rs.range(0, 5, 5), Some((7.0, 7.0)));
+    }
+
+    /// A coarser block averages a one-pixel pit away; its subtree range keeps it, whatever
+    /// the order of the uploads.
+    #[test]
+    fn subtree_ranges_hold_every_finer_block() {
+        let l = layout(1024, 1024, 64, 4096);
+        let f = Field::from_fn(FieldKind::Height, l.region(), |x, y, _| {
+            if (x, y) == (300, 700) { -50.0 } else { 10.0 }
+        });
+        let lv = TerrainLevels::build(&l, &f).expect("levels");
+        let mut ids = l.page_ids();
+        ids.sort_by_key(|id| std::cmp::Reverse(id.level));
+        let mut r = NodeRanges::new(&l);
+        for id in ids {
+            r.update(id, &lv.page(id).expect("p"));
+        }
+        // Pixel (300, 700) is in level-0 block (4, 10), level-2 block (1, 2).
+        assert_eq!(r.range(0, 4, 10), Some((-50.0, 10.0)));
+        let (coarse_lo, _) = r.range(2, 1, 2).expect("level 2");
+        assert!(coarse_lo > -50.0, "the mean hides the pit");
+        assert_eq!(
+            r.span_range(RangeSpan::Subtree, 2, 1, 2),
+            Some((-50.0, 10.0))
+        );
+        assert_eq!(
+            r.span_range(RangeSpan::Subtree, 2, 0, 0),
+            Some((10.0, 10.0))
+        );
+        // Above the last level and at the root.
+        assert_eq!(
+            r.span_range(RangeSpan::Subtree, 5, 0, 0),
+            Some((-50.0, 10.0))
+        );
+        assert_eq!(r.total(), Some((-50.0, 10.0)));
     }
 }

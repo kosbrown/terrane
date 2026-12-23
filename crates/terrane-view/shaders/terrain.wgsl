@@ -323,27 +323,34 @@ fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32
     let ps = pixel_size(pos);
     let pixel_level = log2(max(ps, 1e-12)) + g.levels.w;
     let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
-    // The grid is counter-clockwise seen from above, so a back face is the underside of the
-    // surface (the camera is below it, or looks in at the outer edge of the terrain). The
-    // underside is plain: a flat face that looks down, without relief, shadow or occlusion.
-    var n = vec3<f32>(0.0, 0.0, -1.0);
-    if (top) {
-        // Per-pixel normal from the page level matching the projected pixel size.
-        let d = level_px(nl);
-        let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
-        let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
-        let hy0 = height_from(nl, pos.xy - vec2<f32>(0.0, d));
-        let hy1 = height_from(nl, pos.xy + vec2<f32>(0.0, d));
-        n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
-    }
+    // Per-pixel normal from the page level matching the projected pixel size.
+    let d = level_px(nl);
+    let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
+    let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
+    let hy0 = height_from(nl, pos.xy - vec2<f32>(0.0, d));
+    let hy1 = height_from(nl, pos.xy + vec2<f32>(0.0, d));
+    let n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
 
     var ao = 1.0;
-    if (top && g.flags.x != 0u) {
+    if (g.flags.x != 0u) {
         ao = light_map(ao_map, g.ao_rect, pos.xy);
     }
     var lit = 1.0;
-    if (top && g.flags.y != 0u) {
+    if (g.flags.y != 0u) {
         lit = light_map(lit_map, g.lit_rect, pos.xy);
+    }
+    // The grid is counter-clockwise seen from above, so a back face is the underside of the
+    // surface (the camera is below it, or looks in at the outer edge of the terrain). The lit
+    // colour of the underside is plain: a flat face that looks down, without relief, shadow or
+    // occlusion. The display modes (v2_finish) show the data of the surface (n, ao, lit) on
+    // both sides.
+    var shade_n = n;
+    var shade_ao = ao;
+    var shade_lit = lit;
+    if (!top) {
+        shade_n = vec3<f32>(0.0, 0.0, -1.0);
+        shade_ao = 1.0;
+        shade_lit = 1.0;
     }
     var albedo = albedo_at(nl, pos.xy);
     if (g.flags.w != 0u) {
@@ -351,10 +358,10 @@ fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32
         let t = f32(in.level % 6u) / 6.0;
         albedo = mix(albedo, vec3<f32>(0.5 + 0.5 * cos(6.283 * t), 0.5 + 0.5 * cos(6.283 * (t + 0.33)), 0.5 + 0.5 * cos(6.283 * (t + 0.67))), 0.6);
     }
-    let ndl = max(dot(n, g.sun_dir.xyz), 0.0);
-    let direct = g.sun_irr.xyz * ndl * lit;
-    let up = 0.5 + 0.5 * n.z;
-    let ambient = (g.sky_irr.xyz * up * g.output.z + g.ground_irr.xyz * (1.0 - up)) * ao;
+    let ndl = max(dot(shade_n, g.sun_dir.xyz), 0.0);
+    let direct = g.sun_irr.xyz * ndl * shade_lit;
+    let up = 0.5 + 0.5 * shade_n.z;
+    let ambient = (g.sky_irr.xyz * up * g.output.z + g.ground_irr.xyz * (1.0 - up)) * shade_ao;
     var col = albedo / PI * (direct + ambient);
 
     // Aerial perspective along the view ray (closed form) and exponential height fog.

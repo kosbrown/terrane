@@ -30,6 +30,12 @@
 //! no skirts: nothing hangs below the surface, not between nodes and not at the outer edge of the
 //! terrain, so the terrain shows as one plane-like surface from every side.
 //!
+//! **Culling boxes.** The box of a node holds every height the node and the finer nodes under it
+//! can draw: the range of its block and of every finer block under it, and the ranges of the
+//! coarser blocks above it up to page level `floor(D) + 1` (`D` at its largest on the
+//! footprint). A coarser texel near the node edge also takes in terrain outside the node, so the
+//! blended surface can go below or above the range of the node's own block.
+//!
 //! **Budget.** If the selection exceeds the triangle budget, `bias` grows in steps of 0.25 until
 //! it fits (or only the roots are left).
 
@@ -38,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 
 use crate::camera::{Aabb, ViewParams};
-use crate::pages::{BLOCK_PX, NodeRanges, TerrainLayout};
+use crate::pages::{BLOCK_PX, NodeRanges, RangeSpan, TerrainLayout, union_range};
 
 /// Cells per node side.
 pub const GRID: u32 = 64;
@@ -167,9 +173,27 @@ impl<'a> Quadtree<'a> {
         (a.min(m.max), b.min(m.max))
     }
 
-    /// The world box of a node, `None` if no height data covers it.
-    pub fn node_box(&self, level: u32, x: u32, y: u32) -> Option<Aabb> {
-        let (lo, hi) = self.ranges.range(level, x, y)?;
+    /// The world box of a node for culling, `None` if no height data covers it. It holds every
+    /// height that the node, or a finer node under it, can draw for this view (see "Culling
+    /// boxes" in the module documentation).
+    pub fn node_box(
+        &self,
+        view: &ViewParams,
+        lod: &LodParams,
+        level: u32,
+        x: u32,
+        y: u32,
+    ) -> Option<Aabb> {
+        let mut range = Some(self.ranges.span_range(RangeSpan::Subtree, level, x, y)?);
+        // The shader blends page levels floor(D) and floor(D) + 1 (clamped to the last level).
+        let (_, max_lod) = self.lod_range(view, lod, level, x, y);
+        let last = self.layout.max_level().max(level);
+        let top = (max_lod.floor() + 1.0).clamp(f64::from(level), f64::from(last)) as u32;
+        for coarser in level + 1..=top {
+            let up = (coarser - level).min(31);
+            range = union_range(range, self.ranges.range(coarser, x >> up, y >> up));
+        }
+        let (lo, hi) = range?;
         let (a, b) = self.footprint(level, x, y);
         Some(Aabb::new(
             DVec3::new(a.x, a.y, f64::from(lo)),
@@ -179,6 +203,19 @@ impl<'a> Quadtree<'a> {
 
     /// The smallest LOD value on a node's footprint (at a corner).
     pub fn min_lod(&self, view: &ViewParams, lod: &LodParams, level: u32, x: u32, y: u32) -> f64 {
+        self.lod_range(view, lod, level, x, y).0
+    }
+
+    /// The smallest and the largest LOD value on a node's footprint. Both are at corners: the
+    /// view depth is linear on the footprint and `D` grows with it.
+    fn lod_range(
+        &self,
+        view: &ViewParams,
+        lod: &LodParams,
+        level: u32,
+        x: u32,
+        y: u32,
+    ) -> (f64, f64) {
         let (a, b) = self.footprint(level, x, y);
         [
             DVec2::new(a.x, a.y),
@@ -188,7 +225,9 @@ impl<'a> Quadtree<'a> {
         ]
         .into_iter()
         .map(|p| lod_value(view, self.layout, lod, p))
-        .fold(f64::INFINITY, f64::min)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
+            (lo.min(d), hi.max(d))
+        })
     }
 
     /// Selects the nodes for a view with a fixed bias (no budget loop), balanced and flagged.
@@ -206,7 +245,7 @@ impl<'a> Quadtree<'a> {
             if !self.exists(l, x, y) {
                 continue;
             }
-            let Some(b) = self.node_box(l, x, y) else {
+            let Some(b) = self.node_box(view, lod, l, x, y) else {
                 continue;
             };
             if view.culls(&b) {
@@ -414,27 +453,55 @@ pub fn level_histogram(nodes: &[Node]) -> HashMap<u32, usize> {
 mod tests {
     use super::*;
     use crate::camera::{Camera, Projection};
-    use crate::pages::TerrainLevels;
+    use crate::pages::{GUTTER, PageId, TerrainLevels};
     use terrane_core::field::{Field, FieldKind};
     use terrane_core::region::Region;
 
     struct Fx {
         layout: TerrainLayout,
         ranges: NodeRanges,
+        /// The texels of every page (with gutters), as uploaded.
+        pages: HashMap<PageId, Vec<f32>>,
     }
 
+    /// A smooth `n x n` terrain of rolling hills.
     fn fixture(n: u32) -> Fx {
+        fixture_with(n, |x, y| {
+            ((x as f32 * 0.05).sin() + (y as f32 * 0.03).cos()) * 50.0 + 100.0
+        })
+    }
+
+    /// An `n x n` terrain of square plateaus (200 m) on a plain (0 m). Every plateau ends 5
+    /// level-0 pixels past a level-1 node edge: the node blocks (with their gutters) inside a
+    /// plateau are flat, but the coarser texels at their edges also take in the plain.
+    fn cliff_fixture(n: u32) -> Fx {
+        let on_plateau = |i: u32| (3..261).contains(&(i % 512));
+        fixture_with(n, move |x, y| {
+            if on_plateau(x) && on_plateau(y) {
+                200.0
+            } else {
+                0.0
+            }
+        })
+    }
+
+    fn fixture_with(n: u32, height: impl Fn(u32, u32) -> f32) -> Fx {
         let layout =
             TerrainLayout::new(Region::on_grid(4.0, 0, 0, n, n), 256, 16384).expect("layout");
-        let f = Field::from_fn(FieldKind::Height, layout.region(), |x, y, _| {
-            ((x as f32 * 0.05).sin() + (y as f32 * 0.03).cos()) * 50.0 + 100.0
-        });
+        let f = Field::from_fn(FieldKind::Height, layout.region(), |x, y, _| height(x, y));
         let lv = TerrainLevels::build(&layout, &f).expect("levels");
         let mut ranges = NodeRanges::new(&layout);
+        let mut pages = HashMap::new();
         for id in layout.page_ids() {
-            ranges.update(id, &lv.page(id).expect("page"));
+            let texels = lv.page(id).expect("page");
+            ranges.update(id, &texels);
+            pages.insert(id, texels);
         }
-        Fx { layout, ranges }
+        Fx {
+            layout,
+            ranges,
+            pages,
+        }
     }
 
     fn bounds(fx: &Fx) -> Aabb {
@@ -666,19 +733,105 @@ mod tests {
         assert_eq!(border, 4 * GRID);
     }
 
-    /// No part of a node's box is below its lowest height: nothing hangs below the surface,
-    /// also not for nodes on the outer edge of the terrain.
+    /// The bilinear height of page level `l` at local position `pos`, as the shader's
+    /// `height_at_level` reads it (all pages are resident).
+    fn level_height(fx: &Fx, l: u32, pos: DVec2) -> f64 {
+        let layout = &fx.layout;
+        let c = pos / (layout.px * f64::from(1u32 << l));
+        let page = f64::from(layout.page_px);
+        let n = layout.pages_in_level(l);
+        let pg = [
+            (c.x / page).floor().clamp(0.0, f64::from(n[0] - 1)),
+            (c.y / page).floor().clamp(0.0, f64::from(n[1] - 1)),
+        ];
+        let texels = &fx.pages[&PageId::new(l, pg[0] as u32, pg[1] as u32)];
+        let side = layout.texels() as usize;
+        let t = c - DVec2::splat(0.5) - DVec2::from(pg) * page + DVec2::splat(f64::from(GUTTER));
+        let (i0, f) = (t.floor(), t - t.floor());
+        let at = |dx: f64, dy: f64| {
+            let ix = (i0.x + dx).clamp(0.0, (side - 1) as f64) as usize;
+            let iy = (i0.y + dy).clamp(0.0, (side - 1) as f64) as usize;
+            f64::from(texels[iy * side + ix])
+        };
+        let south = at(0.0, 0.0) + (at(1.0, 0.0) - at(0.0, 0.0)) * f.x;
+        let north = at(0.0, 1.0) + (at(1.0, 1.0) - at(0.0, 1.0)) * f.x;
+        south + (north - south) * f.y
+    }
+
+    /// The height the shader draws at world position `p` (`height_lod`: trilinear between page
+    /// levels `floor(D)` and `floor(D) + 1`).
+    fn drawn_height(fx: &Fx, view: &ViewParams, p: DVec2) -> f64 {
+        let layout = &fx.layout;
+        let (first, last) = (layout.min_level, layout.max_level());
+        let d = lod_value(view, layout, &lod(), p).clamp(f64::from(first), f64::from(last));
+        let l0 = d.floor() as u32;
+        let l1 = (l0 + 1).min(last);
+        let pos = p - layout.origin;
+        let h0 = level_height(fx, l0, pos);
+        let f = d - d.floor();
+        if f <= 0.0 || l1 == l0 {
+            return h0;
+        }
+        h0 + (level_height(fx, l1, pos) - h0) * f
+    }
+
+    /// The box of every selected node holds the height of every vertex the node draws, also
+    /// where the shader blends in a coarser page level whose texels at the node edge take in
+    /// terrain outside the node. The boxes have no skirt margin: none goes below the lowest
+    /// point of the terrain.
     #[test]
-    fn node_boxes_end_at_the_lowest_height() {
-        let fx = fixture(300);
+    fn node_boxes_hold_every_drawn_height() {
+        let fx = cliff_fixture(2048);
         let q = Quadtree::new(&fx.layout, &fx.ranges);
-        for l in 0..=q.root_level() {
-            let [nx, ny] = q.nodes_in_level(l);
-            for y in 0..ny {
-                for x in 0..nx {
-                    let (lo, _) = fx.ranges.range(l, x, y).expect("range");
-                    let b = q.node_box(l, x, y).expect("box");
-                    assert_eq!(b.min.z, f64::from(lo), "node {l} {x} {y}");
+        let (lowest, _) = fx.ranges.total().expect("range");
+        let mut outside_own_block = 0;
+        for v in many_views(&fx) {
+            for n in q.select_with_bias(&v, &lod()) {
+                let b = q.node_box(&v, &lod(), n.level, n.x, n.y).expect("box");
+                assert!(
+                    b.min.z >= f64::from(lowest),
+                    "{n:?} hangs below the terrain"
+                );
+                let (own_lo, own_hi) = fx.ranges.range(n.level, n.x, n.y).expect("range");
+                for k in 0..GRID_VERTS * GRID_VERTS {
+                    let p = surface_xy(&q, &v, &lod(), &n, k % GRID_VERTS, k / GRID_VERTS);
+                    let h = drawn_height(&fx, &v, p);
+                    let tolerance = 1e-3;
+                    assert!(
+                        h >= b.min.z - tolerance && h <= b.max.z + tolerance,
+                        "{n:?}: height {h} at {p} is outside {:?}",
+                        (b.min.z, b.max.z)
+                    );
+                    if h < f64::from(own_lo) - tolerance || h > f64::from(own_hi) + tolerance {
+                        outside_own_block += 1;
+                    }
+                }
+            }
+        }
+        // The fixture makes the case that the range of the node's own block does not cover.
+        assert!(
+            outside_own_block > 0,
+            "no vertex outside its own block range"
+        );
+    }
+
+    /// The box of a node holds the boxes of the finer nodes under it, so culling a node never
+    /// removes a part of a finer node that is in view.
+    #[test]
+    fn node_boxes_hold_the_boxes_of_the_nodes_under_them() {
+        let fx = cliff_fixture(2048);
+        let q = Quadtree::new(&fx.layout, &fx.ranges);
+        for v in many_views(&fx) {
+            for n in q.select_with_bias(&v, &lod()) {
+                let b = q.node_box(&v, &lod(), n.level, n.x, n.y).expect("box");
+                for up in 1..=q.root_level().saturating_sub(n.level) {
+                    let a = q
+                        .node_box(&v, &lod(), n.level + up, n.x >> up, n.y >> up)
+                        .expect("ancestor box");
+                    assert!(
+                        a.min.z <= b.min.z && a.max.z >= b.max.z,
+                        "{n:?}: ancestor {up} up"
+                    );
                 }
             }
         }
