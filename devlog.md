@@ -128,6 +128,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-23
 
+- **09:51** `db2b224` README: M3 built and merged; next is M4 (1 files)
+  - Status line, milestone table and a short table of what M3 adds: build pipeline, exports, render pack, new nodes, app polish, GPU.
+- **09:51** `058e85a` M3 report: banner says built and merged (PR #7) (3 files)
+  - m3-report.md, m3-report.html and the regenerated m3-report-standalone.html.
+- **09:51** `1ec1ada` Plan: M3 is built and merged; M4 is active (3 files)
+  - PLAN.md, plan.json and plan.html: M3 merged by PR #7 (merge 9c0c74f, 2026-12-23), report docs/dev/m3-report.md. All 32 M3 packages are done, each with its deviations and known issues in its statusNote (from the handoff notes and section 10 of the report). The user approved the 7 proposed M3 name rows on 2026-12-23. Numbers: 96 nodes in 20 packs; cargo xtask ci --all 3212 passed, 4 failed (pass whe
+- **10:47** `9c0c74f` Merge M3: Build, render, polish (#7) (0 files)
+  - M3: Build, render, polish
 - **08:16** `cee5237` M3 report: self-contained HTML copy with inline images (1 files)
   - m3-report.html links its images by relative path, so a copy opened alone shows no gallery. The standalone copy embeds all 43 images as WebP data URIs (2.6 MB); checked in Chromium: 43 of 43 images load, no external requests.
 - **07:56** `60f3a22` M3 final: M3 report (45 files)
