@@ -242,8 +242,11 @@ impl ResourceRevisions {
 }
 
 /// The node and output to preview when nothing is viewed or pinned: the last sink (a node whose
-/// outputs feed nothing) in dependency order, preferring nodes tagged `output`, then sinks that
-/// show a height field (so a document opens on terrain, not on a path or a points set).
+/// outputs feed nothing) in dependency order, preferring nodes tagged `output` whose shown
+/// output has its input wired (an Output that writes the colour passes no height, so a
+/// document with a height and a colour Output opens on the height one), then any node tagged
+/// `output`, then sinks that show a height field (so a document opens on terrain, not on a
+/// path or a points set).
 pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
     let order = g.topo_order().ok()?;
     let sinks: Vec<NodeId> = order
@@ -252,12 +255,18 @@ pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
         .filter(|n| g.outgoing(*n).is_empty())
         .filter(|n| output_of(g, reg, *n).is_some())
         .collect();
-    let tagged = sinks.iter().rev().copied().find(|n| {
+    let is_tagged = |n: &NodeId| {
         g.nodes
             .get(n)
             .and_then(|d| reg.spec(&d.type_id))
             .is_some_and(|s| s.has_tag("output"))
-    });
+    };
+    let tagged = sinks
+        .iter()
+        .rev()
+        .copied()
+        .find(|n| is_tagged(n) && shown_input_is_wired(g, reg, *n))
+        .or_else(|| sinks.iter().rev().copied().find(is_tagged));
     let height = || {
         sinks.iter().rev().copied().find(|n| {
             let kind = g
@@ -273,6 +282,22 @@ pub fn default_target(g: &GraphDoc, reg: &Registry) -> Option<PortRef> {
     };
     let n = tagged.or_else(height).or_else(|| sinks.last().copied())?;
     output_of(g, reg, n).map(|p| PortRef::new(n, p))
+}
+
+/// Whether the output shown for `n` ([`output_of`]) gets data from a wire: false when that
+/// output is the pass-through of the node's primary input (its `primary` pair) and no wire
+/// ends at that input, as the height of an Output node that writes the colour, and for an
+/// unknown node type.
+fn shown_input_is_wired(g: &GraphDoc, reg: &Registry, n: NodeId) -> bool {
+    let Some(spec) = g.nodes.get(&n).and_then(|d| reg.spec(&d.type_id)) else {
+        return false;
+    };
+    match spec.primary {
+        Some((input, output)) if output_of(g, reg, n) == Some(output) => {
+            g.edges.iter().any(|e| e.to.node == n && e.to.port == input)
+        }
+        _ => true,
+    }
 }
 
 /// What `id` computes: a hash of its type, parameters, bypass and resolution override and those
@@ -1233,6 +1258,87 @@ mod tests {
                 Ok(())
             }
         }
+    }
+
+    /// An Output-like node: tagged `output`, its height and colour inputs passed through, the
+    /// height as its primary pair (as `basic.output`).
+    mod sink {
+        use terrane_core::ctx::EvalCtx;
+        use terrane_core::data::PortKind;
+        use terrane_core::error::NodeError;
+        use terrane_core::field::{Field, FieldKind};
+        use terrane_core::node::Node;
+        use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
+
+        pub static SPEC: NodeSpec = NodeSpec {
+            tags: &["output"],
+            inputs: &[
+                InputSpec::new("height", "Height", PortKind::Height).optional(),
+                InputSpec::new("color", "Color", PortKind::Color).optional(),
+            ],
+            outputs: &[
+                OutputSpec::new("height", "Height", PortKind::Height),
+                OutputSpec::new("color", "Color", PortKind::Color),
+            ],
+            primary: Some(("height", "height")),
+            ..NodeSpec::new("t.output", "Output", "t")
+        };
+        pub struct Sink;
+        impl Node for Sink {
+            fn spec(&self) -> &'static NodeSpec {
+                &SPEC
+            }
+            fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+                let r = ctx.region();
+                for (id, kind) in [("height", FieldKind::Height), ("color", FieldKind::Color)] {
+                    let f = ctx
+                        .field(id)
+                        .cloned()
+                        .unwrap_or_else(|| Field::new(kind, r));
+                    ctx.set(id, f);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Dune Field and Canyon opened flat ("Height 0 to 1 m"): the preview showed the height of
+    /// their colour Output, the last sink, whose Height input has no wire.
+    #[test]
+    fn a_document_opens_on_the_output_that_passes_a_height() {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        r.add(sink::Sink);
+        let (mut d, noise) = noise_doc();
+        let add = |d: &mut Document| {
+            let id = NodeId(d.project.graph.next_id);
+            d.project.graph.next_id += 1;
+            d.project.graph.nodes.insert(id, NodeDoc::new("t.output"));
+            id
+        };
+        let height_out = add(&mut d);
+        d.project.graph.edges.push(Edge {
+            from: PortRef::new(noise, "height"),
+            to: PortRef::new(height_out, "height"),
+            slot: 0,
+        });
+        let colour_out = add(&mut d);
+        let g = &d.project.graph;
+        assert_eq!(
+            g.topo_order().ok().and_then(|o| o.last().copied()),
+            Some(colour_out)
+        );
+        assert_eq!(
+            default_target(g, &r),
+            Some(PortRef::new(height_out, "height")),
+            "the colour Output is the last sink but passes no height"
+        );
+        d.project.graph.edges.clear();
+        assert_eq!(
+            default_target(&d.project.graph, &r),
+            Some(PortRef::new(colour_out, "height")),
+            "with no Output wired, the last one is still the target"
+        );
     }
 
     fn lake_bridge() -> (EngineBridge, Document, NodeId, NodeId) {

@@ -285,6 +285,8 @@ impl ViewportPanel {
             "target": app.preview_target().map(|p| json!({"node": p.node.0, "port": p.port})),
             "interacting": self.interacting,
             "image": self.image.map(|i| i.size),
+            // the caption's "Height a to b m": the terrain's height range on screen
+            "height_range": self.bounds.map(|b| [b.min[2], b.max[2]]),
             "backend": serde_json::to_value(s).unwrap_or(Value::Null),
             "busy": s.busy() || self.ctrl.anim.is_some(),
         })
