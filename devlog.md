@@ -128,6 +128,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-23
 
+- **08:16** `cee5237` M3 report: self-contained HTML copy with inline images (1 files)
+  - m3-report.html links its images by relative path, so a copy opened alone shows no gallery. The standalone copy embeds all 43 images as WebP data URIs (2.6 MB); checked in Chromium: 43 of 43 images load, no external requests.
 - **07:56** `60f3a22` M3 final: M3 report (45 files)
   - docs/dev/m3-report.md and the self-contained m3-report.html (theme tokens, light and dark, inline SVG of packages, crates, features and the build pipeline): packages with papers and licence checks, measured 1024/4096/16384 builds against the estimate, CI quick tier of every crate (3212 passed, 4 failed and rerun or fixed, 44 ignored), full-tier conformance of 7 changed packs (34 of 34), rule 12 of
 - **07:49** `8ced94e` M3: user approved the proposed name rows (2 files)
