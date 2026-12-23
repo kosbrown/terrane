@@ -68,7 +68,9 @@ const LATITUDE_DECIMALS: i32 = 1;
 pub struct ExportInputs {
     /// The sea level in metres.
     pub sea_level_m: f64,
-    /// The world width (west to east) in kilometres.
+    /// The width (west to east) of the exported square in kilometres: the longer side of the
+    /// world, as a non-square world is centred in the square with open sea around it
+    /// (Tempestarium's map is square).
     pub world_width_km: f64,
     /// The centre latitude in degrees, north positive.
     pub latitude_deg: f64,
@@ -261,8 +263,9 @@ impl TempestariumExport {
 
 /// Builds the Tempestarium image and settings from a one-channel height field (row 0 south).
 /// Non-finite heights count as the lowest finite height. Errors on an empty field, a field of
-/// several channels or one without a finite height.
+/// several channels, one without a finite height, or inputs that are not finite numbers.
 pub fn export(height: &Field, inputs: &ExportInputs) -> IoResult<TempestariumExport> {
+    check_inputs(inputs)?;
     let heights_m = fit_into_square(height)?;
     let (terrain_min_m, terrain_max_m) = finite_range(&heights_m)
         .ok_or_else(|| IoError::Invalid("the terrain has no finite height".into()))?;
@@ -391,6 +394,23 @@ pub fn area_resample(
         }
     }
     Ok(out)
+}
+
+/// Refuses inputs that are not finite: a NaN or infinite sea level, width or latitude would
+/// give values to type such as "NaN %" and an image that does not show the terrain.
+fn check_inputs(inputs: &ExportInputs) -> IoResult<()> {
+    let values = [
+        ("sea level", inputs.sea_level_m),
+        ("world width", inputs.world_width_km),
+        ("latitude", inputs.latitude_deg),
+        ("world height range", inputs.world_height_span_m),
+    ];
+    match values.iter().find(|(_, v)| !v.is_finite()) {
+        Some((name, v)) => Err(IoError::Invalid(format!(
+            "the {name} must be a finite number, not {v}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// One line of the settings text: label, typed value, exact value, clamping.
