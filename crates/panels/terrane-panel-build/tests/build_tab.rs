@@ -352,6 +352,7 @@ fn a_fresh_profile_names_its_outputs_and_its_auto_memory_budget() {
         serde_json::json!(["n01"]),
         "the Output node titled \"Output\" is named after its files: {p:#}"
     );
+    assert_eq!(p["outputs_share_a_name"], false);
     assert_eq!(
         p["mem_budget_auto"], true,
         "a built-in profile leaves it at Auto"
@@ -366,4 +367,30 @@ fn a_fresh_profile_names_its_outputs_and_its_auto_memory_budget() {
         text.starts_with("Auto (") && text.ends_with(" GiB)") && !text.contains("(0.0 "),
         "{text}"
     );
+}
+
+#[test]
+fn two_unnamed_outputs_get_distinct_toggles_named_after_their_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    for _ in 0..2 {
+        // as the node library adds one: no Name, no label
+        let node = serde_json::from_value(serde_json::json!({"type_id": "basic.output"})).unwrap();
+        core.app_mut().doc.project.graph.add_node(node);
+    }
+    frame(&mut core, &ctx);
+    let p = probe(&mut core);
+    assert_eq!(
+        p["outputs"],
+        serde_json::json!(["n01", "terrain", "terrain (2)"]),
+        "unnamed outputs read the build's default file name, numbered when shared: {p:#}"
+    );
+    assert_eq!(
+        p["outputs_share_a_name"], true,
+        "the tab says why they are numbered"
+    );
+    let outputs = BuildState::output_nodes(core.app());
+    assert!(outputs[1].shares_file_name && outputs[2].shares_file_name);
+    assert!(!outputs[0].shares_file_name);
 }

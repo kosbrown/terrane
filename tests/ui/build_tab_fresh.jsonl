@@ -1,7 +1,9 @@
 # M4 review fix (docs/review/request.md question 15): on fresh prefs the Build tab names each
 # Output toggle after its files ("height" and "colour" in Dune Field, not "Output" twice), and
 # the memory budget of a built-in profile reads "Auto (N GiB)", the budget a build gets, never
-# "0.00 GiB". Dark and light screenshots of the tab.
+# "0.00 GiB". Dark and light screenshots of the tab. Then two Output nodes from the node library, with
+# no Name: their toggles read "terrain" and "terrain (2)" (the build's default file name), and a
+# caption says outputs with the same Name can write over each other's files.
 # Run: tests/ui/_harness/run.sh --tier both tests/ui/build_tab_fresh.jsonl
 {"caption": "Dune Field, then the Build tab", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
@@ -16,7 +18,7 @@
 {"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
 {"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
 {"caption": "Each Output toggle names its files", "seconds": 2}
-{"assert": {"all": [{"state": "/panels/build/outputs", "eq": ["height", "colour"]}, {"target": {"label": "height", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "colour", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "Output", "role": "toggle"}, "exists": false}]}}
+{"assert": {"all": [{"state": "/panels/build/outputs", "eq": ["height", "colour"]}, {"state": "/panels/build/outputs_share_a_name", "eq": false}, {"target": {"label": "height", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "colour", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "Output", "role": "toggle"}, "exists": false}]}}
 {"caption": "The memory budget is Auto with its size", "seconds": 2}
 {"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -400]}, "comment": "the Output toggles and the Memory section in view"}
 {"wait": {"frames": 20}}
@@ -30,3 +32,20 @@
 {"action": "view.theme"}
 {"wait": {"frames": 2}}
 {"dump_ui": "build_tab_fresh.json"}
+{"caption": "Two unnamed outputs read their file name, numbered", "seconds": 2}
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"type": "output"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "basic.output"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"key": "Escape"}
+{"click": {"label": "Build", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/build/outputs", "eq": ["height", "colour", "terrain", "terrain (2)"]}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"assert": {"all": [{"target": {"label": "terrain", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "terrain (2)", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "Output", "role": "toggle"}, "exists": false}, {"state": "/panels/build/outputs_share_a_name", "eq": true}]}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshot"}
+{"screenshot": "build_tab_unnamed_outputs_dark.png"}
+{"dump_ui": "build_tab_unnamed_outputs.json"}
