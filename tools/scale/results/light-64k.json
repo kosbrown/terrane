@@ -1,0 +1,165 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/target/q2-work/light_u16.terrane",
+  "--out",
+  "/home/user/terrane/target/q2-work/light_u16-64k",
+  "--force",
+  "--progress",
+  "json",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu",
+  "--res",
+  "65536",
+  "--tile",
+  "2048",
+  "--mem-budget",
+  "4G"
+ ],
+ "exit": 0,
+ "wall_s": 1378.54,
+ "peak_rss_bytes": 7336845312,
+ "peak_rss_gib": 6.83,
+ "killed_for_memory": false,
+ "killed_for_disk": false,
+ "max_disk_bytes": 15998219659,
+ "min_free_disk_bytes": 17836986368,
+ "load_before": 0.19,
+ "load_max": 8.31,
+ "cancelled_after_tiles": null,
+ "start": {
+  "backend": "cpu",
+  "estimate_seconds": 974.4256106475,
+  "event": "start",
+  "layers": 1,
+  "out_dir": "/home/user/terrane/target/q2-work/light_u16-64k",
+  "profile": "Draft 1K",
+  "region_px": [
+   65536,
+   65536
+  ],
+  "res": 65536,
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 1024
+ },
+ "done": {
+  "backend": "cpu",
+  "elapsed_s": 1378.24240679,
+  "event": "done",
+  "fallbacks": 0,
+  "files": [
+   "height.r16"
+  ],
+  "manifest": "/home/user/terrane/target/q2-work/light_u16-64k/manifest.json",
+  "message": null,
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q2-work/light_u16-64k",
+  "outcome": "complete",
+  "peak_scratch_bytes": 7408155852,
+  "profile": "Draft 1K",
+  "project": "N01 basic nodes",
+  "res": 65536,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 1024,
+  "tiles_written": 1024
+ },
+ "notices": [],
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "name": "light_u16-64k",
+ "manifest": {
+  "complete": true,
+  "tiles": 1024,
+  "region": {
+   "h": 65536,
+   "origin_px": [
+    0,
+    0
+   ],
+   "px_m": 0.25,
+   "w": 65536
+  },
+  "files": [
+   "height.r16"
+  ],
+  "backends": {
+   "0": "cpu",
+   "1": "cpu",
+   "10": "cpu",
+   "13": "cpu",
+   "2": "cpu",
+   "4": "cpu",
+   "5": "cpu",
+   "7": "cpu",
+   "8": "cpu",
+   "9": "cpu"
+  },
+  "fallbacks": [],
+  "devices": []
+ },
+ "values": {
+  "min": 289.066910811017,
+  "max": 2041.9686579690242,
+  "non_finite": 0,
+  "zero_jump_fraction": 0.2370355742432628,
+  "distinct_per_row": 0.2541828155517578
+ },
+ "seams": {
+  "tile": 2048,
+  "lines": {
+   "pairs": 4063232,
+   "mean_jump": 0.1000335021670272,
+   "mean_step": 0.03096339342188511,
+   "se_step": 1.266556108473431e-05,
+   "max_step": 0.12500190737773664,
+   "non_finite": 0
+  },
+  "control": {
+   "pairs": 4194304,
+   "mean_jump": 0.10353341725795377,
+   "mean_step": 0.030950236216811842,
+   "se_step": 1.2482512270170964e-05,
+   "max_step": 0.12500190737785033,
+   "non_finite": 0
+  },
+  "step_ratio": 1.000425108389516,
+  "step_z": 0.7398819264753645,
+  "jump_ratio_vs_control": 0.9661953098466118,
+  "non_finite": 0,
+  "pass": true
+ },
+ "raw_blake2": "0c3c14792ade9850552b73c31cb8e2f3e92f6c9442a3193d1db5beeab2d5ee6f",
+ "windows": [
+  {
+   "centre_px": [
+    32768,
+    32768
+   ],
+   "exit": 0,
+   "wall_s": 5.63,
+   "peak_rss_gib": 0.75,
+   "manifest_complete": true,
+   "window_origin_px": [
+    30720,
+    30720
+   ],
+   "window_px": [
+    4096,
+    4096
+   ],
+   "max_abs": 0.0,
+   "max_rel_range": 0.0,
+   "rms": 0.0,
+   "rms_rel_range": 0.0,
+   "differing_px": 0,
+   "bit_equal": true,
+   "within_rule3": true
+  }
+ ],
+ "campaign_wall_s": 1551.7,
+ "date_utc": "2026-12-23T14:00:25Z"
+}

@@ -1,0 +1,215 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/target/q2-work/light.terrane",
+  "--out",
+  "/home/user/terrane/target/q2-work/light-256k-row",
+  "--force",
+  "--progress",
+  "json",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu",
+  "--profile-json",
+  "/home/user/terrane/target/q2-work/light-256k-row.profile.json",
+  "--res",
+  "262144",
+  "--tile",
+  "2048",
+  "--mem-budget",
+  "4G"
+ ],
+ "exit": 0,
+ "wall_s": 71.94,
+ "peak_rss_bytes": 7165128704,
+ "peak_rss_gib": 6.67,
+ "killed_for_memory": false,
+ "killed_for_disk": false,
+ "max_disk_bytes": 2880425400,
+ "min_free_disk_bytes": 24430747648,
+ "load_before": 3.15,
+ "load_max": 3.99,
+ "cancelled_after_tiles": null,
+ "start": {
+  "backend": "cpu",
+  "estimate_seconds": 60.667608078000015,
+  "event": "start",
+  "layers": 1,
+  "out_dir": "/home/user/terrane/target/q2-work/light-256k-row",
+  "profile": "Q2 region",
+  "region_px": [
+   262144,
+   2048
+  ],
+  "res": 262144,
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 128
+ },
+ "done": {
+  "backend": "cpu",
+  "elapsed_s": 71.813365558,
+  "event": "done",
+  "fallbacks": 0,
+  "files": [
+   "height.r32"
+  ],
+  "manifest": "/home/user/terrane/target/q2-work/light-256k-row/manifest.json",
+  "message": null,
+  "notices": [
+   "Blur ran at 1/4 resolution: its halo is above 512 px"
+  ],
+  "out_dir": "/home/user/terrane/target/q2-work/light-256k-row",
+  "outcome": "complete",
+  "peak_scratch_bytes": 732924900,
+  "profile": "Q2 region",
+  "project": "N01 basic nodes",
+  "res": 262144,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 128,
+  "tiles_written": 128
+ },
+ "notices": [
+  "Blur ran at 1/4 resolution: its halo is above 512 px"
+ ],
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "name": "light-256k-row",
+ "manifest": {
+  "complete": true,
+  "tiles": 128,
+  "region": {
+   "h": 2048,
+   "origin_px": [
+    0,
+    0
+   ],
+   "px_m": 0.0625,
+   "w": 262144
+  },
+  "files": [
+   "height.r32"
+  ],
+  "backends": {
+   "0": "cpu",
+   "1": "cpu",
+   "10": "cpu",
+   "13": "cpu",
+   "2": "cpu",
+   "4": "cpu",
+   "5": "cpu",
+   "7": "cpu",
+   "8": "cpu",
+   "9": "cpu"
+  },
+  "fallbacks": [],
+  "devices": []
+ },
+ "values": {
+  "min": 368.1039733886719,
+  "max": 1734.844482421875,
+  "non_finite": 0,
+  "zero_jump_fraction": 0.0007730584279143444,
+  "distinct_per_row": 0.9864535331726074
+ },
+ "seams": {
+  "tile": 2048,
+  "lines": {
+   "pairs": 260096,
+   "mean_jump": 0.03204799179486403,
+   "mean_step": 4.95597954810135e-05,
+   "se_step": 9.278171115352924e-08,
+   "max_step": 0.0003662109375,
+   "non_finite": 0
+  },
+  "control": {
+   "pairs": 524288,
+   "mean_jump": 0.03561883931979537,
+   "mean_step": 4.995567724108696e-05,
+   "se_step": 6.549713838444813e-08,
+   "max_step": 0.00042724609375,
+   "non_finite": 0
+  },
+  "step_ratio": 0.992075339942587,
+  "step_z": -3.485771389022005,
+  "jump_ratio_vs_control": 0.8997483468545584,
+  "non_finite": 0,
+  "pass": true
+ },
+ "raw_blake2": "ca6dcff3bdf87cb16dd89ffcf8ee0a8d7aff6b4c09339f5ea605223281ddb381",
+ "windows": [
+  {
+   "centre_px": [
+    2048,
+    0
+   ],
+   "exit": 0,
+   "wall_s": 1.02,
+   "window_origin_px": [
+    0,
+    0
+   ],
+   "window_px": [
+    4096,
+    2048
+   ],
+   "max_abs": 0.0,
+   "max_rel_range": 0.0,
+   "rms": 0.0,
+   "rms_rel_range": 0.0,
+   "differing_px": 0,
+   "bit_equal": true,
+   "within_rule3": true
+  },
+  {
+   "centre_px": [
+    131072,
+    0
+   ],
+   "exit": 0,
+   "wall_s": 1.0,
+   "window_origin_px": [
+    129024,
+    0
+   ],
+   "window_px": [
+    4096,
+    2048
+   ],
+   "max_abs": 0.0,
+   "max_rel_range": 0.0,
+   "rms": 0.0,
+   "rms_rel_range": 0.0,
+   "differing_px": 0,
+   "bit_equal": true,
+   "within_rule3": true
+  },
+  {
+   "centre_px": [
+    260096,
+    0
+   ],
+   "exit": 0,
+   "wall_s": 0.97,
+   "window_origin_px": [
+    258048,
+    0
+   ],
+   "window_px": [
+    4096,
+    2048
+   ],
+   "max_abs": 0.0,
+   "max_rel_range": 0.0,
+   "rms": 0.0,
+   "rms_rel_range": 0.0,
+   "differing_px": 0,
+   "bit_equal": true,
+   "within_rule3": true
+  }
+ ],
+ "campaign_wall_s": 93.7,
+ "date_utc": "2026-12-23T14:50:27Z"
+}
