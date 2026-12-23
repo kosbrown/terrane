@@ -287,7 +287,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     },
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 400.0,
+        ns_per_px: 1300.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 16,
     },
     ..NodeSpec::new("water.water_bodies", "Water Bodies", "water")

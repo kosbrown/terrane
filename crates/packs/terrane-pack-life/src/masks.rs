@@ -44,7 +44,7 @@ pub static COLLECTOR_SPEC: NodeSpec = NodeSpec {
     ],
     outputs: &[OutputSpec::new("masks", "Masks", PortKind::Masks)],
     cost: NodeCost {
-        ns_per_px: 20.0,
+        ns_per_px: 8.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("life.mask_collector", "Mask Collector", "life")
@@ -116,7 +116,7 @@ pub static SPLIT_SPEC: NodeSpec = NodeSpec {
         "selected", "Selected", Scalar;
     ],
     cost: NodeCost {
-        ns_per_px: 40.0,
+        ns_per_px: 17.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 19,
     },
     ..NodeSpec::new("life.mask_split", "Mask Split", "life")

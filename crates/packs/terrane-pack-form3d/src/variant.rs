@@ -76,7 +76,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1100.0,
+        ns_per_px: 180.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 3,
     },
     ..NodeSpec::new("form3d.variant", "Variant", "form3d")

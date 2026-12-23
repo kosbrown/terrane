@@ -43,7 +43,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     locality: Locality::Halo,
     cost: NodeCost {
-        ns_per_px: 15.0,
+        ns_per_px: 25.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 2,
     },
     ..NodeSpec::new("datamaps.slope", "Slope", "datamaps")

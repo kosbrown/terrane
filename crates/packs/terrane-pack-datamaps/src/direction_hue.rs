@@ -39,7 +39,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Halo,
     cost: NodeCost {
-        ns_per_px: 40.0,
+        ns_per_px: 61.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("datamaps.direction_hue", "Direction Hue", "datamaps")

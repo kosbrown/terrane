@@ -170,7 +170,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 150.0,
+        ns_per_px: 370.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 3,
     },
     ..NodeSpec::new("rock.rock_masses", "Rock Masses", "rock")

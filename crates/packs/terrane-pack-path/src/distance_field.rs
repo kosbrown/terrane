@@ -43,7 +43,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     locality: Locality::Pointwise,
     cost: NodeCost {
-        ns_per_px: 30.0,
+        ns_per_px: 19.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 2,
     },
     ..NodeSpec::new("path.distance_field", "Distance Field", "path")

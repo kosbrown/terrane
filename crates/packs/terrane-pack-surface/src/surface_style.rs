@@ -102,7 +102,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     actions: ACTIONS,
     locality: Locality::Pull,
     primary: Some(("height", "height")),
-    cost: cost(800.0),
+    cost: cost(8900.0), // Q1b: measured, docs/perf/final/node-costs.json
     // 2: its Deposit Smooth stage has a bounded working area; the M2 contract verifier.
     impl_version: 2,
     // Volume rule: the Output-adjust group (HL18) would break it.

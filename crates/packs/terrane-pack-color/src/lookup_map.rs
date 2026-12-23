@@ -144,7 +144,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pointwise,
     context_inputs: &["x", "y"],
     cost: NodeCost {
-        ns_per_px: 10.0,
+        ns_per_px: 22.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("color.lookup_map", "Lookup Map", "color")

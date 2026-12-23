@@ -43,7 +43,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 40.0,
+        ns_per_px: 12.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("basic.blur", "Blur", "basic")

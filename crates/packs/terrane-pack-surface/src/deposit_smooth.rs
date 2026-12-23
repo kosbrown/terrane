@@ -79,7 +79,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     locality: Locality::Pull,
     primary: Some(("height", "height")),
-    cost: cost(60.0),
+    cost: cost(450.0), // Q1b: measured, docs/perf/final/node-costs.json
     // 2: the working area is bounded (MAX_MARGIN_PX); the M2 contract verifier.
     impl_version: 2,
     // Volume rule: the Output-adjust group (HL18) would break it.

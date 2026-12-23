@@ -45,7 +45,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 5.0,
+        ns_per_px: 15.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("basic.remap", "Remap", "basic")

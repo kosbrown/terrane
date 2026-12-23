@@ -161,7 +161,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     },
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 200.0,
+        ns_per_px: 24000.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 8,
     },
     impl_version: 1,

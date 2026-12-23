@@ -396,7 +396,7 @@ pub static CUT_SPEC: NodeSpec = NodeSpec {
     locality: GLOBAL,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 2_000.0,
+        ns_per_px: 8700.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 10,
     },
     // 2: the flow mask of a request finer than S upsamples ln(area) linearly.
