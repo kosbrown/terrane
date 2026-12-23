@@ -456,6 +456,15 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ),
     // Save as preset, Apply preset (HL2) and Replace with (HL13) are app menu commands.
     ("Node actions (new)", Target::App),
+    // GLB mesh (HL10): an option of the Output node's format.
+    (
+        "Output formats (new)",
+        Target::Nodes(&["basic.output"], None),
+    ),
+    // Copy and paste parameters, notes (HL13) and card previews (HL19): graph menu items.
+    ("Node menu items (new)", Target::App),
+    // The inspector's preset menu and the built-in preset names (HL2): app, not node options.
+    ("Preset menu (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
