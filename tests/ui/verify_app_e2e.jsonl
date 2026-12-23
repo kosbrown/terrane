@@ -80,6 +80,12 @@
 {"key": "Escape"}
 {"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": false}}, "timeout": 5}
 {"assert": {"state": "/selection/primary", "eq": 1}}
+{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"click": {"label": "Compute", "role": "button"}}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/settings/page", "eq": "performance"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
 {"key": "Ctrl+1"}
 {"wait": {"idle": true}, "timeout": 60}
 {"screenshot": "verify_app_e2e.png"}

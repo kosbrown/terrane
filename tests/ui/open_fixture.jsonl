@@ -57,13 +57,8 @@
 {"wait": {"until": {"target": {"label": "Pin", "role": "toggle"}, "selected": true}}, "timeout": 5}
 {"click": {"label": "Pin", "role": "toggle"}}
 {"wait": {"until": {"target": {"label": "Pin", "role": "button"}}}, "timeout": 5}
-{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"caption": "The compute chip (Settings > Performance: verify_app_e2e.jsonl, full app only)", "seconds": 2}
 {"assert": {"all": [{"state": "/panels/statusbar/compute", "contains": "thread"}, {"state": "/panels/statusbar/fallback", "eq": false}, {"label": "Compute", "role": "button"}]}}
-{"click": {"label": "Compute", "role": "button"}}
-{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
-{"assert": {"state": "/panels/settings/page", "eq": "performance"}}
-{"key": "Escape"}
-{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
 {"caption": "Help > Welcome, then the three tips", "seconds": 2}
 {"click": {"label": "Help", "role": "menu_button"}}
 {"wait": {"until": {"label": "Welcome", "role": "menu_item"}}, "timeout": 5}
