@@ -329,7 +329,9 @@ fn info_and_exit_codes() {
     assert_eq!(run(&["eval"]).status.code(), Some(1));
     assert_eq!(run(&["no-such-command"]).status.code(), Some(1));
     assert_eq!(run(&["--help"]).status.code(), Some(0));
-    // stubs exit 1 and name their package (`gpu info` was one until GP6 built it)
+    // `export tempestarium` (X1, a stub until M4) writes its three files
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().display().to_string();
     let r = run(&[
         "export",
         "tempestarium",
@@ -337,10 +339,15 @@ fn info_and_exit_codes() {
         "--node",
         "0",
         "--out",
-        "unused",
+        &out,
     ]);
-    assert_eq!(r.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&r.stderr).contains("X1"));
+    assert_eq!(
+        r.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    assert!(dir.path().join("tempestarium-height.png").is_file());
     // bad input file
     let r = run(&[
         "eval",
