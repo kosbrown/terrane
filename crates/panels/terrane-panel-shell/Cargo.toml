@@ -18,3 +18,7 @@ egui.workspace = true
 terrane-panel-sidebar.workspace = true
 terrane-panel-build.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+terrane-nodes.workspace = true
+tempfile.workspace = true
