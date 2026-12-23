@@ -7,9 +7,10 @@ You colour it, light it and export it at sizes from 1K up to 256K.
 
 Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D viewport uses wgpu.
 
-> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell), **M2** (node packs) and
-> **M2.5** (refinements) are built and merged. The app opens a project, edits it with undo and shows it
-> in the 3D viewport. It has 84 real nodes in 19 packs. The next milestone is M3 (builds and export).
+> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell), **M2** (node packs),
+> **M2.5** (refinements) and **M3** (build, render, polish) are built and merged. The app opens a project,
+> edits it with undo, shows it in the 3D viewport and builds it to files. It has 96 nodes in 20 packs.
+> The next milestone is M4 "Proof and delivery".
 > See [Status](#status) and [`devlog.md`](devlog.md).
 
 ## What Terrane will do
@@ -44,9 +45,23 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 | **M1** | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | **Built and merged** (PR #3; [report](docs/dev/m1-report.md)) |
 | **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** (PR #4; [report](docs/dev/m2-report.md)) |
 | **M2.5** | Refinements: new nodes and options from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md), two app fixes | **Built and merged** (PR #5; [report](docs/dev/m25-report.md), [clean-code report](docs/dev/cleanup-report.md)) |
-| M3 | Build pipeline: tiled builds up to 256K, export, render, GPU benchmark | Planned |
-| M4 | Delivery: packaging for Linux, Tempestarium export | Planned |
+| **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** (PR #7; [report](docs/dev/m3-report.md)) |
+| M4 | Proof and delivery: measured speeds, scale tests, templates, packaging for Linux, Tempestarium export | Active, next |
 | M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
+
+### What M3 adds
+
+| Area | Change |
+|---|---|
+| Build pipeline | `terrane build` and the **Build** tab build a project to files. A build has a plan with a time, memory and disk estimate. It runs in tiles, can be cancelled and resumes after a stop. Seed variants come in one build. |
+| Exports | PNG, TIFF and BigTIFF, EXR, RAW, WebP, tile sets, splat maps for game engines, normal maps, and OBJ, PLY and GLB meshes (an adaptive mesh with fewer triangles on flat ground) |
+| Render pack | A new pack **render** with **Light Bake** and **Camera View**: sun, sky light, soft shadows, fog and haze. `terrane render` renders from the command line. |
+| New nodes | **Coastline Shaper**, **Branching Gullies**, **Point Stamp**, **Seamless Tile**, **Gradient Blend**, **Cliff Boost**, **Switch**, **Wire Point**, **Send**, **Receive**; four new Noise kinds; uplift and random receivers in Hydraulic Erosion |
+| App polish | A Settings window, per-node presets, node time on the cards, previews on the cards, node notes, copy and paste of parameters, histograms on range sliders, an accessibility pass |
+| GPU | A GPU kernel for Occlusion, `terrane gpu` commands and a GPU benchmark |
+
+Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md).
+For example, real node chains use more memory than the budget at large sizes.
 
 ### What M2.5 adds
 
@@ -66,7 +81,7 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 
 All new ideas are written from published papers only. No code or text of other products is used (clean room).
 
-All node names, the M2.5 names included, are approved ([`docs/names.md`](docs/names.md)).
+All node names, the M2.5 and M3 names included, are approved ([`docs/names.md`](docs/names.md)).
 The plan with the state of every work package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html).
 
 ## Architecture
