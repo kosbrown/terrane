@@ -288,13 +288,12 @@ Full report: [`docs/verification.md`](docs/verification.md) (scale tests, Q2) an
 ## Feature status
 
 From [`docs/features.toml`](docs/features.toml) (one row per feature of the plan's coverage
-matrix, with the tests that prove it). 112 rows: **98 proved** (64 in full, 34 in a reduced v1
-form), **4 v1 rows not proved yet**, 10 planned for later.
+matrix, with the tests that prove it). 112 rows: **99 proved** (65 in full, 34 in a reduced v1
+form), **3 v1 rows not proved yet**, 10 planned for later.
 
 | v1 feature not proved yet | Why |
 |---|---|
 | Large terrain builds up to 256K (two rows) | No complete 256K build was run; sparse blocks and one tile row are proved (above). |
-| Export for Tempestarium | The CLI command is built and tested (M4, X1); the Output preset with its Build notices is not built yet. |
 | GPU benchmark on the user's machine | The commands exist and are tested on lavapipe; one user report so far. |
 
 Reduced in v1 (proved in the reduced form): hydraulic erosion, rivers, dunes, roads, surfacing,
