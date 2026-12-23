@@ -21,6 +21,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 terrane-pack-trial.workspace = true
+# the drop test needs the real Import node
+terrane-pack-import.workspace = true
 terrane-panel-graph.workspace = true
 tempfile.workspace = true
 # Screenshots through kittest's renderer trait with K1's CPU renderer (no wgpu in this crate).

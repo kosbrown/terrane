@@ -46,7 +46,14 @@ pub fn with_heights(w: &WorldInfo, lo: f32, hi: f32) -> WorldInfo {
     n
 }
 
-fn number(ui: &mut Ui, label: &str, v: &mut f64, speed: f64, suffix: &str) -> egui::Response {
+/// A labelled number field (AccessKit name and HitRegistry entry `label`).
+pub(crate) fn number(
+    ui: &mut Ui,
+    label: &str,
+    v: &mut f64,
+    speed: f64,
+    suffix: &str,
+) -> egui::Response {
     let r = ui.add_sized(
         vec2(110.0, metrics::CONTROL_HEIGHT_DENSE),
         DragValue::new(v)

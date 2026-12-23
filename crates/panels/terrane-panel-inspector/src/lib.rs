@@ -8,6 +8,7 @@
 //! - [`adjust_group`]: the collapsed "Adjust" group of the Node tab (HL18).
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
+//! - [`import_settings`]: "Import settings" and the "Refine" chips of an Import node (M4).
 //! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
 //!   Paste value.
 //! - [`model`]: what is shown, without egui (widget per kind, groups, visibility, resolution
@@ -23,11 +24,14 @@
 //! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
 //! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`,
 //! `histogram` (`null`, or `bins`, `counts`, `values`, `min`, `max`, `res` and `busy`),
-//! `presets` (`built_in`, `user`, `warnings`, `notice`, `sheet`, `folder`).
+//! `presets` (`built_in`, `user`, `warnings`, `notice`, `sheet`, `folder`), and for an Import
+//! node `import_settings` (`file`, `facts`, `pixel_m`, `world`, `low`, `high`, `follows`,
+//! `eight_bit`, `highlight`) and `refine` (`kind`, `label`, `added`, `node` per chip).
 
 pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
+pub mod import_settings;
 pub mod input_histogram;
 pub mod model;
 pub mod node_tab;

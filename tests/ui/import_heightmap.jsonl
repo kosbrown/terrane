@@ -1,0 +1,99 @@
+# M4 guide, Import heightmap command and Refine chips (docs/dev/m4/guide-and-import-design.md,
+# parts A and B). Ctrl+Shift+I opens the file browser "Import heightmap" (Escape closes it). The
+# Imported Heightmap sample (16-bit PNG) on the empty document makes a starter document: Import,
+# Palette Map and two Outputs, the Import node selected with "Import settings" outlined, the
+# coloured 3D view of the height Output. Refine chips insert ready-wired nodes in the fixed chain
+# order (Hydraulic Erosion first, then Blur goes before it); each chip is one undo step. Then an
+# 8-bit PNG and a 16-bit PNG are added to the open document through the ask sheet and with
+# `into: add`, and a raw r16 file with a sidecar becomes a new document after "Discard changes".
+# Light and dark screenshots. Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Ctrl+Shift+I opens the Import heightmap browser", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Welcome to Terrane", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"key": "Escape", "comment": "ends the first-start tips, if any"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"key": "Ctrl+Shift+I"}
+{"wait": {"until": {"label": "Import heightmap", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/import/dialog", "eq": true}, {"label": "Import", "role": "button"}]}}
+{"wait": {"frames": 10}}
+{"screenshot": "import_browser.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/import/dialog", "eq": false}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 0}, {"not": {"label": "Import heightmap", "role": "sheet"}}]}}
+{"caption": "A 16-bit PNG on the empty document makes a starter document", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${fixtures}/../../assets/templates/imported-heightmap.files/heightmap.png", "into": "ask"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "new"}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 16}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 3}, {"state": "/panels/graph/frames", "eq": 3}, {"state": "/history/can_undo", "eq": false}, {"state": "/panels/inspector/type", "eq": "import.import"}, {"state": "/panels/inspector/import_settings/highlight", "eq": true}, {"state": "/panels/inspector/import_settings/pixel_m", "eq": 8.0}, {"state": "/panels/inspector/import_settings/world/0", "eq": 4096.0}, {"state": "/panels/inspector/import_settings/high", "eq": 400.0}, {"state": "/panels/inspector/import_settings/follows", "eq": true}, {"state": "/panels/inspector/import_settings/eight_bit", "eq": false}]}}
+{"assert": {"all": [{"label": "Import settings", "pane": "inspector"}, {"label": "Pixel size", "role": "number_field"}, {"label": "Import high height", "role": "number_field"}, {"label": "Refine", "pane": "inspector"}, {"label": "Palette Map", "role": "button", "pane": "inspector"}, {"target": {"label": "Palette Map", "role": "button", "pane": "inspector"}, "value": "Added"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/view/layers/shape", "eq": true}]}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"frames": 3}}
+{"screenshot": "starter_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "starter_light.png"}
+{"action": "view.theme"}
+{"caption": "Refine chips add ready-wired nodes in a fixed order", "seconds": 2}
+{"click": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 10}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}, {"state": "/panels/inspector/type", "eq": "import.import"}, {"state": "/panels/inspector/refine/2/added", "eq": true}]}}
+{"click": {"label": "Blur", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 10}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"state": "/history/undo_label", "eq": "Add Blur"}, {"state": "/panels/inspector/refine/0/added", "eq": true}, {"state": "/panels/inspector/refine/1/added", "eq": false}, {"target": {"label": "Blur", "role": "button", "pane": "inspector"}, "value": "Added"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"screenshot": "refined_dark.png"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 10}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 3}, {"state": "/history/can_undo", "eq": false}]}}
+{"action": "edit.redo"}
+{"action": "edit.redo"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 10}
+{"assert": {"state": "/history/undo_label", "eq": "Add Blur"}}
+{"caption": "An 8-bit PNG is added to the open document", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m4/import/terraces8.png", "into": "ask"}}
+{"wait": {"until": {"state": "/panels/import/asking", "eq": true}}, "timeout": 60}
+{"wait": {"until": {"label": "Add to this document", "role": "button"}}, "timeout": 10}
+{"assert": {"all": [{"label": "Import heightmap", "role": "sheet"}, {"label": "New document", "role": "button"}]}}
+{"wait": {"frames": 10}}
+{"screenshot": "ask_sheet.png"}
+{"click": {"label": "Add to this document", "role": "button"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "added"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 8}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 8}, {"state": "/history/len", "eq": 3}, {"state": "/history/undo_label", "eq": "Import terraces8.png"}, {"state": "/panels/inspector/type", "eq": "import.import"}, {"state": "/panels/inspector/import_settings/facts/size_px", "eq": [256, 192]}, {"state": "/panels/inspector/import_settings/eight_bit", "eq": true}, {"state": "/panels/inspector/import_settings/follows", "eq": false}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/color", "eq": true}]}}, "timeout": 900}
+{"screenshot": "added_8bit_dark.png"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 10}
+{"action": "edit.redo"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 10}
+{"caption": "A 16-bit PNG is added without a question", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m2/N09-files/heightmap16.png", "into": "add"}}
+{"wait": {"until": {"state": "/panels/import/last/path", "contains": "heightmap16.png"}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/import/last/outcome", "eq": "added"}, {"state": "/panels/import/asking", "eq": false}, {"state": "/doc/nodes", "eq": 10}, {"state": "/history/undo_label", "eq": "Import heightmap16.png"}]}}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 16}}, "timeout": 60}
+{"caption": "A raw r16 file with a sidecar becomes a new document", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m4/import/island.r16", "into": "new"}}
+{"wait": {"until": {"state": "/panels/import/discarding", "eq": true}}, "timeout": 60}
+{"wait": {"until": {"label": "Discard changes", "role": "button"}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"state": "/panels/import/last/path", "contains": "island.r16"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 16}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/import/last/outcome", "eq": "new"}, {"state": "/doc/nodes", "eq": 4}, {"state": "/history/can_undo", "eq": false}, {"state": "/panels/inspector/import_settings/facts/size_px", "eq": [128, 128]}, {"state": "/panels/inspector/import_settings/pixel_m", "eq": 16.0}, {"state": "/panels/inspector/import_settings/world/0", "eq": 2048.0}, {"state": "/panels/inspector/import_settings/low", "eq": -40.0}, {"state": "/panels/inspector/import_settings/high", "eq": 1200.0}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "raw_r16_light.png"}
+{"action": "view.theme"}
+{"dump_ui": "import_heightmap.json"}

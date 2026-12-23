@@ -1,0 +1,10 @@
+{
+  "format": "r16",
+  "width": 128,
+  "height": 128,
+  "byte_order": "little",
+  "row_order": "north_first",
+  "min": -40.0,
+  "max": 1200.0,
+  "px_m": 16.0
+}

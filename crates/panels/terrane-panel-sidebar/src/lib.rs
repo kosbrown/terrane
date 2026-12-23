@@ -9,12 +9,15 @@
 //! - [`StatusBarPanel`]: the status bar with the compute chip and the keys of the focused pane;
 //!   it hosts the window overlays: the Welcome sheet, coach marks and file drop.
 //! - [`WelcomeInbox`]: the panel id `welcome` that Help > Welcome is forwarded to.
+//! - [`ImportFlowPanel`]: the panel id `import`, the Import heightmap command (file browser,
+//!   new-or-add sheet, starter document).
 //!
 //! Hosts put these panels in place of the A0 shell's toolbar, sidebar and status bar with
 //! [`with_shell`] (or take them all from [`panels`]).
 
 pub mod coach;
 pub mod drop;
+pub mod import_flow;
 pub mod library;
 pub mod nodes_tab;
 pub mod outline;
@@ -31,22 +34,25 @@ pub mod welcome;
 use terrane_app_core::panel::Panel;
 
 pub use sidebar::{SidebarPanel, SidebarTab};
+pub use import_flow::ImportFlowPanel;
 pub use statusbar::{StatusBarPanel, WelcomeInbox};
 pub use toolbar::ToolbarPanel;
 
-/// The panels of this crate: toolbar, sidebar, status bar and the Welcome inbox.
+/// The panels of this crate: toolbar, sidebar, status bar, the Welcome inbox and the import
+/// controller.
 pub fn panels() -> Vec<Box<dyn Panel>> {
     vec![
         Box::new(ToolbarPanel::new()),
         Box::new(SidebarPanel::new()),
         Box::new(StatusBarPanel::new()),
         Box::new(WelcomeInbox),
+        Box::new(ImportFlowPanel::new()),
     ]
 }
 
 /// `panels` with this crate's toolbar, sidebar and status bar in place of the panels with the
-/// same ids (the A0 shell's look-alikes), keeping the order; the Welcome inbox is added after
-/// the status bar. Panels this crate does not provide are kept as they are.
+/// same ids (the A0 shell's look-alikes), keeping the order; the Welcome inbox and the import
+/// controller are added after them. Panels this crate does not provide are kept as they are.
 pub fn with_shell(panels: Vec<Box<dyn Panel>>) -> Vec<Box<dyn Panel>> {
     let mut mine = self::panels();
     let mut out: Vec<Box<dyn Panel>> = Vec::with_capacity(panels.len() + 1);
@@ -73,13 +79,16 @@ mod tests {
         let before = ids(&shell);
         let v = with_shell(shell);
         let after = ids(&v);
-        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(after.len(), before.len() + 2);
         assert_eq!(&after[..before.len()], &before[..]);
-        assert_eq!(after.last(), Some(&PanelId("welcome")));
+        assert_eq!(
+            &after[before.len()..],
+            &[PanelId("welcome"), PanelId("import")]
+        );
         let side = v.iter().find(|p| p.id() == PanelId("sidebar")).unwrap();
         assert_eq!(side.title(), "Library");
-        assert_eq!(ids(&panels()).len(), 4);
+        assert_eq!(ids(&panels()).len(), 5);
         // no shell: everything of this crate is added
-        assert_eq!(ids(&with_shell(Vec::new())).len(), 4);
+        assert_eq!(ids(&with_shell(Vec::new())).len(), 5);
     }
 }

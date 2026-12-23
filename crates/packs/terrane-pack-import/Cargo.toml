@@ -21,6 +21,7 @@ terrane-testkit.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
+png.workspace = true
 # test-only: the fixture project's heightmap and terrain come from basic.noise
 terrane-pack-basic.workspace = true
 

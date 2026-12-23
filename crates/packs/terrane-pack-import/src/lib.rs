@@ -9,11 +9,13 @@
 //!
 //! Modules: [`import`] (the node, its parameters and the action "Make paths from SVG"),
 //! [`place`] (fit and 2D transform), [`raster`] (image planes, deband, reading levels,
-//! sampler) and [`mesh`] (orientation and top-down rasterisation).
+//! sampler), [`mesh`] (orientation and top-down rasterisation) and [`probe`] (the file facts the
+//! app's Import heightmap command reads before it imports).
 
 pub mod import;
 pub mod mesh;
 pub mod place;
+pub mod probe;
 pub mod raster;
 
 use terrane_core::registry::Registry;

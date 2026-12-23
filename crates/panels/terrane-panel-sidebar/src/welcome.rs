@@ -9,13 +9,14 @@ use std::path::PathBuf;
 
 use egui::{Context, Ui, Vec2};
 use terrane_app_core::action::Action;
-use terrane_app_core::panel::{AppCtx, PanelId};
+use terrane_app_core::import::ImportInto;
+use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
+use crate::import_flow::{IMPORT_ID, ImportRequest};
 use crate::templates::{self, Catalog, TemplateEntry};
 use crate::templates_ui::{Opener, grid};
 use crate::util::{RowSpec, caption, note, row};
@@ -190,17 +191,15 @@ impl Welcome {
                 Some(Closed::ByUser)
             }
             Some(1) => {
-                if cx.app.has_panel(PanelId("files")) {
-                    cx.app.queue(Action::Import);
-                    self.open = false;
-                    Some(Closed::ByUser)
-                } else {
-                    cx.app.toast(
-                        Status::Info,
-                        "Import heightmap: Not available yet. The Import node arrives with the import pack.",
-                    );
-                    None
-                }
+                // from the Welcome sheet an import always makes a new document
+                cx.app.queue(Action::Panel(
+                    IMPORT_ID,
+                    Box::new(ImportRequest {
+                        into: ImportInto::New,
+                    }),
+                ));
+                self.open = false;
+                Some(Closed::ByUser)
             }
             Some(2) => open_template_now(self, cx, &entries),
             _ if open_template => open_template_now(self, cx, &entries),

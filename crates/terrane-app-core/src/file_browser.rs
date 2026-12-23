@@ -226,6 +226,8 @@ pub struct FileBrowser {
     listed: Option<(PathBuf, bool)>,
     error: Option<String>,
     confirm_replace: Option<PathBuf>,
+    /// The label of the confirm button when it is not the mode's own (Import).
+    confirm_label: Option<String>,
 }
 
 impl FileBrowser {
@@ -243,6 +245,7 @@ impl FileBrowser {
             listed: None,
             error: None,
             confirm_replace: None,
+            confirm_label: None,
         }
     }
 
@@ -266,6 +269,12 @@ impl FileBrowser {
     /// Replace the title.
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
+        self
+    }
+
+    /// Replace the label of the confirm button ("Import" in place of "Open").
+    pub fn with_confirm(mut self, label: impl Into<String>) -> Self {
+        self.confirm_label = Some(label.into());
         self
     }
 
@@ -489,7 +498,11 @@ impl FileBrowser {
         }
     }
 
-    fn confirm_label(&self) -> &'static str {
+    /// The label of the confirm button.
+    pub fn confirm_label(&self) -> &str {
+        if let Some(l) = &self.confirm_label {
+            return l;
+        }
         match self.mode {
             BrowserMode::Open => "Open",
             BrowserMode::Save => "Save",
@@ -987,6 +1000,9 @@ mod tests {
         let d = tree();
         let mut b = FileBrowser::choose_folder(d.path()).with_title("Output folder");
         assert_eq!(b.title(), "Output folder");
+        assert_eq!(b.confirm_label(), "Choose");
+        let import = FileBrowser::open_file(d.path()).with_confirm("Import");
+        assert_eq!(import.confirm_label(), "Import");
         b.refresh(false);
         assert_eq!(names(&b), ["Alpha", "beta"]);
         assert_eq!(

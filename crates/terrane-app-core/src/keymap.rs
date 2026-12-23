@@ -114,6 +114,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Ctrl+O", "file.open"),
     ("Ctrl+S", "file.save"),
     ("Ctrl+Shift+S", "file.save_as"),
+    ("Ctrl+Shift+I", "file.import"),
     ("Ctrl+Q", "file.quit"),
     ("Ctrl+Z", "edit.undo"),
     ("Ctrl+Shift+Z", "edit.redo"),
@@ -345,6 +346,20 @@ mod tests {
             repeat: false,
             modifiers: m,
         }
+    }
+
+    #[test]
+    fn ctrl_shift_i_imports_a_heightmap_anywhere() {
+        let k = Keymap::new();
+        let chord = [key(Key::I, Modifiers::CTRL | Modifiers::SHIFT)];
+        for pane in ["viewport", "editor", "inspector"] {
+            let cx = KeyContext {
+                typing: true,
+                pane: Some(pane),
+            };
+            assert_eq!(k.actions_for(&chord, cx), vec!["file.import"], "{pane}");
+        }
+        assert_eq!(k.shortcut_text("file.import").as_deref(), Some("Ctrl+Shift+I"));
     }
 
     #[test]

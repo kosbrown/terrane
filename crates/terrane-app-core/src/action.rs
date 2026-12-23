@@ -17,6 +17,7 @@ use terrane_core::params::ParamValue;
 
 use crate::dispatch::Outcome;
 use crate::edits::Transaction;
+use crate::import::ImportInto;
 use crate::panel::PanelId;
 use crate::state::AppState;
 use crate::state::prefs::Prefs;
@@ -132,9 +133,14 @@ pub const ACTIONS: &[ActionInfo] = &[
     a("file.revert", "Revert", F, "Throw away unsaved changes."),
     a(
         "file.import",
-        "Import...",
+        "Import heightmap...",
         F,
-        "Import an image or mesh as a node.",
+        "Make a terrain from a height image or a mesh.",
+    ),
+    x(
+        "file.import_path",
+        "Import file",
+        "Import the file at a path: `into` is new, add or ask.",
     ),
     a("file.export", "Export...", F, "Export the viewed output."),
     x("file.recover", "Recover", "Open an autosave."),
@@ -556,6 +562,11 @@ pub enum Action {
     SaveTo(PathBuf),
     Revert,
     Import,
+    /// Import the file at `path` (the step after the Import heightmap dialog).
+    ImportPath {
+        path: PathBuf,
+        into: ImportInto,
+    },
     Export,
     Recover(PathBuf),
     Close,
@@ -674,6 +685,7 @@ impl Action {
             SaveTo(_) => "file.save_to",
             Revert => "file.revert",
             Import => "file.import",
+            ImportPath { .. } => "file.import_path",
             Export => "file.export",
             Recover(_) => "file.recover",
             Close => "file.close",
@@ -815,6 +827,15 @@ impl Action {
             "file.save_to" => SaveTo(string("path")?.into()),
             "file.revert" => Revert,
             "file.import" => Import,
+            "file.import_path" => ImportPath {
+                path: string("path")?.into(),
+                into: match opt_string("into") {
+                    None => ImportInto::Ask,
+                    Some(i) => ImportInto::parse(&i).ok_or(
+                        "action `file.import_path`: `into` must be new, add or ask",
+                    )?,
+                },
+            },
             "file.export" => Export,
             "file.recover" => Recover(string("path")?.into()),
             "file.close" => Close,
@@ -986,6 +1007,7 @@ mod tests {
     fn actions_with_arguments_parse() {
         let cases = [
             ("file.open_path", json!({"path": "/a.terrane"})),
+            ("file.import_path", json!({"path": "/h.png", "into": "new"})),
             ("file.open_recent", json!({"index": 0})),
             ("file.save_to", json!({"path": "/a.terrane"})),
             ("file.recover", json!({"path": "/a.terrane"})),
@@ -1040,6 +1062,7 @@ mod tests {
                 json!({"node": 1, "param": "p", "value": {"Nope": 1}}),
             ),
             ("view.camera_preset", json!({"preset": 300})),
+            ("file.import_path", json!({"path": "/h.png", "into": "maybe"})),
             ("edit.apply", Value::Null),
             ("panel", Value::Null),
             ("x.y", Value::Null),
