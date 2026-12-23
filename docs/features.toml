@@ -678,9 +678,9 @@ status = "v1"
 packages = "X1"
 parts = "Tempestarium export preset and CLI command: 1000 x 1000 8-bit heightmap plus settings file"
 proof = "not proved"
-evidence_tests = []
-evidence_reports = []
-note = "Packages not merged yet: X1."
+evidence_tests = ["terrane-cli::exports_three_files_that_read_back_like_the_terrain", "terrane-cli::exports_are_equal_byte_for_byte", "terrane-cli::sea_level_comes_from_the_flag_then_water_bodies_then_the_world"]
+evidence_reports = ["handoff/X1.md"]
+note = "Partly built in M4 (X1 partial): the CLI command terrane export tempestarium writes the 1000 x 1000 heightmap and the settings files with the warnings; the Output preset with its Build notices is not built, so the feature stays not proved."
 
 [[feature]]
 group = "Added by the user"
@@ -1212,10 +1212,10 @@ status = "v1"
 packages = "HL25"
 milestone = "M4"
 parts = "Output format .usda"
-proof = "not proved"
-evidence_tests = []
-evidence_reports = []
-note = "Packages not merged yet: HL25."
+proof = "proved"
+evidence_tests = ["terrane-core::the_written_stage_parses_and_holds_every_prim", "terrane-core::the_terrain_round_trips_against_the_glb_mesh_exporter", "terrane-core::threads_one_and_four_write_the_same_bytes", "terrane-core::a_bare_scene_has_terrain_and_a_grey_material_only"]
+evidence_reports = ["handoff/HL25.md"]
+note = "Output layout USD scene writes one .usda stage: the adaptive mesh with a UsdPreviewSurface material, the points wired into Points (as Points prims) and the curves wired into Curves (BasisCurves); Z up or Y up. No binary .usdc writer."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
