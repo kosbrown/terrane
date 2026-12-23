@@ -1,6 +1,6 @@
-# Terrane: build plan (M0, M1, M2 and M2.5 are built; M3 is active)
+# Terrane: build plan (M0, M1, M2, M2.5 and M3 are built; M4 is active)
 
-## Status on 2026-12-22
+## Status on 2026-12-23
 
 | Milestone | Title | State | Merged | Report |
 |---|---|---|---|---|
@@ -9,16 +9,17 @@
 | M1 | App shell | **Built and merged** | PR #3, merge 6d5d571, 2026-12-19 | [`dev/m1-report.md`](dev/m1-report.md) |
 | M2 | Node packs and tools | **Built and merged** | PR #4, merge 47b611b, 2026-12-20 | [`dev/m2-report.md`](dev/m2-report.md) |
 | M2.5 | Refinements (approved ideas of 2026-12-20) | **Built and merged** | PR #5, merge 5dcad3b, 2026-12-21 | [`dev/m25-report.md`](dev/m25-report.md) |
-| M3 | Build, render, polish | **Active** | - | written at the merge |
-| M4 | Proof and delivery | Planned | - | - |
+| M3 | Build, render, polish | **Built and merged** | PR #7, merge 9c0c74f, 2026-12-23 | [`dev/m3-report.md`](dev/m3-report.md) |
+| M4 | Proof and delivery | **Active** | - | written at the merge |
 | M5 | End phase (after delivery) | Planned | - | - |
 
 - **M0** (22 packages, the gate G1 included): exit check `cargo xtask ci --full` 901 passed, 0 failed; ThreadSanitizer 0 reports. The node contract and GPU contract part A are frozen. The user approved all names on 2026-12-18 (gate G1).
 - **M1** (13 packages, GP1b and the deferred light rows of Q1a included): 1465 tests passed; 28 of 28 UI script runs ok.
 - **M2** (26 packages): 74 nodes in 19 packs (N01-N19), V2, A8, A10, GP2, GP3, GP4a, GP4b. `cargo xtask ci --all`: 2272 passed, 0 failed, 17 ignored. Full-tier conformance: 19 of 19 packs. Rule 12 GPU parity: 3 of 3 kernels on lavapipe. N14 (ice) is in the reduced v1 form of 3.14, not cut. Known issues: section 9 of the M2 report. At the merge the lead fixed the River Channel floodplain seams (review idea R1, River Channel `impl_version` 2).
 - **M2.5** (16 packages: HG2, HR2-HR14, HA1, HA2): 84 nodes in 19 packs (10 new nodes and many new options). `cargo xtask ci --all` after the clean-code work: 2571 passed, 0 failed, 30 ignored. Full-tier conformance: 30 of 30 tests in 6 packs. Rule 12 GPU parity of the noise kernel: 3 of 3. The user approved all names on 2026-12-21 (gate HG2); the strict names check passes. Also merged with M2.5 (not packages): the Topographic display mode of the viewport (`dev/handoff/topographic.md`), one fixed colour per class for class maps (commit d60f61b), and a clean-code refactor of every crate with no change of results ([`dev/cleanup-report.md`](dev/cleanup-report.md)). Known issues: section 9 of the [M2.5 report](dev/m25-report.md). The old `viewport_presets_golden` UI goldens still show the removed box walls (the re-bless waits for the user). The UI scripts `open_fixture` and `verify_app_e2e` expect `trial.blur` first in the search.
-- **Not fully as planned** (details in the `statusNote` of each package in the JSON): N14 reduced v1 form; N12 routes an unguided river along the main drainage stem and does not carve streams; N15 Mask Collector has six fixed Masks inputs (not variadic); GP4a checked the 4096 tiled build in its nearest form (no build driver before B4); Q1a measured the light kernels later (Q1a-light, M1); P0 is `docs/plan.html`, not `docs/plan/index.html`. M2.5: each package lists its deviations in its `statusNote` (for example, HR7 fades octaves between 1 px and 2 px, not 2 px and 4 px; HR6 adds a Scale parameter to Landform Classes; HA2 lets Ctrl - zoom the graph).
-- **What is next:** M3 (Build, render, polish) is active: B2, B3, B4, A9, L2, N20, A11, GP5, GP6, HL1-HL22 and HL28 (section 6). M4 and M5 stay planned. No gate is open. Changes reach `main` only by merged pull requests (user rule of 2026-12-22, "merge only").
+- **M3 merged (PR #7, merge 9c0c74f, 2026-12-23).** 32 packages: the build pipeline (B2, B3, B4, A9), light and rendering (L2, N20), the GPU work (GP5, GP6), the shell polish (A11) and the ideas HL1-HL22 and HL28. 96 nodes in 20 packs (the new pack is `render`). A project builds to files from the CLI (`terrane build`) and from the Build tab: PNG, TIFF, EXR, RAW, WebP, tile sets, splat maps, normal maps, OBJ, PLY and GLB meshes. `cargo xtask ci --all` (quick tier): 3212 passed, 4 failed, 44 ignored; the 4 failures pass when run again (3 timing bounds under machine load, 1 test race fixed in da7fa19). Full-tier conformance: 34 of 34 tests in 7 packs. Rule 12 on lavapipe: 4 of 4 (noise 3, horizon scan 1). UI scripts: 62 of 64 runs pass after one rerun (`viewport_presets_golden` fails on its old goldens, as in M2.5). No `impl_version` was raised; no golden was re-blessed with a changed image. The user approved the 7 proposed M3 name rows on 2026-12-23 (commit 8ced94e); the strict names check passes. Open items and known issues: section 10 of the [M3 report](dev/m3-report.md); the largest are memory above the budget for real chains (the alpine chain does not build at 4096 on this machine), a time estimate 2x to 25x too low, and GPU items that need a real GPU.
+- **Not fully as planned** (details in the `statusNote` of each package in the JSON): N14 reduced v1 form; N12 routes an unguided river along the main drainage stem and does not carve streams; N15 Mask Collector has six fixed Masks inputs (not variadic); GP4a checked the 4096 tiled build in its nearest form (no build driver before B4); Q1a measured the light kernels later (Q1a-light, M1); P0 is `docs/plan.html`, not `docs/plan/index.html`. M2.5: each package lists its deviations in its `statusNote` (for example, HR7 fades octaves between 1 px and 2 px, not 2 px and 4 px; HR6 adds a Scale parameter to Landform Classes; HA2 lets Ctrl - zoom the graph). M3: each package lists its deviations in its `statusNote` (for example, A9 draws the build region on its own area map; N20 Camera View bakes inside Render; HL14 nodes carry heights only; HL7 uses the paper only, the licence of its reference shader stays unconfirmed).
+- **What is next:** M4 (Proof and delivery) is active: Q1b, Q2, D3, Q3, R1, D1, D2, X1, HL24 and HL25 (section 6). M5 stays planned. No gate is open. Changes reach `main` only by merged pull requests (user rule of 2026-12-22, "merge only").
 - Measured numbers so far: `docs/perf/m0` (Q1a, Q1a-light). Every other time, memory size and frame rate in this plan is still an estimate until Q1b.
 
 Terrane is an original native Linux desktop app for procedural terrain design: Rust (cargo 1.97), eframe/egui with the wgpu backend, a wgpu 3D viewport, multithreaded CPU evaluation (rayon) for every node (section 2.9), and optional GPU compute kernels (wgpu compute shaders) for selected nodes (section 2.10). Every run time, memory size and frame rate in this plan is an estimate unless it names a measurement. Package Q1a measured the core and light kernels after M0 and M1 (`docs/perf/m0`); Q1b replaces the other estimates with measurements.
@@ -935,7 +936,9 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 
 **The `workPackages` list in the JSON part of this plan is the only source for ownership, dependencies and definitions of done.** The table below is a summary of it.
 
-**State on 2026-12-22:** P0, G1, M0, M1, M2 and M2.5 are done (built and merged); I0 is a standing role; M3 is active; M4 and M5 are planned. The Status column below says this per row; the JSON has `status`, `builtIn`, `report` and `statusNote` for each package and a `milestones` list.
+**State on 2026-12-23:** P0, G1, M0, M1, M2, M2.5 and M3 are done (built and merged); I0 is a standing role; M4 is active; M5 is planned. The Status column below says this per row; the JSON has `status`, `builtIn`, `report` and `statusNote` for each package and a `milestones` list.
+
+**Order from 2026-12-23.** M3 is merged (PR #7, merge 9c0c74f, 2026-12-23). M4 is active. Each M4 package starts when the packages it depends on (table below) are done. Changes reach `main` only by merged pull requests.
 
 **Order from 2026-12-22.** M2.5 is merged (PR #5, merge 5dcad3b, 2026-12-21). M3 is active. Each M3 package starts when the packages it depends on (table below) are done. Changes reach `main` only by merged pull requests.
 
@@ -1006,38 +1009,38 @@ The export always evaluates with CPU kernels (it is cheap at 1000 px), so the fi
 | HR8 | Adaptive MFD exponent in ops::flow (review R8) | M2.5 | E4, HR4, HR9, HR10, HR5, HR6, HR13, HG2 | Done |
 | HA1 | Water shows with the height view (View > Water) (review A1) | M2.5 | A7, A1, V2, N12 | Done |
 | HA2 | Graph frame-all keeps node titles readable (review A2) | M2.5 | A3 | Done |
-| B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5, MT1b, GP0 | Planned |
-| B3 | Tiled export | M3 | E5, B1, MT1a | Planned |
-| B4 | CLI build commands | M3 | E9, B2, B3, GP1a | Planned |
-| A9 | Build panel | M3 | A1, A2, A8, B4 | Planned |
-| L2 | Bake and camera render kernels | M3 | L1, MT1a | Planned |
-| N20 | Pack render, CLI render and palette | M3 | L2, E9, E1b, G1, N16, N17 | Planned |
-| A11 | Shell polish, HIG checklist, accessibility | M3 | A3-A10, N08, N09, N17, N20, GP2, GP6 | Planned |
-| GP5 | GPU kernel: horizon scan (Occlusion) | M3 | GP1b, GP1c, GP2, L1, N16 | Planned |
-| GP6 | CLI gpu commands and the user's GPU benchmark | M3 | E9, B4, GP2, GP3, GP4a | Planned |
-| HL1 | Splat map and normal map export (review L1) | M3 | B2, B3, N01 | Planned |
-| HL2 | Per-node presets (review L2) | M3 | A5, A1, E6, A11 | Planned |
-| HL3 | Coastline Shaper node (review L3) | M3 | N12, E2, HR10, HR5, HG2 | Planned |
-| HL4 | Uplift-driven mountain growth in Hydraulic Erosion (review L4) | M3 | N11, HR4, HR9, HR8 | Planned |
-| HL5 | Random receivers per iteration in the stream-power solve (review L5) | M3 | N11, E4, HL4 | Planned |
-| HL6 | Stochastic flow accumulation (review L6) | M3 | E4, HR8, B2 | Planned |
-| HL7 | Branching Gullies node (procedural erosion filter) (review L7) | M3 | N07, E3, HG2 | Planned |
-| HL8 | Dendritic Noise kind (review L8) | M3 | N01, HR7, HG2 | Planned |
-| HL9 | Point Stamp node (review L9) | M3 | N08, E3, N15, HG2 | Planned |
-| HL10 | Adaptive mesh and GLB export (review L10) | M3 | B2, B3, E5, N01, HL1 | Planned |
-| HL11 | Per-node time in the UI (review L11) | M3 | A1, A3, A5, A6, HA2 | Planned |
-| HL12 | Histogram behind range sliders (review L12) | M3 | K2, A5, A11 | Planned |
-| HL13 | Replace node, copy and paste all parameters, node notes (review L13) | M3 | A3, A1, E6, A11, HL11 | Planned |
-| HL14 | Switch, Wire Point, Send and Receive nodes (review L14) | M3 | N01, A3, E1b, HG2 | Planned |
-| HL15 | Seed variants in one build (review L15) | M3 | B4, A9 | Planned |
-| HL16 | Compact graph spec for scripts (review L16) | M3 | E9, E6, B4 | Planned |
-| HL17 | Talus-limited fill operation (eikonal) (review L17) | M3 | E2, MT1a | Planned |
-| HL18 | Output-adjust block (pointwise only) (review L18) | M3 | E1, E1b, A5, I0 | Planned |
-| HL19 | Previews on node cards (review L19) | M3 | A3, A7, HL11, HL13 | Planned |
-| HL20 | Seamless Tile node (review L20) | M3 | N08, HL9, HG2 | Planned |
-| HL21 | Gradient Blend and Cliff Boost nodes (review L21) | M3 | N08, HR10, HL20, HG2 | Planned |
-| HL22 | More noise kinds, second set (review L22) | M3 | N01, E3, HR12, HL8, HG2 | Planned |
-| HL28 | Drag-to-create registry sweep test (review L28) | M3 | A3, A11, HL14 | Planned |
+| B2 | Build planner, driver, export of Output nodes | M3 | E1c, B1, E5, MT1b, GP0 | Done |
+| B3 | Tiled export | M3 | E5, B1, MT1a | Done |
+| B4 | CLI build commands | M3 | E9, B2, B3, GP1a | Done |
+| A9 | Build panel | M3 | A1, A2, A8, B4 | Done |
+| L2 | Bake and camera render kernels | M3 | L1, MT1a | Done |
+| N20 | Pack render, CLI render and palette | M3 | L2, E9, E1b, G1, N16, N17 | Done |
+| A11 | Shell polish, HIG checklist, accessibility | M3 | A3-A10, N08, N09, N17, N20, GP2, GP6 | Done |
+| GP5 | GPU kernel: horizon scan (Occlusion) | M3 | GP1b, GP1c, GP2, L1, N16 | Done |
+| GP6 | CLI gpu commands and the user's GPU benchmark | M3 | E9, B4, GP2, GP3, GP4a | Done |
+| HL1 | Splat map and normal map export (review L1) | M3 | B2, B3, N01 | Done |
+| HL2 | Per-node presets (review L2) | M3 | A5, A1, E6, A11 | Done |
+| HL3 | Coastline Shaper node (review L3) | M3 | N12, E2, HR10, HR5, HG2 | Done |
+| HL4 | Uplift-driven mountain growth in Hydraulic Erosion (review L4) | M3 | N11, HR4, HR9, HR8 | Done |
+| HL5 | Random receivers per iteration in the stream-power solve (review L5) | M3 | N11, E4, HL4 | Done |
+| HL6 | Stochastic flow accumulation (review L6) | M3 | E4, HR8, B2 | Done |
+| HL7 | Branching Gullies node (procedural erosion filter) (review L7) | M3 | N07, E3, HG2 | Done |
+| HL8 | Dendritic Noise kind (review L8) | M3 | N01, HR7, HG2 | Done |
+| HL9 | Point Stamp node (review L9) | M3 | N08, E3, N15, HG2 | Done |
+| HL10 | Adaptive mesh and GLB export (review L10) | M3 | B2, B3, E5, N01, HL1 | Done |
+| HL11 | Per-node time in the UI (review L11) | M3 | A1, A3, A5, A6, HA2 | Done |
+| HL12 | Histogram behind range sliders (review L12) | M3 | K2, A5, A11 | Done |
+| HL13 | Replace node, copy and paste all parameters, node notes (review L13) | M3 | A3, A1, E6, A11, HL11 | Done |
+| HL14 | Switch, Wire Point, Send and Receive nodes (review L14) | M3 | N01, A3, E1b, HG2 | Done |
+| HL15 | Seed variants in one build (review L15) | M3 | B4, A9 | Done |
+| HL16 | Compact graph spec for scripts (review L16) | M3 | E9, E6, B4 | Done |
+| HL17 | Talus-limited fill operation (eikonal) (review L17) | M3 | E2, MT1a | Done |
+| HL18 | Output-adjust block (pointwise only) (review L18) | M3 | E1, E1b, A5, I0 | Done |
+| HL19 | Previews on node cards (review L19) | M3 | A3, A7, HL11, HL13 | Done |
+| HL20 | Seamless Tile node (review L20) | M3 | N08, HL9, HG2 | Done |
+| HL21 | Gradient Blend and Cliff Boost nodes (review L21) | M3 | N08, HR10, HL20, HG2 | Done |
+| HL22 | More noise kinds, second set (review L22) | M3 | N01, E3, HR12, HL8, HG2 | Done |
+| HL28 | Drag-to-create registry sweep test (review L28) | M3 | A3, A11, HL14 | Done |
 | Q1b | Measured estimates | M4 | Q1a, B4, packs, GP6 | Planned |
 | Q2 | Scale verification | M4 | B4, N01, N02, N11, GP4a | Planned |
 | D3 | Templates and feature status file | M4 | N01-N19, E9, A11 | Planned |
