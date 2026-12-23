@@ -123,11 +123,152 @@ What was built and when. This file is generated from the git history by `tools/d
 | HL22 | More noise kinds, second set | Built | 2026-12-22 16:35 |
 | HL28 | Drag-to-create registry sweep test | Built | 2026-12-22 17:54 |
 
+## Milestone M4: delivery
+
+10 of 10 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| Q1b | Measured estimates | Built | 2026-12-23 10:12 |
+| Q2 | Scale verification | Built | 2026-12-23 14:53 |
+| D3 | Templates and feature status file | Built | 2026-12-23 10:49 |
+| Q3 | End-to-end UI suite | Built | 2026-12-23 11:27 |
+| R1 | Human visual review gate | Built | 2026-12-23 13:30 |
+| D1 | Packaging and README | Built | 2026-12-23 15:16 |
+| D2 | HTML explainer and demo video | Built | 2026-12-23 15:38 |
+| X1 | Tempestarium export | Built | 2026-12-23 10:36 |
+| HL24 | Example graph per node, rendered into the docs | Built | 2026-12-23 13:24 |
+| HL25 | USD scene export | Built | 2026-12-23 11:35 |
+
 ## Log
 
 
 ### 2026-12-23
 
+- **21:51** `33ccff0` M4 docs: devlog for M0 to M4 (2 files)
+- **21:41** `6d61a4f` M4 final: fix rustfmt of the Import heightmap files (5 files)
+  - cargo fmt --check failed on five committed files of fe3c2c0 (M4 guide). rustfmt only; no code change.
+- **21:29** `0ecbc8e` M4 gaps: approve the Examples command names row (HL24) (3 files)
+  - The user approved all M4 names (docs/dev/m4/names-approval.md); the HL24 row is now approved. A test in the examples command checks the row status and its listed names.
+- **21:26** `89e45fe` M4 gaps: note on the restored Linux package row (1 files)
+- **21:26** `e151574` M4 gaps: restore the approved Linux package names row (1 files)
+  - The previous commit staged a patch made against an older HEAD and set the D1 row back to proposed; this restores it (approved in 3ab69cc).
+- **21:26** `9fffab7` M4 gaps: approve the Tempestarium and explainer name rows (3 files)
+  - Apply the recorded user approval (docs/dev/m4/names-approval.md) to the X1 and D2 rows of docs/names.md; test recorded_m4_approvals_are_applied; strict names check passes.
+- **21:26** `3ab69cc` M4 gaps: approve the Linux package names row (D1) (3 files)
+  - The user approved all M4 names (docs/dev/m4/names-approval.md); the Linux package row in docs/names.md is now approved, with an xtask test that checks the row and its status.
+- **21:25** `b53d52d` M4 gaps: leave another batch's names test uncommitted (1 files)
+  - The previous commit picked up an uncommitted test of another batch (recorded_m4_approvals_are_applied) from the shared working tree; take it out of the index again. The working tree keeps it for its owner to commit with its names.md rows.
+- **21:25** `78ce809` M4 gaps: approve HL25 USD names row; name targets for the Import rows (3 files)
+  - Set Output USD scene options (new) to approved per docs/dev/m4/names-approval.md; add OPTION_TARGETS entries for Import heightmap command, Import settings and Refine chips so the names test passes.
+- **21:18** `ffd53f0` M4 gaps: Tempestarium layout of the Output node (13 files)
+  - X1 gap: the Output preset of plan 5.1 was missing. Layout 'Tempestarium' of basic.output writes tempestarium-height.png and the two settings files in a build, from a CPU-only evaluation of Height on the whole world at 2000 px; the warnings become Build notices. The sea level / latitude lookup, evaluation region and file writer moved to terrane_core::build::export_tempestarium and the CLI command u
+- **21:15** `fe3c2c0` M4 guide: Import heightmap command and Refine chips (30 files)
+  - Part A and B of docs/dev/m4/guide-and-import-design.md. - File > Import heightmap... (Ctrl+Shift+I), the Welcome button and file drops open the in-app browser "Import heightmap" and read the file's facts on the IO pool (terrane-pack-import::probe). On an empty document (or by choice in the ask sheet) a starter document is made: Import, Palette Map and two Outputs in frames, world size and height r
+- **21:11** `8cdacc0` M4 viewport layers: proof sheet and README (2 files)
+  - overview.png: three templates in colour and 3D, each layer switched, the Layers pop-over (tier B, lavapipe). README: use, golden changes, names, preview time, test results, limits.
+- **21:09** `78dcb43` M4: neutral grey base mesh, review fixes (chip row of 8a4edac) (48 files)
+  - 8a4edac (viewport layers review fixes) was committed while 1651a12 was being made; it adds the "No color for this height" chip, which the UI goldens of 1651a12 (blessed from clean 8ba1532) did not show. The viewport_presets_golden and water_view goldens, tiers A and B, are re-blessed from a clean worktree of 1651a12. Against 1651a12's goldens only rows 0-39 (the chip row) change; every other pixel
+- **21:01** `1651a12` M4: neutral grey base mesh, review fixes (86 files)
+  - The goldens of 8ba1532 were blessed from the shared working tree, so the UI goldens also held another workflow's uncommitted work: the CDLOD skirt change in cdlod.rs/terrain.wgsl (smooth front silhouette, rows about 370-392, up to 136 in topographic_isometric) and uncommitted viewport panel changes in the chip row (rows 10-33, up to 122). Its message claimed a change by the tint only, which was fa
+- **20:49** `93005d2` M4 viewport layers: review fixes, cost table after the crop (1 files)
+  - Canyon -2.4 %, Island and Coast +0.5 %, Glacial Valley +18.3 % with Color on.
+- **20:47** `8a4edac` M4 viewport layers: review fixes (14 files)
+  - - One evaluation per rung, also with a Halo colour node: a companion that asks for a node of the target on another region of the same grid reads the target's step, cropped or mirrored out to the region (AdaptMode::MirrorExtend). The target plan and its bits do not change. Canyon: Color on +100 % -> about 0 %; Island and Coast +11 %; Glacial Valley +18 % (the colour nodes' own work). New test: ever
+- **20:44** `166c5b4` M4 gaps: note the re-check after the grey base mesh (1 files)
+  - new_template passes twice in a row in both tiers with the tree that holds 8ba1532.
+- **20:40** `b3c4be4` M4 gaps: re-bless the new_template viewport golden after the colour drape (3 files)
+  - The Q3 golden predated 8772ba9 (colour drape and Layers chip). Re-blessed tier A and B viewport_top.png after looking at the review sheets; editor goldens stay (within tolerance). Suite passes twice in a row in both tiers.
+- **20:33** `8ba1532` M4: neutral grey base mesh (98 files)
+  - Terrain without colour (no colour Output paired with the height, or the Color layer off; Lit, Albedo, Flat 2D) is drawn in a neutral grey instead of the brown-tan [0.30, 0.27, 0.22]. One constant, terrane_view::renderer::NEUTRAL_BASE_ALBEDO = [0.3; 3], is the default of ViewSettings::albedo, which every viewport path reads (GPU, software mode, kittest/offscreen host). It is terrane_light::bake::DE
+- **20:14** `b93661b` M4 gaps: real GPU speed-ups replace the 2.10 estimates (Q1b) (5 files)
+  - Plan 2.10 table, README and docs/perf/final now quote the measured 4096 px speed-ups of the user's gpu bench report (GTX 1060 / AMD iGPU); check_numbers.py checks all three against docs/dev/m4/gpu-real/report.md.
+- **19:34** `0e9f6ed` M4: the user approved the visual changes and the new names (1 files)
+- **19:34** `fb4436d` M4: the user approved all new M4 names (1 files)
+- **18:59** `b5dfd05` M4 verify crosspack: remove the unused CliError::NotYet (1 files)
+  - X1 replaced the last stub; the variant was only built by a test (dead code, rule 3.1).
+- **18:59** `a1a9a83` M4 verify crosspack: feature status of HL25 and X1 (2 files)
+  - features.toml still said 'Packages not merged yet' for HL25 and X1, so the README and the explainer showed USD export as not proved. HL25 is proved by its tests; X1 lists its CLI tests but stays not proved (Output preset not built). README counts updated (98 proved, 4 v1 rows not proved).
+- **18:59** `aa271ce` M4 verify crosspack: names test knows every M4 proposed row (2 files)
+  - proposed_option_rows_have_a_target failed: the M4 rows (X1, HL24, HL25, D1, viewport layers) had no OPTION_TARGETS entry. Added them (new Target::Tools for command-line commands, flags and files). D2's xtask explainer/video flags and files had no names row; added one as proposed.
+- **18:59** `de83fbc` M4 verify crosspack: region builds plan the refine levels of the build resolution (2 files)
+  - merge_plan compared S with the size of the build region, so a region build (Q2's 256K sparse blocks) planned no refine levels and no refine bytes while the engine still ran them. Refine levels now compare S with the build resolution across the world; refine bytes are scaled to the region's share of the world (whole-world builds unchanged). Test: region_builds_plan_the_refine_levels_of_the_build_re
+- **18:32** `8772ba9` M4 viewport layers: colour drape and layer toggles (19 files)
+  - The viewport gets seven independent layers (Shape, Color, Light, Water, Points and curves, Mask overlay, Contour overlay): a Layers header chip with a pop-over, a Layers section in the View tab, View menu items and Alt+1 ... Alt+7 over the viewport. A template opens as a coloured 3D view: the colour Output is draped on the lit height. The display mode menu has 9 modes; old albedo, mask_overlay and
+- **18:22** `e42aebb` M4: Import heightmap, Refine and guided tutorial design (1 files)
+  - Design only (docs/dev/m4/guide-and-import-design.md): File > Import heightmap... (Ctrl+Shift+I, in-app file browser, file.import_path for scripts, new/add sheet, starter document, Import settings), Refine chips on the Import node with a fixed chain order, and a non-modal tutorial step engine with three JSON lessons, names to propose, probes, tests and the split between the Import and Tutorial agen
+- **17:48** `f86b68b` M4 viewport layers: the preview carries the colour with the height (11 files)
+  - Engine half of docs/dev/m4/viewport-layers-design.md. terrane-core: a plan can have several roots (Plan::roots); Engine::evaluate_with_companions evaluates the target and further outputs of other nodes in one run (shared steps once, one cancel, a failing companion never fails the target); PreviewRequest/PreviewEvent::Rung carry companions on direct rungs. Evaluator only: no node-contract change, t
+- **17:17** `7378a96` M4 verify release: THIRD-PARTY.md matches the package again (1 files)
+  - Cargo.lock gained toml_writer (M4 D2); cargo xtask package regenerates the file, so every package run left the committed copy out of date (326 vs 327 crates).
+- **17:17** `68dbb99` M4: viewport layers design (colour drape and layer toggles) (1 files)
+  - Design only: pairing of the viewed height with its colour in one evaluation per rung, the Layers pop-over (Shape, Color, Light, Water, Points and curves, Mask overlay, Contour overlay), how it relates to DisplayMode, defaults for templates, names and the test plan.
+- **16:58** `fc80e7e` M4: open a template on its height Output, not the colour Output's unwired height (3 files)
+  - Every template has a height and a colour Output; the colour one is the last sink, so the default preview target was its Height port, which has no wire: the viewport showed a flat zero field and read "Height 0 to 1 m" (Dune Field, Canyon and the rest) until a node was viewed. default_target now prefers an output-tagged sink whose shown output has its primary input wired, then any output-tagged sink
+- **16:49** `b18d1dd` M4 verify release: README CLI examples work as written (1 files)
+  - terrane export tempestarium --node Output fails on every template (no node is labelled Output; each has more than one Output node). The example now names the node by id, and a note says what --node takes. The AppImage was run (APPIMAGE_EXTRACT_AND_RUN=1); the not-proved list said it was not.
+- **16:49** `a7a6311` M4 verify release: install.sh writes a valid menu entry for any folder name (2 files)
+  - install.sh put the package path into a sed replacement: a folder with '|' failed (empty terrane.desktop left behind, exit 1) and '&' wrote a wrong path. The path is now quoted by the Desktop Entry Exec rules and inserted with awk; test in xtask (folder with & | " $ ` % and a backslash); desktop-file-validate passes.
+- **16:49** `da85acf` M4 verify release: projects find files kept next to them from any working folder (5 files)
+  - The shipped Imported Heightmap template failed with 'node 6 is blocked by node 0' when terrane build/eval ran outside assets/templates, and when the app opened it with File > Open or from Recent files: relative file parameters were read from the working folder. New additive Project::resolve_files_next_to (the rule the template loader and terrane examples already used); the CLI loaders and the app'
+- **16:19** `06ce2ed` M4 verify exports: handoff notes of X1 and HL25 (2 files)
+  - What the export verification found and fixed, and the test that covers it.
+- **16:18** `83a6c95` M4 verify exports: Tempestarium width of a tall world, non-finite inputs refused, USD texture name with @ (5 files)
+  - Tempestarium (X1): the width to type is the longer side of the world (the image is the square around a non-square world; a tall world typed half its width). Non-finite --sea-level/--latitude are refused instead of writing NaN values. USD scene (HL25): the colour texture file name replaces @ like the asset path, so the reference names the written file. New tests/verify_exports.rs: an independent Te
+- **16:16** `32a22a7` M4 verify docs: explainer known limits use the measured Q1b figures (1 files)
+  - The explainer still quoted the M3 estimate error (2 to 25 times too low) and said the Mountain Range runs out of memory at 4,096 px. Q1b measured 0.34-3.0x after the cost update, a 1.5-4x low peak-memory estimate, and a finished 4K Mountain Range build at 8.8 GiB (OOM at 8K). New test known_limits_carry_the_measured_m4_figures.
+- **15:57** `f0b2c5e` M4 verify numbers: mark the GPU benchmark duration as an estimate (1 files)
+  - README gave 5-15 minutes for terrane gpu bench without a measurement; the real-GPU report records no duration.
+- **15:57** `97b877a` M4 verify numbers: README memory range includes the 16K light peak (1 files)
+  - The Requirements row gave 0.79-8.82 GiB as the measured peaks, but the light graph at 16K peaked at 10.71 GiB (docs/perf/final/raw/builds/light-16384px-tile2048-4t.json).
+- **15:56** `5ac4b75` M4 verify numbers: perf memory ratio, Rock Layers cost, stale not-proved notes (5 files)
+  - docs/perf/final: measured / planned peak memory at 4K-16K is 0.64x-5.2x, not 1.5x-4x; Rock Layers cost is 5000, not 5100. New scripts/check_numbers.py checks the build table, the estimate-error summary, the memory ratio and the named cost corrections against raw/ and node-costs.json (exit 1 on a mismatch). verification.md: load range 3-15 (light 16K ran at 3.1); the 1024 seam-sensitivity numbers h
+- **15:38** `bfaf2a5` M4 D2: HTML explainer and demo video (18 files)
+  - cargo xtask video records six captioned scenes from the real app under Xvfb (one take, 96.9 s, mp4 + webm + stills); cargo xtask explainer writes one self-contained HTML page (3 inline SVG diagrams, status and size tables, light/dark screenshots, embedded video). Playwright check in docs/explainer/check.cjs.
+- **15:16** `262ed30` M4 D1: Linux package, README, licence (16 files)
+  - cargo xtask package: release build, ldd/glibc check, staged folder with share data, menu entry, install.sh and licence files, reproducible tar.gz + sha256; --third-party writes THIRD-PARTY.md. packaging/: desktop file, icon, install.sh, best-effort AppImage script, clean-environment test (env -i with lavapipe, no Vulkan at all, chroot with only glibc) and its app smoke script. README rewritten for
+- **14:53** `c115e49` M4 Q2: scale verification (17 files)
+  - tools/scale: campaign scripts (lock, RSS/disk watchdog, seam metric with control lines and self-test, tiled-vs-direct windows, precision, resume). Runs: light 16K/32K/64K(u16), erosion 16K/32K, sparse 256K blocks (light, erosion with refine levels), one 256K tile row, 8K GPU on lavapipe strict. docs/verification.md states what was and was not proved.
+- **14:42** `7aea23c` M4: Build tab fix, review fixes (4 files)
+  - An Output node with no Name writes files under the build's default base name "terrain" (OutputSettings::name_or_default), so its toggle on the Build tab now reads "terrain" too, not the node title "Output". Outputs that share a base name (two unnamed outputs, a duplicated "height" node) get a number from the second one on ("terrain", "terrain (2)"), skipping numbers another output uses as its Name
+- **14:23** `61da930` M4: Build tab names its outputs and shows the real memory budget (8 files)
+  - Review question 15 (docs/review/request.md). Each Output toggle on the Build tab now reads the base name of its files (the Output node's Name parameter: "height" and "colour" in the templates), falling back to the node's title only when it has no name; the AccessKit label follows the toggle's text. The memory budget showed 0.00 GiB on fresh settings because built-in profiles leave the budget at Au
+- **14:22** `8a47a0b` M4 GPU findings: review fixes (bench) (4 files)
+  - Calibration: the GPU work time (job wall time minus fixed cost and transfer estimate) is valid only when it is larger than the spread of the timed runs and not below MIN_GPU_NS_PER_PX, now 4e-4 ns/px (10 TB/s at 4 B/px). The old floor caught only zeros; a small positive value from the same bad subtraction passed. When no try is valid: the work time plus the spread (new timer noise_bound, report ma
+- **14:03** `a391fec` M4 GPU findings: review fixes (icd) (3 files)
+  - xtask ci finds the lavapipe ICD under its Debian name (lvp_icd.json) and its Fedora name (lvp_icd.<arch>.json), with the same search as tools/lavapipe-icd.sh (TERRANE_ICD_DIRS, /usr/share/vulkan/icd.d, /etc/vulkan/icd.d). New unit test. The report Finding 1 now says what changed (runner.rs error message, lavapipe-icd.sh) and that tools/scale/verify.py still hard-codes the Debian path. The GPU READ
+- **14:02** `c1c012d` M4 R1: the user signed off the visual review as is (1 files)
+- **13:56** `b2bdbb1` M4 R1: standalone review page (sheets inline) (1 files)
+- **13:46** `0c5d63e` M4 GPU findings: zero GPU timer guard and hardware-safe policy tests (4 files)
+  - Finding 2: the calibration takes the fixed cost and the transfer estimate out of the GPU job wall time. When the estimate is larger than the job, the work time was clamped to 0 ns/px (GTX 1060, Blur at 2048 px). Terrane uses no timestamp queries: this subtraction is the source of the zero. Now a GPU time below MIN_GPU_NS_PER_PX (1e-4 ns/px) is measured again (3 tries); if it stays low, the GPU tim
+- **13:39** `c389a15` M4 GPU findings: lavapipe ICD found under Fedora and Debian names (10 files)
+  - Shell scripts source tools/lavapipe-icd.sh, which finds lvp_icd.json (Debian) or lvp_icd.<arch>.json (Fedora, Bazzite) in /usr/share/vulkan/icd.d and /etc/vulkan/icd.d. The runner error names both files. The placement test and the docs say: run cargo fetch first. xtask/src/ci.rs is not changed here (another workflow has edits in it).
+- **13:30** `c76dc47` M4 R1: Visual review sheets and request (24 files)
+  - Contact sheets (landform kinds, surface styles, erosion at three world sizes, curated palettes, Natural mode palettes, Plant Cover biomes, templates, app screens light and dark) made by docs/review/src/sheets.py and tests/ui/review_ui.jsonl; docs/review/request.md with 17 questions; result.md awaits the user.
+- **13:24** `224a04c` M4 HL24: Example graph per node, rendered into the docs (226 files)
+  - 96 example projects (assets/examples, one per node type, made by assets/examples/src/examples.py), terrane examples render (picture per node into docs/nodes/examples), example blocks in every docs/nodes page, CI smoke step that renders all examples at 128 px, tests (registry coverage, docs links, same bytes twice).
+- **13:12** `abfe96e` M4: first real-GPU test report (GTX 1060, Radeon iGPU) (1 files)
+  - User-run on Bazzite: self-test 4/4 on both GPUs, rule 12 parity 69/69 on the GTX 1060, lavapipe suite 198 passed, full benchmark on both cards.
+- **12:37** `e69263c` M4 Q3: End-to-end UI suite (20 files)
+  - Six scripts on the real packs and templates (new from template, edit and undo/redo, save and reopen, paint, path and route, build and export from the Build tab), light and dark goldens of new_template with the Mesa version, tools/ui-golden.sh (repeat, bless with review sheets, TERRANE_CLI). The suite passed 3 passes in a row in tiers A and B. verify_app_e2e waits for idle before the slider drag (M
+- **12:21** `0c29223` M4 Q1b: measured estimates in docs/perf/final (93 files)
+  - devbox.json and README.md: builds of five reference graphs (1K-16K) with estimate before/after, node costs, kernel thread scaling, 64K/256K projections (estimates), 8K budget check (failed: OOM at 11.66 GiB), regression gate check. Last cost corrections after the chain benches (5 specs). PLAN 2.5 256K hours and aeolian doc marked as estimates.
+- **12:06** `33975ea` M4 Q1b: measured node costs (ns_per_px) in 46 node specs (46 files)
+  - Declared NodeCost::ns_per_px replaced by the measured effective cost on the 4-core dev box where it differed by more than 1.5x (docs/perf/final/node-costs.json). Metadata only: impl_version unchanged, results bit-equal.
+- **11:35** `e513db2` M4 HL25: USD scene export (14 files)
+  - Output layout USD scene: a .usda text stage written from the OpenUSD specification with the HL10 adaptive mesh (one Mesh per tile, normals, st), a UsdPreviewSurface material with the colour texture, the wired points (ids, widths, scale, yaw, class) and curves (BasisCurves per Curves slot), metres, Z or Y up, root translated to the world origin. Driver evaluates the points and curve sources once; t
+- **11:27** `9f2367b` M4 Q3: re-bless viewport_presets_golden (plane look, user approved) (33 files)
+  - The 44 goldens (tiers A and B) now show the plane look without box side walls, approved by the user on 2026-12-23. Looked at every new image; side-by-side old vs new with the changed pixels in docs/dev/m4/viewport-presets-before-after.png. The script passes in tiers A and B.
+- **11:21** `ec40fab` M4 D3: UI script for the templates (2 files)
+  - tests/ui/templates_open.jsonl opens three templates from the Welcome sheet and the Templates tab and checks that the preview has no issues (tiers A and B pass). Handoff note: what was looked at.
+- **10:49** `ca1a4ee` M4 D3: Templates and feature status file (43 files)
+  - Twelve template documents in assets/templates (plus Blank) with frames, node notes, Output nodes and CLI-rendered thumbnails, written from assets/templates/src/templates.py through the graph spec. docs/features.toml: one entry per coverage row with proof and evidence. The template loader resolves files next to a template. Test crates/terrane-nodes/tests/templates.rs.
+- **10:36** `794572b` M4 X1: Tempestarium export (7 files)
+  - terrane export tempestarium: 1000 x 1000 8-bit heightmap (area filter, coast kept on the typed sea level), settings text and JSON with exact values and clamping, five warnings, CPU only. Rust reader of Tempestarium's normalisation and sea test proves land fraction and peak within one grey level. Names row proposed.
+- **10:12** `e019d86` M4 Q1b: 25 % regression gate in terrane-bench (3 files)
+  - gate.rs: median over thread counts of current/baseline ns/px; --gate, --milestone, --slow (artificial slow-down test hook).
+- **10:52** `057e734` Merge plan update: M3 merged, M4 active (#8) (0 files)
+  - Plan update: M3 merged, M4 active
 - **09:51** `db2b224` README: M3 built and merged; next is M4 (1 files)
   - Status line, milestone table and a short table of what M3 adds: build pipeline, exports, render pack, new nodes, app polish, GPU.
 - **09:51** `058e85a` M3 report: banner says built and merged (PR #7) (3 files)
