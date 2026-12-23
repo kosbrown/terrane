@@ -315,6 +315,32 @@ impl Project {
         out
     }
 
+    /// Makes relative file parameters that name a file in `dir` (the project's folder)
+    /// absolute. The engine reads a relative path from the working folder, so a project that
+    /// keeps its files next to it (a shipped template, a hand-written or `terrane spec make`
+    /// project) only evaluates when started from its own folder; callers that load a project
+    /// from a path call this with the path's folder. A relative path that names no file in
+    /// `dir` is kept as it is (it may still be meant relative to the working folder).
+    pub fn resolve_files_next_to(&mut self, dir: &Path) {
+        for node in self.graph.nodes.values_mut() {
+            let found: Vec<(String, String)> = node
+                .params
+                .iter()
+                .filter_map(|(id, v)| match v {
+                    ParamValue::FilePath(p) if !p.is_empty() && Path::new(p).is_relative() => {
+                        let full = dir.join(p);
+                        full.is_file()
+                            .then(|| (id.to_string(), full.to_string_lossy().into_owned()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (id, full) in found {
+                node.params.set(id, ParamValue::FilePath(full));
+            }
+        }
+    }
+
     // ---- reading -------------------------------------------------------------------------
 
     /// Reads a project from JSON text; resources are listed but not loaded (all missing).
@@ -636,6 +662,40 @@ mod tests {
     use crate::paint::{PaintLayer, PaintOp, Stroke};
     use crate::params::{GradientStop, GradientValue};
     use serde_json::json;
+
+    #[test]
+    fn relative_files_next_to_the_project_become_absolute() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("t.files")).unwrap();
+        std::fs::write(d.path().join("t.files/h.png"), b"png").unwrap();
+        let mut p = Project::new("t");
+        let mut add = |v: &str| {
+            let mut n = NodeDoc::new("import.import");
+            n.params.set("file", ParamValue::FilePath(v.into()));
+            p.graph.add_node(n)
+        };
+        let next_to = add("t.files/h.png");
+        let missing = add("t.files/none.png");
+        let empty = add("");
+        let absolute = add("/no/such/file.png");
+        p.resolve_files_next_to(d.path());
+        let file = |id: NodeId| p.graph.nodes[&id].params.get("file").cloned();
+        let want = d
+            .path()
+            .join("t.files/h.png")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(file(next_to), Some(ParamValue::FilePath(want)));
+        assert_eq!(
+            file(missing),
+            Some(ParamValue::FilePath("t.files/none.png".into()))
+        );
+        assert_eq!(file(empty), Some(ParamValue::FilePath(String::new())));
+        assert_eq!(
+            file(absolute),
+            Some(ParamValue::FilePath("/no/such/file.png".into()))
+        );
+    }
 
     /// A version-1 file with an unknown node type, an unknown param kind, unknown keys at every
     /// level, an unreadable edge and awkward floats.

@@ -126,7 +126,8 @@ pub fn run(a: &EvalArgs, setup: &Setup, reg: &Arc<Registry>) -> Result<Value, Cl
     }
 }
 
-/// Loads a project file on an IO thread of `setup`; load warnings go to stderr.
+/// Loads a project file on an IO thread of `setup`; load warnings go to stderr. Files kept
+/// next to the project are found from any working folder (`Project::resolve_files_next_to`).
 pub fn load_project(setup: &Setup, path: &Path) -> Result<Project, CliError> {
     let loaded = Project::load_on(&setup.io, path.to_path_buf())
         .wait()
@@ -138,7 +139,17 @@ pub fn load_project(setup: &Setup, path: &Path) -> Result<Project, CliError> {
     for p in &loaded.report.resource_problems {
         eprintln!("terrane: {}: {p:?}", path.display());
     }
-    Ok(loaded.project)
+    let mut project = loaded.project;
+    resolve_files_next_to(&mut project, path);
+    Ok(project)
+}
+
+/// Relative file parameters that name a file next to the project file at `path` become
+/// absolute, so the result does not depend on the working folder.
+pub fn resolve_files_next_to(project: &mut Project, path: &Path) {
+    if let Some(dir) = path.parent() {
+        project.resolve_files_next_to(dir);
+    }
 }
 
 /// Finds a node by id, label or type id, with an optional `:port` suffix. A label or type id
@@ -1195,6 +1206,26 @@ mod tests {
     fn landscape() -> Project {
         let st = Setup::cpu(&trial_registry(), 1).unwrap();
         load_project(&st, &fixture("trial-landscape.terrane")).unwrap()
+    }
+
+    #[test]
+    fn a_project_finds_files_next_to_it_from_any_working_folder() {
+        use terrane_core::params::ParamValue;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("p.files")).unwrap();
+        std::fs::write(dir.path().join("p.files/h.png"), b"png").unwrap();
+        let mut project = Project::new("p");
+        let mut n = NodeDoc::new("import.import");
+        n.params
+            .set("file", ParamValue::FilePath("p.files/h.png".into()));
+        let id = project.graph.add_node(n);
+        let path = dir.path().join("p.terrane");
+        project.save(&path).unwrap();
+        let st = Setup::cpu(&trial_registry(), 1).unwrap();
+        let want = dir.path().join("p.files/h.png");
+        let want = Some(ParamValue::FilePath(want.to_string_lossy().into_owned()));
+        let loaded = load_project(&st, &path).unwrap();
+        assert_eq!(loaded.graph.nodes[&id].params.get("file").cloned(), want);
     }
 
     #[test]

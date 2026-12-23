@@ -669,7 +669,12 @@ pub fn poll_jobs(state: &mut AppState) {
                     }
                     state.prefs.push_recent(&path);
                     save_prefs(state);
-                    state.replace_document(Document::from_project(loaded.project, Some(path)));
+                    let mut project = loaded.project;
+                    if let Some(dir) = path.parent() {
+                        // Files kept next to the project, whatever the working folder.
+                        project.resolve_files_next_to(dir);
+                    }
+                    state.replace_document(Document::from_project(project, Some(path)));
                 }
                 Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot open: {e}")),
                 Some(Err(e)) => state.toast(Status::Error, format!("Cannot open: {e}")),
@@ -1246,6 +1251,30 @@ mod tests {
         assert!(s.run_until_idle(WAIT));
         assert_eq!(s.doc.fingerprint(), fp);
         assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    #[test]
+    fn open_finds_files_kept_next_to_the_project() {
+        use terrane_core::graph::NodeDoc;
+        use terrane_core::params::ParamValue;
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::create_dir(dir.path().join("t.files")).expect("dir");
+        std::fs::write(dir.path().join("t.files/h.png"), b"png").expect("file");
+        let mut project = terrane_core::project::format::Project::new("t");
+        let mut n = NodeDoc::new("import.import");
+        n.params
+            .set("file", ParamValue::FilePath("t.files/h.png".into()));
+        let id = project.graph.add_node(n);
+        let path = dir.path().join("t.terrane");
+        project.save(&path).expect("save");
+        let mut s = state(dir.path());
+        s.queue(Action::Open(path));
+        assert!(s.run_until_idle(WAIT));
+        let want = dir.path().join("t.files/h.png");
+        assert_eq!(
+            s.doc.project.graph.nodes[&id].params.get("file"),
+            Some(&ParamValue::FilePath(want.to_string_lossy().into_owned()))
+        );
     }
 
     #[test]
