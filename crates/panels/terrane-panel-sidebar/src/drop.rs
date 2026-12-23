@@ -251,7 +251,11 @@ mod tests {
         assert_eq!(classify(Path::new("d.svg")), DropKind::Image);
         assert_eq!(classify(Path::new("m.gltf")), DropKind::Mesh);
         assert_eq!(classify(Path::new("m.GLB")), DropKind::Mesh);
-        assert_eq!(classify(Path::new("m.ply")), DropKind::Other, "not read by Import");
+        assert_eq!(
+            classify(Path::new("m.ply")),
+            DropKind::Other,
+            "not read by Import"
+        );
         assert_eq!(classify(Path::new("noext")), DropKind::Other);
         assert_eq!(hover_text(&[]), "Drop to open");
         assert_eq!(

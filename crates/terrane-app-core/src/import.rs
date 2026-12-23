@@ -26,8 +26,8 @@ pub use terrane_pack_import::probe::{
 };
 
 use crate::edits::{Edit, FrameDoc, Transaction};
-use crate::state::AppState;
 use crate::refine::{CARD_H, FRAMES_SETTING, NODE_STEP_X, Planner, ROW_STEP_Y, frame_rect};
+use crate::state::AppState;
 
 /// Type id of the Import node.
 pub const IMPORT_TYPE: &str = "import.import";
@@ -205,7 +205,11 @@ pub fn starter(path: &Path, facts: &FileFacts, reg: &Registry) -> (Project, Star
         let mut pm = palette_map_node();
         pm.pos = [NODE_STEP_X, ROW_STEP_Y];
         let pm = g.add_node(pm);
-        let colour_out = g.add_node(output_node("color", "colour", [2.0 * NODE_STEP_X, ROW_STEP_Y]));
+        let colour_out = g.add_node(output_node(
+            "color",
+            "colour",
+            [2.0 * NODE_STEP_X, ROW_STEP_Y],
+        ));
         connect(g, import, "height", pm, "value");
         connect(g, pm, "color", colour_out, "color");
         ids.palette_map = Some(pm);
@@ -298,12 +302,7 @@ pub struct AddPlan {
 /// height Output, else to a new Output (port height, name height). Low and High take the
 /// document's height range, so the image spans the world's heights (float files keep their
 /// metres). One transaction, labelled "Import <file name>".
-pub fn add_plan(
-    graph: &GraphDoc,
-    world: &WorldInfo,
-    path: &Path,
-    facts: &FileFacts,
-) -> AddPlan {
+pub fn add_plan(graph: &GraphDoc, world: &WorldInfo, path: &Path, facts: &FileFacts) -> AddPlan {
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -391,12 +390,7 @@ pub fn set_pixel_size(world: &WorldInfo, size_px: [u32; 2], pixel_m: f64) -> Opt
 
 /// Low or High of Import settings as one transaction. When the world follows this node (a
 /// starter document), the world height range becomes [Low, High] in the same undo step.
-pub fn set_heights(
-    project: &Project,
-    node: NodeId,
-    low_m: f64,
-    high_m: f64,
-) -> Transaction {
+pub fn set_heights(project: &Project, node: NodeId, low_m: f64, high_m: f64) -> Transaction {
     let mut tx = Transaction::new("Set height range");
     tx.push(Edit::SetParam {
         node,
@@ -553,7 +547,10 @@ mod tests {
         let d = defaults(&facts([2048, 2048], 16));
         assert_eq!(d.pixel_m, 8.0);
         assert_eq!(d.world_size_m, [16384.0, 16384.0]);
-        assert_eq!((d.low_m, d.high_m, d.values_are_metres), (0.0, 1650.0, false));
+        assert_eq!(
+            (d.low_m, d.high_m, d.values_are_metres),
+            (0.0, 1650.0, false)
+        );
         // the sample: 512 px = 4096 m, High 409.6 rounds to 400
         assert_eq!(defaults(&facts([512, 512], 16)).high_m, 400.0);
         // tiny images reach the smallest world, High is at least 200 m
@@ -581,7 +578,10 @@ mod tests {
         let mut f = facts([100, 100], 32);
         f.float_range_m = Some([-12.5, 830.0]);
         let d = defaults(&f);
-        assert_eq!((d.low_m, d.high_m, d.values_are_metres), (-12.5, 830.0, true));
+        assert_eq!(
+            (d.low_m, d.high_m, d.values_are_metres),
+            (-12.5, 830.0, true)
+        );
         f.float_range_m = Some([5.0, 5.0]);
         assert_eq!(defaults(&f).high_m, 6.0, "a flat file still has a span");
         let mut r = facts([100, 50], 16);
@@ -591,8 +591,15 @@ mod tests {
         });
         let d = defaults(&r);
         assert_eq!(d.pixel_m, 20.0);
-        assert_eq!(d.world_size_m, [2048.0, 1024.0], "short edge raised, aspect kept");
-        assert_eq!((d.low_m, d.high_m, d.values_are_metres), (100.0, 900.0, false));
+        assert_eq!(
+            d.world_size_m,
+            [2048.0, 1024.0],
+            "short edge raised, aspect kept"
+        );
+        assert_eq!(
+            (d.low_m, d.high_m, d.values_are_metres),
+            (100.0, 900.0, false)
+        );
     }
 
     #[test]
@@ -613,10 +620,16 @@ mod tests {
         );
         assert_eq!(import.params.get("high"), Some(&ParamValue::Float(1650.0)));
         let pm = &p.graph.nodes[&ids.palette_map.unwrap()];
-        assert_eq!(pm.params.get("mode"), Some(&ParamValue::Enum("natural".into())));
+        assert_eq!(
+            pm.params.get("mode"),
+            Some(&ParamValue::Enum("natural".into()))
+        );
         let colour = &p.graph.nodes[&ids.colour_out.unwrap()];
         assert!(writes(colour, "color"));
-        assert_eq!(colour.params.get("depth"), Some(&ParamValue::Enum("u8".into())));
+        assert_eq!(
+            colour.params.get("depth"),
+            Some(&ParamValue::Enum("u8".into()))
+        );
         assert_eq!(world_follows(&p), Some(ids.import));
         let frames: Vec<FrameDoc> =
             serde_json::from_value(p.settings[FRAMES_SETTING].clone()).unwrap();
@@ -650,15 +663,25 @@ mod tests {
         // the import takes the document's height range
         assert_eq!(
             import.params.get("high"),
-            Some(&ParamValue::Float(f64::from(doc.project.world.height_range.1)))
+            Some(&ParamValue::Float(f64::from(
+                doc.project.world.height_range.1
+            )))
         );
         crate::edits::apply_all(&inverse, &mut doc).unwrap();
-        assert_eq!(doc.project.graph.nodes, before.nodes, "undo restores the graph");
+        assert_eq!(
+            doc.project.graph.nodes, before.nodes,
+            "undo restores the graph"
+        );
         assert_eq!(doc.project.graph.edges, before.edges);
         // a free height Output is reused
         let mut g = GraphDoc::new();
         let out = g.add_node(output_node("height", "height", [0.0, 0.0]));
-        let plan = add_plan(&g, &WorldInfo::default(), Path::new("/c.png"), &facts([8, 8], 8));
+        let plan = add_plan(
+            &g,
+            &WorldInfo::default(),
+            Path::new("/c.png"),
+            &facts([8, 8], 8),
+        );
         assert_eq!(plan.output, out);
     }
 
@@ -691,5 +714,4 @@ mod tests {
         h.follow(&[]);
         assert_eq!(h.node(), None);
     }
-
 }

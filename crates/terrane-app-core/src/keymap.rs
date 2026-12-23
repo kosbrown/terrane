@@ -359,7 +359,10 @@ mod tests {
             };
             assert_eq!(k.actions_for(&chord, cx), vec!["file.import"], "{pane}");
         }
-        assert_eq!(k.shortcut_text("file.import").as_deref(), Some("Ctrl+Shift+I"));
+        assert_eq!(
+            k.shortcut_text("file.import").as_deref(),
+            Some("Ctrl+Shift+I")
+        );
     }
 
     #[test]

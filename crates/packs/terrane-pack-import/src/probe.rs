@@ -58,10 +58,9 @@ impl FileFacts {
             .unwrap_or_default();
         match (self.kind, self.bits) {
             (FileKind::Mesh, _) => format!("{format} mesh"),
-            (FileKind::Svg, _) => format!(
-                "{} x {} px, SVG drawing",
-                self.size_px[0], self.size_px[1]
-            ),
+            (FileKind::Svg, _) => {
+                format!("{} x {} px, SVG drawing", self.size_px[0], self.size_px[1])
+            }
             (FileKind::Image, Some(bits)) if self.float_range_m.is_some() => format!(
                 "{} x {} px, {bits}-bit float {format}",
                 self.size_px[0], self.size_px[1]
@@ -115,7 +114,10 @@ fn probe_svg(path: &Path) -> Result<FileFacts, String> {
     let size = svg_size(&bytes).map_err(|e| e.to_string())?;
     Ok(FileFacts {
         kind: FileKind::Svg,
-        size_px: [size[0].round().max(1.0) as u32, size[1].round().max(1.0) as u32],
+        size_px: [
+            size[0].round().max(1.0) as u32,
+            size[1].round().max(1.0) as u32,
+        ],
         bits: None,
         float_range_m: None,
         sidecar: None,

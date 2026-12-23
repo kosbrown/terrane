@@ -62,7 +62,10 @@ fn starter_core(dir: &Path, ctx: &Context) -> AppCore {
 }
 
 fn labels(ctx: &Context) -> Vec<String> {
-    inspector_entries(ctx).into_iter().map(|e| e.label).collect()
+    inspector_entries(ctx)
+        .into_iter()
+        .map(|e| e.label)
+        .collect()
 }
 
 #[test]
@@ -78,7 +81,11 @@ fn import_settings_and_refine_show_in_both_themes() {
         }
         let p = probe(&mut c);
         let s = &p["import_settings"];
-        assert_eq!(s["facts"]["size_px"], serde_json::json!([512, 512]), "{theme}");
+        assert_eq!(
+            s["facts"]["size_px"],
+            serde_json::json!([512, 512]),
+            "{theme}"
+        );
         assert_eq!(s["facts"]["bits"], 16);
         assert_eq!(s["pixel_m"], 8.0);
         assert_eq!(s["follows"], true);
@@ -103,7 +110,11 @@ fn import_settings_and_refine_show_in_both_themes() {
         let chips: Vec<&Value> = p["refine"].as_array().expect("chips").iter().collect();
         assert_eq!(chips.len(), 5);
         let added: Vec<bool> = chips.iter().map(|c| c["added"] == true).collect();
-        assert_eq!(added, [false, false, false, false, true], "the starter has its Palette Map");
+        assert_eq!(
+            added,
+            [false, false, false, false, true],
+            "the starter has its Palette Map"
+        );
         for e in inspector_entries(&ctx)
             .into_iter()
             .filter(|e| e.role == HitRole::Button && CHIPS.contains(&e.label.as_str()))
@@ -130,13 +141,28 @@ fn a_chip_click_is_one_undo_step_and_the_import_stays_selected() {
     let d = tempfile::tempdir().expect("tmp");
     let ctx = Context::default();
     let mut c = starter_core(d.path(), &ctx);
-    let import = c.app().selection.nodes().iter().copied().next().expect("selected");
+    let import = c
+        .app()
+        .selection
+        .nodes()
+        .iter()
+        .copied()
+        .next()
+        .expect("selected");
     let nodes = c.app().doc.project.graph.nodes.len();
     click_chip(&ctx, &mut c, "Blur");
     assert_eq!(c.app().history.undo_label(), Some("Add Blur"));
     assert_eq!(c.app().history.len(), 1);
     assert_eq!(c.app().doc.project.graph.nodes.len(), nodes + 1);
-    assert_eq!(c.app().selection.nodes().iter().copied().collect::<Vec<_>>(), [import]);
+    assert_eq!(
+        c.app()
+            .selection
+            .nodes()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [import]
+    );
     click_chip(&ctx, &mut c, "Hydraulic Erosion");
     assert_eq!(c.app().history.len(), 2);
     let added: Vec<bool> = probe(&mut c)["refine"]
@@ -149,14 +175,22 @@ fn a_chip_click_is_one_undo_step_and_the_import_stays_selected() {
     // an "Added" chip selects its node and changes nothing
     click_chip(&ctx, &mut c, "Blur");
     assert_eq!(c.app().history.len(), 2);
-    assert_ne!(c.app().selection.nodes().iter().copied().next(), Some(import));
+    assert_ne!(
+        c.app().selection.nodes().iter().copied().next(),
+        Some(import)
+    );
     // undo twice: the starter graph again
     c.app_mut().queue(Action::Undo);
     c.app_mut().queue(Action::Undo);
     frame(&ctx, &mut c, window());
     assert_eq!(c.app().doc.project.graph.nodes.len(), nodes);
     // a changed field ends the outline (here: selecting another node did already)
-    assert!(c.extensions().get::<ImportHighlight>().and_then(ImportHighlight::node).is_none());
+    assert!(
+        c.extensions()
+            .get::<ImportHighlight>()
+            .and_then(ImportHighlight::node)
+            .is_none()
+    );
 }
 
 #[test]
