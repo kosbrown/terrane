@@ -66,16 +66,16 @@ template tests needed `terrane-nodes` as a dev-dependency of terrane-app-core (m
 
 ## 7. Known issues
 
-- **Fixed (review, 2026-12-23): the Halo re-plan.** A companion that asks for a step of the
-  target on a larger region now reads that step mirrored out to the region
-  (`Planner::mirrored_target_step`, `AdaptMode::MirrorExtend`). The height chain runs once per
+- **Fixed (review, 2026-12-23): the Halo re-plan.** A companion that asks for a node of the
+  target on another region of the same grid now reads the target's step, cropped or mirrored
+  out to the region (`Planner::mirrored_target_step`, `AdaptMode::MirrorExtend`). The height chain runs once per
   rung; the target plan and its bits do not change. Measured again (same test and set-up, the
   machine shared with another workflow):
 
   | Template | Color off | Color on | Extra |
   |---|---|---|---|
-  | Canyon | 11.37 s | 10.74 s | -5.5 % (noise: the colour costs about 0) |
-  | Island and Coast | 12.57 s | 13.99 s | +11.4 % |
+  | Canyon | 4.30 s | 4.20 s | -2.4 % (noise: the colour costs about 0) |
+  | Island and Coast | 9.71 s | 9.76 s | +0.5 % |
   | Glacial Valley | 25.41 s | 30.05 s | +18.3 % |
 
   `every_template_plans_its_height_once_with_its_colour` shows that no node of the height runs
