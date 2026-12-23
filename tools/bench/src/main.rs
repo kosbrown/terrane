@@ -15,6 +15,12 @@
 //! [`DEFAULT_ATTEMPTS`]): a point during which other processes used more CPU than that is timed
 //! again after [`RETRY_PAUSE`], up to `attempts` times; the quietest attempt is kept and its
 //! foreign CPU use is recorded.
+//!
+//! Q1b additions: `--milestone <name>` labels the report (default M0). `--gate <baseline.json>`
+//! runs the 25 % regression gate ([`terrane_bench::gate`]) against a stored report of the same
+//! machine, writes `gate.json` and `gate.md` next to the report and exits with 1 when a kernel
+//! is slower than the tolerance. `--slow <kernel>=<n>` runs that kernel `n` times per timed run:
+//! an artificial slow-down that proves the gate fails (test hook; never record such a report).
 
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
@@ -23,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use glam::DVec3;
 use terrane_bench::{
-    Class, CostInput, CpuProbe, KernelResult, Machine, Report, THREADS, ThreadRun, TimeCfg,
+    Class, CostInput, CpuProbe, KernelResult, Machine, Report, THREADS, ThreadRun, TimeCfg, gate,
     load_1min, measure, parse_cpu_model, parse_mem_gb,
 };
 use terrane_core::ctx::Quality;
@@ -126,6 +132,9 @@ struct Args {
     max_load: Option<f64>,
     max_foreign: f64,
     attempts: u32,
+    milestone: String,
+    gate: Option<PathBuf>,
+    slow: Option<(String, u32)>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -136,6 +145,9 @@ fn parse_args() -> Result<Args, String> {
         max_load: None,
         max_foreign: DEFAULT_MAX_FOREIGN_CORES,
         attempts: DEFAULT_ATTEMPTS,
+        milestone: "M0".into(),
+        gate: None,
+        slow: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -158,10 +170,14 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|_| format!("bad --attempts {v}"))?
                     .max(1);
             }
+            "--milestone" => a.milestone = it.next().ok_or("--milestone needs a name")?,
+            "--gate" => a.gate = Some(PathBuf::from(it.next().ok_or("--gate needs a file")?)),
+            "--slow" => a.slow = Some(parse_slow(&it.next().ok_or("--slow needs <kernel>=<n>")?)?),
             "--help" | "-h" => {
                 return Err(
                     "usage: terrane-bench [--out <dir>] [--quick] [--only <text>] \
-                            [--max-load <load>] [--max-foreign <cores>] [--attempts <n>]"
+                            [--max-load <load>] [--max-foreign <cores>] [--attempts <n>] \
+                            [--milestone <name>] [--gate <baseline.json>] [--slow <kernel>=<n>]"
                         .into(),
                 );
             }
@@ -169,6 +185,31 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     Ok(a)
+}
+
+/// `--slow <kernel>=<n>`: the kernel name and a repeat count of 2 or more.
+fn parse_slow(v: &str) -> Result<(String, u32), String> {
+    let (name, n) = v
+        .split_once('=')
+        .ok_or(format!("bad --slow {v}: <kernel>=<n>"))?;
+    let n: u32 = n.parse().map_err(|_| format!("bad --slow count {n}"))?;
+    if name.is_empty() || n < 2 {
+        return Err(format!("bad --slow {v}: needs a kernel name and n >= 2"));
+    }
+    Ok((name.to_string(), n))
+}
+
+/// Wraps the kernel named by `--slow` so one timed run calls it `n` times.
+fn apply_slowdown(list: &mut [Kernel<'_>], slow: &(String, u32)) -> Result<(), String> {
+    let (name, n) = slow;
+    let k = list
+        .iter_mut()
+        .find(|k| k.name == name.as_str())
+        .ok_or(format!("--slow: no kernel {name}"))?;
+    let mut inner = std::mem::replace(&mut k.run, Box::new(|| Ok(())));
+    let n = *n;
+    k.run = Box::new(move || (0..n).try_for_each(|_| inner()));
+    Ok(())
 }
 
 /// The text of an error, for the `String` errors of the kernels.
@@ -1134,6 +1175,9 @@ fn real_main() -> Result<(), String> {
     if let Some(only) = &args.only {
         list.retain(|k| k.name.contains(only.as_str()) || k.group.contains(only.as_str()));
     }
+    if let Some(slow) = &args.slow {
+        apply_slowdown(&mut list, slow)?;
+    }
 
     let mut results = Vec::new();
     for k in &mut list {
@@ -1153,13 +1197,38 @@ fn real_main() -> Result<(), String> {
 
     let cost_inputs = cost_inputs(&results, &inputs.tiles, &cfg, &args)?;
     let report = Report {
-        milestone: "M0".into(),
+        milestone: args.milestone.clone(),
         machine: machine(&args),
         kernels: results,
         missing: Vec::new(),
         cost_inputs,
     };
-    write_report(&report, &args.out)
+    write_report(&report, &args.out)?;
+    match &args.gate {
+        Some(baseline) => run_gate(&report, baseline, &args.out),
+        None => Ok(()),
+    }
+}
+
+/// The regression gate against a stored report; an error (exit 1) when a kernel regressed.
+fn run_gate(report: &Report, baseline: &Path, out: &Path) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(baseline).map_err(|e| format!("{}: {e}", baseline.display()))?;
+    let base: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", baseline.display()))?;
+    let g = gate::check(&report.to_json(), &base, gate::GATE_TOLERANCE);
+    let json = serde_json::to_string_pretty(&g.to_json()).map_err(to_message)?;
+    std::fs::write(out.join("gate.json"), json + "\n").map_err(to_message)?;
+    std::fs::write(out.join("gate.md"), g.to_markdown()).map_err(to_message)?;
+    if g.passed() {
+        eprintln!("terrane-bench: gate passed ({} kernels)", g.checks.len());
+        return Ok(());
+    }
+    let failed: Vec<String> = g
+        .regressions()
+        .map(|c| format!("{} {:.2}x", c.name, c.slowdown))
+        .collect();
+    Err(format!("gate failed: {}", failed.join(", ")))
 }
 
 /// Inputs of the terrane-core kernels, built once.
