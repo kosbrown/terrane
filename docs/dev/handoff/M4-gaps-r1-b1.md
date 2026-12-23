@@ -39,3 +39,8 @@ this golden must be re-blessed again.
 (new_template, e2e_build_export, e2e_edit_undo, e2e_paint, e2e_path_route, e2e_save_reopen) in
 tier A (offscreen, lavapipe) and tier B (window under xvfb, llvmpipe). Wall time 25 min 44 s for
 the two passes on this 4-core machine.
+
+8ba1532 "M4: neutral grey base mesh" landed during that run. Re-checked afterwards with a binary
+that cargo reported up to date with the tree holding that commit:
+`tools/ui-golden.sh --tier both --repeat 2 tests/ui/new_template.jsonl` passed both passes in
+both tiers. The grey base only touches terrain without colour; this golden shows the sand drape.
