@@ -107,8 +107,8 @@ packages = "B1, E1c, B2, B3, Q2"
 parts = "Tile store, tiled evaluation, planner, driver, tiled export"
 proof = "not proved"
 evidence_tests = ["eval::threads::tests::io_job_panic_is_reported_not_fatal", "tiled_equals_direct_at_4096_on_three_stub_graphs", "tiled_equals_direct_at_an_odd_offset_with_small_tiles", "peak_memory_of_an_8k_tiled_colour_request_stays_under_4_gb"]
-evidence_reports = ["m0-report.md: 2. What the foundation contains", "m3-report.md: 2. What M3 contains, per package"]
-note = "No complete 256K build was run on this machine; M3 built 1024, 4096 and 16384 px (m3-report section 3). Q2 (M4) runs the sparse 256K blocks."
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m3-report.md: 2. What M3 contains, per package", "verification.md: 1. In plain words"]
+note = "No complete 256K build was run on this machine (415 GB of disk for the light graph). M4 Q2 built the whole world at 16K, 32K and 64K (light graph; 16K and 32K also with Hydraulic Erosion), sparse 256K blocks and one full 256K tile row, all bit-equal to direct windows (verification.md sections 3-6); heavy chains do not build at 4096 and above in 15 GB."
 
 [[feature]]
 group = "Terrains"
@@ -602,8 +602,8 @@ packages = "B2, Q2"
 parts = "Driver with 16,384 tiles of 2048"
 proof = "not proved"
 evidence_tests = ["cancel_then_resume_equals_an_uninterrupted_build", "size_table_matches_plan", "every_output_kind_is_written_and_tiled_matches_direct"]
-evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
-note = "No complete 256K build was run; Q2 (M4) runs sparse 256K blocks and one tile row."
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package", "verification.md: 4. Sparse 256K builds"]
+note = "No complete 256K build was run. M4 Q2 built sparse 256K blocks (2 x 2 tiles at the origin, centre and far corner) and one full 256K tile row of 128 tiles, complete and bit-equal to direct builds (verification.md sections 4 and 5)."
 
 [[feature]]
 group = "Build"
@@ -723,8 +723,8 @@ packages = "GP6, A11"
 parts = "terrane gpu info, terrane gpu selftest, terrane gpu bench with a JSON and Markdown report; Run Benchmark button in Settings"
 proof = "not proved"
 evidence_tests = ["every_subcommand_is_declared", "info_and_selftest_run_on_lavapipe", "quick_bench_on_lavapipe_writes_a_report_and_stores_no_mark", "sidebar_ui::a_dropped_document_opens_and_the_title_marks_unsaved_changes"]
-evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
-note = "The commands exist and are tested on lavapipe (GP6), but only the user can run terrane gpu bench on a real GPU; no measured GPU number exists."
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package", "m4/gpu-real/report.md: Summary"]
+note = "The commands exist and are tested on lavapipe (GP6). One user run of a development build on two real cards (GTX 1060, AMD Radeon iGPU) passed the self-test and the full benchmark (docs/dev/m4/gpu-real/report.md); it is not a release speed figure, and the Run Benchmark button was not run on a real GPU."
 
 [[feature]]
 group = "Added by the user"

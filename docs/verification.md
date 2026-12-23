@@ -61,7 +61,7 @@ scripts that produced them are in [`tools/scale/`](../tools/scale/README.md).
 (lavapipe / llvmpipe, Mesa 25.2.8), Linux 6.18, rustc 1.97.0, release build of
 `terrane` (headless, and the `gpu` feature build for section 7), commit `0c29223` plus this
 package. Shared with up to three other agents: the 1-minute load average during the runs was
-4-15 (column "load"), so **times are loaded-machine times**.
+3-15 (column "load"), so **times are loaded-machine times**.
 
 **Graphs** (`tools/scale/graphs.py`; world 16384 m square, heights 0-4096 m):
 
@@ -94,9 +94,11 @@ cpu` (or `gpu`), run under `/tmp/terrane-bigeval.lock`, RSS sampled every second
   jumps follow the terrain along a line, so they are not usable as a gate.
 - *Self-test of the seam metric*: the light 16K output with a step of one control mean step
   (0.31 mm) added to every second tile column fails the gate (ratio 1.149). On the 1024 test
-  builds a step equal to the typical third difference (0.17 m light, 2.8 m erosion) moves the
-  ratio to 1.17-1.18 (fails), a quarter of it does not. So the metric catches seams of the size
-  of the terrain's local roughness; smaller ones are caught only by the window comparison.
+  builds a step equal to the typical third difference (0.17 m light, 2.7-2.8 m erosion) moves
+  the ratio to 1.15-1.20 (fails), a quarter of it does not (1.01-1.02). These 1024 numbers are
+  not stored in `results/`; the M4 numbers verifier measured them again with tile 256 (light
+  0.17 m, ratio 1.146; erosion 2.7 m, ratio 1.196). So the metric catches seams of the size of
+  the terrain's local roughness; smaller ones are caught only by the window comparison.
 - *Precision*: no non-finite value; min/max; share of east-west neighbours with equal values
   (banding); a 256K block box-filtered 16:1 against the same pixels of a 16K build.
 - *Resume*: SIGINT once half the tiles are reported done (exit 2, manifest `complete: false`),

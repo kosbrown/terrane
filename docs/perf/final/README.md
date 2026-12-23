@@ -85,9 +85,11 @@ scratch.
 | alpine | 7.7 h | 123 h | 6.7 GB | 571 GB |
 
 The light graph's factor (2.85) is a loaded-machine factor; on a quiet machine its 256K
-projection would be about 2-3 h (**estimate**). The plan's memory figures are below the measured
-peaks at 4K-16K by 1.5x-4x, so the 64K and 256K memory figures are not reliable (see the 8K
-check). The 256K disk figures exceed this machine's disk (252 GB).
+projection would be about 2-3 h (**estimate**). The plan's memory figures do not follow the
+measured peaks: at 4K-16K the measured peak is 0.64x-5.2x the plan's peak (below it for light
+and dunes at 4K; above it for canyon 4K 1.14x, light 8K 1.45x, Mountain Range 4K 1.75x and
+light 16K 5.2x), so the 64K and 256K memory figures are not reliable (see the 8K check). The
+256K disk figures exceed this machine's disk (252 GB).
 
 ## Node costs
 
@@ -97,7 +99,7 @@ Method: single-thread time of each node in `terrane bench --res 1024 --threads 1
 fixtures, divided by the pixels the estimate charges (plus S^2 for Global nodes), times
 4 / the class's 4-thread speed-up on the quiet M0 machine (pointwise 3.93, halo and pull 2.67,
 global 1.25). The largest corrections: Contour Surface 30 -> 6800, Wind Sand 900 -> 12000, Ice Carve 200 -> 24000, Rock
-Layers 150 -> 5100, River Channel 150 -> 3900, Snow Cover 400 -> 6600, Noise 50 -> 120;
+Layers 150 -> 5000, River Channel 150 -> 3900, Snow Cover 400 -> 6600, Noise 50 -> 120;
 Blur 40 -> 12 and Variant 1100 -> 180 went down. Full table: `node-costs.json`.
 
 ## Regression gate (25 %)
@@ -119,6 +121,7 @@ python3 costs.py derive && python3 costs.py apply         # then rebuild terrane
 python3 measure.py build light --res 8192 --tile 2048     # one measured build (takes the lock)
 python3 measure.py plan alpine --res 262144 --tile 2048 --context-res 8192
 python3 measure.py replan && python3 costs.py check && python3 summarize.py
+python3 check_numbers.py                                 # this page's numbers against raw/ (exit 1 on a mismatch)
 flock /tmp/terrane-bigeval.lock target/release/terrane-bench --milestone M4 --out docs/perf/final/kernels
 target/release/terrane-bench --only blur --gate docs/perf/final/kernels/baseline.json --out /tmp/gate
 ```

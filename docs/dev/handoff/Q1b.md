@@ -93,7 +93,9 @@ estimates in docs/perf/final" (with the last cost corrections after the chain be
   threads (the median over thread counts dampens this). Re-take the baseline when quiet.
 - Memory above the budget for real graphs (8K check failed; light 16K 10.7 GiB; alpine 2048
   8.7 GiB): engine / node `prepare` memory (B2, E4, N11, N12; M3 report section 10).
-- The plan's peak-memory estimate is 1.5x-4x below the measured peaks at 4K-16K.
+- The plan's peak-memory estimate does not follow the measured peaks at 4K-16K: measured / planned
+  peak is 0.64x-5.2x (light 16K 5.2x; light and dunes at 4K below the plan). Corrected by the M4
+  numbers verifier, checked by `docs/perf/final/scripts/check_numbers.py`.
 - `life.plant_cover` cost not applied (above).
 - The estimate formula charges a Global node's `prepare` and tile phase with one cost, so no
   single declared value fits both small and large builds (alpine 1024, dunes 4096).
