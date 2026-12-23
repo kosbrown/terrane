@@ -28,8 +28,14 @@ mkdir -p "$prefix/bin" "$apps" "$icons"
 ln -sf "$here/bin/terrane" "$prefix/bin/terrane"
 ln -sf "$here/bin/terrane-app" "$prefix/bin/terrane-app"
 # The menu entry names the program by its absolute path, so it works without $PREFIX/bin on PATH.
-sed "s|^Exec=terrane-app|Exec=\"$here/bin/terrane-app\"|" \
-    "$here/share/applications/terrane.desktop" > "$apps/terrane.desktop"
+# The path is quoted for the Exec key (Desktop Entry spec, "The Exec key"): `"`, `` ` ``, `$`
+# and `\` get a backslash, then every backslash is doubled (string escapes) and `%` becomes
+# `%%`. awk reads it from the environment, so no character of the path is special to a tool.
+exec_path=$(printf '%s\n' "$here/bin/terrane-app" |
+    sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')
+TERRANE_EXEC="\"$exec_path\"" awk '
+    /^Exec=terrane-app/ { print "Exec=" ENVIRON["TERRANE_EXEC"] substr($0, 17); next }
+    { print }' "$here/share/applications/terrane.desktop" > "$apps/terrane.desktop"
 cp "$here/share/icons/hicolor/scalable/apps/terrane.svg" "$icons/terrane.svg"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 

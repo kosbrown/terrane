@@ -251,6 +251,70 @@ mod tests {
         assert!(!workspace_version(&crate::root()).unwrap().is_empty());
     }
 
+    /// install.sh writes a menu entry whose `Exec` names the package folder exactly, quoted by
+    /// the Desktop Entry rules, also for a folder with characters special to sed or the spec.
+    #[test]
+    fn install_sh_quotes_any_folder_name_in_the_menu_entry() {
+        let root = crate::root();
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir
+            .path()
+            .join(r#"R&D|x "q" $v `c` 50% b\s"#)
+            .join("terrane");
+        let home = dir.path().join("home");
+        fs::create_dir_all(pkg.join("share/applications")).unwrap();
+        fs::create_dir_all(pkg.join("share/icons/hicolor/scalable/apps")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::copy(root.join("packaging/install.sh"), pkg.join("install.sh")).unwrap();
+        fs::copy(
+            root.join("packaging/terrane.desktop"),
+            pkg.join("share/applications/terrane.desktop"),
+        )
+        .unwrap();
+        fs::copy(
+            root.join("packaging/terrane.svg"),
+            pkg.join("share/icons/hicolor/scalable/apps/terrane.svg"),
+        )
+        .unwrap();
+        let status = Command::new("sh")
+            .arg(pkg.join("install.sh"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let entry =
+            fs::read_to_string(home.join(".local/share/applications/terrane.desktop")).unwrap();
+        let exec = entry.lines().find(|l| l.starts_with("Exec=")).unwrap();
+        let want = format!(
+            "Exec=\"{}\" %f",
+            desktop_quoted(&format!("{}/bin/terrane-app", pkg.display()))
+        );
+        assert_eq!(exec, want);
+        assert!(home.join(".local/bin/terrane-app").is_symlink());
+    }
+
+    /// The Desktop Entry quoting of one argument, as written in the file: `"`, `` ` ``, `$`
+    /// and `\` get a backslash (quoting rule), then every backslash is doubled (string
+    /// escapes), and `%` becomes `%%`.
+    fn desktop_quoted(arg: &str) -> String {
+        let mut quoted = String::new();
+        for c in arg.chars() {
+            match c {
+                '"' | '`' | '$' => {
+                    quoted.push_str(r"\\");
+                    quoted.push(c);
+                }
+                '\\' => quoted.push_str(r"\\\\"),
+                '%' => quoted.push_str("%%"),
+                _ => quoted.push(c),
+            }
+        }
+        quoted
+    }
+
     #[test]
     fn a_folder_that_is_not_a_package_is_never_removed() {
         let dir = tempfile::tempdir().unwrap();
