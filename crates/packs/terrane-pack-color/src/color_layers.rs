@@ -171,7 +171,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("base", "color")),
     cost: NodeCost {
-        ns_per_px: 8.0,
+        ns_per_px: 22.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("color.color_layers", "Color Layers", "color")

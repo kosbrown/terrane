@@ -46,7 +46,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     locality: Locality::Pointwise,
     cost: NodeCost {
-        ns_per_px: 2.0,
+        ns_per_px: 1.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("landform.plane", "Plane", "landform")

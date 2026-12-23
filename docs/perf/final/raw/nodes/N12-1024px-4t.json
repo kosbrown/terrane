@@ -1,0 +1,162 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N12.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 15.98524228199949,
+ "peak_rss_bytes": 461942784,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.81,
+ "load_after": 7.52,
+ "load_max": 7.52,
+ "date_utc": "2026-12-23T10:59:36+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 235.709011,
+     "ns_per_px": 224.78962993621826
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.048445,
+     "ns_per_px": 0.04620075225830078
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "River Guide",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2748.883927,
+     "ns_per_px": 2621.539999961853
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "River Channel",
+    "type_id": "water.river_channel"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 195.85055200000002,
+     "ns_per_px": 186.77764129638675
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Lake Country",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.045012,
+     "ns_per_px": 0.042926788330078125
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Dam Wall",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 67.794778,
+     "ns_per_px": 64.65413856506348
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Dam Mask",
+    "type_id": "path.region_mask"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19.169522,
+     "ns_per_px": 18.28148078918457
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Dam Top",
+    "type_id": "basic.constant"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 5.837723,
+     "ns_per_px": 5.567286491394043
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Dam",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.047529,
+     "ns_per_px": 0.045327186584472656
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Lake Shape",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 960.6211500000001,
+     "ns_per_px": 916.1197185516357
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Water Bodies",
+    "type_id": "water.water_bodies"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 976.473596,
+     "ns_per_px": 931.2377891540527
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Fine Lakes",
+    "type_id": "water.water_bodies"
+   }
+  ],
+  "project": "N12 water nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N12",
+ "res": 1024,
+ "threads": 4
+}

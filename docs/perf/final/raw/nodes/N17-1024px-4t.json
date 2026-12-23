@@ -1,0 +1,195 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N17.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 45.05541919999996,
+ "peak_rss_bytes": 647176192,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.12,
+ "load_after": 6.32,
+ "load_max": 6.41,
+ "date_utc": "2026-12-23T11:10:01+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1212.0515050000001,
+     "ns_per_px": 1155.9023904800417
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 626.7070190000001,
+     "ns_per_px": 597.6743879318237
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 21.325699,
+     "ns_per_px": 20.33777141571045
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6719.08249,
+     "ns_per_px": 6407.816400527954
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Erosion",
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 82.06806399999999,
+     "ns_per_px": 78.26620483398438
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Natural Colors",
+    "type_id": "color.palette_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 39.676959999999994,
+     "ns_per_px": 37.83889770507812
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Height Colors",
+    "type_id": "color.palette_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 44.872395000000004,
+     "ns_per_px": 42.79365062713624
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Height Flow Lookup",
+    "type_id": "color.lookup_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 52.005933,
+     "ns_per_px": 49.59672260284424
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Photo Colors",
+    "type_id": "color.photo_gradient"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 9.215476,
+     "ns_per_px": 8.788562774658203
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "High Ground",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 26.685803,
+     "ns_per_px": 25.449564933776855
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Layers",
+    "type_id": "color.color_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2.096604,
+     "ns_per_px": 1.9994773864746096
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Sea Level",
+    "type_id": "basic.constant"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2.307035,
+     "ns_per_px": 2.200160026550293
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Water Depth",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1.2908979999999999,
+     "ns_per_px": 1.231096267700195
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Depth",
+    "type_id": "basic.clamp"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 9.797861,
+     "ns_per_px": 9.343968391418457
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Water",
+    "type_id": "color.water_tint"
+   }
+  ],
+  "project": "N17 color nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N17",
+ "res": 1024,
+ "threads": 4
+}

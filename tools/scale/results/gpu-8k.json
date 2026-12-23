@@ -1,0 +1,287 @@
+{
+ "name": "gpu-8k",
+ "cpu": {
+  "cmd": [
+   "/home/user/terrane/target-gpu/release/terrane",
+   "build",
+   "/home/user/terrane/target/q2-work/gpu.terrane",
+   "--out",
+   "/home/user/terrane/target/q2-work/gpu-8k-cpu",
+   "--force",
+   "--progress",
+   "json",
+   "--threads",
+   "4",
+   "--compute",
+   "cpu",
+   "--res",
+   "8192",
+   "--tile",
+   "2048",
+   "--mem-budget",
+   "4G",
+   "--gpu-allow-software"
+  ],
+  "exit": 0,
+  "wall_s": 36.96,
+  "peak_rss_bytes": 5123657728,
+  "peak_rss_gib": 4.77,
+  "killed_for_memory": false,
+  "killed_for_disk": false,
+  "max_disk_bytes": 112197923,
+  "min_free_disk_bytes": 28620644352,
+  "load_before": 7.96,
+  "load_max": 7.96,
+  "cancelled_after_tiles": null,
+  "start": {
+   "backend": "cpu",
+   "estimate_seconds": 140.646372677,
+   "event": "start",
+   "layers": 1,
+   "out_dir": "/home/user/terrane/target/q2-work/gpu-8k-cpu",
+   "profile": "Draft 1K",
+   "region_px": [
+    8192,
+    8192
+   ],
+   "res": 8192,
+   "threads": 4,
+   "tile": 2048,
+   "tiles": 16
+  },
+  "done": {
+   "backend": "cpu",
+   "elapsed_s": 36.770144609,
+   "event": "done",
+   "fallbacks": 0,
+   "files": [
+    "height.r32"
+   ],
+   "manifest": "/home/user/terrane/target/q2-work/gpu-8k-cpu/manifest.json",
+   "message": null,
+   "notices": [],
+   "out_dir": "/home/user/terrane/target/q2-work/gpu-8k-cpu",
+   "outcome": "complete",
+   "peak_scratch_bytes": 149592949,
+   "profile": "Draft 1K",
+   "project": "Q2 gpu graph",
+   "res": 8192,
+   "threads": 4,
+   "tiles_skipped": 0,
+   "tiles_total": 16,
+   "tiles_written": 16
+  },
+  "notices": [],
+  "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+  "manifest": {
+   "complete": true,
+   "tiles": 16,
+   "region": {
+    "h": 8192,
+    "origin_px": [
+     0,
+     0
+    ],
+    "px_m": 2.0,
+    "w": 8192
+   },
+   "files": [
+    "height.r32"
+   ],
+   "backends": {
+    "0": "cpu",
+    "1": "cpu",
+    "2": "cpu",
+    "3": "cpu"
+   },
+   "fallbacks": [],
+   "devices": []
+  },
+  "values": {
+   "min": 418.4429626464844,
+   "max": 2060.816162109375,
+   "non_finite": 0,
+   "zero_jump_fraction": 3.9954890466670734e-05,
+   "distinct_per_row": 0.9996337890625
+  },
+  "seams": {
+   "tile": 2048,
+   "lines": {
+    "pairs": 49152,
+    "mean_jump": 0.7311984046051899,
+    "mean_step": 0.0008509010076522827,
+    "se_step": 7.20162539875574e-06,
+    "max_step": 0.047119140625,
+    "non_finite": 0
+   },
+   "control": {
+    "pairs": 65536,
+    "mean_jump": 0.7295498186722398,
+    "mean_step": 0.0008271411061286926,
+    "se_step": 5.75299409703211e-06,
+    "max_step": 0.04534912109375,
+    "non_finite": 0
+   },
+   "step_ratio": 1.0287253303548105,
+   "step_z": 2.57772445219072,
+   "jump_ratio_vs_control": 1.002259730440274,
+   "non_finite": 0,
+   "pass": true
+  }
+ },
+ "gpu": {
+  "cmd": [
+   "/home/user/terrane/target-gpu/release/terrane",
+   "build",
+   "/home/user/terrane/target/q2-work/gpu.terrane",
+   "--out",
+   "/home/user/terrane/target/q2-work/gpu-8k-gpu",
+   "--force",
+   "--progress",
+   "json",
+   "--threads",
+   "4",
+   "--compute",
+   "gpu",
+   "--res",
+   "8192",
+   "--tile",
+   "2048",
+   "--mem-budget",
+   "4G",
+   "--gpu-allow-software"
+  ],
+  "exit": 0,
+  "wall_s": 58.25,
+  "peak_rss_bytes": 5340258304,
+  "peak_rss_gib": 4.97,
+  "killed_for_memory": false,
+  "killed_for_disk": false,
+  "max_disk_bytes": 112195110,
+  "min_free_disk_bytes": 28047527936,
+  "load_before": 6.3,
+  "load_max": 6.3,
+  "cancelled_after_tiles": null,
+  "start": {
+   "backend": "gpu/llvmpipe (LLVM 20.1.2, 256 bits)",
+   "estimate_seconds": 140.646372677,
+   "event": "start",
+   "layers": 1,
+   "out_dir": "/home/user/terrane/target/q2-work/gpu-8k-gpu",
+   "profile": "Draft 1K",
+   "region_px": [
+    8192,
+    8192
+   ],
+   "res": 8192,
+   "threads": 4,
+   "tile": 2048,
+   "tiles": 16
+  },
+  "done": {
+   "backend": "gpu/llvmpipe (LLVM 20.1.2, 256 bits)",
+   "elapsed_s": 55.823483815,
+   "event": "done",
+   "fallbacks": 0,
+   "files": [
+    "height.r32"
+   ],
+   "manifest": "/home/user/terrane/target/q2-work/gpu-8k-gpu/manifest.json",
+   "message": null,
+   "notices": [],
+   "out_dir": "/home/user/terrane/target/q2-work/gpu-8k-gpu",
+   "outcome": "complete",
+   "peak_scratch_bytes": 149584692,
+   "profile": "Draft 1K",
+   "project": "Q2 gpu graph",
+   "res": 8192,
+   "threads": 4,
+   "tiles_skipped": 0,
+   "tiles_total": 16,
+   "tiles_written": 16
+  },
+  "notices": [],
+  "stderr_tail": "terrane: GPU self-test of `basic.noise` v2: passed\nterrane: GPU self-test of `basic.blur` v1: passed\nterrane: GPU self-test of `erosion.thermal_erosion` v1: passed\nterrane: threads: 4 of 4 cores (Cli)\nterrane: compute: cost model static (no calibration stored)\nterrane: compute: GpuPreferred on gpu: llvmpipe (LLVM 20.1.2, 256 bits) (Software, llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)) binding 128 MiB, buffer 2047 MiB, 48 storage buffers, timestamps true (4 kernels)\n",
+  "manifest": {
+   "complete": true,
+   "tiles": 16,
+   "region": {
+    "h": 8192,
+    "origin_px": [
+     0,
+     0
+    ],
+    "px_m": 2.0,
+    "w": 8192
+   },
+   "files": [
+    "height.r32"
+   ],
+   "backends": {
+    "0": "gpu/2/303f8b07696f9502",
+    "1": "gpu/1/303f8b07696f9502",
+    "2": "gpu/1/303f8b07696f9502",
+    "3": "cpu"
+   },
+   "fallbacks": [],
+   "devices": [
+    {
+     "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+     "driver": "llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+     "hash": "303f8b07696f9502"
+    }
+   ]
+  },
+  "values": {
+   "min": 418.44293212890625,
+   "max": 2060.816162109375,
+   "non_finite": 0,
+   "zero_jump_fraction": 4.035727093761445e-05,
+   "distinct_per_row": 0.99957275390625
+  },
+  "seams": {
+   "tile": 2048,
+   "lines": {
+    "pairs": 49152,
+    "mean_jump": 0.7311978532622257,
+    "mean_step": 0.0008512449761231741,
+    "se_step": 7.1995561917601685e-06,
+    "max_step": 0.0469970703125,
+    "non_finite": 0
+   },
+   "control": {
+    "pairs": 65536,
+    "mean_jump": 0.7295494973659515,
+    "mean_step": 0.000827218871563673,
+    "se_step": 5.75644509736016e-06,
+    "max_step": 0.0452880859375,
+    "non_finite": 0
+   },
+   "step_ratio": 1.0290444347746626,
+   "step_z": 2.6064528007120864,
+   "jump_ratio_vs_control": 1.0022594161221763,
+   "non_finite": 0,
+   "pass": true
+  }
+ },
+ "gpu_vs_cpu": {
+  "window_origin_px": [
+   0,
+   0
+  ],
+  "window_px": [
+   8192,
+   8192
+  ],
+  "max_abs": 0.0006103515625,
+  "max_rel_range": 1.4901161193847656e-07,
+  "rms": 5.512309020927232e-05,
+  "rms_rel_range": 1.3457785695623124e-08,
+  "differing_px": 13624353,
+  "bit_equal": false,
+  "within_rule3": true,
+  "within_chain_tol": true
+ },
+ "campaign_wall_s": 99.2,
+ "date_utc": "2026-12-23T13:31:44Z"
+}

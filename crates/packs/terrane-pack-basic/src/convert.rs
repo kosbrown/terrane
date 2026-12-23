@@ -85,7 +85,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 4.0,
+        ns_per_px: 26.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("basic.convert", "Convert", "basic")

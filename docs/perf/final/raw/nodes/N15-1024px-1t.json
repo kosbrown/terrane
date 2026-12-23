@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N15.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 31.10677740200026,
+ "peak_rss_bytes": 279445504,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.57,
+ "load_after": 5.96,
+ "load_max": 6.6,
+ "date_utc": "2026-12-23T11:05:17+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 266.410346,
+     "ns_per_px": 254.06870460510254
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 162.411704,
+     "ns_per_px": 154.88787078857422
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4.821157,
+     "ns_per_px": 4.597813606262207
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 11.89608,
+     "ns_per_px": 11.344985961914062
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Lakes",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 11.905433,
+     "ns_per_px": 11.35390567779541
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Snow",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 622.928743,
+     "ns_per_px": 594.0711431503296
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Fragment Scatter",
+    "type_id": "life.fragment_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 467.088904,
+     "ns_per_px": 445.45069122314453
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Rock Scatter",
+    "type_id": "life.rock_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 439.731086,
+     "ns_per_px": 419.36024284362793
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Channel Rocks",
+    "type_id": "life.rock_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 293.799359,
+     "ns_per_px": 280.18890285491943
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Big Blocks",
+    "type_id": "life.fragment_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1000.5763569999999,
+     "ns_per_px": 954.2239732742308
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Plant Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1130.581025,
+     "ns_per_px": 1078.2060861587524
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Boreal Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 899.181179,
+     "ns_per_px": 857.5259962081909
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Alpine Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 375.97302,
+     "ns_per_px": 358.55581283569336
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Habitat Layers",
+    "type_id": "life.habitat_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 8.602307999999999,
+     "ns_per_px": 8.203800201416014
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Mask Collector",
+    "type_id": "life.mask_collector"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 17.223152,
+     "ns_per_px": 16.425277709960938
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Mask Split",
+    "type_id": "life.mask_split"
+   }
+  ],
+  "project": "N15 life nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N15",
+ "res": 1024,
+ "threads": 1
+}

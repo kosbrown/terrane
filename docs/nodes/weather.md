@@ -22,6 +22,12 @@ nodes are maskable (the framework blends the colour with the input colour by the
 
 ## Pigment Transport
 
+<!-- example: weather.pigment_transport -->
+![Pigment Transport example](examples/weather.pigment_transport.png)
+
+*Example (`assets/examples/weather.pigment_transport.terrane`): Water carries the colour of the rock down into the valleys.*
+<!-- /example -->
+
 Running water picks up colour where the ground wears away and lays it down downstream: on
 flats, in lakes and where sediment settles. Red rock washes into a grey plain as red trails and
 red lake floors. Use it after erosion with the `wear` and `deposit` masks of Hydraulic Erosion,
@@ -71,6 +77,12 @@ How it is computed (plan 3.18):
    (`k` = Strength). The input colour keeps all its own detail.
 
 ## Mineral Staining
+
+<!-- example: weather.mineral_staining -->
+![Mineral Staining example](examples/weather.mineral_staining.png)
+
+*Example (`assets/examples/weather.mineral_staining.terrane`): Iron streaks run down the steep faces below their sources.*
+<!-- /example -->
 
 Minerals seep out of steep rock and run down in streaks that fade with distance: rusty iron,
 dark manganese, green copper, pale carbonate. Closed basins get salt: shoreline rings on their

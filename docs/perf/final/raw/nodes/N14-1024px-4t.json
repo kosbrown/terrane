@@ -1,0 +1,107 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N14.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 60.012879715000054,
+ "peak_rss_bytes": 238608384,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.12,
+ "load_after": 7.02,
+ "load_max": 7.1,
+ "date_utc": "2026-12-23T11:04:31+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 85.641783,
+     "ns_per_px": 81.6743688583374
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4594.146799,
+     "ns_per_px": 4381.319808006287
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Ice Flow",
+    "type_id": "ice.ice_flow"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1302.338383,
+     "ns_per_px": 1242.006667137146
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Valley Glacier",
+    "type_id": "ice.ice_flow"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 12115.23825,
+     "ns_per_px": 11553.991556167603
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Ice Carve",
+    "type_id": "ice.ice_carve"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 41.665496000000005,
+     "ns_per_px": 39.73531341552735
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Coast",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 124.657397,
+     "ns_per_px": 118.88255786895752
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Pack Ice",
+    "type_id": "ice.pack_ice"
+   }
+  ],
+  "project": "N14 ice nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N14",
+ "res": 1024,
+ "threads": 4
+}

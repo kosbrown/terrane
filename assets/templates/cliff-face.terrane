@@ -1,0 +1,450 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "The ground above and below the cliff.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 15.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 8
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "The cliff: a scarp. Height is the cliff height; Placement turns it.",
+        "override_res": null,
+        "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "scarp"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 180.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "size": {
+            "t": "Float",
+            "v": 1600.0
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Rock beds in the wall; hard beds stand out. Slope range keeps them on the steep ground.",
+        "override_res": null,
+        "params": {
+          "slope_range": {
+            "t": "Vec2",
+            "v": [
+              30.0,
+              90.0
+            ]
+          },
+          "thickness": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "tilt": {
+            "t": "Float",
+            "v": 2.0
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "surface.rock_layers"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Vertical cracks split the wall into pillars.",
+        "override_res": null,
+        "params": {
+          "slope_range": {
+            "t": "Vec2",
+            "v": [
+              30.0,
+              90.0
+            ]
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 25.0
+          }
+        },
+        "pos": [
+          304.0,
+          176.0
+        ],
+        "type": "surface.rock_joints"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Pushes the wall sideways: bulges, hollows and small overhangs. The top surface stays a height map.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 15.0
+          },
+          "scale": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "smoothing": {
+            "t": "Float",
+            "v": 8.0
+          },
+          "steep_only": {
+            "t": "Float",
+            "v": 1.0
+          }
+        },
+        "pos": [
+          304.0,
+          332.0
+        ],
+        "type": "form3d.volume_displace"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Scree collects at the foot of the cliff.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "erosion.talus_apron"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Natural colours: bare rock on the wall, grass above and below.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          },
+          "rock_slope": {
+            "t": "Float",
+            "v": 35.0
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1216.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1216.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Cliff Face",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          276.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3,
+          4
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          452.0
+        ],
+        "title": "Rock"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          5
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          140.0
+        ],
+        "title": "Scree"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          6
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          120.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          7,
+          8
+        ],
+        "rect": [
+          1192.0,
+          -52.0,
+          1424.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      1024.0
+    ],
+    "rect": {
+      "max": [
+        2048.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

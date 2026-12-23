@@ -13,6 +13,12 @@ light between slopes gathered by a second horizon march.
 
 ## Light Bake (`render.light_bake`)
 
+<!-- example: render.light_bake -->
+![Light Bake example](examples/render.light_bake.png)
+
+*Example (`assets/examples/render.light_bake.terrane`): Sun, sky and one bounce baked onto the natural colours.*
+<!-- /example -->
+
 Bakes sun, sky and reflected light into colour maps. Locality: Halo (up to 256 px plus the
 bounce radius, derived from metres) and the whole-world context field `height` (far field, as
 Occlusion and Sun Shadow): a tile matches the whole image at the same context resolution within
@@ -50,6 +56,12 @@ depth-aware upsampling; Final at full resolution. The parameter and output ids a
 may attach a GPU kernel later); `impl_version` rises on any change of the result.
 
 ## Camera View (`render.camera_view`)
+
+<!-- example: render.camera_view -->
+![Camera View example](examples/render.camera_view.png)
+
+*Example (`assets/examples/render.camera_view.terrane`): A camera over the island; the picture shows the colour it passes on (Render makes the camera picture).*
+<!-- /example -->
 
 A camera. Its evaluation passes `height` and `color` through (Pointwise; without a colour input
 the colour output is the default grey). The action **Render** bakes the light of the whole

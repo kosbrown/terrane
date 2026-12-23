@@ -93,7 +93,7 @@ pub const SPEC_CONST: NodeSpec = NodeSpec {
     actions: ACTIONS,
     locality: Locality::Pointwise,
     cost: NodeCost {
-        ns_per_px: 15.0,
+        ns_per_px: 48.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("paint.paint_mask", "Paint Mask", "paint")

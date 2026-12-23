@@ -49,6 +49,12 @@ Limits:
 
 ## Layer Stack
 
+<!-- example: compose.layer_stack -->
+![Layer Stack example](examples/compose.layer_stack.png)
+
+*Example (`assets/examples/compose.layer_stack.terrane`): Three layers: hills, a peak (Max) and a mesa (Smooth max), each placed by hand.*
+<!-- /example -->
+
 Builds a terrain from layers. Connect a **Base** (optional, zero when empty) and any number of
 **Layers**. Each layer can have a mask in **Layer masks** (same slot number). The list
 **Layers** has one entry per layer; the first entry is the bottom layer. Slots without an entry
@@ -80,6 +86,12 @@ through a Placement node first if that matters.
 
 ## Placement
 
+<!-- example: compose.placement -->
+![Placement example](examples/compose.placement.png)
+
+*Example (`assets/examples/compose.placement.terrane`): Turns a peak by 30 degrees, shrinks it and moves it to the north-east.*
+<!-- /example -->
+
 Moves, turns and scales a field. Connect a **Height**, a **Mask**, a **Scalar** map or a **Color**
 map (any of them); each comes out placed the same way on the output of the same name. Outputs
 without a connected input are zero (the height output is then the z offset).
@@ -89,6 +101,12 @@ without a connected input are zero (the height output is then the z offset).
   Masks are kept in 0..1.
 
 ## Detail Transfer
+
+<!-- example: compose.detail_transfer -->
+![Detail Transfer example](examples/compose.detail_transfer.png)
+
+*Example (`assets/examples/compose.detail_transfer.terrane`): Puts the fine detail of ridged noise onto a smooth dome.*
+<!-- /example -->
 
 Moves the small detail of a **Source** terrain onto a **Target** terrain. The large shapes of the
 target stay.
@@ -123,6 +141,12 @@ the scale; `2 r` when Match amplitude and Slope adapt are 0. Above 512 pixels th
 coarser grid and its change is added back onto the full-resolution target (`DeltaOf(target)`).
 
 ## Point Stamp
+
+<!-- example: compose.point_stamp -->
+![Point Stamp example](examples/compose.point_stamp.png)
+
+*Example (`assets/examples/compose.point_stamp.terrane`): Stamps craters about 1.5 km apart onto rolling ground.*
+<!-- /example -->
 
 Stamps a shape at many points: a crater field, a chain of islands, a field of cones, or any
 height you connect to **Shape**. The stamps go on top of the **Height** input (0 when nothing
@@ -179,6 +203,12 @@ million stamps; a clear error asks for a larger Spacing or a smaller Radius beyo
 
 ## Seamless Tile
 
+<!-- example: compose.seamless_tile -->
+![Seamless Tile example](examples/compose.seamless_tile.png)
+
+*Example (`assets/examples/compose.seamless_tile.terrane`): Cross-fades the borders so the height tiles without a seam.*
+<!-- /example -->
+
 Makes a field tile: the result repeats in x and y without a seam, so copies of it can be laid
 side by side (a texture, a game tile, a terrain that wraps round). Connect a **Height**, a
 **Mask**, a **Scalar** map or a **Color** map; every connected field is tiled with the same
@@ -217,6 +247,12 @@ axis, so at most four times the request area); tiles give the same bits as the w
 
 ## Gradient Blend
 
+<!-- example: compose.gradient_blend -->
+![Gradient Blend example](examples/compose.gradient_blend.png)
+
+*Example (`assets/examples/compose.gradient_blend.terrane`): Blends hills into ridges across a mask without a visible seam.*
+<!-- /example -->
+
 Merges two terrains so that the slopes run on across the seam. Connect **A** (the terrain you
 keep), **B** (the terrain you set in) and a **Mask**. Where the mask is 0 you get A; where it is
 1 you get the shape of B, but raised or lowered smoothly so that it meets A at the same height
@@ -242,6 +278,12 @@ whole masked area (a mountain set into a valley sinks so that its foot meets the
 The seam follows the mask at full resolution; the correction is as smooth as the simulation grid.
 
 ## Cliff Boost
+
+<!-- example: compose.cliff_boost -->
+![Cliff Boost example](examples/compose.cliff_boost.png)
+
+*Example (`assets/examples/compose.cliff_boost.terrane`): Makes slopes steeper than 25 degrees steeper still.*
+<!-- /example -->
 
 Makes steep slopes steeper and rebuilds the terrain from them, so that steep ground becomes
 real cliffs: the top of a cliff rises and its foot sinks, while gentle ground keeps its shape.

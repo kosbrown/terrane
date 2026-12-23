@@ -144,7 +144,7 @@ static OUTPUTS: &[OutputSpec] = &[
 ];
 
 const COST: NodeCost = NodeCost {
-    ns_per_px: 400.0,
+    ns_per_px: 650.0, // Q1b: measured, docs/perf/final/node-costs.json
     mem_layers: 6,
 };
 

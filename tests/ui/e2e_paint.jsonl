@@ -1,0 +1,64 @@
+# Q3 end-to-end: paint on a real pack. Dune Field; "Paint Block" on Wind Sand adds a Paint Mask
+# node wired to its Block input and enters the Paint tool; two strokes across the field from the
+# top view are two undo steps and the dunes evaluate again around the blocked ground; an erase
+# stroke is one more; undo takes back one stroke at a time, and undoing everything removes the
+# Paint Mask node again. Light and dark screenshots.
+# Run: tools/ui-golden.sh tests/ui/e2e_paint.jsonl (tiers A and B).
+{"caption": "Dune Field, seen from the top", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 600}
+{"assert": {"state": "/panels/inspector/type", "eq": "aeolian.wind_sand"}}
+{"caption": "Paint Block adds a Paint Mask on the Block input and enters the Paint tool", "seconds": 2}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}, "comment": "the mask inputs are at the end of the inspector"}
+{"wait": {"frames": 20}}
+{"click": {"label": "Paint Block", "role": "button"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "paint"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 5}, {"state": "/selection/primary", "eq": 5}, {"state": "/history/len", "eq": 1}, {"state": "/panels/viewport/tool/name", "eq": "Paint"}, {"state": "/panels/viewport/tool/detail/node", "eq": 5}, {"state": "/panels/viewport/tool/detail/strokes", "eq": 0}, {"state": "/doc/types/5", "eq": "paint.paint_mask"}]}}
+{"caption": "Two strokes: two undo steps; the dunes evaluate again", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.3]}, "to": {"pane": "viewport", "uv": [0.65, 0.35]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 1}, {"state": "/history/len", "eq": 2}, {"state": "/history/undo_label", "eq": "Paint stroke"}]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.75]}, "to": {"pane": "viewport", "uv": [0.6, 0.55]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 2}, {"state": "/history/len", "eq": 3}, {"state": "/panels/statusbar/issues", "eq": 0}]}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshot"}
+{"screenshot": "painted_dark.png"}
+{"caption": "Erase: one more step", "seconds": 2}
+{"click": {"label": "Erase"}}
+{"assert": {"state": "/panels/viewport/tool/detail/mode", "eq": "Erase"}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.45, 0.25]}, "to": {"pane": "viewport", "uv": [0.5, 0.4]}, "steps": 12}}
+{"wait": {"idle": true}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/strokes", "eq": 3}, {"state": "/history/len", "eq": 4}]}}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"action": "view.theme"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "erased_light.png"}
+{"action": "view.theme"}
+{"caption": "Undo one stroke at a time, then the Paint Mask node", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/strokes", "eq": 2}}, "timeout": 30}
+{"assert": {"all": [{"state": "/history/len", "eq": 3}, {"state": "/history/can_redo", "eq": true}]}}
+{"key": "Escape", "comment": "leaves the Paint tool; Ctrl+Z works in every tool, this checks it outside the tool"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 4}, {"state": "/doc/dirty", "eq": false}]}}
+{"wait": {"idle": true}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "undone_dark.png"}
+{"dump_ui": "e2e_paint.json"}

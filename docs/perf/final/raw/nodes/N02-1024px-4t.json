@@ -1,0 +1,250 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N02.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 10.598103674999948,
+ "peak_rss_bytes": 102129664,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 10.87,
+ "load_after": 11.65,
+ "load_max": 11.65,
+ "date_utc": "2026-12-23T10:09:37+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 197.13925500000002,
+     "ns_per_px": 188.00664424896243
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Peak",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 171.09402500000002,
+     "ns_per_px": 163.16797733306888
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Range",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 158.69481299999998,
+     "ns_per_px": 151.34316730499265
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Cone",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 152.832621,
+     "ns_per_px": 145.7525453567505
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Tableland",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 133.844718,
+     "ns_per_px": 127.6442699432373
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Gorge",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 136.185341,
+     "ns_per_px": 129.87646198272705
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Basin",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 144.747081,
+     "ns_per_px": 138.0415735244751
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Impact",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 165.05392899999998,
+     "ns_per_px": 157.4076929092407
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Rolling",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 141.37082800000002,
+     "ns_per_px": 134.82172775268558
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Isle",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 320.03681,
+     "ns_per_px": 305.2108860015869
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Scarp",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 110.219358,
+     "ns_per_px": 105.11337089538574
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Dome",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 101.676901,
+     "ns_per_px": 96.96664905548096
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Spire",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 118.772547,
+     "ns_per_px": 113.2703275680542
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Custom",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.89403,
+     "ns_per_px": 0.8526134490966797
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Plane",
+    "type_id": "landform.plane"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 188.106934,
+     "ns_per_px": 179.3927516937256
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Hills",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 126.776362,
+     "ns_per_px": 120.90336036682129
+    },
+    "gpu": null,
+    "id": 15,
+    "label": "Peak on hills",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 119.72313,
+     "ns_per_px": 114.1768741607666
+    },
+    "gpu": null,
+    "id": 16,
+    "label": "Tableland on plane",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 72.407283,
+     "ns_per_px": 69.05296611785889
+    },
+    "gpu": null,
+    "id": 17,
+    "label": "Hexagon dome",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 269.565764,
+     "ns_per_px": 257.0779457092285
+    },
+    "gpu": null,
+    "id": 18,
+    "label": "Twisted peak",
+    "type_id": "landform.landform"
+   }
+  ],
+  "project": "N02 landform kinds",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N02",
+ "res": 1024,
+ "threads": 4
+}

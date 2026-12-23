@@ -1,0 +1,1290 @@
+# Terrane feature status (package D3). One entry per row of the coverage matrix
+# (docs/PLAN.md section 7, docs/plan.json "coverage"), in the same order.
+#
+# status   the plan status of the row: v1, v1-reduced or later.
+# proof    "proved": a test or a measured report section shows the feature as the row
+#          describes it (with its limit); "not proved": no such evidence yet, see note.
+# evidence test names (crate test functions) and report sections that prove it.
+# The README (D1) and the explainer (D2) read this file. Checked against the M3 merge
+# (main, 2026-12-23); M4 packages update their rows when they merge.
+
+schema = 1
+checked = "2026-12-23"
+
+[[feature]]
+group = "Headline"
+name = "Terrain generation from editable shapes (mountains, canyons, landforms)"
+status = "v1"
+packages = "N02, N05, N03, N08, A8"
+parts = "Landform (13 kinds), Sketch Height, Profile Sweep, Layer Stack, Move tool"
+proof = "proved"
+evidence_tests = ["terrane-pack-landform::base_modes_and_conform", "terrane-pack-landform::presets_run_from_0_to_1_and_are_monotone", "terrane-pack-landform::blend_weight_ramps_from_skirt_to_feather", "tests::conformance_with_strokes_paint_mask"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Landform (13 kinds), Sketch Height, Profile Sweep, Layer Stack, Move tool"
+
+[[feature]]
+group = "Headline"
+name = "Hydraulic erosion (drainage networks, sediment deposits)"
+status = "v1-reduced"
+packages = "N11"
+parts = "Hydraulic Erosion with flow, wear, deposit, sediment, soil_flow outputs; refine levels"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::conformance_hydraulic_erosion", "terrane-pack-erosion::hydraulic_erosion_stops_soon_after_a_cancel_anywhere", "terrane-pack-erosion::erodes_slopes_deposits_below_and_conserves_without_edges"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Hydraulic Erosion with flow, wear, deposit, sediment, soil_flow outputs; refine levels"
+
+[[feature]]
+group = "Headline"
+name = "River simulation (guided, naturally meandering channels)"
+status = "v1-reduced"
+packages = "N12, A8"
+parts = "River Channel node, Path tool"
+proof = "proved"
+evidence_tests = ["perturbed_straight_river_meanders_and_cuts_off"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "River Channel node, Path tool"
+
+[[feature]]
+group = "Headline"
+name = "Dune simulation (ripples to dune fields)"
+status = "v1-reduced"
+packages = "N13"
+parts = "Wind Sand node"
+proof = "proved"
+evidence_tests = ["sand_volume_is_exact", "crests_lie_across_the_wind", "collect_and_block_change_where_sand_settles"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Wind Sand node"
+
+[[feature]]
+group = "Headline"
+name = "Road and spline design (editable routes that shape the terrain)"
+status = "v1-reduced"
+packages = "N04, A8"
+parts = "Route Grade, Assist route action, Path tool"
+proof = "proved"
+evidence_tests = ["terrane-pack-route::check_pack_conformance", "terrane-pack-route::section_forms_road_cuts_and_fills", "terrane-pack-route::node_meets_grade_pins_and_leaves_far_terrain_alone"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Route Grade, Assist route action, Path tool"
+
+[[feature]]
+group = "Headline"
+name = "Terrain surfacing (colors/materials that follow terrain contours)"
+status = "v1-reduced"
+packages = "N17, N16, N18"
+parts = "Palette Map natural mode, data maps, Color Layers, Mineral Staining"
+proof = "proved"
+evidence_tests = ["terrane-pack-color::check_pack_conformance", "terrane-pack-color::palette_gradient_replaces_colors", "terrane-pack-color::steep_black_white_steps_stay_within_1_of_1024", "terrane-pack-datamaps::check_pack_conformance"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Palette Map natural mode, data maps, Color Layers, Mineral Staining"
+
+[[feature]]
+group = "Headline"
+name = "Graph and stacks"
+status = "v1"
+packages = "A3, A4"
+parts = "Graph panel, Stack panel derived from primary ports"
+proof = "proved"
+evidence_tests = ["a_cycle_is_refused_with_the_stated_message", "ops::tests::a_reorder_that_breaks_types_is_refused"]
+evidence_reports = ["m1-report.md: 2. What M1 contains, per crate"]
+note = "Graph panel, Stack panel derived from primary ports"
+
+[[feature]]
+group = "Headline"
+name = "Live 8K previews"
+status = "v1-reduced"
+packages = "E1, E1c, V1, A7"
+parts = "Preview ladder 256-8192, tiled mode above 4096 streamed to viewport pages, stable simulation layout"
+proof = "proved"
+evidence_tests = ["cache_hit_and_invalidation", "bypass_passes_primary_and_zeroes_others", "mask_blend_lerps_towards_the_primary_input", "tiled_equals_direct_at_4096_on_three_stub_graphs"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Preview ladder 256-8192, tiled mode above 4096 streamed to viewport pages, stable simulation layout"
+
+[[feature]]
+group = "Headline"
+name = "Large terrain builds up to 256K"
+status = "v1-reduced"
+packages = "B1, E1c, B2, B3, Q2"
+parts = "Tile store, tiled evaluation, planner, driver, tiled export"
+proof = "not proved"
+evidence_tests = ["eval::threads::tests::io_job_panic_is_reported_not_fatal", "tiled_equals_direct_at_4096_on_three_stub_graphs", "tiled_equals_direct_at_an_odd_offset_with_small_tiles", "peak_memory_of_an_8k_tiled_colour_request_stays_under_4_gb"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m3-report.md: 2. What M3 contains, per package", "verification.md: 1. In plain words"]
+note = "No complete 256K build was run on this machine (415 GB of disk for the light graph). M4 Q2 built the whole world at 16K, 32K and 64K (light graph; 16K and 32K also with Hydraulic Erosion), sparse 256K blocks and one full 256K tile row, all bit-equal to direct windows (verification.md sections 3-6); heavy chains do not build at 4096 and above in 15 GB."
+
+[[feature]]
+group = "Terrains"
+name = "Geological primitives (scale, profile, deformation)"
+status = "v1"
+packages = "N02"
+parts = "Landform kinds Peak, Range, Cone, Tableland, Gorge, Basin, Impact, Rolling, Isle, Scarp, Dome, Spire, Custom"
+proof = "proved"
+evidence_tests = ["terrane-pack-landform::base_modes_and_conform", "terrane-pack-landform::profile_mask_scales_the_shape", "terrane-pack-landform::custom_profile_reads_the_curve"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Landform kinds Peak, Range, Cone, Tableland, Gorge, Basin, Impact, Rolling, Isle, Scarp, Dome, Spire, Custom"
+
+[[feature]]
+group = "Terrains"
+name = "Parametric terrain design (geometry, profile, falloff, silhouette, meeting the surroundings)"
+status = "v1"
+packages = "N02"
+parts = "Landform parameter groups Geometry, Silhouette, Deformation, Profile, Blend"
+proof = "proved"
+evidence_tests = ["terrane-pack-landform::base_modes_and_conform", "terrane-pack-landform::profile_mask_scales_the_shape", "terrane-pack-landform::custom_profile_reads_the_curve"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Landform parameter groups Geometry, Silhouette, Deformation, Profile, Blend"
+
+[[feature]]
+group = "Terrains"
+name = "Simplified creation (Primitive plus Surface)"
+status = "v1"
+packages = "N02, N06, A5"
+parts = "Landform + Surface Style (6 styles), Expand action"
+proof = "proved"
+evidence_tests = ["terrane-pack-landform::base_modes_and_conform", "terrane-pack-landform::settings_read_the_defaults", "terrane-pack-landform::frame_transforms_are_inverse", "deposit_smooth_conserves_by_construction"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Landform + Surface Style (6 styles), Expand action"
+
+[[feature]]
+group = "Terrains"
+name = "Vector tools (profiles, editable forms, envelopes; rivers, lakes, roads layout)"
+status = "v1-reduced"
+packages = "N03, N12, A8"
+parts = "Path, Path Resample, Path Offset, Region Mask, Distance Field, Profile Sweep, Contour Surface, Flatten Area; lake_shapes input on Water Bodies"
+proof = "proved"
+evidence_tests = ["terrane-pack-path::conformance_of_this_node", "terrane-pack-path::straight_path_reproduces_the_cross_section", "terrane-pack-path::caps_and_taper", "perturbed_straight_river_meanders_and_cuts_off"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Path, Path Resample, Path Offset, Region Mask, Distance Field, Profile Sweep, Contour Surface, Flatten Area; lake_shapes input on Water Bodies"
+
+[[feature]]
+group = "Terrains"
+name = "Road design (spline editor in the viewport)"
+status = "v1-reduced"
+packages = "N04, A8"
+parts = "Route Grade, Assist route action, Path tool with per-knot width and elevation"
+proof = "proved"
+evidence_tests = ["terrane-pack-route::check_pack_conformance", "terrane-pack-route::section_forms_road_cuts_and_fills", "terrane-pack-route::whittaker_keeps_lines_and_matches_a_dense_solve"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Route Grade, Assist route action, Path tool with per-knot width and elevation"
+
+[[feature]]
+group = "Terrains"
+name = "Terrain drawing (sketch, paint masks, reference overlay, lock preview)"
+status = "v1-reduced"
+packages = "N05, E6, A8, V2"
+parts = "Sketch Height, Paint Mask, Paint tool, reference overlay, pinned preview"
+proof = "proved"
+evidence_tests = ["tests::conformance_with_strokes_paint_mask", "tests::conformance_with_strokes_sketch_height", "paint_mask::tests::a_new_stroke_revision_reevaluates_the_node", "project::format::tests::round_trip_keeps_unknown_nodes_and_params"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m0-report.md: 2. What the foundation contains"]
+note = "Sketch Height, Paint Mask, Paint tool, reference overlay, pinned preview"
+
+[[feature]]
+group = "Terrains"
+name = "Volume-preserving surface nodes (strata, sediment, fractures, fine detail)"
+status = "v1"
+packages = "N06, E2"
+parts = "Rock Layers, Rock Joints, Fine Detail, Step Terraces, Deposit Smooth on ops::volume"
+proof = "proved"
+evidence_tests = ["deposit_smooth_conserves_by_construction", "expand_chain_equals_surface_style"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m0-report.md: 2. What the foundation contains"]
+note = "Rock Layers, Rock Joints, Fine Detail, Step Terraces, Deposit Smooth on ops::volume"
+
+[[feature]]
+group = "Terrains"
+name = "Construction (layers editor)"
+status = "v1"
+packages = "N08, K2, A5, A8"
+parts = "Layer Stack with per-layer masks, layer list widget, per-layer gizmo"
+proof = "proved"
+evidence_tests = ["terrane-pack-compose::check_pack_conformance", "terrane-pack-compose::layers_apply_in_order_with_masks_and_opacity", "terrane-pack-compose::hidden_solo_and_unlisted_layers", "gradient_stop_add_move_delete_by_pointer"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Layer Stack with per-layer masks, layer list widget, per-layer gizmo"
+
+[[feature]]
+group = "Terrains"
+name = "Rock formation tools (sandstone, limestone, layers; fracturing, carving, outcrops)"
+status = "v1-reduced"
+packages = "N06, N07"
+parts = "Rock Layers and Rock Joints presets, Rock Masses, Gully Carve"
+proof = "proved"
+evidence_tests = ["deposit_smooth_conserves_by_construction", "expand_chain_equals_surface_style", "terrane-pack-rock::check_pack_conformance", "terrane-pack-rock::adds_rock_and_never_lowers_the_ground"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Rock Layers and Rock Joints presets, Rock Masses, Gully Carve"
+
+[[feature]]
+group = "Terrains"
+name = "Terrain transposition"
+status = "v1"
+packages = "N08"
+parts = "Detail Transfer"
+proof = "proved"
+evidence_tests = ["terrane-pack-compose::check_pack_conformance", "terrane-pack-compose::identical_terrains_with_gain_zero_are_unchanged", "terrane-pack-compose::slope_above_the_threshold_rises_by_the_gain_at_s"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Detail Transfer"
+
+[[feature]]
+group = "Terrains"
+name = "3D model import (one Import node for image or mesh)"
+status = "v1-reduced"
+packages = "N09, E5, V2, A8"
+parts = "Import node, Transform3D gizmo, mesh proxy in the viewport"
+proof = "proved"
+evidence_tests = ["unit_pyramid_obj_within_half_a_pixel", "png_16_bit_round_trip_is_exact", "deband_stays_inside_the_quantisation_interval", "software_frame_times_of_the_features"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m0-report.md: 2. What the foundation contains"]
+note = "Import node, Transform3D gizmo, mesh proxy in the viewport"
+
+[[feature]]
+group = "Terrains"
+name = "Effect painting (where and how strongly an effect applies)"
+status = "v1"
+packages = "E1, N05, A5, A8"
+parts = "mask + strength on nodes, Paint Mask, Paint button in the inspector"
+proof = "proved"
+evidence_tests = ["cache_hit_and_invalidation", "bypass_passes_primary_and_zeroes_others", "mask_blend_lerps_towards_the_primary_input", "tests::conformance_with_strokes_paint_mask"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "mask + strength on nodes, Paint Mask, Paint button in the inspector"
+
+[[feature]]
+group = "Terrains"
+name = "Terrain transforms (move, rotate, scale in the viewport)"
+status = "v1-reduced"
+packages = "N08, A8"
+parts = "Placement node, Transform2D params, Move tool"
+proof = "proved"
+evidence_tests = ["terrane-pack-compose::check_pack_conformance", "terrane-pack-compose::quarter_turn_moves_east_to_north", "terrane-pack-compose::z_scale_offset_and_empty_inputs"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Placement node, Transform2D params, Move tool"
+
+[[feature]]
+group = "Terrains"
+name = "World space (roadmap: connected regions)"
+status = "later"
+packages = "-"
+parts = "Groundwork only: f64 world metres, unbounded generators, region builds"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Terrains"
+name = "Terrain mutations (variations that keep the character)"
+status = "v1-reduced"
+packages = "E0b, N10, A8"
+parts = "Variations sheet (seeds + mutable params), Variant node"
+proof = "proved"
+evidence_tests = ["ctx::tests::pointwise_node_runs_on_mem_backend", "pointwise_tiled_equals_whole_bit_exact", "ctx_moves_to_another_thread_and_outputs_can_be_discarded", "terrane-pack-form3d::check_pack_conformance"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m2-report.md: 2. What M2 contains, per pack"]
+note = "Variations sheet (seeds + mutable params), Variant node"
+
+[[feature]]
+group = "Terrains"
+name = "2.7D terrain and displacement"
+status = "v1-reduced"
+packages = "N10"
+parts = "Volume Displace with overhang mask"
+proof = "proved"
+evidence_tests = ["terrane-pack-form3d::check_pack_conformance", "terrane-pack-form3d::every_kind_parses_and_is_bounded", "terrane-pack-form3d::every_kind_is_continuous_across_the_tile_edge"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Volume Displace with overhang mask"
+
+[[feature]]
+group = "Terrains"
+name = "Open-ended creation (cliff faces, planets, material textures)"
+status = "v1-reduced"
+packages = "N10, V2, D3"
+parts = "Pattern, Sphere Noise, Cliff Face template, Flat 2D view with tiling preview"
+proof = "proved"
+evidence_tests = ["terrane-pack-form3d::check_pack_conformance", "terrane-pack-form3d::volume_displace_moves_cliffs_and_tiles_match", "terrane-pack-form3d::every_kind_parses_and_is_bounded", "software_frame_times_of_the_features"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Pattern, Sphere Noise, Cliff Face template, Flat 2D view with tiling preview"
+
+[[feature]]
+group = "Simulations"
+name = "Erosion (hydraulic, thermal, gravitational; talus, anisotropy, sediment transport, volume preservation)"
+status = "v1-reduced"
+packages = "N11, GP4b"
+parts = "Hydraulic Erosion, Thermal Erosion (Talus and Collapse modes)"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::conformance_hydraulic_erosion", "terrane-pack-erosion::thermal_erosion_keeps_the_mass_through_prepare", "terrane-pack-erosion::hydraulic_erosion_stops_soon_after_a_cancel_anywhere", "talus_cone_on_the_gpu"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Hydraulic Erosion, Thermal Erosion (Talus and Collapse modes)"
+
+[[feature]]
+group = "Simulations"
+name = "River simulation (guide, meander; reference heightmap at another resolution)"
+status = "v1-reduced"
+packages = "N12, E1"
+parts = "River Channel with reference input, resample adapter"
+proof = "proved"
+evidence_tests = ["perturbed_straight_river_meanders_and_cuts_off", "cache_hit_and_invalidation", "bypass_passes_primary_and_zeroes_others", "mask_blend_lerps_towards_the_primary_input"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m0-report.md: 2. What the foundation contains"]
+note = "River Channel with reference input, resample adapter"
+
+[[feature]]
+group = "Simulations"
+name = "Water simulation (lakes, dam overflow, coastlines; water export; depth data)"
+status = "v1-reduced"
+packages = "N12, B2, E5"
+parts = "Water Bodies node, water heightfield and grid mesh export through Output"
+proof = "proved"
+evidence_tests = ["perturbed_straight_river_meanders_and_cuts_off", "cancel_then_resume_equals_an_uninterrupted_build", "size_table_matches_plan", "every_output_kind_is_written_and_tiled_matches_direct"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m3-report.md: 2. What M3 contains, per package", "m0-report.md: 2. What the foundation contains"]
+note = "Water Bodies node, water heightfield and grid mesh export through Output"
+
+[[feature]]
+group = "Simulations"
+name = "Sand simulation (wind-shaped dunes, control where sand collects)"
+status = "v1-reduced"
+packages = "N13"
+parts = "Wind Sand with collect, block, vegetation masks"
+proof = "proved"
+evidence_tests = ["sand_volume_is_exact", "crests_lie_across_the_wind", "collect_and_block_change_where_sand_settles"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Wind Sand with collect, block, vegetation masks"
+
+[[feature]]
+group = "Simulations"
+name = "Advanced erosion workflows (scree, stones, settle, crumble, flow lines, glaciation)"
+status = "v1-reduced"
+packages = "N11, N15, N14, D3"
+parts = "Talus Apron, Rock Scatter, Debris Settle, Cut Deepen, Rill Lines, Ice Carve, template Layered Erosion"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::conformance_hydraulic_erosion", "terrane-pack-erosion::no_bedrock_erosion_moves_only_debris", "terrane-pack-erosion::cuts_along_the_flow_and_never_below_the_receiver", "terrane-pack-life::check_pack_conformance"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Talus Apron, Rock Scatter, Debris Settle, Cut Deepen, Rill Lines, Ice Carve, template Layered Erosion"
+
+[[feature]]
+group = "Simulations"
+name = "Thermal erosion (talus detail, area and removal masks, debris output, no-erosion option)"
+status = "v1"
+packages = "N11"
+parts = "Thermal Erosion"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::conformance_hydraulic_erosion", "terrane-pack-erosion::no_bedrock_erosion_moves_only_debris", "terrane-pack-erosion::removal_and_area_masks"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Thermal Erosion"
+
+[[feature]]
+group = "Simulations"
+name = "Snow simulation (slopes and crevices; melt, softness, coverage)"
+status = "v1"
+packages = "N13"
+parts = "Snow Cover"
+proof = "proved"
+evidence_tests = ["sand_volume_is_exact", "crests_lie_across_the_wind", "collect_and_block_change_where_sand_settles"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Snow Cover"
+
+[[feature]]
+group = "Simulations"
+name = "Glacier and ice floe simulation"
+status = "v1-reduced"
+packages = "N14"
+parts = "Ice Flow, Pack Ice"
+proof = "proved"
+evidence_tests = ["halfar_dome_within_five_percent", "v_valley_becomes_u_shaped", "glaciers_flow_below_the_equilibrium_line"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Ice Flow, Pack Ice"
+
+[[feature]]
+group = "Simulations"
+name = "Glaciation (downcutting, coverage, rock hardness, flow depth, wear output)"
+status = "v1-reduced"
+packages = "N14"
+parts = "Ice Carve"
+proof = "proved"
+evidence_tests = ["halfar_dome_within_five_percent", "v_valley_becomes_u_shaped", "glaciers_flow_below_the_equilibrium_line"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Ice Carve"
+
+[[feature]]
+group = "Simulations"
+name = "Debris simulation (millions of fragments; embed or point cloud)"
+status = "v1-reduced"
+packages = "N15, B2, E5, V2"
+parts = "Fragment Scatter, Rock Scatter preset, PLY/CSV point export"
+proof = "proved"
+evidence_tests = ["terrane-pack-life::check_pack_conformance", "terrane-pack-life::blocks_give_the_points_of_one_scatter", "terrane-pack-life::fragment_points_and_stamps_are_identical_across_tile_splits", "cancel_then_resume_equals_an_uninterrupted_build"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m3-report.md: 2. What M3 contains, per package", "m0-report.md: 2. What the foundation contains"]
+note = "Fragment Scatter, Rock Scatter preset, PLY/CSV point export"
+
+[[feature]]
+group = "Simulations"
+name = "Vegetation simulation (terrain, water, climate; density and species by biome)"
+status = "v1-reduced"
+packages = "N15"
+parts = "Plant Cover"
+proof = "proved"
+evidence_tests = ["terrane-pack-life::check_pack_conformance", "terrane-pack-life::density_responds_to_water_snow_sand_and_dead_zone", "terrane-pack-life::nearby_water_makes_it_wetter"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Plant Cover"
+
+[[feature]]
+group = "Simulations"
+name = "Ecosystem tools (layers; dead zones, water, sand, snow; masks or point clouds)"
+status = "v1-reduced"
+packages = "N15, K2"
+parts = "Habitat Layers with table param, layer_0..3 outputs"
+proof = "proved"
+evidence_tests = ["terrane-pack-life::check_pack_conformance", "terrane-pack-life::density_responds_to_water_snow_sand_and_dead_zone", "terrane-pack-life::blocks_give_the_points_of_one_scatter", "gradient_stop_add_move_delete_by_pointer"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Habitat Layers with table param, layer_0..3 outputs"
+
+[[feature]]
+group = "Simulations"
+name = "Global simulation masks (accumulator)"
+status = "v1"
+packages = "E0b, N15"
+parts = "Masks data kind with fixed and user keys, Mask Collector, Mask Split"
+proof = "proved"
+evidence_tests = ["ctx::tests::pointwise_node_runs_on_mem_backend", "pointwise_tiled_equals_whole_bit_exact", "ctx_moves_to_another_thread_and_outputs_can_be_discarded", "terrane-pack-life::check_pack_conformance"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m2-report.md: 2. What M2 contains, per pack"]
+note = "Masks data kind with fixed and user keys, Mask Collector, Mask Split"
+
+[[feature]]
+group = "Simulations"
+name = "More snow tools (roadmap)"
+status = "later"
+packages = "-"
+parts = "Wind transport, cornices, avalanche tracks"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Color and rendering"
+name = "Color erosion"
+status = "v1-reduced"
+packages = "N18"
+parts = "Pigment Transport"
+proof = "proved"
+evidence_tests = ["terrane-pack-weather::conformance_pigment_transport", "terrane-pack-weather::register_adds_every_node_with_docs", "terrane-pack-weather::presets_and_defaults"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Pigment Transport"
+
+[[feature]]
+group = "Color and rendering"
+name = "Layered texturing (mixer)"
+status = "v1"
+packages = "N17, K2"
+parts = "Color Layers, layer list widget"
+proof = "proved"
+evidence_tests = ["terrane-pack-color::check_pack_conformance", "terrane-pack-color::steep_black_white_steps_stay_within_1_of_1024", "terrane-pack-color::single_stop_and_two_stop_gradients", "gradient_stop_add_move_delete_by_pointer"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Color Layers, layer list widget"
+
+[[feature]]
+group = "Color and rendering"
+name = "Color library (swatches, gradients, palettes; metadata, similar, copy/paste, editor)"
+status = "v1"
+packages = "E8, A10, K2"
+parts = "terrane-color, Colors tab, Palette Editor"
+proof = "proved"
+evidence_tests = ["terrane-color::library::tests::builtin_library_similarity_returns_itself_first", "terrane-color::library::tests::curated_set_loads", "scrolling_every_palette_stays_under_the_frame_budget", "a_pasted_hex_list_becomes_a_gradient"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate"]
+note = "terrane-color, Colors tab, Palette Editor"
+
+[[feature]]
+group = "Color and rendering"
+name = "Colorize (palette by elevation or data maps; natural mode)"
+status = "v1"
+packages = "N17"
+parts = "Palette Map, Lookup Map, Make palette action"
+proof = "proved"
+evidence_tests = ["terrane-pack-color::check_pack_conformance", "terrane-pack-color::gradient_mode_maps_the_range_onto_the_ramp", "terrane-pack-color::natural_mode_paints_classes_by_slope_altitude_and_flow"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Palette Map, Lookup Map, Make palette action"
+
+[[feature]]
+group = "Color and rendering"
+name = "Large library of palettes derived from real landscapes"
+status = "v1-reduced"
+packages = "E8"
+parts = "2,400 procedural + about 120 curated palettes; extraction from the user's own images"
+proof = "proved"
+evidence_tests = ["terrane-color::library::tests::builtin_library_similarity_returns_itself_first", "terrane-color::library::tests::curated_set_loads"]
+evidence_reports = []
+note = "2,400 procedural + about 120 curated palettes; extraction from the user's own images"
+
+[[feature]]
+group = "Color and rendering"
+name = "Synth (photo or bitmap to lookup map or gradient)"
+status = "v1-reduced"
+packages = "N17, A10"
+parts = "Photo Gradient, Lookup Map, New from Image sheet"
+proof = "proved"
+evidence_tests = ["terrane-pack-color::check_pack_conformance", "terrane-pack-color::single_stop_and_two_stop_gradients", "terrane-pack-color::lut_matches_gradient_sample", "scrolling_every_palette_stays_under_the_frame_budget"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Photo Gradient, Lookup Map, New from Image sheet"
+
+[[feature]]
+group = "Color and rendering"
+name = "Data maps (height, slope, soil, occlusion, sun shadows at a time of day)"
+status = "v1"
+packages = "N16, L1, N01"
+parts = "Slope, Curvature, Soil Cover, Occlusion, Sun Shadow, Sun Exposure, Remap"
+proof = "proved"
+evidence_tests = ["terrane-pack-datamaps::check_pack_conformance", "terrane-pack-datamaps::gentle_fades_between_half_and_full_max_slope", "terrane-pack-datamaps::seam_without_b_is_empty_and_with_b_marks_equal_heights", "flat_plane_gives_ao_one"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack", "m1-report.md: 2. What M1 contains, per crate", "m2-report.md: 1. Result in one paragraph"]
+note = "Slope, Curvature, Soil Cover, Occlusion, Sun Shadow, Sun Exposure, Remap"
+
+[[feature]]
+group = "Color and rendering"
+name = "Geological maps (sediment, soil flow, wear, snow depth, river direction)"
+status = "v1"
+packages = "N11, N12, N13, N16"
+parts = "Standard outputs sediment, soil_flow, wear, snow_depth, flow_dir of the simulation nodes; default display gradients; Direction Hue"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::conformance_hydraulic_erosion", "terrane-pack-erosion::cuts_along_the_flow_and_never_below_the_receiver", "terrane-pack-erosion::auto_soil_rises_with_elevation_and_is_zero_on_cliffs", "perturbed_straight_river_meanders_and_cuts_off"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Standard outputs sediment, soil_flow, wear, snow_depth, flow_dir of the simulation nodes; default display gradients; Direction Hue"
+
+[[feature]]
+group = "Color and rendering"
+name = "Water color"
+status = "v1"
+packages = "N17"
+parts = "Water Tint"
+proof = "proved"
+evidence_tests = ["terrane-pack-color::check_pack_conformance", "terrane-pack-color::palette_gradient_replaces_colors", "terrane-pack-color::steep_black_white_steps_stay_within_1_of_1024"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Water Tint"
+
+[[feature]]
+group = "Color and rendering"
+name = "Weathering (mineral stains, salt deposits)"
+status = "v1-reduced"
+packages = "N18"
+parts = "Mineral Staining"
+proof = "proved"
+evidence_tests = ["terrane-pack-weather::conformance_pigment_transport", "terrane-pack-weather::salt_rings_in_a_synthetic_basin", "terrane-pack-weather::mineral_staining_tiles_equal_whole_at_4x"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Mineral Staining"
+
+[[feature]]
+group = "Color and rendering"
+name = "Rendering: light and shadow baker (AO, soft shadows, atmosphere, passes, bake to bitmap)"
+status = "v1-reduced"
+packages = "L2, N20"
+parts = "Light Bake"
+proof = "proved"
+evidence_tests = ["flat_plane_under_uniform_sky_renders_albedo_times_sky", "passes_sum_to_combined", "beauty_is_surface_light_through_the_veil_plus_fog", "render_writes_every_pass_as_png_and_exr"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Light Bake"
+
+[[feature]]
+group = "Color and rendering"
+name = "Renderer with global illumination, volume fog, atmosphere"
+status = "v1-reduced"
+packages = "L2, N20, A11"
+parts = "Camera View node with Render action, terrane render, render sheet"
+proof = "proved"
+evidence_tests = ["flat_plane_under_uniform_sky_renders_albedo_times_sky", "passes_sum_to_combined", "beauty_is_surface_light_through_the_veil_plus_fog", "render_writes_every_pass_as_png_and_exr"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Camera View node with Render action, terrane render, render sheet"
+
+[[feature]]
+group = "Color and rendering"
+name = "Cartography (contours, water features, colors)"
+status = "v1-reduced"
+packages = "N19"
+parts = "Map Sheet node, Export SVG action"
+proof = "proved"
+evidence_tests = ["map_sheet::tests::export_svg_writes_a_well_formed_file"]
+evidence_reports = ["m2-report.md: 2. What M2 contains, per pack"]
+note = "Map Sheet node, Export SVG action"
+
+[[feature]]
+group = "Build"
+name = "256K builds (about 65 billion pixels)"
+status = "v1-reduced"
+packages = "B2, Q2"
+parts = "Driver with 16,384 tiles of 2048"
+proof = "not proved"
+evidence_tests = ["cancel_then_resume_equals_an_uninterrupted_build", "size_table_matches_plan", "every_output_kind_is_written_and_tiled_matches_direct"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package", "verification.md: 4. Sparse 256K builds"]
+note = "No complete 256K build was run. M4 Q2 built sparse 256K blocks (2 x 2 tiles at the origin, centre and far corner) and one full 256K tile row of 128 tiles, complete and bit-equal to direct builds (verification.md sections 4 and 5)."
+
+[[feature]]
+group = "Build"
+name = "Hybrid builds (memory budget, tiles, simulations see the surroundings)"
+status = "v1"
+packages = "E1, E1c, B2"
+parts = "Budget shared by app and build process, base solve + refine levels + tile phase, tile cache"
+proof = "proved"
+evidence_tests = ["cache_hit_and_invalidation", "bypass_passes_primary_and_zeroes_others", "mask_blend_lerps_towards_the_primary_input", "tiled_equals_direct_at_4096_on_three_stub_graphs"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m3-report.md: 2. What M3 contains, per package"]
+note = "Budget shared by app and build process, base solve + refine levels + tile phase, tile cache"
+
+[[feature]]
+group = "Build"
+name = "High-resolution region builds"
+status = "v1"
+packages = "B2, A9, A8"
+parts = "Region profile, Region tool"
+proof = "proved"
+evidence_tests = ["cancel_then_resume_equals_an_uninterrupted_build", "size_table_matches_plan", "every_output_kind_is_written_and_tiled_matches_direct", "a_build_runs_in_a_child_and_its_files_are_found"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package", "m2-report.md: 2. What M2 contains, per pack"]
+note = "Region profile, Region tool"
+
+[[feature]]
+group = "Build"
+name = "Build area and profiles (profile, seed, bypass cache, output location, cancel)"
+status = "v1"
+packages = "B2, B4, A9"
+parts = "BuildProfile, Build tab, CLI build"
+proof = "proved"
+evidence_tests = ["cancel_then_resume_equals_an_uninterrupted_build", "size_table_matches_plan", "every_output_kind_is_written_and_tiled_matches_direct", "example_n01_builds_with_json_progress"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "BuildProfile, Build tab, CLI build"
+
+[[feature]]
+group = "Build"
+name = "Per-node resolution override (256 to 8192, or do not override)"
+status = "v1"
+packages = "E1, A5"
+parts = "Evaluator world fields, inspector pop-up, node chip"
+proof = "proved"
+evidence_tests = ["cache_hit_and_invalidation", "bypass_passes_primary_and_zeroes_others", "mask_blend_lerps_towards_the_primary_input", "every_registered_trial_node_builds_without_panic"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m1-report.md: 2. What M1 contains, per crate"]
+note = "Evaluator world fields, inspector pop-up, node chip"
+
+[[feature]]
+group = "App"
+name = "HIG layout and behaviour, custom theme, light/dark, keyboard access"
+status = "v1"
+packages = "K1, K2, A0, A1, A3, A4, A5, A6, A7, A11"
+parts = "terrane-ui-kit, app hosts, panel crates, HIG checklist"
+proof = "proved"
+evidence_tests = ["dark_gallery_pixels_match_tokens", "gradient_stop_add_move_delete_by_pointer", "gradient_accepts_dropped_colour_and_gradient", "curve_knot_add_move_delete"]
+evidence_reports = ["m1-report.md: 2. What M1 contains, per crate", "m3-report.md: 2. What M3 contains, per package"]
+note = "terrane-ui-kit, app hosts, panel crates, HIG checklist"
+
+[[feature]]
+group = "Added by the user"
+name = "WebP and SVG image support (import and export)"
+status = "v1-reduced"
+packages = "E5, N09"
+parts = "Import node (WebP raster, SVG raster, SVG to paths); export of lossless WebP colour maps and masks; SVG export of contours and paths"
+proof = "proved"
+evidence_tests = ["unit_pyramid_obj_within_half_a_pixel", "png_16_bit_round_trip_is_exact", "deband_stays_inside_the_quantisation_interval"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m2-report.md: 2. What M2 contains, per pack"]
+note = "Import node (WebP raster, SVG raster, SVG to paths); export of lossless WebP colour maps and masks; SVG export of contours and paths"
+
+[[feature]]
+group = "Added by the user"
+name = "Export from Terrane for import in Tempestarium"
+status = "v1"
+packages = "X1"
+parts = "Tempestarium export preset and CLI command: 1000 x 1000 8-bit heightmap plus settings file"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Packages not merged yet: X1."
+
+[[feature]]
+group = "Added by the user"
+name = "Tempestarium weather simulation inside Terrane"
+status = "later"
+packages = "N21a, N21b, N21c"
+parts = "Climate kernel, Climate and Weather State nodes, optional ocean and tides"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Added by the user"
+name = "Multithread support"
+status = "v1"
+packages = "MT1a, MT1b, E1d, E1c, B2, E7, A11, A9"
+parts = "One evaluation pool per process; parallel loops inside nodes (ops::par), parallel graph branches (job scheduler), parallel tiles, pool jobs for light maps, compression and encoding; settings Threads (Auto = cores - 1 in the app and for a build started from the app, all cores for a CLI run started by hand), per-build override, low-priority mode"
+proof = "proved"
+evidence_tests = ["same_bits_as_the_reference_on_stub_graphs_at_1_2_4_7_threads", "two_independent_branches_run_at_the_same_time", "peak_memory_of_a_wide_graph_stays_under_the_test_budget", "tiled_equals_direct_at_4096_on_three_stub_graphs"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m3-report.md: 2. What M3 contains, per package", "m0-report.md: 7. Still open after M0"]
+note = "One evaluation pool per process; parallel loops inside nodes (ops::par), parallel graph branches (job scheduler), parallel tiles, pool jobs for light maps, compression and encoding; settings Threads (Auto = cores - 1 in the app and for a build started from the app, all cores for a CLI run started by hand), per-build override, low-priority mode"
+
+[[feature]]
+group = "Added by the user"
+name = "GPU support (GPU compute for nodes)"
+status = "v1-reduced"
+packages = "GP0, GP1a, GP1b, GP1c, GP2, GP3, GP4a, GP4b, GP5, E1d, B2, B4, A11"
+parts = "wgpu compute shaders (WGSL): GPU kernels for Noise, Blur, the Thermal Erosion tile phase and Occlusion; backend fixed per preview session or build (Auto, CPU only, GPU preferred; builds default to Auto after benchmark); CPU fallback on any GPU error; self-test on the user's adapter; --compute flag for headless builds"
+proof = "proved"
+evidence_tests = ["buffer_round_trip_returns_the_same_bits", "capability_record_prints_as_json", "each_injected_fault_maps_to_its_gpu_error", "a_lost_device_falls_back_and_never_hangs"]
+evidence_reports = ["m0-report.md: 2. What the foundation contains", "m1-report.md: 2. What M1 contains, per crate", "m2-report.md: 2. What M2 contains, per pack", "m3-report.md: 2. What M3 contains, per package"]
+note = "Proved for correctness on software Vulkan (lavapipe) only: rule 12 and kernel parity tests pass (m3-report section 4). GPU speed is not measured."
+
+[[feature]]
+group = "Added by the user"
+name = "GPU benchmark on the user's machine"
+status = "v1"
+packages = "GP6, A11"
+parts = "terrane gpu info, terrane gpu selftest, terrane gpu bench with a JSON and Markdown report; Run Benchmark button in Settings"
+proof = "not proved"
+evidence_tests = ["every_subcommand_is_declared", "info_and_selftest_run_on_lavapipe", "quick_bench_on_lavapipe_writes_a_report_and_stores_no_mark", "sidebar_ui::a_dropped_document_opens_and_the_title_marks_unsaved_changes"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package", "m4/gpu-real/report.md: Summary"]
+note = "The commands exist and are tested on lavapipe (GP6). One user run of a development build on two real cards (GTX 1060, AMD Radeon iGPU) passed the self-test and the full benchmark (docs/dev/m4/gpu-real/report.md); it is not a release speed figure, and the Run Benchmark button was not run on a real GPU."
+
+[[feature]]
+group = "Added by the user"
+name = "GPU kernels, second set (erosion tile phase, snow, sand, light bake, sun shadow)"
+status = "later"
+packages = "GP7, GP8"
+parts = "GPU kernels for the incision and thermal steps of the Hydraulic Erosion tile phase, Snow Cover, Wind Sand avalanche, Light Bake, Sun Shadow"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Frequency band equalizer"
+status = "v1"
+packages = "HR2"
+milestone = "M2.5"
+parts = "Frequency Bands node (basic)"
+proof = "proved"
+evidence_tests = ["presets_are_coherent_across_resolutions", "registered_nodes_match_the_approved_names", "strict_check_fails_on_a_planted_proposed_row"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Frequency Bands node (basic)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Mask morphology and mask regions"
+status = "v1"
+packages = "HR3"
+milestone = "M2.5"
+parts = "Mask Morphology (Halo), Mask Regions (Global)"
+proof = "proved"
+evidence_tests = ["rule_4_runs_through_check_pack", "every_operation_is_coherent_across_resolutions"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Mask Morphology (Halo), Mask Regions (Global)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Nonlinear hillslope creep"
+status = "v1"
+packages = "HR4"
+milestone = "M2.5"
+parts = "Hydraulic Erosion parameters creep and critical slope"
+proof = "proved"
+evidence_tests = ["creep::tests::volume_change_equals_the_export"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Hydraulic Erosion parameters creep and critical slope"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Coastal fetch and wave exposure"
+status = "v1"
+packages = "HR5"
+milestone = "M2.5"
+parts = "Coastal Fetch node (datamaps)"
+proof = "proved"
+evidence_tests = ["labels_match_the_approved_names"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Coastal Fetch node (datamaps)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Landform classes and terrain metrics"
+status = "v1"
+packages = "HR6"
+milestone = "M2.5"
+parts = "Landform Classes, Terrain Metrics, Drainage Metrics, Map Clusters"
+proof = "proved"
+evidence_tests = ["class_maps_agree_across_resolutions", "labels_match_the_approved_names", "conformance_of_the_hr6_nodes"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Landform Classes, Terrain Metrics, Drainage Metrics, Map Clusters"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Noise octave fade by pixel size"
+status = "v1"
+packages = "HR7"
+milestone = "M2.5"
+parts = "Noise parameter octave fade, GP3 kernel"
+proof = "proved"
+evidence_tests = ["term_means_match_the_constants", "octave_fade_is_offered_for_the_undamped_sums_only", "octave_fade_makes_coarse_requests_at_least_twice_as_fast"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Noise parameter octave fade, GP3 kernel"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Adaptive multiple-flow routing"
+status = "v1"
+packages = "HR8"
+milestone = "M2.5"
+parts = "ops::flow adaptive MFD exponent; Water Bodies, Pigment Transport, Drainage Metrics"
+proof = "proved"
+evidence_tests = ["mfd_fixed_is_the_old_result_bit_for_bit", "pigment::tests::fixed_spread_is_route_pigment_bit_for_bit_and_adaptive_differs", "mfd_adaptive_same_bits_for_1_and_4_threads"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "ops::flow adaptive MFD exponent; Water Bodies, Pigment Transport, Drainage Metrics"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Bedrock floor and painted outlets for erosion"
+status = "v1"
+packages = "HR9"
+milestone = "M2.5"
+parts = "Hydraulic Erosion inputs bedrock and outlets, bedrock mode"
+proof = "proved"
+evidence_tests = ["terrane-pack-erosion::bedrock_floor_holds", "terrane-pack-erosion::no_bedrock_erosion_moves_only_debris"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Hydraulic Erosion inputs bedrock and outlets, bedrock mode"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Flood tools"
+status = "v1"
+packages = "HR10"
+milestone = "M2.5"
+parts = "Water Bodies flood option: From point, Below level, Smooth over mask"
+proof = "proved"
+evidence_tests = ["default_flood_keeps_the_old_bits"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Water Bodies flood option: From point, Below level, Smooth over mask"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Natural-looking paths"
+status = "v1"
+packages = "HR11"
+milestone = "M2.5"
+parts = "Path Roughen node (Fractal, Meander)"
+proof = "proved"
+evidence_tests = ["conformance_of_this_node"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Path Roughen node (Fractal, Meander)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "More noise kinds (first set)"
+status = "v1"
+packages = "HR12"
+milestone = "M2.5"
+parts = "Noise kinds Damped ridged, Damped turbulence, Exponential; cellular Exact edge"
+proof = "proved"
+evidence_tests = ["new_kinds_pass_conformance", "declines_the_cpu_only_kinds_and_cell_values", "cpu_only_lists_match_the_node"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Noise kinds Damped ridged, Damped turbulence, Exponential; cellular Exact edge"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Extra selectors and multi-scale curvature"
+status = "v1"
+packages = "HR13"
+milestone = "M2.5"
+parts = "Feature Select node; Curvature scales"
+proof = "proved"
+evidence_tests = ["curvature_with_one_scale_equals_the_old_golden", "impl_version_2_because_wide_scales_changed", "feature_masks_agree_across_resolutions"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Feature Select node; Curvature scales"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "New landform kinds"
+status = "v1"
+packages = "HR14"
+milestone = "M2.5"
+parts = "Landform kinds Cirque, Valley Head, Badlands, Plate Field, Basalt Columns"
+proof = "proved"
+evidence_tests = ["terrane-pack-landform::cirque_has_a_high_back_wall_a_low_floor_and_an_open_lip", "terrane-pack-landform::valley_head_is_closed_behind_and_open_downhill"]
+evidence_reports = ["m25-report.md: 2. What M2.5 contains, per package"]
+note = "Landform kinds Cirque, Valley Head, Badlands, Plate Field, Basalt Columns"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Water visible with the height view"
+status = "v1"
+packages = "HA1"
+milestone = "M2.5"
+parts = "Viewport, View > Water"
+proof = "proved"
+evidence_tests = ["also_outputs_come_from_the_same_evaluation", "water_outputs_follow_the_viewed_port", "water_comes_with_the_height_from_one_evaluation_per_rung"]
+evidence_reports = ["m25-report.md: 1. Result in one paragraph"]
+note = "Viewport, View > Water"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Readable graph after frame all"
+status = "v1"
+packages = "HA2"
+milestone = "M2.5"
+parts = "Graph panel"
+proof = "proved"
+evidence_tests = ["sidebar_ui::the_status_bar_says_when_the_graph_is_larger_than_the_view", "frame_all_keeps_titles_readable_on_5_20_and_60_nodes", "ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice"]
+evidence_reports = ["m25-report.md: 1. Result in one paragraph"]
+note = "Graph panel"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Splat map and normal map export"
+status = "v1"
+packages = "HL1"
+milestone = "M3"
+parts = "Output layouts Splat RGBA and Normal map"
+proof = "proved"
+evidence_tests = ["terrane-pack-basic::splat_and_normal_map_layouts_check_their_formats", "float_splat_pixels_sum_to_one"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Output layouts Splat RGBA and Normal map"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Per-node presets"
+status = "v1"
+packages = "HL2"
+milestone = "M3"
+parts = "Inspector preset menu"
+proof = "proved"
+evidence_tests = ["the_file_round_trips_byte_for_byte", "real_packs::every_real_node_inspector_fits_in_the_window"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Inspector preset menu"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Coastline shaping"
+status = "v1"
+packages = "HL3"
+milestone = "M3"
+parts = "Coastline Shaper node (water)"
+proof = "proved"
+evidence_tests = ["a_straight_coast_follows_dean_within_one_percent", "a_cliff_keeps_its_scarp_height_and_its_own_height", "coastline_tiles_equal_the_whole"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Coastline Shaper node (water)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Uplift-driven mountain growth"
+status = "v1"
+packages = "HL4"
+milestone = "M3"
+parts = "Hydraulic Erosion uplift input"
+proof = "proved"
+evidence_tests = ["stream::tests::uniform_uplift_reaches_the_steady_slope_area_relation", "uplift_fixture_and_golden"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Hydraulic Erosion uplift input"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Random receivers in the stream-power solve"
+status = "v1"
+packages = "HL5"
+milestone = "M3"
+parts = "Hydraulic Erosion routing option"
+proof = "proved"
+evidence_tests = ["routing_fixture_matches_the_built_project"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Hydraulic Erosion routing option"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Stochastic flow accumulation"
+status = "v1"
+packages = "HL6"
+milestone = "M3"
+parts = "ops::flow stochastic"
+proof = "proved"
+evidence_tests = ["same_bits_for_any_tiling_of_the_source_blocks"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "ops::flow stochastic"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Procedural branching gullies"
+status = "v1"
+packages = "HL7"
+milestone = "M3"
+parts = "Branching Gullies node (rock)"
+proof = "proved"
+evidence_tests = ["terrane-pack-rock::gullies_run_downslope_and_flats_stay", "terrane-pack-rock::finer_octaves_follow_the_coarse_gully_walls"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Branching Gullies node (rock)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Dendritic pattern"
+status = "v1"
+packages = "HL8"
+milestone = "M3"
+parts = "Noise kind Dendritic"
+proof = "proved"
+evidence_tests = ["nearby_links_hold_every_link_that_matters", "values_are_continuous_across_cell_borders", "declines_the_cpu_only_kinds_and_cell_values"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Noise kind Dendritic"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Point stamping (craters, islands, volcano fields)"
+status = "v1"
+packages = "HL9"
+milestone = "M3"
+parts = "Point Stamp node (compose)"
+proof = "proved"
+evidence_tests = ["terrane-pack-compose::crater_has_a_floor_a_rim_and_a_quiet_edge", "terrane-pack-compose::max_blend_gives_the_same_bits_for_any_point_order"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Point Stamp node (compose)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Adaptive mesh and GLB export"
+status = "v1"
+packages = "HL10"
+milestone = "M3"
+parts = "Output mesh option, io::glb"
+proof = "proved"
+evidence_tests = ["terrane-core::io::mesh_adaptive::every_point_is_within_the_error_and_the_tile_is_covered_once", "terrane-core::io::mesh_adaptive::a_tilted_plane_is_exact_with_two_triangles"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Output mesh option, io::glb"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Per-node time in the UI"
+status = "v1"
+packages = "HL11"
+milestone = "M3"
+parts = "Graph cards, inspector, Outline"
+proof = "proved"
+evidence_tests = ["short_times_round_to_what_a_card_can_show", "record_rung_counts_runs_and_keeps_the_time_through_cache_hits", "a_preview_records_the_rung_time_and_a_cached_request_keeps_it"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Graph cards, inspector, Outline"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Histogram behind range sliders"
+status = "v1"
+packages = "HL12"
+milestone = "M3"
+parts = "Inspector range widgets"
+proof = "proved"
+evidence_tests = ["range_histogram::tests::counts_a_hand_made_fixture", "matches_a_reference_count_on_a_noisy_fixture", "an_upstream_edit_updates_the_histogram_without_a_long_frame"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Inspector range widgets"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Replace node, copy parameters, node notes"
+status = "v1"
+packages = "HL13"
+milestone = "M3"
+parts = "Graph panel, document format (additive)"
+proof = "proved"
+evidence_tests = ["a_node_note_round_trips_and_is_absent_without_one", "fixture_files_save_unchanged", "edits::tests::notes_are_trimmed_blank_removes_and_long_is_refused"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Graph panel, document format (additive)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Switch, wire point, send and receive"
+status = "v1"
+packages = "HL14"
+milestone = "M3"
+parts = "Switch, Wire Point, Send, Receive nodes"
+proof = "proved"
+evidence_tests = ["send_receive::tests::a_hidden_link_hashes_like_a_direct_wire", "mask_morphology::tests::conformance_of_this_node"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Switch, Wire Point, Send, Receive nodes"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Seed variants in one build"
+status = "v1"
+packages = "HL15"
+milestone = "M3"
+parts = "terrane build --variants, Build tab"
+proof = "proved"
+evidence_tests = ["variants_do_not_depend_on_threads_and_copies_rebuild_the_same_files", "a_cancelled_variant_build_resumes_to_the_same_files", "variants_build_into_folders_and_differ"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "terrane build --variants, Build tab"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Compact graph spec for scripts"
+status = "v1"
+packages = "HL16"
+milestone = "M3"
+parts = "terrane spec validate and make"
+proof = "proved"
+evidence_tests = ["terrane-cli::every_fixture_project_converts_to_a_spec_and_back", "terrane-cli::spec_make_reports_each_problem_once"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "terrane spec validate and make"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Talus-limited fill"
+status = "v1"
+packages = "HL17"
+milestone = "M3"
+parts = "ops::talus_fill"
+proof = "proved"
+evidence_tests = ["point_seed_gives_a_cone_of_the_set_slope", "cone_is_exact_along_the_axes", "straight_seed_line_gives_an_exact_plane"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "ops::talus_fill"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Output-adjust block"
+status = "v1"
+packages = "HL18"
+milestone = "M3"
+parts = "Adjust group on height outputs"
+proof = "proved"
+evidence_tests = ["terrane-core::eval::adjust::the_first_height_output_is_adjusted_and_the_primary_input_mixed", "terrane-core::eval::adjust::mix_without_an_input_keeps_the_adjusted_output"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Adjust group on height outputs"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Previews on node cards"
+status = "v1"
+packages = "HL19"
+milestone = "M3"
+parts = "Graph panel"
+proof = "proved"
+evidence_tests = ["terrane-panel-graph::sixty_cards_with_previews_stay_within_the_frame_budget", "terrane-panel-graph::storing_no_previews_removes_the_setting"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Graph panel"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Seamless tiling of any field"
+status = "v1"
+packages = "HL20"
+milestone = "M3"
+parts = "Seamless Tile node (compose)"
+proof = "proved"
+evidence_tests = ["output_repeats_exactly_with_the_world_period"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Seamless Tile node (compose)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Gradient-domain blend and cliff boost"
+status = "v1"
+packages = "HL21"
+milestone = "M3"
+parts = "Gradient Blend, Cliff Boost nodes (compose)"
+proof = "proved"
+evidence_tests = ["no_step_across_the_seam", "slope_above_the_threshold_rises_by_the_gain_at_s"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Gradient Blend, Cliff Boost nodes (compose)"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "More noise kinds (second set)"
+status = "v1"
+packages = "HL22"
+milestone = "M3"
+parts = "Noise kinds Gabor, Phasor, Wavelet"
+proof = "proved"
+evidence_tests = ["proposed_option_rows_have_a_target", "declines_the_cpu_only_kinds_and_cell_values", "no_f64_in_noise_sources"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Noise kinds Gabor, Phasor, Wavelet"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Droplets with discharge and momentum"
+status = "later"
+packages = "HL23"
+milestone = "M5"
+parts = "Hydraulic Erosion droplet step"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Example graph per node"
+status = "v1"
+packages = "HL24"
+milestone = "M4"
+parts = "assets/examples, terrane examples render"
+proof = "proved"
+evidence_tests = ["terrane-cli::every_registered_node_type_has_exactly_one_example", "terrane-cli::every_example_names_a_shown_output_and_holds_its_node_type", "terrane-cli::pictures_are_the_same_bytes_twice", "xtask::examples_smoke_runs_every_example_with_the_cli_without_gpu"]
+evidence_reports = ["handoff/HL24.md"]
+note = "96 examples, one per node type; the CI step 'examples smoke' renders all of them at 128 px; the docs pages under docs/nodes show the 256 px pictures."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "USD scene export"
+status = "v1"
+packages = "HL25"
+milestone = "M4"
+parts = "Output format .usda"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Packages not merged yet: HL25."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Terrain resynthesis from patches"
+status = "later"
+packages = "HL26"
+milestone = "M5"
+parts = "Terrain Resynthesis node (form3d)"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Strata per block"
+status = "later"
+packages = "HL27"
+milestone = "M5"
+parts = "Rock Layers mode Per block"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Drag-to-create sweep test"
+status = "v1"
+packages = "HL28"
+milestone = "M3"
+parts = "Graph panel test"
+proof = "proved"
+evidence_tests = ["terrane-panel-graph::every_drag_offers_only_compatible_nodes_and_connects_by_the_rule", "terrane-panel-graph::the_sweep_is_deterministic"]
+evidence_reports = ["m3-report.md: 2. What M3 contains, per package"]
+note = "Graph panel test"
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Road network between several towns"
+status = "later"
+packages = "HL29"
+milestone = "M5"
+parts = "Road Network node (route)"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Shallow-water flow"
+status = "later"
+packages = "HL30"
+milestone = "M5"
+parts = "Water Flow node (water)"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."
+
+[[feature]]
+group = "Approved ideas (2026-12-20)"
+name = "Live link to Blender"
+status = "later"
+packages = "HL31"
+milestone = "M5"
+parts = "Watched-folder export, local socket, add-on"
+proof = "not proved"
+evidence_tests = []
+evidence_reports = []
+note = "Not in v1 (plan status later)."

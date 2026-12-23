@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N03.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 16.47411907600008,
+ "peak_rss_bytes": 307126272,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 11.15,
+ "load_after": 10.44,
+ "load_max": 11.15,
+ "date_utc": "2026-12-23T10:10:09+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.048043,
+     "ns_per_px": 0.04581737518310547
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Contour Lines",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4947.075356,
+     "ns_per_px": 4717.898708343506
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Contour Surface",
+    "type_id": "path.contour_surface"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.147257,
+     "ns_per_px": 0.14043521881103516
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Ridge Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 84.725829,
+     "ns_per_px": 80.80084705352783
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Ridge Sweep",
+    "type_id": "path.profile_sweep"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.032574,
+     "ns_per_px": 0.031064987182617188
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "River Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 35.087528,
+     "ns_per_px": 33.462074279785156
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "River Channel",
+    "type_id": "path.profile_sweep"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.014568,
+     "ns_per_px": 0.01389312744140625
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Lake Shore",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 58.016698999999996,
+     "ns_per_px": 55.32903575897216
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Lake Flatten",
+    "type_id": "path.flatten_area"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.015846,
+     "ns_per_px": 0.015111923217773436
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Terrace Area",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19.447664,
+     "ns_per_px": 18.546737670898438
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Terrace Flatten",
+    "type_id": "path.flatten_area"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.01452,
+     "ns_per_px": 0.01384735107421875
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Road Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.048306,
+     "ns_per_px": 0.04606819152832031
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Road Resample",
+    "type_id": "path.path_resample"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.020531999999999998,
+     "ns_per_px": 0.01958084106445312
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Road Edges",
+    "type_id": "path.path_offset"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19.626105000000003,
+     "ns_per_px": 18.71691226959229
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Road Distance",
+    "type_id": "path.distance_field"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 9.949882,
+     "ns_per_px": 9.488946914672852
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Lake Mask",
+    "type_id": "path.region_mask"
+   }
+  ],
+  "project": "N03 path nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N03",
+ "res": 1024,
+ "threads": 1
+}

@@ -1,0 +1,107 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N13.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 69.13950219399976,
+ "peak_rss_bytes": 115097600,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 7.12,
+ "load_after": 6.41,
+ "load_max": 7.12,
+ "date_utc": "2026-12-23T11:01:00+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 113.630823,
+     "ns_per_px": 108.36679744720459
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Desert Floor",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 8356.560650000001,
+     "ns_per_px": 7969.437265396119
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Wind Sand",
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2752.080202,
+     "ns_per_px": 2624.5882053375244
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Dune Detail",
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 140.38043,
+     "ns_per_px": 133.87721061706543
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 8629.985307,
+     "ns_per_px": 8230.195338249207
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Snow Cover",
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 896.988398,
+     "ns_per_px": 855.4347972869873
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Snow Detail",
+    "type_id": "aeolian.snow_cover"
+   }
+  ],
+  "project": "N13 aeolian nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N13",
+ "res": 1024,
+ "threads": 1
+}

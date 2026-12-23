@@ -24,6 +24,7 @@ use crate::build::export::{
     SPLAT_INPUT,
 };
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
+use crate::build::export_usd::{usd_scene_file_bytes, usd_scene_sources};
 use crate::build::profile::BuildProfile;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::engine::{Engine, Plan, StepKind};
@@ -444,8 +445,10 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
             layers.push(OutputLayer::new(id, "mask", FieldKind::Mask));
         }
         let color_connected = !input.graph.inputs(id, "color").is_empty();
-        if settings.layout == OutLayout::AdaptiveMesh
-            && settings.port != OutPort::Color
+        if matches!(
+            settings.layout,
+            OutLayout::AdaptiveMesh | OutLayout::UsdScene
+        ) && settings.port != OutPort::Color
             && color_connected
         {
             layers.push(OutputLayer::new(id, "color", FieldKind::Color));
@@ -503,6 +506,11 @@ fn plan_nodes(
             out.layers
                 .iter()
                 .map(|l| (l.target(out.node), reference))
+                .chain(
+                    usd_scene_sources(input.graph, out)
+                        .into_iter()
+                        .map(|t| (t, reference)),
+                )
                 .collect()
         };
         for (target, r) in targets {
@@ -775,6 +783,10 @@ fn output_file_bytes(o: &PlannedOutput, region: &Region) -> u64 {
     if o.settings.layout == OutLayout::AdaptiveMesh {
         let textured = o.layers.iter().any(|l| l.kind == FieldKind::Color);
         return adaptive_mesh_file_bytes(&o.settings, region, textured);
+    }
+    if o.settings.layout == OutLayout::UsdScene {
+        let textured = o.layers.iter().any(|l| l.kind == FieldKind::Color);
+        return usd_scene_file_bytes(&o.settings, region, textured);
     }
     if o.settings.is_mesh() {
         let side = u64::from(region.w.max(region.h).min(MAX_MESH_VERTS));

@@ -17,6 +17,12 @@ tile phase that adds detail above S.
 
 ## Wind Sand
 
+<!-- example: aeolian.wind_sand -->
+![Wind Sand example](examples/aeolian.wind_sand.png)
+
+*Example (`assets/examples/aeolian.wind_sand.terrane`): Wind from the west builds dunes on a flat desert floor.*
+<!-- /example -->
+
 Wind moves sand over the ground and builds dunes across the wind. Sand jumps downwind, settles
 behind crests and slides down the steep lee side. The amount of sand stays the same.
 
@@ -68,13 +74,19 @@ Speed (4 cores, shared machine, release build): `prepare` 2.5 s at S 512 and 10 
 Limits:
 
 - The slab model is serial in its avalanche step and costs about 10 s at S 1024; S 2048 is
-  slow (expect around 40 s).
+  slow (estimate: around 40 s, not measured).
 - Sand leaves a row on one side and comes back on the other (periodic rows); sand does not
   leave the world.
 - Crest orientation is perpendicular to the wind within about 15° (measured 3° to 13° on
   random sand); faint streaks along the wind can remain on thin sand.
 
 ## Snow Cover
+
+<!-- example: aeolian.snow_cover -->
+![Snow Cover example](examples/aeolian.snow_cover.png)
+
+*Example (`assets/examples/aeolian.snow_cover.terrane`): Snow above 900 m; it gathers in hollows and slides off the steep faces.*
+<!-- /example -->
 
 Covers the terrain with snow. Snow falls above the snow line, collects in hollows, slides off
 slopes that are too steep and melts on warm, sunny slopes.

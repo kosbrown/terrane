@@ -1,0 +1,195 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N01.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 2.5444808870001907,
+ "peak_rss_bytes": 64937984,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 7.21,
+ "load_after": 7.21,
+ "load_max": 7.21,
+ "date_utc": "2026-12-23T10:06:25+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 56.266253,
+     "ns_per_px": 53.65968036651611
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Noise",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 124.805183,
+     "ns_per_px": 119.02349758148193
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Ridged Noise",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 110.518589,
+     "ns_per_px": 105.3987398147583
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Cell Noise",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1.847119,
+     "ns_per_px": 1.761549949645996
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Constant",
+    "type_id": "basic.constant"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.615148,
+     "ns_per_px": 3.447673797607422
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Field Math",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 10.789784000000001,
+     "ns_per_px": 10.289939880371094
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Band Select",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19.03042,
+     "ns_per_px": 18.148822784423828
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Slope Band",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2.073218,
+     "ns_per_px": 1.9771747589111326
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Mask Blend",
+    "type_id": "basic.mask_blend"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 14.549408,
+     "ns_per_px": 13.875396728515625
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Remap",
+    "type_id": "basic.remap"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.244852,
+     "ns_per_px": 3.094532012939453
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Clamp",
+    "type_id": "basic.clamp"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 7.805065,
+     "ns_per_px": 7.443490028381348
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Blur",
+    "type_id": "basic.blur"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1.735559,
+     "ns_per_px": 1.6551580429077148
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Invert",
+    "type_id": "basic.invert"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 22.604081,
+     "ns_per_px": 21.556931495666504
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Convert",
+    "type_id": "basic.convert"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.221482,
+     "ns_per_px": 3.072244644165039
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Output",
+    "type_id": "basic.output"
+   }
+  ],
+  "project": "N01 basic nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N01",
+ "res": 1024,
+ "threads": 1
+}

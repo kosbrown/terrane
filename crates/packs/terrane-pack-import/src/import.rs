@@ -300,7 +300,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     // 2: Cut continues the image into the margin outside the world (`margin_point`).
     impl_version: 2,
     cost: NodeCost {
-        ns_per_px: 60.0,
+        ns_per_px: 180.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 6,
     },
     ..NodeSpec::new("import.import", "Import", "Import")

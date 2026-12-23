@@ -1,0 +1,519 @@
+{
+ "name": "erosion-256k-blocks",
+ "blocks": {
+  "origin": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/erosion.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/erosion-256k-origin",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/erosion-256k-origin.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 47.08,
+   "peak_rss_bytes": 2483351552,
+   "peak_rss_gib": 2.31,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 585,
+   "min_free_disk_bytes": 32282505216,
+   "load_before": 8.64,
+   "load_max": 8.65,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 45.36320679200001,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-origin",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 46.95371076,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/erosion-256k-origin/manifest.json",
+    "message": null,
+    "notices": [],
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-origin",
+    "outcome": "complete",
+    "peak_scratch_bytes": 24075791,
+    "profile": "Q2 region",
+    "project": "Q2 erosion graph",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "erosion-256k-origin",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      0,
+      0
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "100": "cpu",
+     "101": "cpu",
+     "2": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 1549.021240234375,
+    "max": 1743.4464111328125,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.0015429449023199023,
+    "distinct_per_row": 0.9853515625
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.029802560806274414,
+     "mean_step": 0.001527629792690277,
+     "se_step": 3.828539562980975e-05,
+     "max_step": 0.04254150390625,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.033175788819789886,
+     "mean_step": 0.0015529245138168335,
+     "se_step": 3.2553503144168444e-05,
+     "max_step": 0.0611572265625,
+     "non_finite": 0
+    },
+    "step_ratio": 0.9837115578371636,
+    "step_z": -0.5033337243427971,
+    "jump_ratio_vs_control": 0.898322598089867,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "3cc96474e7ec3732564ffb35d1e525d518972c7e73df48c978e6d7e972dab35a",
+   "windows": [
+    {
+     "centre_px": [
+      2048,
+      2048
+     ],
+     "exit": 0,
+     "wall_s": 37.63,
+     "peak_rss_gib": 2.83,
+     "manifest_complete": true,
+     "window_origin_px": [
+      0,
+      0
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 16.78293228149414,
+    "rms": 5.866762506683986,
+    "rms_rel_local_range": 0.030613140612393293,
+    "local_range": 191.6419677734375
+   }
+  },
+  "centre": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/erosion.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/erosion-256k-centre",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/erosion-256k-centre.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 43.56,
+   "peak_rss_bytes": 2641117184,
+   "peak_rss_gib": 2.46,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 595,
+   "min_free_disk_bytes": 31971840000,
+   "load_before": 8.62,
+   "load_max": 8.85,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 45.36320679200001,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-centre",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 43.477103816,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/erosion-256k-centre/manifest.json",
+    "message": null,
+    "notices": [],
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-centre",
+    "outcome": "complete",
+    "peak_scratch_bytes": 23902927,
+    "profile": "Q2 region",
+    "project": "Q2 erosion graph",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "erosion-256k-centre",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      129024,
+      129024
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "100": "cpu",
+     "101": "cpu",
+     "2": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 1625.8883056640625,
+    "max": 1793.7894287109375,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.0015971387553418803,
+    "distinct_per_row": 0.9918212890625
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.031351521611213684,
+     "mean_step": 0.0011676996946334839,
+     "se_step": 3.2372005458255695e-05,
+     "max_step": 0.04229736328125,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.031167007982730865,
+     "mean_step": 0.0010602213442325592,
+     "se_step": 1.9225617235801132e-05,
+     "max_step": 0.0439453125,
+     "non_finite": 0
+    },
+    "step_ratio": 1.1013735018499584,
+    "step_z": 2.85462173074702,
+    "jump_ratio_vs_control": 1.005920158540244,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "a9fc9a76541148574273f12011ff85448df1e37c0287631b16e67060d715e220",
+   "windows": [
+    {
+     "centre_px": [
+      131072,
+      131072
+     ],
+     "exit": 0,
+     "wall_s": 32.64,
+     "peak_rss_gib": 2.92,
+     "manifest_complete": true,
+     "window_origin_px": [
+      129024,
+      129024
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 13.879647731781006,
+    "rms": 4.413148833747042,
+    "rms_rel_local_range": 0.026670725582163924,
+    "local_range": 165.4678955078125
+   }
+  },
+  "far": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/erosion.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/erosion-256k-far",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/erosion-256k-far.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 44.35,
+   "peak_rss_bytes": 2368212992,
+   "peak_rss_gib": 2.21,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 595,
+   "min_free_disk_bytes": 31646121984,
+   "load_before": 8.59,
+   "load_max": 9.18,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 45.36320679200001,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-far",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 44.240077913,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/erosion-256k-far/manifest.json",
+    "message": null,
+    "notices": [],
+    "out_dir": "/home/user/terrane/target/q2-work/erosion-256k-far",
+    "outcome": "complete",
+    "peak_scratch_bytes": 22539181,
+    "profile": "Q2 region",
+    "project": "Q2 erosion graph",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "erosion-256k-far",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      258048,
+      258048
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "100": "cpu",
+     "101": "cpu",
+     "2": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 1489.7044677734375,
+    "max": 1542.5858154296875,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.004935575492216117,
+    "distinct_per_row": 0.9879150390625
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.0073784589767456055,
+     "mean_step": 0.0009471625089645386,
+     "se_step": 1.198408982868045e-05,
+     "max_step": 0.01611328125,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.010756731033325195,
+     "mean_step": 0.0011375881731510162,
+     "se_step": 1.5162625700707387e-05,
+     "max_step": 0.0458984375,
+     "non_finite": 0
+    },
+    "step_ratio": 0.8326057982309927,
+    "step_z": -9.85295365300578,
+    "jump_ratio_vs_control": 0.6859387813906066,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "6cbe64188367b14004f317df199daa5527fdb5bf9363ef3d08bfc38dfdbb974f",
+   "windows": [
+    {
+     "centre_px": [
+      260096,
+      260096
+     ],
+     "exit": 0,
+     "wall_s": 35.62,
+     "peak_rss_gib": 2.88,
+     "manifest_complete": true,
+     "window_origin_px": [
+      258048,
+      258048
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 11.169084548950195,
+    "rms": 2.1393200027551216,
+    "rms_rel_local_range": 0.04575989979364662,
+    "local_range": 46.7509765625
+   }
+  }
+ },
+ "coarse_reference": {
+  "exit": 0,
+  "wall_s": 539.16,
+  "peak_rss_gib": 8.26,
+  "cancelled_after_tiles": null,
+  "tiles_written": 64,
+  "tiles_skipped": 0,
+  "tiles_total": 64,
+  "outcome": "complete",
+  "res": 16384
+ },
+ "campaign_wall_s": 789.5,
+ "date_utc": "2026-12-23T13:09:10Z"
+}

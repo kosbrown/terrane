@@ -1,0 +1,46 @@
+# D3 templates: the Welcome sheet and the Templates tab list the twelve template documents of
+# assets/templates/ (plus Blank). A double-click opens a template as a new untitled document with
+# its frames and node notes; the preview evaluates without issues. Opens Mountain Range from the
+# Welcome sheet, then Cliff Face and Imported Heightmap (whose sample image lies next to the
+# template) from the Templates tab. Light and dark screenshots.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Templates on the Welcome sheet", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Cliff Face", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Planet / Material Tile", "role": "thumbnail"}, "enabled": true}]}}
+{"screenshot": "welcome_templates.png"}
+{"caption": "Open Mountain Range", "seconds": 2}
+{"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/welcome/open", "eq": false}, {"state": "/title", "eq": "Mountain Range - Terrane"}, {"state": "/panels/graph/frames", "eq": 4}]}}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"screenshot": "mountain_range_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "mountain_range_light.png"}
+{"action": "view.theme"}
+{"caption": "Open Cliff Face from the Templates tab", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"click": {"label": "Cliff Face", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 30}
+{"assert": {"all": [{"state": "/title", "eq": "Cliff Face - Terrane"}, {"state": "/panels/graph/frames", "eq": 5}]}}
+{"action": "graph.view_node", "args": {"node": 6}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"screenshot": "cliff_face_dark.png"}
+{"caption": "Open Imported Heightmap: its sample image is found next to the template", "seconds": 2}
+{"click": {"label": "Imported Heightmap", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Imported Heightmap - Terrane"}}, "timeout": 30}
+{"assert": {"state": "/doc/nodes", "eq": 8}}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "imported_heightmap_light.png"}
+{"dump_ui": "templates_open.json"}

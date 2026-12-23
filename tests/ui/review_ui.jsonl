@@ -1,0 +1,60 @@
+# R1 visual review: the screens of the contact sheets ui-dark.png and ui-light.png
+# (docs/review/src/sheets.py). Each screen is taken in the dark and the light theme: the Welcome
+# sheet with the templates, Mountain Range with the graph, the 3D preview and the inspector of
+# Hydraulic Erosion, the colour library, the Build tab and the Settings window.
+# Run: TERRANE_PACKAGE=R1 tests/ui/_harness/run.sh --tier b --out DIR tests/ui/review_ui.jsonl
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in)"}
+{"wait": {"idle": true}, "timeout": 30}
+{"screenshot": "01_welcome_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "01_welcome_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"action": "graph.view_node", "args": {"node": 4}}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"action": "view.projection", "comment": "perspective reads better than the default orthographic view"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"click": {"pane": "statusbar", "uv": [0.62, 0.5]}, "comment": "moves the pointer off the cards"}
+{"wait": {"seconds": 1}}
+{"screenshot": "02_editor_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "02_editor_light.png"}
+{"action": "view.theme"}
+{"action": "window.colors"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/loaded", "eq": true}}, "timeout": 60}
+{"wait": {"frames": 5}}
+{"screenshot": "03_colors_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "03_colors_light.png"}
+{"action": "view.theme"}
+{"action": "window.build_tab"}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "04_build_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "04_build_light.png"}
+{"action": "view.theme"}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "05_settings_dark.png"}
+{"click": {"label": "Light", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/theme", "eq": "light"}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "05_settings_light.png"}
+{"click": {"label": "Dark", "role": "segment", "pane": "settings"}}
+{"key": "Escape"}
+{"dump_ui": "review_ui.json"}

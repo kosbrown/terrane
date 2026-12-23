@@ -52,7 +52,8 @@ cargo_flags=(-p terrane-app --features trial-nodes)
 [ "$profile" = release ] && cargo_flags+=(--release)
 "$root/tools/agent-env.sh" "${TERRANE_PACKAGE:-A2}" app -- cargo build "${cargo_flags[@]}" >&2
 bin="$root/target-app/$( [ "$profile" = release ] && echo release || echo debug )/terrane-app"
-export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
+. "$root/tools/lavapipe-icd.sh"
+export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 # the viewport's software triangle budget from a fixed frame time (A0's 32-37 ms on the reference
 # machine) instead of a start-up measurement, so screenshots and goldens do not depend on speed

@@ -319,7 +319,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     cost: NodeCost {
-        ns_per_px: 50.0,
+        ns_per_px: 120.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("basic.noise", "Noise", "basic")

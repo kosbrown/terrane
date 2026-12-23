@@ -30,7 +30,10 @@
 //! `"complete": false` in the manifest.
 
 use crate::build::estimate::{Preflight, preflight};
-use crate::build::export::{ExportError, ExportSource, PlannedOutput, WrittenFile, export_output};
+use crate::build::export::{
+    ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
+};
+use crate::build::export_usd::{UsdSources, usd_scene_sources};
 use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record, tile_hash};
 use crate::build::plan::{Block, BuildPlan, DeviceInfo};
 use crate::build::profile::OnGpuFailure;
@@ -670,6 +673,7 @@ impl<'a> Run<'a> {
     fn export_all(&mut self) -> Result<(), BuildError> {
         self.emit(BuildEvent::Phase("export"));
         let points = self.evaluate_points()?;
+        let scenes = self.evaluate_usd_sources()?;
         let pool = self
             .exec
             .engine()
@@ -688,8 +692,16 @@ impl<'a> Run<'a> {
         };
         let mut files = Vec::new();
         for out in &self.plan.outputs {
-            let pts = points.get(&out.node).map(|p| p.as_ref());
-            files.extend(export_output(&src, out, pts)?);
+            let scene = scenes.get(&out.node);
+            let inputs = OutputInputs {
+                points: points
+                    .get(&out.node)
+                    .or(scene.and_then(|s| s.points.as_ref()))
+                    .map(|p| p.as_ref()),
+                points_label: scene.and_then(|s| s.points_label.as_deref()),
+                curves: scene.map_or(&[], |s| s.curves.as_slice()),
+            };
+            files.extend(export_output_with(&src, out, &inputs)?);
         }
         self.report.files = files;
         Ok(())
@@ -699,31 +711,52 @@ impl<'a> Run<'a> {
     fn evaluate_points(&mut self) -> Result<BTreeMap<NodeId, Arc<PointSet>>, BuildError> {
         let mut map = BTreeMap::new();
         for out in self.plan.outputs.iter().filter(|o| o.is_points()) {
-            self.report.requests += 1;
             let target = PortRef::new(out.node, "points");
-            let r = tiled::evaluate(
-                self.exec,
-                self.graph,
-                &target,
-                self.plan.points_region,
-                &self.plan.opts,
-                &TiledOpts::default(),
-                self.cancel,
-            );
-            match r.result {
-                Ok(Data::Points(p)) => {
-                    map.insert(out.node, p);
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    return Err(BuildError::Eval {
-                        output: out.node,
-                        error,
-                    });
-                }
+            if let Data::Points(p) = self.evaluate_once(out.node, &target)? {
+                map.insert(out.node, p);
             }
         }
         Ok(map)
+    }
+
+    /// The points and curves wired into USD scene outputs (HL25): one direct request each on
+    /// the points region.
+    fn evaluate_usd_sources(&mut self) -> Result<BTreeMap<NodeId, UsdSources>, BuildError> {
+        let mut map = BTreeMap::new();
+        for out in &self.plan.outputs {
+            let targets = usd_scene_sources(self.graph, out);
+            if targets.is_empty() {
+                continue;
+            }
+            let mut sources = UsdSources::default();
+            for target in targets {
+                let data = self.evaluate_once(out.node, &target)?;
+                sources.add(
+                    self.graph,
+                    self.exec.engine().registry(),
+                    out,
+                    &target,
+                    data,
+                );
+            }
+            map.insert(out.node, sources);
+        }
+        Ok(map)
+    }
+
+    /// One direct request for `target` on the points region (for Output node `output`).
+    fn evaluate_once(&mut self, output: NodeId, target: &PortRef) -> Result<Data, BuildError> {
+        self.report.requests += 1;
+        let r = tiled::evaluate(
+            self.exec,
+            self.graph,
+            target,
+            self.plan.points_region,
+            &self.plan.opts,
+            &TiledOpts::default(),
+            self.cancel,
+        );
+        r.result.map_err(|error| BuildError::Eval { output, error })
     }
 
     /// `manifest.json` of the output folder: files with blake3 and the build facts.

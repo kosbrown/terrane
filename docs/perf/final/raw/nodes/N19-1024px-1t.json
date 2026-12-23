@@ -1,0 +1,140 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N19.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 7.391340156000297,
+ "peak_rss_bytes": 108138496,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.49,
+ "load_after": 6.21,
+ "load_max": 6.49,
+ "date_utc": "2026-12-23T11:16:19+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 261.93044599999996,
+     "ns_per_px": 249.79633903503415
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 131.855706,
+     "ns_per_px": 125.74740028381348
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4.269908999999999,
+     "ns_per_px": 4.072102546691894
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4.3238520000000005,
+     "ns_per_px": 4.123546600341798
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Marsh",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 76.05181499999999,
+     "ns_per_px": 72.52866268157958
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Topographic Map",
+    "type_id": "carto.map_sheet"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 68.41614899999999,
+     "ns_per_px": 65.24672412872313
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Hypsometric Map",
+    "type_id": "carto.map_sheet"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 76.63149,
+     "ns_per_px": 73.08148384094238
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Ink Map",
+    "type_id": "carto.map_sheet"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 82.733134,
+     "ns_per_px": 78.90046501159668
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Nautical Map",
+    "type_id": "carto.map_sheet"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 83.75205600000001,
+     "ns_per_px": 79.87218475341798
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Blueprint Map",
+    "type_id": "carto.map_sheet"
+   }
+  ],
+  "project": "N19 map sheets",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N19",
+ "res": 1024,
+ "threads": 1
+}

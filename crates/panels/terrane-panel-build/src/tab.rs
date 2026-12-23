@@ -27,12 +27,15 @@ use terrane_ui_kit::widgets::slider_field::SliderField;
 
 use crate::editor::{
     ALWAYS_TILED_ABOVE, AREA_LABELS, COMPUTE_LABELS, CONTEXT_RES, GIB, GPU_FAILURE_LABELS,
-    ProfileEditor, RESOLUTIONS, TILES, region_fractions, region_from_fractions, save_tx,
-    saved_profiles,
+    ProfileEditor, RESOLUTIONS, TILES, auto_budget_text, region_fractions, region_from_fractions,
+    save_tx, saved_profiles,
 };
 use crate::progress::{Outcome, PlanSummary, TileState};
-use crate::state::{BuildRun, BuildState, PlanState};
+use crate::state::{BuildRun, BuildState, PlanState, auto_mem_budget};
 use crate::variants::VARIANTS_LABEL;
+
+/// Shown under the Output toggles when two outputs write files with the same base name.
+const SHARED_NAME_CAPTION: &str = "Outputs with the same Name can write over each other\u{2019}s files. Give each output its own Name.";
 
 /// Width of the label column in points.
 const LABEL_WIDTH: f32 = 104.0;
@@ -346,18 +349,21 @@ fn tiling_readout(ed: &ProfileEditor, plan: Option<&PlanSummary>) -> String {
 fn memory_section(ui: &mut Ui, ed: &mut ProfileEditor, plan: Option<&PlanSummary>) {
     controls::section_header(ui, "Memory");
     let total = terrane_core::eval::budget::default_limit() as f64 / GIB;
+    // The start of the slider is Auto (no budget in the profile): the field names the budget
+    // the build gets then, never "0.00 GiB".
     let mut gib = ed.profile.mem_budget.map_or(0.0, |b| b as f64 / GIB);
     ui.add(
         SliderField::new("Memory budget", &mut gib, 0.0..=total.floor().max(1.0))
             .step(0.25)
             .decimals(2)
-            .suffix(" GiB"),
+            .suffix(" GiB")
+            .start_text(auto_budget_text(auto_mem_budget())),
     );
     ed.profile.mem_budget = (gib > 0.0).then(|| (gib.max(0.25) * GIB) as u64);
     let mut text = if gib > 0.0 {
         String::new()
     } else {
-        "0 = what the app does not use. ".into()
+        "Auto gives the build the memory the app does not use. ".into()
     };
     if let Some(s) = plan {
         text.push_str(&format!(
@@ -430,20 +436,24 @@ fn output_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         caption(ui, "The document has no Output node.");
     }
     let all = st.editor.profile.outputs.is_empty();
-    for (id, label) in &outputs {
-        let mut on = all || st.editor.profile.outputs.contains(id);
+    for output in &outputs {
+        let id = output.id;
+        let mut on = all || st.editor.profile.outputs.contains(&id);
         let was = on;
-        controls::checkbox(ui, &mut on, label);
+        controls::checkbox(ui, &mut on, &output.label);
         if on != was {
             let list = &mut st.editor.profile.outputs;
             if all {
-                list.extend(outputs.iter().map(|o| o.0));
+                list.extend(outputs.iter().map(|o| o.id));
             }
-            list.retain(|n| n != id || on);
+            list.retain(|n| *n != id || on);
             if list.len() == outputs.len() {
                 list.clear();
             }
         }
+    }
+    if outputs.iter().any(|o| o.shares_file_name) {
+        caption(ui, SHARED_NAME_CAPTION);
     }
     ui.add_space(SECTION_GAP);
 }

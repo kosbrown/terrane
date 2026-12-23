@@ -1,0 +1,184 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N16.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 53.97730845100068,
+ "peak_rss_bytes": 130473984,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.57,
+ "load_after": 5.88,
+ "load_max": 5.88,
+ "date_utc": "2026-12-23T11:07:00+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 120.454322,
+     "ns_per_px": 114.87419319152832
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 63.170328999999995,
+     "ns_per_px": 60.2439203262329
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2.047045,
+     "ns_per_px": 1.9522142410278318
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 17.275556,
+     "ns_per_px": 16.47525405883789
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Slope",
+    "type_id": "datamaps.slope"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 16.902571000000002,
+     "ns_per_px": 16.119547843933105
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Curvature",
+    "type_id": "datamaps.curvature"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 25.334462,
+     "ns_per_px": 24.160825729370117
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Ridge Crests",
+    "type_id": "datamaps.curvature"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 7719.674748,
+     "ns_per_px": 7362.05553817749
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Occlusion",
+    "type_id": "datamaps.occlusion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 342.31557499999997,
+     "ns_per_px": 326.45757198333735
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Sun Shadow",
+    "type_id": "datamaps.sun_shadow"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 404.92524099999997,
+     "ns_per_px": 386.16680240631104
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Morning Shadow",
+    "type_id": "datamaps.sun_shadow"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2629.233437,
+     "ns_per_px": 2507.43240070343
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Sun Exposure",
+    "type_id": "datamaps.sun_exposure"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 31.250506999999995,
+     "ns_per_px": 29.802805900573727
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Soil Cover",
+    "type_id": "datamaps.soil_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 42.727608000000004,
+     "ns_per_px": 40.74822235107422
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Direction Hue",
+    "type_id": "datamaps.direction_hue"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.519606,
+     "ns_per_px": 3.356557846069336
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Soil from Slope",
+    "type_id": "datamaps.soil_cover"
+   }
+  ],
+  "project": "N16 data map nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N16",
+ "res": 1024,
+ "threads": 1
+}

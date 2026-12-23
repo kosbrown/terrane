@@ -1,0 +1,261 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N10.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 17.062019588999647,
+ "peak_rss_bytes": 111210496,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 3.67,
+ "load_after": 4.85,
+ "load_max": 4.85,
+ "date_utc": "2026-12-23T10:52:21+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 67.473588,
+     "ns_per_px": 128.6956558227539
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 56.497462999999996,
+     "ns_per_px": 107.76035881042479
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.760768,
+     "ns_per_px": 1.4510498046875
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 7.4844409999999995,
+     "ns_per_px": 14.275438308715819
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Mesa Base",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.5445530000000001,
+     "ns_per_px": 1.0386524200439455
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Mesas",
+    "type_id": "basic.clamp"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 231.623973,
+     "ns_per_px": 441.7876682281494
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Volume Displace",
+    "type_id": "form3d.volume_displace"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 381.996353,
+     "ns_per_px": 728.6002216339111
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Cliff Bulges",
+    "type_id": "form3d.volume_displace"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1023.717544,
+     "ns_per_px": 1952.5862579345703
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Rock Cells",
+    "type_id": "form3d.volume_displace"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 103.960076,
+     "ns_per_px": 198.2881088256836
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Masonry",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 168.737446,
+     "ns_per_px": 321.84113693237305
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Wood Planks",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 127.32812900000002,
+     "ns_per_px": 242.85913276672366
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Wood Rings",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 421.372674,
+     "ns_per_px": 803.7045936584473
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Cracked Cells",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 78.82794899999999,
+     "ns_per_px": 150.35238075256345
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Hex Tiles",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 63.208985,
+     "ns_per_px": 120.56157112121582
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Stripes",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 63.96135999999999,
+     "ns_per_px": 121.99661254882811
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Studs",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 71.432395,
+     "ns_per_px": 136.24648094177246
+    },
+    "gpu": null,
+    "id": 15,
+    "label": "Weave",
+    "type_id": "form3d.pattern"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 471.218462,
+     "ns_per_px": 898.777889251709
+    },
+    "gpu": null,
+    "id": 16,
+    "label": "Planet",
+    "type_id": "form3d.sphere_noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1179.645862,
+     "ns_per_px": 2249.995922088623
+    },
+    "gpu": null,
+    "id": 17,
+    "label": "Ridged Planet",
+    "type_id": "form3d.sphere_noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 97.213196,
+     "ns_per_px": 185.4194564819336
+    },
+    "gpu": null,
+    "id": 18,
+    "label": "Variant",
+    "type_id": "form3d.variant"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 104.002104,
+     "ns_per_px": 198.36827087402344
+    },
+    "gpu": null,
+    "id": 19,
+    "label": "Variant B",
+    "type_id": "form3d.variant"
+   }
+  ],
+  "project": "N10 form3d nodes",
+  "px": 524288,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N10",
+ "res": 1024,
+ "threads": 4
+}

@@ -70,6 +70,40 @@ pub fn export_adaptive_mesh(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
 ) -> Result<Vec<WrittenFile>, ExportError> {
+    if !matches!(out.settings.format, OutFormat::Glb | OutFormat::Obj) {
+        return Err(settings_error(
+            out,
+            "an adaptive mesh is written as GLB or OBJ",
+        ));
+    }
+    let built = build_adaptive_mesh(src, out)?;
+    let mut files = write_mesh_files(src, out, &built.mesh, built.texture.as_ref())?;
+    files[0].meta.extend(mesh_meta(
+        out,
+        &built.mesh,
+        built.tiles,
+        built.measured_error,
+    ));
+    Ok(files)
+}
+
+/// An adaptive mesh of an Output's height, with its texture (also used by the USD scene
+/// export, HL25).
+pub(crate) struct AdaptiveMesh {
+    pub mesh: TerrainMesh,
+    /// The largest vertical error of the mesh against the grid, in metres.
+    pub measured_error: f64,
+    /// Mesh tiles (one mesh part each).
+    pub tiles: usize,
+    /// The colour texture, when a colour is wired into Color.
+    pub texture: Option<Texture>,
+}
+
+/// Meshes the height layer of `out` (Max Error, Max Triangles) and reads its colour texture.
+pub(crate) fn build_adaptive_mesh(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+) -> Result<AdaptiveMesh, ExportError> {
     check_settings(out)?;
     let height = out
         .layers
@@ -99,11 +133,12 @@ pub fn export_adaptive_mesh(
         mesh.parts.push(part);
         measured_error = measured_error.max(error);
     }
-    let mut files = write_mesh_files(src, out, &mesh, texture.as_ref())?;
-    files[0]
-        .meta
-        .extend(mesh_meta(out, &mesh, &tiling, measured_error));
-    Ok(files)
+    Ok(AdaptiveMesh {
+        mesh,
+        measured_error,
+        tiles: tiling.count(),
+        texture,
+    })
 }
 
 /// First pass: every tile is meshed on its own up to its first-pass cap; the records share the
@@ -236,12 +271,6 @@ fn check_settings(out: &PlannedOutput) -> Result<(), ExportError> {
     let s = &out.settings;
     if s.port != OutPort::Height {
         return Err(settings_error(out, "an adaptive mesh is made from Height"));
-    }
-    if !matches!(s.format, OutFormat::Glb | OutFormat::Obj) {
-        return Err(settings_error(
-            out,
-            "an adaptive mesh is written as GLB or OBJ",
-        ));
     }
     if !(s.mesh_max_error.is_finite() && s.mesh_max_error >= 0.0) {
         return Err(settings_error(out, "the maximum error must be 0 or more"));
@@ -411,9 +440,11 @@ fn uv(src: &ExportSource<'_>, area: &Region, gx: u32, gy: u32) -> [f32; 2] {
 }
 
 /// The colour texture: the Output's colour layer, coarsened to at most [`MAX_TEXTURE_PX`].
-struct Texture {
-    region: Region,
-    png: Vec<u8>,
+pub(crate) struct Texture {
+    /// The area the texture covers (the build region, coarsened).
+    pub region: Region,
+    /// The texture as an 8-bit RGBA PNG.
+    pub png: Vec<u8>,
 }
 
 fn read_texture(
@@ -485,13 +516,13 @@ fn write_mtl<W: Write>(mut w: W, png: &str) -> crate::io::common::IoResult<()> {
 fn mesh_meta(
     out: &PlannedOutput,
     mesh: &TerrainMesh,
-    tiling: &MeshTiling,
+    tiles: usize,
     measured_error: f64,
 ) -> Vec<(String, serde_json::Value)> {
     vec![
         ("vertices".into(), serde_json::json!(mesh.vertex_count())),
         ("triangles".into(), serde_json::json!(mesh.triangle_count())),
-        ("tiles".into(), serde_json::json!(tiling.count())),
+        ("tiles".into(), serde_json::json!(tiles)),
         (
             "max_error".into(),
             serde_json::json!(out.settings.mesh_max_error),

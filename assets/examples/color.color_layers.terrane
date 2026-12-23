@@ -1,0 +1,250 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "layer_masks"
+        }
+      }
+    ],
+    "next_id": 5,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "peak"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 5000.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          }
+        },
+        "pos": [
+          260.0,
+          -160.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "falloff": {
+            "t": "Float",
+            "v": 120.0
+          },
+          "high": {
+            "t": "Float",
+            "v": 5000.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 900.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.85,
+                    0.88,
+                    0.92,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.95,
+                    0.96,
+                    0.98,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          260.0,
+          160.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Lays a snow colour over the natural colours where the ground is high.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.9
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "color.color_layers"
+      }
+    ]
+  },
+  "name": "Example: color.color_layers",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 4,
+      "port": "color"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

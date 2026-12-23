@@ -1,0 +1,149 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "path"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "paths": {
+            "t": "Paths",
+            "v": {
+              "paths": [
+                {
+                  "closed": false,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        600.0,
+                        4096.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        7600.0,
+                        4096.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "path.path"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "A straight line made to meander like a river.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "meander"
+          },
+          "wavelength": {
+            "t": "Float",
+            "v": 1800.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "path.path_roughen"
+      }
+    ]
+  },
+  "name": "Example: path.path_roughen",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 1,
+      "port": "path"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

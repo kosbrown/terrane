@@ -1,0 +1,370 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/target/q1b-work/projects/alpine.terrane",
+  "--out",
+  "/home/user/terrane/target/q1b-work/build-alpine-1024px-tile512-4t",
+  "--force",
+  "--res",
+  "1024",
+  "--tile",
+  "512",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 30.168870261999473,
+ "peak_rss_bytes": 1676726272,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 1483931,
+ "load_before": 6.08,
+ "load_after": 7.67,
+ "load_max": 7.67,
+ "date_utc": "2026-12-23T11:48:07+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\nterrane: build: plan\nterrane: build: sweep\nterrane: build: 1 of 4 tiles\nterrane: build: 2 of 4 tiles\nterrane: build: 3 of 4 tiles\nterrane: build: 4 of 4 tiles\nterrane: build: export\nterrane: build: done\n",
+ "summary": {
+  "backend": "cpu",
+  "elapsed_s": 30.094806523,
+  "fallbacks": 0,
+  "files": [
+   "alpine.png"
+  ],
+  "manifest": "/home/user/terrane/target/q1b-work/build-alpine-1024px-tile512-4t/manifest.json",
+  "message": null,
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-alpine-1024px-tile512-4t",
+  "outcome": "complete",
+  "peak_scratch_bytes": 2816705,
+  "profile": "Draft 1K",
+  "project": "M2 chain: alpine range",
+  "res": 1024,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 4,
+  "tiles_written": 4
+ },
+ "graph": "alpine",
+ "res": 1024,
+ "tile": 512,
+ "threads": 4,
+ "context_res": null,
+ "budget": null,
+ "plan": {
+  "blocks": 1,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 6333527,
+   "live_scratch": 805306368,
+   "output": 2097152,
+   "peak": 3947091456,
+   "peak_worker": 640497664,
+   "prepare": 330819840,
+   "refine": 0,
+   "scratch": 4236375,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "e856b9c9051b3f4a8cf20bd0f68c4a7480fcc41c5577effff83fcb4c988efe3d",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Foothills",
+    "materialised": true,
+    "ns_per_px": 50.0,
+    "padding": 17.015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Mountain Range",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 17.015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 2,
+    "label": "Hydraulic Erosion",
+    "materialised": true,
+    "ns_per_px": 9500.0,
+    "padding": 12.140869140625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 3,
+    "label": "Thermal Erosion",
+    "materialised": true,
+    "ns_per_px": 1400.0,
+    "padding": 10.260009765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "erosion.thermal_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 4,
+    "label": "River Channel",
+    "materialised": true,
+    "ns_per_px": 150.0,
+    "padding": 10.260009765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "water.river_channel"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 5,
+    "label": "Water Bodies",
+    "materialised": true,
+    "ns_per_px": 400.0,
+    "padding": 4.853759765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "water.water_bodies"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 6,
+    "label": "Snow Cover",
+    "materialised": false,
+    "ns_per_px": 400.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 9,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-alpine-1024px-tile512-4t",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n9-height"
+    ],
+    "node": 9
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35536523264,
+   "needed": 6966879,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: alpine range",
+  "region_px": [
+   1024,
+   1024
+  ],
+  "res": 1024,
+  "seconds": {
+   "cpu": 40.081180704,
+   "disk": 0.0105909375,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 40.091771641499996
+  },
+  "threads": 4,
+  "tile": 512,
+  "tiles": 4,
+  "workers": 4
+ },
+ "output_bytes": 1483931,
+ "plan_after": {
+  "blocks": 1,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 6333527,
+   "live_scratch": 805306368,
+   "output": 2097152,
+   "peak": 3947091456,
+   "peak_worker": 640497664,
+   "prepare": 330819840,
+   "refine": 0,
+   "scratch": 4236375,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "e856b9c9051b3f4a8cf20bd0f68c4a7480fcc41c5577effff83fcb4c988efe3d",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Foothills",
+    "materialised": true,
+    "ns_per_px": 120.0,
+    "padding": 17.015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Mountain Range",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 17.015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 2,
+    "label": "Hydraulic Erosion",
+    "materialised": true,
+    "ns_per_px": 9500.0,
+    "padding": 12.140869140625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 3,
+    "label": "Thermal Erosion",
+    "materialised": true,
+    "ns_per_px": 8100.0,
+    "padding": 10.260009765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "erosion.thermal_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 4,
+    "label": "River Channel",
+    "materialised": true,
+    "ns_per_px": 3900.0,
+    "padding": 10.260009765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "water.river_channel"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 5,
+    "label": "Water Bodies",
+    "materialised": true,
+    "ns_per_px": 1300.0,
+    "padding": 4.853759765625,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "water.water_bodies"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 6,
+    "label": "Snow Cover",
+    "materialised": false,
+    "ns_per_px": 6600.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 9,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n9-height"
+    ],
+    "node": 9
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35015385088,
+   "needed": 6966879,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: alpine range",
+  "region_px": [
+   1024,
+   1024
+  ],
+  "res": 1024,
+  "seconds": {
+   "cpu": 76.85328627199999,
+   "disk": 0.0105909375,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 76.86387720949999
+  },
+  "threads": 4,
+  "tile": 512,
+  "tiles": 4,
+  "workers": 4
+ }
+}

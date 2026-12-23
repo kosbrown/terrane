@@ -142,7 +142,7 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
     locality: GLOBAL,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1_400.0,
+        ns_per_px: 8100.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 10,
     },
     // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)
@@ -167,7 +167,7 @@ pub static APRON_SPEC: NodeSpec = NodeSpec {
     locality: GLOBAL,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1_200.0,
+        ns_per_px: 5700.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 8,
     },
     // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)

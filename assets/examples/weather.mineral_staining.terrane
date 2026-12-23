@@ -1,0 +1,138 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 3,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 50.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 800.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Iron streaks run down the steep faces below their sources.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "weather.mineral_staining"
+      }
+    ]
+  },
+  "name": "Example: weather.mineral_staining",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 2,
+      "port": "color"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      512.0
+    ],
+    "rect": {
+      "max": [
+        2048.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

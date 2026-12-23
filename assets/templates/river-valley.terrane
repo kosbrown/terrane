@@ -1,0 +1,623 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "flow"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "water_depth"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "water_depth"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "water_depth"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "water_type"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "water_type"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 11,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "The hills on both sides of the valley.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 250.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 12
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "The course of the valley and the river. Edit it with the Path tool.",
+        "override_res": null,
+        "params": {
+          "paths": {
+            "t": "Paths",
+            "v": {
+              "paths": [
+                {
+                  "closed": false,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        -3000.0,
+                        1200.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        2400.0,
+                        3600.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5200.0,
+                        3000.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        11000.0,
+                        6600.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "path.path"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Sweeps a broad valley along the course. Width (half the valley) and Height (its depth, below zero) set its size.",
+        "override_res": null,
+        "params": {
+          "caps": {
+            "t": "Enum",
+            "v": "flat"
+          },
+          "height": {
+            "t": "Float",
+            "v": -280.0
+          },
+          "shape": {
+            "t": "Enum",
+            "v": "ridge"
+          },
+          "width": {
+            "t": "Float",
+            "v": 1800.0
+          }
+        },
+        "pos": [
+          0.0,
+          232.0
+        ],
+        "type": "path.profile_sweep"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Side streams cut into the hills.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "The river follows the main valley and grows bends. Connect the course to Guide to lead it along the path instead.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 4.0
+          },
+          "floodplain": {
+            "t": "Float",
+            "v": 250.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "valley": {
+            "t": "Float",
+            "v": 800.0
+          },
+          "width": {
+            "t": "Float",
+            "v": 50.0
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "water.river_channel"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Fills the river and the hollows with water.",
+        "override_res": null,
+        "params": {
+          "sea": {
+            "t": "Enum",
+            "v": "none"
+          }
+        },
+        "pos": [
+          608.0,
+          296.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Natural colours from height, slope and the river flow.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Joins the river's water with the lakes' water.",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "max"
+          }
+        },
+        "pos": [
+          912.0,
+          136.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Colours the water by its depth.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          912.0,
+          292.0
+        ],
+        "type": "color.water_tint"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1216.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1216.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "River Valley",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1,
+          2
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          372.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          3
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          260.0
+        ],
+        "title": "Erosion"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          4,
+          5
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          636.0
+        ],
+        "title": "River"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          6,
+          7,
+          8
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          452.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          9,
+          10
+        ],
+        "rect": [
+          1192.0,
+          -52.0,
+          1424.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

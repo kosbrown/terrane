@@ -1,0 +1,766 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 1,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Two curves drawn by hand: an open trail and a closed loop.",
+        "override_res": null,
+        "params": {
+          "paths": {
+            "t": "Paths",
+            "v": {
+              "paths": [
+                {
+                  "closed": false,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        900.0,
+                        1200.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        2600.0,
+                        3600.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4300.0,
+                        3000.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6000.0,
+                        5600.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        7200.0,
+                        7000.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                },
+                {
+                  "closed": true,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6827.6,
+                        2200.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6853.1,
+                        2535.8
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6683.8,
+                        2825.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6389.8,
+                        2989.8
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6086.2,
+                        3042.2
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5833.6,
+                        3072.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5600.0,
+                        3148.6
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5319.7,
+                        3246.2
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4986.2,
+                        3263.1
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4682.7,
+                        3117.3
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4516.2,
+                        2825.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4521.2,
+                        2489.1
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4627.6,
+                        2200.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4728.0,
+                        1966.4
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4778.5,
+                        1725.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4834.1,
+                        1434.1
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4986.2,
+                        1136.9
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5264.2,
+                        946.9
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5600.0,
+                        948.6
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        5889.1,
+                        1121.2
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6086.2,
+                        1357.8
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6238.3,
+                        1561.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6421.5,
+                        1725.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        6646.2,
+                        1919.7
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "path.path"
+      }
+    ]
+  },
+  "name": "Example: path.path",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 0,
+      "port": "path"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

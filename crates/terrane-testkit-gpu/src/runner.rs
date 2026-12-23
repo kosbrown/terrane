@@ -34,8 +34,10 @@ pub const POOL_THREADS: u32 = 2;
 pub const LP_THREADS: &str = "2";
 /// GPU memory budget of the shared executor.
 pub const BUDGET: u64 = 512 << 20;
-/// The lavapipe ICD file on this kind of machine (set as `VK_ICD_FILENAMES` by agent-env).
+/// The lavapipe ICD file on Debian and Ubuntu (set as `VK_ICD_FILENAMES` by agent-env).
 pub const LAVAPIPE_ICD: &str = "/usr/share/vulkan/icd.d/lvp_icd.json";
+/// The lavapipe ICD file on Fedora and Bazzite (x86_64). `tools/lavapipe-icd.sh` finds both names.
+pub const LAVAPIPE_ICD_FEDORA: &str = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json";
 
 /// What to do when no Vulkan adapter is found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +172,8 @@ pub fn env_problems_of<S: AsRef<str>>(
     }
     if vk_icd.is_none_or(str::is_empty) {
         v.push(format!(
-            "VK_ICD_FILENAMES is not set (lavapipe: {LAVAPIPE_ICD})"
+            "VK_ICD_FILENAMES is not set (lavapipe: {LAVAPIPE_ICD} on Debian, \
+             {LAVAPIPE_ICD_FEDORA} on Fedora)"
         ));
     }
     v

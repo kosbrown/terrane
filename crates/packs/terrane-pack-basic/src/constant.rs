@@ -31,7 +31,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("mask", "Mask", PortKind::Mask),
     ],
     cost: NodeCost {
-        ns_per_px: 1.0,
+        ns_per_px: 2.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("basic.constant", "Constant", "basic")

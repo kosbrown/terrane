@@ -21,7 +21,6 @@ mod cmd;
 
 use clap::{Args, Parser, Subcommand};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
@@ -443,6 +442,9 @@ pub enum Command {
     /// The compact graph spec for scripts: write, check, make a project (HL16).
     #[command(subcommand)]
     Spec(cmd::spec::SpecCommand),
+    /// The example project of every node type, rendered for the node reference (HL24).
+    #[command(subcommand)]
+    Examples(cmd::examples::ExamplesCommand),
 }
 
 #[derive(Subcommand, Debug)]
@@ -453,16 +455,9 @@ pub enum PaletteCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum ExportCommand {
-    /// Export a climate model input (package X1). Always evaluates on the CPU.
-    Tempestarium {
-        project: PathBuf,
-        #[arg(long)]
-        node: String,
-        #[arg(long)]
-        out: PathBuf,
-        #[command(flatten)]
-        flags: EvalFlags,
-    },
+    /// A heightmap and the values to type for Tempestarium (package X1). Always evaluates on
+    /// the CPU.
+    Tempestarium(cmd::export_tempestarium::TempestariumArgs),
 }
 
 /// Writes a command's result to stdout. A write error (a full disk, a closed pipe) is a
@@ -487,7 +482,6 @@ pub fn thread_report() {
 
 /// Runs a parsed command line.
 pub fn run(cli: Cli) -> Result<(), CliError> {
-    let not_yet = |command, owner| Err(CliError::NotYet { command, owner });
     match cli.command {
         Command::Eval(a) => {
             let reg = registry();
@@ -522,7 +516,8 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Render(a) => cmd::render::main(&a),
         Command::Gpu(c) => cmd::gpu::main(&c),
         Command::Spec(c) => cmd::spec::main(&c),
-        Command::Export(ExportCommand::Tempestarium { .. }) => not_yet("export tempestarium", "X1"),
+        Command::Examples(c) => cmd::examples::main(&c),
+        Command::Export(ExportCommand::Tempestarium(a)) => cmd::export_tempestarium::main(&a),
     }
 }
 
@@ -632,7 +627,7 @@ mod tests {
                 Command::Build(a) => a.flags,
                 Command::Bench(a) => a.flags,
                 Command::Render(a) => a.flags,
-                Command::Export(ExportCommand::Tempestarium { flags, .. }) => flags,
+                Command::Export(ExportCommand::Tempestarium(a)) => a.flags,
                 other => panic!("{other:?}"),
             };
             assert_eq!(
@@ -715,25 +710,6 @@ mod tests {
             .exit_code(),
             EXIT_ERROR
         );
-    }
-
-    #[test]
-    fn stubs_report_their_owner() {
-        let args = [
-            "terrane",
-            "export",
-            "tempestarium",
-            "p",
-            "--node",
-            "1",
-            "--out",
-            "d",
-        ];
-        let cli = Cli::try_parse_from(args).unwrap();
-        match run(cli) {
-            Err(CliError::NotYet { owner, .. }) => assert_eq!(owner, "X1"),
-            other => panic!("{args:?}: {other:?}"),
-        }
     }
 
     #[test]

@@ -1,0 +1,546 @@
+{
+ "name": "light-256k-blocks",
+ "blocks": {
+  "origin": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/light.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/light-256k-origin",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/light-256k-origin.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 3.37,
+   "peak_rss_bytes": 920219648,
+   "peak_rss_gib": 0.86,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 0,
+   "min_free_disk_bytes": 32814039040,
+   "load_before": 8.0,
+   "load_max": 8.0,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 2.105047988,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-origin",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 3.328554077,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/light-256k-origin/manifest.json",
+    "message": null,
+    "notices": [
+     "Blur ran at 1/4 resolution: its halo is above 512 px"
+    ],
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-origin",
+    "outcome": "complete",
+    "peak_scratch_bytes": 23631933,
+    "profile": "Q2 region",
+    "project": "N01 basic nodes",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [
+    "Blur ran at 1/4 resolution: its halo is above 512 px"
+   ],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "light-256k-origin",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      0,
+      0
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "10": "cpu",
+     "13": "cpu",
+     "2": "cpu",
+     "4": "cpu",
+     "5": "cpu",
+     "7": "cpu",
+     "8": "cpu",
+     "9": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 587.4071044921875,
+    "max": 843.4881591796875,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.00047188596993284494,
+    "distinct_per_row": 0.9947509765625
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.016826607286930084,
+     "mean_step": 3.876909613609314e-05,
+     "se_step": 3.4398160605332e-07,
+     "max_step": 0.00018310546875,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.031193222850561142,
+     "mean_step": 3.82009893655777e-05,
+     "se_step": 2.3875629846225353e-07,
+     "max_step": 0.00018310546875,
+     "non_finite": 0
+    },
+    "step_ratio": 1.0148715198205667,
+    "step_z": 1.3567643715396203,
+    "jump_ratio_vs_control": 0.5394315094513354,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "4cf92e799ff50fa626ad0e1dda8dd30afcedf1f9e19d1fefffe48a37c84d3181",
+   "windows": [
+    {
+     "centre_px": [
+      2048,
+      2048
+     ],
+     "exit": 0,
+     "wall_s": 3.23,
+     "peak_rss_gib": 0.78,
+     "manifest_complete": true,
+     "window_origin_px": [
+      0,
+      0
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 0.010604619979858398,
+    "rms": 0.004368904550329479,
+    "rms_rel_local_range": 1.71550335125521e-05,
+    "local_range": 254.671875
+   }
+  },
+  "centre": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/light.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/light-256k-centre",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/light-256k-centre.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 4.42,
+   "peak_rss_bytes": 969170944,
+   "peak_rss_gib": 0.9,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 0,
+   "min_free_disk_bytes": 32813735936,
+   "load_before": 7.92,
+   "load_max": 8.0,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 2.105047988,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-centre",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 4.365435283,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/light-256k-centre/manifest.json",
+    "message": null,
+    "notices": [
+     "Blur ran at 1/4 resolution: its halo is above 512 px"
+    ],
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-centre",
+    "outcome": "complete",
+    "peak_scratch_bytes": 22743981,
+    "profile": "Q2 region",
+    "project": "N01 basic nodes",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [
+    "Blur ran at 1/4 resolution: its halo is above 512 px"
+   ],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "light-256k-centre",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      129024,
+      129024
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "10": "cpu",
+     "13": "cpu",
+     "2": "cpu",
+     "4": "cpu",
+     "5": "cpu",
+     "7": "cpu",
+     "8": "cpu",
+     "9": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 1134.642578125,
+    "max": 1449.4398193359375,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.0,
+    "distinct_per_row": 1.0
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.035013094544410706,
+     "mean_step": 7.528811693191528e-05,
+     "se_step": 6.681586328680816e-07,
+     "max_step": 0.0003662109375,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.034990034997463226,
+     "mean_step": 7.643923163414001e-05,
+     "se_step": 4.792960172373059e-07,
+     "max_step": 0.0003662109375,
+     "non_finite": 0
+    },
+    "step_ratio": 0.9849407865880404,
+    "step_z": -1.3998891921041188,
+    "jump_ratio_vs_control": 1.0006590318343251,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "d9af31ed80e91c10edeb267165d5cc4d2b547366399ed0a95dcaa6a349bebab3",
+   "windows": [
+    {
+     "centre_px": [
+      131072,
+      131072
+     ],
+     "exit": 0,
+     "wall_s": 3.25,
+     "peak_rss_gib": 0.74,
+     "manifest_complete": true,
+     "window_origin_px": [
+      129024,
+      129024
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 0.005233287811279297,
+    "rms": 0.002233466072423916,
+    "rms_rel_local_range": 7.1231287813405536e-06,
+    "local_range": 313.55126953125
+   }
+  },
+  "far": {
+   "cmd": [
+    "/home/user/terrane/target/release/terrane",
+    "build",
+    "/home/user/terrane/target/q2-work/light.terrane",
+    "--out",
+    "/home/user/terrane/target/q2-work/light-256k-far",
+    "--force",
+    "--progress",
+    "json",
+    "--threads",
+    "4",
+    "--compute",
+    "cpu",
+    "--profile-json",
+    "/home/user/terrane/target/q2-work/light-256k-far.profile.json",
+    "--res",
+    "262144",
+    "--tile",
+    "2048",
+    "--mem-budget",
+    "4G"
+   ],
+   "exit": 0,
+   "wall_s": 3.91,
+   "peak_rss_bytes": 681828352,
+   "peak_rss_gib": 0.64,
+   "killed_for_memory": false,
+   "killed_for_disk": false,
+   "max_disk_bytes": 0,
+   "min_free_disk_bytes": 32819318784,
+   "load_before": 8.0,
+   "load_max": 8.0,
+   "cancelled_after_tiles": null,
+   "start": {
+    "backend": "cpu",
+    "estimate_seconds": 2.105047988,
+    "event": "start",
+    "layers": 1,
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-far",
+    "profile": "Q2 region",
+    "region_px": [
+     4096,
+     4096
+    ],
+    "res": 262144,
+    "threads": 4,
+    "tile": 2048,
+    "tiles": 4
+   },
+   "done": {
+    "backend": "cpu",
+    "elapsed_s": 3.865278675,
+    "event": "done",
+    "fallbacks": 0,
+    "files": [
+     "height.r32"
+    ],
+    "manifest": "/home/user/terrane/target/q2-work/light-256k-far/manifest.json",
+    "message": null,
+    "notices": [
+     "Blur ran at 1/4 resolution: its halo is above 512 px"
+    ],
+    "out_dir": "/home/user/terrane/target/q2-work/light-256k-far",
+    "outcome": "complete",
+    "peak_scratch_bytes": 24132691,
+    "profile": "Q2 region",
+    "project": "N01 basic nodes",
+    "res": 262144,
+    "threads": 4,
+    "tiles_skipped": 0,
+    "tiles_total": 4,
+    "tiles_written": 4
+   },
+   "notices": [
+    "Blur ran at 1/4 resolution: its halo is above 512 px"
+   ],
+   "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+   "name": "light-256k-far",
+   "manifest": {
+    "complete": true,
+    "tiles": 4,
+    "region": {
+     "h": 4096,
+     "origin_px": [
+      258048,
+      258048
+     ],
+     "px_m": 0.0625,
+     "w": 4096
+    },
+    "files": [
+     "height.r32"
+    ],
+    "backends": {
+     "0": "cpu",
+     "1": "cpu",
+     "10": "cpu",
+     "13": "cpu",
+     "2": "cpu",
+     "4": "cpu",
+     "5": "cpu",
+     "7": "cpu",
+     "8": "cpu",
+     "9": "cpu"
+    },
+    "fallbacks": [],
+    "devices": []
+   },
+   "values": {
+    "min": 347.8626403808594,
+    "max": 485.1012878417969,
+    "non_finite": 0,
+    "zero_jump_fraction": 0.0006390582074175824,
+    "distinct_per_row": 0.9952392578125
+   },
+   "seams": {
+    "tile": 2048,
+    "lines": {
+     "pairs": 8192,
+     "mean_jump": 0.025188393890857697,
+     "mean_step": 2.016127109527588e-05,
+     "se_step": 1.772389535078017e-07,
+     "max_step": 9.1552734375e-05,
+     "non_finite": 0
+    },
+    "control": {
+     "pairs": 16384,
+     "mean_jump": 0.016254877671599388,
+     "mean_step": 1.9741244614124298e-05,
+     "se_step": 1.2270549563665035e-07,
+     "max_step": 9.1552734375e-05,
+     "non_finite": 0
+    },
+    "step_ratio": 1.0212765957446808,
+    "step_z": 1.948448819621159,
+    "jump_ratio_vs_control": 1.5495898769430296,
+    "non_finite": 0,
+    "pass": true
+   },
+   "raw_blake2": "9aa07632b419bab13f9d39b07ecf05aa96e58fd64e535e07a90199a4871821aa",
+   "windows": [
+    {
+     "centre_px": [
+      260096,
+      260096
+     ],
+     "exit": 0,
+     "wall_s": 2.71,
+     "peak_rss_gib": 0.41,
+     "manifest_complete": true,
+     "window_origin_px": [
+      258048,
+      258048
+     ],
+     "window_px": [
+      4096,
+      4096
+     ],
+     "max_abs": 0.0,
+     "max_rel_range": 0.0,
+     "rms": 0.0,
+     "rms_rel_range": 0.0,
+     "differing_px": 0,
+     "bit_equal": true,
+     "within_rule3": true
+    }
+   ],
+   "coarse_diff": {
+    "factor": 16,
+    "max_abs": 0.004561901092529297,
+    "rms": 0.0021457091815824877,
+    "rms_rel_local_range": 1.5674149546319595e-05,
+    "local_range": 136.894775390625
+   }
+  }
+ },
+ "coarse_reference": {
+  "exit": 0,
+  "wall_s": 98.36,
+  "peak_rss_gib": 5.99,
+  "cancelled_after_tiles": null,
+  "tiles_written": 64,
+  "tiles_skipped": 0,
+  "tiles_total": 64,
+  "outcome": "complete",
+  "res": 16384
+ },
+ "campaign_wall_s": 130.0,
+ "date_utc": "2026-12-23T12:56:01Z"
+}

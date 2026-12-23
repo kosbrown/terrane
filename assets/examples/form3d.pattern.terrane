@@ -1,0 +1,63 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 1,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Masonry: blocks with grooves and bevelled edges.",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 6
+          },
+          "depth": {
+            "t": "Float",
+            "v": 10.0
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 512.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "form3d.pattern"
+      }
+    ]
+  },
+  "name": "Example: form3d.pattern",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 0,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      512.0
+    ],
+    "rect": {
+      "max": [
+        2048.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

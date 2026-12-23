@@ -284,7 +284,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("height", "height")),
     context_inputs: &["height"],
     cost: NodeCost {
-        ns_per_px: 40.0,
+        ns_per_px: 110.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 6,
     },
     ..NodeSpec::new("route.route_grade", "Route Grade", "route")

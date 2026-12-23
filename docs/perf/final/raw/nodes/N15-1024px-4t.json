@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N15.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 18.970893263000107,
+ "peak_rss_bytes": 742232064,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.3,
+ "load_after": 6.13,
+ "load_max": 6.13,
+ "date_utc": "2026-12-23T11:05:51+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 286.304373,
+     "ns_per_px": 273.041127204895
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 119.57043200000001,
+     "ns_per_px": 114.03125000000001
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.8114310000000002,
+     "ns_per_px": 3.6348638534545903
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 9.058593,
+     "ns_per_px": 8.638947486877441
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Lakes",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 13.526593,
+     "ns_per_px": 12.899964332580566
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Snow",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1059.7863830000001,
+     "ns_per_px": 1010.6910543441774
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Fragment Scatter",
+    "type_id": "life.fragment_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 345.698412,
+     "ns_per_px": 329.6836967468262
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Rock Scatter",
+    "type_id": "life.rock_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 417.35130399999997,
+     "ns_per_px": 398.01721954345703
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Channel Rocks",
+    "type_id": "life.rock_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 224.460024,
+     "ns_per_px": 214.06175994873047
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Big Blocks",
+    "type_id": "life.fragment_scatter"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1003.746668,
+     "ns_per_px": 957.2474174499512
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Plant Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 871.102976,
+     "ns_per_px": 830.74853515625
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Boreal Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 648.7267049999999,
+     "ns_per_px": 618.6739969253539
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Alpine Cover",
+    "type_id": "life.plant_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 278.240674,
+     "ns_per_px": 265.35098457336426
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Habitat Layers",
+    "type_id": "life.habitat_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 11.417609,
+     "ns_per_px": 10.888680458068848
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Mask Collector",
+    "type_id": "life.mask_collector"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 18.615526,
+     "ns_per_px": 17.753149032592773
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Mask Split",
+    "type_id": "life.mask_split"
+   }
+  ],
+  "project": "N15 life nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N15",
+ "res": 1024,
+ "threads": 4
+}

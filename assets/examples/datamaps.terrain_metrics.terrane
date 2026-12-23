@@ -1,0 +1,99 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 3500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Position index: above the surroundings bright, below dark.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "datamaps.terrain_metrics"
+      }
+    ]
+  },
+  "name": "Example: datamaps.terrain_metrics",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 1,
+      "port": "metric"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

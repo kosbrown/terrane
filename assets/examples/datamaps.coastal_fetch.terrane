@@ -1,0 +1,100 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "base_level": {
+            "t": "Float",
+            "v": -300.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "isle"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 6
+          },
+          "size": {
+            "t": "Float",
+            "v": 5500.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "How far open water reaches each shore: long fetch is bright.",
+        "override_res": null,
+        "params": {
+          "max_fetch": {
+            "t": "Float",
+            "v": 6000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "datamaps.coastal_fetch"
+      }
+    ]
+  },
+  "name": "Example: datamaps.coastal_fetch",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 1,
+      "port": "fetch"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      -500.0,
+      1500.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

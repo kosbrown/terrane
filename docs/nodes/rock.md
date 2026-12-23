@@ -15,6 +15,12 @@ result as the same part of the whole region.
 
 ## Rock Masses
 
+<!-- example: rock.rock_masses -->
+![Rock Masses example](examples/rock.rock_masses.png)
+
+*Example (`assets/examples/rock.rock_masses.terrane`): Faceted rock masses stand out of a gentle slope.*
+<!-- /example -->
+
 Places large rock masses with flat, faceted sides on the ground. They sit on a loose grid,
 lean with the slope and merge smoothly where they touch. This node adds material: the
 average height goes up.
@@ -59,6 +65,12 @@ ground steeper than the wall angle with **Follow slope** near 0, the lower end o
 show as a small step.
 
 ## Gully Carve
+
+<!-- example: rock.gully_carve -->
+![Gully Carve example](examples/rock.gully_carve.png)
+
+*Example (`assets/examples/rock.gully_carve.terrane`): Parallel gullies run down the steep slopes.*
+<!-- /example -->
 
 Cuts gullies and small rills down the slopes. The gullies follow the downslope direction and
 fade out on flat ground. The material is spread back nearby, so the average height is kept.
@@ -110,6 +122,12 @@ without a painted disc mask): exact path below 1e-7, coarse path below 5e-3. Bou
 tests: 1e-4 and 1e-2.
 
 ## Branching Gullies
+
+<!-- example: rock.branching_gullies -->
+![Branching Gullies example](examples/rock.branching_gullies.png)
+
+*Example (`assets/examples/rock.branching_gullies.terrane`): Branching gullies cut into the slopes of a dome.*
+<!-- /example -->
 
 Cuts branching gullies into the slopes at several sizes (package HL7). Each finer set of
 gullies follows the slopes of the larger ones, so the small gullies branch off the big ones

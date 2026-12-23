@@ -67,4 +67,7 @@ core count and operating system, and timings; no file names of yours and no terr
 - **Where is the measurement stored?** In `~/.cache/terrane/gpu/` (one file per card and
   driver; `terrane gpu info` prints the path). `terrane cache clear --gpu` removes it.
 - **For developers:** `tools/gpu-bench/smoke.sh` runs all three commands on lavapipe as a
-  smoke test; its numbers are never speed measurements.
+  smoke test; its numbers are never speed measurements. Before you run the GPU tests on a new
+  checkout, run `cargo fetch`: the placement test runs `cargo tree --offline` and fails when
+  crates are not downloaded. The scripts find lavapipe under its Debian name (`lvp_icd.json`) and
+  its Fedora name (`lvp_icd.<arch>.json`, for example `lvp_icd.x86_64.json`).

@@ -1,0 +1,107 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N13.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 56.77941693900084,
+ "peak_rss_bytes": 184139776,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.02,
+ "load_after": 7.62,
+ "load_max": 7.68,
+ "date_utc": "2026-12-23T11:02:12+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 145.684128,
+     "ns_per_px": 138.93521118164062
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Desert Floor",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6960.738284999999,
+     "ns_per_px": 6638.277325630187
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Wind Sand",
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2599.7662259999997,
+     "ns_per_px": 2479.330278396606
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Dune Detail",
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 246.81461800000002,
+     "ns_per_px": 235.38076210021975
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6569.410763000001,
+     "ns_per_px": 6265.078318595887
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Snow Cover",
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 921.9648040000001,
+     "ns_per_px": 879.2541542053224
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Snow Detail",
+    "type_id": "aeolian.snow_cover"
+   }
+  ],
+  "project": "N13 aeolian nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N13",
+ "res": 1024,
+ "threads": 4
+}

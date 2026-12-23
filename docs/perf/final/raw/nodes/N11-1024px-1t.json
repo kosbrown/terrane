@@ -1,0 +1,151 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N11.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 185.27614098699996,
+ "peak_rss_bytes": 450035712,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 4.6,
+ "load_after": 6.34,
+ "load_max": 6.53,
+ "date_utc": "2026-12-23T10:55:42+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 413.448207,
+     "ns_per_px": 394.29493618011475
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 189.95673900000003,
+     "ns_per_px": 181.15686321258548
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 5.648414,
+     "ns_per_px": 5.386747360229492
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 7004.309937999999,
+     "ns_per_px": 6679.830492019652
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Hydraulic Erosion",
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4258.3794,
+     "ns_per_px": 4061.107063293457
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "River Detail",
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 5870.697588,
+     "ns_per_px": 5598.733509063721
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Thermal Erosion",
+    "type_id": "erosion.thermal_erosion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4100.955124,
+     "ns_per_px": 3910.975574493408
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Talus Apron",
+    "type_id": "erosion.talus_apron"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 12428.766383,
+     "ns_per_px": 11852.995284080505
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Debris Settle",
+    "type_id": "erosion.debris_settle"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6291.043216,
+     "ns_per_px": 5999.606338500977
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Cut Deepen",
+    "type_id": "erosion.cut_deepen"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 14773.419543999998,
+     "ns_per_px": 14089.030784606932
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Rill Lines",
+    "type_id": "erosion.rill_lines"
+   }
+  ],
+  "project": "N11 erosion nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N11",
+ "res": 1024,
+ "threads": 1
+}

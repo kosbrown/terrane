@@ -59,7 +59,7 @@ fn no_workspace_crate_depends_on_it_as_a_normal_dependency() {
         .unwrap();
     assert!(
         out.status.success(),
-        "cargo tree failed: {}",
+        "cargo tree --offline failed (run `cargo fetch` first when crates are missing): {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let text = String::from_utf8_lossy(&out.stdout);

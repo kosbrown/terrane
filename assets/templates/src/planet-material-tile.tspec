@@ -1,0 +1,67 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Planet / Material Tile"
+world rect 0 0 8192 4096
+world height 0 2048
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Planet","rect":[-24.0,-52.0,208.0,256.0],"nodes":[0,1]},{"id":2,"title":"Material tile","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Outputs","rect":[584.0,-52.0,816.0,572.0],"nodes":[5,6,7]}]}
+
+planet: form3d.sphere_noise
+  period = 1200.0
+  octaves = 8
+  amplitude = 700.0
+  base = 600.0
+  seed = 3
+  at 0 0
+  note "A planet map: noise on a sphere, unrolled. East and west edges join."
+
+colour: color.palette_map
+  range = world
+  colors = {"stops":[{"color":[0.01,0.03,0.12,1.0],"pos":0.0},{"color":[0.04,0.16,0.35,1.0],"pos":0.285},{"color":[0.5,0.45,0.28,1.0],"pos":0.29},{"color":[0.1,0.22,0.05,1.0],"pos":0.3},{"color":[0.2,0.26,0.08,1.0],"pos":0.4},{"color":[0.32,0.22,0.12,1.0],"pos":0.5},{"color":[0.85,0.85,0.88,1.0],"pos":0.58},{"color":[1.0,1.0,1.0,1.0],"pos":1.0}]}
+  at 0 136
+  note "Map colours: sea below 30 % of the height range, then land and ice."
+
+bricks: form3d.pattern
+  pattern = masonry
+  tile_size = 1024.0
+  count = 8
+  depth = 12.0
+  seed = 2
+  at 304 0
+  note "A material: stone blocks. Pattern picks bricks, planks, cells and more."
+
+wear: surface.fine_detail
+  at 304 156
+  note "Worn stone detail on the blocks."
+
+tile: compose.seamless_tile
+  mode = cross_fade
+  at 304 292
+  note "Makes the material repeat without seams."
+
+planet_out: basic.output
+  port = height
+  name = planet_height
+  at 608 0
+  note "Writes the planet height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = planet_colour
+  depth = u8
+  at 608 196
+  note "Writes the planet colour map when you build."
+
+tile_out: basic.output
+  port = height
+  name = tile_height
+  at 608 392
+  note "Writes the material tile when you build."
+
+planet.height -> colour.value
+planet.height -> planet_out.height
+colour.color -> colour_out.color
+bricks.height -> wear.height
+wear.height -> tile.height
+tile.height -> tile_out.height

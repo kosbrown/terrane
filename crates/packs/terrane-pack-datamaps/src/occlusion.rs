@@ -55,7 +55,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Halo,
     context_inputs: &["height"],
     cost: NodeCost {
-        ns_per_px: 6000.0,
+        ns_per_px: 11000.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 3,
     },
     ..NodeSpec::new("datamaps.occlusion", "Occlusion", "datamaps")

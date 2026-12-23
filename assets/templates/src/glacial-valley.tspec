@@ -1,0 +1,81 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Glacial Valley"
+world rect 0 0 16384 16384
+world height 0 4096
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,100.0],"nodes":[0]},{"id":2,"title":"Ice","rect":[280.0,-52.0,512.0,612.0],"nodes":[1,2,3]},{"id":3,"title":"Snow and colour","rect":[584.0,-52.0,816.0,648.0],"nodes":[4,5,6,7]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[8,9]}]}
+
+mountains: basic.noise
+  kind = ridged
+  seed = 31
+  period = 10000.0
+  octaves = 6
+  amplitude = 2400.0
+  base = 600.0
+  at 0 0
+  note "Sharp mountains for the ice to carve."
+
+carve: ice.ice_carve
+  at 304 0
+  note "Past glaciers widen the valleys into U shapes and leave moraines."
+
+slopes: erosion.thermal_erosion
+  iterations = 40
+  at 304 216
+  note "Loose rock slides off the steep valley walls."
+
+glacier: ice.ice_flow
+  ela = 2200.0
+  at 304 412
+  note "Today's glaciers. Lower ELA for more ice."
+
+snow: aeolian.snow_cover
+  snow_line = 2600.0
+  transition = 300.0
+  at 608 0
+  note "Snow above the snow line."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 608 216
+  note "Natural colours from height and slope."
+
+ice_colour: color.palette_map
+  range = auto
+  reverse = true
+  colors = {"stops":[{"color":[0.35,0.55,0.75,1.0],"pos":0.0},{"color":[0.85,0.9,0.95,1.0],"pos":1.0}]}
+  at 608 352
+  note "Glacier ice: blue where it is deep, white where it is thin."
+
+layers: color.color_layers
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.9},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  at 608 488
+  note "Lays the ice colour over the ground where the glacier is."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+mountains.height -> carve.height
+carve.height -> slopes.height
+slopes.height -> glacier.height
+glacier.height -> snow.height
+snow.height -> colour.value
+glacier.ice_depth -> ice_colour.value
+colour.color -> layers.base
+ice_colour.color -> layers.layers
+glacier.ice -> layers.layer_masks
+snow.height -> height_out.height
+layers.color -> colour_out.color

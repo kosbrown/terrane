@@ -73,7 +73,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("sediment", "mask")),
     locality: Locality::Halo,
     cost: NodeCost {
-        ns_per_px: 40.0,
+        ns_per_px: 25.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 3,
     },
     ..NodeSpec::new("datamaps.soil_cover", "Soil Cover", "datamaps")

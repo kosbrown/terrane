@@ -1,0 +1,109 @@
+# D2 demo video: six captioned scenes recorded in one take from the real app.
+# `cargo xtask video` runs this script in terrane-app under Xvfb with --fixed-dt 0.04 (25 frames
+# per second of app time) and --record-frames into ffmpeg. Captions are drawn by the app.
+# Needs the terrane command for the build scene: TERRANE_CLI=<path> (the xtask sets it).
+# Template: Dune Field (nodes 0 Noise, 1 Wind Sand, 2 Palette Map, 3 and 4 Output).
+#
+# Scene 1: start from a template
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 60}
+{"caption": "1 of 6. Start from a template. The Welcome sheet shows the templates.", "seconds": 5}
+{"wait": {"seconds": 5}}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"wait": {"seconds": 2}}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"caption": "Dune Field opens. Each step of the template is a node in a frame.", "seconds": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"wait": {"seconds": 5}}
+#
+# Scene 2: edit in the node graph
+{"caption": "2 of 6. Select a node. The inspector shows its settings.", "seconds": 5}
+{"click": {"node": 1}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "aeolian.wind_sand"}}, "timeout": 10}
+{"wait": {"seconds": 5}}
+{"caption": "Drag a slider. The preview evaluates again.", "seconds": 5}
+{"drag": {"from": {"label": "Sand depth", "role": "slider"}, "to": {"label": "Sand depth", "role": "slider", "uv": [0.8, 0.5]}, "steps": 25}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"wait": {"seconds": 5}}
+#
+# Scene 3: look in 3D
+{"caption": "3 of 6. Look at the terrain in 3D: orbit, zoom and camera presets.", "seconds": 5}
+{"wait": {"seconds": 2.5}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.6]}, "to": {"pane": "viewport", "uv": [0.65, 0.55]}, "steps": 40}}
+{"wait": {"seconds": 2}}
+{"wait": {"seconds": 2.5}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 120]}}
+{"wait": {"seconds": 2.5}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 120]}}
+{"wait": {"seconds": 3.5}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"state": "/panels/viewport/camera/animating", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"seconds": 3.5}}
+#
+# Scene 4: paint a mask
+{"caption": "4 of 6. Paint where the sand may not go. Paint Block adds a Paint Mask node.", "seconds": 5}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}}
+{"wait": {"seconds": 2.5}}
+{"click": {"label": "Paint Block", "role": "button"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "paint"}}, "timeout": 30}
+{"wait": {"seconds": 3.5}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.3]}, "to": {"pane": "viewport", "uv": [0.65, 0.35]}, "steps": 30}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.75]}, "to": {"pane": "viewport", "uv": [0.6, 0.55]}, "steps": 30}}
+{"caption": "Each stroke is one undo step. The dunes form around the blocked ground.", "seconds": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"wait": {"seconds": 3.5}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+#
+# Scene 5: colour
+{"caption": "5 of 6. Colour. Pick a palette in the library and apply it to the Palette Map node.", "seconds": 5}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"action": "window.colors"}
+{"wait": {"until": {"state": "/panels/sidebar/colors/loaded", "eq": true}}, "timeout": 60}
+{"action": "view.camera_preset", "args": {"preset": 1}}
+{"wait": {"seconds": 2.5}}
+{"click": {"label": "Find a palette", "role": "search"}}
+{"type": "dune noon"}
+{"wait": {"until": {"label": "Dune noon", "role": "row"}}, "timeout": 10}
+{"wait": {"seconds": 2}}
+{"click": {"label": "Dune noon", "role": "row"}}
+{"wait": {"seconds": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Apply palette Dune noon"}}, "timeout": 10}
+{"caption": "The inspector shows the new colour ramp. The colour map is written by the build.", "seconds": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"wait": {"seconds": 5}}
+#
+# Scene 6: build and export
+{"caption": "6 of 6. Build. The Build tab plans the export of both Output nodes.", "seconds": 5}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"click": {"label": "Build", "role": "segment"}}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
+{"click": {"label": "Output folder", "role": "text_field"}}
+{"key": "Ctrl+A"}
+{"type": "${out}/demo-build"}
+{"key": "Enter"}
+{"wait": {"until": {"all": [{"state": "/panels/build/plan/state", "eq": "ready"}, {"state": "/panels/build/plan_current", "eq": true}]}}, "timeout": 180}
+{"wait": {"seconds": 3.5}}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}}
+{"wait": {"seconds": 2}}
+{"caption": "A separate process builds the terrain and writes the files.", "seconds": 5}
+{"click": {"label": "Build", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/build/state", "ne": "idle"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "complete"}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/build/build/files_found", "eq": true}}, "timeout": 30}
+{"caption": "Done: a 16-bit height map and a colour map. Light and dark themes.", "seconds": 5}
+{"wait": {"seconds": 3.5}}
+{"action": "view.theme"}
+{"wait": {"seconds": 5}}
+{"dump_ui": "demo.json"}

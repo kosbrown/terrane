@@ -25,6 +25,12 @@ with the same key take the larger value. Depths (keys that end in `_depth`) are 
 
 ## Fragment Scatter
 
+<!-- example: life.fragment_scatter -->
+![Fragment Scatter example](examples/life.fragment_scatter.png)
+
+*Example (`assets/examples/life.fragment_scatter.terrane`): Boulders and blocks on the steep ground of a small mesa.*
+<!-- /example -->
+
 Scatters rock fragments (debris) over the ground. Fragments roll downhill and then lie on the
 ground as round boulders, boxy blocks or flat slabs.
 
@@ -77,6 +83,12 @@ Limits:
 
 ## Rock Scatter
 
+<!-- example: life.rock_scatter -->
+![Rock Scatter example](examples/life.rock_scatter.png)
+
+*Example (`assets/examples/life.rock_scatter.terrane`): Rocks at the foot of a small mesa's cliffs; drawn as points over the hillshade.*
+<!-- /example -->
+
 A ready-made setting of Fragment Scatter with fewer controls.
 
 - **Setting**: Talus (default): blocks and boulders start on steep ground and roll a long way
@@ -88,6 +100,12 @@ A ready-made setting of Fragment Scatter with fewer controls.
 Outputs and limits as Fragment Scatter.
 
 ## Plant Cover
+
+<!-- example: life.plant_cover -->
+![Plant Cover example](examples/life.plant_cover.png)
+
+*Example (`assets/examples/life.plant_cover.terrane`): Temperate forest, shrubs and grass by height, slope and moisture.*
+<!-- /example -->
 
 Covers the ground with the plants of a biome.
 
@@ -146,6 +164,12 @@ points.
 
 ## Habitat Layers
 
+<!-- example: life.habitat_layers -->
+![Habitat Layers example](examples/life.habitat_layers.png)
+
+*Example (`assets/examples/life.habitat_layers.terrane`): Tree, shrub and grass layers (the built-in table); shown is the tree layer.*
+<!-- /example -->
+
 The same plant engine with your own species table.
 
 - **Species** (table, up to 16 rows, at most 4 per layer): **Name** (mask key
@@ -165,11 +189,23 @@ and `user.species.<name>`).
 
 ## Mask Collector
 
+<!-- example: life.mask_collector -->
+![Mask Collector example](examples/life.mask_collector.png)
+
+*Example (`assets/examples/life.mask_collector.terrane`): Collects the snow and water masks into one set; each key gets its own colour.*
+<!-- /example -->
+
 Merges up to six mask sets into one. For each key, masks take the largest value and depths
 (keys that end in `_depth`, or open keys whose last part is `depth`) are added. The order of
 the inputs does not matter. No settings.
 
 ## Mask Split
+
+<!-- example: life.mask_split -->
+![Mask Split example](examples/life.mask_split.png)
+
+*Example (`assets/examples/life.mask_split.terrane`): Takes the snow mask out of the mask set of Snow Cover.*
+<!-- /example -->
 
 Takes the masks out of a mask set: one output per standard key (snow, snow_depth, water,
 water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees,

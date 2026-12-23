@@ -62,6 +62,12 @@ threads); Map Clusters with terrain and slope 1.0 s and 1.5 s. Their tile phase 
 
 ## Slope
 
+<!-- example: datamaps.slope -->
+![Slope example](examples/datamaps.slope.png)
+
+*Example (`assets/examples/datamaps.slope.terrane`): Slope from flat (black) to 45 degrees and more (white).*
+<!-- /example -->
+
 Shows how steep the ground is.
 
 - **Scale**: blurs the height by this many metres before measuring. 0 is off.
@@ -71,6 +77,12 @@ Outputs: **Mask** (0..1) and **Slope** (the angle in degrees). The slope uses th
 method (`ops::gradient`).
 
 ## Curvature
+
+<!-- example: datamaps.curvature -->
+![Curvature example](examples/datamaps.curvature.png)
+
+*Example (`assets/examples/datamaps.curvature.terrane`): Curvature: convex ridges bright, concave valleys dark.*
+<!-- /example -->
 
 Shows how the ground bends. Hollows and valleys are concave. Crests and ridges are convex.
 
@@ -102,6 +114,12 @@ and one 3 x 3 pass per scale (about 13, 50 and 80 ns/px for 1, 3 and 4 scales at
 
 ## Occlusion
 
+<!-- example: datamaps.occlusion -->
+![Occlusion example](examples/datamaps.occlusion.png)
+
+*Example (`assets/examples/datamaps.occlusion.terrane`): Sky seen from each place: open ridges bright, deep valleys dark.*
+<!-- /example -->
+
 Shows how much of the sky each point sees. Open ground and peaks are bright. Valleys, pits and
 the feet of cliffs are dark.
 
@@ -122,6 +140,12 @@ cannot take the job, the node runs on the CPU and the app shows one notice.
 
 ## Sun Shadow
 
+<!-- example: datamaps.sun_shadow -->
+![Sun Shadow example](examples/datamaps.sun_shadow.png)
+
+*Example (`assets/examples/datamaps.sun_shadow.terrane`): Light and cast shadows of an afternoon sun from the west-north-west, 25 degrees high.*
+<!-- /example -->
+
 Shows where the terrain lies in the shadow of other terrain.
 
 - **Sun From**: Direction uses Azimuth and Elevation. Time of Day uses Latitude, Day of Year and Time.
@@ -137,6 +161,12 @@ Direction).
 
 ## Sun Exposure
 
+<!-- example: datamaps.sun_exposure -->
+![Sun Exposure example](examples/datamaps.sun_exposure.png)
+
+*Example (`assets/examples/datamaps.sun_exposure.terrane`): Hours of sun on midsummer day at 45 degrees north.*
+<!-- /example -->
+
 Shows how much direct sun each place gets in one day.
 
 - **Latitude**, **Day of Year**: the place and the day of the year.
@@ -148,6 +178,12 @@ Outputs: **Exposure** (0..1, the share of the day's sun the place gets, 1 for fl
 ground facing the sun all day) and **Hours** (hours of direct sun).
 
 ## Soil Cover
+
+<!-- example: datamaps.soil_cover -->
+![Soil Cover example](examples/datamaps.soil_cover.png)
+
+*Example (`assets/examples/datamaps.soil_cover.terrane`): Where soil stays: on gentle slopes and in hollows.*
+<!-- /example -->
 
 Estimates where loose soil lies: on gentle slopes, in hollows and along water courses. Steep
 rock and sharp crests stay bare.
@@ -166,6 +202,12 @@ limit still applies. Bypassed, the node passes the Sediment input through.
 
 ## Direction Hue
 
+<!-- example: datamaps.direction_hue -->
+![Direction Hue example](examples/datamaps.direction_hue.png)
+
+*Example (`assets/examples/datamaps.direction_hue.terrane`): The flow direction of Rill Lines as colour: the hue is the direction.*
+<!-- /example -->
+
 Shows a direction map as colour. The hue gives the direction, the strength gives the length.
 
 - **Full Length**: a vector this long gets full colour.
@@ -176,6 +218,12 @@ shows which way the ground faces downhill). With no input the node shows grey an
 The colours have the same lightness in every direction (Oklch), so no direction looks brighter.
 
 ## Coastal Fetch
+
+<!-- example: datamaps.coastal_fetch -->
+![Coastal Fetch example](examples/datamaps.coastal_fetch.png)
+
+*Example (`assets/examples/datamaps.coastal_fetch.terrane`): How far open water reaches each shore: long fetch is bright.*
+<!-- /example -->
 
 Measures how far the wind can blow over open water to each point of a coast: the **fetch**,
 which sets how big the waves get. High values mark open, wave-exposed coast and open water;
@@ -219,6 +267,12 @@ ray meets land just beyond the full-resolution reach, the coarse coastline decid
 show as faint arcs about 256 pixels from a coast. The node runs on the CPU only.
 
 ## Landform Classes
+
+<!-- example: datamaps.landform_classes -->
+![Landform Classes example](examples/datamaps.landform_classes.png)
+
+*Example (`assets/examples/datamaps.landform_classes.terrane`): Classes from peak to pit; each class is one grey level.*
+<!-- /example -->
 
 Puts every pixel in one of ten landform classes, so a graph can treat ridges, valleys, slopes
 and hollows differently (rock on ridges, soil in hollows, trees on footslopes).
@@ -266,6 +320,12 @@ smoothing). CPU only.
 
 ## Terrain Metrics
 
+<!-- example: datamaps.terrain_metrics -->
+![Terrain Metrics example](examples/datamaps.terrain_metrics.png)
+
+*Example (`assets/examples/datamaps.terrain_metrics.terrane`): Position index: above the surroundings bright, below dark.*
+<!-- /example -->
+
 Three classic measures of the ground around each pixel, all at the scale of the Radius.
 
 - **Mode**:
@@ -292,6 +352,12 @@ The disc mean of the position index sums prefix sums of each row (two reads per 
 Halo: the radius (plus the reach of the smoothing). CPU only.
 
 ## Drainage Metrics
+
+<!-- example: datamaps.drainage_metrics -->
+![Drainage Metrics example](examples/datamaps.drainage_metrics.png)
+
+*Example (`assets/examples/datamaps.drainage_metrics.terrane`): Wetness index: wet valley floors bright, dry ridges dark.*
+<!-- /example -->
 
 Where water collects and how wide the valleys are. Global: the water that reaches a pixel
 depends on its whole catchment, so the flow is found once on the whole world at the simulation
@@ -346,6 +412,12 @@ CPU only.
 
 ## Map Clusters
 
+<!-- example: datamaps.map_clusters -->
+![Map Clusters example](examples/datamaps.map_clusters.png)
+
+*Example (`assets/examples/datamaps.map_clusters.terrane`): Four clusters of height and slope.*
+<!-- /example -->
+
 Groups the pixels into classes by the values of two or three maps (k-means), so pixels that are
 alike in all of them fall in one class: for example height and slope into "low and gentle",
 "high and steep" and the steps between, for colouring or masks.
@@ -373,6 +445,12 @@ grouping, not always the best one; a change of S, the seed or the inputs can mov
 CPU only.
 
 ## Feature Select
+
+<!-- example: datamaps.feature_select -->
+![Feature Select example](examples/datamaps.feature_select.png)
+
+*Example (`assets/examples/datamaps.feature_select.terrane`): Selects the valleys.*
+<!-- /example -->
 
 Selects one kind of terrain feature as a mask (0..1). Every mode but Seam first smooths the
 height by Gaussians of the Radius (and larger), so it sees features of about that size and

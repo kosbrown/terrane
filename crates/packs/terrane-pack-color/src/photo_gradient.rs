@@ -127,7 +127,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("image", "color")),
     context_inputs: &["value", "image"],
     cost: NodeCost {
-        ns_per_px: 10.0,
+        ns_per_px: 31.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("color.photo_gradient", "Photo Gradient", "color")

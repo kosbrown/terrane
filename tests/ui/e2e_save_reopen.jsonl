@@ -1,0 +1,57 @@
+# Q3 end-to-end: save a document made from a template and open it again. Dune Field from the
+# Templates tab, Sand depth of Wind Sand dragged up, saved under a name of its own (the title
+# follows, the unsaved mark goes); a new empty document; File > Open recent brings the saved one
+# back with its graph, frames, the changed value and an empty undo history; its preview
+# evaluates without issues. Light and dark screenshots.
+# Run: tools/ui-golden.sh tests/ui/e2e_save_reopen.jsonl (tiers A and B).
+{"caption": "Dune Field from the Templates tab", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"action": "window.templates"}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"assert": {"all": [{"state": "/title", "eq": "Dune Field - Terrane"}, {"state": "/doc/path", "eq": null}]}}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"caption": "Drag Sand depth up", "seconds": 2}
+{"click": {"node": 1}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "aeolian.wind_sand"}}, "timeout": 10}
+{"assert": {"state": "/panels/inspector/values/sand_depth/v", "eq": 15.0}}
+{"drag": {"from": {"label": "Sand depth", "role": "slider"}, "to": {"label": "Sand depth", "role": "slider", "uv": [0.85, 0.5]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/inspector/values/sand_depth/v", "gt": 20.0}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/dirty", "eq": true}, {"state": "/history/len", "eq": 1}]}}
+{"caption": "Save under a name of its own", "seconds": 2}
+{"action": "file.save_to", "args": {"path": "${out}/my dunes.terrane"}}
+{"wait": {"until": {"state": "/doc/dirty", "eq": false}}, "timeout": 30}
+{"assert": {"all": [{"state": "/title", "eq": "my dunes - Terrane"}, {"state": "/doc/path", "contains": "my dunes.terrane"}]}}
+{"caption": "A new empty document, then File > Open recent", "seconds": 2}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"assert": {"state": "/doc/path", "eq": null}}
+{"click": {"label": "File", "role": "menu_button"}}
+{"click": {"label": "Open recent"}}
+{"wait": {"until": {"label": "my dunes.terrane"}}, "timeout": 5}
+{"click": {"label": "my dunes.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"assert": {"all": [{"state": "/title", "eq": "my dunes - Terrane"}, {"state": "/doc/edges", "eq": 4}, {"state": "/doc/dirty", "eq": false}, {"state": "/history/can_undo", "eq": false}, {"state": "/panels/graph/frames", "eq": 4}]}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "aeolian.wind_sand"}}, "timeout": 10}
+{"assert": {"state": "/panels/inspector/values/sand_depth/v", "gt": 20.0}}
+{"caption": "The reopened document evaluates", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshots"}
+{"screenshot": "reopened_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "reopened_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"dump_ui": "e2e_save_reopen.json"}

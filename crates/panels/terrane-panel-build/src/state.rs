@@ -14,6 +14,7 @@
 //!   the app and the child, and the longest gap between two frames (the app stays responsive);
 //! - publishes `/panels/build` for scripts.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -24,18 +25,21 @@ use terrane_app_core::file_browser::home_dir;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
-use terrane_core::build::export::OUTPUT_TAG;
+use terrane_core::build::export::{DEFAULT_NAME, OUTPUT_TAG};
 use terrane_core::build::profile::{BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
-use terrane_core::graph::NodeId;
+use terrane_core::graph::{NodeDoc, NodeId};
+use terrane_core::params::ParamValue;
 use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
 use terrane_ui_kit::tokens::Status;
 
 use crate::PANEL_ID;
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
-use crate::editor::{ProfileEditor, region_fractions, saved_profiles};
-use crate::launch::{AppFacts, ChildMode, ChildSettings, child_args, find_cli, resolve_out_dir};
+use crate::editor::{ProfileEditor, budget_text, region_fractions, saved_profiles};
+use crate::launch::{
+    AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
+};
 use crate::memory::{RssPeaks, rss_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary};
 use crate::variants::{VariantProgress, Variants};
@@ -55,6 +59,8 @@ pub const SNAPSHOT_DIR: &str = "terrane-build";
 
 /// The command's flag that continues a cancelled build from its journal.
 pub const RESUME_FLAG: &str = "--resume";
+/// The Output node's parameter with the base name of its files.
+const OUTPUT_NAME_PARAM: &str = "name";
 
 /// How a build child starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,23 +295,24 @@ impl BuildState {
         resolve_out_dir(&filled, app.doc.path.as_deref(), &home)
     }
 
-    /// The Output nodes of the document, with their labels.
-    pub fn output_nodes(app: &AppState) -> Vec<(NodeId, String)> {
+    /// The Output nodes of the document in graph order, each labelled with the base name of
+    /// its files (see [`output_labels`]).
+    pub fn output_nodes(app: &AppState) -> Vec<OutputEntry> {
         let reg = app.registry();
-        app.doc
+        let outputs: Vec<(NodeId, String)> = app
+            .doc
             .project
             .graph
             .nodes
             .iter()
             .filter(|(_, n)| !n.bypass)
-            .filter_map(|(id, n)| {
-                let spec = reg.spec(&n.type_id)?;
-                spec.tags.contains(&OUTPUT_TAG).then(|| {
-                    let label = n.label.clone().unwrap_or_else(|| spec.label.to_string());
-                    (*id, label)
-                })
+            .filter(|(_, n)| {
+                reg.spec(&n.type_id)
+                    .is_some_and(|spec| spec.tags.contains(&OUTPUT_TAG))
             })
-            .collect()
+            .map(|(id, n)| (*id, output_file_name(n).to_string()))
+            .collect();
+        output_labels(outputs)
     }
 
     fn follow_toolbar(&mut self, cx: &mut AppCtx<'_>) {
@@ -519,6 +526,8 @@ impl BuildState {
     /// The `/panels/build` probe.
     fn probe(&self, app: &AppState) -> Value {
         let p = &self.editor.profile;
+        let auto_budget = auto_mem_budget();
+        let outputs = Self::output_nodes(app);
         let region = p
             .region
             .map(|r| region_fractions(&app.doc.project.world.rect, &r));
@@ -535,6 +544,11 @@ impl BuildState {
             "region": region,
             "out_dir_template": p.out_dir,
             "variants": self.variants.count,
+            "outputs": outputs.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+            "outputs_share_a_name": outputs.iter().any(|o| o.shares_file_name),
+            "mem_budget_auto": p.mem_budget.is_none(),
+            "mem_budget_bytes": p.mem_budget.unwrap_or(auto_budget),
+            "mem_budget_text": budget_text(p.mem_budget, auto_budget),
             "edited": self.editor.edited,
             "builds_started": self.builds_started,
             "message": self.message.as_ref().map(|m| m.1.clone()),
@@ -699,6 +713,77 @@ fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
     }
 }
 
+/// An Output node as the Build tab lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputEntry {
+    /// The Output node.
+    pub id: NodeId,
+    /// The base name of its files.
+    pub file_name: String,
+    /// The text of its toggle: the file name, with " (2)", " (3)"... when an earlier output
+    /// has the same file name, so every toggle reads differently.
+    pub label: String,
+    /// True when another output writes files with the same base name.
+    pub shares_file_name: bool,
+}
+
+/// The base name of an Output node's files, as the build names them: its Name parameter, else
+/// [`DEFAULT_NAME`] ("terrain"; `OutputSettings::name_or_default`).
+pub fn output_file_name(node: &NodeDoc) -> &str {
+    match node.params.get(OUTPUT_NAME_PARAM) {
+        Some(ParamValue::Text(name)) if !name.trim().is_empty() => name.trim(),
+        _ => DEFAULT_NAME,
+    }
+}
+
+/// The Build tab's entries for `outputs` (node and file base name, in graph order). Outputs
+/// that share a file name get a number from the second one on ("terrain", "terrain (2)"),
+/// skipping numbers another output already uses as its name.
+pub fn output_labels(outputs: Vec<(NodeId, String)>) -> Vec<OutputEntry> {
+    let mut taken: HashSet<String> = outputs.iter().map(|(_, name)| name.clone()).collect();
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    let mut entries: Vec<OutputEntry> = outputs
+        .into_iter()
+        .map(|(id, file_name)| {
+            let count = seen.entry(file_name.clone()).or_insert(0);
+            *count += 1;
+            let label = if *count == 1 {
+                file_name.clone()
+            } else {
+                next_free_label(&file_name, count, &mut taken)
+            };
+            OutputEntry {
+                id,
+                file_name,
+                label,
+                shares_file_name: false,
+            }
+        })
+        .collect();
+    for entry in &mut entries {
+        entry.shares_file_name = seen.get(&entry.file_name).is_some_and(|&n| n > 1);
+    }
+    entries
+}
+
+/// "name (n)" for the first free `n` from `*number` on; records it in `taken` and `number`.
+fn next_free_label(name: &str, number: &mut u32, taken: &mut HashSet<String>) -> String {
+    loop {
+        let label = format!("{name} ({number})");
+        if taken.insert(label.clone()) {
+            return label;
+        }
+        *number += 1;
+    }
+}
+
+/// The memory budget a build gets when its profile leaves the budget at Auto: the shared
+/// budget of app and child minus what the app uses now, the rule [`ChildSettings::resolve`]
+/// applies when it starts the child.
+pub fn auto_mem_budget() -> u64 {
+    child_budget(default_limit(), rss_of("self").unwrap_or(0), None)
+}
+
 /// The folder of this process's snapshots for `mode`.
 fn snapshot_dir(mode: ChildMode) -> PathBuf {
     let kind = match mode {
@@ -745,6 +830,96 @@ mod tests {
         }
         assert_eq!(log.len(), LOG_LINES);
         assert_eq!(log.last().map(String::as_str), Some("l409"));
+    }
+
+    fn output_node(name: Option<&str>, label: Option<&str>) -> NodeDoc {
+        let mut node: NodeDoc =
+            serde_json::from_value(json!({"type_id": "basic.output"})).expect("a node document");
+        if let Some(name) = name {
+            node.params
+                .set(OUTPUT_NAME_PARAM, ParamValue::Text(name.to_string()));
+        }
+        node.label = label.map(str::to_string);
+        node
+    }
+
+    #[test]
+    fn an_output_is_named_after_its_files() {
+        let named = |name, label| output_file_name(&output_node(name, label)).to_string();
+        assert_eq!(named(Some("height"), None), "height");
+        assert_eq!(named(Some(" colour "), Some("Colour map")), "colour");
+        assert_eq!(
+            named(Some("  "), Some("Colour map")),
+            "terrain",
+            "the build's default name, not the title"
+        );
+        assert_eq!(named(None, None), DEFAULT_NAME);
+    }
+
+    fn labels(names: &[&str]) -> Vec<(String, bool)> {
+        let outputs = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (NodeId(i as u64), name.to_string()))
+            .collect();
+        output_labels(outputs)
+            .into_iter()
+            .map(|o| (o.label, o.shares_file_name))
+            .collect()
+    }
+
+    fn label_texts(names: &[&str]) -> Vec<String> {
+        labels(names).into_iter().map(|(label, _)| label).collect()
+    }
+
+    #[test]
+    fn two_unnamed_outputs_read_terrain_and_terrain_2() {
+        let unnamed = output_file_name(&output_node(None, None)).to_string();
+        let outputs = vec![(NodeId(3), unnamed.clone()), (NodeId(7), unnamed)];
+        let entries = output_labels(outputs);
+        let texts: Vec<&str> = entries.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(texts, ["terrain", "terrain (2)"]);
+        assert_eq!(entries[1].id, NodeId(7));
+        assert!(
+            entries
+                .iter()
+                .all(|o| o.file_name == "terrain" && o.shares_file_name)
+        );
+    }
+
+    #[test]
+    fn outputs_with_distinct_names_keep_them_unnumbered() {
+        assert_eq!(
+            labels(&["height", "colour", "terrain"]),
+            [
+                ("height".to_string(), false),
+                ("colour".to_string(), false),
+                ("terrain".to_string(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_names_are_numbered_in_graph_order() {
+        assert_eq!(
+            label_texts(&["height", "colour", "height", "height"]),
+            ["height", "colour", "height (2)", "height (3)"]
+        );
+    }
+
+    #[test]
+    fn a_number_never_repeats_another_outputs_name() {
+        assert_eq!(
+            label_texts(&["height", "height", "height (2)"]),
+            ["height", "height (3)", "height (2)"]
+        );
+    }
+
+    #[test]
+    fn the_auto_memory_budget_is_what_a_build_gets() {
+        let auto = auto_mem_budget();
+        assert!(auto >= terrane_core::build::profile::MIN_MEM_BUDGET);
+        assert!(auto <= default_limit().max(terrane_core::build::profile::MIN_MEM_BUDGET));
     }
 
     #[test]

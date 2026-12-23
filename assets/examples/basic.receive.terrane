@@ -1,0 +1,145 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 4,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          }
+        },
+        "pos": [
+          0.0,
+          -80.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "channel": {
+            "t": "Text",
+            "v": "ground"
+          }
+        },
+        "pos": [
+          260.0,
+          -80.0
+        ],
+        "type": "basic.send"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Receives the height sent on the channel \"ground\" and blurs it.",
+        "override_res": null,
+        "params": {
+          "channel": {
+            "t": "Text",
+            "v": "ground"
+          }
+        },
+        "pos": [
+          0.0,
+          80.0
+        ],
+        "type": "basic.receive"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "radius": {
+            "t": "Float",
+            "v": 60.0
+          }
+        },
+        "pos": [
+          260.0,
+          80.0
+        ],
+        "type": "basic.blur"
+      }
+    ]
+  },
+  "name": "Example: basic.receive",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 2,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

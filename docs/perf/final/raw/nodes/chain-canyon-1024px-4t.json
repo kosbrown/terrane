@@ -1,0 +1,118 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/target/q1b-work/projects/canyon.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "2",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 16.903731852999954,
+ "peak_rss_bytes": 579125248,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 3.54,
+ "load_after": 4.61,
+ "load_max": 4.61,
+ "date_utc": "2026-12-23T11:21:19+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 106.72614399999999,
+     "ns_per_px": 101.78198242187499
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Plateau",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 603.5950690000001,
+     "ns_per_px": 575.6331148147584
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Canyon",
+    "type_id": "landform.landform"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1623.1620950000001,
+     "ns_per_px": 1547.9680013656618
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Rock Layers",
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 423.41664000000003,
+     "ns_per_px": 403.80157470703125
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Step Terraces",
+    "type_id": "surface.step_terraces"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 172.619668,
+     "ns_per_px": 164.62294387817383
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Gully Carve",
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 51.730028999999995,
+     "ns_per_px": 49.33360004425048
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Canyon Colour",
+    "type_id": "color.palette_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.4789980000000003,
+     "ns_per_px": 3.3178310394287114
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Output",
+    "type_id": "basic.output"
+   }
+  ],
+  "project": "M2 chain: canyon",
+  "px": 1048576,
+  "repeat": 2,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "chain-canyon",
+ "res": 1024,
+ "threads": 4
+}

@@ -8,6 +8,12 @@ this node with the file set.
 |---|---|---|---|---|
 | Import | `import.import` | Pointwise, no inputs | `height`, `mask`, `color` | Make paths from SVG |
 
+<!-- example: import.import -->
+![Import example](examples/import.import.png)
+
+*Example (`assets/examples/import.import.terrane`): Reads a 16-bit heightmap and maps it to 0 .. 1200 m.*
+<!-- /example -->
+
 ## Files
 
 - **Images**: PNG (8 and 16 bit), TIFF (8, 16 bit, 32-bit float), EXR, JPEG, WebP (lossless and

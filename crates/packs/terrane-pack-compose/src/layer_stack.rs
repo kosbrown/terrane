@@ -224,7 +224,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("base", "height")),
     cost: NodeCost {
-        ns_per_px: 60.0,
+        ns_per_px: 540.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 10,
     },
     ..NodeSpec::new("compose.layer_stack", "Layer Stack", "Compose")

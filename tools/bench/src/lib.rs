@@ -7,6 +7,8 @@
 //! Every number the harness writes is a measurement on the machine named in the report. The
 //! estimates it prints next to them are copied from the plan and are marked as estimates.
 
+pub mod gate;
+
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};

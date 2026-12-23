@@ -1,0 +1,47 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Dune Field"
+world rect 0 0 8192 8192
+world height 0 1024
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,208.0,100.0],"nodes":[0]},{"id":2,"title":"Sand","rect":[280.0,-52.0,512.0,200.0],"nodes":[1]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,120.0],"nodes":[2]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[3,4]}]}
+
+floor: basic.noise
+  seed = 9
+  period = 5000.0
+  octaves = 5
+  amplitude = 80.0
+  base = 200.0
+  at 0 0
+  note "The desert floor under the sand."
+
+dunes: aeolian.wind_sand
+  sand_depth = 15.0
+  iterations = 300
+  seed = 2
+  at 304 0
+  note "Wind builds dunes. Wind from sets the direction; Sand depth the dune size."
+
+colour: color.palette_map
+  colors = {"stops":[{"color":[0.55,0.38,0.22,1.0],"pos":0.0},{"color":[0.82,0.64,0.4,1.0],"pos":0.5},{"color":[0.95,0.85,0.65,1.0],"pos":1.0}]}
+  at 608 0
+  note "Sand colours from dark troughs to bright crests."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+floor.height -> dunes.height
+dunes.height -> colour.value
+dunes.height -> height_out.height
+colour.color -> colour_out.color

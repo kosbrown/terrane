@@ -1,0 +1,151 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N08.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 3.3847182819999944,
+ "peak_rss_bytes": 401444864,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.3,
+ "load_after": 6.27,
+ "load_max": 6.3,
+ "date_utc": "2026-12-23T10:50:36+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 15.069198,
+     "ns_per_px": 14.37110710144043
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Ridges",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 185.039647,
+     "ns_per_px": 176.4675588607788
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 81.28991400000001,
+     "ns_per_px": 77.52410316467287
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Domes",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 182.838421,
+     "ns_per_px": 174.36830615997314
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Grit",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.9122600000000001,
+     "ns_per_px": 0.8699989318847657
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "High Ground",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 64.175332,
+     "ns_per_px": 61.20236587524414
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Placement",
+    "type_id": "compose.placement"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 58.687438,
+     "ns_per_px": 55.96870231628418
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Placement Cut",
+    "type_id": "compose.placement"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 154.777352,
+     "ns_per_px": 147.60718536376953
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Layer Stack",
+    "type_id": "compose.layer_stack"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 154.459237,
+     "ns_per_px": 147.30380725860596
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Detail Transfer",
+    "type_id": "compose.detail_transfer"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 182.205523,
+     "ns_per_px": 173.76472759246826
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Detail Replace",
+    "type_id": "compose.detail_transfer"
+   }
+  ],
+  "project": "N08 compose nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N08",
+ "res": 1024,
+ "threads": 4
+}

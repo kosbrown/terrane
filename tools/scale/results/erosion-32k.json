@@ -1,0 +1,160 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/target/q2-work/erosion.terrane",
+  "--out",
+  "/home/user/terrane/target/q2-work/erosion-32k",
+  "--force",
+  "--progress",
+  "json",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu",
+  "--res",
+  "32768",
+  "--tile",
+  "2048",
+  "--mem-budget",
+  "4G"
+ ],
+ "exit": 0,
+ "wall_s": 1569.15,
+ "peak_rss_bytes": 9379594240,
+ "peak_rss_gib": 8.74,
+ "killed_for_memory": false,
+ "killed_for_disk": false,
+ "max_disk_bytes": 6521796965,
+ "min_free_disk_bytes": 21192769536,
+ "load_before": 0.54,
+ "load_max": 7.86,
+ "cancelled_after_tiles": null,
+ "start": {
+  "backend": "cpu",
+  "estimate_seconds": 2655.424802132,
+  "event": "start",
+  "layers": 1,
+  "out_dir": "/home/user/terrane/target/q2-work/erosion-32k",
+  "profile": "Draft 1K",
+  "region_px": [
+   32768,
+   32768
+  ],
+  "res": 32768,
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 256
+ },
+ "done": {
+  "backend": "cpu",
+  "elapsed_s": 1568.90585682,
+  "event": "done",
+  "fallbacks": 0,
+  "files": [
+   "height.r32"
+  ],
+  "manifest": "/home/user/terrane/target/q2-work/erosion-32k/manifest.json",
+  "message": null,
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q2-work/erosion-32k",
+  "outcome": "complete",
+  "peak_scratch_bytes": 2226796696,
+  "profile": "Draft 1K",
+  "project": "Q2 erosion graph",
+  "res": 32768,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 256,
+  "tiles_written": 256
+ },
+ "notices": [],
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "name": "erosion-32k",
+ "manifest": {
+  "complete": true,
+  "tiles": 256,
+  "region": {
+   "h": 32768,
+   "origin_px": [
+    0,
+    0
+   ],
+   "px_m": 0.5,
+   "w": 32768
+  },
+  "files": [
+   "height.r32"
+  ],
+  "backends": {
+   "0": "cpu",
+   "1": "cpu",
+   "100": "cpu",
+   "101": "cpu",
+   "2": "cpu"
+  },
+  "fallbacks": [],
+  "devices": []
+ },
+ "values": {
+  "min": 796.9094848632812,
+  "max": 2578.8369140625,
+  "non_finite": 0,
+  "zero_jump_fraction": 0.00036456896569194997,
+  "distinct_per_row": 0.9959049224853516
+ },
+ "seams": {
+  "tile": 2048,
+  "lines": {
+   "pairs": 983040,
+   "mean_jump": 0.22693964410573245,
+   "mean_step": 0.011676950907955567,
+   "se_step": 2.6049565120837066e-05,
+   "max_step": 0.50146484375,
+   "non_finite": 0
+  },
+  "control": {
+   "pairs": 1048576,
+   "mean_jump": 0.22215890744701028,
+   "mean_step": 0.011758230946725234,
+   "se_step": 2.5344252745985473e-05,
+   "max_step": 0.4981689453125,
+   "non_finite": 0
+  },
+  "step_ratio": 0.9930873922158924,
+  "step_z": -2.236387855976115,
+  "jump_ratio_vs_control": 1.0215194462092971,
+  "non_finite": 0,
+  "pass": true
+ },
+ "raw_blake2": "773c6d1a3b4bdfc72b71e60f9885d59661e7b09e7d2904d3d7e050308cd38918",
+ "windows": [
+  {
+   "centre_px": [
+    16384,
+    16384
+   ],
+   "exit": 0,
+   "wall_s": 20.35,
+   "peak_rss_gib": 3.14,
+   "manifest_complete": true,
+   "window_origin_px": [
+    14336,
+    14336
+   ],
+   "window_px": [
+    4096,
+    4096
+   ],
+   "max_abs": 0.0,
+   "max_rel_range": 0.0,
+   "rms": 0.0,
+   "rms_rel_range": 0.0,
+   "differing_px": 0,
+   "bit_equal": true,
+   "within_rule3": true
+  }
+ ],
+ "campaign_wall_s": 1625.3,
+ "date_utc": "2026-12-23T14:28:35Z"
+}

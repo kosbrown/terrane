@@ -1,0 +1,129 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N09.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 1.7870961689995966,
+ "peak_rss_bytes": 199524352,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 4.43,
+ "load_after": 4.32,
+ "load_max": 4.43,
+ "date_utc": "2026-12-23T10:51:11+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 104.292247,
+     "ns_per_px": 99.46083736419678
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Heightmap PNG",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 80.376949,
+     "ns_per_px": 76.65343189239502
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Heightmap WebP",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 81.173539,
+     "ns_per_px": 77.41311931610107
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Heightmap WebP Terraced",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 220.881204,
+     "ns_per_px": 210.64873123168945
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Drawing SVG",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6.122263,
+     "ns_per_px": 5.838644981384277
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Drawing Soft",
+    "type_id": "basic.blur"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 16.801558,
+     "ns_per_px": 16.02321434020996
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Volcano OBJ",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 13.575574999999999,
+     "ns_per_px": 12.946677207946776
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Pyramid OBJ",
+    "type_id": "import.import"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 13.971877000000001,
+     "ns_per_px": 13.324620246887209
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Pyramid Y-up",
+    "type_id": "import.import"
+   }
+  ],
+  "project": "N09 import nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N09",
+ "res": 1024,
+ "threads": 4
+}

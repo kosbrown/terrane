@@ -455,7 +455,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: OUTPUTS,
     locality: Locality::Pointwise,
     cost: NodeCost {
-        ns_per_px: 300.0,
+        ns_per_px: 110.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("form3d.pattern", "Pattern", "form3d")

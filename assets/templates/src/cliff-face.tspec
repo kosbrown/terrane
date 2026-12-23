@@ -1,0 +1,82 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Cliff Face"
+world rect 0 0 2048 2048
+world height 0 1024
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Scree","rect":[584.0,-52.0,816.0,140.0],"nodes":[5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,120.0],"nodes":[6]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[7,8]}]}
+
+ground: basic.noise
+  seed = 8
+  period = 700.0
+  octaves = 6
+  amplitude = 15.0
+  base = 100.0
+  at 0 0
+  note "The ground above and below the cliff."
+
+scarp: landform.landform
+  kind = scarp
+  size = 1600.0
+  height = 300.0
+  seed = 2
+  detail_scale = 200.0
+  irregularity_scale = 400.0
+  placement = {"rotate_deg":180.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}
+  at 0 116
+  note "The cliff: a scarp. Height is the cliff height; Placement turns it."
+
+strata: surface.rock_layers
+  thickness = 12.0
+  tilt = 2.0
+  slope_range = [30.0,90.0]
+  at 304 0
+  note "Rock beds in the wall; hard beds stand out. Slope range keeps them on the steep ground."
+
+joints: surface.rock_joints
+  spacing = 25.0
+  slope_range = [30.0,90.0]
+  at 304 176
+  note "Vertical cracks split the wall into pillars."
+
+bulges: form3d.volume_displace
+  amplitude = 15.0
+  scale = 60.0
+  steep_only = 1.0
+  smoothing = 8.0
+  at 304 332
+  note "Pushes the wall sideways: bulges, hollows and small overhangs. The top surface stays a height map."
+
+scree: erosion.talus_apron
+  at 608 0
+  note "Scree collects at the foot of the cliff."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  rock_slope = 35.0
+  at 912 0
+  note "Natural colours: bare rock on the wall, grass above and below."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1216 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1216 196
+  note "Writes the colour map when you build."
+
+ground.height -> scarp.base
+scarp.height -> strata.height
+strata.height -> joints.height
+joints.height -> bulges.height
+bulges.height -> scree.height
+scree.height -> colour.value
+scree.height -> height_out.height
+colour.color -> colour_out.color

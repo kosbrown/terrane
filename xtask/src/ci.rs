@@ -4,7 +4,8 @@
 //! one wgpu in Cargo.lock and in `cargo tree -d`; no wgpu in the normal dependency tree of
 //! terrane-core, terrane-light, terrane-gpu-kernels, terrane-color, every pack and the CLI
 //! without its `gpu` feature; then clippy `-D warnings` and tests of the crates changed against
-//! the base ref.
+//! the base ref; last, the examples smoke step renders the example project of every node type
+//! at 128 px with the CLI without GPU support (HL24).
 //! Full tier (`--full`): the same checks, clippy and tests of all crates in the release
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
 //! `--tsan`: ThreadSanitizer on the terrane-core tests and the terrane-gpu unit tests with the
@@ -382,9 +383,47 @@ const DEFAULT_LOCK_WAIT_S: &str = "3600";
 /// Default `LP_NUM_THREADS` (lavapipe threads) of the app and gpu steps; mirrors
 /// tools/agent-env.sh.
 const DEFAULT_LP_THREADS: &str = "2";
-/// The lavapipe Vulkan driver manifest, used when `VK_ICD_FILENAMES` is unset; mirrors
-/// tools/agent-env.sh.
-const LAVAPIPE_ICD: &str = "/usr/share/vulkan/icd.d/lvp_icd.json";
+/// The directories where [`lavapipe_icd`] looks for the lavapipe Vulkan driver manifest when
+/// `TERRANE_ICD_DIRS` is unset; mirrors tools/lavapipe-icd.sh.
+const ICD_DIRS: [&str; 2] = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"];
+
+/// The lavapipe Vulkan driver manifest (ICD file), used when `VK_ICD_FILENAMES` is unset; the
+/// same search as tools/lavapipe-icd.sh. Distributions use different names: `lvp_icd.json`
+/// (Debian, Ubuntu) and `lvp_icd.<arch>.json` (Fedora, Bazzite). In each directory of `dirs`, it
+/// looks first for `lvp_icd.json`, then `lvp_icd.<arch>.json`; then for any `lvp_icd*.json`.
+/// `None` when lavapipe is not installed.
+pub fn lavapipe_icd(dirs: &[PathBuf], arch: &str) -> Option<PathBuf> {
+    let names = ["lvp_icd.json".to_string(), format!("lvp_icd.{arch}.json")];
+    let exact = dirs
+        .iter()
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file());
+    exact.or_else(|| dirs.iter().find_map(|dir| any_lavapipe_icd_in(dir)))
+}
+
+/// The first `lvp_icd*.json` file in `dir` (by name), or `None`.
+fn any_lavapipe_icd_in(dir: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("lvp_icd") && name.ends_with(".json") && path.is_file()
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// [`lavapipe_icd`] in `TERRANE_ICD_DIRS` (space-separated) or else in [`ICD_DIRS`], for the
+/// architecture of this build.
+fn lavapipe_icd_here() -> Option<PathBuf> {
+    let dirs: Vec<PathBuf> = match std::env::var("TERRANE_ICD_DIRS") {
+        Ok(list) => list.split_whitespace().map(PathBuf::from).collect(),
+        Err(_) => ICD_DIRS.iter().map(PathBuf::from).collect(),
+    };
+    lavapipe_icd(&dirs, std::env::consts::ARCH)
+}
 
 impl Kind {
     /// The suffix of the target directory `target-<name>/` and its lock `target-<name>.lock`;
@@ -446,9 +485,9 @@ impl Ctx<'_> {
                     std::env::var("LP_NUM_THREADS").unwrap_or_else(|_| DEFAULT_LP_THREADS.into()),
                 );
                 if std::env::var_os("VK_ICD_FILENAMES").is_none()
-                    && Path::new(LAVAPIPE_ICD).exists()
+                    && let Some(icd) = lavapipe_icd_here()
                 {
-                    cmd.env("VK_ICD_FILENAMES", LAVAPIPE_ICD);
+                    cmd.env("VK_ICD_FILENAMES", icd);
                 }
             }
         }
@@ -603,6 +642,11 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
             &["--test", "cli"],
         );
     }
+
+    cx.step(
+        "examples smoke (terrane examples render, every node type)",
+        examples_smoke,
+    );
 
     let tsan_line = opts.tsan.then(|| run_tsan(root, opts));
     print_summary(opts, t0, &cx.log, tsan_line.as_deref())
@@ -799,6 +843,36 @@ fn feature_steps(
     cx.step(test_label, |c| c.cargo(Kind::Gpu, &test));
 }
 
+/// Pixels across of the examples smoke step: small, so all node examples run in about a minute.
+pub const EXAMPLES_SMOKE_RES: &str = "128";
+
+/// The `cargo` arguments of the examples smoke step (HL24): the CLI without GPU support renders
+/// the example project of every node type (`assets/examples`) into `out`.
+pub fn examples_smoke_args(release: &[String], out: &Path) -> Vec<String> {
+    let mut args = strings(&["run", "--offline"]);
+    args.extend(release.iter().cloned());
+    args.extend(strings(&[
+        "-p",
+        "terrane-cli",
+        "--no-default-features",
+        "--",
+        "examples",
+        "render",
+    ]));
+    args.extend(strings(&["--res", EXAMPLES_SMOKE_RES, "--out"]));
+    args.push(out.display().to_string());
+    args
+}
+
+/// Runs every node example once (HL24): a node that fails or panics on its example fails CI.
+/// The pictures go to a scratch folder; the docs pictures are written by hand
+/// (`terrane examples render`).
+fn examples_smoke(c: &mut Ctx) -> Result<(), String> {
+    let out = std::env::temp_dir().join("terrane-ci-examples");
+    let args = examples_smoke_args(&c.release_args(), &out);
+    c.cargo(Kind::Headless, &args)
+}
+
 /// ThreadSanitizer (xtask/src/tsan.rs): reports only; never gates. Returns its summary line.
 fn run_tsan(root: &Path, opts: &Opts) -> String {
     println!("\n=== ci: tsan (reports, does not gate)");
@@ -843,11 +917,42 @@ fn print_summary(
 mod tests {
     use super::*;
 
+    #[test]
+    fn lavapipe_icd_under_the_debian_and_the_fedora_name() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let dirs = [a.path().to_path_buf(), b.path().to_path_buf()];
+        assert_eq!(lavapipe_icd(&dirs, "x86_64"), None);
+        // Fedora, Bazzite: lvp_icd.<arch>.json.
+        let fedora = b.path().join("lvp_icd.x86_64.json");
+        std::fs::write(&fedora, "{}").unwrap();
+        assert_eq!(lavapipe_icd(&dirs, "x86_64"), Some(fedora.clone()));
+        // An other architecture still finds the file by the lvp_icd*.json search.
+        assert_eq!(lavapipe_icd(&dirs, "aarch64"), Some(fedora));
+        // Debian, Ubuntu: lvp_icd.json; an exact name comes before the lvp_icd*.json search.
+        let debian = b.path().join("lvp_icd.json");
+        std::fs::write(&debian, "{}").unwrap();
+        std::fs::write(a.path().join("lvp_icd.i686.json"), "{}").unwrap();
+        assert_eq!(lavapipe_icd(&dirs, "x86_64"), Some(debian));
+    }
+
     fn pk(name: &str, dir: &str) -> Package {
         Package {
             name: name.into(),
             dir: PathBuf::from(dir),
         }
+    }
+
+    #[test]
+    fn examples_smoke_runs_every_example_with_the_cli_without_gpu() {
+        let args = examples_smoke_args(&strings(&["--release"]), Path::new("/tmp/x"));
+        assert_eq!(
+            args.join(" "),
+            "run --offline --release -p terrane-cli --no-default-features -- examples render \
+             --res 128 --out /tmp/x"
+        );
+        // no --only: every example runs
+        assert!(!args.iter().any(|a| a == "--only"));
     }
 
     #[test]

@@ -21,6 +21,12 @@ a 5 % margin. Finer requests run a tile phase that adds detail above S.
 
 ## Ice Flow
 
+<!-- example: ice.ice_flow -->
+![Ice Flow example](examples/ice.ice_flow.png)
+
+*Example (`assets/examples/ice.ice_flow.terrane`): Ice above 1200 m flows down the valleys; shown is where ice lies.*
+<!-- /example -->
+
 Grows glaciers on the terrain and lets them flow. Ice builds up above the equilibrium line,
 flows downhill and melts below the line. The result is the terrain with the ice on top.
 
@@ -84,6 +90,12 @@ Limits:
   glaciers narrower than a few S cells are coarse.
 
 ## Ice Carve
+
+<!-- example: ice.ice_carve -->
+![Ice Carve example](examples/ice.ice_carve.png)
+
+*Example (`assets/examples/ice.ice_carve.terrane`): Glaciers carve U-shaped valleys into the ridges.*
+<!-- /example -->
 
 Carves glacial valleys. Ice grows and flows in rounds (epochs); after each round the ice
 cuts the rock where it slides. V-shaped valleys become wide U-shaped troughs, with moraines
@@ -153,6 +165,12 @@ Limits:
 - New valleys come only from the solve at S (at most 512 pixels across the world).
 
 ## Pack Ice
+
+<!-- example: ice.pack_ice -->
+![Pack Ice example](examples/ice.pack_ice.png)
+
+*Example (`assets/examples/ice.pack_ice.terrane`): Plates of floating ice on the sea around an island.*
+<!-- /example -->
 
 Covers open water with ice floes. Plates are small and dense near the shore and large out
 on deep water. Procedural and pointwise: it costs about the same at every resolution.

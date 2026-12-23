@@ -1,0 +1,450 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "The flat high ground the canyon cuts into.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "The canyon. Placement turns and stretches it; Height is its depth.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.35
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "gorge"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 20.0,
+              "scale": [
+                1.0,
+                0.75
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 8
+          },
+          "size": {
+            "t": "Float",
+            "v": 7000.0
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Hard and soft beds; the hard beds stand out as ledges.",
+        "override_res": null,
+        "params": {
+          "thickness": {
+            "t": "Float",
+            "v": 25.0
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "surface.rock_layers"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Steps the walls into benches.",
+        "override_res": null,
+        "params": {
+          "sharpness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "step": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          304.0,
+          176.0
+        ],
+        "type": "surface.step_terraces"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Small gullies down the walls.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 10.0
+          }
+        },
+        "pos": [
+          304.0,
+          312.0
+        ],
+        "type": "rock.gully_carve"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Banded red rock from the floor to the rim. Change the stops in Colors.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.3,
+                    0.14,
+                    0.06,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.5,
+                    0.22,
+                    0.09,
+                    1.0
+                  ],
+                  "pos": 0.15
+                },
+                {
+                  "color": [
+                    0.72,
+                    0.38,
+                    0.18,
+                    1.0
+                  ],
+                  "pos": 0.3
+                },
+                {
+                  "color": [
+                    0.55,
+                    0.26,
+                    0.11,
+                    1.0
+                  ],
+                  "pos": 0.45
+                },
+                {
+                  "color": [
+                    0.8,
+                    0.5,
+                    0.28,
+                    1.0
+                  ],
+                  "pos": 0.6
+                },
+                {
+                  "color": [
+                    0.62,
+                    0.32,
+                    0.15,
+                    1.0
+                  ],
+                  "pos": 0.75
+                },
+                {
+                  "color": [
+                    0.78,
+                    0.42,
+                    0.2,
+                    1.0
+                  ],
+                  "pos": 0.9
+                },
+                {
+                  "color": [
+                    0.7,
+                    0.36,
+                    0.17,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          912.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Canyon",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          276.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3,
+          4
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          432.0
+        ],
+        "title": "Rock"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          5
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          120.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          6,
+          7
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

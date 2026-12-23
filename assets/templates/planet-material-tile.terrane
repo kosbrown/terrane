@@ -1,0 +1,412 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "A planet map: noise on a sphere, unrolled. East and west edges join.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 700.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 8
+          },
+          "period": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "form3d.sphere_noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Map colours: sea below 30 % of the height range, then land and ice.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.01,
+                    0.03,
+                    0.12,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.04,
+                    0.16,
+                    0.35,
+                    1.0
+                  ],
+                  "pos": 0.285
+                },
+                {
+                  "color": [
+                    0.5,
+                    0.45,
+                    0.28,
+                    1.0
+                  ],
+                  "pos": 0.29
+                },
+                {
+                  "color": [
+                    0.1,
+                    0.22,
+                    0.05,
+                    1.0
+                  ],
+                  "pos": 0.3
+                },
+                {
+                  "color": [
+                    0.2,
+                    0.26,
+                    0.08,
+                    1.0
+                  ],
+                  "pos": 0.4
+                },
+                {
+                  "color": [
+                    0.32,
+                    0.22,
+                    0.12,
+                    1.0
+                  ],
+                  "pos": 0.5
+                },
+                {
+                  "color": [
+                    0.85,
+                    0.85,
+                    0.88,
+                    1.0
+                  ],
+                  "pos": 0.58
+                },
+                {
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          0.0,
+          136.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "A material: stone blocks. Pattern picks bricks, planks, cells and more.",
+        "override_res": null,
+        "params": {
+          "count": {
+            "t": "Int",
+            "v": 8
+          },
+          "depth": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "pattern": {
+            "t": "Enum",
+            "v": "masonry"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "tile_size": {
+            "t": "Float",
+            "v": 1024.0
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "form3d.pattern"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Worn stone detail on the blocks.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          304.0,
+          156.0
+        ],
+        "type": "surface.fine_detail"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Makes the material repeat without seams.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "cross_fade"
+          }
+        },
+        "pos": [
+          304.0,
+          292.0
+        ],
+        "type": "compose.seamless_tile"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Writes the planet height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "planet_height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Writes the planet colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "planet_colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          608.0,
+          196.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the material tile when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "tile_height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          608.0,
+          392.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Planet / Material Tile",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          256.0
+        ],
+        "title": "Planet"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3,
+          4
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          452.0
+        ],
+        "title": "Material tile"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          5,
+          6,
+          7
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          572.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        4096.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

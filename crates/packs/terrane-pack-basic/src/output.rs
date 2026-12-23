@@ -10,7 +10,7 @@
 //! | `name` | text | base file name (letters, digits, `-`, `_`, `.`, no path) |
 //! | `format` | enum | `png`, `webp`, `tiff`, `exr`, `raw`, `obj`, `ply_mesh`, `csv`, `ply_points`, `glb` |
 //! | `depth` | enum | `u8`, `u16`, `f16`, `f32` |
-//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map), `adaptive_mesh` (Adaptive mesh) |
+//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map), `adaptive_mesh` (Adaptive mesh), `usd_scene` (USD scene) |
 //! | `tile_size` | int | 16 ..= 16384 pixels (2^n + 1 sizes allowed) |
 //! | `shared_edge` | bool | neighbouring tiles share their edge row and column |
 //! | `y_up` | bool | tile row 0 is the southern row |
@@ -22,11 +22,15 @@
 //! | `normal_strength` | float | 0 ..= 100, factor on the gradient of a normal map |
 //! | `mesh_error` | float | 0 ..= 10000 metres, largest vertical error of an adaptive mesh |
 //! | `mesh_triangles` | int | 2 ..= 50 000 000, largest triangle count of an adaptive mesh |
+//! | `usd_up_axis` | enum | `z` (Z up), `y` (Y up): the up axis of a USD scene |
 //!
 //! The variadic `layers` input carries the masks of a splat map, one per material, in slot
 //! order. The build writes the Splat RGBA and Normal map layouts with
 //! `terrane_core::build::export_splat` (HL1), the Adaptive mesh layout with
-//! `terrane_core::build::export_mesh` (HL10).
+//! `terrane_core::build::export_mesh` (HL10), the USD scene layout with
+//! `terrane_core::build::export_usd` (HL25): the adaptive mesh of Height, the colour wired into
+//! Color as its texture, the points wired into Points and the curves wired into the variadic
+//! `curves` input, in one `.usda` file.
 //!
 //! [`ExportSettings::problems`] lists combinations that cannot be written (for example a WebP
 //! height, or tiles of a mesh); the node shows them as notices and the build refuses them.
@@ -104,13 +108,22 @@ choice_enum!(
 );
 
 choice_enum!(
-    /// One file, a tile set, a splat map, a normal map or an adaptive mesh.
+    /// One file, a tile set, a splat map, a normal map, an adaptive mesh or a USD scene.
     Layout, LAYOUTS {
         Single = "single" / "Single file",
         Tiles = "tiles" / "Tiles",
         Splat = "splat" / "Splat RGBA",
         NormalMap = "normal_map" / "Normal map",
         AdaptiveMesh = "adaptive_mesh" / "Adaptive mesh",
+        UsdScene = "usd_scene" / "USD scene",
+    }
+);
+
+choice_enum!(
+    /// The up axis of a USD scene.
+    UsdUpAxis, USD_UP_AXES {
+        Z = "z" / "Z up",
+        Y = "y" / "Y up",
     }
 );
 
@@ -183,6 +196,16 @@ const ADAPTIVE_MESH: Cond = Cond::Is {
     param: "layout",
     value: CondValue::Enum("adaptive_mesh"),
 };
+const USD_SCENE: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("usd_scene"),
+};
+const NOT_USD_SCENE: Cond = Cond::IsNot {
+    param: "layout",
+    value: CondValue::Enum("usd_scene"),
+};
+/// Layouts that mesh the height adaptively.
+const MESHED: Cond = Cond::Any(&[ADAPTIVE_MESH, USD_SCENE]);
 /// Largest vertical error of an adaptive mesh in metres (a whole mountain range).
 pub const MESH_ERROR_MAX_M: f64 = 10_000.0;
 /// Upper end of the error slider in metres.
@@ -224,6 +247,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
+    .visible_when(NOT_USD_SCENE)
     .help("The file type. PNG, TIFF, OpenEXR and RAW suit heights and masks. WebP suits colours and masks. OBJ and PLY mesh write the height as a 3D surface. GLB mesh writes an adaptive mesh for game engines and 3D programs. CSV and PLY points write points."),
     ParamSpec::new(
         "depth",
@@ -243,7 +267,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), or a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ)."),
+    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ), or a scene for 3D programs with that mesh, the points wired into Points and the curves wired into Curves (USD scene, a .usda file)."),
     ParamSpec::new(
         "tile_size",
         "Tile Size",
@@ -327,7 +351,7 @@ static PARAMS: &[ParamSpec] = &[
             log: false,
         },
     )
-    .visible_when(ADAPTIVE_MESH)
+    .visible_when(MESHED)
     .help("How far the mesh may be from the height, up or down. Smaller values keep more detail and need more triangles."),
     ParamSpec::new(
         "mesh_triangles",
@@ -338,12 +362,23 @@ static PARAMS: &[ParamSpec] = &[
             default: MESH_TRIANGLES_DEFAULT,
         },
     )
-    .visible_when(ADAPTIVE_MESH)
+    .visible_when(MESHED)
     .help("The most triangles the mesh may have. When it is reached the mesh stops before Max Error is met; the build reports the error it reached. Large builds share the budget evenly between their tiles."),
+    ParamSpec::new(
+        "usd_up_axis",
+        "Up Axis",
+        ParamKind::Enum {
+            options: USD_UP_AXES,
+            default: "z",
+        },
+    )
+    .ui(UiHint::Segmented)
+    .visible_when(USD_SCENE)
+    .help("Which axis points up in the USD scene. Z up suits Blender, Unreal and Houdini; Y up suits Maya and Unity. Positions are in metres either way."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, a normal map of the height, or an adaptive mesh of the height (textured with the colour wired into Color). In the graph it passes its inputs through unchanged.",
+    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, a normal map of the height, an adaptive mesh of the height (textured with the colour wired into Color), or a USD scene with that mesh, the points wired into Points and the roads and rivers wired into Curves. In the graph it passes its inputs through unchanged.",
     tags: &["output"],
     params: PARAMS,
     inputs: &[
@@ -352,6 +387,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("color", "Color", PortKind::Color).optional(),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
         InputSpec::new("layers", "Layers", PortKind::Mask).variadic(),
+        InputSpec::new(CURVES_INPUT, "Curves", PortKind::Path).variadic(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height),
@@ -361,7 +397,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1.0,
+        ns_per_px: 3.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 0,
     },
     ..NodeSpec::new("basic.output", "Output", "output")
@@ -389,6 +425,8 @@ pub struct ExportSettings {
     pub mesh_max_error: f64,
     /// Largest triangle count of an adaptive mesh.
     pub mesh_max_triangles: u32,
+    /// Up axis of a USD scene.
+    pub usd_up_axis: UsdUpAxis,
 }
 
 impl Default for ExportSettings {
@@ -410,6 +448,7 @@ impl Default for ExportSettings {
             normal_strength: 1.0,
             mesh_max_error: MESH_ERROR_DEFAULT_M,
             mesh_max_triangles: MESH_TRIANGLES_DEFAULT as u32,
+            usd_up_axis: UsdUpAxis::Z,
         }
     }
 }
@@ -445,6 +484,7 @@ impl ExportSettings {
                 .int("mesh_triangles")?
                 .clamp(MESH_TRIANGLES_MIN, MESH_TRIANGLES_MAX)
                 as u32,
+            usd_up_axis: enum_of(p, "usd_up_axis", UsdUpAxis::parse)?,
         })
     }
 
@@ -471,6 +511,7 @@ impl ExportSettings {
                 "mesh_triangles",
                 ParamValue::Int(i64::from(self.mesh_max_triangles)),
             )
+            .with("usd_up_axis", e(self.usd_up_axis.id()))
     }
 
     /// The base name used (`name`, or [`Self::DEFAULT_NAME`] when empty).
@@ -506,7 +547,7 @@ impl ExportSettings {
                 return &[Depth::U8, Depth::U16];
             }
             (Layout::Splat, Format::Exr) => return &[Depth::F32],
-            (Layout::AdaptiveMesh, _) => return &[],
+            (Layout::AdaptiveMesh | Layout::UsdScene, _) => return &[],
             _ => {}
         }
         match (self.format, self.port) {
@@ -551,6 +592,7 @@ impl ExportSettings {
             Layout::Splat => self.splat_format_ok(v),
             Layout::NormalMap => self.normal_map_format_ok(v),
             Layout::AdaptiveMesh => self.adaptive_mesh_format_ok(v),
+            Layout::UsdScene => self.usd_scene_port_ok(v),
             Layout::Single | Layout::Tiles => self.port_format_ok(v),
         };
         if !fmt_ok {
@@ -607,6 +649,15 @@ impl ExportSettings {
             );
         }
         ok && port_ok
+    }
+
+    /// A USD scene is made from Height (any format choice is ignored: the file is `.usda`).
+    fn usd_scene_port_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = self.port == Port::Height;
+        if !ok {
+            v.push("USD scene writes Height (with the colour, points and curves wired in).".into());
+        }
+        ok
     }
 
     /// Single files and tiles: the format must suit the written port.
@@ -681,6 +732,9 @@ impl ExportSettings {
 
     /// The file extension of the format.
     pub fn extension(&self) -> &'static str {
+        if self.layout == Layout::UsdScene {
+            return "usda";
+        }
         match self.format {
             Format::Png => "png",
             Format::Webp => "webp",
@@ -707,6 +761,8 @@ pub struct Output;
 
 /// The variadic mask input whose slots are the layers of a splat map.
 pub const SPLAT_INPUT: &str = "layers";
+/// The variadic path input whose slots are the curves of a USD scene (roads, rivers).
+pub const CURVES_INPUT: &str = "curves";
 
 const FIELD_PORTS: [(&str, FieldKind); 3] = [
     ("height", FieldKind::Height),
@@ -820,6 +876,7 @@ mod tests {
                             normal_strength: 2.5,
                             mesh_max_error: 0.25,
                             mesh_max_triangles: 12_345,
+                            usd_up_axis: UsdUpAxis::Y,
                         };
                         let p = Params::normalize(PARAMS, &s.to_params()).unwrap();
                         let back = Params::from_json(&p.to_json()).unwrap();
@@ -874,6 +931,7 @@ mod tests {
                         normal_strength: ns,
                         mesh_max_error: me,
                         mesh_max_triangles: mt as u32,
+                        usd_up_axis: if m { UsdUpAxis::Y } else { UsdUpAxis::Z },
                     }
                 },
             )
@@ -993,6 +1051,46 @@ mod tests {
         b.run(&Output).unwrap();
         // nothing connected, and PNG cannot hold points
         assert_eq!(b.warnings().len(), 2, "{:?}", b.warnings());
+    }
+
+    #[test]
+    fn usd_scene_layout_writes_a_usda_file_of_height() {
+        let usd = ExportSettings {
+            layout: Layout::UsdScene,
+            usd_up_axis: UsdUpAxis::Y,
+            ..ExportSettings::default()
+        };
+        assert!(usd.problems().is_empty(), "{:?}", usd.problems());
+        assert!(usd.depths().is_empty());
+        assert_eq!(usd.extension(), "usda");
+        assert_eq!(ExportSettings::from_params(&usd.to_params()).unwrap(), usd);
+        let color = ExportSettings {
+            port: Port::Color,
+            ..usd
+        };
+        assert_eq!(
+            color.problems(),
+            vec![
+                "USD scene writes Height (with the colour, points and curves wired in)."
+                    .to_string()
+            ]
+        );
+        let p = usd_params();
+        assert!(!visible(&p, "format"), "Format is not used by a USD scene");
+        assert!(visible(&p, "mesh_error") && visible(&p, "usd_up_axis"));
+    }
+
+    fn usd_params() -> Params {
+        ExportSettings {
+            layout: Layout::UsdScene,
+            ..ExportSettings::default()
+        }
+        .to_params()
+    }
+
+    fn visible(p: &Params, id: &str) -> bool {
+        let spec = PARAMS.iter().find(|s| s.id == id).unwrap();
+        spec.visible_when.is_none_or(|c| c.eval(p))
     }
 
     #[test]

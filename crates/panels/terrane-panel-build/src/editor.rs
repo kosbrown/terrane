@@ -189,6 +189,20 @@ const COMPUTE_CHOICES: [ProfileCompute; 5] = [
     ProfileCompute::GpuPreferred,
 ];
 
+/// The text of the memory budget field: "Auto (7.5 GiB)" when the profile leaves the budget at
+/// Auto (`None`), with `auto_bytes`, the budget a build gets then; else "6.00 GiB".
+pub fn budget_text(budget: Option<u64>, auto_bytes: u64) -> String {
+    match budget {
+        None => auto_budget_text(auto_bytes),
+        Some(bytes) => format!("{:.2} GiB", bytes as f64 / GIB),
+    }
+}
+
+/// The memory budget field at Auto: "Auto (7.5 GiB)", with the budget a build gets then.
+pub fn auto_budget_text(auto_bytes: u64) -> String {
+    format!("Auto ({:.1} GiB)", auto_bytes as f64 / GIB)
+}
+
 /// The profiles saved in the document settings; entries that do not parse are skipped (as the
 /// command does).
 pub fn saved_profiles(settings: &Map<String, Value>) -> Vec<BuildProfile> {
@@ -340,6 +354,18 @@ mod tests {
         }
         assert_eq!(e.profile.on_gpu_failure, Some(OnGpuFailure::Stop));
         assert_eq!(e.metres_per_px(&world()), 16.0);
+    }
+
+    #[test]
+    fn the_memory_budget_reads_auto_with_its_size_never_zero() {
+        let auto = (6 << 30) + (512 << 20);
+        assert_eq!(budget_text(None, auto), "Auto (6.5 GiB)");
+        assert_eq!(budget_text(Some(3 << 30), auto), "3.00 GiB");
+        assert_eq!(
+            ProfileEditor::default().profile.mem_budget,
+            None,
+            "a fresh profile is at Auto"
+        );
     }
 
     #[test]

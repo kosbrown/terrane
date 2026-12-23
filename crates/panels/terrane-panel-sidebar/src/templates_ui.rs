@@ -82,13 +82,14 @@ impl Opener {
             return false;
         };
         let name = job.name.clone();
+        let dir = job.dir.clone();
         self.load = None;
         match r {
             Ok(Ok(loaded)) => {
                 for w in &loaded.report.warnings {
                     app.toast(Status::Warning, w.clone());
                 }
-                app.replace_document(templates::into_document(&name, loaded));
+                app.replace_document(templates::into_document(&name, dir.as_deref(), loaded));
                 self.opened = Some(name);
                 true
             }

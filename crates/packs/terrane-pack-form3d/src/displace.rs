@@ -113,7 +113,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     maskable: true,
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1200.0,
+        ns_per_px: 680.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 6,
     },
     ..NodeSpec::new("form3d.volume_displace", "Volume Displace", "form3d")
