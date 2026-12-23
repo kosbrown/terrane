@@ -135,7 +135,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Halo,
     context_inputs: &["value"],
     cost: NodeCost {
-        ns_per_px: 110.0, // Q1b: measured, docs/perf/final/node-costs.json
+        ns_per_px: 94.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
     ..NodeSpec::new("color.palette_map", "Palette Map", "color")

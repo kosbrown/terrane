@@ -1,0 +1,85 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N05.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 2.169994797000072,
+ "peak_rss_bytes": 36589568,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.59,
+ "load_after": 5.59,
+ "load_max": 5.59,
+ "date_utc": "2026-12-23T10:11:31+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 369.883238,
+     "ns_per_px": 352.7481441497803
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Sketched Range",
+    "type_id": "paint.sketch_height"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 189.069279,
+     "ns_per_px": 180.31051540374756
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Sketched Valley",
+    "type_id": "paint.sketch_height"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 86.396179,
+     "ns_per_px": 82.39381694793701
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Forest Mask",
+    "type_id": "paint.paint_mask"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 12.864296000000001,
+     "ns_per_px": 12.268348693847658
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Snow Mask",
+    "type_id": "paint.paint_mask"
+   }
+  ],
+  "project": "N05 paint nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N05",
+ "res": 1024,
+ "threads": 1
+}

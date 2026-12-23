@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N06.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 238.0135371429999,
+ "peak_rss_bytes": 651046912,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.06,
+ "load_after": 5.73,
+ "load_max": 5.97,
+ "date_utc": "2026-12-23T10:16:00+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 357.262604,
+     "ns_per_px": 340.7121696472168
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 174.574642,
+     "ns_per_px": 166.48735237121582
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6.0734200000000005,
+     "ns_per_px": 5.792064666748048
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 15.338705,
+     "ns_per_px": 14.628129005432129
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "High Ground",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1388.154419,
+     "ns_per_px": 1323.8472166061401
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Rock Layers",
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3264.223972,
+     "ns_per_px": 3113.006565093994
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Rock Joints",
+    "type_id": "surface.rock_joints"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 166.388612,
+     "ns_per_px": 158.68054580688477
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Fine Detail",
+    "type_id": "surface.fine_detail"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 314.82039499999996,
+     "ns_per_px": 300.23612499237055
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Deposit Smooth",
+    "type_id": "surface.deposit_smooth"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 601.279017,
+     "ns_per_px": 573.424355506897
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Step Terraces",
+    "type_id": "surface.step_terraces"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 5928.122184,
+     "ns_per_px": 5653.497871398926
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Style layered_rock",
+    "type_id": "surface.surface_style"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6230.613856,
+     "ns_per_px": 5941.976409912109
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Style jointed_rock",
+    "type_id": "surface.surface_style"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19589.860329,
+     "ns_per_px": 18682.34665775299
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Style weathered",
+    "type_id": "surface.surface_style"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3883.488785,
+     "ns_per_px": 3703.5835123062134
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Style sediment_soft",
+    "type_id": "surface.surface_style"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 6222.892248,
+     "ns_per_px": 5934.612510681152
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Style alpine",
+    "type_id": "surface.surface_style"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 11529.548147,
+     "ns_per_px": 10995.433947563171
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Style desert_rock",
+    "type_id": "surface.surface_style"
+   }
+  ],
+  "project": "N06 surface nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N06",
+ "res": 1024,
+ "threads": 1
+}

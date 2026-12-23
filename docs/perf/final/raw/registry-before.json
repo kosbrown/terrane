@@ -1,0 +1,674 @@
+{
+ "aeolian.snow_cover": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 8,
+  "ns_per_px": 400.0,
+  "pack": "aeolian"
+ },
+ "aeolian.wind_sand": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 8,
+  "ns_per_px": 900.0,
+  "pack": "aeolian"
+ },
+ "basic.band_select": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 12.0,
+  "pack": "basic"
+ },
+ "basic.blur": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 40.0,
+  "pack": "basic"
+ },
+ "basic.clamp": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 2.0,
+  "pack": "basic"
+ },
+ "basic.constant": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 1.0,
+  "pack": "basic"
+ },
+ "basic.convert": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 4.0,
+  "pack": "basic"
+ },
+ "basic.field_math": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 3.0,
+  "pack": "basic"
+ },
+ "basic.frequency_bands": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 10,
+  "ns_per_px": 110.0,
+  "pack": "basic"
+ },
+ "basic.invert": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 2.0,
+  "pack": "basic"
+ },
+ "basic.mask_blend": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 3.0,
+  "pack": "basic"
+ },
+ "basic.mask_morphology": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 4,
+  "ns_per_px": 80.0,
+  "pack": "basic"
+ },
+ "basic.mask_regions": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 2,
+  "ns_per_px": 3.0,
+  "pack": "basic"
+ },
+ "basic.noise": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 50.0,
+  "pack": "basic"
+ },
+ "basic.output": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 1.0,
+  "pack": "basic"
+ },
+ "basic.receive": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "basic"
+ },
+ "basic.remap": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 5.0,
+  "pack": "basic"
+ },
+ "basic.send": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "basic"
+ },
+ "basic.switch": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "basic"
+ },
+ "basic.wire_point": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "basic"
+ },
+ "carto.map_sheet": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 90.0,
+  "pack": "carto"
+ },
+ "color.color_layers": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 8.0,
+  "pack": "color"
+ },
+ "color.lookup_map": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 10.0,
+  "pack": "color"
+ },
+ "color.palette_map": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 12.0,
+  "pack": "color"
+ },
+ "color.photo_gradient": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 10.0,
+  "pack": "color"
+ },
+ "color.water_tint": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 15.0,
+  "pack": "color"
+ },
+ "compose.cliff_boost": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 3,
+  "ns_per_px": 8.0,
+  "pack": "compose"
+ },
+ "compose.detail_transfer": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 10,
+  "ns_per_px": 400.0,
+  "pack": "compose"
+ },
+ "compose.gradient_blend": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 5,
+  "ns_per_px": 15.0,
+  "pack": "compose"
+ },
+ "compose.layer_stack": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 10,
+  "ns_per_px": 60.0,
+  "pack": "compose"
+ },
+ "compose.placement": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 40.0,
+  "pack": "compose"
+ },
+ "compose.point_stamp": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 60.0,
+  "pack": "compose"
+ },
+ "compose.seamless_tile": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 5,
+  "ns_per_px": 12.0,
+  "pack": "compose"
+ },
+ "datamaps.coastal_fetch": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 4,
+  "ns_per_px": 5000.0,
+  "pack": "datamaps"
+ },
+ "datamaps.curvature": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 25.0,
+  "pack": "datamaps"
+ },
+ "datamaps.direction_hue": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 40.0,
+  "pack": "datamaps"
+ },
+ "datamaps.drainage_metrics": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 4,
+  "ns_per_px": 25.0,
+  "pack": "datamaps"
+ },
+ "datamaps.feature_select": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 4,
+  "ns_per_px": 120.0,
+  "pack": "datamaps"
+ },
+ "datamaps.landform_classes": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 12,
+  "ns_per_px": 1200.0,
+  "pack": "datamaps"
+ },
+ "datamaps.map_clusters": {
+  "class": "Global",
+  "default_res": 512,
+  "mem_layers": 3,
+  "ns_per_px": 15.0,
+  "pack": "datamaps"
+ },
+ "datamaps.occlusion": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 6000.0,
+  "pack": "datamaps"
+ },
+ "datamaps.slope": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 15.0,
+  "pack": "datamaps"
+ },
+ "datamaps.soil_cover": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 40.0,
+  "pack": "datamaps"
+ },
+ "datamaps.sun_exposure": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 2700.0,
+  "pack": "datamaps"
+ },
+ "datamaps.sun_shadow": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 4,
+  "ns_per_px": 350.0,
+  "pack": "datamaps"
+ },
+ "datamaps.terrain_metrics": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 100.0,
+  "pack": "datamaps"
+ },
+ "erosion.cut_deepen": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 10,
+  "ns_per_px": 2000.0,
+  "pack": "erosion"
+ },
+ "erosion.debris_settle": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 16000.0,
+  "pack": "erosion"
+ },
+ "erosion.hydraulic_erosion": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 14,
+  "ns_per_px": 9500.0,
+  "pack": "erosion"
+ },
+ "erosion.rill_lines": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 22000.0,
+  "pack": "erosion"
+ },
+ "erosion.talus_apron": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 8,
+  "ns_per_px": 1200.0,
+  "pack": "erosion"
+ },
+ "erosion.thermal_erosion": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 10,
+  "ns_per_px": 1400.0,
+  "pack": "erosion"
+ },
+ "form3d.pattern": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 300.0,
+  "pack": "form3d"
+ },
+ "form3d.sphere_noise": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 1100.0,
+  "pack": "form3d"
+ },
+ "form3d.variant": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 1100.0,
+  "pack": "form3d"
+ },
+ "form3d.volume_displace": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 1200.0,
+  "pack": "form3d"
+ },
+ "ice.ice_carve": {
+  "class": "Global",
+  "default_res": 256,
+  "mem_layers": 8,
+  "ns_per_px": 200.0,
+  "pack": "ice"
+ },
+ "ice.ice_flow": {
+  "class": "Global",
+  "default_res": 256,
+  "mem_layers": 8,
+  "ns_per_px": 300.0,
+  "pack": "ice"
+ },
+ "ice.pack_ice": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 5,
+  "ns_per_px": 150.0,
+  "pack": "ice"
+ },
+ "import.import": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 60.0,
+  "pack": "import"
+ },
+ "landform.landform": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 240.0,
+  "pack": "landform"
+ },
+ "landform.plane": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 2.0,
+  "pack": "landform"
+ },
+ "life.fragment_scatter": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 400.0,
+  "pack": "life"
+ },
+ "life.habitat_layers": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 16,
+  "ns_per_px": 600.0,
+  "pack": "life"
+ },
+ "life.mask_collector": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 20.0,
+  "pack": "life"
+ },
+ "life.mask_split": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 19,
+  "ns_per_px": 40.0,
+  "pack": "life"
+ },
+ "life.plant_cover": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 16,
+  "ns_per_px": 600.0,
+  "pack": "life"
+ },
+ "life.rock_scatter": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 400.0,
+  "pack": "life"
+ },
+ "paint.paint_mask": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 15.0,
+  "pack": "paint"
+ },
+ "paint.sketch_height": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 30.0,
+  "pack": "paint"
+ },
+ "path.contour_surface": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 3,
+  "ns_per_px": 30.0,
+  "pack": "path"
+ },
+ "path.distance_field": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 30.0,
+  "pack": "path"
+ },
+ "path.flatten_area": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 40.0,
+  "pack": "path"
+ },
+ "path.path": {
+  "class": "Vector",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "path"
+ },
+ "path.path_offset": {
+  "class": "Vector",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "path"
+ },
+ "path.path_resample": {
+  "class": "Vector",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "path"
+ },
+ "path.path_roughen": {
+  "class": "Vector",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 0.0,
+  "pack": "path"
+ },
+ "path.profile_sweep": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 2,
+  "ns_per_px": 40.0,
+  "pack": "path"
+ },
+ "path.region_mask": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 1,
+  "ns_per_px": 15.0,
+  "pack": "path"
+ },
+ "render.camera_view": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 0,
+  "ns_per_px": 2.0,
+  "pack": "render"
+ },
+ "render.light_bake": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 24,
+  "ns_per_px": 9000.0,
+  "pack": "render"
+ },
+ "rock.branching_gullies": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 2000.0,
+  "pack": "rock"
+ },
+ "rock.gully_carve": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 8,
+  "ns_per_px": 1500.0,
+  "pack": "rock"
+ },
+ "rock.rock_masses": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 3,
+  "ns_per_px": 150.0,
+  "pack": "rock"
+ },
+ "route.route_grade": {
+  "class": "Pointwise",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 40.0,
+  "pack": "route"
+ },
+ "surface.deposit_smooth": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 60.0,
+  "pack": "surface"
+ },
+ "surface.fine_detail": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 120.0,
+  "pack": "surface"
+ },
+ "surface.rock_joints": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 600.0,
+  "pack": "surface"
+ },
+ "surface.rock_layers": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 150.0,
+  "pack": "surface"
+ },
+ "surface.step_terraces": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 80.0,
+  "pack": "surface"
+ },
+ "surface.surface_style": {
+  "class": "Pull",
+  "default_res": null,
+  "mem_layers": 6,
+  "ns_per_px": 800.0,
+  "pack": "surface"
+ },
+ "water.coastline_shaper": {
+  "class": "Halo",
+  "default_res": null,
+  "mem_layers": 5,
+  "ns_per_px": 250.0,
+  "pack": "water"
+ },
+ "water.river_channel": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 10,
+  "ns_per_px": 150.0,
+  "pack": "water"
+ },
+ "water.water_bodies": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 16,
+  "ns_per_px": 400.0,
+  "pack": "water"
+ },
+ "weather.mineral_staining": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 10,
+  "ns_per_px": 150.0,
+  "pack": "weather"
+ },
+ "weather.pigment_transport": {
+  "class": "Global",
+  "default_res": 1024,
+  "mem_layers": 10,
+  "ns_per_px": 120.0,
+  "pack": "weather"
+ }
+}

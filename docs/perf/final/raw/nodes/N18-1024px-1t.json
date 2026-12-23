@@ -1,0 +1,140 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N18.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "1",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 209.41161229599948,
+ "peak_rss_bytes": 553074688,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.95,
+ "load_after": 6.27,
+ "load_max": 6.62,
+ "date_utc": "2026-12-23T11:13:45+00:00",
+ "stderr_tail": "terrane: threads: 1 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 933.607759,
+     "ns_per_px": 890.357741355896
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 17802.650681,
+     "ns_per_px": 16977.930718421936
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Erosion",
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 107.822144,
+     "ns_per_px": 102.82720947265625
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Rock Colors",
+    "type_id": "color.palette_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1142.245933,
+     "ns_per_px": 1089.3306093215942
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Pigment Transport",
+    "type_id": "weather.pigment_transport"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 195.936477,
+     "ns_per_px": 186.85958576202393
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Pigment Detail",
+    "type_id": "weather.pigment_transport"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 862.356845,
+     "ns_per_px": 822.4075746536255
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Mineral Staining",
+    "type_id": "weather.mineral_staining"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 543.456009,
+     "ns_per_px": 518.2800378799438
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Copper Streaks",
+    "type_id": "weather.mineral_staining"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 124.52144399999999,
+     "ns_per_px": 118.75290298461913
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Lowland",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 270.438603,
+     "ns_per_px": 257.91034984588623
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Salt Flats",
+    "type_id": "weather.mineral_staining"
+   }
+  ],
+  "project": "N18 weather nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 1
+ },
+ "fixture": "N18",
+ "res": 1024,
+ "threads": 1
+}

@@ -1,0 +1,98 @@
+{
+  "cost_formula_inputs": [
+    {
+      "name": "parallel efficiency at 4T, halo filters",
+      "note": "median over 1 kernels; the formula divides by threads, so multiply its threads by this",
+      "unit": "speed-up / threads",
+      "value": 0.5956606284874862
+    },
+    {
+      "name": "threads (C on this machine)",
+      "note": "available_parallelism",
+      "unit": "threads",
+      "value": 4.0
+    }
+  ],
+  "kernels": [
+    {
+      "bytes": 0,
+      "class": "halo filter",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        2.5,
+        3.5
+      ],
+      "group": "blur",
+      "measured_speedup_4_vs_1": 2.382642513949945,
+      "name": "blur_gaussian_sigma16",
+      "note": "separable, row bands through ops::par",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.81,
+          "max_ns": 23560203.0,
+          "mb_per_s": null,
+          "median_ns": 22668499.0,
+          "min_ns": 21390719.0,
+          "ns_per_px": 21.61836528778076,
+          "ns_per_px_per_thread": 21.61836528778076,
+          "runs": 3,
+          "speedup_vs_1": 1.0,
+          "spread": 0.09570479280520515,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.81,
+          "max_ns": 13888323.0,
+          "mb_per_s": null,
+          "median_ns": 13564444.0,
+          "min_ns": 12375410.0,
+          "ns_per_px": 12.93606185913086,
+          "ns_per_px_per_thread": 25.87212371826172,
+          "runs": 3,
+          "speedup_vs_1": 1.6711705249400566,
+          "spread": 0.11153520188516389,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.81,
+          "max_ns": 11098979.0,
+          "mb_per_s": null,
+          "median_ns": 9514016.0,
+          "min_ns": 8765801.0,
+          "ns_per_px": 9.073272705078125,
+          "ns_per_px_per_thread": 36.2930908203125,
+          "runs": 3,
+          "speedup_vs_1": 2.382642513949945,
+          "spread": 0.24523587095081614,
+          "threads": 4
+        }
+      ],
+      "verdict": "within estimate",
+      "what": "ops::blur::gaussian, sigma 16 m at 1 m/px, 1024^2 out"
+    }
+  ],
+  "machine": {
+    "cores": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "date_utc": "2026-12-23T10:44:37Z",
+    "git_commit": "794572b",
+    "kernel": "Linux 6.18.44-fc-v5705",
+    "mem_gb": 16.86849536,
+    "mode": "quick (3 runs per point; smoke test, not a baseline)",
+    "profile": "release (lto thin, codegen-units 4)",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+  },
+  "milestone": "M4-gate",
+  "not_yet_built": [],
+  "package": "Q1a",
+  "schema": 1,
+  "threads_measured": [
+    1,
+    2,
+    4
+  ]
+}

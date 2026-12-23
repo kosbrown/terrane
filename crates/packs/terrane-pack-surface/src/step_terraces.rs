@@ -79,7 +79,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     locality: Locality::Pull,
     primary: Some(("height", "height")),
-    cost: cost(860.0), // Q1b: measured, docs/perf/final/node-costs.json
+    cost: cost(930.0), // Q1b: measured, docs/perf/final/node-costs.json
     // Volume rule: the Output-adjust group (HL18) would break it.
     output_adjust: false,
     ..NodeSpec::new("surface.step_terraces", "Step Terraces", "surface")

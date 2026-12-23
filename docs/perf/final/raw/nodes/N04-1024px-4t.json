@@ -1,0 +1,118 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N04.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 0.6344120530000055,
+ "peak_rss_bytes": 176558080,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 6.69,
+ "load_after": 6.69,
+ "load_max": 6.69,
+ "date_utc": "2026-12-23T10:11:14+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 67.04832300000001,
+     "ns_per_px": 63.942263603210456
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.020277,
+     "ns_per_px": 0.01933765411376953
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Mountain Road Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 120.970487,
+     "ns_per_px": 115.36644649505615
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Mountain Road",
+    "type_id": "route.route_grade"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.004508,
+     "ns_per_px": 0.004299163818359375
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Pass Road Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 91.656378,
+     "ns_per_px": 87.41033363342285
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Pass Road",
+    "type_id": "route.route_grade"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.0032329999999999998,
+     "ns_per_px": 0.003083229064941406
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Ring Road Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 32.700673,
+     "ns_per_px": 31.18579196929932
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Ring Road",
+    "type_id": "route.route_grade"
+   }
+  ],
+  "project": "N04 route nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N04",
+ "res": 1024,
+ "threads": 4
+}

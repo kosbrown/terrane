@@ -1,0 +1,3236 @@
+{
+ "class_kernels": {
+  "Global": [
+   "priority_flood",
+   "route_rho8",
+   "stack_accumulate_d",
+   "mfd_accumulate"
+  ],
+  "Halo": [
+   "blur_gaussian_sigma4",
+   "blur_gaussian_sigma16",
+   "low_pass_sigma64",
+   "gradient_horn"
+  ],
+  "Pointwise": [
+   "fbm8_value",
+   "fbm8_gradient",
+   "fbm8_simplex",
+   "cellular_f1",
+   "warp1_fbm4_gradient",
+   "par_for_rows_mut_sin_exp"
+  ],
+  "Pull": [
+   "blur_gaussian_sigma4",
+   "blur_gaussian_sigma16",
+   "low_pass_sigma64",
+   "gradient_horn"
+  ]
+ },
+ "class_speedup_4_vs_1_m0": {
+  "Global": 1.2469580198612116,
+  "Halo": 2.674697605551316,
+  "Pointwise": 3.9339831151922624,
+  "Pull": 2.674697605551316,
+  "Vector": 1.0
+ },
+ "fit_threads": 4,
+ "method": "becomes a declared one. The build estimate of `terrane plan` (B2,\n`crates/terrane-core/src/build/plan.rs`) is\n`sum over nodes(ns_per_px x (pixels x padding + S^2 [Global nodes: prepare at S])) / threads`.\n`terrane bench` at `--threads 1` gives each node's own single-thread time `t1` in a direct\nrequest of R x R pixels. The machine was shared with up to three other agents during Q1b (2-3\nforeign cores busy most of the time), so 4-thread wall times measure the load, not the node;\nsingle-thread kernel times were a median 1.10x the quiet M0 baseline (0.94x-1.77x). The declared value\nis therefore built from `t1` and the 4-thread speed-up of the node's class measured on the\n**quiet** machine in M0 (`docs/perf/m0/baseline.json`, kernels named in CLASS_KERNELS):\n\n    ns_per_px = t1 / (R^2 + S^2) x 4 / speedup_4(class)   (S^2 only for Global; S = 1.1 x default res)\n\ni.e. the effective CPU cost on the 4-core machine: a class that scales perfectly is charged its\nsingle-thread cost, one that does not is charged more. With several instances of one type the\nmedian is taken. The 4-thread wall times under load are kept next to it\n(`effective_ns_per_px_4t_loaded`) for transparency.",
+ "nodes": {
+  "aeolian.snow_cover": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 6600.0,
+   "declared_before": 400.0,
+   "declared_now": 6600.0,
+   "effective_ns_per_px": 6593.878530355436,
+   "effective_ns_per_px_4t_loaded": 6465.4592514038095,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 11339.508268951831,
+     "fixture": "N13",
+     "label": "Snow Cover",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 3724.070288800546,
+     "speedup_4_vs_1": 1.3136620038444686
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1591.410233855787,
+     "fixture": "N13",
+     "label": "Snow Detail",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 387.07456890813904,
+     "speedup_4_vs_1": 0.9729095884228569
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2055.5724288543424,
+   "measured_over_declared": 16.48469632588859
+  },
+  "aeolian.wind_sand": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 12000.0,
+   "declared_before": 900.0,
+   "declared_now": 12000.0,
+   "effective_ns_per_px": 11567.607419495458,
+   "effective_ns_per_px_4t_loaded": 12014.981584851017,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 12014.981584851017,
+     "fixture": "N13",
+     "label": "Wind Sand",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 3606.080210586479,
+     "speedup_4_vs_1": 1.2005279192880907
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4487.4756170074315,
+     "fixture": "N13",
+     "label": "Dune Detail",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 1187.5964730034048,
+     "speedup_4_vs_1": 1.0585875662498896
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 12913.820018164171,
+     "fixture": "chain-dunes",
+     "label": "Wind Sand",
+     "load_1t": 6.43,
+     "load_4t": 3.64,
+     "one_thread_ns_per_px": 8799.495382869947,
+     "speedup_4_vs_1": 2.725605706287637
+    }
+   ],
+   "measured_one_thread_ns_per_px": 3606.080210586479,
+   "measured_over_declared": 12.852897132772732
+  },
+  "basic.band_select": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 12.0,
+   "declared_before": 12.0,
+   "declared_now": 12.0,
+   "effective_ns_per_px": 16.96638294866324,
+   "effective_ns_per_px_4t_loaded": 42.196922302246094,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 84.73468399047852,
+     "fixture": "N01",
+     "label": "Band Select",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 10.289939880371094,
+     "speedup_4_vs_1": 0.48574866374800457
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 65.20895767211914,
+     "fixture": "N01",
+     "label": "Slope Band",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 18.148822784423828,
+     "speedup_4_vs_1": 1.1132717609552327
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 31.548568725585945,
+     "fixture": "N06",
+     "label": "High Ground",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 14.628129005432129,
+     "speedup_4_vs_1": 1.8546805254678562
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 61.18606567382813,
+     "fixture": "N07",
+     "label": "High Ground",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 12.264493942260742,
+     "speedup_4_vs_1": 0.8017834653818433
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 3.479995727539063,
+     "fixture": "N08",
+     "label": "High Ground",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 1.3510379791259766,
+     "speedup_4_vs_1": 1.5529191239339661
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 34.555789947509766,
+     "fixture": "N15",
+     "label": "Lakes",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 11.344985961914062,
+     "speedup_4_vs_1": 1.3132370556884496
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 51.599857330322266,
+     "fixture": "N15",
+     "label": "Snow",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 11.35390567779541,
+     "speedup_4_vs_1": 0.8801501605023527
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 35.15425109863281,
+     "fixture": "N17",
+     "label": "High Ground",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 5.009776115417481,
+     "speedup_4_vs_1": 0.5700336043412191
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 9.646045684814455,
+     "fixture": "N19",
+     "label": "Marsh",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 4.123546600341798,
+     "speedup_4_vs_1": 1.7099428035400666
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 43.48756790161133,
+     "fixture": "chain-light",
+     "label": "Band Select",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 10.465725898742674,
+     "speedup_4_vs_1": 0.9626407181400357
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 42.196922302246094,
+     "fixture": "chain-light",
+     "label": "Slope Band",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 26.477213859558105,
+     "speedup_4_vs_1": 2.5098715655050277
+    }
+   ],
+   "measured_one_thread_ns_per_px": 11.344985961914062,
+   "measured_over_declared": 1.4138652457219367
+  },
+  "basic.blur": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 12.0,
+   "declared_before": 40.0,
+   "declared_now": 12.0,
+   "effective_ns_per_px": 12.493885648409197,
+   "effective_ns_per_px_4t_loaded": 23.35457992553711,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 49.29294586181641,
+     "fixture": "N01",
+     "label": "Blur",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 7.443490028381348,
+     "speedup_4_vs_1": 0.6040207091089898
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 23.35457992553711,
+     "fixture": "N09",
+     "label": "Drawing Soft",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 12.626398086547852,
+     "speedup_4_vs_1": 2.1625562312497846
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 17.350521087646484,
+     "fixture": "chain-light",
+     "label": "Blur",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 8.354341506958008,
+     "speedup_4_vs_1": 1.9260151242157844
+    }
+   ],
+   "measured_one_thread_ns_per_px": 8.354341506958008,
+   "measured_over_declared": 0.31234714121022994
+  },
+  "basic.clamp": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 2.0,
+   "declared_before": 2.0,
+   "declared_now": 2.0,
+   "effective_ns_per_px": 2.0319837271240777,
+   "effective_ns_per_px_4t_loaded": 6.744968414306641,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 14.16666030883789,
+     "fixture": "N01",
+     "label": "Clamp",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 3.094532012939453,
+     "speedup_4_vs_1": 0.8737506075469107
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 2.077304840087891,
+     "fixture": "N10",
+     "label": "Mesas",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 0.673151969909668,
+     "speedup_4_vs_1": 1.296202573486878
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4.92438507080078,
+     "fixture": "N17",
+     "label": "Depth",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 0.902362823486328,
+     "speedup_4_vs_1": 0.7329750297854671
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 8.5655517578125,
+     "fixture": "chain-light",
+     "label": "Clamp",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 3.1940526962280273,
+     "speedup_4_vs_1": 1.4915805947070644
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1.9984474182128906,
+   "measured_over_declared": 1.0159918635620389
+  },
+  "basic.constant": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 2.0,
+   "declared_before": 1.0,
+   "declared_now": 2.0,
+   "effective_ns_per_px": 1.8577156035046767,
+   "effective_ns_per_px_4t_loaded": 7.996818542480469,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 7.388751983642578,
+     "fixture": "N01",
+     "label": "Constant",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 1.761549949645996,
+     "speedup_4_vs_1": 0.9536386948950316
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 73.12592315673828,
+     "fixture": "N12",
+     "label": "Dam Top",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 6.088340759277343,
+     "speedup_4_vs_1": 0.33303323890913916
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 7.997909545898438,
+     "fixture": "N17",
+     "label": "Sea Level",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 1.8925609588623045,
+     "speedup_4_vs_1": 0.946527813549912
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 7.995727539062499,
+     "fixture": "chain-light",
+     "label": "Constant",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 1.728907585144043,
+     "speedup_4_vs_1": 0.8649157073937804
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1.8270554542541504,
+   "measured_over_declared": 1.8577156035046767
+  },
+  "basic.convert": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 26.0,
+   "declared_before": 4.0,
+   "declared_now": 26.0,
+   "effective_ns_per_px": 25.588300556830546,
+   "effective_ns_per_px_4t_loaded": 100.82094955444336,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 120.56324005126955,
+     "fixture": "N01",
+     "label": "Convert",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 21.556931495666504,
+     "speedup_4_vs_1": 0.7152074375738215
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 81.07865905761719,
+     "fixture": "chain-light",
+     "label": "Convert",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 28.775039672851562,
+     "speedup_4_vs_1": 1.419611029945775
+    }
+   ],
+   "measured_one_thread_ns_per_px": 25.165985584259033,
+   "measured_over_declared": 6.397075139207637
+  },
+  "basic.field_math": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 3.0,
+   "declared_before": 3.0,
+   "declared_now": 3.0,
+   "effective_ns_per_px": 4.083015325970817,
+   "effective_ns_per_px_4t_loaded": 13.0145263671875,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 13.496509552001953,
+     "fixture": "N01",
+     "label": "Field Math",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 3.447673797607422,
+     "speedup_4_vs_1": 1.0217971644664303
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 16.88762664794922,
+     "fixture": "N06",
+     "label": "Terrain",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 5.792064666748048,
+     "speedup_4_vs_1": 1.371907323034387
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 5.983333587646484,
+     "fixture": "N07",
+     "label": "Terrain",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 1.8983850479125974,
+     "speedup_4_vs_1": 1.2691152984230105
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 2.902099609375,
+     "fixture": "N10",
+     "label": "Terrain",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 0.9929466247558594,
+     "speedup_4_vs_1": 1.3685906873054596
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 17.120559692382816,
+     "fixture": "N11",
+     "label": "Terrain",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 5.386747360229492,
+     "speedup_4_vs_1": 1.2585446870936432
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 22.269145965576172,
+     "fixture": "N12",
+     "label": "Dam",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 8.457976341247559,
+     "speedup_4_vs_1": 1.5192277879577363
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 14.539455413818361,
+     "fixture": "N15",
+     "label": "Terrain",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 4.597813606262207,
+     "speedup_4_vs_1": 1.2649204458902705
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 6.2274169921875,
+     "fixture": "N16",
+     "label": "Terrain",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 1.9522142410278318,
+     "speedup_4_vs_1": 1.2539479809859844
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 81.3510856628418,
+     "fixture": "N17",
+     "label": "Terrain",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 10.549729347229002,
+     "speedup_4_vs_1": 0.5187259278113228
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 8.800640106201172,
+     "fixture": "N17",
+     "label": "Water Depth",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 1.7983598709106445,
+     "speedup_4_vs_1": 0.8173768495059677
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 12.532543182373047,
+     "fixture": "N19",
+     "label": "Terrain",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 4.072102546691894,
+     "speedup_4_vs_1": 1.2996891333019411
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 8.418193817138672,
+     "fixture": "chain-light",
+     "label": "Field Math",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 3.95915412902832,
+     "speedup_4_vs_1": 1.8812368615072008
+    }
+   ],
+   "measured_one_thread_ns_per_px": 4.0156283378601065,
+   "measured_over_declared": 1.361005108656939
+  },
+  "basic.invert": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 2.0,
+   "declared_before": 2.0,
+   "declared_now": 2.0,
+   "effective_ns_per_px": 1.7389261577585968,
+   "effective_ns_per_px_4t_loaded": 4.54503059387207,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 4.194770812988281,
+     "fixture": "N01",
+     "label": "Invert",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 1.6551580429077148,
+     "speedup_4_vs_1": 1.5783060545599719
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4.895290374755859,
+     "fixture": "chain-light",
+     "label": "Invert",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 1.7652950286865234,
+     "speedup_4_vs_1": 1.4424435680382397
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1.7102265357971191,
+   "measured_over_declared": 0.8694630788792984
+  },
+  "basic.mask_blend": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 3.0,
+   "declared_before": 3.0,
+   "declared_now": 3.0,
+   "effective_ns_per_px": 2.540311773653742,
+   "effective_ns_per_px_4t_loaded": 10.766233444213867,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 3.9496803283691406,
+     "fixture": "N01",
+     "label": "Mask Blend",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 1.9771747589111326,
+     "speedup_4_vs_1": 2.0023643379032916
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 17.582786560058594,
+     "fixture": "chain-light",
+     "label": "Mask Blend",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 3.019597053527832,
+     "speedup_4_vs_1": 0.6869439137450962
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2.4983859062194824,
+   "measured_over_declared": 0.846770591217914
+  },
+  "basic.noise": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 120.0,
+   "declared_before": 50.0,
+   "declared_now": 120.0,
+   "effective_ns_per_px": 120.00494936319251,
+   "effective_ns_per_px_4t_loaded": 518.2442874908447,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 201.6598777770996,
+     "fixture": "N01",
+     "label": "Noise",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 53.65968036651611,
+     "speedup_4_vs_1": 1.0643600692018207
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 413.83916091918945,
+     "fixture": "N01",
+     "label": "Ridged Noise",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 119.02349758148193,
+     "speedup_4_vs_1": 1.1504324271015396
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 759.279972076416,
+     "fixture": "N01",
+     "label": "Cell Noise",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 105.3987398147583,
+     "speedup_4_vs_1": 0.5552562622007403
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 255.76905441284183,
+     "fixture": "N04",
+     "label": "Hills",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 102.67368125915527,
+     "speedup_4_vs_1": 1.6057248441545657
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 566.092113494873,
+     "fixture": "N06",
+     "label": "Mountains",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 340.7121696472168,
+     "speedup_4_vs_1": 2.4074680535206046
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 566.4755516052246,
+     "fixture": "N06",
+     "label": "Hills",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 166.48735237121582,
+     "speedup_4_vs_1": 1.1756013257725937
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 461.18251037597656,
+     "fixture": "N07",
+     "label": "Mountains",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 117.29581928253174,
+     "speedup_4_vs_1": 1.0173483741775633
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 250.56445312499997,
+     "fixture": "N07",
+     "label": "Hills",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 55.535048484802246,
+     "speedup_4_vs_1": 0.8865590915579279
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 57.48442840576172,
+     "fixture": "N08",
+     "label": "Ridges",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 32.807559967041016,
+     "speedup_4_vs_1": 2.282883269567498
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 705.8702354431152,
+     "fixture": "N08",
+     "label": "Hills",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 102.99877834320068,
+     "speedup_4_vs_1": 0.5836697634858761
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 310.09641265869146,
+     "fixture": "N08",
+     "label": "Domes",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 42.07403945922851,
+     "speedup_4_vs_1": 0.5427220405227638
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 697.4732246398926,
+     "fixture": "N08",
+     "label": "Grit",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 254.1600856781006,
+     "speedup_4_vs_1": 1.4576048324110171
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 257.3913116455078,
+     "fixture": "N10",
+     "label": "Mountains",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 65.02658367156982,
+     "speedup_4_vs_1": 1.0105482311093341
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 215.52071762084958,
+     "fixture": "N10",
+     "label": "Hills",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 32.58586597442627,
+     "speedup_4_vs_1": 0.6047839174654621
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 28.550876617431637,
+     "fixture": "N10",
+     "label": "Mesa Base",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 10.360249519348145,
+     "speedup_4_vs_1": 1.4514790082519191
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1287.0296249389648,
+     "fixture": "N11",
+     "label": "Mountains",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 394.29493618011475,
+     "speedup_4_vs_1": 1.2254416791651195
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1021.7786102294923,
+     "fixture": "N11",
+     "label": "Hills",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 181.15686321258548,
+     "speedup_4_vs_1": 0.7091824448033709
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 899.158519744873,
+     "fixture": "N12",
+     "label": "Hills",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 102.90702438354494,
+     "speedup_4_vs_1": 0.45779257883356866
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 747.110565185547,
+     "fixture": "N12",
+     "label": "Lake Country",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 87.75473117828369,
+     "speedup_4_vs_1": 0.46983531095689735
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 555.7408447265625,
+     "fixture": "N13",
+     "label": "Desert Floor",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 108.36679744720459,
+     "speedup_4_vs_1": 0.7799808020266972
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 941.523048400879,
+     "fixture": "N13",
+     "label": "Mountains",
+     "load_1t": 7.12,
+     "load_4t": 7.68,
+     "one_thread_ns_per_px": 133.87721061706543,
+     "speedup_4_vs_1": 0.5687687023464711
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 326.6974754333496,
+     "fixture": "N14",
+     "label": "Mountains",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 59.9091558456421,
+     "speedup_4_vs_1": 0.7335123207325097
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 158.9412536621094,
+     "fixture": "N14",
+     "label": "Coast",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 54.93457508087158,
+     "speedup_4_vs_1": 1.3825126910765684
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1092.16450881958,
+     "fixture": "N15",
+     "label": "Mountains",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 254.06870460510254,
+     "speedup_4_vs_1": 0.9305144144619824
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 456.12500000000006,
+     "fixture": "N15",
+     "label": "Hills",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 154.88787078857422,
+     "speedup_4_vs_1": 1.3582931940899903
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 577.9249267578126,
+     "fixture": "N16",
+     "label": "Mountains",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 114.87419319152832,
+     "speedup_4_vs_1": 0.7950803841320929
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 299.9956665039062,
+     "fixture": "N16",
+     "label": "Hills",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 60.2439203262329,
+     "speedup_4_vs_1": 0.8032638741526418
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4623.609561920167,
+     "fixture": "N17",
+     "label": "Mountains",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 601.335835456848,
+     "speedup_4_vs_1": 0.5202306357434867
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 2390.697551727295,
+     "fixture": "N17",
+     "label": "Hills",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 300.2224130630493,
+     "speedup_4_vs_1": 0.5023176818768005
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4217.220859527588,
+     "fixture": "N18",
+     "label": "Mountains",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 890.357741355896,
+     "speedup_4_vs_1": 0.8444971425619228
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 423.5676422119141,
+     "fixture": "N18",
+     "label": "Lowland",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 118.75290298461913,
+     "speedup_4_vs_1": 1.1214539653168893
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1007.0077705383303,
+     "fixture": "N19",
+     "label": "Mountains",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 249.79633903503415,
+     "speedup_4_vs_1": 0.9922320218105051
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 491.0564842224121,
+     "fixture": "N19",
+     "label": "Hills",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 125.74740028381348,
+     "speedup_4_vs_1": 1.0243009048780567
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 407.12792968749994,
+     "fixture": "chain-canyon",
+     "label": "Plateau",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 157.16788291931152,
+     "speedup_4_vs_1": 1.544162131445506
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 701.3814735412598,
+     "fixture": "chain-dunes",
+     "label": "Desert Floor",
+     "load_1t": 6.43,
+     "load_4t": 3.64,
+     "one_thread_ns_per_px": 330.2766971588135,
+     "speedup_4_vs_1": 1.883578107595307
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 117.28940963745117,
+     "fixture": "chain-light",
+     "label": "Noise",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 64.34186744689941,
+     "speedup_4_vs_1": 2.194294187200161
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 342.69920730590826,
+     "fixture": "chain-light",
+     "label": "Ridged Noise",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 150.23143768310547,
+     "speedup_4_vs_1": 1.7535078515545248
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 545.4320907592772,
+     "fixture": "chain-light",
+     "label": "Cell Noise",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 122.01935958862305,
+     "speedup_4_vs_1": 0.8948454750344014
+    }
+   ],
+   "measured_one_thread_ns_per_px": 118.02436113357544,
+   "measured_over_declared": 2.40009898726385
+  },
+  "basic.output": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 3.0,
+   "declared_before": 1.0,
+   "declared_now": 3.0,
+   "effective_ns_per_px": 3.195439872314128,
+   "effective_ns_per_px_4t_loaded": 14.610836029052734,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 15.811714172363281,
+     "fixture": "N01",
+     "label": "Output",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 3.072244644165039,
+     "speedup_4_vs_1": 0.7772072302027577
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 13.271324157714846,
+     "fixture": "chain-canyon",
+     "label": "Output",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 2.6268892288208003,
+     "speedup_4_vs_1": 0.7917489461045967
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 13.409957885742188,
+     "fixture": "chain-dunes",
+     "label": "Output",
+     "load_1t": 6.43,
+     "load_4t": 3.64,
+     "one_thread_ns_per_px": 3.2131586074829097,
+     "speedup_4_vs_1": 0.9584395819465541
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 25.453990936279297,
+     "fixture": "chain-light",
+     "label": "Output",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 6.142240524291992,
+     "speedup_4_vs_1": 0.965230252445407
+    }
+   ],
+   "measured_one_thread_ns_per_px": 3.1427016258239746,
+   "measured_over_declared": 3.195439872314128
+  },
+  "basic.remap": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 15.0,
+   "declared_before": 5.0,
+   "declared_now": 15.0,
+   "effective_ns_per_px": 14.839311688474828,
+   "effective_ns_per_px_4t_loaded": 53.144477844238274,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 72.26622772216795,
+     "fixture": "N01",
+     "label": "Remap",
+     "load_1t": 7.21,
+     "load_4t": 9.84,
+     "one_thread_ns_per_px": 13.875396728515625,
+     "speedup_4_vs_1": 0.7680155539243286
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 34.022727966308594,
+     "fixture": "chain-light",
+     "label": "Remap",
+     "load_1t": 5.2,
+     "load_4t": 5.19,
+     "one_thread_ns_per_px": 15.313404083251953,
+     "speedup_4_vs_1": 1.800373456051641
+    }
+   ],
+   "measured_one_thread_ns_per_px": 14.594400405883789,
+   "measured_over_declared": 2.9678623376949655
+  },
+  "carto.map_sheet": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 90.0,
+   "declared_before": 90.0,
+   "declared_now": 90.0,
+   "effective_ns_per_px": 109.29307849868678,
+   "effective_ns_per_px_4t_loaded": 184.96242141723633,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 186.76747131347656,
+     "fixture": "N19",
+     "label": "Topographic Map",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 72.52866268157958,
+     "speedup_4_vs_1": 1.5533467829597614
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 133.43339157104492,
+     "fixture": "N19",
+     "label": "Hypsometric Map",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 65.24672412872313,
+     "speedup_4_vs_1": 1.955933919104
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 191.46054077148438,
+     "fixture": "N19",
+     "label": "Ink Map",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 73.08148384094238,
+     "speedup_4_vs_1": 1.5268207965247103
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 182.78468322753906,
+     "fixture": "N19",
+     "label": "Nautical Map",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 78.90046501159668,
+     "speedup_4_vs_1": 1.726631873489698
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 184.96242141723633,
+     "fixture": "N19",
+     "label": "Blueprint Map",
+     "load_1t": 6.49,
+     "load_4t": 5.34,
+     "one_thread_ns_per_px": 79.87218475341798,
+     "speedup_4_vs_1": 1.727317022374899
+    }
+   ],
+   "measured_one_thread_ns_per_px": 73.08148384094238,
+   "measured_over_declared": 1.2143675388742976
+  },
+  "color.color_layers": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 22.0,
+   "declared_before": 8.0,
+   "declared_now": 22.0,
+   "effective_ns_per_px": 21.936721198072767,
+   "effective_ns_per_px_4t_loaded": 101.79825973510742,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 101.79825973510742,
+     "fixture": "N17",
+     "label": "Layers",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 21.57467269897461,
+     "speedup_4_vs_1": 0.8477422995290792
+    }
+   ],
+   "measured_one_thread_ns_per_px": 21.57467269897461,
+   "measured_over_declared": 2.742090149759096
+  },
+  "color.lookup_map": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 22.0,
+   "declared_before": 10.0,
+   "declared_now": 22.0,
+   "effective_ns_per_px": 21.949485070879824,
+   "effective_ns_per_px_4t_loaded": 171.17460250854495,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 171.17460250854495,
+     "fixture": "N17",
+     "label": "Height Flow Lookup",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 21.587225914001465,
+     "speedup_4_vs_1": 0.5044492722084479
+    }
+   ],
+   "measured_one_thread_ns_per_px": 21.587225914001465,
+   "measured_over_declared": 2.1949485070879824
+  },
+  "color.palette_map": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 94.0,
+   "declared_before": 12.0,
+   "declared_now": 94.0,
+   "effective_ns_per_px": 93.75952519360328,
+   "effective_ns_per_px_4t_loaded": 197.33440017700192,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 313.0648193359375,
+     "fixture": "N17",
+     "label": "Natural Colors",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 72.88888740539552,
+     "speedup_4_vs_1": 0.931294516707498
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 151.35559082031247,
+     "fixture": "N17",
+     "label": "Height Colors",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 15.882355690002443,
+     "speedup_4_vs_1": 0.41973621466967237
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 280.5290756225586,
+     "fixture": "N18",
+     "label": "Rock Colors",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 102.82720947265625,
+     "speedup_4_vs_1": 1.466189688102155
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 197.33440017700192,
+     "fixture": "chain-canyon",
+     "label": "Canyon Colour",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 62.69459438323974,
+     "speedup_4_vs_1": 1.2708295021446827
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 30.936386108398438,
+     "fixture": "chain-dunes",
+     "label": "Sand Colour",
+     "load_1t": 6.43,
+     "load_4t": 3.64,
+     "one_thread_ns_per_px": 14.927164077758789,
+     "speedup_4_vs_1": 1.9300462601488475
+    }
+   ],
+   "measured_one_thread_ns_per_px": 62.69459438323974,
+   "measured_over_declared": 7.813293766133607
+  },
+  "color.photo_gradient": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 31.0,
+   "declared_before": 10.0,
+   "declared_now": 31.0,
+   "effective_ns_per_px": 30.804029838404045,
+   "effective_ns_per_px_4t_loaded": 198.38689041137695,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 198.38689041137695,
+     "fixture": "N17",
+     "label": "Photo Colors",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 30.295633316040036,
+     "speedup_4_vs_1": 0.6108394209560667
+    }
+   ],
+   "measured_one_thread_ns_per_px": 30.295633316040036,
+   "measured_over_declared": 3.0804029838404046
+  },
+  "color.water_tint": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 7.0,
+   "declared_before": 15.0,
+   "declared_now": 7.0,
+   "effective_ns_per_px": 6.960507446654942,
+   "effective_ns_per_px_4t_loaded": 37.37587356567383,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 37.37587356567383,
+     "fixture": "N17",
+     "label": "Water",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 6.845629692077638,
+     "speedup_4_vs_1": 0.7326255189780709
+    }
+   ],
+   "measured_one_thread_ns_per_px": 6.845629692077638,
+   "measured_over_declared": 0.46403382977699614
+  },
+  "compose.detail_transfer": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 400.0,
+   "declared_before": 400.0,
+   "declared_now": 400.0,
+   "effective_ns_per_px": 467.3727075461346,
+   "effective_ns_per_px_4t_loaded": 642.1370697021484,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 589.2152290344238,
+     "fixture": "N08",
+     "label": "Detail Transfer",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 275.9615707397461,
+     "speedup_4_vs_1": 1.8734177742960103
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 695.058910369873,
+     "fixture": "N08",
+     "label": "Detail Replace",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 349.0787601470947,
+     "speedup_4_vs_1": 2.0089161073344632
+    }
+   ],
+   "measured_one_thread_ns_per_px": 312.5201654434204,
+   "measured_over_declared": 1.1684317688653365
+  },
+  "compose.layer_stack": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 540.0,
+   "declared_before": 60.0,
+   "declared_now": 540.0,
+   "effective_ns_per_px": 539.3865277303523,
+   "effective_ns_per_px_4t_loaded": 590.4287414550781,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 590.4287414550781,
+     "fixture": "N08",
+     "label": "Layer Stack",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 360.67396354675293,
+     "speedup_4_vs_1": 2.443471587496858
+    }
+   ],
+   "measured_one_thread_ns_per_px": 360.67396354675293,
+   "measured_over_declared": 8.989775462172538
+  },
+  "compose.placement": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 210.0,
+   "declared_before": 40.0,
+   "declared_now": 210.0,
+   "effective_ns_per_px": 210.42521124702364,
+   "effective_ns_per_px_4t_loaded": 234.34213638305664,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 244.80946350097656,
+     "fixture": "N08",
+     "label": "Placement",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 160.7175464630127,
+     "speedup_4_vs_1": 2.626002184141408
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 223.87480926513672,
+     "fixture": "N08",
+     "label": "Placement Cut",
+     "load_1t": 8.22,
+     "load_4t": 6.3,
+     "one_thread_ns_per_px": 120.69435787200928,
+     "speedup_4_vs_1": 2.156461609382233
+    }
+   ],
+   "measured_one_thread_ns_per_px": 140.705952167511,
+   "measured_over_declared": 5.260630281175591
+  },
+  "datamaps.curvature": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 25.0,
+   "declared_before": 25.0,
+   "declared_now": 25.0,
+   "effective_ns_per_px": 30.119572014198237,
+   "effective_ns_per_px_4t_loaded": 103.8810977935791,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 96.48371887207031,
+     "fixture": "N16",
+     "label": "Curvature",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 16.119547843933105,
+     "speedup_4_vs_1": 0.6682805361309233
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 111.27847671508789,
+     "fixture": "N16",
+     "label": "Ridge Crests",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 24.160825729370117,
+     "speedup_4_vs_1": 0.8684815408187279
+    }
+   ],
+   "measured_one_thread_ns_per_px": 20.14018678665161,
+   "measured_over_declared": 1.2047828805679295
+  },
+  "datamaps.direction_hue": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 61.0,
+   "declared_before": 40.0,
+   "declared_now": 61.0,
+   "effective_ns_per_px": 60.938810079317484,
+   "effective_ns_per_px_4t_loaded": 172.25255966186523,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 172.25255966186523,
+     "fixture": "N16",
+     "label": "Direction Hue",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 40.74822235107422,
+     "speedup_4_vs_1": 0.946243642035014
+    }
+   ],
+   "measured_one_thread_ns_per_px": 40.74822235107422,
+   "measured_over_declared": 1.523470251982937
+  },
+  "datamaps.occlusion": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 11000.0,
+   "declared_before": 6000.0,
+   "declared_now": 11000.0,
+   "effective_ns_per_px": 11009.925791831714,
+   "effective_ns_per_px_4t_loaded": 22598.232166290287,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 22598.232166290287,
+     "fixture": "N16",
+     "label": "Occlusion",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 7362.05553817749,
+     "speedup_4_vs_1": 1.3031206129759914
+    }
+   ],
+   "measured_one_thread_ns_per_px": 7362.05553817749,
+   "measured_over_declared": 1.8349876319719525
+  },
+  "datamaps.slope": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 25.0,
+   "declared_before": 15.0,
+   "declared_now": 25.0,
+   "effective_ns_per_px": 24.638679190714672,
+   "effective_ns_per_px_4t_loaded": 75.96893692016602,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 75.96893692016602,
+     "fixture": "N16",
+     "label": "Slope",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 16.47525405883789,
+     "speedup_4_vs_1": 0.8674731924260756
+    }
+   ],
+   "measured_one_thread_ns_per_px": 16.47525405883789,
+   "measured_over_declared": 1.6425786127143114
+  },
+  "datamaps.soil_cover": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 25.0,
+   "declared_before": 40.0,
+   "declared_now": 25.0,
+   "effective_ns_per_px": 24.79485058633996,
+   "effective_ns_per_px_4t_loaded": 87.1444149017334,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 154.1493148803711,
+     "fixture": "N16",
+     "label": "Soil Cover",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 29.802805900573727,
+     "speedup_4_vs_1": 0.7733490330126332
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 20.139514923095703,
+     "fixture": "N16",
+     "label": "Soil from Slope",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 3.356557846069336,
+     "speedup_4_vs_1": 0.6666611105355044
+    }
+   ],
+   "measured_one_thread_ns_per_px": 16.579681873321533,
+   "measured_over_declared": 0.6198712646584991
+  },
+  "datamaps.sun_exposure": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 2700.0,
+   "declared_before": 2700.0,
+   "declared_now": 2700.0,
+   "effective_ns_per_px": 3749.85552833976,
+   "effective_ns_per_px_4t_loaded": 10795.980865478516,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 10795.980865478516,
+     "fixture": "N16",
+     "label": "Sun Exposure",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 2507.43240070343,
+     "speedup_4_vs_1": 0.9290243960032406
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2507.43240070343,
+   "measured_over_declared": 1.3888353808665779
+  },
+  "datamaps.sun_shadow": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 530.0,
+   "declared_before": 350.0,
+   "declared_now": 530.0,
+   "effective_ns_per_px": 532.8635079424317,
+   "effective_ns_per_px_4t_loaded": 1394.2830123901367,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1204.016700744629,
+     "fixture": "N16",
+     "label": "Sun Shadow",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 326.45757198333735,
+     "speedup_4_vs_1": 1.0845616070987667
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1584.5493240356445,
+     "fixture": "N16",
+     "label": "Morning Shadow",
+     "load_1t": 5.88,
+     "load_4t": 7.64,
+     "one_thread_ns_per_px": 386.16680240631104,
+     "speedup_4_vs_1": 0.9748306260932126
+    }
+   ],
+   "measured_one_thread_ns_per_px": 356.3121871948242,
+   "measured_over_declared": 1.522467165549805
+  },
+  "erosion.cut_deepen": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 8700.0,
+   "declared_before": 2000.0,
+   "declared_now": 8700.0,
+   "effective_ns_per_px": 8708.405434928323,
+   "effective_ns_per_px_4t_loaded": 12154.861633162693,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 12154.861633162693,
+     "fixture": "N11",
+     "label": "Cut Deepen",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 2714.7539993217088,
+     "speedup_4_vs_1": 0.8933886970510352
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2714.7539993217088,
+   "measured_over_declared": 4.354202717464162
+  },
+  "erosion.debris_settle": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 16000.0,
+   "declared_before": 16000.0,
+   "declared_now": 16000.0,
+   "effective_ns_per_px": 17726.108939537236,
+   "effective_ns_per_px_4t_loaded": 34057.11160659791,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 34057.11160659791,
+     "fixture": "N11",
+     "label": "Debris Settle",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 11852.995284080505,
+     "speedup_4_vs_1": 1.392131596008185
+    }
+   ],
+   "measured_one_thread_ns_per_px": 11852.995284080505,
+   "measured_over_declared": 1.1078818087210773
+  },
+  "erosion.hydraulic_erosion": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 9500.0,
+   "declared_before": 9500.0,
+   "declared_now": 9500.0,
+   "effective_ns_per_px": 8965.845969248452,
+   "effective_ns_per_px_4t_loaded": 11572.33659476716,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 11546.815451022187,
+     "fixture": "N11",
+     "label": "Hydraulic Erosion",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 3022.547733945544,
+     "speedup_4_vs_1": 1.0470584714083992
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 5521.571729841276,
+     "fixture": "N11",
+     "label": "River Detail",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 1837.605006015139,
+     "speedup_4_vs_1": 1.3312187876389052
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 11597.857738512133,
+     "fixture": "N17",
+     "label": "Erosion",
+     "load_1t": 7.05,
+     "load_4t": 6.41,
+     "one_thread_ns_per_px": 2567.4690341517935,
+     "speedup_4_vs_1": 0.8854976813954848
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 34666.05430879205,
+     "fixture": "N18",
+     "label": "Erosion",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 7682.321592046125,
+     "speedup_4_vs_1": 0.8864373803392703
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2795.0083840486686,
+   "measured_over_declared": 0.9437732599208897
+  },
+  "erosion.rill_lines": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 22000.0,
+   "declared_before": 22000.0,
+   "declared_now": 22000.0,
+   "effective_ns_per_px": 21070.091445650152,
+   "effective_ns_per_px_4t_loaded": 43867.15839767455,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 43867.15839767455,
+     "fixture": "N11",
+     "label": "Rill Lines",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 14089.030784606932,
+     "speedup_4_vs_1": 1.284699652244063
+    }
+   ],
+   "measured_one_thread_ns_per_px": 14089.030784606932,
+   "measured_over_declared": 0.9577314293477341
+  },
+  "erosion.talus_apron": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 5700.0,
+   "declared_before": 1200.0,
+   "declared_now": 5700.0,
+   "effective_ns_per_px": 5676.765945497005,
+   "effective_ns_per_px_4t_loaded": 6162.891638225021,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 6162.891638225021,
+     "fixture": "N11",
+     "label": "Talus Apron",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 1769.672205653126,
+     "speedup_4_vs_1": 1.1485986186593478
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1769.672205653126,
+   "measured_over_declared": 4.7306382879141715
+  },
+  "erosion.thermal_erosion": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 8100.0,
+   "declared_before": 1400.0,
+   "declared_now": 8100.0,
+   "effective_ns_per_px": 8126.540070831998,
+   "effective_ns_per_px_4t_loaded": 8003.6279445320215,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 8003.6279445320215,
+     "fixture": "N11",
+     "label": "Thermal Erosion",
+     "load_1t": 6.53,
+     "load_4t": 8.38,
+     "one_thread_ns_per_px": 2533.3635787618646,
+     "speedup_4_vs_1": 1.266107618354562
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2533.3635787618646,
+   "measured_over_declared": 5.804671479165712
+  },
+  "form3d.pattern": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 110.0,
+   "declared_before": 300.0,
+   "declared_now": 110.0,
+   "effective_ns_per_px": 114.44827205033793,
+   "effective_ns_per_px_4t_loaded": 348.64048957824707,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 396.5762176513672,
+     "fixture": "N10",
+     "label": "Masonry",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 107.28328514099123,
+     "speedup_4_vs_1": 1.082094995775109
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 643.6822738647461,
+     "fixture": "N10",
+     "label": "Wood Planks",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 201.98707962036136,
+     "speedup_4_vs_1": 1.2551974029522766
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 485.7182655334473,
+     "fixture": "N10",
+     "label": "Wood Rings",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 168.51808643341062,
+     "speedup_4_vs_1": 1.3877846347683311
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1607.4091873168945,
+     "fixture": "N10",
+     "label": "Cracked Cells",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 501.1034421920776,
+     "speedup_4_vs_1": 1.2469841435422553
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 300.7047615051269,
+     "fixture": "N10",
+     "label": "Hex Tiles",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 115.60033321380617,
+     "speedup_4_vs_1": 1.537725344090838
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 241.12314224243164,
+     "fixture": "N10",
+     "label": "Stripes",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 97.6179428100586,
+     "speedup_4_vs_1": 1.6193873703240134
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 243.99322509765622,
+     "fixture": "N10",
+     "label": "Studs",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 100.92316818237303,
+     "speedup_4_vs_1": 1.6545241064292568
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 272.4929618835449,
+     "fixture": "N10",
+     "label": "Weave",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 109.51845169067383,
+     "speedup_4_vs_1": 1.607651822397947
+    }
+   ],
+   "measured_one_thread_ns_per_px": 112.55939245223999,
+   "measured_over_declared": 0.3814942401677931
+  },
+  "form3d.sphere_noise": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 1100.0,
+   "declared_before": 1100.0,
+   "declared_now": 1100.0,
+   "effective_ns_per_px": 1157.340370394477,
+   "effective_ns_per_px_4t_loaded": 3148.773811340332,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1797.555778503418,
+     "fixture": "N10",
+     "label": "Planet",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 616.5739660263062,
+     "speedup_4_vs_1": 1.3720274461572348
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4499.991844177246,
+     "fixture": "N10",
+     "label": "Ridged Planet",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 1659.9047718048098,
+     "speedup_4_vs_1": 1.4754735824267233
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1138.2393689155579,
+   "measured_over_declared": 1.0521276094495247
+  },
+  "form3d.variant": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 180.0,
+   "declared_before": 1100.0,
+   "declared_now": 180.0,
+   "effective_ns_per_px": 180.32175904231536,
+   "effective_ns_per_px_4t_loaded": 383.78772735595703,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 370.8389129638672,
+     "fixture": "N10",
+     "label": "Variant",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 118.6480016708374,
+     "speedup_4_vs_1": 1.279779413897677
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 396.7365417480469,
+     "fixture": "N10",
+     "label": "Variant B",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 122.50508689880371,
+     "speedup_4_vs_1": 1.2351278393367888
+    }
+   ],
+   "measured_one_thread_ns_per_px": 120.57654428482056,
+   "measured_over_declared": 0.16392887185665034
+  },
+  "form3d.volume_displace": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 680.0,
+   "declared_before": 1200.0,
+   "declared_now": 680.0,
+   "effective_ns_per_px": 676.8547241733255,
+   "effective_ns_per_px_4t_loaded": 1457.2004432678223,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 883.5753364562988,
+     "fixture": "N10",
+     "label": "Volume Displace",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 320.2998695373535,
+     "speedup_4_vs_1": 1.450017248430498
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1457.2004432678223,
+     "fixture": "N10",
+     "label": "Cliff Bulges",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 452.59542751312256,
+     "speedup_4_vs_1": 1.242369722309888
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 3905.1725158691406,
+     "fixture": "N10",
+     "label": "Rock Cells",
+     "load_1t": 3.87,
+     "load_4t": 4.85,
+     "one_thread_ns_per_px": 1374.285813331604,
+     "speedup_4_vs_1": 1.407656955227486
+    }
+   ],
+   "measured_one_thread_ns_per_px": 452.59542751312256,
+   "measured_over_declared": 0.5640456034777712
+  },
+  "ice.ice_carve": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 24000.0,
+   "declared_before": 200.0,
+   "declared_now": 24000.0,
+   "effective_ns_per_px": 23689.551738062873,
+   "effective_ns_per_px_4t_loaded": 42966.61589742746,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 42966.61589742746,
+     "fixture": "N14",
+     "label": "Ice Carve",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 7384.969131673651,
+     "speedup_4_vs_1": 0.6875076360962196
+    }
+   ],
+   "measured_one_thread_ns_per_px": 7384.969131673651,
+   "measured_over_declared": 118.44775869031437
+  },
+  "ice.ice_flow": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 6100.0,
+   "declared_before": 300.0,
+   "declared_now": 6100.0,
+   "effective_ns_per_px": 6147.81650210805,
+   "effective_ns_per_px_4t_loaded": 10455.923719034854,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 16293.112592237207,
+     "fixture": "N14",
+     "label": "Ice Flow",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 2892.9717033426127,
+     "speedup_4_vs_1": 0.7102318079409722
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 4618.7348458325005,
+     "fixture": "N14",
+     "label": "Valley Glacier",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 940.0628426267546,
+     "speedup_4_vs_1": 0.8141301668139501
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1916.5172729846836,
+   "measured_over_declared": 20.492721673693502
+  },
+  "ice.pack_ice": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 150.0,
+   "declared_before": 150.0,
+   "declared_now": 150.0,
+   "effective_ns_per_px": 153.11064737720628,
+   "effective_ns_per_px_4t_loaded": 475.5302314758301,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 475.5302314758301,
+     "fixture": "N14",
+     "label": "Pack Ice",
+     "load_1t": 7.04,
+     "load_4t": 7.1,
+     "one_thread_ns_per_px": 150.58367538452148,
+     "speedup_4_vs_1": 1.2666591136986438
+    }
+   ],
+   "measured_one_thread_ns_per_px": 150.58367538452148,
+   "measured_over_declared": 1.020737649181375
+  },
+  "import.import": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 180.0,
+   "declared_before": 60.0,
+   "declared_now": 180.0,
+   "effective_ns_per_px": 182.3119205289915,
+   "effective_ns_per_px_4t_loaded": 306.6137275695801,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 397.8433494567871,
+     "fixture": "N09",
+     "label": "Heightmap PNG",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 199.95798587799072,
+     "speedup_4_vs_1": 2.010419288405973
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 306.6137275695801,
+     "fixture": "N09",
+     "label": "Heightmap WebP",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 184.7166471481323,
+     "speedup_4_vs_1": 2.409763562933945
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 309.6524772644043,
+     "fixture": "N09",
+     "label": "Heightmap WebP Terraced",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 179.30300426483154,
+     "speedup_4_vs_1": 2.316183688874277
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 842.5949249267578,
+     "fixture": "N09",
+     "label": "Drawing SVG",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 326.13350582122797,
+     "speedup_4_vs_1": 1.5482338958999877
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 64.09285736083984,
+     "fixture": "N09",
+     "label": "Volcano OBJ",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 25.744665145874023,
+     "speedup_4_vs_1": 1.6067104014996705
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 51.7867088317871,
+     "fixture": "N09",
+     "label": "Pyramid OBJ",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 11.278398513793945,
+     "speedup_4_vs_1": 0.8711423273047366
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 53.298480987548835,
+     "fixture": "N09",
+     "label": "Pyramid Y-up",
+     "load_1t": 5.33,
+     "load_4t": 4.43,
+     "one_thread_ns_per_px": 14.188544273376465,
+     "speedup_4_vs_1": 1.064836671551002
+    }
+   ],
+   "measured_one_thread_ns_per_px": 179.30300426483154,
+   "measured_over_declared": 3.038532008816525
+  },
+  "landform.landform": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 240.0,
+   "declared_before": 240.0,
+   "declared_now": 240.0,
+   "effective_ns_per_px": 187.62497974887415,
+   "effective_ns_per_px_4t_loaded": 552.1662940979004,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 752.0265769958497,
+     "fixture": "N02",
+     "label": "Peak",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 122.42077827453613,
+     "speedup_4_vs_1": 0.6511513396963988
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 652.6719093322755,
+     "fixture": "N02",
+     "label": "Range",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 125.46002101898195,
+     "speedup_4_vs_1": 0.7689010004878897
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 605.3726692199706,
+     "fixture": "N02",
+     "label": "Cone",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 117.01373958587646,
+     "speedup_4_vs_1": 0.7731683013483246
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 583.010181427002,
+     "fixture": "N02",
+     "label": "Tableland",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 119.64599132537842,
+     "speedup_4_vs_1": 0.8208844039912134
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 510.5770797729492,
+     "fixture": "N02",
+     "label": "Gorge",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 126.04309558868408,
+     "speedup_4_vs_1": 0.9874559637086313
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 519.5058479309082,
+     "fixture": "N02",
+     "label": "Basin",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 132.07857990264893,
+     "speedup_4_vs_1": 1.0169554812804706
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 552.1662940979004,
+     "fixture": "N02",
+     "label": "Impact",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 133.80260467529297,
+     "speedup_4_vs_1": 0.9692920854134529
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 629.6307716369628,
+     "fixture": "N02",
+     "label": "Rolling",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 164.89844703674314,
+     "speedup_4_vs_1": 1.0475882340250138
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 539.2869110107423,
+     "fixture": "N02",
+     "label": "Isle",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 133.211856842041,
+     "speedup_4_vs_1": 0.9880592621272613
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1220.8435440063477,
+     "fixture": "N02",
+     "label": "Scarp",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 301.0683183670044,
+     "speedup_4_vs_1": 0.9864271956716479
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 420.45348358154297,
+     "fixture": "N02",
+     "label": "Dome",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 106.63290786743164,
+     "speedup_4_vs_1": 1.0144561720274219
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 387.8665962219238,
+     "fixture": "N02",
+     "label": "Spire",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 96.87231540679932,
+     "speedup_4_vs_1": 0.999027153669839
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 453.0813102722168,
+     "fixture": "N02",
+     "label": "Custom",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 112.3183822631836,
+     "speedup_4_vs_1": 0.9915958104358914
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 717.5710067749023,
+     "fixture": "N02",
+     "label": "Hills",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 179.55809116363525,
+     "speedup_4_vs_1": 1.0009216619308674
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 483.61344146728516,
+     "fixture": "N02",
+     "label": "Peak on hills",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 118.63584899902344,
+     "speedup_4_vs_1": 0.9812452576924394
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 456.7074966430664,
+     "fixture": "N02",
+     "label": "Tableland on plane",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 114.60226535797119,
+     "speedup_4_vs_1": 1.0037257211701698
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 276.21186447143555,
+     "fixture": "N02",
+     "label": "Hexagon dome",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 68.32227230072021,
+     "speedup_4_vs_1": 0.9894183572666302
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1028.311782836914,
+     "fixture": "N02",
+     "label": "Twisted peak",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 253.34160804748532,
+     "speedup_4_vs_1": 0.9854661291483586
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 2302.5324592590337,
+     "fixture": "chain-canyon",
+     "label": "Canyon",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 552.7663564682007,
+     "speedup_4_vs_1": 0.9602754640793791
+    }
+   ],
+   "measured_one_thread_ns_per_px": 125.46002101898195,
+   "measured_over_declared": 0.7817707489536423
+  },
+  "landform.plane": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 1.0,
+   "declared_before": 2.0,
+   "declared_now": 1.0,
+   "effective_ns_per_px": 0.8894702046606396,
+   "effective_ns_per_px_4t_loaded": 3.4104537963867188,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 3.4104537963867188,
+     "fixture": "N02",
+     "label": "Plane",
+     "load_1t": 10.95,
+     "load_4t": 11.65,
+     "one_thread_ns_per_px": 0.8747901916503906,
+     "speedup_4_vs_1": 1.0260103128530362
+    }
+   ],
+   "measured_one_thread_ns_per_px": 0.8747901916503906,
+   "measured_over_declared": 0.4447351023303198
+  },
+  "life.fragment_scatter": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 650.0,
+   "declared_before": 400.0,
+   "declared_now": 650.0,
+   "effective_ns_per_px": 653.7262711049866,
+   "effective_ns_per_px_4t_loaded": 2449.5056285858154,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 4042.7642173767094,
+     "fixture": "N15",
+     "label": "Fragment Scatter",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 594.0711431503296,
+     "speedup_4_vs_1": 0.5877870795401605
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 856.2470397949219,
+     "fixture": "N15",
+     "label": "Big Blocks",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 280.18890285491943,
+     "speedup_4_vs_1": 1.3089161881226565
+    }
+   ],
+   "measured_one_thread_ns_per_px": 437.1300230026245,
+   "measured_over_declared": 1.6343156777624666
+  },
+  "life.habitat_layers": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 600.0,
+   "declared_before": 600.0,
+   "declared_now": 600.0,
+   "effective_ns_per_px": 536.218841474286,
+   "effective_ns_per_px_4t_loaded": 1061.403938293457,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1061.403938293457,
+     "fixture": "N15",
+     "label": "Habitat Layers",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 358.55581283569336,
+     "speedup_4_vs_1": 1.3512511114748091
+    }
+   ],
+   "measured_one_thread_ns_per_px": 358.55581283569336,
+   "measured_over_declared": 0.89369806912381
+  },
+  "life.mask_collector": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 8.0,
+   "declared_before": 20.0,
+   "declared_now": 8.0,
+   "effective_ns_per_px": 8.341469661864654,
+   "effective_ns_per_px_4t_loaded": 43.55472183227539,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 43.55472183227539,
+     "fixture": "N15",
+     "label": "Mask Collector",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 8.203800201416014,
+     "speedup_4_vs_1": 0.7534246443366557
+    }
+   ],
+   "measured_one_thread_ns_per_px": 8.203800201416014,
+   "measured_over_declared": 0.41707348309323267
+  },
+  "life.mask_split": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 17.0,
+   "declared_before": 40.0,
+   "declared_now": 17.0,
+   "effective_ns_per_px": 16.70091327695818,
+   "effective_ns_per_px_4t_loaded": 71.0125961303711,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 71.0125961303711,
+     "fixture": "N15",
+     "label": "Mask Split",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 16.425277709960938,
+     "speedup_4_vs_1": 0.9252036176683914
+    }
+   ],
+   "measured_one_thread_ns_per_px": 16.425277709960938,
+   "measured_over_declared": 0.41752283192395445
+  },
+  "life.plant_cover": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 1400.0,
+   "declared_before": 600.0,
+   "declared_now": 600.0,
+   "effective_ns_per_px": 1427.0382884311794,
+   "effective_ns_per_px_4t_loaded": 3322.994140625,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 3828.9896697998047,
+     "fixture": "N15",
+     "label": "Plant Cover",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 954.2239732742308,
+     "speedup_4_vs_1": 0.9968415227655828
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 3322.994140625,
+     "fixture": "N15",
+     "label": "Boreal Cover",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 1078.2060861587524,
+     "speedup_4_vs_1": 1.2978729910802187
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 2474.6959877014156,
+     "fixture": "N15",
+     "label": "Alpine Cover",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 857.5259962081909,
+     "speedup_4_vs_1": 1.3860708555230514
+    }
+   ],
+   "measured_one_thread_ns_per_px": 954.2239732742308,
+   "measured_over_declared": 2.3783971473852987
+  },
+  "life.rock_scatter": {
+   "class": "Halo",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 650.0,
+   "declared_before": 400.0,
+   "declared_now": 650.0,
+   "effective_ns_per_px": 646.6607157922178,
+   "effective_ns_per_px_4t_loaded": 1455.4018325805664,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1318.7347869873047,
+     "fixture": "N15",
+     "label": "Rock Scatter",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 445.45069122314453,
+     "speedup_4_vs_1": 1.3511456454130313
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1592.0688781738281,
+     "fixture": "N15",
+     "label": "Channel Rocks",
+     "load_1t": 6.6,
+     "load_4t": 6.13,
+     "one_thread_ns_per_px": 419.36024284362793,
+     "speedup_4_vs_1": 1.0536233666589911
+    }
+   ],
+   "measured_one_thread_ns_per_px": 432.40546703338623,
+   "measured_over_declared": 1.6166517894805446
+  },
+  "paint.paint_mask": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 48.0,
+   "declared_before": 15.0,
+   "declared_now": 48.0,
+   "effective_ns_per_px": 48.125354313910584,
+   "effective_ns_per_px_4t_loaded": 119.04089736938477,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 208.57322692871094,
+     "fixture": "N05",
+     "label": "Forest Mask",
+     "load_1t": 5.59,
+     "load_4t": 5.25,
+     "one_thread_ns_per_px": 82.39381694793701,
+     "speedup_4_vs_1": 1.5801417691274195
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 29.508567810058594,
+     "fixture": "N05",
+     "label": "Snow Mask",
+     "load_1t": 5.59,
+     "load_4t": 5.25,
+     "one_thread_ns_per_px": 12.268348693847658,
+     "speedup_4_vs_1": 1.6630219091372835
+    }
+   ],
+   "measured_one_thread_ns_per_px": 47.331082820892334,
+   "measured_over_declared": 3.2083569542607058
+  },
+  "paint.sketch_height": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 270.0,
+   "declared_before": 30.0,
+   "declared_now": 270.0,
+   "effective_ns_per_px": 271.0020068438835,
+   "effective_ns_per_px_4t_loaded": 637.5240364074707,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 835.9373893737793,
+     "fixture": "N05",
+     "label": "Sketched Range",
+     "load_1t": 5.59,
+     "load_4t": 5.25,
+     "one_thread_ns_per_px": 352.7481441497803,
+     "speedup_4_vs_1": 1.6879165766901865
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 439.1106834411621,
+     "fixture": "N05",
+     "label": "Sketched Valley",
+     "load_1t": 5.59,
+     "load_4t": 5.25,
+     "one_thread_ns_per_px": 180.31051540374756,
+     "speedup_4_vs_1": 1.6425062946837454
+    }
+   ],
+   "measured_one_thread_ns_per_px": 266.5293297767639,
+   "measured_over_declared": 9.03340022812945
+  },
+  "path.contour_surface": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 6800.0,
+   "declared_before": 30.0,
+   "declared_now": 6800.0,
+   "effective_ns_per_px": 6848.01175862569,
+   "effective_ns_per_px_4t_loaded": 9884.254591928886,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 9884.254591928886,
+     "fixture": "N03",
+     "label": "Contour Surface",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 2134.795795630546,
+     "speedup_4_vs_1": 0.8639177697319697
+    }
+   ],
+   "measured_one_thread_ns_per_px": 2134.795795630546,
+   "measured_over_declared": 228.26705862085635
+  },
+  "path.distance_field": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 19.0,
+   "declared_before": 30.0,
+   "declared_now": 19.0,
+   "effective_ns_per_px": 19.031004172144293,
+   "effective_ns_per_px_4t_loaded": 58.90951156616212,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 58.90951156616212,
+     "fixture": "N03",
+     "label": "Road Distance",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 18.71691226959229,
+     "speedup_4_vs_1": 1.2708923752369636
+    }
+   ],
+   "measured_one_thread_ns_per_px": 18.71691226959229,
+   "measured_over_declared": 0.6343668057381431
+  },
+  "path.flatten_area": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 40.0,
+   "declared_before": 40.0,
+   "declared_now": 40.0,
+   "effective_ns_per_px": 37.55774809738101,
+   "effective_ns_per_px_4t_loaded": 222.6050262451172,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 370.606014251709,
+     "fixture": "N03",
+     "label": "Lake Flatten",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 55.32903575897216,
+     "speedup_4_vs_1": 0.5971736413472629
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 74.60403823852539,
+     "fixture": "N03",
+     "label": "Terrace Flatten",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 18.546737670898438,
+     "speedup_4_vs_1": 0.9944093166431807
+    }
+   ],
+   "measured_one_thread_ns_per_px": 36.9378867149353,
+   "measured_over_declared": 0.9389437024345252
+  },
+  "path.path": {
+   "class": "Vector",
+   "class_speedup_4_vs_1_m0": 1.0,
+   "declared_after": 0.0,
+   "declared_before": 0.0,
+   "declared_now": 0.0,
+   "effective_ns_per_px": 0.092437744140625,
+   "effective_ns_per_px_4t_loaded": 0.028772354125976566,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 0.17496871948242188,
+     "fixture": "N03",
+     "label": "Contour Lines",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.04581737518310547,
+     "speedup_4_vs_1": 1.0474415156866594
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.013542175292968748,
+     "fixture": "N03",
+     "label": "Ridge Line",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.14043521881103516,
+     "speedup_4_vs_1": 41.48084507042254
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.012298583984375,
+     "fixture": "N03",
+     "label": "River Line",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.031064987182617188,
+     "speedup_4_vs_1": 10.103598014888338
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.01439666748046875,
+     "fixture": "N03",
+     "label": "Lake Shore",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.01389312744140625,
+     "speedup_4_vs_1": 3.860095389507154
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.006626129150390625,
+     "fixture": "N03",
+     "label": "Terrace Area",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.015111923217773436,
+     "speedup_4_vs_1": 9.122625215889464
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.04034805297851563,
+     "fixture": "N03",
+     "label": "Road Line",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.01384735107421875,
+     "speedup_4_vs_1": 1.3727900160726103
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.07735061645507812,
+     "fixture": "N04",
+     "label": "Mountain Road Line",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 0.012707710266113281,
+     "speedup_4_vs_1": 0.6571484933668689
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.0171966552734375,
+     "fixture": "N04",
+     "label": "Pass Road Line",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 0.013642311096191406,
+     "speedup_4_vs_1": 3.1732475598935226
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.012332916259765623,
+     "fixture": "N04",
+     "label": "Ring Road Line",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 0.015893936157226562,
+     "speedup_4_vs_1": 5.154964429322611
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.18480300903320312,
+     "fixture": "N12",
+     "label": "River Guide",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 0.03353404998779297,
+     "speedup_4_vs_1": 0.7258334193415212
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.1717071533203125,
+     "fixture": "N12",
+     "label": "Dam Wall",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 0.030324935913085938,
+     "speedup_4_vs_1": 0.7064338398649248
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 0.18130874633789062,
+     "fixture": "N12",
+     "label": "Lake Shape",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 0.03358745574951172,
+     "speedup_4_vs_1": 0.7410002314376486
+    }
+   ],
+   "measured_one_thread_ns_per_px": 0.02310943603515625,
+   "measured_over_declared": null
+  },
+  "path.path_offset": {
+   "class": "Vector",
+   "class_speedup_4_vs_1_m0": 1.0,
+   "declared_after": 0.0,
+   "declared_before": 0.0,
+   "declared_now": 0.0,
+   "effective_ns_per_px": 0.07832336425781249,
+   "effective_ns_per_px_4t_loaded": 0.07415771484375,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 0.07415771484375,
+     "fixture": "N03",
+     "label": "Road Edges",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.01958084106445312,
+     "speedup_4_vs_1": 1.056172839506173
+    }
+   ],
+   "measured_one_thread_ns_per_px": 0.01958084106445312,
+   "measured_over_declared": null
+  },
+  "path.path_resample": {
+   "class": "Vector",
+   "class_speedup_4_vs_1_m0": 1.0,
+   "declared_after": 0.0,
+   "declared_before": 0.0,
+   "declared_now": 0.0,
+   "effective_ns_per_px": 0.18427276611328125,
+   "effective_ns_per_px_4t_loaded": 0.15765762329101562,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 0.15765762329101562,
+     "fixture": "N03",
+     "label": "Road Resample",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 0.04606819152832031,
+     "speedup_4_vs_1": 1.1688160855573568
+    }
+   ],
+   "measured_one_thread_ns_per_px": 0.04606819152832031,
+   "measured_over_declared": null
+  },
+  "path.profile_sweep": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 40.0,
+   "declared_before": 40.0,
+   "declared_now": 40.0,
+   "effective_ns_per_px": 58.09019407940632,
+   "effective_ns_per_px_4t_loaded": 315.2074565887451,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 439.0671043395996,
+     "fixture": "N03",
+     "label": "Ridge Sweep",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 80.80084705352783,
+     "speedup_4_vs_1": 0.7361138764887459
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 191.34780883789062,
+     "fixture": "N03",
+     "label": "River Channel",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 33.462074279785156,
+     "speedup_4_vs_1": 0.6995026383214901
+    }
+   ],
+   "measured_one_thread_ns_per_px": 57.131460666656494,
+   "measured_over_declared": 1.452254851985158
+  },
+  "path.region_mask": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 15.0,
+   "declared_before": 15.0,
+   "declared_now": 15.0,
+   "effective_ns_per_px": 15.800646191512751,
+   "effective_ns_per_px_4t_loaded": 152.08432006835938,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 45.552085876464844,
+     "fixture": "N03",
+     "label": "Lake Mask",
+     "load_1t": 11.15,
+     "load_4t": 10.03,
+     "one_thread_ns_per_px": 9.488946914672852,
+     "speedup_4_vs_1": 0.8332392892309203
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 258.6165542602539,
+     "fixture": "N12",
+     "label": "Dam Mask",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 21.59079074859619,
+     "speedup_4_vs_1": 0.3339429033899927
+    }
+   ],
+   "measured_one_thread_ns_per_px": 15.539868831634521,
+   "measured_over_declared": 1.0533764127675167
+  },
+  "rock.gully_carve": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 1500.0,
+   "declared_before": 1500.0,
+   "declared_now": 1500.0,
+   "effective_ns_per_px": 1647.5070266707544,
+   "effective_ns_per_px_4t_loaded": 3279.322494506836,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 3325.4800720214844,
+     "fixture": "N07",
+     "label": "Gully Carve",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 1179.262113571167,
+     "speedup_4_vs_1": 1.4184563888898245
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 3233.164916992187,
+     "fixture": "N07",
+     "label": "Outcrop Gullies",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 1024.0294361114502,
+     "speedup_4_vs_1": 1.2669065295488913
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 3820.70352935791,
+     "fixture": "N07",
+     "label": "Masked Gullies",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 1185.9438877105713,
+     "speedup_4_vs_1": 1.2415973954512776
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 658.4917755126953,
+     "fixture": "chain-canyon",
+     "label": "Gully Carve",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 256.82790660858154,
+     "speedup_4_vs_1": 1.5600978852537246
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1101.6457748413086,
+   "measured_over_declared": 1.0983380177805029
+  },
+  "rock.rock_masses": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 370.0,
+   "declared_before": 150.0,
+   "declared_now": 370.0,
+   "effective_ns_per_px": 370.76181375248433,
+   "effective_ns_per_px_4t_loaded": 1031.4283542633057,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 348.3289222717285,
+     "fixture": "N07",
+     "label": "Rock Masses",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 97.53847885131836,
+     "speedup_4_vs_1": 1.1200732711506443
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1714.5277862548828,
+     "fixture": "N07",
+     "label": "Outcrop Masses",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 398.29938888549805,
+     "speedup_4_vs_1": 0.9292340248518705
+    }
+   ],
+   "measured_one_thread_ns_per_px": 247.9189338684082,
+   "measured_over_declared": 2.4717454250165622
+  },
+  "route.route_grade": {
+   "class": "Pointwise",
+   "class_speedup_4_vs_1_m0": 3.9339831151922624,
+   "declared_after": 110.0,
+   "declared_before": 40.0,
+   "declared_now": 110.0,
+   "effective_ns_per_px": 106.04431875601831,
+   "effective_ns_per_px_4t_loaded": 349.6413345336914,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 461.4657859802246,
+     "fixture": "N04",
+     "label": "Mountain Road",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 159.14745235443115,
+     "speedup_4_vs_1": 1.3794951408272003
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 349.6413345336914,
+     "fixture": "N04",
+     "label": "Pass Road",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 104.29413986206055,
+     "speedup_4_vs_1": 1.1931557234347618
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 124.74316787719728,
+     "fixture": "N04",
+     "label": "Ring Road",
+     "load_1t": 8.68,
+     "load_4t": 6.69,
+     "one_thread_ns_per_px": 56.17309856414795,
+     "speedup_4_vs_1": 1.8012400845695133
+    }
+   ],
+   "measured_one_thread_ns_per_px": 104.29413986206055,
+   "measured_over_declared": 2.6511079689004577
+  },
+  "surface.deposit_smooth": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 450.0,
+   "declared_before": 60.0,
+   "declared_now": 450.0,
+   "effective_ns_per_px": 449.00197221432825,
+   "effective_ns_per_px_4t_loaded": 1014.8529930114746,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1014.8529930114746,
+     "fixture": "N06",
+     "label": "Deposit Smooth",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 300.23612499237055,
+     "speedup_4_vs_1": 1.1833679441647995
+    }
+   ],
+   "measured_one_thread_ns_per_px": 300.23612499237055,
+   "measured_over_declared": 7.483366203572137
+  },
+  "surface.fine_detail": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 240.0,
+   "declared_before": 120.0,
+   "declared_now": 240.0,
+   "effective_ns_per_px": 237.30614702393933,
+   "effective_ns_per_px_4t_loaded": 584.6367950439453,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 584.6367950439453,
+     "fixture": "N06",
+     "label": "Fine Detail",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 158.68054580688477,
+     "speedup_4_vs_1": 1.0856692370514056
+    }
+   ],
+   "measured_one_thread_ns_per_px": 158.68054580688477,
+   "measured_over_declared": 1.9775512251994944
+  },
+  "surface.rock_joints": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 4700.0,
+   "declared_before": 600.0,
+   "declared_now": 4700.0,
+   "effective_ns_per_px": 4700.993696488536,
+   "effective_ns_per_px_4t_loaded": 9706.46487236023,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 6507.101013183594,
+     "fixture": "N06",
+     "label": "Rock Joints",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 3113.006565093994,
+     "speedup_4_vs_1": 1.913605803129193
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 9693.38634109497,
+     "fixture": "N07",
+     "label": "Sandstone Joints",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 3168.1408700942993,
+     "speedup_4_vs_1": 1.3073412153864177
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 9719.54340362549,
+     "fixture": "N07",
+     "label": "Limestone Joints",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 3118.727421760559,
+     "speedup_4_vs_1": 1.2834872142645062
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 16163.247070312502,
+     "fixture": "N07",
+     "label": "Layer Joints",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 4700.904462814331,
+     "speedup_4_vs_1": 1.163356457366445
+    }
+   ],
+   "measured_one_thread_ns_per_px": 3143.434145927429,
+   "measured_over_declared": 7.83498949414756
+  },
+  "surface.rock_layers": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 5000.0,
+   "declared_before": 150.0,
+   "declared_now": 5000.0,
+   "effective_ns_per_px": 5038.616370949271,
+   "effective_ns_per_px_4t_loaded": 10417.321269989014,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1743.178310394287,
+     "fixture": "N06",
+     "label": "Rock Layers",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 1323.8472166061401,
+     "speedup_4_vs_1": 3.0377780831995342
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 10417.321269989014,
+     "fixture": "N07",
+     "label": "Sandstone Layers",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 3369.193785667419,
+     "speedup_4_vs_1": 1.293689115789734
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 11410.151233673096,
+     "fixture": "N07",
+     "label": "Limestone Layers",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 3602.9943084716797,
+     "speedup_4_vs_1": 1.26308380482765
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 11155.351222991943,
+     "fixture": "N07",
+     "label": "Tilted Layers",
+     "load_1t": 4.94,
+     "load_4t": 10.59,
+     "one_thread_ns_per_px": 3454.3021106719975,
+     "speedup_4_vs_1": 1.238617069645443
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 6191.872005462647,
+     "fixture": "chain-canyon",
+     "label": "Rock Layers",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 2941.7538957595825,
+     "speedup_4_vs_1": 1.9003970968161377
+    }
+   ],
+   "measured_one_thread_ns_per_px": 3369.193785667419,
+   "measured_over_declared": 33.59077580632847
+  },
+  "surface.step_terraces": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 930.0,
+   "declared_before": 80.0,
+   "declared_now": 930.0,
+   "effective_ns_per_px": 934.185695800587,
+   "effective_ns_per_px_4t_loaded": 1463.1877975463867,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1311.1692962646484,
+     "fixture": "N06",
+     "label": "Step Terraces",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 573.424355506897,
+     "speedup_4_vs_1": 1.7493526034830396
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1615.206298828125,
+     "fixture": "chain-canyon",
+     "label": "Step Terraces",
+     "load_1t": 4.2,
+     "load_4t": 4.61,
+     "one_thread_ns_per_px": 675.907766342163,
+     "speedup_4_vs_1": 1.6738611453720853
+    }
+   ],
+   "measured_one_thread_ns_per_px": 624.66606092453,
+   "measured_over_declared": 11.677321197507338
+  },
+  "surface.surface_style": {
+   "class": "Pull",
+   "class_speedup_4_vs_1_m0": 2.674697605551316,
+   "declared_after": 8900.0,
+   "declared_before": 800.0,
+   "declared_now": 8900.0,
+   "effective_ns_per_px": 8880.69656617891,
+   "effective_ns_per_px_4t_loaded": 16551.059448242188,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 15208.556686401365,
+     "fixture": "N06",
+     "label": "Style layered_rock",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 5653.497871398926,
+     "speedup_4_vs_1": 1.486925548024939
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 9529.792854309082,
+     "fixture": "N06",
+     "label": "Style jointed_rock",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 5941.976409912109,
+     "speedup_4_vs_1": 2.4940631977012298
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 42982.31988906861,
+     "fixture": "N06",
+     "label": "Style weathered",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 18682.34665775299,
+     "speedup_4_vs_1": 1.7386075675737866
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 10578.223838806152,
+     "fixture": "N06",
+     "label": "Style sediment_soft",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 3703.5835123062134,
+     "speedup_4_vs_1": 1.40045571685471
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 17893.562210083008,
+     "fixture": "N06",
+     "label": "Style alpine",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 5934.612510681152,
+     "speedup_4_vs_1": 1.3266475263012756
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 23439.46291732788,
+     "fixture": "N06",
+     "label": "Style desert_rock",
+     "load_1t": 5.97,
+     "load_4t": 9.85,
+     "one_thread_ns_per_px": 10995.433947563171,
+     "speedup_4_vs_1": 1.8763969100050795
+    }
+   ],
+   "measured_one_thread_ns_per_px": 5938.294460296631,
+   "measured_over_declared": 11.100870707723638
+  },
+  "water.river_channel": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 3900.0,
+   "declared_before": 150.0,
+   "declared_now": 3900.0,
+   "effective_ns_per_px": 3946.4531547953256,
+   "effective_ns_per_px_4t_loaded": 4744.8687782114985,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 4744.8687782114985,
+     "fixture": "N12",
+     "label": "River Channel",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 1230.2653528446526,
+     "speedup_4_vs_1": 1.0371332994446951
+    }
+   ],
+   "measured_one_thread_ns_per_px": 1230.2653528446526,
+   "measured_over_declared": 26.309687698635503
+  },
+  "water.water_bodies": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 1300.0,
+   "declared_before": 400.0,
+   "declared_now": 1300.0,
+   "effective_ns_per_px": 1306.5514825403127,
+   "effective_ns_per_px_4t_loaded": 1671.8167490549217,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1658.1352371975308,
+     "fixture": "N12",
+     "label": "Water Bodies",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 402.45734383078184,
+     "speedup_4_vs_1": 0.9708673570220684
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 1685.4982609123126,
+     "fixture": "N12",
+     "label": "Fine Lakes",
+     "load_1t": 7.51,
+     "load_4t": 7.52,
+     "one_thread_ns_per_px": 412.15008092681745,
+     "speedup_4_vs_1": 0.9781085877922704
+    }
+   ],
+   "measured_one_thread_ns_per_px": 407.3037123787997,
+   "measured_over_declared": 3.266378706350782
+  },
+  "weather.mineral_staining": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 750.0,
+   "declared_before": 150.0,
+   "declared_now": 750.0,
+   "effective_ns_per_px": 752.2814738235389,
+   "effective_ns_per_px_4t_loaded": 788.9372674588165,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 1180.9722278991976,
+     "fixture": "N18",
+     "label": "Mineral Staining",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 372.1301242776586,
+     "speedup_4_vs_1": 1.2604195610582027
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 788.9372674588165,
+     "fixture": "N18",
+     "label": "Copper Streaks",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 234.5158542443185,
+     "speedup_4_vs_1": 1.1890215555398922
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 401.54713591838856,
+     "fixture": "N18",
+     "label": "Salt Flats",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 116.70151576736934,
+     "speedup_4_vs_1": 1.1625187214991173
+    }
+   ],
+   "measured_one_thread_ns_per_px": 234.5158542443185,
+   "measured_over_declared": 5.01520982549026
+  },
+  "weather.pigment_transport": {
+   "class": "Global",
+   "class_speedup_4_vs_1_m0": 1.2469580198612116,
+   "declared_after": 930.0,
+   "declared_before": 120.0,
+   "declared_now": 930.0,
+   "effective_ns_per_px": 926.1925702983028,
+   "effective_ns_per_px_4t_loaded": 1164.2172688272744,
+   "instances": [
+    {
+     "effective_ns_per_px_4t_loaded": 2089.5782867707817,
+     "fixture": "N18",
+     "label": "Pigment Transport",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 492.90977797357203,
+     "speedup_4_vs_1": 0.9435583841853774
+    },
+    {
+     "effective_ns_per_px_4t_loaded": 238.85625088376702,
+     "fixture": "N18",
+     "label": "Pigment Detail",
+     "load_1t": 6.62,
+     "load_4t": 8.62,
+     "one_thread_ns_per_px": 84.5518487610968,
+     "speedup_4_vs_1": 1.4159453386420553
+    }
+   ],
+   "measured_one_thread_ns_per_px": 288.7308133673344,
+   "measured_over_declared": 7.718271419152524
+  }
+ },
+ "not_applied": [
+  "life.plant_cover"
+ ],
+ "not_measured": [
+  "basic.frequency_bands",
+  "basic.mask_morphology",
+  "basic.mask_regions",
+  "basic.receive",
+  "basic.send",
+  "basic.switch",
+  "basic.wire_point",
+  "compose.cliff_boost",
+  "compose.gradient_blend",
+  "compose.point_stamp",
+  "compose.seamless_tile",
+  "datamaps.coastal_fetch",
+  "datamaps.drainage_metrics",
+  "datamaps.feature_select",
+  "datamaps.landform_classes",
+  "datamaps.map_clusters",
+  "datamaps.terrain_metrics",
+  "path.path_roughen",
+  "render.camera_view",
+  "render.light_bake",
+  "rock.branching_gullies",
+  "water.coastline_shaper"
+ ],
+ "rewrite_factor": 1.5
+}

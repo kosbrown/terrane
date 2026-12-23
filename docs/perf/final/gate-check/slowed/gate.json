@@ -1,0 +1,48 @@
+{
+  "baseline_machine": {
+    "cores": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "date_utc": "2026-12-23T10:38:58Z",
+    "git_commit": "794572b",
+    "kernel": "Linux 6.18.44-fc-v5705",
+    "mem_gb": 16.86849536,
+    "mode": "full (median of 7-40 runs per point, at least 1.5 s per point; a point during which other processes used more than 0.5 cores was timed again, up to 2 attempts)",
+    "profile": "release (lto thin, codegen-units 4)",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+  },
+  "current_machine": {
+    "cores": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "date_utc": "2026-12-23T10:50:09Z",
+    "git_commit": "ca1a4ee",
+    "kernel": "Linux 6.18.44-fc-v5705",
+    "mem_gb": 16.86849536,
+    "mode": "quick (3 runs per point; smoke test, not a baseline)",
+    "profile": "release (lto thin, codegen-units 4)",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+  },
+  "kernels": [
+    {
+      "name": "blur_gaussian_sigma16",
+      "ratios": [
+        {
+          "ratio": 3.3860525508135813,
+          "threads": 1
+        },
+        {
+          "ratio": 1.790970971103929,
+          "threads": 2
+        },
+        {
+          "ratio": 0.8893135894428716,
+          "threads": 4
+        }
+      ],
+      "regressed": true,
+      "slowdown": 1.790970971103929
+    }
+  ],
+  "not_in_baseline": [],
+  "passed": false,
+  "tolerance": 0.25
+}

@@ -68,7 +68,7 @@ Speed (4 cores, shared machine, release build): `prepare` 2.5 s at S 512 and 10 
 Limits:
 
 - The slab model is serial in its avalanche step and costs about 10 s at S 1024; S 2048 is
-  slow (expect around 40 s).
+  slow (estimate: around 40 s, not measured).
 - Sand leaves a row on one side and comes back on the other (periodic rows); sand does not
   leave the world.
 - Crest orientation is perpendicular to the wind within about 15° (measured 3° to 13° on

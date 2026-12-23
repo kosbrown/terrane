@@ -1,0 +1,347 @@
+{
+ "graph": "mountain",
+ "res": 65536,
+ "tile": 2048,
+ "threads": 4,
+ "plan": {
+  "blocks": 256,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 150499410738,
+   "live_scratch": 939524096,
+   "output": 42949672960,
+   "peak": 13751420304,
+   "peak_worker": 1002014608,
+   "prepare": 11695124736,
+   "refine": 20791332864,
+   "scratch": 86758404914,
+   "tile_cache": 1054280960
+  },
+  "context_res": 8192,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "667ab7d5d0aa9b691113b4188f2e05d503fc18d856b72c79b09bec411760991d",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Noise",
+    "materialised": true,
+    "ns_per_px": 50.0,
+    "padding": 1.54302978515625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Landform",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 1.54302978515625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 2,
+    "label": "Hydraulic Erosion",
+    "materialised": true,
+    "ns_per_px": 9500.0,
+    "padding": 1.1707916259765625,
+    "refine_levels": [
+     36048
+    ],
+    "sim_res": 9012,
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 3,
+    "label": "Thermal Erosion",
+    "materialised": true,
+    "ns_per_px": 1400.0,
+    "padding": 1.0235748291015625,
+    "refine_levels": [
+     36048
+    ],
+    "sim_res": 9012,
+    "type_id": "erosion.thermal_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 4,
+    "label": "Snow Cover",
+    "materialised": true,
+    "ns_per_px": 400.0,
+    "padding": 1.0019540786743164,
+    "refine_levels": [
+     36048
+    ],
+    "sim_res": 9012,
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 5,
+    "label": "Palette Map",
+    "materialised": false,
+    "ns_per_px": 12.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "color.palette_map"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 6,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 7,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n6-height"
+    ],
+    "node": 6
+   },
+   {
+    "label": "Output",
+    "layers": [
+     "n7-color"
+    ],
+    "node": 7
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 11384557568,
+   "needed": 165549351811,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "Mountain Range",
+  "region_px": [
+   65536,
+   65536
+  ],
+  "res": 65536,
+  "seconds": {
+   "cpu": 15594.010212776002,
+   "disk": 216.896012285,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 15810.906225061002
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 1024,
+  "workers": 1
+ },
+ "plan_after": {
+  "blocks": 256,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 118065623858,
+   "live_scratch": 939524096,
+   "output": 25769803776,
+   "peak": 5245562688,
+   "peak_worker": 1002014608,
+   "prepare": 183223296,
+   "refine": 5537415168,
+   "scratch": 86758404914,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "a3fe9753bb533aaf05e7b6237b73018f031944866491085eb68e482ff3a07d72",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Noise",
+    "materialised": true,
+    "ns_per_px": 120.0,
+    "padding": 1.54302978515625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Landform",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 1.54302978515625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 2,
+    "label": "Hydraulic Erosion",
+    "materialised": true,
+    "ns_per_px": 9500.0,
+    "padding": 1.1707916259765625,
+    "refine_levels": [
+     4512,
+     18048
+    ],
+    "sim_res": 1128,
+    "type_id": "erosion.hydraulic_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 3,
+    "label": "Thermal Erosion",
+    "materialised": true,
+    "ns_per_px": 8100.0,
+    "padding": 1.0235748291015625,
+    "refine_levels": [
+     4512,
+     18048
+    ],
+    "sim_res": 1128,
+    "type_id": "erosion.thermal_erosion"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 4,
+    "label": "Snow Cover",
+    "materialised": true,
+    "ns_per_px": 6600.0,
+    "padding": 1.0019540786743164,
+    "refine_levels": [
+     4512,
+     18048
+    ],
+    "sim_res": 1128,
+    "type_id": "aeolian.snow_cover"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 5,
+    "label": "Palette Map",
+    "materialised": false,
+    "ns_per_px": 94.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "color.palette_map"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 6,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 7,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n6-height"
+    ],
+    "node": 6
+   },
+   {
+    "label": "Output",
+    "layers": [
+     "n7-color"
+    ],
+    "node": 7
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35001339904,
+   "needed": 129872186243,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "Mountain Range",
+  "region_px": [
+   65536,
+   65536
+  ],
+  "res": 65536,
+  "seconds": {
+   "cpu": 28690.674079620007,
+   "disk": 216.896012285,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 28907.570091905007
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 1024,
+  "workers": 4
+ }
+}

@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N07.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 83.93488724400004,
+ "peak_rss_bytes": 603623424,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 5.62,
+ "load_after": 10.59,
+ "load_max": 10.59,
+ "date_utc": "2026-12-23T10:49:30+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 120.896228,
+     "ns_per_px": 115.29562759399414
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Mountains",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 65.683968,
+     "ns_per_px": 62.64111328124999
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Hills",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1.568495,
+     "ns_per_px": 1.495833396911621
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Terrain",
+    "type_id": "basic.field_math"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 16.03956,
+     "ns_per_px": 15.296516418457033
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "High Ground",
+    "type_id": "basic.band_select"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 91.312337,
+     "ns_per_px": 87.08223056793213
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "Rock Masses",
+    "type_id": "rock.rock_masses"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 871.754648,
+     "ns_per_px": 831.3700180053711
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "Gully Carve",
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 449.453172,
+     "ns_per_px": 428.6319465637207
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Outcrop Masses",
+    "type_id": "rock.rock_masses"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 847.5547839999999,
+     "ns_per_px": 808.2912292480468
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Outcrop Gullies",
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 1001.574506,
+     "ns_per_px": 955.1758823394775
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Masked Gullies",
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2730.838267,
+     "ns_per_px": 2604.3303174972534
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Sandstone Layers",
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2541.063069,
+     "ns_per_px": 2423.3465852737427
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Sandstone Joints",
+    "type_id": "surface.rock_joints"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2991.102685,
+     "ns_per_px": 2852.537808418274
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Limestone Layers",
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2547.9199860000003,
+     "ns_per_px": 2429.8858509063725
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Limestone Joints",
+    "type_id": "surface.rock_joints"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 2924.308391,
+     "ns_per_px": 2788.837805747986
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Tilted Layers",
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 4237.09824,
+     "ns_per_px": 4040.8117675781255
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Layer Joints",
+    "type_id": "surface.rock_joints"
+   }
+  ],
+  "project": "N07 rock nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N07",
+ "res": 1024,
+ "threads": 4
+}

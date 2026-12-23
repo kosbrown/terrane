@@ -1,0 +1,418 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/tests/fixtures/m2/N01.terrane",
+  "--out",
+  "/home/user/terrane/target/q1b-work/build-light-16384px-tile2048-4t",
+  "--force",
+  "--res",
+  "16384",
+  "--tile",
+  "2048",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 84.06040337000013,
+ "peak_rss_bytes": 11499675648,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 689774891,
+ "load_before": 7.65,
+ "load_after": 7.91,
+ "load_max": 8.6,
+ "date_utc": "2026-12-23T11:52:45+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\nterrane: build: plan\nterrane: build: sweep\nterrane: build: 1 of 64 tiles\nterrane: build: 7 of 64 tiles\nterrane: build: 13 of 64 tiles\nterrane: build: 20 of 64 tiles\nterrane: build: 26 of 64 tiles\nterrane: build: 32 of 64 tiles\nterrane: build: 39 of 64 tiles\nterrane: build: 45 of 64 tiles\nterrane: build: 52 of 64 tiles\nterrane: build: 58 of 64 tiles\nterrane: build: 64 of 64 tiles\nterrane: build: export\nterrane: build: done\n",
+ "summary": {
+  "backend": "cpu",
+  "elapsed_s": 83.342363559,
+  "fallbacks": 0,
+  "files": [
+   "n01.png"
+  ],
+  "manifest": "/home/user/terrane/target/q1b-work/build-light-16384px-tile2048-4t/manifest.json",
+  "message": null,
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-light-16384px-tile2048-4t",
+  "outcome": "complete",
+  "peak_scratch_bytes": 585751722,
+  "profile": "Draft 1K",
+  "project": "N01 basic nodes",
+  "res": 16384,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 64,
+  "tiles_written": 64
+ },
+ "graph": "light",
+ "res": 16384,
+ "tile": 2048,
+ "threads": 4,
+ "context_res": null,
+ "budget": null,
+ "plan": {
+  "blocks": 16,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 1621352202,
+   "live_scratch": 469762048,
+   "output": 536870912,
+   "peak": 2210766080,
+   "peak_worker": 289121280,
+   "prepare": 0,
+   "refine": 0,
+   "scratch": 1084481290,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "c5431e8f128ea0dea33a1c90141cc72de55a27dc930e38c71d87e748bf8285fd",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Noise",
+    "materialised": false,
+    "ns_per_px": 50.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 1,
+    "label": "Ridged Noise",
+    "materialised": false,
+    "ns_per_px": 50.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 2,
+    "label": "Cell Noise",
+    "materialised": false,
+    "ns_per_px": 50.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 4,
+    "label": "Field Math",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.field_math"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 5,
+    "label": "Band Select",
+    "materialised": true,
+    "ns_per_px": 12.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.band_select"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 7,
+    "label": "Mask Blend",
+    "materialised": false,
+    "ns_per_px": 3.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.mask_blend"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 8,
+    "label": "Remap",
+    "materialised": false,
+    "ns_per_px": 5.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.remap"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 9,
+    "label": "Clamp",
+    "materialised": true,
+    "ns_per_px": 2.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.clamp"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 10,
+    "label": "Blur",
+    "materialised": false,
+    "ns_per_px": 40.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.blur"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 13,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-light-16384px-tile2048-4t",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n13-height"
+    ],
+    "node": 13
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35529531392,
+   "needed": 1783487422,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "N01 basic nodes",
+  "region_px": [
+   16384,
+   16384
+  ],
+  "res": 16384,
+  "seconds": {
+   "cpu": 17.409306624,
+   "disk": 2.711203225,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 20.120509849
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 64,
+  "workers": 4
+ },
+ "output_bytes": 209419691,
+ "plan_after": {
+  "blocks": 16,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 1621352202,
+   "live_scratch": 469762048,
+   "output": 536870912,
+   "peak": 2210766080,
+   "peak_worker": 289121280,
+   "prepare": 0,
+   "refine": 0,
+   "scratch": 1084481290,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "c5431e8f128ea0dea33a1c90141cc72de55a27dc930e38c71d87e748bf8285fd",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Noise",
+    "materialised": false,
+    "ns_per_px": 120.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 1,
+    "label": "Ridged Noise",
+    "materialised": false,
+    "ns_per_px": 120.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 2,
+    "label": "Cell Noise",
+    "materialised": false,
+    "ns_per_px": 120.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 4,
+    "label": "Field Math",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.field_math"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 5,
+    "label": "Band Select",
+    "materialised": true,
+    "ns_per_px": 12.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.band_select"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 7,
+    "label": "Mask Blend",
+    "materialised": false,
+    "ns_per_px": 3.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.mask_blend"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 8,
+    "label": "Remap",
+    "materialised": false,
+    "ns_per_px": 15.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.remap"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 9,
+    "label": "Clamp",
+    "materialised": true,
+    "ns_per_px": 2.0,
+    "padding": 1.24810791015625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.clamp"
+   },
+   {
+    "backend": "cpu",
+    "class": "halo",
+    "id": 10,
+    "label": "Blur",
+    "materialised": false,
+    "ns_per_px": 12.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.blur"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 13,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n13-height"
+    ],
+    "node": 13
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35015385088,
+   "needed": 1783487422,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "N01 basic nodes",
+  "region_px": [
+   16384,
+   16384
+  ],
+  "res": 16384,
+  "seconds": {
+   "cpu": 34.091479039999996,
+   "disk": 2.711203225,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 36.802682264999994
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 64,
+  "workers": 4
+ }
+}

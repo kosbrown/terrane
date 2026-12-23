@@ -1,0 +1,206 @@
+{
+ "graph": "dunes",
+ "res": 262144,
+ "tile": 2048,
+ "threads": 4,
+ "plan": {
+  "blocks": 4096,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 503832939325,
+   "live_scratch": 402653184,
+   "output": 137438953472,
+   "peak": 2179350672,
+   "peak_worker": 235542784,
+   "prepare": 182898576,
+   "refine": 88766775552,
+   "scratch": 277627210301,
+   "tile_cache": 1054280960
+  },
+  "context_res": 8192,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "6f1c028cfe59f69beab552509185eb77ae5513f66730b1237926f797bdf30dce",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Desert Floor",
+    "materialised": true,
+    "ns_per_px": 50.0,
+    "padding": 1.0394439697265625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 1,
+    "label": "Wind Sand",
+    "materialised": true,
+    "ns_per_px": 900.0,
+    "padding": 1.0,
+    "refine_levels": [
+     9016,
+     36064,
+     144256
+    ],
+    "sim_res": 2254,
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 3,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n3-height"
+    ],
+    "node": 3
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 11384180736,
+   "needed": 554216233257,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: dune field",
+  "region_px": [
+   262144,
+   262144
+  ],
+  "res": 262144,
+  "seconds": {
+   "cpu": 16373.572624284001,
+   "disk": 694.0680257525,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 17067.6406500365
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 16384,
+  "workers": 4
+ },
+ "plan_after": {
+  "blocks": 4096,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 437297257021,
+   "live_scratch": 402653184,
+   "output": 137438953472,
+   "peak": 2042257920,
+   "peak_worker": 235542784,
+   "prepare": 45805824,
+   "refine": 22231093248,
+   "scratch": 277627210301,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "0a53c4824b8f60e7b58017b6fdf994d0c21ba3fee36abb6486a1676f7c049753",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Desert Floor",
+    "materialised": true,
+    "ns_per_px": 120.0,
+    "padding": 1.0394439697265625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 1,
+    "label": "Wind Sand",
+    "materialised": true,
+    "ns_per_px": 12000.0,
+    "padding": 1.0,
+    "refine_levels": [
+     4512,
+     18048,
+     72192
+    ],
+    "sim_res": 1128,
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 3,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n3-height"
+    ],
+    "node": 3
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35012841472,
+   "needed": 481026982723,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: dune field",
+  "region_px": [
+   262144,
+   262144
+  ],
+  "res": 262144,
+  "seconds": {
+   "cpu": 208357.63979251203,
+   "disk": 694.0680257525,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 209051.70781826452
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 16384,
+  "workers": 4
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/target/q1b-work/projects/dunes.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "2",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 34.299961827000516,
+ "peak_rss_bytes": 1010765824,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 3.55,
+ "load_after": 3.5,
+ "load_max": 3.64,
+ "date_utc": "2026-12-23T11:19:58+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 183.862945,
+     "ns_per_px": 175.34536838531494
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Desert Floor",
+    "type_id": "basic.noise"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 7481.469760999999,
+     "ns_per_px": 7134.885560035705
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Wind Sand",
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 8.109788,
+     "ns_per_px": 7.734096527099609
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Sand Colour",
+    "type_id": "color.palette_map"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 3.51534,
+     "ns_per_px": 3.352489471435547
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Output",
+    "type_id": "basic.output"
+   }
+  ],
+  "project": "M2 chain: dune field",
+  "px": 1048576,
+  "repeat": 2,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "chain-dunes",
+ "res": 1024,
+ "threads": 4
+}

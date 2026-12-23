@@ -1,0 +1,206 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "bench",
+  "/home/user/terrane/tests/fixtures/m2/N03.terrane",
+  "--res",
+  "1024",
+  "--repeat",
+  "3",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 17.432462144000056,
+ "peak_rss_bytes": 388214784,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 0,
+ "load_before": 9.56,
+ "load_after": 10.03,
+ "load_max": 10.03,
+ "date_utc": "2026-12-23T10:10:41+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\n",
+ "result": {
+  "gpu": null,
+  "gpu_note": "compute: CPU only",
+  "nodes": [
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.045867,
+     "ns_per_px": 0.04374217987060547
+    },
+    "gpu": null,
+    "id": 0,
+    "label": "Contour Lines",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 5726.326658999999,
+     "ns_per_px": 5461.0506620407095
+    },
+    "gpu": null,
+    "id": 1,
+    "label": "Contour Surface",
+    "type_id": "path.contour_surface"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.0035499999999999998,
+     "ns_per_px": 0.003385543823242187
+    },
+    "gpu": null,
+    "id": 2,
+    "label": "Ridge Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 115.098807,
+     "ns_per_px": 109.7667760848999
+    },
+    "gpu": null,
+    "id": 3,
+    "label": "Ridge Sweep",
+    "type_id": "path.profile_sweep"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.003224,
+     "ns_per_px": 0.00307464599609375
+    },
+    "gpu": null,
+    "id": 4,
+    "label": "River Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 50.16068,
+     "ns_per_px": 47.836952209472656
+    },
+    "gpu": null,
+    "id": 5,
+    "label": "River Channel",
+    "type_id": "path.profile_sweep"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.003774,
+     "ns_per_px": 0.0035991668701171875
+    },
+    "gpu": null,
+    "id": 6,
+    "label": "Lake Shore",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 97.152143,
+     "ns_per_px": 92.65150356292725
+    },
+    "gpu": null,
+    "id": 7,
+    "label": "Lake Flatten",
+    "type_id": "path.flatten_area"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.001737,
+     "ns_per_px": 0.0016565322875976562
+    },
+    "gpu": null,
+    "id": 8,
+    "label": "Terrace Area",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 19.557001,
+     "ns_per_px": 18.651009559631348
+    },
+    "gpu": null,
+    "id": 9,
+    "label": "Terrace Flatten",
+    "type_id": "path.flatten_area"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.010577000000000001,
+     "ns_per_px": 0.010087013244628908
+    },
+    "gpu": null,
+    "id": 10,
+    "label": "Road Line",
+    "type_id": "path.path"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.041329,
+     "ns_per_px": 0.039414405822753906
+    },
+    "gpu": null,
+    "id": 11,
+    "label": "Road Resample",
+    "type_id": "path.path_resample"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 0.01944,
+     "ns_per_px": 0.0185394287109375
+    },
+    "gpu": null,
+    "id": 12,
+    "label": "Road Edges",
+    "type_id": "path.path_offset"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 15.442775000000001,
+     "ns_per_px": 14.72737789154053
+    },
+    "gpu": null,
+    "id": 13,
+    "label": "Road Distance",
+    "type_id": "path.distance_field"
+   },
+   {
+    "cpu": {
+     "backend": "cpu",
+     "ms": 11.941206,
+     "ns_per_px": 11.388021469116211
+    },
+    "gpu": null,
+    "id": 14,
+    "label": "Lake Mask",
+    "type_id": "path.region_mask"
+   }
+  ],
+  "project": "N03 path nodes",
+  "px": 1048576,
+  "repeat": 3,
+  "res": 1024,
+  "threads": 4
+ },
+ "fixture": "N03",
+ "res": 1024,
+ "threads": 4
+}

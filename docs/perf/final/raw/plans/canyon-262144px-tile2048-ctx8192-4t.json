@@ -1,0 +1,270 @@
+{
+ "graph": "canyon",
+ "res": 262144,
+ "tile": 2048,
+ "threads": 4,
+ "plan": {
+  "blocks": 4096,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 415066163773,
+   "live_scratch": 536870912,
+   "output": 137438953472,
+   "peak": 3203994560,
+   "peak_worker": 537428400,
+   "prepare": 0,
+   "refine": 0,
+   "scratch": 277627210301,
+   "tile_cache": 1054280960
+  },
+  "context_res": 8192,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "95d53cdbca74071251bb326ae3b2128475cc091e5e23feff506d5055b55b583f",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Plateau",
+    "materialised": true,
+    "ns_per_px": 50.0,
+    "padding": 1.0039100646972656,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Canyon",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 1.0039100646972656,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 2,
+    "label": "Rock Layers",
+    "materialised": true,
+    "ns_per_px": 150.0,
+    "padding": 1.0019540786743164,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 3,
+    "label": "Step Terraces",
+    "materialised": true,
+    "ns_per_px": 80.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "surface.step_terraces"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 4,
+    "label": "Gully Carve",
+    "materialised": false,
+    "ns_per_px": 1500.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 6,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n6-height"
+    ],
+    "node": 6
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 11383873536,
+   "needed": 456572780150,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: canyon",
+  "region_px": [
+   262144,
+   262144
+  ],
+  "res": 262144,
+  "seconds": {
+   "cpu": 34745.457434984004,
+   "disk": 694.0680257525,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 35439.525460736506
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 16384,
+  "workers": 4
+ },
+ "plan_after": {
+  "blocks": 4096,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 415066163773,
+   "live_scratch": 536870912,
+   "output": 137438953472,
+   "peak": 3203994560,
+   "peak_worker": 537428400,
+   "prepare": 0,
+   "refine": 0,
+   "scratch": 277627210301,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "2a8858ebd3c904a58ca3259f851371c9d1a0dbd54c6c45a877b7a3b5c1764222",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Plateau",
+    "materialised": true,
+    "ns_per_px": 120.0,
+    "padding": 1.0039100646972656,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 1,
+    "label": "Canyon",
+    "materialised": true,
+    "ns_per_px": 240.0,
+    "padding": 1.0039100646972656,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "landform.landform"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 2,
+    "label": "Rock Layers",
+    "materialised": true,
+    "ns_per_px": 5000.0,
+    "padding": 1.0019540786743164,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "surface.rock_layers"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 3,
+    "label": "Step Terraces",
+    "materialised": true,
+    "ns_per_px": 930.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "surface.step_terraces"
+   },
+   {
+    "backend": "cpu",
+    "class": "pull",
+    "id": 4,
+    "label": "Gully Carve",
+    "materialised": false,
+    "ns_per_px": 1500.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "rock.gully_carve"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 6,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n6-height"
+    ],
+    "node": 6
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35012841472,
+   "needed": 456572780150,
+   "refused": true
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: canyon",
+  "region_px": [
+   262144,
+   262144
+  ],
+  "res": 262144,
+  "seconds": {
+   "cpu": 134077.734217552,
+   "disk": 694.0680257525,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 134771.8022433045
+  },
+  "threads": 4,
+  "tile": 2048,
+  "tiles": 16384,
+  "workers": 4
+ }
+}

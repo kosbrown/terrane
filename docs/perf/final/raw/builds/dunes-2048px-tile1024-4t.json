@@ -1,0 +1,250 @@
+{
+ "cmd": [
+  "/home/user/terrane/target/release/terrane",
+  "build",
+  "/home/user/terrane/target/q1b-work/projects/dunes.terrane",
+  "--out",
+  "/home/user/terrane/target/q1b-work/build-dunes-2048px-tile1024-4t",
+  "--force",
+  "--res",
+  "2048",
+  "--tile",
+  "1024",
+  "--threads",
+  "4",
+  "--compute",
+  "cpu"
+ ],
+ "exit": 0,
+ "wall_s": 10.184595169999739,
+ "peak_rss_bytes": 439746560,
+ "killed_for_memory": false,
+ "timed_out": false,
+ "timeout_s": 3600,
+ "max_disk_bytes": 4857837,
+ "load_before": 6.23,
+ "load_after": 6.12,
+ "load_max": 6.23,
+ "date_utc": "2026-12-23T11:46:12+00:00",
+ "stderr_tail": "terrane: threads: 4 of 4 cores (Cli)\nterrane: compute: CPU only\nterrane: build: plan\nterrane: build: sweep\nterrane: build: 1 of 4 tiles\nterrane: build: 2 of 4 tiles\nterrane: build: 3 of 4 tiles\nterrane: build: 4 of 4 tiles\nterrane: build: export\nterrane: build: done\n",
+ "summary": {
+  "backend": "cpu",
+  "elapsed_s": 10.155945452,
+  "fallbacks": 0,
+  "files": [
+   "dunes.png"
+  ],
+  "manifest": "/home/user/terrane/target/q1b-work/build-dunes-2048px-tile1024-4t/manifest.json",
+  "message": null,
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-dunes-2048px-tile1024-4t",
+  "outcome": "complete",
+  "peak_scratch_bytes": 9706748,
+  "profile": "Draft 1K",
+  "project": "M2 chain: dune field",
+  "res": 2048,
+  "threads": 4,
+  "tiles_skipped": 0,
+  "tiles_total": 4,
+  "tiles_written": 4
+ },
+ "graph": "dunes",
+ "res": 2048,
+ "tile": 1024,
+ "threads": 4,
+ "context_res": null,
+ "budget": null,
+ "plan": {
+  "blocks": 1,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 25333724,
+   "live_scratch": 335544320,
+   "output": 8388608,
+   "peak": 1399623168,
+   "peak_worker": 74884096,
+   "prepare": 45805824,
+   "refine": 0,
+   "scratch": 16945116,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "d028951e700c4b2c9c7c7ee815e449a4e716acc2fda29520b5215fc64ae14c89",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Desert Floor",
+    "materialised": true,
+    "ns_per_px": 50.0,
+    "padding": 4.853759765625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 1,
+    "label": "Wind Sand",
+    "materialised": false,
+    "ns_per_px": 900.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 3,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 1.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/build-dunes-2048px-tile1024-4t",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n3-height"
+    ],
+    "node": 3
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35540996096,
+   "needed": 27867096,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: dune field",
+  "region_px": [
+   2048,
+   2048
+  ],
+  "res": 2048,
+  "seconds": {
+   "cpu": 1.5493019760000002,
+   "disk": 0.04236279,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 1.5916647660000003
+  },
+  "threads": 4,
+  "tile": 1024,
+  "tiles": 4,
+  "workers": 4
+ },
+ "output_bytes": 4707317,
+ "plan_after": {
+  "blocks": 1,
+  "bytes": {
+   "budget": 8434247680,
+   "disk": 25333724,
+   "live_scratch": 335544320,
+   "output": 8388608,
+   "peak": 1399623168,
+   "peak_worker": 74884096,
+   "prepare": 45805824,
+   "refine": 0,
+   "scratch": 16945116,
+   "tile_cache": 1054280960
+  },
+  "context_res": 1024,
+  "cores": 4,
+  "device": null,
+  "direct": false,
+  "key": "d028951e700c4b2c9c7c7ee815e449a4e716acc2fda29520b5215fc64ae14c89",
+  "nodes": [
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 0,
+    "label": "Desert Floor",
+    "materialised": true,
+    "ns_per_px": 120.0,
+    "padding": 4.853759765625,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.noise"
+   },
+   {
+    "backend": "cpu",
+    "class": "global",
+    "id": 1,
+    "label": "Wind Sand",
+    "materialised": false,
+    "ns_per_px": 12000.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": 1128,
+    "type_id": "aeolian.wind_sand"
+   },
+   {
+    "backend": "cpu",
+    "class": "pointwise",
+    "id": 3,
+    "label": "Output",
+    "materialised": true,
+    "ns_per_px": 3.0,
+    "padding": 1.0,
+    "refine_levels": [],
+    "sim_res": null,
+    "type_id": "basic.output"
+   }
+  ],
+  "notices": [],
+  "out_dir": "/home/user/terrane/target/q1b-work/plan-out",
+  "outputs": [
+   {
+    "label": "Output",
+    "layers": [
+     "n3-height"
+    ],
+    "node": 3
+   }
+  ],
+  "policy": "CpuOnly",
+  "preflight": {
+   "free": 35015385088,
+   "needed": 27867096,
+   "refused": false
+  },
+  "profile": "Draft 1K",
+  "project": "M2 chain: dune field",
+  "region_px": [
+   2048,
+   2048
+  ],
+  "res": 2048,
+  "seconds": {
+   "cpu": 17.821996128,
+   "disk": 0.04236279,
+   "disk_rate": 400000000.0,
+   "gpu": 0.0,
+   "gpu_calibrated": true,
+   "gpu_estimate": false,
+   "gpu_nodes": 0,
+   "total": 17.864358917999997
+  },
+  "threads": 4,
+  "tile": 1024,
+  "tiles": 4,
+  "workers": 4
+ }
+}

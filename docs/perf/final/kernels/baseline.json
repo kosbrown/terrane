@@ -1,0 +1,2396 @@
+{
+  "cost_formula_inputs": [
+    {
+      "name": "disk_rate (write, fsync)",
+      "note": "f32 lz4 tile files written with fsync, 8 tiles of 1024^2, one thread, under the working directory; bytes are file bytes",
+      "unit": "MB/s",
+      "value": 221.35017342949814
+    },
+    {
+      "name": "tile write rate, page cache (4 threads)",
+      "note": "MB of f32 tile data (decoded size)",
+      "unit": "MB/s",
+      "value": 701.2257594058186
+    },
+    {
+      "name": "tile read rate, page cache (4 threads)",
+      "note": "MB of f32 tile data (decoded size)",
+      "unit": "MB/s",
+      "value": 2025.6935703107924
+    },
+    {
+      "name": "f32 lz4 encode (4 threads)",
+      "note": "MB of f32 tile data (decoded size)",
+      "unit": "MB/s",
+      "value": 754.8978355426946
+    },
+    {
+      "name": "f32 zstd encode (4 threads)",
+      "note": "MB of f32 tile data (decoded size)",
+      "unit": "MB/s",
+      "value": 922.7990135302693
+    },
+    {
+      "name": "f32 lz4 encode, one thread (B1 target 400)",
+      "note": "MB of f32 input",
+      "unit": "MB/s",
+      "value": 571.989804754781
+    },
+    {
+      "name": "parallel efficiency at 4T, pointwise and noise",
+      "note": "median over 13 kernels; the formula divides by threads, so multiply its threads by this",
+      "unit": "speed-up / threads",
+      "value": 0.39370174854885254
+    },
+    {
+      "name": "parallel efficiency at 4T, halo filters",
+      "note": "median over 4 kernels; the formula divides by threads, so multiply its threads by this",
+      "unit": "speed-up / threads",
+      "value": 0.2615163124639178
+    },
+    {
+      "name": "parallel efficiency at 4T, flow",
+      "note": "median over 3 kernels; the formula divides by threads, so multiply its threads by this",
+      "unit": "speed-up / threads",
+      "value": 0.23943969401955256
+    },
+    {
+      "name": "parallel efficiency at 4T, one tile per job",
+      "note": "median over 8 kernels; the formula divides by threads, so multiply its threads by this",
+      "unit": "speed-up / threads",
+      "value": 0.41468597880394054
+    },
+    {
+      "name": "threads (C on this machine)",
+      "note": "available_parallelism",
+      "unit": "threads",
+      "value": 4.0
+    }
+  ],
+  "kernels": [
+    {
+      "bytes": 0,
+      "class": "halo filter",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        2.5,
+        3.5
+      ],
+      "group": "blur",
+      "measured_speedup_4_vs_1": 0.9702013182589179,
+      "name": "blur_gaussian_sigma4",
+      "note": "separable, row bands through ops::par",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 1.9814621816070346,
+          "load_1min": 5.51,
+          "max_ns": 13726389.0,
+          "mb_per_s": null,
+          "median_ns": 8424227.0,
+          "min_ns": 8095609.0,
+          "ns_per_px": 8.033968925476074,
+          "ns_per_px_per_thread": 8.033968925476074,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.6684031662489627,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.9136498145726875,
+          "load_1min": 5.17,
+          "max_ns": 13274665.0,
+          "mb_per_s": null,
+          "median_ns": 11688645.0,
+          "min_ns": 8172022.0,
+          "ns_per_px": 11.147160530090332,
+          "ns_per_px_per_thread": 22.294321060180664,
+          "runs": 40,
+          "speedup_vs_1": 0.7207188686113746,
+          "spread": 0.43654700780116085,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.8050162099435787,
+          "load_1min": 5.16,
+          "max_ns": 13512195.0,
+          "mb_per_s": null,
+          "median_ns": 8682968.0,
+          "min_ns": 5770561.0,
+          "ns_per_px": 8.280723571777344,
+          "ns_per_px_per_thread": 33.122894287109375,
+          "runs": 40,
+          "speedup_vs_1": 0.9702013182589179,
+          "spread": 0.8915884522435186,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::blur::gaussian, sigma 4 m at 1 m/px, 1024^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "halo filter",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        2.5,
+        3.5
+      ],
+      "group": "blur",
+      "measured_speedup_4_vs_1": 0.9290022819542864,
+      "name": "blur_gaussian_sigma16",
+      "note": "separable, row bands through ops::par",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.913846331419768,
+          "load_1min": 4.55,
+          "max_ns": 28598740.0,
+          "mb_per_s": null,
+          "median_ns": 21711690.5,
+          "min_ns": 20354418.0,
+          "ns_per_px": 20.705881595611572,
+          "ns_per_px_per_thread": 20.705881595611572,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.3797181062432702,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.835019587488926,
+          "load_1min": 4.31,
+          "max_ns": 24033956.0,
+          "mb_per_s": null,
+          "median_ns": 21833245.0,
+          "min_ns": 13178906.0,
+          "ns_per_px": 20.821805000305176,
+          "ns_per_px_per_thread": 41.64361000061035,
+          "runs": 40,
+          "speedup_vs_1": 0.9944325957959983,
+          "spread": 0.4971798740865135,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.7508818612017727,
+          "load_1min": 4.29,
+          "max_ns": 35764823.0,
+          "mb_per_s": null,
+          "median_ns": 23370976.5,
+          "min_ns": 12034379.0,
+          "ns_per_px": 22.288300037384033,
+          "ns_per_px_per_thread": 89.15320014953613,
+          "runs": 40,
+          "speedup_vs_1": 0.9290022819542864,
+          "spread": 1.015380936265115,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::blur::gaussian, sigma 16 m at 1 m/px, 1024^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "halo filter",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        2.5,
+        3.5
+      ],
+      "group": "blur",
+      "measured_speedup_4_vs_1": 1.1219291814524246,
+      "name": "low_pass_sigma64",
+      "note": "pyramid + coarse blur + upsample",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.955098723105527,
+          "load_1min": 4.17,
+          "max_ns": 47294414.0,
+          "mb_per_s": null,
+          "median_ns": 33704049.0,
+          "min_ns": 27815328.0,
+          "ns_per_px": 32.142685890197754,
+          "ns_per_px_per_thread": 32.142685890197754,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.5779449822186052,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.8161522000366204,
+          "load_1min": 4.24,
+          "max_ns": 64218013.0,
+          "mb_per_s": null,
+          "median_ns": 30047407.0,
+          "min_ns": 22000838.0,
+          "ns_per_px": 28.65544033050537,
+          "ns_per_px_per_thread": 57.31088066101074,
+          "runs": 40,
+          "speedup_vs_1": 1.1216957589718142,
+          "spread": 1.4050189089527758,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.7373277835437215,
+          "load_1min": 4.05,
+          "max_ns": 41345936.0,
+          "mb_per_s": null,
+          "median_ns": 30041155.5,
+          "min_ns": 23695565.0,
+          "ns_per_px": 28.649478435516357,
+          "ns_per_px_per_thread": 114.59791374206543,
+          "runs": 40,
+          "speedup_vs_1": 1.1219291814524246,
+          "spread": 0.5875396836849368,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::blur::low_pass (LOD path), sigma 64 m, 1024^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "halo filter",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        2.5,
+        3.5
+      ],
+      "group": "blur",
+      "measured_speedup_4_vs_1": 2.0170024601466197,
+      "name": "gradient_horn",
+      "note": "3x3 window per pixel",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.9594378102677013,
+          "load_1min": 3.89,
+          "max_ns": 8241810.0,
+          "mb_per_s": null,
+          "median_ns": 7502638.0,
+          "min_ns": 7314102.0,
+          "ns_per_px": 7.155073165893555,
+          "ns_per_px_per_thread": 7.155073165893555,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.12365090785401081,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.9978034512449376,
+          "load_1min": 4.52,
+          "max_ns": 9774925.0,
+          "mb_per_s": null,
+          "median_ns": 4969578.0,
+          "min_ns": 4663527.0,
+          "ns_per_px": 4.739358901977539,
+          "ns_per_px_per_thread": 9.478717803955078,
+          "runs": 40,
+          "speedup_vs_1": 1.5097132996000868,
+          "spread": 1.0285376343826378,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.0568464105477777,
+          "load_1min": 4.13,
+          "max_ns": 6122244.0,
+          "mb_per_s": null,
+          "median_ns": 3719697.0,
+          "min_ns": 2771116.0,
+          "ns_per_px": 3.547379493713379,
+          "ns_per_px_per_thread": 14.189517974853516,
+          "runs": 40,
+          "speedup_vs_1": 2.0170024601466197,
+          "spread": 0.9009142411330815,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::gradient::gradient (Horn 3x3), 1024^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "noise",
+      "measured_speedup_4_vs_1": 1.6626353560022031,
+      "name": "fbm8_value",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.0351824684225726,
+          "load_1min": 4.13,
+          "max_ns": 302832255.0,
+          "mb_per_s": null,
+          "median_ns": 244291229.0,
+          "min_ns": 235907405.0,
+          "ns_per_px": 232.97427082061768,
+          "ns_per_px_per_thread": 232.97427082061768,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.2739551897706487,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9631174806415816,
+          "load_1min": 4.25,
+          "max_ns": 170462237.0,
+          "mb_per_s": null,
+          "median_ns": 169577774.0,
+          "min_ns": 122420796.0,
+          "ns_per_px": 161.72196769714355,
+          "ns_per_px_per_thread": 323.4439353942871,
+          "runs": 10,
+          "speedup_vs_1": 1.4405851854146876,
+          "spread": 0.2833003398192973,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.0893486649214603,
+          "load_1min": 4.05,
+          "max_ns": 192537547.0,
+          "mb_per_s": null,
+          "median_ns": 146930130.0,
+          "min_ns": 106815924.0,
+          "ns_per_px": 140.12349128723145,
+          "ns_per_px_per_thread": 560.4939651489258,
+          "runs": 11,
+          "speedup_vs_1": 1.6626353560022031,
+          "spread": 0.5834175944716036,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "fBm 8 octaves, period 128 m, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "noise",
+      "measured_speedup_4_vs_1": 1.41760263904541,
+      "name": "fbm8_gradient",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.9329071715196333,
+          "load_1min": 4.16,
+          "max_ns": 279636466.0,
+          "mb_per_s": null,
+          "median_ns": 266851504.0,
+          "min_ns": 260926373.0,
+          "ns_per_px": 254.4894256591797,
+          "ns_per_px_per_thread": 254.4894256591797,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.0701142497589221,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.6926922572821663,
+          "load_1min": 4.47,
+          "max_ns": 248526248.0,
+          "mb_per_s": null,
+          "median_ns": 228239302.0,
+          "min_ns": 173278317.0,
+          "ns_per_px": 217.66596031188965,
+          "ns_per_px_per_thread": 435.3319206237793,
+          "runs": 7,
+          "speedup_vs_1": 1.1691742029600143,
+          "spread": 0.32968875360475824,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.441547335150803,
+          "load_1min": 4.7,
+          "max_ns": 221301990.0,
+          "mb_per_s": null,
+          "median_ns": 188241399.0,
+          "min_ns": 140634363.0,
+          "ns_per_px": 179.52098751068115,
+          "ns_per_px_per_thread": 718.0839500427246,
+          "runs": 9,
+          "speedup_vs_1": 1.41760263904541,
+          "spread": 0.42853287017910446,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "fBm 8 octaves, period 128 m, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "noise",
+      "measured_speedup_4_vs_1": 1.435166356788613,
+      "name": "fbm8_simplex",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 3.033179220152349,
+          "load_1min": 5.71,
+          "max_ns": 390375250.0,
+          "mb_per_s": null,
+          "median_ns": 370773707.0,
+          "min_ns": 312331490.0,
+          "ns_per_px": 353.59736156463623,
+          "ns_per_px_per_thread": 353.59736156463623,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.21048892768440022,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.4787726844922724,
+          "load_1min": 5.67,
+          "max_ns": 281962276.0,
+          "mb_per_s": null,
+          "median_ns": 221305770.0,
+          "min_ns": 185414609.0,
+          "ns_per_px": 211.0536289215088,
+          "ns_per_px_per_thread": 422.1072578430176,
+          "runs": 7,
+          "speedup_vs_1": 1.6753910528406015,
+          "spread": 0.4362636681366238,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.628678703130896,
+          "load_1min": 5.67,
+          "max_ns": 275317877.0,
+          "mb_per_s": null,
+          "median_ns": 258348940.0,
+          "min_ns": 223093567.0,
+          "ns_per_px": 246.3807487487793,
+          "ns_per_px_per_thread": 985.5229949951172,
+          "runs": 7,
+          "speedup_vs_1": 1.435166356788613,
+          "spread": 0.20214640710350892,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "fBm 8 octaves, period 128 m, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "noise",
+      "measured_speedup_4_vs_1": 1.5748069941954101,
+      "name": "cellular_f1",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.964440103385027,
+          "load_1min": 5.89,
+          "max_ns": 340717625.0,
+          "mb_per_s": null,
+          "median_ns": 276494338.0,
+          "min_ns": 245218816.0,
+          "ns_per_px": 263.68554878234863,
+          "ns_per_px_per_thread": 263.68554878234863,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.3453915537322865,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.7728300059349498,
+          "load_1min": 5.74,
+          "max_ns": 266279227.0,
+          "mb_per_s": null,
+          "median_ns": 220770530.5,
+          "min_ns": 140430100.0,
+          "ns_per_px": 210.54318475723267,
+          "ns_per_px_per_thread": 421.08636951446533,
+          "runs": 8,
+          "speedup_vs_1": 1.2524060044327339,
+          "spread": 0.5700449544374311,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.4785926759462025,
+          "load_1min": 6.16,
+          "max_ns": 221283112.0,
+          "mb_per_s": null,
+          "median_ns": 175573476.0,
+          "min_ns": 135592900.0,
+          "ns_per_px": 167.43991470336914,
+          "ns_per_px_per_thread": 669.7596588134766,
+          "runs": 9,
+          "speedup_vs_1": 1.5748069941954101,
+          "spread": 0.48805898221209676,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "cellular F1, period 16 m, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "noise",
+      "measured_speedup_4_vs_1": 1.1902227165911041,
+      "name": "warp1_fbm4_gradient",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.79916308911362,
+          "load_1min": 6.31,
+          "max_ns": 501604636.0,
+          "mb_per_s": null,
+          "median_ns": 436630791.0,
+          "min_ns": 422661844.0,
+          "ns_per_px": 416.4035711288452,
+          "ns_per_px_per_thread": 416.4035711288452,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.18079987400613715,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.165645335348866,
+          "load_1min": 6.13,
+          "max_ns": 288708216.0,
+          "mb_per_s": null,
+          "median_ns": 257218349.0,
+          "min_ns": 234008540.0,
+          "ns_per_px": 245.30253314971924,
+          "ns_per_px_per_thread": 490.6050662994385,
+          "runs": 7,
+          "speedup_vs_1": 1.697510277542447,
+          "spread": 0.21265853004911403,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.815776745613459,
+          "load_1min": 8.77,
+          "max_ns": 468758132.0,
+          "mb_per_s": null,
+          "median_ns": 366847973.0,
+          "min_ns": 340788771.0,
+          "ns_per_px": 349.85348987579346,
+          "ns_per_px_per_thread": 1399.4139595031738,
+          "runs": 7,
+          "speedup_vs_1": 1.1902227165911041,
+          "spread": 0.3488348591747568,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "one warp of a 4-octave gradient fBm, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "sequential (priority-flood)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        1.0,
+        1.0
+      ],
+      "group": "flow",
+      "measured_speedup_4_vs_1": 1.0147529396809876,
+      "name": "priority_flood",
+      "note": "sequential by nature; runs on one pool thread",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 3.045745542851719,
+          "load_1min": 10.77,
+          "max_ns": 202490903.0,
+          "mb_per_s": null,
+          "median_ns": 186879352.0,
+          "min_ns": 128740213.0,
+          "ns_per_px": 178.22203826904297,
+          "ns_per_px_per_thread": 178.22203826904297,
+          "runs": 9,
+          "speedup_vs_1": 1.0,
+          "spread": 0.39464333116908495,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.994738309205851,
+          "load_1min": 11.1,
+          "max_ns": 166746655.0,
+          "mb_per_s": null,
+          "median_ns": 161526713.0,
+          "min_ns": 156361228.0,
+          "ns_per_px": 154.04387760162354,
+          "ns_per_px_per_thread": 308.08775520324707,
+          "runs": 10,
+          "speedup_vs_1": 1.1569563233791553,
+          "spread": 0.06429541471570711,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 3.036195222684064,
+          "load_1min": 10.69,
+          "max_ns": 213612527.0,
+          "mb_per_s": null,
+          "median_ns": 184162415.0,
+          "min_ns": 161901213.0,
+          "ns_per_px": 175.63096523284912,
+          "ns_per_px_per_thread": 702.5238609313965,
+          "runs": 9,
+          "speedup_vs_1": 1.0147529396809876,
+          "spread": 0.28079189773874325,
+          "threads": 4
+        }
+      ],
+      "verdict": "within estimate",
+      "what": "labelled priority-flood with lake table, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "flow accumulation",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        1.0,
+        1.5
+      ],
+      "group": "flow",
+      "measured_speedup_4_vs_1": 0.9577587760782102,
+      "name": "route_rho8",
+      "note": "per-cell steepest neighbour is parallel; the flat pass is sequential",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 3.0195214976288756,
+          "load_1min": 10.66,
+          "max_ns": 157067743.0,
+          "mb_per_s": null,
+          "median_ns": 113697864.0,
+          "min_ns": 109438933.0,
+          "ns_per_px": 108.43073272705078,
+          "ns_per_px_per_thread": 108.43073272705078,
+          "runs": 13,
+          "speedup_vs_1": 1.0,
+          "spread": 0.4189068142916036,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 3.0146410841944897,
+          "load_1min": 10.63,
+          "max_ns": 159171537.0,
+          "mb_per_s": null,
+          "median_ns": 120684491.0,
+          "min_ns": 107808976.0,
+          "ns_per_px": 115.09369945526123,
+          "ns_per_px_per_thread": 230.18739891052246,
+          "runs": 12,
+          "speedup_vs_1": 0.9421083277386487,
+          "spread": 0.4255937160972904,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 3.0051092135876902,
+          "load_1min": 11.15,
+          "max_ns": 156931464.0,
+          "mb_per_s": null,
+          "median_ns": 118712422.0,
+          "min_ns": 105625490.0,
+          "ns_per_px": 113.21298789978027,
+          "ns_per_px_per_thread": 452.8519515991211,
+          "runs": 13,
+          "speedup_vs_1": 0.9577587760782102,
+          "spread": 0.4321870713748895,
+          "threads": 4
+        }
+      ],
+      "verdict": "within estimate",
+      "what": "hashed Rho8 receivers + flat resolution, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "flow accumulation",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        1.0,
+        1.5
+      ],
+      "group": "flow",
+      "measured_speedup_4_vs_1": 0.9535007521634489,
+      "name": "stack_accumulate_d",
+      "note": "sequential (order-dependent)",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 3.0474076746930683,
+          "load_1min": 11.15,
+          "max_ns": 52481022.0,
+          "mb_per_s": null,
+          "median_ns": 29859195.0,
+          "min_ns": 28003204.0,
+          "ns_per_px": 28.475947380065918,
+          "ns_per_px_per_thread": 28.475947380065918,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.8197748800662576,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 3.012190693027948,
+          "load_1min": 11.22,
+          "max_ns": 41608822.0,
+          "mb_per_s": null,
+          "median_ns": 32247057.5,
+          "min_ns": 28008055.0,
+          "ns_per_px": 30.753190517425537,
+          "ns_per_px_per_thread": 61.506381034851074,
+          "runs": 40,
+          "speedup_vs_1": 0.9259509956838697,
+          "spread": 0.4217676915172803,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 3.053599233672145,
+          "load_1min": 10.97,
+          "max_ns": 49115555.0,
+          "mb_per_s": null,
+          "median_ns": 31315334.5,
+          "min_ns": 27263976.0,
+          "ns_per_px": 29.864630222320557,
+          "ns_per_px_per_thread": 119.45852088928223,
+          "runs": 40,
+          "speedup_vs_1": 0.9535007521634489,
+          "spread": 0.6977916522015756,
+          "threads": 4
+        }
+      ],
+      "verdict": "within estimate",
+      "what": "topological stack + single-receiver accumulation, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "flow accumulation",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        1.0,
+        1.5
+      ],
+      "group": "flow",
+      "measured_speedup_4_vs_1": 1.262037431713731,
+      "name": "mfd_accumulate",
+      "note": "weights in parallel, order and accumulation sequential",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 3.1083963397759806,
+          "load_1min": 10.89,
+          "max_ns": 670998819.0,
+          "mb_per_s": null,
+          "median_ns": 574783282.0,
+          "min_ns": 487747627.0,
+          "ns_per_px": 548.1560535430908,
+          "ns_per_px_per_thread": 548.1560535430908,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.3188178879565951,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 3.0150107172131357,
+          "load_1min": 10.74,
+          "max_ns": 520301943.0,
+          "mb_per_s": null,
+          "median_ns": 492545932.0,
+          "min_ns": 473049279.0,
+          "ns_per_px": 469.7284049987793,
+          "ns_per_px_per_thread": 939.4568099975586,
+          "runs": 7,
+          "speedup_vs_1": 1.1669638193255853,
+          "spread": 0.09593554819979713,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 3.0556343303003235,
+          "load_1min": 13.25,
+          "max_ns": 507982842.0,
+          "mb_per_s": null,
+          "median_ns": 455440756.0,
+          "min_ns": 368325369.0,
+          "ns_per_px": 434.3421516418457,
+          "ns_per_px_per_thread": 1737.3686065673828,
+          "runs": 7,
+          "speedup_vs_1": 1.262037431713731,
+          "spread": 0.30664245823445807,
+          "threads": 4
+        }
+      ],
+      "verdict": "within estimate",
+      "what": "MFD weights + order + accumulation, 1024^2"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": [
+        10.0,
+        10.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 1.319774984217295,
+      "name": "codec_f32lz4_encode",
+      "note": "one tile is single-threaded; scaling comes from tiles in parallel",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 3.080624223868219,
+          "load_1min": 13.55,
+          "max_ns": 65026021.0,
+          "mb_per_s": 571.989804754781,
+          "median_ns": 58662640.0,
+          "min_ns": 47566135.0,
+          "ns_per_px": 6.993131637573242,
+          "ns_per_px_per_thread": 6.993131637573242,
+          "runs": 27,
+          "speedup_vs_1": 1.0,
+          "spread": 0.297632121568344,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.9942306013146713,
+          "load_1min": 14.09,
+          "max_ns": 64190197.0,
+          "mb_per_s": 668.6899088719953,
+          "median_ns": 50179360.5,
+          "min_ns": 40762280.0,
+          "ns_per_px": 5.981845915317535,
+          "ns_per_px_per_thread": 11.96369183063507,
+          "runs": 30,
+          "speedup_vs_1": 1.1690591393646796,
+          "spread": 0.466883530729731,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.7290384728203843,
+          "load_1min": 13.27,
+          "max_ns": 60658440.0,
+          "mb_per_s": 754.8978355426946,
+          "median_ns": 44448971.0,
+          "min_ns": 27615559.0,
+          "ns_per_px": 5.298730254173279,
+          "ns_per_px_per_thread": 21.194921016693115,
+          "runs": 35,
+          "speedup_vs_1": 1.319774984217295,
+          "spread": 0.7433891101776012,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "encode_tile F32Lz4 of 8 tiles of 1024^2 f32, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": [
+        10.0,
+        10.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 1.6348773439436606,
+      "name": "codec_f32lz4_decode",
+      "note": "includes a 4 MB output buffer per tile",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 3.0010683855918936,
+          "load_1min": 13.27,
+          "max_ns": 34306782.0,
+          "mb_per_s": 1515.981530509899,
+          "median_ns": 22133800.0,
+          "min_ns": 21110393.0,
+          "ns_per_px": 2.638554573059082,
+          "ns_per_px_per_thread": 2.638554573059082,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.5962098238892554,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9949641373609377,
+          "load_1min": 10.44,
+          "max_ns": 19280429.0,
+          "mb_per_s": 2168.640207903439,
+          "median_ns": 15472567.5,
+          "min_ns": 11316501.0,
+          "ns_per_px": 1.8444737792015076,
+          "ns_per_px_per_thread": 3.688947558403015,
+          "runs": 40,
+          "speedup_vs_1": 1.4305188844708547,
+          "spread": 0.5147127650275237,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.9987144095116767,
+          "load_1min": 9.38,
+          "max_ns": 17588547.0,
+          "mb_per_s": 2478.4438580676688,
+          "median_ns": 13538508.0,
+          "min_ns": 11711697.0,
+          "ns_per_px": 1.6139159202575684,
+          "ns_per_px_per_thread": 6.455663681030273,
+          "runs": 40,
+          "speedup_vs_1": 1.6348773439436606,
+          "spread": 0.43408402166619836,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "decode_tile_into F32Lz4 of 8 tiles of 1024^2, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 1.7462746395357607,
+      "name": "codec_f32zstd_encode",
+      "note": "one tile is single-threaded; scaling comes from tiles in parallel",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 2.011535045594877,
+          "load_1min": 8.25,
+          "max_ns": 72471149.0,
+          "mb_per_s": 528.4386502775941,
+          "median_ns": 63497308.5,
+          "min_ns": 61418485.0,
+          "ns_per_px": 7.5694690346717834,
+          "ns_per_px_per_thread": 7.5694690346717834,
+          "runs": 24,
+          "speedup_vs_1": 1.0,
+          "spread": 0.1740650786796735,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.997272973241386,
+          "load_1min": 8.07,
+          "max_ns": 46286484.0,
+          "mb_per_s": 980.1853728277265,
+          "median_ns": 34232741.0,
+          "min_ns": 30759399.0,
+          "ns_per_px": 4.080860733985901,
+          "ns_per_px_per_thread": 8.161721467971802,
+          "runs": 40,
+          "speedup_vs_1": 1.8548707069644232,
+          "spread": 0.45357410906710627,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.0057928218450813,
+          "load_1min": 7.13,
+          "max_ns": 48945309.0,
+          "mb_per_s": 922.7990135302693,
+          "median_ns": 36361582.0,
+          "min_ns": 31731517.0,
+          "ns_per_px": 4.334638357162476,
+          "ns_per_px_per_thread": 17.338553428649902,
+          "runs": 39,
+          "speedup_vs_1": 1.7462746395357607,
+          "spread": 0.4734060250733865,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "encode_tile F32Zstd of 8 tiles of 1024^2 f32, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 1.538612939975884,
+      "name": "codec_f32zstd_decode",
+      "note": "includes a 4 MB output buffer per tile",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 1.0139980304674867,
+          "load_1min": 5.4,
+          "max_ns": 25428503.0,
+          "mb_per_s": 1679.5162470858236,
+          "median_ns": 19978629.0,
+          "min_ns": 18782599.0,
+          "ns_per_px": 2.3816381692886353,
+          "ns_per_px_per_thread": 2.3816381692886353,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.33265065385617804,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.047738267218475,
+          "load_1min": 5.4,
+          "max_ns": 13085201.0,
+          "mb_per_s": 3223.286518758971,
+          "median_ns": 10410006.0,
+          "min_ns": 9773014.0,
+          "ns_per_px": 1.2409694194793701,
+          "ns_per_px_per_thread": 2.4819388389587402,
+          "runs": 40,
+          "speedup_vs_1": 1.9191755509074635,
+          "spread": 0.31817339970793485,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.862497727227804,
+          "load_1min": 4.95,
+          "max_ns": 18818341.0,
+          "mb_per_s": 2584.1254306659825,
+          "median_ns": 12984831.0,
+          "min_ns": 9292831.0,
+          "ns_per_px": 1.5479124784469604,
+          "ns_per_px_per_thread": 6.191649913787842,
+          "runs": 40,
+          "speedup_vs_1": 1.538612939975884,
+          "spread": 0.7335875222403742,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "decode_tile_into F32Zstd of 8 tiles of 1024^2, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 1.836621989049672,
+      "name": "codec_u16zstd_encode",
+      "note": "one tile is single-threaded; scaling comes from tiles in parallel",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 2.042578971847805,
+          "load_1min": 4.43,
+          "max_ns": 129299774.0,
+          "mb_per_s": 384.48704469282933,
+          "median_ns": 87270644.0,
+          "min_ns": 83528811.0,
+          "ns_per_px": 10.40347146987915,
+          "ns_per_px_per_thread": 10.40347146987915,
+          "runs": 17,
+          "speedup_vs_1": 1.0,
+          "spread": 0.5244714706127298,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.959300975203765,
+          "load_1min": 3.74,
+          "max_ns": 79446074.0,
+          "mb_per_s": 626.1958282334896,
+          "median_ns": 53584566.5,
+          "min_ns": 43227063.0,
+          "ns_per_px": 6.387778103351593,
+          "ns_per_px_per_thread": 12.775556206703186,
+          "runs": 28,
+          "speedup_vs_1": 1.6286526083961135,
+          "spread": 0.6759224412126205,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.6401393883959055,
+          "load_1min": 3.67,
+          "max_ns": 69933078.0,
+          "mb_per_s": 706.1573607875744,
+          "median_ns": 47516933.0,
+          "min_ns": 33315115.0,
+          "ns_per_px": 5.664459824562073,
+          "ns_per_px_per_thread": 22.65783929824829,
+          "runs": 33,
+          "speedup_vs_1": 1.836621989049672,
+          "spread": 0.7706297668664769,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "encode_tile U16Zstd of 8 tiles of 1024^2 f32, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_codec",
+      "measured_speedup_4_vs_1": 2.6883745299882884,
+      "name": "codec_u16zstd_decode",
+      "note": "includes a 4 MB output buffer per tile",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 2.01430741204387,
+          "load_1min": 3.41,
+          "max_ns": 42461937.0,
+          "mb_per_s": 873.2790525671488,
+          "median_ns": 38423493.5,
+          "min_ns": 34788026.0,
+          "ns_per_px": 4.580437362194061,
+          "ns_per_px_per_thread": 4.580437362194061,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.19971924208297198,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.0033154457244184,
+          "load_1min": 3.26,
+          "max_ns": 22127841.0,
+          "mb_per_s": 2283.110105163308,
+          "median_ns": 14696808.5,
+          "min_ns": 12745241.0,
+          "ns_per_px": 1.751996099948883,
+          "ns_per_px_per_thread": 3.503992199897766,
+          "runs": 40,
+          "speedup_vs_1": 2.614410706923207,
+          "spread": 0.6384107134552376,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.9276895412428043,
+          "load_1min": 3.26,
+          "max_ns": 19515351.0,
+          "mb_per_s": 2347.7011624938264,
+          "median_ns": 14292463.0,
+          "min_ns": 9625577.0,
+          "ns_per_px": 1.7037943601608276,
+          "ns_per_px_per_thread": 6.8151774406433105,
+          "runs": 40,
+          "speedup_vs_1": 2.6883745299882884,
+          "spread": 0.6919572924554711,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "decode_tile_into U16Zstd of 8 tiles of 1024^2, one per job"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_store",
+      "measured_speedup_4_vs_1": 1.6826104864878635,
+      "name": "store_write_f32lz4",
+      "note": "sync writes from pool jobs to measure the rate; the engine uses the IO threads",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 2.0894267515959792,
+          "load_1min": 3.14,
+          "max_ns": 85047770.0,
+          "mb_per_s": 416.7487157824013,
+          "median_ns": 80514782.0,
+          "min_ns": 76510459.0,
+          "ns_per_px": 9.59810996055603,
+          "ns_per_px_per_thread": 9.59810996055603,
+          "runs": 19,
+          "speedup_vs_1": 1.0,
+          "spread": 0.10603408203974271,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.0542698335749483,
+          "load_1min": 3.03,
+          "max_ns": 70569891.0,
+          "mb_per_s": 726.5409636055819,
+          "median_ns": 46183813.0,
+          "min_ns": 42117614.0,
+          "ns_per_px": 5.505539536476135,
+          "ns_per_px_per_thread": 11.01107907295227,
+          "runs": 31,
+          "speedup_vs_1": 1.743355014883678,
+          "spread": 0.6160660013065616,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 2.027897641286615,
+          "load_1min": 3.0,
+          "max_ns": 65185824.0,
+          "mb_per_s": 701.2257594058186,
+          "median_ns": 47851111.5,
+          "min_ns": 39962128.0,
+          "ns_per_px": 5.7042970061302185,
+          "ns_per_px_per_thread": 22.817188024520874,
+          "runs": 32,
+          "speedup_vs_1": 1.6826104864878635,
+          "spread": 0.5271287376469823,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "TileStore::write_tile (encode, temp file, rename) of 8 tiles of 1024^2, no fsync"
+    },
+    {
+      "bytes": 33554432,
+      "class": "tiled build (one tile per job)",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.3,
+        3.8
+      ],
+      "group": "tile_store",
+      "measured_speedup_4_vs_1": 1.5145590549476946,
+      "name": "store_read_f32lz4",
+      "note": "page cache warm, so this is decode + copy, not the disk",
+      "pixels": 8388608,
+      "threads": [
+        {
+          "foreign_cores": 2.033778296143625,
+          "load_1min": 2.85,
+          "max_ns": 29300324.0,
+          "mb_per_s": 1337.4807431201484,
+          "median_ns": 25087787.0,
+          "min_ns": 22917375.0,
+          "ns_per_px": 2.9906972646713257,
+          "ns_per_px_per_thread": 2.9906972646713257,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.25442455326968455,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.8818601829247799,
+          "load_1min": 2.8,
+          "max_ns": 18715950.0,
+          "mb_per_s": 2179.47598417786,
+          "median_ns": 15395642.0,
+          "min_ns": 12732448.0,
+          "ns_per_px": 1.835303544998169,
+          "ns_per_px_per_thread": 3.670607089996338,
+          "runs": 40,
+          "speedup_vs_1": 1.629538216074393,
+          "spread": 0.38864907354951483,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.9600807031142262,
+          "load_1min": 3.13,
+          "max_ns": 28579597.0,
+          "mb_per_s": 2025.6935703107924,
+          "median_ns": 16564416.5,
+          "min_ns": 12653659.0,
+          "ns_per_px": 1.9746323227882385,
+          "ns_per_px_per_thread": 7.898529291152954,
+          "runs": 40,
+          "speedup_vs_1": 1.5145590549476946,
+          "spread": 0.9614548149039841,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "TileStore::read_tile from file (RAM cache off) of 8 tiles of 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "resample",
+      "measured_speedup_4_vs_1": 1.095304257062707,
+      "name": "resample_catmull_rom_up2",
+      "note": "row bands through ops::par (M0 close)",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.016218389565012,
+          "load_1min": 2.88,
+          "max_ns": 5555711.0,
+          "mb_per_s": null,
+          "median_ns": 4035855.0,
+          "min_ns": 3828548.0,
+          "ns_per_px": 3.848891258239746,
+          "ns_per_px_per_thread": 3.848891258239746,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.42795467131500015,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.932466982618799,
+          "load_1min": 2.62,
+          "max_ns": 5595767.0,
+          "mb_per_s": null,
+          "median_ns": 3679517.0,
+          "min_ns": 2495331.0,
+          "ns_per_px": 3.509060859680176,
+          "ns_per_px_per_thread": 7.018121719360352,
+          "runs": 40,
+          "speedup_vs_1": 1.0968436889950501,
+          "spread": 0.8426203765331156,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.7254596706042533,
+          "load_1min": 2.62,
+          "max_ns": 9008903.0,
+          "mb_per_s": null,
+          "median_ns": 3684688.5,
+          "min_ns": 1977963.0,
+          "ns_per_px": 3.5139927864074707,
+          "ns_per_px_per_thread": 14.055971145629883,
+          "runs": 40,
+          "speedup_vs_1": 1.095304257062707,
+          "spread": 1.9081504447390871,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::resample Catmull-Rom, 512^2 at 2 m to 1024^2 at 1 m"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "resample",
+      "measured_speedup_4_vs_1": 2.2990700469063463,
+      "name": "resample_area_down2",
+      "note": "row bands through ops::par (M0 close)",
+      "pixels": 262144,
+      "threads": [
+        {
+          "foreign_cores": 0.9604640347518939,
+          "load_1min": 2.66,
+          "max_ns": 5171250.0,
+          "mb_per_s": null,
+          "median_ns": 4008124.0,
+          "min_ns": 2189909.0,
+          "ns_per_px": 15.289779663085938,
+          "ns_per_px_per_thread": 15.289779663085938,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.743824542354478,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.7999086824248144,
+          "load_1min": 2.66,
+          "max_ns": 2475303.0,
+          "mb_per_s": null,
+          "median_ns": 1507587.5,
+          "min_ns": 1184474.0,
+          "ns_per_px": 5.75098991394043,
+          "ns_per_px_per_thread": 11.50197982788086,
+          "runs": 40,
+          "speedup_vs_1": 2.6586344076214483,
+          "spread": 0.8562216123442254,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.6393775460006188,
+          "load_1min": 2.34,
+          "max_ns": 3300957.0,
+          "mb_per_s": null,
+          "median_ns": 1743367.5,
+          "min_ns": 1299499.0,
+          "ns_per_px": 6.650419235229492,
+          "ns_per_px_per_thread": 26.60167694091797,
+          "runs": 40,
+          "speedup_vs_1": 2.2990700469063463,
+          "spread": 1.1480413624780776,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::resample area average, 1024^2 at 1 m to 512^2 at 2 m (px = output)"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "resample",
+      "measured_speedup_4_vs_1": 1.2531734108463635,
+      "name": "pyramid_build4",
+      "note": "row bands through ops::par (M0 close); level 0 is copied on the calling thread",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 1.968458010813613,
+          "load_1min": 2.34,
+          "max_ns": 3793442.0,
+          "mb_per_s": null,
+          "median_ns": 2738518.5,
+          "min_ns": 2638367.0,
+          "ns_per_px": 2.611654758453369,
+          "ns_per_px_per_thread": 2.611654758453369,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.4217882771286738,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.98164985627589,
+          "load_1min": 2.37,
+          "max_ns": 4442199.0,
+          "mb_per_s": null,
+          "median_ns": 2698563.5,
+          "min_ns": 2033604.0,
+          "ns_per_px": 2.5735507011413574,
+          "ns_per_px_per_thread": 5.147101402282715,
+          "runs": 40,
+          "speedup_vs_1": 1.0148060255020865,
+          "spread": 0.8925470903315783,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.636520292268614,
+          "load_1min": 2.26,
+          "max_ns": 4079793.0,
+          "mb_per_s": null,
+          "median_ns": 2185267.0,
+          "min_ns": 1898370.0,
+          "ns_per_px": 2.0840330123901367,
+          "ns_per_px_per_thread": 8.336132049560547,
+          "runs": 40,
+          "speedup_vs_1": 1.2531734108463635,
+          "spread": 0.998240947216061,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::pyramid::Pyramid::build, 4 levels of 2x box down from 1024^2 (px = input)"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "resample",
+      "measured_speedup_4_vs_1": 1.5245577072232432,
+      "name": "residual_transfer_4x",
+      "note": "area down + Catmull-Rom up + two pointwise passes, row bands through ops::par (M0 close)",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 1.9215500826088108,
+          "load_1min": 2.22,
+          "max_ns": 10016492.0,
+          "mb_per_s": null,
+          "median_ns": 6169122.0,
+          "min_ns": 5709381.0,
+          "ns_per_px": 5.883333206176758,
+          "ns_per_px_per_thread": 5.883333206176758,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.6981724465815394,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9597032331156596,
+          "load_1min": 2.22,
+          "max_ns": 7978912.0,
+          "mb_per_s": null,
+          "median_ns": 5002984.5,
+          "min_ns": 3967342.0,
+          "ns_per_px": 4.7712178230285645,
+          "ns_per_px_per_thread": 9.542435646057129,
+          "runs": 40,
+          "speedup_vs_1": 1.2330883695522143,
+          "spread": 0.8018353844590164,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.8290119471282087,
+          "load_1min": 2.15,
+          "max_ns": 6535779.0,
+          "mb_per_s": null,
+          "median_ns": 4046499.5,
+          "min_ns": 3527015.0,
+          "ns_per_px": 3.8590426445007324,
+          "ns_per_px_per_thread": 15.43617057800293,
+          "runs": 40,
+          "speedup_vs_1": 1.5245577072232432,
+          "spread": 0.7435473549422161,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::pyramid::residual_transfer (DeltaOf rule), 256^2 at 4 m onto 1024^2 at 1 m"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "resample",
+      "measured_speedup_4_vs_1": 1.6879698160070935,
+      "name": "pyramid_downsample2",
+      "note": "row bands through ops::par (M0 close)",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.189213999492277,
+          "load_1min": 2.2,
+          "max_ns": 2100837.0,
+          "mb_per_s": null,
+          "median_ns": 1603862.5,
+          "min_ns": 1532199.0,
+          "ns_per_px": 1.5295624732971191,
+          "ns_per_px_per_thread": 1.5295624732971191,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.354542861373715,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.7755606855668655,
+          "load_1min": 2.35,
+          "max_ns": 2252769.0,
+          "mb_per_s": null,
+          "median_ns": 1120408.5,
+          "min_ns": 868472.0,
+          "ns_per_px": 1.068504810333252,
+          "ns_per_px_per_thread": 2.137009620666504,
+          "runs": 40,
+          "speedup_vs_1": 1.4314979759614461,
+          "spread": 1.2355288272090046,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.768812101611003,
+          "load_1min": 2.33,
+          "max_ns": 3161699.0,
+          "mb_per_s": null,
+          "median_ns": 950172.5,
+          "min_ns": 852007.0,
+          "ns_per_px": 0.9061551094055176,
+          "ns_per_px_per_thread": 3.6246204376220703,
+          "runs": 40,
+          "speedup_vs_1": 1.6879698160070935,
+          "spread": 2.4308133523123434,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "ops::pyramid::downsample by 2 of 1024^2 (px = input)"
+    },
+    {
+      "bytes": 4194304,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "par",
+      "measured_speedup_4_vs_1": 2.111224370626885,
+      "name": "par_map_reduce_sum",
+      "note": "pure memory read; bandwidth-bound",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 1.7738907233054204,
+          "load_1min": 2.33,
+          "max_ns": 1078359.0,
+          "mb_per_s": 5043.79206989126,
+          "median_ns": 831577.5,
+          "min_ns": 684423.0,
+          "ns_per_px": 0.7930541038513184,
+          "ns_per_px_per_thread": 0.7930541038513184,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.4737213308440885,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9466531387251214,
+          "load_1min": 2.3,
+          "max_ns": 906893.0,
+          "mb_per_s": 8993.010231648641,
+          "median_ns": 466396.0,
+          "min_ns": 349804.0,
+          "ns_per_px": 0.4447898864746094,
+          "ns_per_px_per_thread": 0.8895797729492188,
+          "runs": 40,
+          "speedup_vs_1": 1.7829859175464626,
+          "spread": 1.1944549267146374,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.7743623274488085,
+          "load_1min": 2.3,
+          "max_ns": 4465141.0,
+          "mb_per_s": 10648.576738329051,
+          "median_ns": 393884.0,
+          "min_ns": 346220.0,
+          "ns_per_px": 0.3756370544433594,
+          "ns_per_px_per_thread": 1.5025482177734375,
+          "runs": 40,
+          "speedup_vs_1": 2.111224370626885,
+          "spread": 10.457192980674513,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "par::map_reduce sum of 1024^2 f32 in row bands"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": [
+        100.0,
+        100.0
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "par",
+      "measured_speedup_4_vs_1": 1.886468875234497,
+      "name": "par_for_rows_mut_sin_exp",
+      "note": "",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.0258696121280173,
+          "load_1min": 2.25,
+          "max_ns": 9722026.0,
+          "mb_per_s": null,
+          "median_ns": 9356547.0,
+          "min_ns": 9211225.0,
+          "ns_per_px": 8.92309856414795,
+          "ns_per_px_per_thread": 8.92309856414795,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.05459289628962479,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.945868648437756,
+          "load_1min": 2.26,
+          "max_ns": 5109765.0,
+          "mb_per_s": null,
+          "median_ns": 4847331.0,
+          "min_ns": 4725277.0,
+          "ns_per_px": 4.622775077819824,
+          "ns_per_px_per_thread": 9.245550155639648,
+          "runs": 40,
+          "speedup_vs_1": 1.9302471813870354,
+          "spread": 0.07931952656008018,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.9172271963043175,
+          "load_1min": 2.22,
+          "max_ns": 7272638.0,
+          "mb_per_s": null,
+          "median_ns": 4959820.5,
+          "min_ns": 3281761.0,
+          "ns_per_px": 4.730053424835205,
+          "ns_per_px_per_thread": 18.92021369934082,
+          "runs": 40,
+          "speedup_vs_1": 1.886468875234497,
+          "spread": 0.8046414179706705,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "par::for_rows_mut, fmath sin * exp per pixel, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "par",
+      "measured_speedup_4_vs_1": 3.7413306223935767,
+      "name": "par_sort_by_key_1m",
+      "note": "stable parallel sort; includes the copy of the input",
+      "pixels": 1000000,
+      "threads": [
+        {
+          "foreign_cores": 0.4526597147685191,
+          "load_1min": 2.18,
+          "max_ns": 75074620.0,
+          "mb_per_s": null,
+          "median_ns": 74327764.0,
+          "min_ns": 73409067.0,
+          "ns_per_px": 74.327764,
+          "ns_per_px_per_thread": 74.327764,
+          "runs": 21,
+          "speedup_vs_1": 1.0,
+          "spread": 0.022408221509259984,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.019011582622934387,
+          "load_1min": 2.06,
+          "max_ns": 41337549.0,
+          "mb_per_s": null,
+          "median_ns": 38108166.5,
+          "min_ns": 37385657.0,
+          "ns_per_px": 38.1081665,
+          "ns_per_px_per_thread": 76.216333,
+          "runs": 40,
+          "speedup_vs_1": 1.950441882319371,
+          "spread": 0.10370197159708537,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.047684678369353806,
+          "load_1min": 2.06,
+          "max_ns": 28058850.0,
+          "mb_per_s": null,
+          "median_ns": 19866665.5,
+          "min_ns": 18993165.0,
+          "ns_per_px": 19.8666655,
+          "ns_per_px_per_thread": 79.466662,
+          "runs": 40,
+          "speedup_vs_1": 3.7413306223935767,
+          "spread": 0.45632645297219104,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "par::sort_by_key of 1,000,000 (u32, u32) pairs (px = elements)"
+    },
+    {
+      "bytes": 0,
+      "class": "pointwise and noise",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.4,
+        3.8
+      ],
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.494143988573362,
+      "name": "light_max_pyramid",
+      "note": "L1; per-level row bands through ops::par; memory bound, no ns/px target in the plan",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 0.04581176938989324,
+          "load_1min": 2.06,
+          "max_ns": 5632382.0,
+          "mb_per_s": null,
+          "median_ns": 5322406.0,
+          "min_ns": 4961976.0,
+          "ns_per_px": 5.075841903686523,
+          "ns_per_px_per_thread": 5.075841903686523,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.12595919965519353,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.08726050623257729,
+          "load_1min": 2.06,
+          "max_ns": 3551528.0,
+          "mb_per_s": null,
+          "median_ns": 2725393.0,
+          "min_ns": 2494242.0,
+          "ns_per_px": 2.599137306213379,
+          "ns_per_px_per_thread": 5.198274612426758,
+          "runs": 40,
+          "speedup_vs_1": 1.9528948669054333,
+          "spread": 0.3879389137639966,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.06,
+          "max_ns": 3133165.0,
+          "mb_per_s": null,
+          "median_ns": 2133961.0,
+          "min_ns": 1919104.0,
+          "ns_per_px": 2.0351037979125977,
+          "ns_per_px_per_thread": 8.14041519165039,
+          "runs": 40,
+          "speedup_vs_1": 2.494143988573362,
+          "spread": 0.5689237057284552,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "terrane_light::pyramid::MaxPyramid::build of 1024^2 (all levels)"
+    },
+    {
+      "bytes": 0,
+      "class": "horizon scan",
+      "estimate_ns_per_px": [
+        3576.2786865234375,
+        10728.836059570312
+      ],
+      "estimate_speedup_4_vs_1": [
+        3.5,
+        3.8
+      ],
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.143645216044393,
+      "name": "horizon_scan_final",
+      "note": "L1; the plan's ns/px target is for 8K full resolution (1-3 min on 4 cores)",
+      "pixels": 262144,
+      "threads": [
+        {
+          "foreign_cores": 1.621808364727814,
+          "load_1min": 2.33,
+          "max_ns": 2421603228.0,
+          "mb_per_s": null,
+          "median_ns": 2347598503.0,
+          "min_ns": 2297411760.0,
+          "ns_per_px": 8955.377590179443,
+          "ns_per_px_per_thread": 8955.377590179443,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.05290149394851612,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.750197129469489,
+          "load_1min": 2.77,
+          "max_ns": 1334972754.0,
+          "mb_per_s": null,
+          "median_ns": 1231082571.0,
+          "min_ns": 1179308566.0,
+          "ns_per_px": 4696.207317352295,
+          "ns_per_px_per_thread": 9392.41463470459,
+          "runs": 7,
+          "speedup_vs_1": 1.9069382982922598,
+          "spread": 0.12644496126166016,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.6787011301204102,
+          "load_1min": 3.65,
+          "max_ns": 1152169487.0,
+          "mb_per_s": null,
+          "median_ns": 1095143210.0,
+          "min_ns": 1044429479.0,
+          "ns_per_px": 4177.639808654785,
+          "ns_per_px_per_thread": 16710.55923461914,
+          "runs": 7,
+          "speedup_vs_1": 2.143645216044393,
+          "spread": 0.09837983472499455,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "terrane_light::horizon::horizon_scan, Final: full resolution, 16 near directions, radius 1000 m at 1 m/px, halo 256 px + coarse far field at 4 m/px, 512^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "horizon scan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.5,
+        3.8
+      ],
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.6952156259127364,
+      "name": "horizon_scan_preview",
+      "note": "L1; half resolution: no ns/px target in the plan (the 1-3 min target is for full resolution)",
+      "pixels": 262144,
+      "threads": [
+        {
+          "foreign_cores": 2.4688711527638536,
+          "load_1min": 3.84,
+          "max_ns": 661048157.0,
+          "mb_per_s": null,
+          "median_ns": 616933714.0,
+          "min_ns": 604028668.0,
+          "ns_per_px": 2353.415351867676,
+          "ns_per_px_per_thread": 2353.415351867676,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.09242401202278921,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.25526926511844233,
+          "load_1min": 3.41,
+          "max_ns": 359531523.0,
+          "mb_per_s": null,
+          "median_ns": 330579631.0,
+          "min_ns": 317019501.0,
+          "ns_per_px": 1261.0612144470215,
+          "ns_per_px_per_thread": 2522.122428894043,
+          "runs": 7,
+          "speedup_vs_1": 1.866218169987612,
+          "spread": 0.1285984314018428,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.14256788538613688,
+          "load_1min": 3.38,
+          "max_ns": 283099448.0,
+          "mb_per_s": null,
+          "median_ns": 228899576.0,
+          "min_ns": 167680665.0,
+          "ns_per_px": 873.1825866699219,
+          "ns_per_px_per_thread": 3492.7303466796875,
+          "runs": 7,
+          "speedup_vs_1": 2.6952156259127364,
+          "spread": 0.5042332756439881,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "terrane_light::horizon::horizon_scan, Preview: half resolution, 16 near directions, radius 1000 m at 1 m/px, halo 256 px + coarse far field at 4 m/px, 512^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "horizon scan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": [
+        3.5,
+        3.8
+      ],
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.0365737050277217,
+      "name": "horizon_scan_draft",
+      "note": "L1; half resolution: no ns/px target in the plan (the 1-3 min target is for full resolution)",
+      "pixels": 262144,
+      "threads": [
+        {
+          "foreign_cores": 0.9419013537911464,
+          "load_1min": 3.43,
+          "max_ns": 467412427.0,
+          "mb_per_s": null,
+          "median_ns": 425068334.0,
+          "min_ns": 414084629.0,
+          "ns_per_px": 1621.5070114135742,
+          "ns_per_px_per_thread": 1621.5070114135742,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.12545700005025545,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9634647192579668,
+          "load_1min": 3.31,
+          "max_ns": 361623771.0,
+          "mb_per_s": null,
+          "median_ns": 241378684.0,
+          "min_ns": 225801980.0,
+          "ns_per_px": 920.7866058349609,
+          "ns_per_px_per_thread": 1841.5732116699219,
+          "runs": 7,
+          "speedup_vs_1": 1.7610019532627827,
+          "spread": 0.5626917371046732,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.6642265449707614,
+          "load_1min": 3.31,
+          "max_ns": 301452223.0,
+          "mb_per_s": null,
+          "median_ns": 208717383.0,
+          "min_ns": 180971148.0,
+          "ns_per_px": 796.1936302185059,
+          "ns_per_px_per_thread": 3184.7745208740234,
+          "runs": 7,
+          "speedup_vs_1": 2.0365737050277217,
+          "spread": 0.5772450443190925,
+          "threads": 4
+        }
+      ],
+      "verdict": "below estimate",
+      "what": "terrane_light::horizon::horizon_scan, Draft: half resolution, 8 near directions, radius 1000 m at 1 m/px, halo 256 px + coarse far field at 4 m/px, 512^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.815747786265691,
+      "name": "sun_sweep_direct",
+      "note": "L1; sweep rows in chunks of 8 through ops::par; the plan gives no time or scaling estimate for the sweep",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.004641059480368,
+          "load_1min": 2.93,
+          "max_ns": 134940255.0,
+          "mb_per_s": null,
+          "median_ns": 133101389.0,
+          "min_ns": 131896494.0,
+          "ns_per_px": 126.93537616729736,
+          "ns_per_px_per_thread": 126.93537616729736,
+          "runs": 12,
+          "speedup_vs_1": 1.0,
+          "spread": 0.022867988252173687,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 1.9556052900126295,
+          "load_1min": 2.88,
+          "max_ns": 61378529.0,
+          "mb_per_s": null,
+          "median_ns": 46480199.0,
+          "min_ns": 42487647.0,
+          "ns_per_px": 44.326972007751465,
+          "ns_per_px_per_thread": 88.65394401550293,
+          "runs": 32,
+          "speedup_vs_1": 2.863614869635132,
+          "spread": 0.4064285955402213,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.8887560318688388,
+          "load_1min": 2.88,
+          "max_ns": 61217955.0,
+          "mb_per_s": null,
+          "median_ns": 47270352.0,
+          "min_ns": 40955779.0,
+          "ns_per_px": 45.08052062988281,
+          "ns_per_px_per_thread": 180.32208251953125,
+          "runs": 31,
+          "speedup_vs_1": 2.815747786265691,
+          "spread": 0.42864449158322326,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "terrane_light::sun_sweep::sun_shadow, unlimited window (whole-image reference), sun az 237 el 18, 1024^2"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "light",
+      "measured_speedup_4_vs_1": 1.9500512058220216,
+      "name": "sun_sweep_tile",
+      "note": "L1; the plan gives no time or scaling estimate for the sweep",
+      "pixels": 1048576,
+      "threads": [
+        {
+          "foreign_cores": 2.022525618903616,
+          "load_1min": 2.65,
+          "max_ns": 308996786.0,
+          "mb_per_s": null,
+          "median_ns": 240617337.0,
+          "min_ns": 229797552.0,
+          "ns_per_px": 229.47057437896729,
+          "ns_per_px_per_thread": 229.47057437896729,
+          "runs": 7,
+          "speedup_vs_1": 1.0,
+          "spread": 0.3291501559590446,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 2.0173879076407077,
+          "load_1min": 2.65,
+          "max_ns": 180448916.0,
+          "mb_per_s": null,
+          "median_ns": 159726382.0,
+          "min_ns": 136475643.0,
+          "ns_per_px": 152.32694816589355,
+          "ns_per_px_per_thread": 304.6538963317871,
+          "runs": 10,
+          "speedup_vs_1": 1.5064345287680778,
+          "spread": 0.27530375664553647,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 1.7317850767177476,
+          "load_1min": 2.89,
+          "max_ns": 147185798.0,
+          "mb_per_s": null,
+          "median_ns": 123390266.0,
+          "min_ns": 92844324.0,
+          "ns_per_px": 117.67412757873535,
+          "ns_per_px_per_thread": 470.6965103149414,
+          "runs": 13,
+          "speedup_vs_1": 1.9500512058220216,
+          "spread": 0.440403248664688,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "terrane_light::sun_sweep::sun_shadow, tile path: halo 256 px window + coarse sweep seeds, 1024^2 out"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "light",
+      "measured_speedup_4_vs_1": 2.701844935444825,
+      "name": "sun_sweep_coarse",
+      "note": "L1; the plan gives no time or scaling estimate for the sweep",
+      "pixels": 802816,
+      "threads": [
+        {
+          "foreign_cores": 0.8824899630806312,
+          "load_1min": 2.75,
+          "max_ns": 101205823.0,
+          "mb_per_s": null,
+          "median_ns": 74060820.0,
+          "min_ns": 70893017.0,
+          "ns_per_px": 92.25130042251276,
+          "ns_per_px_per_thread": 92.25130042251276,
+          "runs": 20,
+          "speedup_vs_1": 1.0,
+          "spread": 0.40929611635409924,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.2168709144075135,
+          "load_1min": 2.75,
+          "max_ns": 60232188.0,
+          "mb_per_s": null,
+          "median_ns": 51595264.0,
+          "min_ns": 40042325.0,
+          "ns_per_px": 64.26785714285714,
+          "ns_per_px_per_thread": 128.53571428571428,
+          "runs": 30,
+          "speedup_vs_1": 1.435418956282499,
+          "spread": 0.3913123305270809,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.11547052716497001,
+          "load_1min": 2.69,
+          "max_ns": 31951357.0,
+          "mb_per_s": null,
+          "median_ns": 27411203.0,
+          "min_ns": 23691329.0,
+          "ns_per_px": 34.143817512356506,
+          "ns_per_px_per_thread": 136.57527004942602,
+          "runs": 40,
+          "speedup_vs_1": 2.701844935444825,
+          "spread": 0.3013376683978445,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "terrane_light::sun_sweep::CoarseShadow::compute (prepare), 896x896 context at 4 m/px (px = context pixels)"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "light",
+      "measured_speedup_4_vs_1": 3.246295943860426,
+      "name": "sky_table",
+      "note": "L1; rows through ops::par::map_chunks; once per sun change",
+      "pixels": 2048,
+      "threads": [
+        {
+          "foreign_cores": 0.012926135087547745,
+          "load_1min": 2.69,
+          "max_ns": 20651414.0,
+          "mb_per_s": null,
+          "median_ns": 18763201.0,
+          "min_ns": 18369597.0,
+          "ns_per_px": 9161.71923828125,
+          "ns_per_px_per_thread": 9161.71923828125,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.12161128583550322,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.29661294709581815,
+          "load_1min": 2.69,
+          "max_ns": 15722187.0,
+          "mb_per_s": null,
+          "median_ns": 10049165.0,
+          "min_ns": 9348280.0,
+          "ns_per_px": 4906.81884765625,
+          "ns_per_px_per_thread": 9813.6376953125,
+          "runs": 40,
+          "speedup_vs_1": 1.867140304691982,
+          "spread": 0.6342723002358902,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.08230372742058967,
+          "load_1min": 2.69,
+          "max_ns": 7672107.0,
+          "mb_per_s": null,
+          "median_ns": 5779880.0,
+          "min_ns": 4765670.0,
+          "ns_per_px": 2822.20703125,
+          "ns_per_px_per_thread": 11288.828125,
+          "runs": 40,
+          "speedup_vs_1": 3.246295943860426,
+          "spread": 0.5028542115061212,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "terrane_light::sky::SkyTable::new, 64 x 32 entries, Earth-like atmosphere (px = entries)"
+    },
+    {
+      "bytes": 0,
+      "class": "no estimate in the plan",
+      "estimate_ns_per_px": null,
+      "estimate_speedup_4_vs_1": null,
+      "group": "light",
+      "measured_speedup_4_vs_1": 1.3805950864652112,
+      "name": "pick_rays",
+      "note": "L1; one ray at a time on the calling thread (no ops::par): thread count has no effect",
+      "pixels": 1000,
+      "threads": [
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.69,
+          "max_ns": 1670699.0,
+          "mb_per_s": null,
+          "median_ns": 1202080.0,
+          "min_ns": 923370.0,
+          "ns_per_px": 1202.08,
+          "ns_per_px_per_thread": 1202.08,
+          "runs": 40,
+          "speedup_vs_1": 1.0,
+          "spread": 0.6216965592972181,
+          "threads": 1
+        },
+        {
+          "foreign_cores": 0.0,
+          "load_1min": 2.69,
+          "max_ns": 1504965.0,
+          "mb_per_s": null,
+          "median_ns": 1171477.0,
+          "min_ns": 830409.0,
+          "ns_per_px": 1171.477,
+          "ns_per_px_per_thread": 2342.954,
+          "runs": 40,
+          "speedup_vs_1": 1.0261234322142048,
+          "spread": 0.5758166827005566,
+          "threads": 2
+        },
+        {
+          "foreign_cores": 0.2734646776887881,
+          "load_1min": 2.69,
+          "max_ns": 1082579.0,
+          "mb_per_s": null,
+          "median_ns": 870697.0,
+          "min_ns": 820453.0,
+          "ns_per_px": 870.697,
+          "ns_per_px_per_thread": 3482.788,
+          "runs": 40,
+          "speedup_vs_1": 1.3805950864652112,
+          "spread": 0.30105306438405094,
+          "threads": 4
+        }
+      ],
+      "verdict": "no estimate",
+      "what": "terrane_light::pick::Picker::pick, 1000 oblique rays on 1024^2 + halo (px = rays)"
+    }
+  ],
+  "machine": {
+    "cores": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "date_utc": "2026-12-23T10:38:58Z",
+    "git_commit": "794572b",
+    "kernel": "Linux 6.18.44-fc-v5705",
+    "mem_gb": 16.86849536,
+    "mode": "full (median of 7-40 runs per point, at least 1.5 s per point; a point during which other processes used more than 0.5 cores was timed again, up to 2 attempts)",
+    "profile": "release (lto thin, codegen-units 4)",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+  },
+  "milestone": "M4",
+  "not_yet_built": [],
+  "package": "Q1a",
+  "schema": 1,
+  "threads_measured": [
+    1,
+    2,
+    4
+  ]
+}
