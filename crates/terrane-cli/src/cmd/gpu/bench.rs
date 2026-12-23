@@ -290,6 +290,7 @@ fn size_timing(side: u32, t: &terrane_gpu::calibrate::KernelTiming) -> SizeTimin
     SizeTiming {
         side,
         gpu_ns_per_px: t.gpu_ns_per_px,
+        timer: t.timer,
         cpu_ns_per_px: t.cpu_wall_ns_per_px,
         gpu_job_ms: t.gpu_job_ms,
         cpu_ms: t.cpu_ms,
@@ -725,7 +726,7 @@ mod tests {
     use super::*;
     use terrane_core::gpu::cost::KernelCost;
     use terrane_core::gpu::types::{AdapterKind, GpuKernelSpec};
-    use terrane_gpu::calibrate::KernelTiming;
+    use terrane_gpu::calibrate::{GpuTimer, KernelTiming};
 
     #[test]
     fn the_first_step_with_a_dispatch_sets_the_longest() {
@@ -820,6 +821,7 @@ mod tests {
                 cpu_wall_ns_per_px: 10.0,
                 up_bytes: 0,
                 down_bytes: 0,
+                timer: GpuTimer::Work,
             });
         }
         c

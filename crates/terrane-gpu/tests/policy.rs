@@ -54,6 +54,23 @@ fn exec() -> Arc<WgpuExecutor> {
     )
 }
 
+/// The executor when it runs on a software adapter (lavapipe), the precondition of the tests
+/// that check software-only behaviour. With `VK_ICD_FILENAMES` set to a hardware driver the
+/// executor picks that adapter: then `None`, and the test is skipped with a message.
+fn software_exec(test: &str) -> Option<Arc<WgpuExecutor>> {
+    let e = exec();
+    if e.caps().is_software() {
+        return Some(e);
+    }
+    eprintln!(
+        "GPU test skipped ({test}): it needs a software adapter (lavapipe), but the executor \
+         runs on {} ({:?}); run it through tools/agent-env.sh <ID> gpu",
+        e.caps().adapter_name,
+        e.caps().kind
+    );
+    None
+}
+
 fn dyn_exec(e: &Arc<WgpuExecutor>) -> Arc<dyn GpuExecutor> {
     e.clone()
 }
@@ -388,7 +405,11 @@ fn the_background_selftest_applies_its_results() {
 #[test]
 fn calibration_runs_on_lavapipe_round_trips_and_is_not_a_speed_measurement() {
     let _g = serial();
-    let e = exec();
+    let Some(e) =
+        software_exec("calibration_runs_on_lavapipe_round_trips_and_is_not_a_speed_measurement")
+    else {
+        return;
+    };
     let nodes = nodes();
     let kernels = trial_kernels(&nodes);
     let opts = CalibrateOptions {
@@ -415,10 +436,12 @@ fn calibration_runs_on_lavapipe_round_trips_and_is_not_a_speed_measurement() {
     assert!(t.t_fixed_ns.is_finite() && t.t_fixed_ns > 0.0);
     for ks in [&NOISE_KSPEC, &terrane_pack_trial::gpu::BLUR_KSPEC] {
         let k = t.get(ks).unwrap();
-        assert!(k.gpu_ns_per_px.is_finite() && k.gpu_ns_per_px >= 0.0);
+        // never zero: a zero would make the GPU look infinitely fast
+        assert!(k.gpu_ns_per_px.is_finite() && k.gpu_ns_per_px >= calibrate::MIN_GPU_NS_PER_PX);
         assert!(k.cpu_wall_ns_per_px.is_finite() && k.cpu_wall_ns_per_px > 0.0);
     }
     assert!(MeasuredCost::new(t.clone()).is_usable());
+    assert!(c.is_usable());
     // stored with the self-test key; round trip
     let dir = tempfile::tempdir().unwrap();
     let store = GpuStore::new(dir.path());
@@ -519,8 +542,10 @@ fn auto_never_picks_a_software_adapter_unless_forced() {
             .is_none()
         );
     }
-    let e = exec();
-    assert!(e.caps().is_software() && e.caps().allow_software);
+    let Some(e) = software_exec("auto_never_picks_a_software_adapter_unless_forced") else {
+        return;
+    };
+    assert!(e.caps().allow_software);
     e.set_selftest("trial.noise", 1, SelfTest::Passed);
     let mut kernels = GpuRegistry::with_specs([&terrane_pack_trial::noise::SPEC]);
     kernels.attach(&NOISE_KERNEL);

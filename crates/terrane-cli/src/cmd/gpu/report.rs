@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use terrane_core::gpu::types::{AdapterKind, GpuCaps};
+use terrane_gpu::calibrate::GpuTimer;
 use terrane_gpu::selftest::{KernelResult, Outcome};
 
 /// The report file names `terrane gpu bench` writes into `--out`.
@@ -16,8 +17,8 @@ pub const REPORT_JSON: &str = "terrane-gpu-report.json";
 pub const REPORT_MD: &str = "terrane-gpu-report.md";
 /// `format` of the JSON report.
 pub const REPORT_FORMAT: &str = "terrane.gpu-report";
-/// `version` of the JSON report.
-pub const REPORT_VERSION: u32 = 1;
+/// `version` of the JSON report. 2: every size row has `timer` (a GPU time can be the whole job).
+pub const REPORT_VERSION: u32 = 2;
 /// First line of a report made on a software adapter.
 pub const SOFTWARE_NOTICE: &str = "Software adapter: these numbers are not a speed measurement \
     (plumbing check only); the calibration and the benchmark mark are not stored.";
@@ -141,8 +142,12 @@ pub struct KernelRow {
 pub struct SizeTiming {
     /// Side of the square job in pixels.
     pub side: u32,
-    /// GPU work per pixel (transfers and the fixed cost taken out).
+    /// GPU work per pixel (transfers and the fixed cost taken out), or the whole job per pixel
+    /// when `timer` is `wall_clock`.
     pub gpu_ns_per_px: f64,
+    /// Where `gpu_ns_per_px` comes from (reports of version 1: `work`).
+    #[serde(default)]
+    pub timer: GpuTimer,
     /// CPU node wall time per pixel.
     pub cpu_ns_per_px: f64,
     /// Whole GPU job (transfers included) and CPU node, median, in ms.
@@ -337,6 +342,12 @@ fn selftest_section(rows: &[SelftestRow]) -> String {
     s
 }
 
+/// Mark of a GPU ns/px value that is the whole job wall time, and its explanation.
+const WALL_CLOCK_MARK: &str = " (whole job)";
+const WALL_CLOCK_NOTE: &str = "\n\"(whole job)\": the GPU work time stayed below the plausible \
+    floor in every try (the transfer estimate was larger than the job). The value is the whole \
+    GPU job per pixel, transfers included: too high, never too low.\n";
+
 fn kernel_section(r: &Report) -> String {
     let mut s = String::from("## Kernels\n\n");
     if let Some(t) = &r.transfers {
@@ -351,10 +362,18 @@ fn kernel_section(r: &Report) -> String {
          |---|---|---|---|---|---|---|\n",
         r.machine.cpu_threads
     ));
+    let mut wall_clock_rows = false;
     for k in &r.kernels {
         for t in &k.sizes {
+            let mark = match t.timer {
+                GpuTimer::Work => "",
+                GpuTimer::WallClock => {
+                    wall_clock_rows = true;
+                    WALL_CLOCK_MARK
+                }
+            };
             s.push_str(&format!(
-                "| {} | {} | {:.3} | {:.3} | {:.2} | {:.2} | {:.2}x |\n",
+                "| {} | {} | {:.3}{mark} | {:.3} | {:.2} | {:.2} | {:.2}x |\n",
                 k.key,
                 t.side,
                 t.gpu_ns_per_px,
@@ -364,6 +383,9 @@ fn kernel_section(r: &Report) -> String {
                 t.gpu_speedup
             ));
         }
+    }
+    if wall_clock_rows {
+        s.push_str(WALL_CLOCK_NOTE);
     }
     if let Some(d) = &r.longest_dispatch {
         s.push_str(&format!(
@@ -480,6 +502,7 @@ pub mod tests {
                 sizes: vec![SizeTiming {
                     side: 1024,
                     gpu_ns_per_px: 1.0,
+                    timer: GpuTimer::Work,
                     cpu_ns_per_px: 4.0,
                     gpu_job_ms: 2.0,
                     cpu_ms: 4.0,
@@ -558,6 +581,28 @@ pub mod tests {
         assert_eq!(v["format"], REPORT_FORMAT);
         let back: Report = serde_json::from_str(&r.to_json()).unwrap();
         assert_eq!(back, r);
+    }
+
+    #[test]
+    fn a_wall_clock_gpu_time_is_marked_in_both_files() {
+        let mut r = sample(AdapterKind::Discrete);
+        assert!(!markdown(&r).contains("(whole job)"));
+        r.kernels[0].sizes[0].timer = GpuTimer::WallClock;
+        let md = markdown(&r);
+        assert!(md.contains("| basic.noise@1 | 1024 | 1.000 (whole job) | 4.000 |"));
+        assert!(md.contains("\"(whole job)\": the GPU work time stayed below"));
+        let v: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        assert_eq!(v["kernels"][0]["sizes"][0]["timer"], "wall_clock");
+    }
+
+    #[test]
+    fn a_version_1_size_row_reads_as_a_work_time() {
+        let row: SizeTiming = serde_json::from_str(
+            r#"{"side": 1024, "gpu_ns_per_px": 1.0, "cpu_ns_per_px": 4.0,
+                "gpu_job_ms": 2.0, "cpu_ms": 4.0, "gpu_speedup": 2.0}"#,
+        )
+        .unwrap();
+        assert_eq!(row.timer, GpuTimer::Work);
     }
 
     #[test]

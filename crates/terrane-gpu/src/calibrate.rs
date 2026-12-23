@@ -51,6 +51,13 @@ const NS_PER_MS: f64 = 1e6;
 const BYTES_PER_MB: f64 = 1e6;
 /// Floor of a measured transfer time in ns (1 us), so a rate is always finite and positive.
 const MIN_TRANSFER_NS: f64 = 1e3;
+/// Lowest GPU work time per pixel that is physically possible, in ns. A kernel writes at least
+/// one f32 (4 bytes) per pixel: at 1e-4 ns/px that is 40 TB/s, above the memory bandwidth of
+/// any GPU. A lower value (zero included) is a bad measurement, not a fast GPU.
+pub const MIN_GPU_NS_PER_PX: f64 = 1e-4;
+/// Timings of one kernel before the wall-clock fallback (finding 2 of the M4 GPU test: one
+/// timing of 15 ms gave a GPU work time of zero once the transfer estimate was taken out).
+pub const KERNEL_TIMING_TRIES: u32 = 3;
 
 /// Options of a calibration run.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +83,19 @@ impl Default for CalibrateOptions {
     }
 }
 
+/// Where the GPU time per pixel of a kernel comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuTimer {
+    /// The job wall time with the fixed cost and the transfers taken out (the normal case).
+    #[default]
+    Work,
+    /// The whole job wall time, transfers included: the work time stayed below
+    /// [`MIN_GPU_NS_PER_PX`] in every try. This value is too high, never too low, so the cost
+    /// model can only be too careful with the GPU.
+    WallClock,
+}
+
 /// The times of one kernel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KernelTiming {
@@ -90,6 +110,9 @@ pub struct KernelTiming {
     /// Bytes uploaded and read back by the job (model inputs).
     pub up_bytes: u64,
     pub down_bytes: u64,
+    /// Where `gpu_ns_per_px` comes from (files written before this field: `work`).
+    #[serde(default)]
+    pub timer: GpuTimer,
 }
 
 /// A stored calibration of one adapter and driver.
@@ -122,6 +145,18 @@ impl Calibration {
         MeasuredCost::new(self.table.clone())
     }
 
+    /// True when the engine can use this calibration: the cost model is usable and no kernel
+    /// has a GPU time below [`MIN_GPU_NS_PER_PX`]. A file stored before that check can hold a
+    /// zero, which would make the GPU look infinitely fast to "Auto after benchmark".
+    pub fn is_usable(&self) -> bool {
+        self.cost_model().is_usable()
+            && self
+                .table
+                .kernels
+                .values()
+                .all(|k| is_plausible_gpu_ns_per_px(k.gpu_ns_per_px))
+    }
+
     /// Short text for logs and `terrane gpu bench`.
     pub fn summary(&self) -> String {
         let mut s = String::new();
@@ -138,8 +173,12 @@ impl Calibration {
             self.strip_rows
         ));
         for k in &self.kernels {
+            let timer = match k.timer {
+                GpuTimer::Work => "",
+                GpuTimer::WallClock => " (GPU time: whole job, wall clock)",
+            };
             s.push_str(&format!(
-                "{}: GPU {:.3} ns/px, CPU {:.3} ns/px ({} threads) at {} px\n",
+                "{}: GPU {:.3} ns/px, CPU {:.3} ns/px ({} threads) at {} px{timer}\n",
                 k.key, k.gpu_ns_per_px, k.cpu_wall_ns_per_px, self.cpu_threads, self.side
             ));
         }
@@ -269,14 +308,6 @@ pub fn calibrate(
         };
         let node = node.as_ref();
         let wanted = probe_outputs(node, k);
-        let (gpu_ns, cpu_ns) =
-            match time_kernel(exec, &pool, node, k, region, &wanted, opts.repeats) {
-                Ok(t) => t,
-                Err(f) => {
-                    notes.push(format!("{key}: not timed ({f})"));
-                    continue;
-                }
-            };
         let field_inputs = node
             .spec()
             .inputs
@@ -284,19 +315,38 @@ pub fn calibrate(
             .filter(|i| i.kind.field_kind().is_some())
             .count() as u64;
         let layer = region.pixel_count() * 4;
-        let (up, down) = (layer * field_inputs, layer * wanted.len() as u64);
-        let tg = median(gpu_ns);
-        let tc = median(cpu_ns);
-        let kc = kernel_cost(tg, tc, up, down, &table, region.pixel_count() as f64);
-        table.set(ks, kc);
+        let job = KernelJob {
+            up_bytes: layer * field_inputs,
+            down_bytes: layer * wanted.len() as u64,
+            px: region.pixel_count() as f64,
+        };
+        let measured = measure_kernel(&job, &table, KERNEL_TIMING_TRIES, || {
+            time_kernel(exec, &pool, node, k, region, &wanted, opts.repeats)
+                .map(|(gpu_ns, cpu_ns)| (median(gpu_ns), median(cpu_ns)))
+        });
+        let m = match measured {
+            Ok(m) => m,
+            Err(f) => {
+                notes.push(format!("{key}: not timed ({f})"));
+                continue;
+            }
+        };
+        if m.timer == GpuTimer::WallClock {
+            notes.push(format!(
+                "{key}: GPU work time below {MIN_GPU_NS_PER_PX} ns/px in {KERNEL_TIMING_TRIES} \
+                 tries; the GPU time is the whole job (wall clock)"
+            ));
+        }
+        table.set(ks, m.cost);
         timings.push(KernelTiming {
             key,
-            gpu_job_ms: tg / NS_PER_MS,
-            cpu_ms: tc / NS_PER_MS,
-            gpu_ns_per_px: kc.gpu_ns_per_px,
-            cpu_wall_ns_per_px: kc.cpu_wall_ns_per_px,
-            up_bytes: up,
-            down_bytes: down,
+            gpu_job_ms: m.gpu_job_ns / NS_PER_MS,
+            cpu_ms: m.cpu_ns / NS_PER_MS,
+            gpu_ns_per_px: m.cost.gpu_ns_per_px,
+            cpu_wall_ns_per_px: m.cost.cpu_wall_ns_per_px,
+            up_bytes: job.up_bytes,
+            down_bytes: job.down_bytes,
+            timer: m.timer,
         });
     }
     let slowest = timings
@@ -373,18 +423,77 @@ fn time_kernel(
     Ok((gpu_ns, cpu_ns))
 }
 
+/// The size of one kernel timing job.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct KernelJob {
+    up_bytes: u64,
+    down_bytes: u64,
+    px: f64,
+}
+
+/// The result of [`measure_kernel`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MeasuredKernel {
+    /// Median GPU job and CPU node wall times of the try that was used, in ns.
+    gpu_job_ns: f64,
+    cpu_ns: f64,
+    cost: KernelCost,
+    timer: GpuTimer,
+}
+
+/// Times a kernel with `time_once` (median GPU job and CPU node times in ns) until its GPU work
+/// time per pixel is plausible, at most `tries` times. When no try is plausible, the GPU time
+/// per pixel is the whole job wall time of the last try ([`GpuTimer::WallClock`]): a value too
+/// high is safe, a zero would make the GPU look infinitely fast.
+fn measure_kernel(
+    job: &KernelJob,
+    table: &CostTable,
+    tries: u32,
+    mut time_once: impl FnMut() -> Result<(f64, f64), String>,
+) -> Result<MeasuredKernel, String> {
+    let mut last = None;
+    for _ in 0..tries.max(1) {
+        let (gpu_job_ns, cpu_ns) = time_once()?;
+        let cost = kernel_cost(gpu_job_ns, cpu_ns, job, table);
+        if is_plausible_gpu_ns_per_px(cost.gpu_ns_per_px) {
+            return Ok(MeasuredKernel {
+                gpu_job_ns,
+                cpu_ns,
+                cost,
+                timer: GpuTimer::Work,
+            });
+        }
+        last = Some((gpu_job_ns, cpu_ns));
+    }
+    let (gpu_job_ns, cpu_ns) = last.unwrap_or_default();
+    Ok(MeasuredKernel {
+        gpu_job_ns,
+        cpu_ns,
+        cost: KernelCost {
+            gpu_ns_per_px: gpu_job_ns / job.px,
+            cpu_wall_ns_per_px: cpu_ns / job.px,
+        },
+        timer: GpuTimer::WallClock,
+    })
+}
+
+/// True for a finite GPU time per pixel at or above [`MIN_GPU_NS_PER_PX`].
+fn is_plausible_gpu_ns_per_px(ns_per_px: f64) -> bool {
+    ns_per_px.is_finite() && ns_per_px >= MIN_GPU_NS_PER_PX
+}
+
 /// The per-pixel costs of a kernel from its median GPU job time `tg` and CPU time `tc` (ns):
-/// the fixed cost and the transfers of `up` and `down` bytes at the table's rates are taken out
-/// of the GPU time.
-fn kernel_cost(tg: f64, tc: f64, up: u64, down: u64, table: &CostTable, px: f64) -> KernelCost {
+/// the fixed cost and the transfers of the job at the table's rates are taken out of the GPU
+/// time. The work time can come out as zero or less when the transfer estimate is too high.
+fn kernel_cost(tg: f64, tc: f64, job: &KernelJob, table: &CostTable) -> KernelCost {
     let work = (tg
         - table.t_fixed_ns
-        - up as f64 / table.up_rate * NS_PER_S
-        - down as f64 / table.down_rate * NS_PER_S)
+        - job.up_bytes as f64 / table.up_rate * NS_PER_S
+        - job.down_bytes as f64 / table.down_rate * NS_PER_S)
         .max(0.0);
     KernelCost {
-        gpu_ns_per_px: work / px,
-        cpu_wall_ns_per_px: tc / px,
+        gpu_ns_per_px: work / job.px,
+        cpu_wall_ns_per_px: tc / job.px,
     }
 }
 
@@ -408,7 +517,7 @@ pub fn load_calibration(store: &GpuStore, caps: &GpuCaps) -> Option<Calibration>
 /// stored, else the static `min_px` rule.
 pub fn cost_model(store: Option<&GpuStore>, caps: &GpuCaps) -> Arc<dyn CostModel> {
     match store.and_then(|s| load_calibration(s, caps)) {
-        Some(c) if c.cost_model().is_usable() => Arc::new(c.cost_model()),
+        Some(c) if c.is_usable() => Arc::new(c.cost_model()),
         _ => Arc::new(StaticCost),
     }
 }
@@ -432,7 +541,7 @@ impl Installed {
     pub fn is_measured(&self) -> bool {
         self.calibration
             .as_ref()
-            .is_some_and(|c| c.cost_model().is_usable())
+            .is_some_and(Calibration::is_usable)
     }
 
     /// One log line: which cost model is in use and why.
@@ -476,7 +585,7 @@ pub fn install(exec: &crate::executor::WgpuExecutor, store: Option<&GpuStore>) -
     let calibration = rec.as_ref().and_then(|r| r.calibration.clone());
     let bench_report = rec.as_ref().is_some_and(|r| r.has_bench_report());
     let cost: Arc<dyn CostModel> = match &calibration {
-        Some(c) if c.cost_model().is_usable() => {
+        Some(c) if c.is_usable() => {
             apply_strip_rows(exec, c);
             Arc::new(c.cost_model())
         }
@@ -562,6 +671,7 @@ mod tests {
                 cpu_wall_ns_per_px: 9.87,
                 up_bytes: 0,
                 down_bytes: 4 << 20,
+                timer: GpuTimer::Work,
             }],
             strip_rows: 64,
             side: 1024,
@@ -597,6 +707,127 @@ mod tests {
             sw.summary()
                 .starts_with("Software adapter: these numbers are not a speed")
         );
+    }
+
+    /// A 1024 x 1024 job with one layer in and one out, on a table of 1 GB/s both ways and a
+    /// fixed cost of 1 ms: the transfers take 4.19 ms each, so a job of 9.39 ms or less has no
+    /// work time left.
+    fn blur_like_job() -> (KernelJob, CostTable) {
+        let layer = 1024 * 1024 * 4;
+        let job = KernelJob {
+            up_bytes: layer,
+            down_bytes: layer,
+            px: 1024.0 * 1024.0,
+        };
+        let table = CostTable {
+            up_rate: 1e9,
+            down_rate: 1e9,
+            t_fixed_ns: 1e6,
+            ..CostTable::default()
+        };
+        (job, table)
+    }
+
+    /// A timing closure that returns `gpu_job_ns` values in turn (CPU time 50 ms) and counts the
+    /// calls.
+    fn fake_timings(
+        gpu_job_ns: &[f64],
+        calls: &mut u32,
+    ) -> impl FnMut() -> Result<(f64, f64), String> {
+        let values = gpu_job_ns.to_vec();
+        move || {
+            let v = values[*calls as usize];
+            *calls += 1;
+            Ok((v, 50e6))
+        }
+    }
+
+    #[test]
+    fn plausible_work_time_is_kept_after_one_try() {
+        let (job, table) = blur_like_job();
+        let mut calls = 0;
+        let m =
+            measure_kernel(&job, &table, 3, fake_timings(&[19.39e6], &mut calls)).expect("timed");
+        assert_eq!(calls, 1);
+        assert_eq!(m.timer, GpuTimer::Work);
+        // 19.39 ms - 9.39 ms of fixed cost and transfers = 10 ms of work over 1 Mpx
+        let expected = (19.39e6 - 1e6 - 2.0 * 4_194_304.0) / (1024.0 * 1024.0);
+        assert!((m.cost.gpu_ns_per_px - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn zero_work_time_is_measured_again() {
+        let (job, table) = blur_like_job();
+        let mut calls = 0;
+        // the first try is shorter than the transfer estimate: work time zero
+        let m = measure_kernel(&job, &table, 3, fake_timings(&[5e6, 19.39e6], &mut calls))
+            .expect("timed");
+        assert_eq!(calls, 2);
+        assert_eq!(m.timer, GpuTimer::Work);
+        assert_eq!(m.gpu_job_ns, 19.39e6);
+        assert!(m.cost.gpu_ns_per_px >= MIN_GPU_NS_PER_PX);
+    }
+
+    #[test]
+    fn work_time_that_stays_zero_falls_back_to_the_wall_clock() {
+        let (job, table) = blur_like_job();
+        let mut calls = 0;
+        let m = measure_kernel(&job, &table, 3, fake_timings(&[5e6, 9e6, 4e6], &mut calls))
+            .expect("timed");
+        assert_eq!(calls, 3);
+        assert_eq!(m.timer, GpuTimer::WallClock);
+        // the whole job of the last try, never zero
+        assert_eq!(m.gpu_job_ns, 4e6);
+        assert_eq!(m.cost.gpu_ns_per_px, 4e6 / (1024.0 * 1024.0));
+        assert_eq!(m.cost.cpu_wall_ns_per_px, 50e6 / (1024.0 * 1024.0));
+    }
+
+    #[test]
+    fn a_timing_error_is_not_measured_again() {
+        let (job, table) = blur_like_job();
+        let mut calls = 0;
+        let r = measure_kernel(&job, &table, 3, || {
+            calls += 1;
+            Err("GPU error: lost".to_string())
+        });
+        assert_eq!(r, Err("GPU error: lost".to_string()));
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_stored_zero_gpu_time_makes_the_calibration_unusable() {
+        let good = sample(false);
+        assert!(good.is_usable());
+        let mut zero = sample(false);
+        let k = terrane_core::gpu::types::GpuKernelSpec::new("a.b", 1, 2);
+        zero.table.set(
+            &k,
+            KernelCost {
+                gpu_ns_per_px: 0.0,
+                cpu_wall_ns_per_px: 9.87,
+            },
+        );
+        assert!(zero.cost_model().is_usable());
+        assert!(!zero.is_usable());
+        // the engine then keeps the static rule
+        let d = tempfile::tempdir().expect("tmp");
+        let s = GpuStore::new(d.path());
+        let caps = GpuCaps::portable("Test GPU", AdapterKind::Discrete);
+        store_calibration(&s, &caps, &zero).expect("store");
+        let m = cost_model(Some(&s), &caps);
+        assert!(!m.prefers_gpu(&k, 512 * 512, 0, 1 << 20));
+    }
+
+    #[test]
+    fn timer_defaults_to_work_in_older_files() {
+        let mut v = serde_json::to_value(sample(false)).expect("json");
+        assert_eq!(v["kernels"][0]["timer"], "work");
+        v["kernels"][0]
+            .as_object_mut()
+            .expect("object")
+            .remove("timer");
+        let back: Calibration = serde_json::from_value(v).expect("parse");
+        assert_eq!(back, sample(false));
     }
 
     #[test]
