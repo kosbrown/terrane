@@ -156,7 +156,7 @@ pub struct SizeTiming {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LongestDispatch {
     pub ms: f64,
-    /// The kernel whose timing raised the maximum, or `transfer probe`.
+    /// The kernel whose timing raised the maximum, `transfer probe` or `self-test`.
     pub kernel: String,
     pub side: u32,
     /// Longer than [`DISPATCH_LIMIT_MS`].

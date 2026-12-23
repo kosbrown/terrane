@@ -84,6 +84,8 @@ const BUILD_DIR: &str = "terrane-gpu-bench-build";
 const US_PER_MS: f64 = 1e3;
 const BYTES_PER_MB: f64 = 1e6;
 const NS_PER_MS: f64 = 1e6;
+/// Step name of the longest dispatch when the self-test made it.
+const SELFTEST_STEP: &str = "self-test";
 
 /// Pixels across the world and tile edge of the tiled build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,7 +186,9 @@ fn measure(
     m: &mut Measurements,
 ) {
     eprintln!("terrane: gpu bench: self-test");
+    let mut tracker = DispatchTracker::default();
     let st = fresh_selftest(gpu, nodes);
+    tracker.update(gpu, SELFTEST_STEP, terrane_gpu::selftest::PROBE_SIDE);
     m.selftest = st.results.iter().map(SelftestRow::of).collect();
     let passed: Vec<&'static dyn GpuKernel> = gpu
         .kernels
@@ -194,7 +198,7 @@ fn measure(
                 .is_some_and(|r| r.outcome == Outcome::Passed)
         })
         .collect();
-    time_kernels(gpu, nodes, plan, &passed, m);
+    time_kernels(gpu, nodes, plan, &passed, &mut tracker, m);
     eprintln!("terrane: gpu bench: tiled build on both backends");
     match tiled_build(gpu, setup, plan.build, &out.join(BUILD_DIR)) {
         Ok(b) => m.tiled_build = Some(b),
@@ -217,9 +221,9 @@ fn time_kernels(
     nodes: &Registry,
     plan: &BenchPlan,
     passed: &[&'static dyn GpuKernel],
+    tracker: &mut DispatchTracker,
     m: &mut Measurements,
 ) {
-    let mut tracker = DispatchTracker::new(gpu);
     let base = calibrate_one(
         gpu,
         nodes,
@@ -258,7 +262,7 @@ fn time_kernels(
         Ok(base) => m.calibration = Some(merge_calibrations(base, &at_calib_side)),
         Err(why) => m.notes.push(format!("transfer rates not measured: {why}")),
     }
-    m.longest = tracker.longest;
+    m.longest = tracker.longest.take();
 }
 
 /// GP2's calibration of one kernel (or of none: transfers only) at `side` px.
@@ -313,23 +317,23 @@ pub fn merge_calibrations(mut base: Calibration, kernels: &[Calibration]) -> Cal
 }
 
 /// Follows the executor's running maximum of single dispatch times and names the step that
-/// raised it.
+/// raised it. It starts from zero, before the self-test, so the first step with any dispatch
+/// always sets [`Self::longest`]; dispatches made while the GPU was opened count towards the
+/// self-test step.
+#[derive(Default)]
 struct DispatchTracker {
     max_us: u64,
     longest: Option<LongestDispatch>,
 }
 
 impl DispatchTracker {
-    fn new(gpu: &OpenedGpu) -> Self {
-        Self {
-            max_us: gpu.exec.stats().max_strip_us,
-            longest: None,
-        }
+    /// After a step on `side` px of `kernel`: reads the executor's maximum.
+    fn update(&mut self, gpu: &OpenedGpu, kernel: &str, side: u32) {
+        self.observe(gpu.exec.stats().max_strip_us, kernel, side);
     }
 
-    /// After a step on `side` px of `kernel`: the maximum, if that step raised it.
-    fn update(&mut self, gpu: &OpenedGpu, kernel: &str, side: u32) {
-        let now = gpu.exec.stats().max_strip_us;
+    /// Records `now` (the running maximum in microseconds) if the step raised it.
+    fn observe(&mut self, now: u64, kernel: &str, side: u32) {
         if now <= self.max_us {
             return;
         }
@@ -722,6 +726,34 @@ mod tests {
     use terrane_core::gpu::cost::KernelCost;
     use terrane_core::gpu::types::{AdapterKind, GpuKernelSpec};
     use terrane_gpu::calibrate::KernelTiming;
+
+    #[test]
+    fn the_first_step_with_a_dispatch_sets_the_longest() {
+        let mut t = DispatchTracker::default();
+        t.observe(0, SELFTEST_STEP, 256);
+        assert!(t.longest.is_none());
+        t.observe(40_000, SELFTEST_STEP, 256);
+        let d = t.longest.clone().unwrap();
+        assert_eq!(
+            (d.kernel.as_str(), d.side, d.ms),
+            (SELFTEST_STEP, 256, 40.0)
+        );
+        assert!(!d.over_limit);
+    }
+
+    #[test]
+    fn a_step_that_does_not_raise_the_maximum_keeps_the_earlier_step() {
+        let mut t = DispatchTracker::default();
+        t.observe(90_000, SELFTEST_STEP, 256);
+        t.observe(90_000, "basic.noise@1", 1024);
+        assert_eq!(t.longest.as_ref().unwrap().kernel, SELFTEST_STEP);
+        t.observe(120_000, "basic.blur@1", 1024);
+        let d = t.longest.unwrap();
+        assert_eq!(
+            (d.kernel.as_str(), d.side, d.ms),
+            ("basic.blur@1", 1024, 120.0)
+        );
+    }
 
     #[test]
     fn thread_counts_are_1_2_4_and_all_cores() {
