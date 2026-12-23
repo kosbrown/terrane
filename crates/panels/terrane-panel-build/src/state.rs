@@ -28,14 +28,17 @@ use terrane_core::build::export::OUTPUT_TAG;
 use terrane_core::build::profile::{BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
-use terrane_core::graph::NodeId;
+use terrane_core::graph::{NodeDoc, NodeId};
+use terrane_core::params::ParamValue;
 use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
 use terrane_ui_kit::tokens::Status;
 
 use crate::PANEL_ID;
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
-use crate::editor::{ProfileEditor, region_fractions, saved_profiles};
-use crate::launch::{AppFacts, ChildMode, ChildSettings, child_args, find_cli, resolve_out_dir};
+use crate::editor::{ProfileEditor, budget_text, region_fractions, saved_profiles};
+use crate::launch::{
+    AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
+};
 use crate::memory::{RssPeaks, rss_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary};
 use crate::variants::{VariantProgress, Variants};
@@ -55,6 +58,8 @@ pub const SNAPSHOT_DIR: &str = "terrane-build";
 
 /// The command's flag that continues a cancelled build from its journal.
 pub const RESUME_FLAG: &str = "--resume";
+/// The Output node's parameter with the base name of its files.
+const OUTPUT_NAME_PARAM: &str = "name";
 
 /// How a build child starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,7 +294,8 @@ impl BuildState {
         resolve_out_dir(&filled, app.doc.path.as_deref(), &home)
     }
 
-    /// The Output nodes of the document, with their labels.
+    /// The Output nodes of the document, each with the name its files take (see
+    /// [`output_name`]).
     pub fn output_nodes(app: &AppState) -> Vec<(NodeId, String)> {
         let reg = app.registry();
         app.doc
@@ -300,10 +306,9 @@ impl BuildState {
             .filter(|(_, n)| !n.bypass)
             .filter_map(|(id, n)| {
                 let spec = reg.spec(&n.type_id)?;
-                spec.tags.contains(&OUTPUT_TAG).then(|| {
-                    let label = n.label.clone().unwrap_or_else(|| spec.label.to_string());
-                    (*id, label)
-                })
+                spec.tags
+                    .contains(&OUTPUT_TAG)
+                    .then(|| (*id, output_name(n, spec.label)))
             })
             .collect()
     }
@@ -519,6 +524,7 @@ impl BuildState {
     /// The `/panels/build` probe.
     fn probe(&self, app: &AppState) -> Value {
         let p = &self.editor.profile;
+        let auto_budget = auto_mem_budget();
         let region = p
             .region
             .map(|r| region_fractions(&app.doc.project.world.rect, &r));
@@ -535,6 +541,13 @@ impl BuildState {
             "region": region,
             "out_dir_template": p.out_dir,
             "variants": self.variants.count,
+            "outputs": Self::output_nodes(app)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect::<Vec<_>>(),
+            "mem_budget_auto": p.mem_budget.is_none(),
+            "mem_budget_bytes": p.mem_budget.unwrap_or(auto_budget),
+            "mem_budget_text": budget_text(p.mem_budget, auto_budget),
             "edited": self.editor.edited,
             "builds_started": self.builds_started,
             "message": self.message.as_ref().map(|m| m.1.clone()),
@@ -699,6 +712,31 @@ fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
     }
 }
 
+/// The name an Output node is shown under: the base name of its files (its Name parameter,
+/// "height" or "colour" in the templates), else its title (the node's label, else its type's).
+pub fn output_name(node: &NodeDoc, type_label: &str) -> String {
+    let file_name = match node.params.get(OUTPUT_NAME_PARAM) {
+        Some(ParamValue::Text(name)) => name.trim(),
+        _ => "",
+    };
+    if !file_name.is_empty() {
+        return file_name.to_string();
+    }
+    node.label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .unwrap_or(type_label)
+        .to_string()
+}
+
+/// The memory budget a build gets when its profile leaves the budget at Auto: the shared
+/// budget of app and child minus what the app uses now, the rule [`ChildSettings::resolve`]
+/// applies when it starts the child.
+pub fn auto_mem_budget() -> u64 {
+    child_budget(default_limit(), rss_of("self").unwrap_or(0), None)
+}
+
 /// The folder of this process's snapshots for `mode`.
 fn snapshot_dir(mode: ChildMode) -> PathBuf {
     let kind = match mode {
@@ -745,6 +783,33 @@ mod tests {
         }
         assert_eq!(log.len(), LOG_LINES);
         assert_eq!(log.last().map(String::as_str), Some("l409"));
+    }
+
+    fn output_node(name: Option<&str>, label: Option<&str>) -> NodeDoc {
+        let mut node: NodeDoc =
+            serde_json::from_value(json!({"type_id": "basic.output"})).expect("a node document");
+        if let Some(name) = name {
+            node.params
+                .set(OUTPUT_NAME_PARAM, ParamValue::Text(name.to_string()));
+        }
+        node.label = label.map(str::to_string);
+        node
+    }
+
+    #[test]
+    fn an_output_is_named_after_its_files() {
+        let named = |name, label| output_name(&output_node(name, label), "Output");
+        assert_eq!(named(Some("height"), None), "height");
+        assert_eq!(named(Some(" colour "), Some("Colour map")), "colour");
+        assert_eq!(named(Some("  "), Some("Colour map")), "Colour map");
+        assert_eq!(named(None, None), "Output", "the title when it has no name");
+    }
+
+    #[test]
+    fn the_auto_memory_budget_is_what_a_build_gets() {
+        let auto = auto_mem_budget();
+        assert!(auto >= terrane_core::build::profile::MIN_MEM_BUDGET);
+        assert!(auto <= default_limit().max(terrane_core::build::profile::MIN_MEM_BUDGET));
     }
 
     #[test]

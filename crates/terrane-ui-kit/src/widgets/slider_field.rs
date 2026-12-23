@@ -2,7 +2,8 @@
 //!
 //! Keyboard: the slider takes focus with Tab; Left/Down and Right/Up step by `step`, with Shift
 //! by ten steps, Home and End go to the ends. The value field is a JetBrains Mono drag value
-//! that also accepts typed numbers (Enter commits).
+//! that also accepts typed numbers (Enter commits). A field can name the start of its range
+//! ([`SliderField::start_text`], e.g. "Auto (7.5 GiB)" for a budget where 0 means Auto).
 
 use std::ops::RangeInclusive;
 
@@ -28,6 +29,7 @@ pub struct SliderField<'a> {
     decimals: usize,
     suffix: String,
     show_label: bool,
+    start_text: Option<String>,
 }
 
 impl<'a> SliderField<'a> {
@@ -42,6 +44,7 @@ impl<'a> SliderField<'a> {
             decimals: 2,
             suffix: String::new(),
             show_label: true,
+            start_text: None,
         }
     }
 
@@ -68,6 +71,14 @@ impl<'a> SliderField<'a> {
     /// Hide the label line (the label is still the accessible name).
     pub fn show_label(mut self, show: bool) -> Self {
         self.show_label = show;
+        self
+    }
+
+    /// Text the field shows, in place of the number and its unit, while the value is at the
+    /// start of the range: a start value with a meaning of its own ("Auto (7.5 GiB)"). Screen
+    /// readers and scripts read the same text.
+    pub fn start_text(mut self, text: impl Into<String>) -> Self {
+        self.start_text = Some(text.into());
         self
     }
 }
@@ -112,8 +123,13 @@ pub fn value_field_width(ui: &Ui, v: f64, decimals: usize, suffix: &str) -> f32 
     if !v.is_finite() {
         return VALUE_WIDTH;
     }
+    text_field_width(ui, &format!("{v:.decimals$}{suffix}"))
+}
+
+/// Width of a value field showing `text`: at least [`VALUE_WIDTH`].
+fn text_field_width(ui: &Ui, text: &str) -> f32 {
     let style = ui.style().drag_value_text_style.clone();
-    let text_w = egui::WidgetText::from(format!("{v:.decimals$}{suffix}"))
+    let text_w = egui::WidgetText::from(text)
         .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
         .size()
         .x;
@@ -144,6 +160,7 @@ impl Widget for SliderField<'_> {
             decimals,
             suffix,
             show_label,
+            start_text,
         } = self;
         let (lo, hi) = ordered(&range);
         if !value.is_finite() {
@@ -163,7 +180,11 @@ impl Widget for SliderField<'_> {
                 // The field grows past VALUE_WIDTH for long values or units ("200.0 m"); the
                 // track gives way so the row never overflows its column (a side panel would
                 // otherwise widen every frame and spill past the window).
-                let field_w = value_field_width(ui, *value, decimals, &suffix);
+                // Sized for the value before this frame's input (the field is laid out first).
+                let field_w = match start_text.as_ref().filter(|_| *value == lo) {
+                    Some(text) => text_field_width(ui, text),
+                    None => value_field_width(ui, *value, decimals, &suffix),
+                };
                 let track_w = track_width(ui.available_width(), field_w);
                 let (rect, mut slider) = ui.allocate_exact_size(
                     egui::vec2(track_w, metrics::CONTROL_HEIGHT_DENSE),
@@ -224,7 +245,14 @@ impl Widget for SliderField<'_> {
                     slider.mark_changed();
                 }
                 let v = *value;
-                slider.widget_info(|| WidgetInfo::slider(ui.is_enabled(), v, &label));
+                let start_at = |v: f64| start_text.as_ref().filter(|_| v == lo).cloned();
+                let value_text = |v: f64| start_at(v).unwrap_or_else(|| format!("{v:.decimals$}"));
+                let shown_start = start_at(v);
+                slider.widget_info(|| {
+                    let mut info = WidgetInfo::slider(ui.is_enabled(), v, &label);
+                    info.current_text_value = shown_start.clone();
+                    info
+                });
                 // Paint: 4 px rail, accent fill, 12 px thumb.
                 if ui.is_rect_visible(rect) {
                     let cy = rect.center().y;
@@ -257,23 +285,24 @@ impl Widget for SliderField<'_> {
                 HitRegistry::register(
                     ui.ctx(),
                     HitEntry::from_response(label.as_str(), HitRole::Slider, &slider)
-                        .with_value(format!("{v:.decimals$}")),
+                        .with_value(value_text(v)),
                 );
                 // Value field.
-                let field = ui.add_sized(
-                    Vec2::new(field_w, metrics::CONTROL_HEIGHT_DENSE),
-                    DragValue::new(value)
-                        .range(lo..=hi)
-                        .speed(step)
-                        .fixed_decimals(decimals)
-                        .suffix(suffix.as_str()),
-                );
+                let drag = DragValue::new(value)
+                    .range(lo..=hi)
+                    .speed(step)
+                    .fixed_decimals(decimals);
+                let drag = match shown_start {
+                    Some(text) => drag.custom_formatter(move |_, _| text.clone()),
+                    None => drag.suffix(suffix.as_str()),
+                };
+                let field = ui.add_sized(Vec2::new(field_w, metrics::CONTROL_HEIGHT_DENSE), drag);
                 let field_label = format!("{label} value");
                 let field = field.accessible_name(field_label.as_str());
                 HitRegistry::register(
                     ui.ctx(),
                     HitEntry::from_response(field_label.as_str(), HitRole::NumberField, &field)
-                        .with_value(format!("{:.decimals$}", *value)),
+                        .with_value(value_text(*value)),
                 );
                 slider.union(field)
             })

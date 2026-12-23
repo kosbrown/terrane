@@ -27,11 +27,11 @@ use terrane_ui_kit::widgets::slider_field::SliderField;
 
 use crate::editor::{
     ALWAYS_TILED_ABOVE, AREA_LABELS, COMPUTE_LABELS, CONTEXT_RES, GIB, GPU_FAILURE_LABELS,
-    ProfileEditor, RESOLUTIONS, TILES, region_fractions, region_from_fractions, save_tx,
-    saved_profiles,
+    ProfileEditor, RESOLUTIONS, TILES, auto_budget_text, region_fractions, region_from_fractions,
+    save_tx, saved_profiles,
 };
 use crate::progress::{Outcome, PlanSummary, TileState};
-use crate::state::{BuildRun, BuildState, PlanState};
+use crate::state::{BuildRun, BuildState, PlanState, auto_mem_budget};
 use crate::variants::VARIANTS_LABEL;
 
 /// Width of the label column in points.
@@ -346,18 +346,21 @@ fn tiling_readout(ed: &ProfileEditor, plan: Option<&PlanSummary>) -> String {
 fn memory_section(ui: &mut Ui, ed: &mut ProfileEditor, plan: Option<&PlanSummary>) {
     controls::section_header(ui, "Memory");
     let total = terrane_core::eval::budget::default_limit() as f64 / GIB;
+    // The start of the slider is Auto (no budget in the profile): the field names the budget
+    // the build gets then, never "0.00 GiB".
     let mut gib = ed.profile.mem_budget.map_or(0.0, |b| b as f64 / GIB);
     ui.add(
         SliderField::new("Memory budget", &mut gib, 0.0..=total.floor().max(1.0))
             .step(0.25)
             .decimals(2)
-            .suffix(" GiB"),
+            .suffix(" GiB")
+            .start_text(auto_budget_text(auto_mem_budget())),
     );
     ed.profile.mem_budget = (gib > 0.0).then(|| (gib.max(0.25) * GIB) as u64);
     let mut text = if gib > 0.0 {
         String::new()
     } else {
-        "0 = what the app does not use. ".into()
+        "Auto gives the build the memory the app does not use. ".into()
     };
     if let Some(s) = plan {
         text.push_str(&format!(

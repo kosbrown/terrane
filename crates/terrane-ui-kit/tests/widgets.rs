@@ -239,3 +239,47 @@ fn dropdown_with_a_context_menu_opens_on_click() {
     );
     assert_eq!(h.state().picked, None);
 }
+
+/// A slider whose start means Auto names it in the field ("Auto (7.5 GiB)", not "0.00 GiB")
+/// for scripts and screen readers, and shows the number with its unit once moved off the start.
+#[test]
+fn slider_field_names_its_start_value() {
+    use egui_kittest::kittest::Queryable;
+    use terrane_ui_kit::widgets::slider_field::SliderField;
+
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(360.0, 120.0))
+        .renderer(SoftRenderer::new())
+        .with_context_setup(|ctx| Theme::dark().apply(ctx))
+        .build_ui_state(
+            |ui, gib: &mut f64| {
+                ui.add(
+                    SliderField::new("Memory budget", gib, 0.0..=8.0)
+                        .step(0.25)
+                        .suffix(" GiB")
+                        .start_text("Auto (7.5 GiB)"),
+                );
+            },
+            0.0,
+        );
+    h.run_ok();
+    let value = |h: &Harness<'_, f64>, label: &str| {
+        HitRegistry::frame(&h.ctx)
+            .by_label(label)
+            .and_then(|e| e.value.clone())
+    };
+    assert_eq!(
+        value(&h, "Memory budget").as_deref(),
+        Some("Auto (7.5 GiB)")
+    );
+    assert_eq!(
+        value(&h, "Memory budget value").as_deref(),
+        Some("Auto (7.5 GiB)")
+    );
+    let shown = |h: &Harness<'_, f64>| h.get_by_label("Memory budget value").value();
+    assert_eq!(shown(&h).as_deref(), Some("Auto (7.5 GiB)"), "AccessKit");
+    *h.state_mut() = 2.5;
+    h.run_ok();
+    assert_eq!(value(&h, "Memory budget value").as_deref(), Some("2.50"));
+    assert_eq!(shown(&h).as_deref(), Some("2.50 GiB"));
+}

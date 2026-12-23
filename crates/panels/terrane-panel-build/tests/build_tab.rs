@@ -340,3 +340,30 @@ fn a_saved_profile_missing_from_the_next_document_falls_back_to_the_toolbars() {
         saved_index
     );
 }
+
+#[test]
+fn a_fresh_profile_names_its_outputs_and_its_auto_memory_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    let p = probe(&mut core);
+    assert_eq!(
+        p["outputs"],
+        serde_json::json!(["n01"]),
+        "the Output node titled \"Output\" is named after its files: {p:#}"
+    );
+    assert_eq!(
+        p["mem_budget_auto"], true,
+        "a built-in profile leaves it at Auto"
+    );
+    let budget = p["mem_budget_bytes"].as_u64().unwrap();
+    assert!(
+        budget >= terrane_core::build::profile::MIN_MEM_BUDGET,
+        "Auto shows the budget a build gets, not 0: {budget}"
+    );
+    let text = p["mem_budget_text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Auto (") && text.ends_with(" GiB)") && !text.contains("(0.0 "),
+        "{text}"
+    );
+}

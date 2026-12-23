@@ -1,0 +1,32 @@
+# M4 review fix (docs/review/request.md question 15): on fresh prefs the Build tab names each
+# Output toggle after its files ("height" and "colour" in Dune Field, not "Output" twice), and
+# the memory budget of a built-in profile reads "Auto (N GiB)", the budget a build gets, never
+# "0.00 GiB". Dark and light screenshots of the tab.
+# Run: tests/ui/_harness/run.sh --tier both tests/ui/build_tab_fresh.jsonl
+{"caption": "Dune Field, then the Build tab", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Build", "role": "segment"}}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
+{"caption": "Each Output toggle names its files", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/build/outputs", "eq": ["height", "colour"]}, {"target": {"label": "height", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "colour", "role": "toggle", "pane": "inspector"}, "selected": true}, {"target": {"label": "Output", "role": "toggle"}, "exists": false}]}}
+{"caption": "The memory budget is Auto with its size", "seconds": 2}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -400]}, "comment": "the Output toggles and the Memory section in view"}
+{"wait": {"frames": 20}}
+{"assert": {"all": [{"state": "/panels/build/mem_budget_auto", "eq": true}, {"state": "/panels/build/mem_budget_bytes", "ge": 268435456}, {"state": "/panels/build/mem_budget_text", "contains": "Auto ("}, {"not": {"state": "/panels/build/mem_budget_text", "contains": "(0.0 GiB)"}}, {"target": {"label": "Memory budget value", "role": "number_field", "pane": "inspector"}}, {"not": {"target": {"label": "Memory budget value"}, "value": "0.00"}}]}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshots"}
+{"screenshot": "build_tab_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "build_tab_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"dump_ui": "build_tab_fresh.json"}
