@@ -1,0 +1,27 @@
+{
+  "duration_s": 96.92,
+  "fit": "real speed",
+  "fps": 25,
+  "mp4": {
+    "bytes": 2203342,
+    "file": "terrane-demo.mp4"
+  },
+  "recorded_with": "terrane-app release build, Xvfb, llvmpipe (software rendering)",
+  "scenes": 6,
+  "script": "docs/media/scenes/demo.jsonl",
+  "speed": 1.0,
+  "stills": [
+    "stills/still-1.jpg",
+    "stills/still-2.jpg",
+    "stills/still-3.jpg",
+    "stills/still-4.jpg",
+    "stills/still-5.jpg",
+    "stills/still-6.jpg"
+  ],
+  "take_s": 96.92,
+  "webm": {
+    "bytes": 2450104,
+    "file": "terrane-demo.webm"
+  },
+  "window": "1600x1000"
+}

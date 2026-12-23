@@ -1,8 +1,8 @@
 //! `cargo xtask`: developer tasks for the Terrane workspace.
 //!
 //! Commands (E0a): `ci [--full] [--tsan] [--all] [--base <ref>] [--dry-run]`, `names`;
-//! `package` (D1).
-//! Declared for later owners: `golden`, `bench` (D1), `explainer`, `video` (D2).
+//! `package` (D1); `explainer`, `video` (D2).
+//! Declared for later owners: `golden`, `bench` (D1).
 
 mod bench;
 mod ci;
@@ -29,7 +29,11 @@ fn usage() -> &'static str {
      \x20 package [--no-build] [--out <dir>] | package --third-party\n\
      \x20     release build of terrane and terrane-app, library check, tar.gz with share data,\n\
      \x20     menu entry and licences (D1); --third-party writes THIRD-PARTY.md only\n\
-     \x20 golden | bench | explainer | video   (later packages D1, D2)\n"
+     \x20 explainer [--out <file>] [--video embed|link]\n\
+     \x20     one self-contained HTML page: diagrams, status and size tables, screenshots, video (D2)\n\
+     \x20 video [--no-build] [--out <dir>] [--keep-raw]\n\
+     \x20     records the captioned demo video from the app under Xvfb; mp4, webm, stills (D2)\n\
+     \x20 golden | bench   (later package D1)\n"
 }
 
 /// The workspace root (the parent of the xtask crate).
