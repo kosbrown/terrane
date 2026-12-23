@@ -66,13 +66,17 @@ Notes:
 
 ## Findings
 
-1. **Bug, fixed: the lavapipe path is wrong on Fedora.** Seven places hard-code
+1. **Bug, fixed: the lavapipe path is wrong on Fedora.** Seven places hard-coded
    `/usr/share/vulkan/icd.d/lvp_icd.json`. Fedora (and Bazzite) names the file `lvp_icd.x86_64.json`,
-   so `smoke.sh` and the test setup did not find lavapipe. The fix: the shell scripts take whichever
-   name exists; `xtask/src/ci.rs` has a list `LAVAPIPE_ICDS` of both names. Changed files:
+   so `smoke.sh` and the test setup did not find lavapipe. The fix: the shell scripts source
+   `tools/lavapipe-icd.sh`, which finds `lvp_icd.json` (Debian, Ubuntu) or `lvp_icd.<arch>.json`
+   (Fedora, Bazzite) in `/usr/share/vulkan/icd.d` and `/etc/vulkan/icd.d`. `xtask/src/ci.rs` does the
+   same search in its function `lavapipe_icd`. Changed files: `tools/lavapipe-icd.sh` (new),
    `tools/agent-env.sh`, `tools/ui-test.sh`, `tools/ui-video.sh`, `tools/gpu-bench/smoke.sh`,
-   `tests/ui/_harness/run.sh`, `xtask/src/ci.rs`. (`crates/terrane-testkit-gpu/src/runner.rs` uses the
-   path only in an error message and is unchanged.) The same fix is in `terrane-main`.
+   `tests/ui/_harness/run.sh`, `xtask/src/ci.rs`. `crates/terrane-testkit-gpu/src/runner.rs` uses the
+   path only in an error message; that message now names both files. Not changed:
+   `tools/scale/verify.py` (it belongs to the M4 build work in progress) still hard-codes the Debian
+   path. The same fix is in `terrane-main`.
 2. **Suspect value: a GPU time of zero.** In the GTX 1060 run, Blur at 2048 px shows GPU ns/px
    **0.000**, but its GPU job time is 14.96 ms. Probably a timestamp query read 0. It did not appear
    in an earlier run of the same benchmark on `main`, so it is intermittent. The benchmark should
