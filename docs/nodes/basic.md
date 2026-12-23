@@ -671,7 +671,7 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Name | `name` | base file name; empty means `terrain` |
 | Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points, GLB mesh |
 | Depth | `depth` | 8-bit, 16-bit, 16-bit float, 32-bit float |
-| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh, USD scene |
+| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh, USD scene, Tempestarium |
 | Tile Size | `tile_size` | 16 to 16384 pixels (2^n + 1 sizes work with Shared Edge) |
 | Shared Edge | `shared_edge` | tiles repeat their border row and column |
 | Rows Go North | `y_up` | tile rows counted from the south |
@@ -697,6 +697,27 @@ points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or 
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
 GLB mesh is written only with the Adaptive mesh layout, and Adaptive mesh only as GLB mesh or OBJ
 mesh of Height. USD scene writes Height (Format is hidden and not used: the file is `.usda`).
+Tempestarium writes Height (Name, Format, Depth, Naming and Height Scale are hidden and not used).
+
+### Tempestarium (X1)
+
+Writes the files that the "Your own world" panel of the weather sandbox Tempestarium reads (plan
+5.1) into the build folder: `tempestarium-height.png` (1000 x 1000, 8-bit grey, the whole world
+fitted into the square with an area filter, a non-square world centred on open sea),
+`tempestarium-settings.txt` and `tempestarium-settings.json` (the four values to type: Sea level
+in %, Highest peak in m, World width in km, centre latitude; each with its exact value and
+whether it was clamped to Tempestarium's range). The file names are fixed, so a build writes at
+most one Tempestarium output.
+
+The height is evaluated once more after the build on the whole world at 2000 pixels along its
+longer side with the CPU kernels only, so the files are the same on every machine and for every
+build size, region and thread count, and the same as `terrane export tempestarium` writes for
+that node. The sea level comes from a Water Bodies node of the graph (upstream first; Sea None is
+skipped), else from the world sea level of the project; the latitude from the first node with a
+Latitude (Sun Shadow, Sun Exposure, render nodes), else 45 degrees. The warnings (world under
+200 km wide, sea level outside 1-90 %, peak outside 200-9000 m, terrain range under 2 %, and the
+clamping of a wider world or a latitude beyond 70 degrees) are Build notices and are listed in
+the settings files.
 
 ### Splat RGBA (HL1)
 

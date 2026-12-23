@@ -478,6 +478,11 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         "Output USD scene options (new)",
         Target::Nodes(&["basic.output"], None),
     ),
+    // The Tempestarium option of Layout of Output (X1).
+    (
+        "Output Tempestarium layout (new)",
+        Target::Nodes(&["basic.output"], Some("layout")),
+    ),
     // `terrane export tempestarium` flags and files (X1), `terrane examples render` (HL24),
     // `cargo xtask package` (D1), `cargo xtask explainer` and `video` (D2).
     ("Tempestarium export (new)", Target::Tools),
