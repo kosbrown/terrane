@@ -115,12 +115,15 @@ terrane build my.terrane --res 4096 --tile 2048 --mem-budget 6G --threads 4 --ou
 terrane build my.terrane --profile "Final 8K" --out build-8k --resume   # continue after a stop
 terrane build my.terrane --variants 4 --out variants     # four seed variants in one build
 terrane render my.terrane --out views                    # the pictures of the project's Camera View node
-terrane export tempestarium my.terrane --node Output --out tempest      # Tempestarium height PNG + settings
+terrane export tempestarium my.terrane --node 7 --out tempest           # Tempestarium height PNG + settings (node 7: the height Output)
 terrane gpu info                                         # which Vulkan adapter Terrane would use
 terrane cache info                                       # build scratch and GPU cache folders
 terrane --help                                           # every command; terrane <command> --help for its flags
 ```
 
+`my.terrane` stands for your project. `--node` takes a node id (`terrane info` lists the ids), a
+label you gave the node, or a type id that only one node of the graph has; the nodes of the
+templates have no labels and more than one Output node, so name those by id.
 `--threads N|auto`, `--compute auto|cpu|gpu` and `--gpu-adapter NAME|INDEX` work on every command
 that evaluates. Exit codes: 0 done, 1 error, 2 cancelled, 3 refused by a preflight check (for
 example not enough disk).
@@ -269,19 +272,19 @@ Full report: [`docs/verification.md`](docs/verification.md) (scale tests, Q2) an
 - The time estimate is within 2x for 7 of 12 measured builds, not for all.
 - GPU speed on real hardware as a release figure, frame rates, and timings on more than 4 cores.
 - The package was tested on one distribution (Ubuntu 24.04, the dev machine) with Xvfb; not on a
-  real desktop session, not under Wayland, and the AppImage was not run.
+  real desktop session, not under Wayland. The AppImage ran only with
+  `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE on the dev machine).
 
 ## Feature status
 
 From [`docs/features.toml`](docs/features.toml) (one row per feature of the plan's coverage
-matrix, with the tests that prove it). 112 rows: **97 proved** (63 in full, 34 in a reduced v1
-form), **5 v1 rows not proved yet**, 10 planned for later.
+matrix, with the tests that prove it). 112 rows: **98 proved** (64 in full, 34 in a reduced v1
+form), **4 v1 rows not proved yet**, 10 planned for later.
 
 | v1 feature not proved yet | Why |
 |---|---|
 | Large terrain builds up to 256K (two rows) | No complete 256K build was run; sparse blocks and one tile row are proved (above). |
-| Export for Tempestarium | Built in M4 (X1); the feature file is updated when M4 merges. |
-| USD scene export | Built in M4 (HL25); the feature file is updated when M4 merges. |
+| Export for Tempestarium | The CLI command is built and tested (M4, X1); the Output preset with its Build notices is not built yet. |
 | GPU benchmark on the user's machine | The commands exist and are tested on lavapipe; one user report so far. |
 
 Reduced in v1 (proved in the reduced form): hydraulic erosion, rivers, dunes, roads, surfacing,

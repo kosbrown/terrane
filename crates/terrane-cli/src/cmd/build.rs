@@ -203,7 +203,8 @@ pub fn prepare(
     flags: &EvalFlags,
     low_priority: bool,
 ) -> Result<Prepared, CliError> {
-    let project = load_project(project_path)?;
+    let mut project = load_project(project_path)?;
+    crate::cmd::eval::resolve_files_next_to(&mut project, project_path);
     let mut profile = resolve_profile(&project, pargs)?;
     profile.low_priority |= low_priority;
     let reg = registry();

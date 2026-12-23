@@ -4,6 +4,8 @@
 # "0.00 GiB". Dark and light screenshots of the tab. Then two Output nodes from the node library, with
 # no Name: their toggles read "terrain" and "terrain (2)" (the build's default file name), and a
 # caption says outputs with the same Name can write over each other's files.
+# The viewport opens on the height Output (node 3), not on the colour Output's unwired height:
+# the readout shows the dunes (about 230 to 350 m), not "Height 0 to 1 m".
 # Run: tests/ui/_harness/run.sh --tier both tests/ui/build_tab_fresh.jsonl
 {"caption": "Dune Field, then the Build tab", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
@@ -14,6 +16,8 @@
 {"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
 {"click": {"label": "Skip tips"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/height_range/0", "ge": 100}, {"state": "/panels/viewport/height_range/1", "ge": 300}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300, "comment": "the 1024 px preview of the dunes is on screen"}
+{"assert": {"all": [{"state": "/panels/viewport/target", "eq": {"node": 3, "port": "height"}}, {"state": "/panels/viewport/height_range/1", "le": 1024}]}}
 {"click": {"label": "Build", "role": "segment"}}
 {"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
 {"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}

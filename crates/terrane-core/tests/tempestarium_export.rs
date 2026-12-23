@@ -342,3 +342,15 @@ fn several_channels_are_refused() {
     let colour = Field::new(FieldKind::Color, region);
     assert!(export(&colour, &inputs(0.0, 400.0)).is_err());
 }
+
+#[test]
+fn non_finite_inputs_are_refused() {
+    let field = island(64);
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(export(&field, &inputs(bad, 400.0)).is_err(), "sea {bad}");
+        assert!(export(&field, &inputs(0.0, bad)).is_err(), "width {bad}");
+        let mut i = inputs(0.0, 400.0);
+        i.latitude_deg = bad;
+        assert!(export(&field, &i).is_err(), "latitude {bad}");
+    }
+}

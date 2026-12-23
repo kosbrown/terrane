@@ -189,6 +189,7 @@ pub fn usd_scene_file_bytes(settings: &OutputSettings, region: &Region, textured
 }
 
 /// Writes the colour texture next to the stage; returns its path relative to the output folder.
+/// The file name is [`texture_file_name`], so the stage's asset path names the written file.
 fn write_texture(
     src: &ExportSource<'_>,
     rel: &str,
@@ -197,11 +198,18 @@ fn write_texture(
     let Some(texture) = &built.texture else {
         return Ok(None);
     };
-    let stem = rel.strip_suffix(".usda").unwrap_or(rel);
-    let png = format!("{stem}_color.png");
+    let png = texture_file_name(rel);
     let path = src.out_dir.join(&png);
     std::fs::write(&path, &texture.png).map_err(|e| IoError::os(&path, &e))?;
     Ok(Some(png))
+}
+
+/// The colour texture's file name for the stage `rel`: `<stem>_color.png`, with `@` replaced by
+/// `_` because a USD asset path (`@...@`) cannot hold an `@`; the written file and the asset
+/// path then agree.
+fn texture_file_name(rel: &str) -> String {
+    let stem = rel.strip_suffix(".usda").unwrap_or(rel);
+    format!("{stem}_color.png").replace('@', "_")
 }
 
 /// The name of the points prim: the label of the node wired into Points, else `Points`.
@@ -393,6 +401,12 @@ mod tests {
         assert_eq!(s.positions, vec![[5.0, 10.0, 7.0], [0.0, 0.0, 0.0]]);
         assert_eq!(s.ids, vec![0, 1]);
         assert_eq!(s.scales, vec![2.5, 1.0]);
+    }
+
+    #[test]
+    fn the_texture_file_is_the_one_the_asset_path_names() {
+        assert_eq!(texture_file_name("isle.usda"), "isle_color.png");
+        assert_eq!(texture_file_name("a@b.usda"), "a_b_color.png");
     }
 
     #[test]

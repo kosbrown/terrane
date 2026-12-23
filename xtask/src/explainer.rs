@@ -733,13 +733,16 @@ fn section_limits(inp: &Inputs) -> String {
          <li><b>Memory.</b> Full builds use more memory than the budget: 6.0 to 8.7 GiB peak \
          with a 4 GiB budget (1.5 to 2.2 times). The use stays bounded.</li>\n\
          <li><b>Heavy chains.</b> Long erosion chains (the alpine test chain, the \
-         Mountain Range template) run out of memory at 4,096 pixels and above on this \
-         machine with 15 GB. Lighter \
+         Mountain Range template) need more memory than this machine with 15 GB gives at \
+         4,096 pixels and above: the Mountain Range built 4,096 with 8.8 GiB and ran out of \
+         memory at 8,192. Lighter \
          graphs build to 64K, and the scale check built 256K in blocks and one tile row. No \
          complete 256K build was made.</li>\n\
          <li><b>GPU.</b> The GPU kernels are tested for correctness on a software driver only. \
          There is no speed figure for a real GPU. Builds stay on the CPU by default.</li>\n\
-         <li><b>Time estimates</b> are too low for some graphs (2 to 25 times).</li>\n\
+         <li><b>Estimates.</b> Measured build times are 0.34 to 3.0 times the planned \
+         time (7 of 12 builds within 2 times). The planned peak memory is 1.5 to 4 times too \
+         low at 4,096 pixels and above.</li>\n\
          <li><b>Light.</b> The sky light is weak, so shadows look dark blue-grey.</li>\n\
          <li><b>App.</b> The template grid shows an icon, not the thumbnail. A colour node \
          shows as a flat plate in the 3D preview. The video and the screenshots come from \
@@ -1042,5 +1045,20 @@ proof = "not proved"
         }
         assert!(html.contains("data-theme"), "theme switch");
         assert!(html.contains(&inputs.review_status));
+    }
+
+    #[test]
+    fn known_limits_carry_the_measured_m4_figures() {
+        let inputs = Inputs::read(&crate::root()).unwrap();
+        let limits = section_limits(&inputs);
+        // The M3 figure (2 to 25 times too low) was replaced by Q1b's measured costs
+        // (docs/perf/final/README.md, "Error of the estimate").
+        assert!(!limits.contains("2 to 25"), "stale M3 estimate error");
+        assert!(
+            limits.contains("0.34 to 3.0"),
+            "Q1b measured / estimate range"
+        );
+        // The Mountain Range template finished at 4,096 px (8.82 GiB) and failed at 8,192.
+        assert!(limits.contains("8.8 GiB"), "Q1b 4K mountain peak");
     }
 }

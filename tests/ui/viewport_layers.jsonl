@@ -1,0 +1,124 @@
+# M4 viewport layers (docs/dev/m4/viewport-layers-design.md 5.4): a template opens as a coloured
+# 3D view with zero clicks (Lit, Shape + Color + Light on, the colour Output draped on the height
+# Output). Opens Canyon (Palette Map), Island and Coast (Water Tint), Glacial Valley (Color Layers)
+# and Dune Field; then, on Canyon, switches each layer off and on again in the Layers pop-over
+# (one screenshot per layer), views Palette Map (its colour is draped on its shape) and opens
+# Planet / Material Tile (colour on the sphere). Runs in tier A and tier B through
+# tests/ui/_harness/run.sh.
+{"caption": "Open Canyon from the Templates tab", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Welcome to Terrane", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"click": {"label": "Canyon", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Canyon - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/mode", "eq": "Lit"}, {"state": "/panels/viewport/view/layers/shape", "eq": true}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/view/layers/light", "eq": true}, {"state": "/panels/viewport/pair/color/node", "eq": 7}, {"state": "/panels/viewport/pair/color/port", "eq": "color"}, {"state": "/panels/viewport/backend/color_res", "ge": 256}, {"state": "/panels/viewport/backend/color_pages", "ge": 1}, {"state": "/panels/viewport/height_range/1", "gt": 10}]}}
+{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Points and curves"}}
+{"screenshot": "canyon_all_layers.png"}
+{"dump_ui": "canyon_all_layers.json"}
+{"caption": "Switch each layer in the Layers pop-over", "seconds": 2}
+{"click": {"label": "Layers", "role": "button"}}
+{"wait": {"until": {"label": "Points and curves", "role": "toggle"}}, "timeout": 10}
+{"screenshot": "canyon_layers_popover.png"}
+{"click": {"label": "Shape", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/shape", "eq": false}, {"state": "/panels/viewport/height_range/1", "le": 1}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"screenshot": "canyon_shape_off.png"}
+{"click": {"label": "Shape", "role": "toggle"}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/shape", "eq": true}, {"state": "/panels/viewport/height_range/1", "gt": 10}]}}, "timeout": 300}
+{"click": {"label": "Color", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/color", "eq": false}, {"state": "/panels/viewport/backend/color_res", "eq": null}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/pair/color", "eq": null}}
+{"screenshot": "canyon_color_off.png"}
+{"click": {"label": "Color", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 300}
+{"click": {"label": "Light", "role": "toggle"}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/light", "eq": false}, {"state": "/panels/viewport/backend/light_maps", "eq": "none"}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/backend/color_res", "ge": 256}}
+{"screenshot": "canyon_light_off.png"}
+{"click": {"label": "Light", "role": "toggle"}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/light_maps", "eq": "ready"}]}}, "timeout": 300}
+{"click": {"label": "Water", "role": "toggle"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"screenshot": "canyon_water_on.png"}
+{"click": {"label": "Water", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/water", "eq": false}}, "timeout": 30}
+{"click": {"label": "Points and curves", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/points", "eq": false}}, "timeout": 30}
+{"wait": {"frames": 3}}
+{"screenshot": "canyon_points_off.png"}
+{"click": {"label": "Points and curves", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/points", "eq": true}}, "timeout": 30}
+{"click": {"label": "Mask overlay", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/mask", "eq": true}}, "timeout": 30}
+{"wait": {"frames": 3}}
+{"screenshot": "canyon_mask_on.png"}
+{"click": {"label": "Mask overlay", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/mask", "eq": false}}, "timeout": 30}
+{"click": {"label": "Contour overlay", "role": "toggle"}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/contours", "eq": true}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Points and curves, Contour overlay"}}
+{"screenshot": "canyon_contours_on.png"}
+{"click": {"label": "Contour overlay", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/contours", "eq": false}}, "timeout": 30}
+{"key": "Escape"}
+{"caption": "Alt+2 switches Color off and on over the viewport", "seconds": 2}
+{"key": "Alt+2"}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/color", "eq": false}}, "timeout": 30}
+{"key": "Alt+2"}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/color", "eq": true}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 300}
+{"caption": "View Palette Map: its colour on its 3D shape", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/target/node", "eq": 5}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/pair/color/node", "eq": 5}, {"state": "/panels/viewport/pair/shape/port", "eq": "height"}, {"state": "/panels/viewport/height_range/1", "gt": 10}]}}
+{"screenshot": "canyon_palette_map_draped.png"}
+{"caption": "Open Island and Coast from the Templates tab", "seconds": 2}
+{"click": {"label": "Island and Coast", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Island and Coast - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/mode", "eq": "Lit"}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/pair/color/node", "eq": 8}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}
+{"screenshot": "island_and_coast_all_layers.png"}
+{"caption": "Open Glacial Valley from the Templates tab", "seconds": 2}
+{"click": {"label": "Glacial Valley", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Glacial Valley - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/mode", "eq": "Lit"}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/pair/color/node", "eq": 9}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}
+{"screenshot": "glacial_valley_all_layers.png"}
+{"dump_ui": "glacial_valley_all_layers.json"}
+{"caption": "Open Dune Field from the Templates tab", "seconds": 2}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Dune Field - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/pair/color/node", "eq": 4}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}
+{"screenshot": "dune_field_all_layers.png"}
+{"dump_ui": "dune_field_all_layers.json"}
+{"caption": "Open Planet / Material Tile: colour on the sphere", "seconds": 2}
+{"click": {"label": "Planet / Material Tile", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Planet - Material Tile - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/pair/color/node", "eq": 6}, {"state": "/panels/viewport/view/layers/color", "eq": true}]}}
+{"screenshot": "planet_all_layers.png"}

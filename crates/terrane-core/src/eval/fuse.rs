@@ -5,7 +5,7 @@
 //!
 //! Fusion is a pure rewrite of a [`Plan`]: a step is fused into its consumer when
 //! - it is a CPU `Eval` (or `Bypass`) step of a Pointwise node,
-//! - it is not the target and has exactly one consumer step,
+//! - it is not a root of the plan (the target or a companion) and has exactly one consumer step,
 //! - that consumer is a CPU `Eval` step of a Pointwise node on the same region.
 //!
 //! A fused step keeps `store = false`: the reference executor runs it right before its consumer
@@ -31,7 +31,7 @@ pub fn fuse(plan: &mut Plan, locality: &dyn Fn(&str) -> Option<Locality>) -> usi
     let n = plan.steps.len();
     let mut into: Vec<Option<usize>> = vec![None; n];
     for i in 0..n {
-        if i == plan.target || !pointwise_cpu(plan, i, locality) {
+        if plan.is_root(i) || !pointwise_cpu(plan, i, locality) {
             continue;
         }
         let [c] = consumers[i].as_slice() else {

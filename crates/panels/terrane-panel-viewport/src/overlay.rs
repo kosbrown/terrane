@@ -28,6 +28,8 @@ pub struct Chip {
     pub warn: bool,
     /// Clickable.
     pub button: bool,
+    /// The value scripts and AccessKit read (the Layers chip: the layers that are on).
+    pub value: Option<String>,
 }
 
 impl Chip {
@@ -38,6 +40,7 @@ impl Chip {
             accent: false,
             warn: false,
             button: true,
+            value: None,
         }
     }
 }
@@ -88,12 +91,26 @@ pub fn chip(ui: &mut Ui, pos: Pos2, c: &Chip) -> Response {
     } else {
         HitRole::Label
     };
-    HitRegistry::register(
-        ui.ctx(),
-        HitEntry::new(c.text.clone(), role, rect)
-            .with_id(id)
-            .with_pane("viewport"),
-    );
+    r.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(
+            if c.button {
+                egui::Role::Button
+            } else {
+                egui::Role::Label
+            },
+            true,
+            &c.text,
+        );
+        info.current_text_value = c.value.clone();
+        info
+    });
+    let mut entry = HitEntry::new(c.text.clone(), role, rect)
+        .with_id(id)
+        .with_pane("viewport");
+    if let Some(v) = &c.value {
+        entry = entry.with_value(v.clone());
+    }
+    HitRegistry::register(ui.ctx(), entry);
     r
 }
 
@@ -438,6 +455,7 @@ mod tests {
                         accent: false,
                         warn: true,
                         button: false,
+                        value: None,
                     },
                 ],
             );

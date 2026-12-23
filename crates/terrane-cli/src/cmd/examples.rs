@@ -34,7 +34,6 @@ use terrane_core::eval::tiled::{self, TiledOpts};
 use terrane_core::graph::{GraphSnapshot, NodeId, PortRef};
 use terrane_core::io::common::IoResult;
 use terrane_core::io::image_out::write_png_rgba8;
-use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
 use terrane_core::region::Region;
 
@@ -213,10 +212,7 @@ pub fn render_file(file: &Path, res: u32, setup: &Setup) -> Result<Rendered, Cli
     let type_id = example_type(file)
         .ok_or_else(|| CliError::Usage(format!("{}: not an example name", file.display())))?
         .to_string();
-    let mut project = load_project(setup, file)?;
-    if let Some(dir) = file.parent() {
-        resolve_files(&mut project, dir);
-    }
+    let project = load_project(setup, file)?;
     let show = show_setting(&project)?;
     check_example(&project, &type_id, &show)?;
     let opts = EvalOpts {
@@ -263,28 +259,6 @@ fn check_example(project: &Project, type_id: &str, show: &ShowSetting) -> Result
         }
     }
     Ok(())
-}
-
-/// Relative file paths that name a file next to the example become absolute (the engine reads
-/// relative paths from the working folder). The same rule as the app's template loader.
-fn resolve_files(project: &mut Project, dir: &Path) {
-    for node in project.graph.nodes.values_mut() {
-        let found: Vec<(String, String)> = node
-            .params
-            .iter()
-            .filter_map(|(id, v)| match v {
-                ParamValue::FilePath(p) if !p.is_empty() && Path::new(p).is_relative() => {
-                    let full = dir.join(p);
-                    full.is_file()
-                        .then(|| (id.to_string(), full.to_string_lossy().into_owned()))
-                }
-                _ => None,
-            })
-            .collect();
-        for (id, full) in found {
-            node.params.set(id, ParamValue::FilePath(full));
-        }
-    }
 }
 
 /// Evaluates one output on the whole world. A node warning fails the example: an example

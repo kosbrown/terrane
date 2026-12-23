@@ -12,11 +12,14 @@ use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRole};
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
-use crate::action::{Action, Menu, info};
+use crate::action::{Action, Menu, ViewLayer, info};
 use crate::dispatch::{answer_confirm, is_enabled};
 use crate::keymap::Keymap;
 use crate::panel::{AppCtx, Panel, PanelId, Slot};
 use crate::state::AppState;
+
+/// Project setting where the viewport saves its view options (its layers among them).
+pub const VIEWPORT_VIEW_KEY: &str = "viewport.view";
 
 /// The items of each menu, in order. `"-"` is a separator.
 pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
@@ -74,6 +77,14 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "view.frame",
             "view.top",
             "view.projection",
+            "-",
+            "view.layer_shape",
+            "view.layer_color",
+            "view.layer_light",
+            "view.layer_water",
+            "view.layer_points",
+            "view.layer_mask",
+            "view.layer_contours",
             "-",
             "view.next_pane",
             "view.prev_pane",
@@ -185,8 +196,21 @@ fn checked(state: &AppState, id: &str) -> Option<bool> {
         "window.node_tab" => u.inspector_tab == "node",
         "window.build_tab" => u.inspector_tab == "build",
         "window.view_tab" => u.inspector_tab == "view",
-        _ => return None,
+        id => return ViewLayer::from_action_id(id).map(|l| layer_on(state, l)),
     })
+}
+
+/// Whether a viewport layer is on: its value in the view options the viewport saved in the
+/// document (`viewport.view`), else its default.
+fn layer_on(state: &AppState, layer: ViewLayer) -> bool {
+    let view = state.doc.project.settings.get(VIEWPORT_VIEW_KEY);
+    let value = match layer {
+        ViewLayer::Water => view.and_then(|v| v.get(layer.key())),
+        _ => view.and_then(|v| v.get("layers")?.get(layer.key())),
+    };
+    value
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(layer.on_by_default())
 }
 
 /// The menus with their items for the current state.

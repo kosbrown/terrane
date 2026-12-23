@@ -182,7 +182,7 @@ fn export_inputs(
     let (latitude_deg, latitude_note) = latitude(a.latitude, project, reg, target);
     ExportInputs {
         sea_level_m,
-        world_width_km: project.world.rect.size().x / M_PER_KM,
+        world_width_km: square_width_km(project),
         latitude_deg,
         world_height_span_m: f64::from(project.world.height_span()),
         notes: vec![
@@ -192,6 +192,14 @@ fn export_inputs(
             "evaluated with CPU kernels".into(),
         ],
     }
+}
+
+/// The west-east width of the exported square in kilometres: the longer side of the world. The
+/// image is square and a non-square world is centred in it with open sea around, so for a world
+/// taller than wide the square is as wide as the world is tall.
+fn square_width_km(project: &Project) -> f64 {
+    let size = project.world.rect.size();
+    size.x.max(size.y) / M_PER_KM
 }
 
 /// The sea level in metres and a line that names its source (see the module docs).
@@ -447,6 +455,16 @@ mod tests {
         assert_eq!(latitude(None, &p, &reg, t).0, -33.5);
         let (p, t) = project_with("world", 0.0, None);
         assert_eq!(latitude(None, &p, &reg, t).0, DEFAULT_LATITUDE_DEG);
+    }
+
+    #[test]
+    fn the_square_is_as_wide_as_the_longer_side_of_the_world() {
+        let mut p = Project::new("t");
+        p.world.rect.max.x = p.world.rect.min.x + 150_000.0;
+        p.world.rect.max.y = p.world.rect.min.y + 300_000.0;
+        assert_eq!(square_width_km(&p), 300.0);
+        p.world.rect.max.x = p.world.rect.min.x + 400_000.0;
+        assert_eq!(square_width_km(&p), 400.0);
     }
 
     #[test]

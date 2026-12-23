@@ -15,3 +15,4 @@ pub mod node_actions;
 pub mod panel;
 pub mod presets;
 pub mod state;
+pub mod view_pair;

@@ -13,6 +13,12 @@
 //! - **Light maps** (sky visibility and sun shadow, terrane-light, capped at 2K) and the **sky
 //!   table** are computed in jobs when the terrain, the sun or the softness change; the terrain
 //!   shows without them meanwhile.
+//! - **Layers** (M4 viewport layers, `docs/dev/m4/viewport-layers-design.md`): with the Color
+//!   layer the colour that the engine bridge paired with the shown height
+//!   ([`terrane_app_core::engine_bridge::PreviewResult::color`]) is draped on it as colour pages
+//!   (resampled onto the height's grid in the prepare job); Shape off prepares flat heights;
+//!   Light off takes an even light without light maps; Points and curves, Mask overlay and
+//!   Contour overlay switch the renderer's display knobs. The layers combine.
 //! - **Display modes** map onto the renderer's knobs: Lit (light maps, the output's colour),
 //!   Albedo (no light maps), Height ramp, Slope and Normal (colour pages made from the heights),
 //!   AO and Shadow (one light map on a white albedo), LOD levels (the renderer's level tint);
@@ -39,17 +45,19 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use glam::{DVec2, DVec3};
+use terrane_app_core::action::ViewLayer;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::engine_bridge::PreviewTile;
 use terrane_app_core::panel::Panel;
 use terrane_app_core::state::AppState;
 use terrane_core::data::Data;
-use terrane_core::eval::resample_adapter::box_down;
+use terrane_core::eval::resample_adapter::{adapt_field, box_down};
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::paths::PathSet;
 use terrane_core::points::PointSet;
 use terrane_core::region::{DRect, Region};
+use terrane_core::spec::Upsample;
 use terrane_light::horizon::{HorizonParams, horizon_scan};
 use terrane_light::pick::Picker;
 use terrane_light::sky::Atmosphere;
@@ -119,12 +127,15 @@ pub fn view_settings(v: &ViewOptions, min_z: f32, sea_level: f32) -> ViewSetting
     s.display.mode = render_mode(v.mode);
     s.display.water = v.water;
     s.display.reference = v.reference;
+    s.display.points = v.layer_shown(ViewLayer::Points);
+    s.display.mask_always = v.layer_shown(ViewLayer::Mask);
+    s.display.contours.always = v.layer_shown(ViewLayer::Contours);
     let flat = v.mode == DisplayMode::Flat2d;
     let tiling = v.tiling && flat;
     s.display.tiling.repeat = tiling;
     s.display.tiling.borders = tiling;
     s.display.map_look = v.map_look && flat;
-    s.display.sea_level_m = sea_level * v.exaggeration as f32;
+    s.display.sea_level_m = sea_level * v.shown_exaggeration() as f32;
     s
 }
 
@@ -163,10 +174,11 @@ pub enum Overlay {
 }
 
 /// The overlay of output `port` with `data` under the look `view`, if it is one: points and
-/// paths always; a water depth (port `water_depth`, or the `water_depth` map of a mask set)
-/// when View > Water is on; a mask in the Mask overlay mode.
+/// paths always (the Points and curves layer only hides them); a water depth (port
+/// `water_depth`, or the `water_depth` map of a mask set) when View > Water is on; a mask with
+/// the Mask overlay layer on.
 pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay> {
-    let mask_mode = view.mode == DisplayMode::MaskOverlay;
+    let mask_mode = view.mode == DisplayMode::MaskOverlay || view.layer_shown(ViewLayer::Mask);
     match data {
         Data::Points(p) => Some(Overlay::Points(p.clone())),
         Data::Paths(p) => Some(Overlay::Paths(p.clone())),
@@ -300,13 +312,20 @@ pub fn load_reference(path: &Path, cap: u32) -> Result<(Vec<u8>, [u32; 2]), Stri
     Ok((rgba.into_raw(), size))
 }
 
-/// The scene light of a display mode from the sun's light: Albedo and AO take an even light
+/// Whether a look takes an even light from every direction: AO (the light map alone), and the
+/// Light layer off in a mode that uses it (the old Albedo mode).
+pub fn even_light(v: &ViewOptions) -> bool {
+    let light_off = v.layer_disabled_reason(ViewLayer::Light).is_none() && !v.layers.light;
+    matches!(v.mode, DisplayMode::Albedo | DisplayMode::Ao) || light_off
+}
+
+/// The scene light of a look from the sun's light: an [`even_light`] look takes an even light
 /// from every direction (the same total as the sun and sky on flat ground), Shadow dims the sky
 /// so the sun's shadows stand out.
-pub fn mode_lighting(base: &SkyLighting, mode: DisplayMode) -> SkyLighting {
+pub fn mode_lighting(base: &SkyLighting, v: &ViewOptions) -> SkyLighting {
     let mut l = base.clone();
-    match mode {
-        DisplayMode::Albedo | DisplayMode::Ao => {
+    match v.mode {
+        _ if even_light(v) => {
             let s_el = (base.sun.elevation_deg.to_radians().sin()).max(0.0) as f32;
             let total = (0..3)
                 .map(|c| base.sun_irradiance[c] * s_el + base.sky_irradiance[c])
@@ -328,9 +347,12 @@ pub fn mode_lighting(base: &SkyLighting, mode: DisplayMode) -> SkyLighting {
 }
 
 /// Which light maps a look uses: (ao, lit). Topographic shades with the normal and a little
-/// AO, never with the sun's shadows.
+/// AO, never with the sun's shadows; the Light layer off uses none.
 pub fn light_maps_for(v: &ViewOptions) -> (bool, bool) {
     match v.mode {
+        DisplayMode::Lit | DisplayMode::Flat2d if !v.layer_shown(ViewLayer::Light) => {
+            (false, false)
+        }
         DisplayMode::Topographic => (v.ao, false),
         DisplayMode::Albedo
         | DisplayMode::HeightRamp
@@ -353,8 +375,9 @@ pub enum ColorSource {
     Normal,
 }
 
-/// The colour source for a look on a terrain that has (`has_color`) its own colours
-/// (Topographic colours the terrain in the shader).
+/// The colour source for a look on a terrain that has (`has_color`) its own colours: a flat
+/// output's values, or the colour draped with the Color layer (Topographic colours the terrain
+/// in the shader).
 pub fn color_source(mode: DisplayMode, has_color: bool) -> Option<ColorSource> {
     match mode {
         DisplayMode::HeightRamp => Some(ColorSource::HeightRamp),
@@ -520,10 +543,13 @@ pub fn classify(d: &Data) -> Shown {
 pub struct Scene {
     pub layout: TerrainLayout,
     pub levels: TerrainLevels,
-    /// Colours of the output on the finest GPU level's grid (flat outputs).
+    /// Colours of the output on the finest GPU level's grid (flat outputs, or the draped
+    /// colour of a height).
     pub output_rgba: Option<Arc<Vec<u8>>>,
     /// Region of `output_rgba`.
     pub output_region: Option<Region>,
+    /// `output_rgba` is a colour draped on the heights (the Color layer), not a flat output.
+    pub draped: bool,
     /// Height range of the displayed heights.
     pub range: (f32, f32),
     pub picker: Option<Picker>,
@@ -592,18 +618,38 @@ impl Scene {
     }
 }
 
-/// Test helper: [`prepare_scene_for`] with port "" (no default display).
+/// Test helper: [`prepare_scene_draped`] with port "" (no default display) and no drape.
 #[cfg(test)]
 pub fn prepare_scene(shown: &Shown, caps: &Caps, exaggeration: f64) -> Result<Scene, String> {
     prepare_scene_for(shown, "", caps, exaggeration)
 }
 
-/// Build the scene of a rung of output port `port` (in a job): exaggeration applied, levels,
-/// output colours, picker. A flat output takes the port's default display
-/// ([`output_colors_for`]); port "" has none.
+/// Test helper: [`prepare_scene_draped`] without a drape.
+#[cfg(test)]
 pub fn prepare_scene_for(
     shown: &Shown,
     port: &str,
+    caps: &Caps,
+    exaggeration: f64,
+) -> Result<Scene, String> {
+    prepare_scene_draped(shown, port, None, caps, exaggeration)
+}
+
+/// The colour `color` on the grid of `region` (the drape on the shown heights): as is on the
+/// same region, else resampled smoothly (area average going down). A colour of another grid
+/// comes from a tiled rung, which keeps the colour of the last direct rung.
+pub fn drape_onto(color: &Field, region: Region) -> Result<Field, String> {
+    adapt_field(color, region, Upsample::Smooth, None).map_err(|e| e.to_string())
+}
+
+/// Build the scene of a rung of output port `port` (in a job): exaggeration applied, levels,
+/// output colours, picker. A flat output takes the port's default display
+/// ([`output_colors_for`]); port "" has none. With the colour `drape` (the Color layer) on a
+/// height, its colours go into the scene's colour pages.
+pub fn prepare_scene_draped(
+    shown: &Shown,
+    port: &str,
+    drape: Option<&Field>,
     caps: &Caps,
     exaggeration: f64,
 ) -> Result<Scene, String> {
@@ -615,7 +661,11 @@ pub fn prepare_scene_for(
             for (d, s) in h.data_mut().iter_mut().zip(f.data().chunks(ch)) {
                 *d = if s[0].is_finite() { s[0] * k } else { 0.0 };
             }
-            (h, None)
+            let draped = match drape {
+                Some(c) => Some(Arc::new(drape_onto(c, f.region)?)),
+                None => None,
+            };
+            (h, draped)
         }
         Shown::Flat(f) => (
             Field::filled(FieldKind::Height, f.region, 0.0),
@@ -636,7 +686,12 @@ pub fn prepare_scene_for(
             } else {
                 box_down(&c, 1 << layout.min_level).map_err(|e| e.to_string())?
             };
-            (Some(Arc::new(output_colors_for(port, &c))), Some(c.region))
+            let rgba = if drape.is_some() {
+                output_colors(&c)
+            } else {
+                output_colors_for(port, &c)
+            };
+            (Some(Arc::new(rgba)), Some(c.region))
         }
         None => (None, None),
     };
@@ -644,6 +699,7 @@ pub fn prepare_scene_for(
     Ok(Scene {
         layout,
         levels,
+        draped: drape.is_some() && output_rgba.is_some(),
         output_rgba,
         output_region,
         range,
@@ -911,8 +967,8 @@ pub struct RenderBridge {
     content: u64,
     /// The sun's light of `sky_key`, before the display mode.
     sky_base: Option<Box<SkyLighting>>,
-    /// The sun and mode of the light the renderer has.
-    sky_applied: Option<((u64, u64), DisplayMode)>,
+    /// The sun, mode and even light of the light the renderer has.
+    sky_applied: Option<((u64, u64), DisplayMode, bool)>,
     /// See [`RenderBridge::measured_ms`].
     measured_ms: Option<f64>,
     /// Whether the scene on screen is a height terrain overlays can be drawn on.
@@ -938,6 +994,11 @@ pub struct RenderBridge {
     reference: RefState,
     /// The document's world sea level (metres; the Topographic sea).
     sea_level: f32,
+    /// The colour to drape on the next height rung (the Color layer; see
+    /// [`RenderBridge::set_drape`]).
+    drape: Option<Arc<Field>>,
+    /// Colour pages uploaded since the renderer's colour pages were last cleared.
+    color_pages: u32,
 }
 
 impl RenderBridge {
@@ -1019,6 +1080,8 @@ impl RenderBridge {
             grid_key: None,
             reference: RefState::default(),
             sea_level: 0.0,
+            drape: None,
+            color_pages: 0,
         }
     }
 
@@ -1126,6 +1189,7 @@ impl RenderBridge {
                 self.color_uploads.clear();
                 if let Some(rd) = self.renderer.as_mut() {
                     rd.clear_color_pages();
+                    self.color_pages = 0;
                     rd.set_light_maps(None, None);
                 }
             }
@@ -1159,6 +1223,7 @@ impl RenderBridge {
         }
         if let Some(rd) = self.renderer.as_mut() {
             rd.clear_color_pages();
+            self.color_pages = 0;
         }
         // Uploaded a few per frame, coarsest level first (a missing page shows the
         // next coarser level's colours meanwhile).
@@ -1252,10 +1317,13 @@ impl RenderBridge {
         }
     }
 
-    /// Lines to the renderer: the grid, then the viewed paths.
+    /// Lines to the renderer: the grid, then the viewed paths (with the Points and curves
+    /// layer).
     fn push_lines(&mut self) {
         let mut all = self.grid_lines.clone();
-        all.extend_from_slice(&self.path_lines);
+        if self.view.layer_shown(ViewLayer::Points) {
+            all.extend_from_slice(&self.path_lines);
+        }
         if let Some(rd) = self.renderer.as_mut() {
             rd.draw_lines(&all);
         }
@@ -1265,7 +1333,7 @@ impl RenderBridge {
     /// of the output).
     fn set_overlay(&mut self, o: Overlay, revision: u64) {
         let caps = self.caps;
-        let k = self.view.exaggeration;
+        let k = self.view.shown_exaggeration();
         type Job = Box<dyn FnOnce() -> OverlayReady + Send>;
         let (kind, job): (OverlayKind, Job) = match o {
             Overlay::Water(f) => {
@@ -1539,7 +1607,7 @@ impl RenderBridge {
     /// Feed the next queued tile to the mirror (one job at a time).
     fn feed_next(&mut self) {
         let epoch = self.epoch;
-        let k = self.view.exaggeration as f32;
+        let k = self.view.shown_exaggeration() as f32;
         let next = self.fill.as_mut().and_then(|f| {
             if f.busy {
                 return None;
@@ -1580,6 +1648,8 @@ impl RenderBridge {
         let port = latest.target.port.clone();
         let data = latest.data.clone();
         let also = latest.also.clone();
+        let color = latest.color().cloned();
+        self.set_drape(color.as_ref());
         self.show_output_with(generation, res, &port, revision, &data, &also);
     }
 
@@ -1605,7 +1675,7 @@ impl RenderBridge {
         let key = RungKey {
             generation,
             res,
-            exaggeration: self.view.exaggeration.to_bits(),
+            exaggeration: self.view.shown_exaggeration().to_bits(),
         };
         if self.also_key == Some(key) {
             return;
@@ -1641,7 +1711,7 @@ impl RenderBridge {
         let key = RungKey {
             generation,
             res,
-            exaggeration: self.view.exaggeration.to_bits(),
+            exaggeration: self.view.shown_exaggeration().to_bits(),
         };
         if self.scene_base
             && self.scene.is_some()
@@ -1678,7 +1748,7 @@ impl RenderBridge {
         let key = RungKey {
             generation,
             res,
-            exaggeration: self.view.exaggeration.to_bits(),
+            exaggeration: self.view.shown_exaggeration().to_bits(),
         };
         if Some(key) == self.shown_key || Some(key) == self.preparing || self.preparing.is_some() {
             return;
@@ -1713,11 +1783,12 @@ impl RenderBridge {
         let shown = classify(data);
         let port = port.to_string();
         let caps = self.caps;
-        let k = self.view.exaggeration;
+        let k = self.view.shown_exaggeration();
         let epoch = self.epoch;
+        let drape = self.drape.clone().filter(|_| self.preparing_base);
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene_for(&shown, &port, &caps, k).map(|scene| {
+            result: prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k).map(|scene| {
                 let pages = scene.height_pages();
                 (scene, pages)
             }),
@@ -1726,7 +1797,9 @@ impl RenderBridge {
 
     /// Set the look without an app (tests and tools).
     pub fn set_view(&mut self, view: &ViewOptions) {
-        let k_changed = self.view.exaggeration != view.exaggeration;
+        let k_changed = self.view.shown_exaggeration() != view.shown_exaggeration();
+        let points_changed =
+            self.view.layer_shown(ViewLayer::Points) != view.layer_shown(ViewLayer::Points);
         if k_changed {
             self.shown_key = None;
         }
@@ -1747,6 +1820,18 @@ impl RenderBridge {
             let rev = self.overlay_revision;
             self.set_overlay(Overlay::Water(f), rev);
         }
+        if points_changed {
+            self.push_lines();
+        }
+    }
+
+    /// The colour to drape on the next height rung shown (the Color layer: the colour the engine
+    /// bridge paired with the height), `None` for none. The app sets it from each preview rung.
+    pub fn set_drape(&mut self, color: Option<&Data>) {
+        self.drape = match color {
+            Some(Data::Field(f)) if f.kind == FieldKind::Color => Some(f.clone()),
+            _ => None,
+        };
     }
 
     /// Advance the background work once (what `update` does after taking new preview data).
@@ -1781,7 +1866,10 @@ impl RenderBridge {
         let Some(scene) = self.scene.clone() else {
             return;
         };
-        let src = color_source(self.view.mode, scene.output_rgba.is_some());
+        // a draped colour shows only with the Color layer; a flat output always shows its own
+        let own_colors = scene.output_rgba.is_some()
+            && (!scene.draped || self.view.layer_shown(ViewLayer::Color));
+        let src = color_source(self.view.mode, own_colors);
         if self.colors == src || self.color_job {
             return;
         }
@@ -1789,6 +1877,7 @@ impl RenderBridge {
             self.color_uploads.clear();
             if let Some(rd) = self.renderer.as_mut() {
                 rd.clear_color_pages();
+                self.color_pages = 0;
             }
             self.colors = None;
             self.content += 1;
@@ -1854,11 +1943,11 @@ impl RenderBridge {
         let v = self.view;
         let key = (v.sun_azimuth_deg.to_bits(), v.sun_elevation_deg.to_bits());
         if key == self.sky_key {
-            let want = (key, v.mode);
+            let want = (key, v.mode, even_light(&v));
             if self.sky_applied != Some(want)
                 && let (Some(base), Some(rd)) = (self.sky_base.as_ref(), self.renderer.as_mut())
             {
-                rd.set_lighting(mode_lighting(base, v.mode));
+                rd.set_lighting(mode_lighting(base, &v));
                 self.sky_applied = Some(want);
                 self.content += 1;
             }
@@ -1922,8 +2011,10 @@ impl RenderBridge {
                 break;
             };
             texels_sent += rgba.len() / 4;
-            if let Err(e) = rd.set_color_page(id, &rgba) {
-                self.error = Some(e.to_string());
+            match rd.set_color_page(id, &rgba) {
+                Ok(true) => self.color_pages += 1,
+                Ok(false) => {}
+                Err(e) => self.error = Some(e.to_string()),
             }
         }
     }
@@ -2076,6 +2167,13 @@ impl ViewportBackend for RenderBridge {
                 .renderer
                 .as_ref()
                 .map_or(0, |r| r.feature_stats().water_nodes),
+            color_res: self
+                .scene
+                .as_ref()
+                .filter(|s| s.draped && self.colors == Some(ColorSource::Output))
+                .and_then(|s| s.output_region)
+                .map(|r| r.w.max(r.h)),
+            color_pages: self.color_pages,
         }
     }
 }
@@ -2405,6 +2503,119 @@ mod tests {
     }
 
     #[test]
+    fn layers_choose_light_maps_light_and_knobs() {
+        let v = ViewOptions::default();
+        let s = view_settings(&v, 0.0, 0.0);
+        assert!(s.display.points && !s.display.mask_always && !s.display.contours.always);
+        assert!(!even_light(&v));
+        // Light off in Lit: even light, no light maps (the old Albedo)
+        let mut dark = v;
+        dark.layers.light = false;
+        assert_eq!(light_maps_for(&dark), (false, false));
+        assert!(even_light(&dark));
+        let old = ViewOptions {
+            mode: DisplayMode::Albedo,
+            ..v
+        }
+        .clamped();
+        assert_eq!(light_maps_for(&old), light_maps_for(&dark));
+        assert_eq!(even_light(&old), even_light(&dark));
+        // Light off does nothing in a mode that does not use it
+        let ramp = ViewOptions {
+            mode: DisplayMode::Shadow,
+            ..dark
+        };
+        assert_eq!(light_maps_for(&ramp), (false, true));
+        assert!(!even_light(&ramp));
+        // the overlays and the points switch the renderer's knobs, and combine
+        let mut all = v;
+        all.layers.mask = true;
+        all.layers.contours = true;
+        all.layers.points = false;
+        let s = view_settings(&all, 0.0, 0.0);
+        assert!(!s.display.points && s.display.mask_always && s.display.contours.always);
+        assert_eq!(s.display.mode, RenderMode::Lit);
+        let old = ViewOptions {
+            mode: DisplayMode::ContourOverlay,
+            ..v
+        }
+        .clamped();
+        assert!(view_settings(&old, 0.0, 0.0).display.contours.always);
+        // a mask is an overlay with the Mask overlay layer on
+        let m = Data::Field(Arc::new(Field::filled(
+            FieldKind::Mask,
+            Region::on_grid(1.0, 0, 0, 8, 8),
+            0.5,
+        )));
+        assert!(overlay_of("mask", &m, &v).is_none());
+        assert!(matches!(
+            overlay_of("mask", &m, &all),
+            Some(Overlay::Mask(_))
+        ));
+        // Shape off: the sea level follows the flat terrain
+        let mut flat = v;
+        flat.layers.shape = false;
+        assert_eq!(view_settings(&flat, 0.0, 15.0).display.sea_level_m, 0.0);
+    }
+
+    /// A colour field of `res` pixels over the 16 km world of [`terrain`], red to the east.
+    fn colour(res: u32) -> Field {
+        let px = 16_384.0 / f64::from(res);
+        let r = Region::on_grid(px, 0, 0, res, res);
+        Field::from_fn(FieldKind::Color, r, |x, _, c| match c {
+            0 => x as f32 / res as f32,
+            1 => 0.3,
+            _ => 0.1,
+        })
+    }
+
+    #[test]
+    fn a_drape_colours_the_scene_of_a_height() {
+        let caps = Caps::software(None).with_page_px(64);
+        let h = Shown::Height(Arc::new(terrain(128)));
+        // same grid: the colours as they are
+        let c = colour(128);
+        let s = prepare_scene_draped(&h, "height", Some(&c), &caps, 1.0).unwrap();
+        assert!(s.draped);
+        let rgba = s.output_rgba.as_ref().expect("drape");
+        assert_eq!(
+            rgba[0..4],
+            [srgb_byte(0.0), srgb_byte(0.3), srgb_byte(0.1), 255]
+        );
+        assert_eq!(
+            s.color_pages(ColorSource::Output).len(),
+            s.layout.page_ids().len()
+        );
+        // a coarser colour (a tiled rung keeps the last direct rung's) is resampled onto the
+        // heights' grid
+        let coarse = colour(32);
+        let s2 = prepare_scene_draped(&h, "height", Some(&coarse), &caps, 1.0).unwrap();
+        assert_eq!(s2.output_region, s.output_region);
+        assert_eq!(s2.output_rgba.as_ref().map(|v| v.len()), Some(rgba.len()));
+        let finer = drape_onto(&coarse, terrain(128).region).unwrap();
+        assert_eq!(finer.region, terrain(128).region);
+        // no drape: no colours of its own
+        let bare = prepare_scene_draped(&h, "height", None, &caps, 1.0).unwrap();
+        assert!(!bare.draped && bare.output_rgba.is_none());
+        // a flat colour output is not a drape
+        let plate = prepare_scene_draped(&Shown::Flat(Arc::new(c)), "color", None, &caps, 1.0);
+        assert!(!plate.unwrap().draped);
+    }
+
+    #[test]
+    fn shape_off_gives_a_flat_scene() {
+        let caps = Caps::software(None).with_page_px(64);
+        let h = Shown::Height(Arc::new(terrain(128)));
+        let mut v = ViewOptions::default();
+        v.layers.shape = false;
+        let s = prepare_scene(&h, &caps, v.shown_exaggeration()).unwrap();
+        assert_eq!(s.range, (0.0, 0.0));
+        v.layers.shape = true;
+        let s = prepare_scene(&h, &caps, v.shown_exaggeration()).unwrap();
+        assert!(s.range.1 > s.range.0);
+    }
+
+    #[test]
     fn camera_conversion_keeps_every_number() {
         let c = CameraState::isometric(Bounds::default_world(), 1.6);
         let v = to_view_camera(&c);
@@ -2489,6 +2700,48 @@ mod tests {
         assert_ne!(hue, output_colors(&v));
         assert_eq!(output_colors_for("height", &m), output_colors(&m));
         assert_eq!(output_colors_for("", &m), output_colors(&m));
+    }
+
+    #[test]
+    fn gpu_the_colour_layer_drapes_the_colour_on_the_lit_terrain() {
+        let Some(mut b) = bridge_with(Some(Caps::software(None).with_page_px(64))) else {
+            return;
+        };
+        let view = ViewOptions::default();
+        b.set_view(&view);
+        let height = Data::Field(Arc::new(terrain(128)));
+        b.show_rung(1, 128, &height);
+        settle(&mut b);
+        let cam = CameraState::isometric(b.scene_bounds().expect("bounds"), 1.6);
+        let bare = shot(&mut b, cam, view);
+        assert_eq!(b.status().color_res, None);
+        b.set_drape(Some(&Data::Field(Arc::new(colour(128)))));
+        b.show_rung(2, 128, &height);
+        let draped = shot(&mut b, cam, view);
+        assert!(
+            mean_diff(&bare, &draped) > 2.0,
+            "the colour changes the image"
+        );
+        assert_eq!(b.status().color_res, Some(128));
+        assert!(b.status().color_pages > 0);
+        // Color off: the neutral albedo again, without a new rung
+        let mut off = view;
+        off.layers.color = false;
+        let neutral = shot(&mut b, cam, off);
+        assert!(
+            mean_diff(&bare, &neutral) < 0.5,
+            "Color off shows no colour"
+        );
+        assert_eq!(b.status().color_res, None);
+        // Light off keeps the colour, under an even light
+        let mut unlit = view;
+        unlit.layers.light = false;
+        let flat_light = shot(&mut b, cam, unlit);
+        assert!(
+            mean_diff(&draped, &flat_light) > 1.0,
+            "Light off changes the image"
+        );
+        assert_eq!(b.status().color_res, Some(128));
     }
 
     #[test]

@@ -352,11 +352,14 @@ fn strict_check_sees_class_labels_and_bracketed_options() {
 
 /// Where the names of a proposed option row are used: the nodes (empty = every registered
 /// node) and the parameter id (`None` = every Enum parameter, every output and every action of
-/// those nodes). `App` rows are commands of the app, not of a node; this test cannot see them.
+/// those nodes). `App` rows are commands of the app, not of a node; `Tools` rows are commands,
+/// flags and file names of the command-line tools (`terrane`, `cargo xtask`). This test cannot
+/// see either.
 #[derive(Clone, Copy)]
 enum Target {
     Nodes(&'static [&'static str], Option<&'static str>),
     App,
+    Tools,
 }
 
 /// Every proposed option row of docs/names.md and where its names are used. A new proposed
@@ -470,6 +473,20 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         "Render node options (new)",
         Target::Nodes(&["render.light_bake", "render.camera_view"], None),
     ),
+    // Up Axis and its options, and the Curves input of Output (HL25).
+    (
+        "Output USD scene options (new)",
+        Target::Nodes(&["basic.output"], None),
+    ),
+    // `terrane export tempestarium` flags and files (X1), `terrane examples render` (HL24),
+    // `cargo xtask package` (D1), `cargo xtask explainer` and `video` (D2).
+    ("Tempestarium export (new)", Target::Tools),
+    ("Examples command (new)", Target::Tools),
+    ("Linux package (new)", Target::Tools),
+    ("Explainer and video commands (new)", Target::Tools),
+    // The viewport's Layers chip, switches and View menu actions (M4 viewport layers).
+    ("Viewport layers (new)", Target::App),
+    ("Viewport layer actions (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

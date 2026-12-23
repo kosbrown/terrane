@@ -62,12 +62,6 @@ pub enum CliError {
     /// A preflight check refused the run.
     #[error("refused: {0}")]
     Refused(String),
-    /// The subcommand is declared but its package has not written it yet.
-    #[error("`terrane {command}` is not written yet (package {owner})")]
-    NotYet {
-        command: &'static str,
-        owner: &'static str,
-    },
 }
 
 impl CliError {
@@ -702,14 +696,6 @@ mod tests {
         assert_eq!(CliError::Failed("x".into()).exit_code(), EXIT_ERROR);
         assert_eq!(CliError::Cancelled.exit_code(), EXIT_CANCELLED);
         assert_eq!(CliError::Refused("x".into()).exit_code(), EXIT_PREFLIGHT);
-        assert_eq!(
-            CliError::NotYet {
-                command: "render",
-                owner: "N20"
-            }
-            .exit_code(),
-            EXIT_ERROR
-        );
     }
 
     #[test]
