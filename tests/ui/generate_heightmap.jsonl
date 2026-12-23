@@ -1,0 +1,95 @@
+# M4 guide, Generate heightmap (user request "if heightmap not imported, have a button to generate
+# one"). The Welcome sheet's "Generate heightmap" opens the sheet: Mountains, New seed (the fixed
+# seed walk: 1 -> 22465), Generate makes a new document (Noise -> Landform, Palette Map, two
+# Outputs) shown in coloured 3D. A Refine chip on the generated chain is one undo step; Ctrl+Z
+# takes it back. "Save as heightmap..." opens its browser (Escape closes it) and the script action
+# writes the 16-bit PNG; importing that file again gives the same world (8192 m) and heights
+# (0 to 800 m). Last, an Import node without a file shows "Choose file..." and "Generate
+# heightmap": Generate puts hills in its place (one undo step). Light and dark screenshots.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "The Welcome sheet offers Generate heightmap", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"label": "Generate heightmap", "role": "button"}, {"label": "Import heightmap", "role": "button"}]}}
+{"wait": {"frames": 10}}
+{"screenshot": "welcome.png"}
+{"click": {"label": "Generate heightmap", "role": "button"}}
+{"wait": {"until": {"state": "/panels/generate/sheet", "eq": true}}, "timeout": 10}
+{"wait": {"until": {"label": "Generate heightmap", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/generate/target", "eq": "new"}, {"state": "/panels/generate/kind", "eq": "hills"}, {"state": "/panels/generate/size/0", "eq": 8192.0}, {"state": "/panels/generate/high", "eq": 800.0}, {"state": "/panels/generate/seed", "eq": 1}, {"label": "Mountains", "role": "segment"}, {"label": "Island", "role": "segment"}, {"label": "Width", "role": "number_field"}, {"label": "Seed", "role": "number_field"}, {"label": "New seed", "role": "button"}, {"label": "Generate", "role": "button"}]}}
+{"caption": "Mountains with a new seed", "seconds": 2}
+{"click": {"label": "Mountains", "role": "segment"}}
+{"click": {"label": "New seed", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/kind", "eq": "mountains"}, {"state": "/panels/generate/seed", "eq": 22465}]}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/generate/thumb", "eq": "ready"}}, "timeout": 300}
+{"wait": {"frames": 10}}
+{"screenshot": "sheet_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "sheet_light.png"}
+{"action": "view.theme"}
+{"click": {"label": "Generate", "role": "button"}}
+{"wait": {"until": {"state": "/panels/generate/last/outcome", "eq": "new"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/generated/kind", "eq": "mountains"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/generate/sheet", "eq": false}, {"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 4}, {"state": "/history/can_undo", "eq": false}, {"state": "/panels/inspector/type", "eq": "landform.landform"}, {"state": "/panels/inspector/generated/seed", "eq": 22465}, {"label": "Generated heightmap", "pane": "inspector"}, {"label": "Save as heightmap...", "role": "button", "pane": "inspector"}, {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"}]}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/view/layers/shape", "eq": true}]}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"frames": 3}}
+{"screenshot": "mountains_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "mountains_light.png"}
+{"action": "view.theme"}
+{"caption": "A Refine chip after the generated chain is one undo step", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"wait": {"until": {"state": "/panels/inspector/generated/kind", "eq": "mountains"}}, "timeout": 10}
+{"click": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 10}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}, {"target": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"}, "value": "Added"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"screenshot": "mountains_refined_dark.png"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 4}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "Save as heightmap writes a 16-bit PNG", "seconds": 2}
+{"click": {"label": "Save as heightmap...", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Save as heightmap", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Save as heightmap", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"action": "file.save_heightmap_to", "args": {"path": "${out}/mountains-22465.png"}}
+{"wait": {"until": {"state": "/panels/generate/saved/path", "contains": "mountains-22465.png"}}, "timeout": 600}
+{"assert": {"all": [{"state": "/panels/generate/saved/size_px", "eq": [1024, 1024]}, {"state": "/panels/generate/saved/range", "eq": [0.0, 800.0]}]}}
+{"caption": "The saved file imports with the same world and heights", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${out}/mountains-22465.png", "into": "new"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "new"}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 16}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/panels/inspector/import_settings/facts/size_px", "eq": [1024, 1024]}, {"state": "/panels/inspector/import_settings/world/0", "eq": 8192.0}, {"state": "/panels/inspector/import_settings/world/1", "eq": 8192.0}, {"state": "/panels/inspector/import_settings/low", "eq": 0.0}, {"state": "/panels/inspector/import_settings/high", "eq": 800.0}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"screenshot": "reimported_dark.png"}
+{"caption": "An Import node without a file offers Generate heightmap", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "import.import", "pos": [0.0, 600.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/import_empty", "eq": true}}, "timeout": 10}
+{"assert": {"all": [{"label": "No height image yet.", "pane": "inspector"}, {"label": "Choose file...", "role": "button", "pane": "inspector"}, {"label": "Generate heightmap", "role": "button", "pane": "inspector"}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "empty_import_dark.png"}
+{"click": {"label": "Generate heightmap", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/generate/sheet", "eq": true}}, "timeout": 10}
+{"assert": {"state": "/panels/generate/target", "eq": 4}}
+{"click": {"label": "Generate", "role": "button"}}
+{"wait": {"until": {"state": "/panels/generate/last/outcome", "eq": "replaced"}}, "timeout": 30}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Generate heightmap"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/panels/inspector/generated/kind", "eq": "hills"}, {"state": "/panels/inspector/type", "eq": "basic.noise"}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_redo", "eq": true}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/import_empty", "eq": true}}, "timeout": 10}
+{"assert": {"state": "/doc/nodes", "eq": 5}}
+{"dump_ui": "generate_heightmap.json"}

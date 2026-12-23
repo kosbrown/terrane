@@ -142,7 +142,9 @@ impl ImportFlowPanel {
             .with_title(TITLE)
             .with_confirm(CONFIRM)
             .with_filter(FileFilter::new(IMAGES_FILTER, IMAGE_EXTENSIONS))
-            .with_filter(FileFilter::new(MESHES_FILTER, MESH_EXTENSIONS));
+            .with_filter(FileFilter::new(MESHES_FILTER, MESH_EXTENSIONS))
+            // no height image: the generate controller takes over (it reads the alternative)
+            .with_alternative(crate::generate_flow::TITLE);
         cx.open_file_browser(DIALOG_TAG, browser);
         self.stage = Stage::Dialog { into };
     }
@@ -450,8 +452,9 @@ fn ask_sheet(ctx: &egui::Context, path: &Path) -> Answer {
     }
 }
 
-/// "Discard changes?" before a new document; `Some(discard)` once answered.
-fn discard_sheet(ctx: &egui::Context, app: &AppState) -> Option<bool> {
+/// "Discard changes?" before a new document; `Some(discard)` once answered (Generate heightmap
+/// asks the same).
+pub(crate) fn discard_sheet(ctx: &egui::Context, app: &AppState) -> Option<bool> {
     let r = Sheet::new(
         "import-discard",
         format!("Discard changes to {}?", app.doc.name()),

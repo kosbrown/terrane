@@ -4397,6 +4397,7 @@ dependencies = [
  "terrane-app-core",
  "terrane-color",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-import",
  "terrane-pack-trial",
  "terrane-panel-graph",

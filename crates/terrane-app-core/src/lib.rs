@@ -9,6 +9,7 @@ pub mod dispatch;
 pub mod edits;
 pub mod engine_bridge;
 pub mod file_browser;
+pub mod generate;
 pub mod import;
 pub mod keymap;
 pub mod menus;

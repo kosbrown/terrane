@@ -6,7 +6,7 @@
 //! panels in one slot share it through tabs (Graph and Stack in the centre, Ctrl+1 / Ctrl+2).
 
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -210,6 +210,9 @@ pub struct FileDialogs {
     pub(crate) open: Option<(String, FileBrowser)>,
     /// Finished choices by tag, taken by the panel that asked.
     pub(crate) results: HashMap<String, Option<FileChoice>>,
+    /// Tags whose browser closed with its extra button ([`FileBrowser::with_alternative`]);
+    /// their result is "no file" as well.
+    pub(crate) alternatives: HashSet<String>,
 }
 
 impl FileDialogs {
@@ -256,6 +259,12 @@ impl AppCtx<'_> {
     /// chosen, `Some(None)` when it was cancelled, `None` while nothing is there.
     pub fn take_file_choice(&mut self, tag: &str) -> Option<Option<FileChoice>> {
         self.files.results.remove(tag)
+    }
+
+    /// True once when the browser of `tag` closed with its extra button
+    /// ([`FileBrowser::with_alternative`]).
+    pub fn take_alternative(&mut self, tag: &str) -> bool {
+        self.files.alternatives.remove(tag)
     }
 
     /// The chosen path for `tag`, if the browser closed with a choice.

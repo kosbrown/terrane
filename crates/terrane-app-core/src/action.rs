@@ -17,6 +17,7 @@ use terrane_core::params::ParamValue;
 
 use crate::dispatch::Outcome;
 use crate::edits::Transaction;
+use crate::generate::GenKind;
 use crate::import::ImportInto;
 use crate::panel::PanelId;
 use crate::state::AppState;
@@ -141,6 +142,27 @@ pub const ACTIONS: &[ActionInfo] = &[
         "file.import_path",
         "Import file",
         "Import the file at a path: `into` is new, add or ask.",
+    ),
+    a(
+        "file.generate",
+        "Generate heightmap...",
+        F,
+        "Make a terrain without a height image: hills, mountains, dunes or an island.",
+    ),
+    x(
+        "file.generate_heightmap",
+        "Generate heightmap",
+        "Generate at once: `kind`, optional `seed`, `width`, `depth`, `height` and `node` (an Import node to replace).",
+    ),
+    x(
+        "file.save_heightmap",
+        "Save as heightmap...",
+        "Save the generated height as a 16-bit PNG.",
+    ),
+    x(
+        "file.save_heightmap_to",
+        "Save heightmap to",
+        "Save the generated height as a 16-bit PNG at a path.",
     ),
     a("file.export", "Export...", F, "Export the viewed output."),
     x("file.recover", "Recover", "Open an autosave."),
@@ -548,6 +570,66 @@ pub trait PanelAction: fmt::Debug + Send {
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
 }
 
+/// The arguments of `file.generate_heightmap`: the kind, and the values that differ from the
+/// sheet's defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenerateArgs {
+    pub kind: GenKind,
+    pub seed: Option<u64>,
+    /// World width and depth in metres.
+    pub size_m: Option<[f64; 2]>,
+    /// The highest point in metres.
+    pub high_m: Option<f64>,
+    /// An Import node to replace; `None` makes a new document.
+    pub node: Option<NodeId>,
+}
+
+impl GenerateArgs {
+    /// Parse `{kind, seed?, width?, depth?, height?, node?}` (width and depth both or neither).
+    pub fn from_json(args: &Value) -> Result<Self, String> {
+        const ID: &str = "file.generate_heightmap";
+        let kind_id = args
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("action `{ID}` needs the argument `kind`"))?;
+        let kind = GenKind::parse(kind_id).ok_or_else(|| {
+            let ids: Vec<&str> = GenKind::ALL.iter().map(|k| k.id()).collect();
+            format!("action `{ID}`: `kind` must be one of {}", ids.join(", "))
+        })?;
+        let number = |k: &str| -> Result<Option<f64>, String> {
+            match args.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v
+                    .as_f64()
+                    .map(Some)
+                    .ok_or_else(|| format!("action `{ID}`: `{k}` must be a number")),
+            }
+        };
+        let whole = |k: &str| -> Result<Option<u64>, String> {
+            match args.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v
+                    .as_u64()
+                    .map(Some)
+                    .ok_or_else(|| format!("action `{ID}`: `{k}` must be a whole number")),
+            }
+        };
+        let size_m = match (number("width")?, number("depth")?) {
+            (Some(w), Some(d)) => Some([w, d]),
+            (Some(w), None) => Some([w, w]),
+            (None, Some(d)) => Some([d, d]),
+            (None, None) => None,
+        };
+        Ok(Self {
+            kind,
+            seed: whole("seed")?,
+            size_m,
+            high_m: number("height")?,
+            node: whole("node")?.map(NodeId),
+        })
+    }
+}
+
 /// Every command of the app.
 #[derive(Debug)]
 pub enum Action {
@@ -567,6 +649,14 @@ pub enum Action {
         path: PathBuf,
         into: ImportInto,
     },
+    /// Open the Generate heightmap sheet for a new document.
+    Generate,
+    /// Generate at once (scripts): a new document, or in the place of an Import node.
+    GenerateHeightmap(GenerateArgs),
+    /// Open the browser of Save as heightmap.
+    SaveHeightmap,
+    /// Save the generated height as a 16-bit PNG at a path.
+    SaveHeightmapTo(PathBuf),
     Export,
     Recover(PathBuf),
     Close,
@@ -686,6 +776,10 @@ impl Action {
             Revert => "file.revert",
             Import => "file.import",
             ImportPath { .. } => "file.import_path",
+            Generate => "file.generate",
+            GenerateHeightmap(_) => "file.generate_heightmap",
+            SaveHeightmap => "file.save_heightmap",
+            SaveHeightmapTo(_) => "file.save_heightmap_to",
             Export => "file.export",
             Recover(_) => "file.recover",
             Close => "file.close",
@@ -836,6 +930,10 @@ impl Action {
                     )?,
                 },
             },
+            "file.generate" => Generate,
+            "file.generate_heightmap" => GenerateHeightmap(GenerateArgs::from_json(args)?),
+            "file.save_heightmap" => SaveHeightmap,
+            "file.save_heightmap_to" => SaveHeightmapTo(string("path")?.into()),
             "file.export" => Export,
             "file.recover" => Recover(string("path")?.into()),
             "file.close" => Close,
@@ -1008,6 +1106,11 @@ mod tests {
         let cases = [
             ("file.open_path", json!({"path": "/a.terrane"})),
             ("file.import_path", json!({"path": "/h.png", "into": "new"})),
+            (
+                "file.generate_heightmap",
+                json!({"kind": "dunes", "seed": 3, "node": 4}),
+            ),
+            ("file.save_heightmap_to", json!({"path": "/h.png"})),
             ("file.open_recent", json!({"index": 0})),
             ("file.save_to", json!({"path": "/a.terrane"})),
             ("file.recover", json!({"path": "/a.terrane"})),
@@ -1063,6 +1166,11 @@ mod tests {
             ),
             ("view.camera_preset", json!({"preset": 300})),
             ("file.import_path", json!({"path": "/h.png", "into": "maybe"})),
+            ("file.generate_heightmap", json!({"kind": "volcano"})),
+            (
+                "file.generate_heightmap",
+                json!({"kind": "hills", "width": "wide"}),
+            ),
             ("edit.apply", Value::Null),
             ("panel", Value::Null),
             ("x.y", Value::Null),

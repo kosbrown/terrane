@@ -109,6 +109,9 @@ pub enum BrowserOutcome {
     Chosen(FileChoice),
     /// Cancelled.
     Cancelled,
+    /// The extra button of [`FileBrowser::with_alternative`] was pressed: the browser closes
+    /// without a file and the panel that asked does the other thing.
+    Alternative,
 }
 
 /// A listing of one folder.
@@ -228,6 +231,9 @@ pub struct FileBrowser {
     confirm_replace: Option<PathBuf>,
     /// The label of the confirm button when it is not the mode's own (Import).
     confirm_label: Option<String>,
+    /// The label of an extra button left of Cancel ("Generate heightmap" in the Import
+    /// browser), if any.
+    alternative: Option<String>,
 }
 
 impl FileBrowser {
@@ -246,6 +252,7 @@ impl FileBrowser {
             error: None,
             confirm_replace: None,
             confirm_label: None,
+            alternative: None,
         }
     }
 
@@ -276,6 +283,18 @@ impl FileBrowser {
     pub fn with_confirm(mut self, label: impl Into<String>) -> Self {
         self.confirm_label = Some(label.into());
         self
+    }
+
+    /// Add an extra button left of Cancel that closes the browser with
+    /// [`BrowserOutcome::Alternative`] (a way on for a user who has no file).
+    pub fn with_alternative(mut self, label: impl Into<String>) -> Self {
+        self.alternative = Some(label.into());
+        self
+    }
+
+    /// The label of the extra button, if any.
+    pub fn alternative(&self) -> Option<&str> {
+        self.alternative.as_deref()
     }
 
     /// Add a filter; the first filter added replaces "All files" as the active one, and "All
@@ -749,6 +768,13 @@ impl FileBrowser {
                 }
                 if ui.add(Button::new("Cancel").min_width(80.0)).clicked() {
                     outcome = Some(BrowserOutcome::Cancelled);
+                }
+                if let Some(label) = &self.alternative
+                    && ui
+                        .add(Button::new(label.as_str()).min_width(80.0))
+                        .clicked()
+                {
+                    outcome = Some(BrowserOutcome::Alternative);
                 }
             });
         });

@@ -36,6 +36,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "file.revert",
             "-",
             "file.import",
+            "file.generate",
             "file.export",
             "-",
             "file.close",

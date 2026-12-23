@@ -579,6 +579,10 @@ impl AppCore {
             BrowserOutcome::Cancelled => {
                 self.files.results.insert(tag, None::<FileChoice>);
             }
+            BrowserOutcome::Alternative => {
+                self.files.results.insert(tag.clone(), None::<FileChoice>);
+                self.files.alternatives.insert(tag);
+            }
         }
     }
 }

@@ -88,6 +88,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         NodeHelp | NodeReference | Shortcuts | About => "help",
         Welcome => "welcome",
         Import | ImportPath { .. } => "import",
+        Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",
         Export => "files",
         Tool(t) if *t != self::Tool::Navigate => "viewport",
         MoveMode(_) => "viewport",

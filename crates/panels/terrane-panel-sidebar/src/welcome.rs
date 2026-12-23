@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use egui::{Context, Ui, Vec2};
 use terrane_app_core::action::Action;
+use terrane_app_core::generate::{GenTarget, GenerateRequest};
 use terrane_app_core::import::ImportInto;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
@@ -16,6 +17,7 @@ use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
+use crate::generate_flow::{GENERATE_ID, TITLE as GENERATE_TITLE};
 use crate::import_flow::{IMPORT_ID, ImportRequest};
 use crate::templates::{self, Catalog, TemplateEntry};
 use crate::templates_ui::{Opener, grid};
@@ -134,6 +136,7 @@ impl Welcome {
             .width(780.0)
             .button("Open file", SheetButtonRole::Other)
             .button("Import heightmap", SheetButtonRole::Other)
+            .button(GENERATE_TITLE, SheetButtonRole::Other)
             .button("New terrain", SheetButtonRole::Default)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
@@ -201,7 +204,18 @@ impl Welcome {
                 self.open = false;
                 Some(Closed::ByUser)
             }
-            Some(2) => open_template_now(self, cx, &entries),
+            Some(2) => {
+                // no height image: generate one into a new document
+                cx.app.queue(Action::Panel(
+                    GENERATE_ID,
+                    Box::new(GenerateRequest {
+                        target: GenTarget::NewDocument,
+                    }),
+                ));
+                self.open = false;
+                Some(Closed::ByUser)
+            }
+            Some(3) => open_template_now(self, cx, &entries),
             _ if open_template => open_template_now(self, cx, &entries),
             _ => None,
         }

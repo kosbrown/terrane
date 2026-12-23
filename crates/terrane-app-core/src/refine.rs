@@ -281,7 +281,14 @@ fn insert_in_chain(
         *stages.last().unwrap_or(&new)
     };
     ensure_height_output(p, reg, end);
-    p.join_frame(new, &[(anchor, "Import", "Refine"), (anchor, "Refine", "Refine")]);
+    p.join_frame(
+        new,
+        &[
+            (anchor, "Import", "Refine"),
+            (anchor, crate::generate::GENERATE_FRAME, "Refine"),
+            (anchor, "Refine", "Refine"),
+        ],
+    );
     Ok(new)
 }
 

@@ -132,7 +132,7 @@ impl ImageSheet {
                     self.browser = None;
                     return ImageOutcome::Read;
                 }
-                BrowserOutcome::Cancelled => {
+                BrowserOutcome::Cancelled | BrowserOutcome::Alternative => {
                     self.browser = None;
                     return ImageOutcome::Open;
                 }

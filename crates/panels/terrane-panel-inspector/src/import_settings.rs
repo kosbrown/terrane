@@ -14,6 +14,7 @@ use egui::{CornerRadius, Stroke, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::import::{
     EIGHT_BIT_NOTICE, FactsCache, FileFacts, ImportHighlight, pixel_size_of, set_heights, set_pixel_size,
     world_follows,
@@ -73,6 +74,12 @@ impl InspectorPanel {
         });
         if cx.ext.get::<FactsCache>().is_some_and(FactsCache::busy) {
             ui.ctx().request_repaint();
+        }
+        // no usable file: offer to choose one or to generate a heightmap in its place
+        let unreadable = matches!(facts, Some(Err(_))) && node_failed(cx, id);
+        if file.is_none() || unreadable {
+            self.import_empty_state(ui, cx, spec, id, file.is_some(), probe);
+            return;
         }
         let changed = self.settings_ui(ui, cx, spec, id, nd, file.as_deref(), facts.as_ref(), highlighted, probe);
         if changed && highlighted {
@@ -191,8 +198,9 @@ impl InspectorPanel {
     }
 }
 
-/// The Refine chips; fills the probe's `refine`.
-fn refine_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, import: NodeId, ctx: RefineCtx, probe: &mut Value) {
+/// The Refine chips after the height chain that starts at `import` (an Import node or the
+/// last node of a generated chain); fills the probe's `refine`.
+pub(crate) fn refine_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, import: NodeId, ctx: RefineCtx, probe: &mut Value) {
     controls::section_header(ui, REFINE_TITLE).hit(ui, REFINE_TITLE, HitRole::Label);
     let reg = cx.app.registry().clone();
     let graph = cx.app.doc.project.graph.clone();
@@ -246,6 +254,15 @@ fn refine_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, import: NodeId, ctx: RefineCtx, p
         }
         None => {}
     }
+}
+
+/// True when the node's last evaluation failed (a file that cannot be read; a relative path the
+/// node resolves itself is not counted while the node works).
+fn node_failed(cx: &AppCtx<'_>, id: NodeId) -> bool {
+    cx.app
+        .bridge
+        .node_status(id)
+        .is_some_and(|s| matches!(s.state, NodeState::Error(_)))
 }
 
 /// "alps.png - 2048 x 2048 px, 16-bit PNG", or what is going on with the file.

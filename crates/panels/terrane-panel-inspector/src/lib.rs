@@ -9,6 +9,8 @@
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
 //! - [`import_settings`]: "Import settings" and the "Refine" chips of an Import node (M4).
+//! - [`generated_section`]: the empty state of an Import node without a file ("Choose file...",
+//!   "Generate heightmap") and the "Generated heightmap" section of a generated chain (M4).
 //! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
 //!   Paste value.
 //! - [`model`]: what is shown, without egui (widget per kind, groups, visibility, resolution
@@ -26,11 +28,14 @@
 //! `histogram` (`null`, or `bins`, `counts`, `values`, `min`, `max`, `res` and `busy`),
 //! `presets` (`built_in`, `user`, `warnings`, `notice`, `sheet`, `folder`), and for an Import
 //! node `import_settings` (`file`, `facts`, `pixel_m`, `world`, `low`, `high`, `follows`,
-//! `eight_bit`, `highlight`) and `refine` (`kind`, `label`, `added`, `node` per chip).
+//! `eight_bit`, `highlight`) and `refine` (`kind`, `label`, `added`, `node` per chip);
+//! `import_empty` (an Import node without a usable file) and, for a node of a generated chain,
+//! `generated` (`kind`, `seed`, `nodes`) and `refine`.
 
 pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
+pub mod generated_section;
 pub mod import_settings;
 pub mod input_histogram;
 pub mod model;
