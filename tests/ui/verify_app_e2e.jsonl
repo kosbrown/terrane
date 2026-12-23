@@ -41,6 +41,8 @@
 {"click": {"node": 1}}
 {"wait": {"until": {"state": "/panels/inspector/type", "eq": "trial.blur"}}, "timeout": 5}
 {"assert": {"state": "/panels/inspector/values/radius/v", "eq": 200.0}}
+{"wait": {"idle": true}, "timeout": 60, "comment": "Q3: the slider is laid out and the preview settled before the drag (under load the drag landed before the inspector showed the slider)"}
+{"wait": {"frames": 3}}
 {"drag": {"from": {"label": "Radius", "role": "slider"}, "to": {"label": "Radius", "role": "slider", "uv": [0.9, 0.5]}, "steps": 6}}
 {"wait": {"until": {"state": "/panels/inspector/values/radius/v", "gt": 200.0}}, "timeout": 5}
 {"key": "Ctrl+Z"}

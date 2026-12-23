@@ -1,0 +1,90 @@
+# Q3 end-to-end: paths and a road on a template. River Valley: the Path tool on the template's
+# course inserts a knot (one undo step) and the swept valley evaluates again; a new Path drawn
+# from the top view feeds a new Route Grade over the eroded height; the node action Assist route
+# finds a least-cost route between the two knots (a new Path node with the routed curve, one undo
+# step), wired into the Route Grade in place of the drawn Path, and the road evaluates without
+# issues. Light and dark screenshots.
+# Run: tools/ui-golden.sh tests/ui/e2e_path_route.jsonl (tiers A and B).
+{"caption": "River Valley, seen from the top", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"click": {"label": "River Valley", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"action": "graph.view_node", "args": {"node": 9}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/panels/inspector/type", "eq": "path.path"}]}}
+{"caption": "Path tool on the course: Shift-click inserts a knot", "seconds": 2}
+{"action": "tool.path"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "path"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/node", "eq": 1}, {"state": "/panels/viewport/tool/detail/knots/0", "eq": 4}]}}
+{"click": {"pane": "viewport", "uv": [0.6, 0.38]}, "modifiers": ["shift"]}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/knots/0", "eq": 5}}, "timeout": 10}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Insert knot"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshot"}
+{"screenshot": "course_knot_dark.png"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/knots/0", "eq": 4}}, "timeout": 10}
+{"key": "Escape"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"caption": "A new Path, drawn with two knots", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": []}}
+{"action": "graph.insert", "args": {"type_id": "path.path", "pos": [0.0, 520.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 12}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [11]}}
+{"action": "tool.path"}
+{"wait": {"until": {"all": [{"state": "/ui/tool", "eq": "path"}, {"state": "/panels/viewport/tool/detail/node", "eq": 11}]}}, "timeout": 10}
+{"click": {"pane": "viewport", "uv": [0.4, 0.8]}}
+{"click": {"pane": "viewport", "uv": [0.62, 0.2]}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/knots/0", "eq": 2}}, "timeout": 10}
+{"key": "Escape"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"caption": "A Route Grade over the eroded height, along the new Path", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": []}}
+{"action": "graph.insert", "args": {"type_id": "route.route_grade", "pos": [304.0, 520.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 13}}, "timeout": 10}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 3, "port": "height"}, "to": {"node": 12, "port": "height"}}}}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 11, "port": "path"}, "to": {"node": 12, "port": "route"}}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 16}}, "timeout": 10}
+{"action": "graph.view_node", "args": {"node": 12}}
+{"action": "graph.select", "args": {"nodes": [12]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/inspector/type", "eq": "route.route_grade"}, {"state": "/panels/statusbar/issues", "eq": 0}]}}
+{"caption": "Assist route: a least-cost route between the two knots", "seconds": 2}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}, "comment": "the node actions are at the end of the inspector"}
+{"wait": {"frames": 20}}
+{"click": {"label": "Assist route", "role": "button"}}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Assist route"}}, "timeout": 300}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 14}, {"state": "/doc/types/13", "eq": "path.path"}, {"state": "/selection/primary", "eq": 13}]}}
+{"caption": "The routed curve feeds the Route Grade", "seconds": 2}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 13, "port": "path"}, "to": {"node": 12, "port": "route"}}}, "comment": "replaces the wire from the drawn Path"}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Connect"}}, "timeout": 10}
+{"assert": {"state": "/doc/edges", "eq": 16}}
+{"action": "graph.select", "args": {"nodes": [12]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "assist_route_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "assist_route_light.png"}
+{"action": "view.theme"}
+{"caption": "Undo takes the wire and the routed curve back", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Assist route"}}, "timeout": 10}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 13}}, "timeout": 10}
+{"assert": {"state": "/doc/edges", "eq": 16}}
+{"dump_ui": "e2e_path_route.json"}

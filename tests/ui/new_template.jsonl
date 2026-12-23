@@ -1,0 +1,49 @@
+# Q3 end-to-end: a new terrain from a template. The Welcome sheet lists the templates; a
+# double-click on Dune Field opens it as a new untitled document with its four frames and node
+# notes; the tips are skipped; the preview evaluates on the real packs without issues; the
+# Templates tab lists all thirteen entries. Goldens per tier in tests/ui/golden/new_template/<a|b>/
+# (default rule: at most 1 % of the pixels may differ by more than 12 in a channel): the
+# Templates tab and the graph editor in the dark and the light theme, and the preview from the top.
+# The Mesa version the goldens were recorded with is in tests/ui/golden/MESA.txt.
+# Run: tools/ui-golden.sh tests/ui/new_template.jsonl (tiers A and B; --bless writes the goldens).
+{"caption": "Welcome: the templates", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"assert": {"all": [{"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Dune Field", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "River Valley", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Layered Construction", "role": "thumbnail"}, "enabled": true}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "welcome_dark.png"}
+{"caption": "A double-click opens Dune Field as a new document", "seconds": 2}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/welcome/open", "eq": false}, {"state": "/title", "eq": "Dune Field - Terrane"}, {"state": "/doc/path", "eq": null}, {"state": "/doc/edges", "eq": 4}, {"state": "/panels/graph/frames", "eq": 4}, {"state": "/history/can_undo", "eq": false}]}}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"caption": "The preview evaluates the real packs", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 600}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/panels/viewport/image", "exists": true}]}}
+{"caption": "The Templates tab lists all thirteen", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"assert": {"all": [{"target": {"label": "Mountain Range", "role": "thumbnail"}, "exists": true}, {"target": {"label": "Cliff Face", "role": "thumbnail"}, "exists": true}]}}
+{"click": {"pane": "statusbar", "uv": [0.62, 0.5]}, "comment": "moves the pointer off the thumbnails, so no hover look is in the goldens"}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the goldens"}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"golden": "${script_dir}/golden/new_template/${TERRANE_UI_TIER}/templates_dark.png", "pane": "sidebar"}}
+{"assert": {"golden": "${script_dir}/golden/new_template/${TERRANE_UI_TIER}/editor_dark.png", "pane": "editor"}}
+{"assert": {"golden": "${script_dir}/golden/new_template/${TERRANE_UI_TIER}/viewport_top.png", "pane": "viewport"}}
+{"screenshot": "dune_field_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"golden": "${script_dir}/golden/new_template/${TERRANE_UI_TIER}/templates_light.png", "pane": "sidebar"}}
+{"assert": {"golden": "${script_dir}/golden/new_template/${TERRANE_UI_TIER}/editor_light.png", "pane": "editor"}}
+{"screenshot": "dune_field_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"dump_ui": "new_template.json"}

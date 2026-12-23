@@ -1,0 +1,80 @@
+# Q3 end-to-end: edit a template on the real packs, watch the preview follow, undo and redo.
+# Layered Construction (Layer Stack of three layers, Thermal Erosion, Palette Map): hide a layer
+# in the inspector's layer list, drag a slider of Thermal Erosion, delete a node in the graph
+# with the keyboard; every edit is one undo step, the preview evaluates again after each, and
+# undoing everything returns to the opened state (no unsaved mark). Light and dark screenshots.
+# Run: tools/ui-golden.sh tests/ui/e2e_edit_undo.jsonl (tiers A and B).
+{"caption": "Open Layered Construction from the Welcome sheet", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 30}
+{"click": {"label": "Layered Construction", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/title", "eq": "Layered Construction - Terrane"}, {"state": "/doc/edges", "eq": 8}, {"state": "/doc/dirty", "eq": false}, {"state": "/history/len", "eq": 0}]}}
+{"action": "graph.view_node", "args": {"node": 7}}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/panels/inspector/type", "eq": "compose.layer_stack"}]}}
+{"screenshot": "opened_dark.png"}
+{"caption": "Hide the Ridges layer: one undo step, the preview follows", "seconds": 2}
+{"wait": {"until": {"target": {"label": "Ridges visible", "role": "toggle"}, "selected": true}}, "timeout": 10}
+{"click": {"label": "Ridges visible", "role": "toggle"}}
+{"wait": {"until": {"target": {"label": "Ridges visible", "role": "toggle"}, "selected": false}}, "timeout": 10}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/doc/dirty", "eq": true}]}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"screenshot": "ridges_hidden_dark.png"}
+{"caption": "Drag the Weathering slider of Thermal Erosion", "seconds": 2}
+{"click": {"node": 5}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "erosion.thermal_erosion"}}, "timeout": 10}
+{"assert": {"state": "/panels/inspector/values/weathering/v", "eq": 0.5}}
+{"drag": {"from": {"label": "Weathering", "role": "slider"}, "to": {"label": "Weathering", "role": "slider", "uv": [0.9, 0.5]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/inspector/values/weathering/v", "gt": 0.6}}, "timeout": 10}
+{"assert": {"state": "/history/len", "eq": 2}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"caption": "Delete the ridged Noise in the graph with the keyboard", "seconds": 2}
+{"click": {"node": 2}}
+{"wait": {"until": {"state": "/selection/primary", "eq": 2}}, "timeout": 5}
+{"key": "Delete"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 7}, {"state": "/history/len", "eq": 3}]}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"screenshot": "edited_dark.png"}
+{"caption": "Undo takes back one edit at a time; redo brings them back", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/can_redo", "eq": true}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/len", "eq": 1}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [5]}}
+{"wait": {"until": {"state": "/panels/inspector/values/weathering/v", "eq": 0.5}}, "timeout": 10}
+{"key": "Ctrl+Shift+Z"}
+{"wait": {"until": {"state": "/panels/inspector/values/weathering/v", "gt": 0.6}}, "timeout": 10}
+{"key": "Ctrl+Shift+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 10}
+{"assert": {"state": "/history/can_redo", "eq": false}}
+{"caption": "Undo everything: back to the opened template, no unsaved mark", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 10}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"target": {"label": "Ridges visible", "role": "toggle"}, "selected": true}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/doc/edges", "eq": 8}, {"state": "/doc/dirty", "eq": false}, {"state": "/title", "eq": "Layered Construction - Terrane"}]}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the screenshots"}
+{"screenshot": "undone_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "undone_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"dump_ui": "e2e_edit_undo.json"}
