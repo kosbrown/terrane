@@ -92,6 +92,10 @@ pub const UPLOADS_PER_FRAME: usize = 4;
 pub const UPLOAD_TEXELS_PER_FRAME: usize = 2052 * 2052;
 /// Largest radius of the AO scan in metres.
 pub const AO_RADIUS_M: f64 = 2_000.0;
+/// Albedo of the AO and Shadow modes (linear RGB): a light neutral grey, lighter than the base
+/// mesh ([`terrane_view::renderer::NEUTRAL_BASE_ALBEDO`]), so the light map alone fills most of
+/// the tonal range.
+pub const LIGHT_MAP_ALBEDO: [f32; 3] = [0.75; 3];
 
 /// The renderer's camera for the panel's camera.
 pub fn to_view_camera(c: &CameraState) -> Camera {
@@ -120,7 +124,7 @@ pub fn view_settings(v: &ViewOptions, min_z: f32, sea_level: f32) -> ViewSetting
         ..ViewSettings::default()
     };
     match v.mode {
-        DisplayMode::Ao | DisplayMode::Shadow => s.albedo = [0.75, 0.75, 0.75],
+        DisplayMode::Ao | DisplayMode::Shadow => s.albedo = LIGHT_MAP_ALBEDO,
         DisplayMode::LodLevels => s.lod_tint = true,
         _ => {}
     }
@@ -2480,9 +2484,13 @@ mod tests {
         assert_eq!(light_maps_for(&v), (false, true));
         v.mode = DisplayMode::Ao;
         assert_eq!(light_maps_for(&v), (true, false));
-        assert_eq!(view_settings(&v, 0.0, 0.0).albedo, [0.75, 0.75, 0.75]);
+        assert_eq!(view_settings(&v, 0.0, 0.0).albedo, LIGHT_MAP_ALBEDO);
         v.mode = DisplayMode::Albedo;
         assert_eq!(light_maps_for(&v), (false, false));
+        assert_eq!(
+            view_settings(&v, 0.0, 0.0).albedo,
+            terrane_view::renderer::NEUTRAL_BASE_ALBEDO
+        );
         v.mode = DisplayMode::LodLevels;
         assert!(view_settings(&v, 0.0, 0.0).lod_tint);
         v.mode = DisplayMode::Lit;

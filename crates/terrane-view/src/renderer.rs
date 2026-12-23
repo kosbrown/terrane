@@ -200,6 +200,16 @@ pub fn device_descriptor() -> wgpu::DeviceDescriptor<'static> {
     }
 }
 
+/// Albedo of terrain that has no colour (linear RGB): no colour Output paired with the height,
+/// or the Color layer off. A neutral grey (R = G = B), so the base mesh shows the shape and the
+/// light without a tint. It is the value the CPU renders use when no colour is wired (the Light
+/// Bake and Camera View default, [`terrane_light::bake::DEFAULT_ALBEDO`], 0.3: dry soil or
+/// rock), so the viewport and a render agree. Its luminance is close to that of the brown-tan
+/// it replaced ([0.30, 0.27, 0.22], Rec. 709 luminance 0.273; 0.3 is about 10 % brighter), so
+/// the lit terrain keeps its brightness. The GLB and USD exporters write their own, lighter greys (0.6 and 0.5): a file
+/// opened in another program is lit by that program's lights, not by Terrane's sky.
+pub const NEUTRAL_BASE_ALBEDO: [f32; 3] = [terrane_light::bake::DEFAULT_ALBEDO; 3];
+
 /// Settings of one render.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewSettings {
@@ -214,7 +224,7 @@ pub struct ViewSettings {
     pub fog_falloff: f32,
     /// Height of the fog base (m).
     pub fog_base: f32,
-    /// Albedo where no colour page is loaded (linear RGB).
+    /// Albedo where no colour page is loaded (linear RGB; default [`NEUTRAL_BASE_ALBEDO`]).
     pub albedo: [f32; 3],
     /// Scale of the sky irradiance in the ambient term.
     pub sky_scale: f32,
@@ -240,7 +250,7 @@ impl Default for ViewSettings {
             fog_density: 0.0,
             fog_falloff: 0.002,
             fog_base: 0.0,
-            albedo: [0.30, 0.27, 0.22],
+            albedo: NEUTRAL_BASE_ALBEDO,
             sky_scale: 1.0,
             lod_target_px: cdlod::DEFAULT_TARGET_PX as f32,
             lod_bias: 0.0,
@@ -1939,5 +1949,13 @@ mod tests {
         let s = ViewSettings::default();
         assert!(s.exposure > 0.0 && s.sky && !s.lod_tint);
         assert_eq!(ViewRenderer::triangles_per_node(), NODE_TRIANGLES);
+    }
+
+    #[test]
+    fn uncoloured_terrain_is_the_neutral_grey_of_the_cpu_renders() {
+        let [r, g, b] = NEUTRAL_BASE_ALBEDO;
+        assert!(r == g && g == b, "the base colour has no tint");
+        assert_eq!(r, terrane_light::bake::DEFAULT_ALBEDO);
+        assert_eq!(ViewSettings::default().albedo, NEUTRAL_BASE_ALBEDO);
     }
 }
