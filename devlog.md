@@ -145,6 +145,18 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-23
 
+- **23:56** `d0861a0` M4: skirt removal, review fixes (42 files)
+  - Fixes for the three review findings on 1c1d752. - Culling boxes (cdlod.rs, pages.rs). Without the skirt margin, a box could be lower or higher than the drawn surface: the shader blends page levels floor(D) and floor(D) + 1, and a coarser texel at the node edge also takes in terrain outside the node. NodeRanges now also keeps a subtree range per block (the block and every finer block under it; a co
+- **23:07** `400f795` M4 guide: Generate heightmap when none is imported (33 files)
+  - User request: "if heightmap not imported, have a button to generate one". - Generate heightmap: on the Welcome sheet next to Import heightmap, as an extra button of the Import heightmap browser (additive BrowserOutcome::Alternative), in the File menu (file.generate), and in the inspector's new empty state of an Import node without a usable file (with Choose file...). - Its sheet: Kind (Hills, Moun
+- **22:15** `1c1d752` M4: no skirt walls under the terrain mesh (98 files)
+  - The CDLOD mesh hung a skirt under every node edge. From below and from a low camera at the world edge these skirts showed as a cross grid of walls under the terrain and a strip along the world border. - cdlod.rs: no skirts. A node draws the 65 x 65 grid only (NODE_TRIANGLES = GRID_TRIANGLES); node boxes end at the lowest height. - terrain.wgsl: the mesh stays watertight without skirts. The morph i
+- **22:02** `2a04ea5` M4 final: approve the six recorded M4 name rows (1 files)
+  - Viewport layers, Viewport layer actions, Viewport layers review fixes, Import heightmap command, Import settings, Refine chips: approved by the user on 2026-12-23 (docs/dev/m4/names-approval.md). Status cells only; other uncommitted edits of names.md stay in the working tree.
+- **22:01** `80ac100` M4 final: README feature counts after the Tempestarium row (1 files)
+  - 99 proved, 3 v1 rows not proved; the Tempestarium layout of the Output node exists since the M4 gap round.
+- **22:01** `bd8a318` M4 final: fix the Tempestarium row of the feature status (1 files)
+  - The row still said the Output preset was not built; gap round 1 (M4-gaps-r1-b2) added it. Now proved, with the core, CLI and pack tests as evidence.
 - **21:51** `33ccff0` M4 docs: devlog for M0 to M4 (2 files)
 - **21:41** `6d61a4f` M4 final: fix rustfmt of the Import heightmap files (5 files)
   - cargo fmt --check failed on five committed files of fe3c2c0 (M4 guide). rustfmt only; no code change.
