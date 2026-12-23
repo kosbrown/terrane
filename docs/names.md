@@ -271,8 +271,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Sheets and overlays | Welcome, Variations, Render, Reference overlay | approved |
 | Build profiles | Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K, Region x4 | approved |
 | Compute settings | Auto, CPU only, GPU preferred, Auto after benchmark | approved |
-| Build profile settings (A9, Build tab) | On GPU failure: Default, Recompute, Stop; Area: Whole terrain, Region | proposed |
-| Build tab seed variants (HL15) | Variants (field of the Output section); output folders variant-01, variant-02 ... | proposed |
+| Build profile settings (A9, Build tab) | On GPU failure: Default, Recompute, Stop; Area: Whole terrain, Region | approved |
+| Build tab seed variants (HL15) | Variants (field of the Output section); output folders variant-01, variant-02 ... | approved |
 
 ## Note on the mockup
 
@@ -340,14 +340,14 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Point Stamp shapes and blends | Crater, Cone, Dome, Island, Input; Max, Add | HL9, M3 | approved |
 | Seamless Tile modes | Cross-fade, Best cut | HL20, M3 | approved |
 | Output layouts (new) | Splat RGBA, Normal map, Adaptive mesh, USD scene | HL1, HL10, HL25 | approved |
-| Output formats (new) | GLB mesh | HL10, M3 | proposed |
+| Output formats (new) | GLB mesh | HL10, M3 | approved |
 | Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | approved |
 | Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |
 | Rock Layers modes (new) | Per block | HL27, M5 | approved |
 | Node actions (new) | Save as preset, Apply preset, Replace with | HL2, HL13, M3 | approved |
-| Node menu items (new) | Copy parameters, Paste parameters, Add note, Edit note (the menu shows Add note... and Edit note..., which open a field) | HL13, M3 | proposed |
-| Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | proposed |
-| Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | proposed |
-| Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | proposed |
+| Node menu items (new) | Copy parameters, Paste parameters, Add note, Edit note (the menu shows Add note... and Edit note..., which open a field) | HL13, M3 | approved |
+| Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | approved |
+| Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | approved |
+| Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | approved |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.

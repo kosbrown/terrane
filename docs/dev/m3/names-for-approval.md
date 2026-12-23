@@ -24,3 +24,5 @@ cannot change after the M3 merge.
 After approval, set the status of each row to `approved` in place in `docs/names.md`; then
 `TERRANE_NAMES_STRICT=1 tools/agent-env.sh <you> headless -- cargo test -p terrane-nodes --test names`
 must pass.
+
+**Approved by the user on 2026-12-23** ("approve"): all rows in this table. Status in docs/names.md changed to *approved*.
