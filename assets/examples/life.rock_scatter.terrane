@@ -1,0 +1,108 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 45.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "tableland"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 220.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Rocks at the foot of a small mesa's cliffs; drawn as points over the hillshade.",
+        "override_res": null,
+        "params": {
+          "amount": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "size": {
+            "t": "Float",
+            "v": 4.0
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 8.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "life.rock_scatter"
+      }
+    ]
+  },
+  "name": "Example: life.rock_scatter",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "backdrop": {
+        "node": 1,
+        "port": "height"
+      },
+      "node": 1,
+      "port": "points"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      128.0
+    ],
+    "rect": {
+      "max": [
+        512.0,
+        512.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

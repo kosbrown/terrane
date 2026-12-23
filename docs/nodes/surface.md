@@ -51,6 +51,12 @@ tests: 1e-4 and 1e-2.
 
 ## Rock Layers
 
+<!-- example: surface.rock_layers -->
+![Rock Layers example](examples/surface.rock_layers.png)
+
+*Example (`assets/examples/surface.rock_layers.terrane`): Hard and soft layers make ledges on the slopes.*
+<!-- /example -->
+
 Flat-lying or tilted rock layers. Hard layers form steep steps (risers). Soft layers form
 gentle slopes between them.
 
@@ -75,6 +81,12 @@ Where layers are thinner than a few pixels the effect fades out. `hardness` is a
 the layers a pixel spans, so it stays the same at every resolution.
 
 ## Rock Joints
+
+<!-- example: surface.rock_joints -->
+![Rock Joints example](examples/surface.rock_joints.png)
+
+*Example (`assets/examples/surface.rock_joints.terrane`): Two sets of joints split the rock into blocks.*
+<!-- /example -->
 
 Sets of cracks that cut the rock into blocks. The blocks are raised, lowered and tilted a
 little against each other.
@@ -102,6 +114,12 @@ is below a few pixels.
 
 ## Fine Detail
 
+<!-- example: surface.fine_detail -->
+![Fine Detail example](examples/surface.fine_detail.png)
+
+*Example (`assets/examples/surface.fine_detail.terrane`): Adds fine ridged detail to a smooth hill.*
+<!-- /example -->
+
 Small bumps or sharp little crests on the ground.
 
 - **Kind**: Smooth (rounded bumps) or Ridged (sharp crests).
@@ -116,6 +134,12 @@ Detail smaller than 2 pixels is left out. When Scale is below 2 pixels the node 
 nothing.
 
 ## Deposit Smooth
+
+<!-- example: surface.deposit_smooth -->
+![Deposit Smooth example](examples/surface.deposit_smooth.png)
+
+*Example (`assets/examples/surface.deposit_smooth.terrane`): Smooths the gentle slopes where sediment would settle; steep rock stays rough.*
+<!-- /example -->
 
 Loose material fills the hollows and rounds the bumps on gentle ground. Steep ground keeps
 its shape.
@@ -132,6 +156,12 @@ upsampling. Every pyramid level is aligned to the world grid, so tiles agree.
 
 ## Step Terraces
 
+<!-- example: surface.step_terraces -->
+![Step Terraces example](examples/surface.step_terraces.png)
+
+*Example (`assets/examples/surface.step_terraces.terrane`): Terraces 20 m high with sharp edges.*
+<!-- /example -->
+
 Flat treads and steep risers at regular height steps, like terraced hillsides or stepped
 sediment.
 
@@ -146,6 +176,12 @@ sediment.
 Where steps are closer than a few pixels the effect fades out.
 
 ## Surface Style
+
+<!-- example: surface.surface_style -->
+![Surface Style example](examples/surface.surface_style.png)
+
+*Example (`assets/examples/surface.surface_style.terrane`): The Desert rock style: layers, joints and weathering in one node.*
+<!-- /example -->
 
 One node for a ready-made rock surface. It runs a short chain of the nodes above. With `s` =
 Scale and `a` = Age:

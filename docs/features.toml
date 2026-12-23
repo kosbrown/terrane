@@ -1200,10 +1200,10 @@ status = "v1"
 packages = "HL24"
 milestone = "M4"
 parts = "assets/examples, terrane examples render"
-proof = "not proved"
-evidence_tests = []
-evidence_reports = []
-note = "Packages not merged yet: HL24."
+proof = "proved"
+evidence_tests = ["terrane-cli::every_registered_node_type_has_exactly_one_example", "terrane-cli::every_example_names_a_shown_output_and_holds_its_node_type", "terrane-cli::pictures_are_the_same_bytes_twice", "xtask::examples_smoke_runs_every_example_with_the_cli_without_gpu"]
+evidence_reports = ["handoff/HL24.md"]
+note = "96 examples, one per node type; the CI step 'examples smoke' renders all of them at 128 px; the docs pages under docs/nodes show the 256 px pictures."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"

@@ -16,6 +16,12 @@ same result as the same part of the whole region.
 
 ## Volume Displace
 
+<!-- example: form3d.volume_displace -->
+![Volume Displace example](examples/form3d.volume_displace.png)
+
+*Example (`assets/examples/form3d.volume_displace.terrane`): Pushes a scarp's wall sideways so it bulges and overhangs.*
+<!-- /example -->
+
 Moves the surface in 3D and keeps the top surface as seen from above. Flat ground moves up and
 down. Steep slopes move sideways, so cliffs get bulges, hollows and small overhangs.
 
@@ -57,6 +63,12 @@ pattern reads per point). The halo is the amplitude plus three times the normal 
 
 ## Pattern
 
+<!-- example: form3d.pattern -->
+![Pattern example](examples/form3d.pattern.png)
+
+*Example (`assets/examples/form3d.pattern.terrane`): Masonry: blocks with grooves and bevelled edges.*
+<!-- /example -->
+
 Makes a tileable material pattern: the same tile repeats with no seam.
 
 Kinds:
@@ -95,6 +107,12 @@ and Hex tiles search neighbouring cells).
 
 ## Sphere Noise
 
+<!-- example: form3d.sphere_noise -->
+![Sphere Noise example](examples/form3d.sphere_noise.png)
+
+*Example (`assets/examples/form3d.sphere_noise.terrane`): Noise on a sphere, unrolled: the map wraps left to right without a seam.*
+<!-- /example -->
+
 Makes a planet map: noise on a sphere, unrolled into a longitude-latitude map that fills the
 world. The west edge of the world is longitude -180°, the east edge +180°, the south edge the
 south pole and the north edge the north pole. Use a world twice as wide as it is tall for true
@@ -123,6 +141,12 @@ Speed: about 1 µs per pixel and core with 7 octaves, about 2.5 times that with 
 guideline set to 3 µs).
 
 ## Variant
+
+<!-- example: form3d.variant -->
+![Variant example](examples/form3d.variant.png)
+
+*Example (`assets/examples/form3d.variant.terrane`): Moves and reshuffles small pieces of the ridges: same character, new layout.*
+<!-- /example -->
 
 Makes a variant of a fixed height field, for example an imported or painted one. Its large
 shapes are pushed around and its fine detail is taken from other places, so the result looks

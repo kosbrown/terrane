@@ -10,6 +10,12 @@ The base shapes of a terrain: the **Landform** node, with 18 kinds of landform, 
 
 ## Landform
 
+<!-- example: landform.landform -->
+![Landform example](examples/landform.landform.png)
+
+*Example (`assets/examples/landform.landform.terrane`): A mountain range across the middle of the world.*
+<!-- /example -->
+
 Makes one landform: a peak, a range, a volcano cone, a crater and so on. Place it, shape its
 outline and its side view, and blend it onto a base. It has three outputs:
 
@@ -191,6 +197,12 @@ noises off; a larger pixel size or a smaller Detail scale needs fewer octaves. A
 1024 evaluation through `terrane eval` (dev build, 4 threads) takes about 0.15 s.
 
 ## Plane
+
+<!-- example: landform.plane -->
+![Plane example](examples/landform.plane.png)
+
+*Example (`assets/examples/landform.plane.terrane`): A plane at 500 m, tilted by 6 degrees towards the east.*
+<!-- /example -->
 
 A flat or tilted plane: `height = Level + tan(Tilt) * (distance from the world centre along
 Direction)`. **Level** is the height at the world centre, **Tilt** the slope in degrees (0 is

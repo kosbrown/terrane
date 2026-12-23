@@ -17,6 +17,12 @@ tile phase that adds detail above S.
 
 ## Wind Sand
 
+<!-- example: aeolian.wind_sand -->
+![Wind Sand example](examples/aeolian.wind_sand.png)
+
+*Example (`assets/examples/aeolian.wind_sand.terrane`): Wind from the west builds dunes on a flat desert floor.*
+<!-- /example -->
+
 Wind moves sand over the ground and builds dunes across the wind. Sand jumps downwind, settles
 behind crests and slides down the steep lee side. The amount of sand stays the same.
 
@@ -75,6 +81,12 @@ Limits:
   random sand); faint streaks along the wind can remain on thin sand.
 
 ## Snow Cover
+
+<!-- example: aeolian.snow_cover -->
+![Snow Cover example](examples/aeolian.snow_cover.png)
+
+*Example (`assets/examples/aeolian.snow_cover.terrane`): Snow above 900 m; it gathers in hollows and slides off the steep faces.*
+<!-- /example -->
 
 Covers the terrain with snow. Snow falls above the snow line, collects in hollows, slides off
 slopes that are too steep and melts on warm, sunny slopes.

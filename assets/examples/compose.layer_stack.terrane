@@ -1,0 +1,285 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 1,
+        "to": {
+          "node": 3,
+          "port": "layers"
+        }
+      }
+    ],
+    "next_id": 4,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          }
+        },
+        "pos": [
+          0.0,
+          -160.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "peak"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 3500.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "tableland"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 2500.0
+          }
+        },
+        "pos": [
+          0.0,
+          160.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Three layers: hills, a peak (Max) and a mesa (Smooth max), each placed by hand.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "edge": {
+                  "t": "Enum",
+                  "v": "extend"
+                },
+                "k": {
+                  "t": "Float",
+                  "v": 50.0
+                },
+                "mode": {
+                  "t": "Enum",
+                  "v": "max"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Peak"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "transform": {
+                  "t": "Transform2D",
+                  "v": {
+                    "rotate_deg": 0.0,
+                    "scale": [
+                      1.0,
+                      1.0
+                    ],
+                    "translate": [
+                      -1500.0,
+                      1000.0
+                    ]
+                  }
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                },
+                "z_offset": {
+                  "t": "Float",
+                  "v": 0.0
+                },
+                "z_scale": {
+                  "t": "Float",
+                  "v": 1.0
+                }
+              },
+              {
+                "edge": {
+                  "t": "Enum",
+                  "v": "extend"
+                },
+                "k": {
+                  "t": "Float",
+                  "v": 120.0
+                },
+                "mode": {
+                  "t": "Enum",
+                  "v": "smooth_max"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Mesa"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "transform": {
+                  "t": "Transform2D",
+                  "v": {
+                    "rotate_deg": 20.0,
+                    "scale": [
+                      1.0,
+                      1.0
+                    ],
+                    "translate": [
+                      1800.0,
+                      -1600.0
+                    ]
+                  }
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                },
+                "z_offset": {
+                  "t": "Float",
+                  "v": 0.0
+                },
+                "z_scale": {
+                  "t": "Float",
+                  "v": 1.0
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "compose.layer_stack"
+      }
+    ]
+  },
+  "name": "Example: compose.layer_stack",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 3,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

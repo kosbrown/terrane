@@ -342,6 +342,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Output layouts (new) | Splat RGBA, Normal map, Adaptive mesh, USD scene | HL1, HL10, HL25 | approved |
 | Output formats (new) | GLB mesh | HL10, M3 | approved |
 | Tempestarium export (new) | `--sea-level`, `--latitude` (flags of `terrane export tempestarium`); files tempestarium-height.png, tempestarium-settings.txt, tempestarium-settings.json (named in plan 5.1) | X1, M4 | proposed |
+| Examples command (new) | `terrane examples render` (named in the plan) and its flags `--examples`, `--out`, `--res`, `--only`; document setting `examples.show`; files `assets/examples/<type id>.terrane` and `docs/nodes/examples/<type id>.png` | HL24, M4 | proposed |
 | Output USD scene options (new) | Up Axis (parameter); Z up, Y up (its options); Curves (variadic path input of Output) | HL25, M4 | proposed |
 | Splat presets | Unity, Unreal, Godot (names of the target engines, used only to describe the file layout) | HL1, M3 | approved |
 | Normal map conventions | OpenGL (Y up), DirectX (Y down) | HL1, M3 | approved |

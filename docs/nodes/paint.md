@@ -38,6 +38,12 @@ gets slow, use Flatten strokes (Paint Mask).
 
 ## Paint Mask
 
+<!-- example: paint.paint_mask -->
+![Paint Mask example](examples/paint.paint_mask.png)
+
+*Example (`assets/examples/paint.paint_mask.terrane`): A painted mask (forest strokes), feathered by 300 m.*
+<!-- /example -->
+
 A mask you paint with the Paint tool. Use it to limit any masked node to an area: the
 "Paint..." entry of a mask input adds this node and starts the Paint tool.
 
@@ -53,6 +59,12 @@ change at all; at other resolutions the raster is sampled smoothly. You can pain
 on top afterwards. One undo step.
 
 ## Sketch Height
+
+<!-- example: paint.sketch_height -->
+![Sketch Height example](examples/paint.sketch_height.png)
+
+*Example (`assets/examples/paint.sketch_height.terrane`): A mountain range sketched with a few strokes, then made natural.*
+<!-- /example -->
 
 Draw mountains, ridges, valleys and flats. Connect a height to paint on it, or leave the input
 empty to start from a flat base.

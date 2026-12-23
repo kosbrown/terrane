@@ -5,6 +5,7 @@ pub mod build;
 pub mod cache;
 pub mod convert;
 pub mod eval;
+pub mod examples;
 pub mod export_tempestarium;
 pub mod gpu;
 pub mod info;

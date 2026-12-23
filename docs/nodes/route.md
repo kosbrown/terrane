@@ -17,6 +17,12 @@ with debug assertions; another build shared the 4 cores). The guideline (plan 2.
 
 ## Route Grade
 
+<!-- example: route.route_grade -->
+![Route Grade example](examples/route.route_grade.png)
+
+*Example (`assets/examples/route.route_grade.terrane`): A road over the hills: graded, with cuts and fills.*
+<!-- /example -->
+
 Builds a road along the route curves. It smooths the road profile, keeps it under the max grade,
 and cuts and fills the terrain with banks and a ditch. Knot elevations are kept as fixed heights.
 

@@ -27,6 +27,12 @@ be finer than a pixel).
 
 ## Hydraulic Erosion
 
+<!-- example: erosion.hydraulic_erosion -->
+![Hydraulic Erosion example](examples/erosion.hydraulic_erosion.png)
+
+*Example (`assets/examples/erosion.hydraulic_erosion.terrane`): Water carves branching valleys and drops sediment in the lows.*
+<!-- /example -->
+
 Running water cuts valleys and drops sediment where it slows down: in lakes, on plains and at
 the foot of slopes. Use it after the large landforms and before surface detail.
 
@@ -271,6 +277,12 @@ stay straight. It is not Debris Settle: there the flux falls on steep ground, th
 
 ## Thermal Erosion
 
+<!-- example: erosion.thermal_erosion -->
+![Thermal Erosion example](examples/erosion.thermal_erosion.png)
+
+*Example (`assets/examples/erosion.thermal_erosion.terrane`): Steep slopes crumble to the talus angle of 33 degrees.*
+<!-- /example -->
+
 Steep rock breaks into debris that slides down until it rests at the talus angle. Rock and
 debris are kept as two layers in integer quanta of 1/65536 m, so no material is lost or made
 (except where the removal mask takes debris away; that amount is counted).
@@ -298,6 +310,12 @@ result (GP4b).
 
 ## Talus Apron
 
+<!-- example: erosion.talus_apron -->
+![Talus Apron example](examples/erosion.talus_apron.png)
+
+*Example (`assets/examples/erosion.talus_apron.terrane`): Debris aprons at the foot of the cliffs of a tableland.*
+<!-- /example -->
+
 Cliffs steeper than the cliff angle shed debris that builds aprons at the talus angle below
 them. Gentler rock does not change.
 
@@ -307,6 +325,12 @@ them. Gentler rock does not change.
 Inputs: height, optional area and masks. Outputs: height, debris, masks.
 
 ## Debris Settle
+
+<!-- example: erosion.debris_settle -->
+![Debris Settle example](examples/erosion.debris_settle.png)
+
+*Example (`assets/examples/erosion.debris_settle.terrane`): Loose debris rolls down and settles at the foot of the slopes.*
+<!-- /example -->
 
 Water droplets wash loose material down the slopes and drop it where they slow. The rock below
 does not change, and the material is kept (only droplets that leave the work region lose their
@@ -323,6 +347,12 @@ Outputs: height, debris (loose depth after), soil_flow.
 
 ## Cut Deepen
 
+<!-- example: erosion.cut_deepen -->
+![Cut Deepen example](examples/erosion.cut_deepen.png)
+
+*Example (`assets/examples/erosion.cut_deepen.terrane`): Cuts the stream channels deeper into the ridges.*
+<!-- /example -->
+
 Running water cuts down without depositing, and the walls collapse back to the wall angle:
 canyons and gullies.
 
@@ -332,6 +362,12 @@ canyons and gullies.
 Inputs: height, optional hardness, rain, area, masks. Outputs: height, wear, flow, masks.
 
 ## Rill Lines
+
+<!-- example: erosion.rill_lines -->
+![Rill Lines example](examples/erosion.rill_lines.png)
+
+*Example (`assets/examples/erosion.rill_lines.terrane`): Fine rills run down every slope.*
+<!-- /example -->
 
 Water droplets cut thin rills down the slopes. Nothing is deposited.
 

@@ -1,0 +1,67 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 1,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "A mountain range across the middle of the world.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1200.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 6000.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      }
+    ]
+  },
+  "name": "Example: landform.landform",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 0,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

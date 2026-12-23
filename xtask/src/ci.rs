@@ -4,7 +4,8 @@
 //! one wgpu in Cargo.lock and in `cargo tree -d`; no wgpu in the normal dependency tree of
 //! terrane-core, terrane-light, terrane-gpu-kernels, terrane-color, every pack and the CLI
 //! without its `gpu` feature; then clippy `-D warnings` and tests of the crates changed against
-//! the base ref.
+//! the base ref; last, the examples smoke step renders the example project of every node type
+//! at 128 px with the CLI without GPU support (HL24).
 //! Full tier (`--full`): the same checks, clippy and tests of all crates in the release
 //! profile; GPU crates run on lavapipe with `--test-threads=1`.
 //! `--tsan`: ThreadSanitizer on the terrane-core tests and the terrane-gpu unit tests with the
@@ -604,6 +605,11 @@ pub fn run(root: &Path, opts: &Opts) -> Result<(), String> {
         );
     }
 
+    cx.step(
+        "examples smoke (terrane examples render, every node type)",
+        examples_smoke,
+    );
+
     let tsan_line = opts.tsan.then(|| run_tsan(root, opts));
     print_summary(opts, t0, &cx.log, tsan_line.as_deref())
 }
@@ -799,6 +805,36 @@ fn feature_steps(
     cx.step(test_label, |c| c.cargo(Kind::Gpu, &test));
 }
 
+/// Pixels across of the examples smoke step: small, so all node examples run in about a minute.
+pub const EXAMPLES_SMOKE_RES: &str = "128";
+
+/// The `cargo` arguments of the examples smoke step (HL24): the CLI without GPU support renders
+/// the example project of every node type (`assets/examples`) into `out`.
+pub fn examples_smoke_args(release: &[String], out: &Path) -> Vec<String> {
+    let mut args = strings(&["run", "--offline"]);
+    args.extend(release.iter().cloned());
+    args.extend(strings(&[
+        "-p",
+        "terrane-cli",
+        "--no-default-features",
+        "--",
+        "examples",
+        "render",
+    ]));
+    args.extend(strings(&["--res", EXAMPLES_SMOKE_RES, "--out"]));
+    args.push(out.display().to_string());
+    args
+}
+
+/// Runs every node example once (HL24): a node that fails or panics on its example fails CI.
+/// The pictures go to a scratch folder; the docs pictures are written by hand
+/// (`terrane examples render`).
+fn examples_smoke(c: &mut Ctx) -> Result<(), String> {
+    let out = std::env::temp_dir().join("terrane-ci-examples");
+    let args = examples_smoke_args(&c.release_args(), &out);
+    c.cargo(Kind::Headless, &args)
+}
+
 /// ThreadSanitizer (xtask/src/tsan.rs): reports only; never gates. Returns its summary line.
 fn run_tsan(root: &Path, opts: &Opts) -> String {
     println!("\n=== ci: tsan (reports, does not gate)");
@@ -848,6 +884,18 @@ mod tests {
             name: name.into(),
             dir: PathBuf::from(dir),
         }
+    }
+
+    #[test]
+    fn examples_smoke_runs_every_example_with_the_cli_without_gpu() {
+        let args = examples_smoke_args(&strings(&["--release"]), Path::new("/tmp/x"));
+        assert_eq!(
+            args.join(" "),
+            "run --offline --release -p terrane-cli --no-default-features -- examples render \
+             --res 128 --out /tmp/x"
+        );
+        // no --only: every example runs
+        assert!(!args.iter().any(|a| a == "--only"));
     }
 
     #[test]

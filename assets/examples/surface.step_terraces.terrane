@@ -1,0 +1,96 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dome"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 1500.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Terraces 20 m high with sharp edges.",
+        "override_res": null,
+        "params": {
+          "step": {
+            "t": "Float",
+            "v": 20.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "surface.step_terraces"
+      }
+    ]
+  },
+  "name": "Example: surface.step_terraces",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 1,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      512.0
+    ],
+    "rect": {
+      "max": [
+        2048.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

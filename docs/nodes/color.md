@@ -34,6 +34,12 @@ rounds of clustering, a few milliseconds).
 
 ## Palette Map
 
+<!-- example: color.palette_map -->
+![Palette Map example](examples/color.palette_map.png)
+
+*Example (`assets/examples/color.palette_map.terrane`): Natural colours from height, slope and water flow.*
+<!-- /example -->
+
 Turns values into colours. Connect a height (or any map) to Value.
 
 - **Mode**: Gradient colours each value along one ramp. Natural mode paints rock, scree, soil,
@@ -65,6 +71,12 @@ plants, soil), and mixes the role colours in Oklab. Details: `crates/packs/terra
 
 ## Lookup Map
 
+<!-- example: color.lookup_map -->
+![Lookup Map example](examples/color.lookup_map.png)
+
+*Example (`assets/examples/color.lookup_map.terrane`): Colour from height (X) and slope (Y): green lowlands, grey steep rock.*
+<!-- /example -->
+
 Colours the terrain from two maps at once, for example height (X) and slope or moisture (Y).
 
 - **Lookup**: Two gradients (Bottom Colors along X at the lowest Y, Top Colors at the highest Y,
@@ -77,6 +89,12 @@ Colours the terrain from two maps at once, for example height (X) and slope or m
 The file is read again at every evaluation. Paths are used as written (absolute paths are safest).
 
 ## Color Layers
+
+<!-- example: color.color_layers -->
+![Color Layers example](examples/color.color_layers.png)
+
+*Example (`assets/examples/color.color_layers.terrane`): Lays a snow colour over the natural colours where the ground is high.*
+<!-- /example -->
 
 Stacks up to 16 colour layers on a base colour. Connect colours to Layers and, in the same
 order, masks to Layer Masks.
@@ -93,6 +111,12 @@ editors, which blend gamma-encoded values.
 
 ## Photo Gradient
 
+<!-- example: color.photo_gradient -->
+![Photo Gradient example](examples/color.photo_gradient.png)
+
+*Example (`assets/examples/color.photo_gradient.terrane`): A gradient taken from a picture (the planet map of a template), applied by height.*
+<!-- /example -->
+
 Takes the main colours of a photo or bitmap, from dark to light, and colours a map with them.
 
 - **Image**: the file to read. A connected **Image** input (any colour map) is used instead; it
@@ -108,6 +132,12 @@ Without an image the ramp is black to white, with a notice. The same image and s
 give the same colours.
 
 ## Water Tint
+
+<!-- example: color.water_tint -->
+![Water Tint example](examples/color.water_tint.png)
+
+*Example (`assets/examples/color.water_tint.terrane`): Tints the colours under the lakes and the sea by water depth.*
+<!-- /example -->
 
 Tints rivers, lakes and the sea over a colour map in one pass.
 

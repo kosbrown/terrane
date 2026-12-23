@@ -16,6 +16,12 @@ pixels at 50 m contours in about 0.32 s; the whole action from the CLI (inputs e
 
 ## Map Sheet
 
+<!-- example: carto.map_sheet -->
+![Map Sheet example](examples/carto.map_sheet.png)
+
+*Example (`assets/examples/carto.map_sheet.terrane`): A topographic sheet: contours every 50 m, hillshade, scale bar and north arrow.*
+<!-- /example -->
+
 Turns a height map into a map: elevation colours, hillshade, contour lines with height labels,
 water, a grid, a scale bar and a north arrow.
 

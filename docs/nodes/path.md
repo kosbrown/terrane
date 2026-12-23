@@ -38,6 +38,12 @@ pixel per core for point-by-point nodes.
 
 ## Path
 
+<!-- example: path.path -->
+![Path example](examples/path.path.png)
+
+*Example (`assets/examples/path.path.terrane`): Two curves drawn by hand: an open trail and a closed loop.*
+<!-- /example -->
+
 The curves you draw and edit with the Path tool in the viewport. Connect it to the other nodes
 of this pack (and to Landform's Silhouette or Route Grade).
 
@@ -46,6 +52,12 @@ of this pack (and to Landform's Silhouette or Route Grade).
 - **Path** input (optional): more curves, added after your own.
 
 ## Path Resample
+
+<!-- example: path.path_resample -->
+![Path Resample example](examples/path.path_resample.png)
+
+*Example (`assets/examples/path.path_resample.terrane`): Knots every 600 m along the curve.*
+<!-- /example -->
 
 Puts knots at even distances along each curve. Use it before Path Offset, or to give a
 hand-drawn curve regular knots.
@@ -61,6 +73,12 @@ result is made of straight pieces (polylines). A closed curve keeps at least thr
 
 ## Path Offset
 
+<!-- example: path.path_offset -->
+![Path Offset example](examples/path.path_offset.png)
+
+*Example (`assets/examples/path.path_offset.terrane`): Two parallel curves 400 m to each side of a trail.*
+<!-- /example -->
+
 Makes curves parallel to the input curves, a set distance to the side. Use it for banks, road
 edges or rings around an area.
 
@@ -74,6 +92,12 @@ the two side directions, at most four times the distance. Loops that form on tig
 are not removed.
 
 ## Path Roughen
+
+<!-- example: path.path_roughen -->
+![Path Roughen example](examples/path.path_roughen.png)
+
+*Example (`assets/examples/path.path_roughen.terrane`): A straight line made to meander like a river.*
+<!-- /example -->
 
 Makes curves look natural. Fractal adds jagged detail at every scale (rocky shores, ridges,
 rough tracks). Meander adds smooth bends (rivers, trails). Use it on a drawn river, road or shore
@@ -123,6 +147,12 @@ sine, not a river simulation: it does not make cut-off loops or ox-bows.
 
 ## Region Mask
 
+<!-- example: path.region_mask -->
+![Region Mask example](examples/path.region_mask.png)
+
+*Example (`assets/examples/path.region_mask.terrane`): The inside of a closed loop as a mask, feathered by 150 m.*
+<!-- /example -->
+
 Turns closed curves into a mask: 1 inside, 0 outside. Open curves are ignored (a notice says so
 when there is no closed curve). Where curves overlap, the even-odd rule applies: an area inside
 two curves is outside (a ring inside a ring makes a hole).
@@ -134,6 +164,12 @@ two curves is outside (a ring inside a ring makes a hole).
 
 ## Distance Field
 
+<!-- example: path.distance_field -->
+![Distance Field example](examples/path.distance_field.png)
+
+*Example (`assets/examples/path.distance_field.terrane`): Distance to a winding curve, up to 1 km.*
+<!-- /example -->
+
 The distance from every point to the nearest curve, in metres. A single knot counts as a point.
 
 - **Max distance**: distances are capped here. Larger values are slower on long curves.
@@ -142,6 +178,12 @@ The distance from every point to the nearest curve, in metres. A single knot cou
   smooth step between).
 
 ## Profile Sweep
+
+<!-- example: path.profile_sweep -->
+![Profile Sweep example](examples/path.profile_sweep.png)
+
+*Example (`assets/examples/path.profile_sweep.terrane`): Sweeps a round ridge 200 m high along a curve over the hills.*
+<!-- /example -->
 
 Sweeps a cross-section along curves to make ridges, dykes, levees, embankments or channels.
 
@@ -166,6 +208,12 @@ Where a curve bends sharply, the inner side shows a crease where the nearest poi
 part of the curve to another. Use a wider bend or a smaller width to avoid it.
 
 ## Contour Surface
+
+<!-- example: path.contour_surface -->
+![Contour Surface example](examples/path.contour_surface.png)
+
+*Example (`assets/examples/path.contour_surface.terrane`): The smoothest surface through three contour loops at 200, 500 and 800 m.*
+<!-- /example -->
 
 Builds the smoothest surface through contour curves (after Hnaidi et al. 2010). Give each curve's
 knots an elevation, or let the curves rise by a fixed interval. A single knot makes a peak (or a
@@ -192,6 +240,12 @@ and 0.25 % (RMS) of its height. The solve takes about 250 ms at S = 1024 and abo
 S = 4096 on 4 cores.
 
 ## Flatten Area
+
+<!-- example: path.flatten_area -->
+![Flatten Area example](examples/path.flatten_area.png)
+
+*Example (`assets/examples/path.flatten_area.terrane`): Levels a building pad into the hills, with banks.*
+<!-- /example -->
 
 Flattens the area inside closed curves to one level, with a bank around it. Use it for terraces,
 lakes, building pads or fields.

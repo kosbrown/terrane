@@ -15,6 +15,12 @@ request resolution. Results do not depend on the thread count or on the tiling.
 
 ## River Channel
 
+<!-- example: water.river_channel -->
+![River Channel example](examples/water.river_channel.png)
+
+*Example (`assets/examples/water.river_channel.terrane`): A meandering river with its floodplain; shown is the water mask.*
+<!-- /example -->
+
 Cuts one river (or one per guide curve) into the terrain. The river grows bends, the bends
 grow into loops, and loops that touch are cut off and left as oxbow lakes. Around the river
 lies a flat floodplain that blends back into the terrain.
@@ -82,6 +88,12 @@ Speed (CLI, development build, 4 cores, fixture project): 2.1 s at 1024 px and 1
 4096 px including the noise terrain; `prepare` (S 512, 1400 meander steps) takes about 1.4 s.
 
 ## Water Bodies
+
+<!-- example: water.water_bodies -->
+![Water Bodies example](examples/water.water_bodies.png)
+
+*Example (`assets/examples/water.water_bodies.terrane`): Lakes in the basins and streams along the valleys.*
+<!-- /example -->
 
 Fills the terrain with standing water: lakes in every hollow up to the level where they spill,
 the sea below sea level at the map edge, reservoirs behind a dam, forced lakes inside lake
@@ -229,6 +241,12 @@ at 1024 px (Fill basins 1.5 s). It needs about 3 extra layers at S (values, a sc
 the right-hand side, plus a quarter for the coarser levels).
 
 ## Coastline Shaper
+
+<!-- example: water.coastline_shaper -->
+![Coastline Shaper example](examples/water.coastline_shaper.png)
+
+*Example (`assets/examples/water.coastline_shaper.terrane`): Gives the island a shoreface, a beach berm and a shelf.*
+<!-- /example -->
 
 Shapes the coast where land meets water (HL3, M3). **Shore profile** carves a natural beach:
 a sea bed that deepens like a sandy shore, a shelf beyond it, a dry beach (berm) and a scarp

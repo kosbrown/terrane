@@ -34,6 +34,12 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 
 ## Noise
 
+<!-- example: basic.noise -->
+![Noise example](examples/basic.noise.png)
+
+*Example (`assets/examples/basic.noise.terrane`): Ridged noise: sharp crests, 3.5 km apart.*
+<!-- /example -->
+
 Makes a height field from noise. Use it as the start of most terrains. The pattern is fixed to
 world positions, so it does not move when you change the resolution or build in tiles.
 
@@ -299,10 +305,22 @@ builds and 100 ns in release builds.
 
 ## Constant
 
+<!-- example: basic.constant -->
+![Constant example](examples/basic.constant.png)
+
+*Example (`assets/examples/basic.constant.terrane`): A flat 450 m level; Field Math (Max) lifts every lower place to it.*
+<!-- /example -->
+
 Gives the same value everywhere: a flat height (metres) and a flat mask (0 to 1). Use it as a
 base or as a value for Field Math.
 
 ## Field Math
+
+<!-- example: basic.field_math -->
+![Field Math example](examples/basic.field_math.png)
+
+*Example (`assets/examples/basic.field_math.terrane`): Smooth Max of two noises: the higher one wins, with a rounded seam.*
+<!-- /example -->
 
 Combines two fields point by point: Add, Subtract, Multiply, Max, Min, Smooth Max, Smooth Min,
 Average or Difference (the size of A minus B). B accepts a height, a mask or a scalar; without B
@@ -311,10 +329,22 @@ the width of that seam in metres (`ops::smooth`). The result can be painted in w
 
 ## Mask Blend
 
+<!-- example: basic.mask_blend -->
+![Mask Blend example](examples/basic.mask_blend.png)
+
+*Example (`assets/examples/basic.mask_blend.terrane`): Ridges where the mask is white, rolling hills where it is black.*
+<!-- /example -->
+
 Mixes two heights with a mask: A where the mask is 0, B where it is 1, a smooth mix in between.
 Strength scales the mask; Invert Mask swaps the parts.
 
 ## Remap
+
+<!-- example: basic.remap -->
+![Remap example](examples/basic.remap.png)
+
+*Example (`assets/examples/basic.remap.terrane`): Bends the heights with a curve: low ground flattens, peaks stay sharp.*
+<!-- /example -->
 
 Moves the heights from Input Low..Input High to Output Low..Output High, through a curve. With
 Clamp on, the result stays between Output Low and Output High; with Clamp off, heights outside
@@ -322,21 +352,45 @@ the input range continue along the straight line through the curve's ends.
 
 ## Clamp
 
+<!-- example: basic.clamp -->
+![Clamp example](examples/basic.clamp.png)
+
+*Example (`assets/examples/basic.clamp.terrane`): Cuts the hills off at 700 m and fills the lows up to 300 m, with soft edges.*
+<!-- /example -->
+
 Keeps heights between Low and High. Smoothness rounds the edges of the cut (0 is sharp). Use it
 to cut flat tops or to fill deep holes.
 
 ## Invert
+
+<!-- example: basic.invert -->
+![Invert example](examples/basic.invert.png)
+
+*Example (`assets/examples/basic.invert.terrane`): Turns ridges into valleys around the middle of the world range.*
+<!-- /example -->
 
 Turns heights upside down. Around World height range swaps the lowest and highest height of the
 world; Around Pivot height mirrors the heights at the pivot.
 
 ## Band Select
 
+<!-- example: basic.band_select -->
+![Band Select example](examples/basic.band_select.png)
+
+*Example (`assets/examples/basic.band_select.terrane`): Selects the heights between 750 m and 900 m.*
+<!-- /example -->
+
 Makes a mask of the places whose height (metres) or slope (degrees) lies between Low and High:
 1 inside the band, 0 outside, with a soft edge Falloff wide. Invert selects everything outside.
 By slope it reads one pixel around each pixel (Horn gradient).
 
 ## Convert
+
+<!-- example: basic.convert -->
+![Convert example](examples/basic.convert.png)
+
+*Example (`assets/examples/basic.convert.terrane`): Turns height into a mask: 0 at the bottom of the world range, 1 at the top.*
+<!-- /example -->
 
 Turns one kind of field into another: height, mask, scalar or colour. The graph adds it for you
 when you connect two kinds that do not fit. A mask becomes a height across the world height range
@@ -346,6 +400,12 @@ mask, scalar, colour is used. Without an input every output is zero and the node
 
 ## Blur
 
+<!-- example: basic.blur -->
+![Blur example](examples/basic.blur.png)
+
+*Example (`assets/examples/basic.blur.terrane`): Softens sharp ridges with a 120 m radius.*
+<!-- /example -->
+
 Smooths the heights with a Gaussian blur. Radius is the standard deviation in metres; the blur
 reaches about three times as far. Small radii remove noise; large radii keep only the broad
 shapes. The cost grows with the radius (about 10 ns per pixel at a radius of 6 pixels, 57 ns at
@@ -353,6 +413,12 @@ shapes. The cost grows with the radius (about 10 ns per pixel at a radius of 6 p
 up, and says so. The result can be painted in with the mask.
 
 ## Frequency Bands
+
+<!-- example: basic.frequency_bands -->
+![Frequency Bands example](examples/basic.frequency_bands.png)
+
+*Example (`assets/examples/basic.frequency_bands.terrane`): Turns the broad shapes down and the fine detail up.*
+<!-- /example -->
 
 A band equalizer for heights. The node splits the height into up to 8 bands of detail, from fine
 to coarse, and gives each band its own weight: boost the big shapes, soften the middle detail or
@@ -403,6 +469,12 @@ finest band make pixel noise sharper too. A Finest Scale below about one pixel l
 nearly empty at that preview resolution.
 
 ## Mask Morphology
+
+<!-- example: basic.mask_morphology -->
+![Mask Morphology example](examples/basic.mask_morphology.png)
+
+*Example (`assets/examples/basic.mask_morphology.terrane`): Opens the mask of the high ground: small specks go, the big areas stay.*
+<!-- /example -->
 
 Grows, shrinks, opens or closes a mask by a disc of a radius in metres. Use it to widen a river
 mask into a bank, to remove small specks and thin spurs from a mask (Open), to fill small holes
@@ -464,6 +536,12 @@ of a pixel or two hides them. A radius below half a pixel changes nothing at tha
 CPU only.
 
 ## Mask Regions
+
+<!-- example: basic.mask_regions -->
+![Mask Regions example](examples/basic.mask_regions.png)
+
+*Example (`assets/examples/basic.mask_regions.terrane`): Keeps only the largest area of high ground.*
+<!-- /example -->
 
 Works on the connected areas of a mask: removes the areas below a size, keeps only the largest
 areas, draws the skeleton (centre line) of every area, or gives the distance from the edge to the
@@ -527,6 +605,12 @@ first for a cleaner centre line. A 2 x 2 block thins away completely (a property
 
 ## Switch
 
+<!-- example: basic.switch -->
+![Switch example](examples/basic.switch.png)
+
+*Example (`assets/examples/basic.switch.terrane`): Index 2 picks B, the ridged noise.*
+<!-- /example -->
+
 Picks one of several heights and passes it on unchanged. Index 1 picks A, 2 picks B, and 3 and
 up pick the wires of More in their order. Only the picked input is computed, so switching between
 two versions of a graph costs nothing for the version that is not shown. An index whose input has
@@ -534,11 +618,29 @@ no wire is an error that names the input. Bypass passes A on.
 
 ## Wire Point
 
+<!-- example: basic.wire_point -->
+![Wire Point example](examples/basic.wire_point.png)
+
+*Example (`assets/examples/basic.wire_point.terrane`): A dot on the wire: it passes the height on unchanged.*
+<!-- /example -->
+
 A dot on a wire with one input and one output. It passes the height on unchanged; use it to
 route long wires around other nodes. Evaluation skips it: it takes neither time nor memory and
 does not change the cached results of the nodes after it.
 
 ## Send and Receive
+
+<!-- example: basic.send -->
+![Send example](examples/basic.send.png)
+
+*Example (`assets/examples/basic.send.terrane`): Sends the height on the channel "ground"; a Receive gives it out again.*
+<!-- /example -->
+
+<!-- example: basic.receive -->
+![Receive example](examples/basic.receive.png)
+
+*Example (`assets/examples/basic.receive.terrane`): Receives the height sent on the channel "ground" and blurs it.*
+<!-- /example -->
 
 A link without a drawn wire. A Send node takes a height; every Receive node with the same
 Channel gives it out again, anywhere in the graph. The link counts as a real wire: a link that
@@ -553,6 +655,12 @@ it from a script or an older file is reported, and used only while no Send has t
 the Convert node the graph adds.
 
 ## Output
+
+<!-- example: basic.output -->
+![Output example](examples/basic.output.png)
+
+*Example (`assets/examples/basic.output.terrane`): Marks the height a build writes (here height.png); it passes the height on.*
+<!-- /example -->
 
 Marks a result for the build and sets how it is written. In the graph it passes its inputs
 through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):

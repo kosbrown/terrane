@@ -442,6 +442,9 @@ pub enum Command {
     /// The compact graph spec for scripts: write, check, make a project (HL16).
     #[command(subcommand)]
     Spec(cmd::spec::SpecCommand),
+    /// The example project of every node type, rendered for the node reference (HL24).
+    #[command(subcommand)]
+    Examples(cmd::examples::ExamplesCommand),
 }
 
 #[derive(Subcommand, Debug)]
@@ -513,6 +516,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Render(a) => cmd::render::main(&a),
         Command::Gpu(c) => cmd::gpu::main(&c),
         Command::Spec(c) => cmd::spec::main(&c),
+        Command::Examples(c) => cmd::examples::main(&c),
         Command::Export(ExportCommand::Tempestarium(a)) => cmd::export_tempestarium::main(&a),
     }
 }

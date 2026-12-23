@@ -37,6 +37,8 @@ terrane-gpu-kernels = { workspace = true, optional = true }
 terrane-pack-trial = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Knot positions in the picture tests of `examples`.
+glam.workspace = true
 terrane-testkit.workspace = true
 terrane-pack-trial.workspace = true
 tempfile.workspace = true
