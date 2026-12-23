@@ -181,9 +181,18 @@ pub struct Plan {
     pub notices: Vec<String>,
     /// Fused chains, each from its first fused step to the stored step that ends it.
     pub fused: Vec<Vec<StepId>>,
+    /// Further steps whose outputs the request returns next to the target's, with the output
+    /// port (the companions of [`Engine::evaluate_with_companions`], for example the colour
+    /// that the viewport drapes on the viewed height). Empty for a request of one output.
+    pub roots: Vec<(StepId, String)>,
 }
 
 impl Plan {
+    /// True for the target step and every companion root: their values are the result.
+    pub fn is_root(&self, step: StepId) -> bool {
+        step == self.target || self.roots.iter().any(|(r, _)| *r == step)
+    }
+
     /// The consumer steps of every step (sorted, without repeats).
     pub fn consumers(&self) -> Vec<Vec<StepId>> {
         let mut c = vec![Vec::new(); self.steps.len()];
@@ -219,11 +228,37 @@ pub struct EvalOutcome {
     pub report: EvalReport,
 }
 
-/// Every output of the target step with the report ([`Engine::evaluate_with_also`]).
+/// Every output of the target step and of each companion with the report
+/// ([`Engine::evaluate_with_companions`]).
 struct OutputsOutcome {
-    result: Result<Arc<Outputs>, EvalError>,
+    result: RootOutputs,
     report: EvalReport,
 }
+
+/// The values of the root steps of one run: the target's outputs and, in the order the
+/// companions were asked for, each companion's outputs.
+struct RootOutputs {
+    target: Result<Arc<Outputs>, EvalError>,
+    companions: Vec<Result<Arc<Outputs>, EvalError>>,
+}
+
+impl RootOutputs {
+    /// The whole request ended with `error` (cancel, strict GPU error, planning error).
+    fn failed(error: EvalError, companions: usize) -> Self {
+        Self {
+            companions: vec![Err(error.clone()); companions],
+            target: Err(error),
+        }
+    }
+}
+
+/// The outcome of [`Engine::evaluate_with_companions`]: the target's result with the report,
+/// the `also` outputs of the target node, and each companion's own result.
+pub type CompanionOutcome = (
+    EvalOutcome,
+    Vec<(String, Data)>,
+    Vec<(PortRef, Result<Data, EvalError>)>,
+);
 
 // ---------------------------------------------------------------------------------------------
 // Planner
@@ -1238,16 +1273,16 @@ fn cancel_rest(plan: &Plan, i: StepId, report: &mut EvalReport) -> EvalError {
 }
 
 /// Count down the consumers of a finished step's inputs; drop the value of an input whose last
-/// consumer has run (the target's value is kept).
+/// consumer has run (the values of the root steps, the result, are kept).
 fn release_consumed_inputs(
     deps: &[StepId],
     remaining: &mut [usize],
     slots: &mut [Option<Slot>],
-    target: StepId,
+    plan: &Plan,
 ) {
     for &d in deps {
         remaining[d] = remaining[d].saturating_sub(1);
-        if remaining[d] == 0 && d != target {
+        if remaining[d] == 0 && !plan.is_root(d) {
             slots[d] = None;
         }
     }
@@ -1256,6 +1291,37 @@ fn release_consumed_inputs(
 /// The outputs held for `step`, if it has finished with outputs.
 fn slot_outputs<'s>(slots: &'s [Option<Slot>], step: StepId) -> Option<&'s Arc<Outputs>> {
     slots.get(step)?.as_ref()?.value.as_outputs()
+}
+
+/// The result of root step `step` (output `port`) after a run: its outputs, or the error of
+/// the node it failed with or was blocked by.
+fn root_result(
+    plan: &Plan,
+    step: StepId,
+    port: &str,
+    state: &ReferenceState,
+) -> Result<Arc<Outputs>, EvalError> {
+    let node = plan.steps[step].node;
+    if let Some(origin) = state.failed[step] {
+        return Err(target_error(node, origin, &state.errors));
+    }
+    slot_outputs(&state.slots, step)
+        .cloned()
+        .ok_or_else(|| EvalError::NoOutput {
+            node,
+            port: port.to_string(),
+        })
+}
+
+/// Output `port.port` of a finished step's outputs.
+fn output_port(outputs: &Outputs, port: &PortRef) -> Result<Data, EvalError> {
+    outputs
+        .get(&port.port)
+        .cloned()
+        .ok_or_else(|| EvalError::NoOutput {
+            node: port.node,
+            port: port.port.clone(),
+        })
 }
 
 fn unknown_type() -> StepFail {
@@ -1568,18 +1634,27 @@ impl Engine {
         opts: &EvalOpts,
         snap: &BackendSnapshot,
     ) -> Result<Plan, EvalError> {
+        self.plan_with_companions(g, target, &[], region, opts, snap)
+            .map(|(plan, _)| plan)
+    }
+
+    /// Plan a request of `target` and of further outputs `companions` on the same region, as
+    /// one plan with several roots: a step that both need is planned once ([`Plan::roots`]).
+    /// The second value gives, per companion, its index in `Plan::roots`, or the error that
+    /// kept it out of the plan (a companion never fails the target).
+    pub fn plan_with_companions(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        companions: &[PortRef],
+        region: Region,
+        opts: &EvalOpts,
+        snap: &BackendSnapshot,
+    ) -> Result<(Plan, Vec<Result<usize, EvalError>>), EvalError> {
         if region.is_empty() {
             return Err(EvalError::BadRegion(region));
         }
-        let doc = g.node(target.node).ok_or(EvalError::NoNode(target.node))?;
-        if let Some(spec) = self.reg.spec(&doc.type_id)
-            && spec.output(&target.port).is_none()
-        {
-            return Err(EvalError::NoOutput {
-                node: target.node,
-                port: target.port.clone(),
-            });
-        }
+        self.check_output(g, target)?;
         let mut p = Planner {
             reg: &self.reg,
             g,
@@ -1593,6 +1668,17 @@ impl Engine {
             budget_limit: self.budget().limit(),
         };
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
+        let mut roots = Vec::new();
+        let mut slots = Vec::with_capacity(companions.len());
+        for c in companions {
+            let planned = self
+                .check_output(g, c)
+                .and_then(|()| p.node_at(c.node, region, Flags::NORMAL));
+            slots.push(planned.map(|step| {
+                roots.push((step, c.port.clone()));
+                roots.len() - 1
+            }));
+        }
         let mut plan = Plan {
             steps: p.steps,
             target: t,
@@ -1600,12 +1686,25 @@ impl Engine {
             region,
             notices: p.notices,
             fused: Vec::new(),
+            roots,
         };
         if opts.fuse {
             let reg = &self.reg;
             fuse(&mut plan, &|ty: &str| reg.spec(ty).map(|s| s.locality));
         }
-        Ok(plan)
+        Ok((plan, slots))
+    }
+
+    /// `Ok` when node `port.node` exists and, for a known type, has the output `port.port`.
+    fn check_output(&self, g: &GraphSnapshot, port: &PortRef) -> Result<(), EvalError> {
+        let doc = g.node(port.node).ok_or(EvalError::NoNode(port.node))?;
+        match self.reg.spec(&doc.type_id) {
+            Some(spec) if spec.output(&port.port).is_none() => Err(EvalError::NoOutput {
+                node: port.node,
+                port: port.port.clone(),
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// Plan and execute, with a re-plan after a failed GPU attempt.
@@ -1645,9 +1744,31 @@ impl Engine {
         opts: &EvalOpts,
         cancel: &CancelToken,
     ) -> (EvalOutcome, Vec<(String, Data)>) {
+        let (outcome, extra, _) =
+            self.evaluate_with_companions(g, target, also, &[], region, opts, cancel);
+        (outcome, extra)
+    }
+
+    /// [`Engine::evaluate_with_also`] that also evaluates the outputs `companions` of other
+    /// nodes on the same region, in the same run: one plan with several roots, so a node that
+    /// the target and a companion both need runs once, and one cancel token stops all of them
+    /// (the viewport's colour next to the viewed height). The target's result does not depend
+    /// on the companions: with none, this is [`Engine::evaluate_with_also`]. A companion that
+    /// cannot be planned or that fails has its own error and never fails the target.
+    #[allow(clippy::too_many_arguments)] // one request: graph, outputs, region, options, cancel
+    pub fn evaluate_with_companions(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        also: &[String],
+        companions: &[PortRef],
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> CompanionOutcome {
+        let out = self.evaluate_outputs(g, target, companions, region, opts, cancel);
         let mut extra = Vec::new();
-        let out = self.evaluate_outputs(g, target, region, opts, cancel);
-        let result = out.result.and_then(|o| {
+        let result = out.result.target.and_then(|o| {
             for p in also {
                 if *p != target.port
                     && let Some(d) = o.get(p)
@@ -1655,60 +1776,74 @@ impl Engine {
                     extra.push((p.clone(), d.clone()));
                 }
             }
-            o.get(&target.port)
-                .cloned()
-                .ok_or_else(|| EvalError::NoOutput {
-                    node: target.node,
-                    port: target.port.clone(),
-                })
+            output_port(&o, target)
         });
+        let companions = companions
+            .iter()
+            .zip(out.result.companions)
+            .map(|(c, r)| (c.clone(), r.and_then(|o| output_port(&o, c))))
+            .collect();
         (
             EvalOutcome {
                 result,
                 report: out.report,
             },
             extra,
+            companions,
         )
     }
 
-    /// Plan and execute; the result is every output of the target step.
+    /// Plan and execute; the result is every output of the target step and of each companion.
     fn evaluate_outputs(
         &self,
         g: &GraphSnapshot,
         target: &PortRef,
+        companions: &[PortRef],
         region: Region,
         opts: &EvalOpts,
         cancel: &CancelToken,
     ) -> OutputsOutcome {
         let t0 = Instant::now();
         let snap = Self::snapshot(opts, region);
+        let count = companions.len();
         let r = self.in_pool(opts, || {
             let mut report = EvalReport::default();
             for _ in 0..=MAX_REPLANS {
-                let plan = match self.plan_with(g, target, region, opts, &snap) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        return OutputsOutcome {
-                            result: Err(e),
-                            report,
-                        };
-                    }
-                };
+                let (plan, slots) =
+                    match self.plan_with_companions(g, target, companions, region, opts, &snap) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            return OutputsOutcome {
+                                result: RootOutputs::failed(e, count),
+                                report,
+                            };
+                        }
+                    };
                 match self.run_outputs(&plan, opts, cancel, &snap, &mut report) {
-                    Some(result) => return OutputsOutcome { result, report },
+                    Some(run) => {
+                        let result = RootOutputs {
+                            target: run.target,
+                            companions: slots
+                                .into_iter()
+                                .map(|s| s.and_then(|i| run.companions[i].clone()))
+                                .collect(),
+                        };
+                        return OutputsOutcome { result, report };
+                    }
                     None => report.replans += 1,
                 }
             }
+            let error = EvalError::Node {
+                node: target.node,
+                error: NodeError::Failed("too many GPU re-plans".into()),
+            };
             OutputsOutcome {
-                result: Err(EvalError::Node {
-                    node: target.node,
-                    error: NodeError::Failed("too many GPU re-plans".into()),
-                }),
+                result: RootOutputs::failed(error, count),
                 report,
             }
         });
         let mut out = r.unwrap_or_else(|e| OutputsOutcome {
-            result: Err(e),
+            result: RootOutputs::failed(e, count),
             report: EvalReport::default(),
         });
         out.report.total = t0.elapsed();
@@ -1750,20 +1885,13 @@ impl Engine {
         snap: &BackendSnapshot,
         report: &mut EvalReport,
     ) -> Option<Result<Data, EvalError>> {
-        let node = plan.steps[plan.target].node;
-        self.run_outputs(plan, opts, cancel, snap, report).map(|r| {
-            r.and_then(|o| {
-                o.get(&plan.port)
-                    .cloned()
-                    .ok_or_else(|| EvalError::NoOutput {
-                        node,
-                        port: plan.port.clone(),
-                    })
-            })
-        })
+        let target = PortRef::new(plan.steps[plan.target].node, &plan.port);
+        self.run_outputs(plan, opts, cancel, snap, report)
+            .map(|r| r.target.and_then(|o| output_port(&o, &target)))
     }
 
-    /// [`Engine::run`] returning every output of the target step.
+    /// [`Engine::run`] returning every output of the target step and of each root step
+    /// ([`Plan::roots`], in order).
     fn run_outputs(
         &self,
         plan: &Plan,
@@ -1771,14 +1899,15 @@ impl Engine {
         cancel: &CancelToken,
         snap: &BackendSnapshot,
         report: &mut EvalReport,
-    ) -> Option<Result<Arc<Outputs>, EvalError>> {
+    ) -> Option<RootOutputs> {
         report.notices.extend(plan.notices.iter().cloned());
         let n = plan.steps.len();
         let consumers = plan.consumers();
         let run = RunCtx { opts, cancel, snap };
+        let roots = plan.roots.iter().map(|(step, _)| *step);
         let (needed, keys) = pull_pass(
             n,
-            [plan.target],
+            std::iter::once(plan.target).chain(roots),
             |i| plan.steps[i].store.then_some(plan.steps[i].key),
             |i| plan.steps[i].deps(),
             &self.cache,
@@ -1810,7 +1939,8 @@ impl Engine {
                 if let Some(k) = prepinned {
                     self.cache.unpin(&k);
                 }
-                return Some(Err(cancel_rest(plan, i, report)));
+                let error = cancel_rest(plan, i, report);
+                return Some(RootOutputs::failed(error, plan.roots.len()));
             }
             let deps = st.deps();
             if let Some(origin) = deps.iter().find_map(|d| state.failed[*d]) {
@@ -1819,7 +1949,7 @@ impl Engine {
             } else if let Err(end) =
                 self.run_ready_step(plan, i, &mut prepinned, &mut state, run, report)
             {
-                return end;
+                return end.map(|error| RootOutputs::failed(error, plan.roots.len()));
             }
             if let Some(k) = prepinned {
                 // The entry vanished or the step failed: give the pin back.
@@ -1828,24 +1958,21 @@ impl Engine {
             if was_pre {
                 continue; // a cache hit of the pull pass read none of its inputs
             }
-            release_consumed_inputs(&deps, &mut remaining, &mut state.slots, plan.target);
+            release_consumed_inputs(&deps, &mut remaining, &mut state.slots, plan);
         }
-        let ts = &plan.steps[plan.target];
-        if let Some(origin) = state.failed[plan.target] {
-            return Some(Err(target_error(ts.node, origin, &state.errors)));
-        }
-        let out = slot_outputs(&state.slots, plan.target)
-            .cloned()
-            .ok_or_else(|| EvalError::NoOutput {
-                node: ts.node,
-                port: plan.port.clone(),
-            });
-        Some(out)
+        Some(RootOutputs {
+            target: root_result(plan, plan.target, &plan.port, &state),
+            companions: plan
+                .roots
+                .iter()
+                .map(|(step, port)| root_result(plan, *step, port, &state))
+                .collect(),
+        })
     }
 
     /// Take needed step `i`, whose inputs are all present, from the cache (when the pull pass
     /// pinned it) or run it, and keep its value in `state.slots[i]`. A node error marks the step
-    /// failed. `Err` ends the request with the given outcome (`None`: plan again).
+    /// failed. `Err` ends the request with the given error (`None`: plan again).
     fn run_ready_step<'c>(
         &'c self,
         plan: &Plan,
@@ -1854,7 +1981,7 @@ impl Engine {
         state: &mut ReferenceState<'c>,
         run: RunCtx<'_>,
         report: &mut EvalReport,
-    ) -> Result<(), Option<Result<Arc<Outputs>, EvalError>>> {
+    ) -> Result<(), Option<EvalError>> {
         let st = &plan.steps[i];
         let t = Instant::now();
         let hit = if prepinned.is_some() {
@@ -1899,12 +2026,12 @@ impl Engine {
                 Ok(())
             }
             Err(StepFail::Replan) => Err(None),
-            Err(StepFail::Strict(error)) => Err(Some(Err(EvalError::Gpu {
+            Err(StepFail::Strict(error)) => Err(Some(EvalError::Gpu {
                 node: st.node,
                 error,
-            }))),
+            })),
             Err(StepFail::Node(e)) if e.is_cancelled() || run.cancel.is_cancelled() => {
-                Err(Some(Err(cancel_rest(plan, i, report))))
+                Err(Some(cancel_rest(plan, i, report)))
             }
             Err(StepFail::Node(e)) => {
                 state.failed[i] = Some(st.node);
@@ -3616,5 +3743,206 @@ mod tests {
             )
             .unwrap();
         assert!(name.is_some_and(|n| n.starts_with("terrane-eval-")));
+    }
+
+    // ---- companions: one plan with several roots ----------------------------------------------
+
+    /// const -> blur -> add (the target) and const -> add (k = 2, the companion): both read the
+    /// const (the blur on a larger region, for its halo).
+    fn shared_source() -> (GraphDoc, NodeId, PortRef, PortRef) {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(5.0))]));
+        let b = g.add_node(node("t.blur", &[("r", ParamValue::Float(1.0))]));
+        let a = g.add_node(node("t.add", &[("k", ParamValue::Float(1.0))]));
+        let other = g.add_node(node("t.add", &[("k", ParamValue::Float(2.0))]));
+        wire(&mut g, c, "height", b, "a");
+        wire(&mut g, b, "height", a, "a");
+        wire(&mut g, c, "height", other, "a");
+        (
+            g,
+            c,
+            PortRef::new(a, "height"),
+            PortRef::new(other, "height"),
+        )
+    }
+
+    fn with_companions(
+        r: &Rig,
+        g: &GraphDoc,
+        target: &PortRef,
+        companions: &[PortRef],
+        o: &EvalOpts,
+    ) -> CompanionOutcome {
+        r.engine.evaluate_with_companions(
+            &snap(g),
+            target,
+            &[],
+            companions,
+            reg(1.0, 0, 0, 32, 32),
+            o,
+            &CancelToken::new(),
+        )
+    }
+
+    #[test]
+    fn a_plan_with_a_companion_runs_every_shared_step_once() {
+        let r = rig(GB);
+        // const -> add (k = 1, the target) and const -> add (k = 2, the companion): the const
+        // is needed on the same region by both.
+        let (mut g, c, a) = chain2(1.0);
+        let other = g.add_node(node("t.add", &[("k", ParamValue::Float(2.0))]));
+        wire(&mut g, c, "height", other, "a");
+        let (target, companion) = (PortRef::new(a, "height"), PortRef::new(other, "height"));
+        let (out, _, comps) = with_companions(
+            &r,
+            &g,
+            &target,
+            std::slice::from_ref(&companion),
+            &EvalOpts::default(),
+        );
+        assert!(out.result.is_ok());
+        assert_eq!(
+            r.konst.load(Ordering::SeqCst),
+            1,
+            "the shared source runs once"
+        );
+        assert_eq!(
+            r.add.load(Ordering::SeqCst),
+            2,
+            "the target and the companion"
+        );
+        assert_eq!(comps.len(), 1);
+        assert_eq!(comps[0].0, companion);
+        let value = field(comps[0].1.clone().unwrap());
+        assert_eq!(value.get(0, 0, 0), Some(5.0 + 2.0));
+        assert_eq!(out.report.status_of(c), Some(&NodeStatus::Done));
+        // The plan has both roots and plans the source once.
+        let (plan, slots) = r
+            .engine
+            .plan_with_companions(
+                &snap(&g),
+                &target,
+                &[companion],
+                reg(1.0, 0, 0, 32, 32),
+                &EvalOpts::default(),
+                &Engine::snapshot(&EvalOpts::default(), reg(1.0, 0, 0, 32, 32)),
+            )
+            .unwrap();
+        assert_eq!(slots, vec![Ok(0)]);
+        assert_eq!(plan.roots.len(), 1);
+        assert_eq!(plan.steps_of(c).count(), 1);
+    }
+
+    #[test]
+    fn fusion_never_fuses_a_root_away() {
+        let r = rig(GB);
+        // const -> add: the const alone would be fused into the add
+        let (g, c, a) = chain2(1.0);
+        let region = reg(1.0, 0, 0, 16, 16);
+        let o = EvalOpts::default();
+        let target = PortRef::new(a, "height");
+        let companion = PortRef::new(c, "height");
+        let s = Engine::snapshot(&o, region);
+        let alone = r
+            .engine
+            .plan_with(&snap(&g), &target, region, &o, &s)
+            .unwrap();
+        assert_eq!(
+            alone.fused.len(),
+            1,
+            "without the companion the const is fused"
+        );
+        let (plan, _) = r
+            .engine
+            .plan_with_companions(
+                &snap(&g),
+                &target,
+                std::slice::from_ref(&companion),
+                region,
+                &o,
+                &s,
+            )
+            .unwrap();
+        assert!(plan.fused.is_empty());
+        let (root, _) = plan.roots[0];
+        assert!(plan.is_root(root) && plan.steps[root].store);
+        let (out, _, comps) = r.engine.evaluate_with_companions(
+            &snap(&g),
+            &target,
+            &[],
+            &[companion],
+            region,
+            &o,
+            &CancelToken::new(),
+        );
+        assert_eq!(field(out.result.unwrap()).get(0, 0, 0), Some(6.0));
+        assert_eq!(field(comps[0].1.clone().unwrap()).get(0, 0, 0), Some(5.0));
+    }
+
+    #[test]
+    fn a_failing_companion_leaves_the_target_ok() {
+        let r = rig(GB);
+        let (mut g, _, target, _) = shared_source();
+        let fail = g.add_node(node("t.fail", &[]));
+        let missing = PortRef::new(NodeId(999), "height");
+        let no_port = PortRef::new(target.node, "nothing");
+        let (out, _, comps) = with_companions(
+            &r,
+            &g,
+            &target,
+            &[PortRef::new(fail, "height"), missing, no_port],
+            &EvalOpts::default(),
+        );
+        assert!(out.result.is_ok(), "{:?}", out.result);
+        assert!(matches!(&comps[0].1, Err(EvalError::Node { node, .. }) if *node == fail));
+        assert!(matches!(&comps[1].1, Err(EvalError::NoNode(NodeId(999)))));
+        assert!(matches!(&comps[2].1, Err(EvalError::NoOutput { .. })));
+    }
+
+    #[test]
+    fn the_target_bits_are_the_same_with_and_without_companions() {
+        let (g, _, target, companion) = shared_source();
+        for threads in [1, 4] {
+            let o = EvalOpts {
+                threads: Some(threads),
+                ..EvalOpts::default()
+            };
+            // Separate engines, so neither run takes the other's results from the cache.
+            let (alone, _, _) = with_companions(&rig(GB), &g, &target, &[], &o);
+            let (both, _, _) =
+                with_companions(&rig(GB), &g, &target, std::slice::from_ref(&companion), &o);
+            let (alone, both) = (field(alone.result.unwrap()), field(both.result.unwrap()));
+            assert!(alone.bits_eq(&both), "{threads} threads");
+        }
+    }
+
+    #[test]
+    fn cancel_stops_the_target_and_its_companions() {
+        let r = rig(GB);
+        let (mut g, _, target, _) = shared_source();
+        let slow = g.add_node(node("t.slow", &[]));
+        let cancel = CancelToken::new();
+        let stopper = cancel.clone();
+        let t0 = Instant::now();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            stopper.cancel();
+        });
+        let (out, _, comps) = r.engine.evaluate_with_companions(
+            &snap(&g),
+            &target,
+            &[],
+            &[PortRef::new(slow, "height")],
+            reg(1.0, 0, 0, 32, 32),
+            &EvalOpts::default(),
+            &cancel,
+        );
+        handle.join().unwrap();
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "the slow companion stopped"
+        );
+        assert!(out.result.unwrap_err().is_cancelled());
+        assert!(comps[0].1.as_ref().unwrap_err().is_cancelled());
     }
 }

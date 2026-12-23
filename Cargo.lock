@@ -3828,6 +3828,7 @@ dependencies = [
  "tempfile",
  "terrane-color",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-surface",
  "terrane-pack-trial",
  "terrane-ui-kit",

@@ -60,6 +60,10 @@ pub struct PreviewRequest {
     /// (HA1: the water depth next to the viewed height). Ignored while another output is pinned
     /// and for tiled rungs (above 4096).
     pub also: Vec<String>,
+    /// Outputs of other nodes sent with each direct rung, from the same evaluation (one plan,
+    /// shared steps run once, one cancel; the colour that the viewport drapes on the viewed
+    /// height). Ignored while another output is pinned and for tiled rungs (above 4096).
+    pub companions: Vec<PortRef>,
 }
 
 /// What the coordinator reports.
@@ -74,6 +78,9 @@ pub enum PreviewEvent {
         report: EvalReport,
         /// The outputs of [`PreviewRequest::also`] the node has, from the same evaluation.
         also: Vec<(String, Data)>,
+        /// The [`PreviewRequest::companions`] that succeeded, from the same evaluation. A
+        /// companion that failed is left out (its node reports the error).
+        companions: Vec<(PortRef, Data)>,
     },
     /// A rung failed; the ladder stops. The viewport keeps the last good result.
     Failed {
@@ -256,6 +263,7 @@ struct RungOut {
     result: Result<Data, EvalError>,
     report: EvalReport,
     also: Vec<(String, Data)>,
+    companions: Vec<(PortRef, Data)>,
 }
 
 fn coordinator(
@@ -283,10 +291,12 @@ fn coordinator(
         let target = lock_unpoisoned(&sh.pinned)
             .clone()
             .unwrap_or(req.target.clone());
-        let also: &[String] = if target.node == req.target.node {
-            &req.also
+        let (also, companions): (&[String], &[PortRef]) = if target == req.target {
+            (&req.also, &req.companions)
+        } else if target.node == req.target.node {
+            (&req.also, &[])
         } else {
-            &[]
+            (&[], &[])
         };
         let rungs = ladder(cfg.cap, req.dragging);
         let job = RungJob {
@@ -294,6 +304,7 @@ fn coordinator(
             req: &req,
             target: &target,
             also,
+            companions,
             opts: ladder_opts(&req.opts, &rungs),
             token: &token,
             tx: &tx,
@@ -320,6 +331,7 @@ fn coordinator(
                         data,
                         report: out.report,
                         also: out.also,
+                        companions: out.companions,
                     });
                 }
                 Err(error) => {
@@ -414,6 +426,7 @@ struct RungJob<'a> {
     req: &'a PreviewRequest,
     target: &'a PortRef,
     also: &'a [String],
+    companions: &'a [PortRef],
     opts: EvalOpts,
     token: &'a CancelToken,
     tx: &'a Sender<PreviewEvent>,
@@ -422,14 +435,15 @@ struct RungJob<'a> {
 
 impl RungJob<'_> {
     /// Evaluate the rung at `res` px: tiled above [`DIRECT_MAX_PX`] (each tile is sent as it is
-    /// ready), else direct with the `also` outputs.
+    /// ready), else direct with the `also` outputs and the companions.
     fn evaluate(&self, res: u32) -> RungOut {
         let region = self.opts.world.grid_region(res);
         if res <= DIRECT_MAX_PX {
-            let (o, also) = self.engine.evaluate_with_also(
+            let (o, also, companions) = self.engine.evaluate_with_companions(
                 &self.req.graph,
                 self.target,
                 self.also,
+                self.companions,
                 region,
                 &self.opts,
                 self.token,
@@ -438,6 +452,10 @@ impl RungJob<'_> {
                 result: o.result,
                 report: o.report,
                 also,
+                companions: companions
+                    .into_iter()
+                    .filter_map(|(port, r)| r.ok().map(|d| (port, d)))
+                    .collect(),
             };
         }
         let exec = ParallelExecutor::new(self.engine.clone());
@@ -470,6 +488,7 @@ impl RungJob<'_> {
             result: o.result,
             report: o.report,
             also: Vec::new(),
+            companions: Vec::new(),
         }
     }
 }
@@ -554,6 +573,7 @@ mod tests {
                 opts: EvalOpts::default(),
                 dragging,
                 also: Vec::new(),
+                companions: Vec::new(),
             },
             id,
         )

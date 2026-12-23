@@ -1551,6 +1551,7 @@ mod tests {
             region: r,
             notices: Vec::new(),
             fused: Vec::new(),
+            roots: Vec::new(),
         };
         assert_eq!(context_closure(&plan), BTreeSet::from([0, 1]));
         let b = backends_by_node([&plan]);
