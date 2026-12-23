@@ -1,0 +1,46 @@
+# M3 gaps (HIG checklist row 4, checked for A11): the viewport and the node's output thumbnails
+# have context menus. With a node selected, the viewport's menu adds the selection's commands
+# (Move, Rotate, Scale, Bypass, Pin preview, Delete; the same as in the menu bar); an output
+# thumbnail's menu has View and Pin preview (a check item for that output). The keyboard path
+# (Menu key or Shift+F10) is covered by the unit tests of the viewport and inspector crates.
+# Run: tests/ui/_harness/run.sh tests/ui/hig_context_menus.jsonl (tiers A and B).
+{"caption": "Open the alpine chain and select Thermal Erosion", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/chain-alpine.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"action": "window.node_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "The viewport's context menu offers the selection's commands", "seconds": 2}
+{"click": {"label": "Viewport image", "role": "label"}, "button": "secondary"}
+{"wait": {"until": {"label": "Delete", "role": "menu_item"}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "viewport_selection_menu_${TERRANE_UI_TIER}"}
+{"click": {"label": "Bypass", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/history/undo_label", "eq": "Bypass"}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/history/can_undo", "eq": false}}
+{"caption": "An output thumbnail's menu: Pin preview pins that output", "seconds": 2}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.5]}, "delta": [0, -3000]}}
+{"wait": {"frames": 5}}
+{"click": {"label": "Height", "role": "thumbnail"}, "button": "secondary"}
+{"wait": {"until": {"label": "Pin preview", "role": "menu_item"}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "output_menu_${TERRANE_UI_TIER}"}
+{"click": {"label": "Pin preview", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/target/port", "eq": "height"}}
+{"assert": {"not": {"state": "/panels/viewport/pinned", "eq": null}}}
+{"click": {"label": "Height", "role": "thumbnail"}, "button": "secondary"}
+{"wait": {"until": {"label": "Pin preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Pin preview", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/pinned", "eq": null}}
+{"caption": "View shows another output", "seconds": 2}
+{"click": {"label": "Debris", "role": "thumbnail"}, "button": "secondary"}
+{"wait": {"until": {"label": "View", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "View", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/target/port", "eq": "debris"}}

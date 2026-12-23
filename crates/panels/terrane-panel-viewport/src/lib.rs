@@ -23,10 +23,11 @@ use std::path::PathBuf;
 
 use egui::{Color32, Key, Pos2, Rect, Sense, Ui, vec2};
 use serde_json::{Value, json};
-use terrane_app_core::action::{Action, Tool};
+use terrane_app_core::action::{self, Action, Tool};
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_core::graph::PortRef;
@@ -36,7 +37,7 @@ use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::context_menu::context_menu;
+use terrane_ui_kit::widgets::context_menu::{MenuUi, context_menu, menu_chord_pressed};
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::popover::popover;
 
@@ -367,6 +368,14 @@ fn keys_active(ui: &Ui, hovered: bool, app: &AppState) -> bool {
     (hovered || focused) && !ui.ctx().egui_wants_keyboard_input()
 }
 
+/// Whether the context-menu chord should open the viewport's menu: the viewport is the
+/// focused pane (F6, Next pane) and no widget has the keyboard focus.
+fn keyboard_menu_wanted(ui: &Ui, app: &AppState) -> bool {
+    PANES.get(app.ui.pane) == Some(&"viewport")
+        && ui.memory(|m| m.focused().is_none())
+        && menu_chord_pressed(ui)
+}
+
 const DIGITS: [(Key, u8); 10] = [
     (Key::Num0, 0),
     (Key::Num1, 1),
@@ -448,6 +457,42 @@ impl Panel for ViewportPanel {
         self.context_menu_ui(ui, &response, cx.app, &f);
         self.finish_frame(ui, cx, rect, slot);
     }
+}
+
+/// The action ids the viewport's context menu offers for the selected nodes (HIG checklist
+/// row 4), in menu order. Each is also in the menu bar (Terrain, Graph, Edit), so the menu
+/// only gathers them where the selection is shown; labels and keys come from the action table
+/// and the default keymap.
+pub const SELECTION_ITEMS: [&str; 6] = [
+    "tool.move",
+    "tool.rotate",
+    "tool.scale",
+    "graph.bypass",
+    "graph.pin",
+    "edit.delete",
+];
+
+/// The selection part of the viewport's context menu; Delete is drawn destructive.
+fn selection_items(m: &mut MenuUi<'_>) {
+    let keymap = Keymap::new();
+    for id in SELECTION_ITEMS {
+        let Some(info) = action::info(id) else {
+            continue;
+        };
+        let key = keymap.shortcut_text(id);
+        if id == "edit.delete" {
+            m.destructive(info.label, key.as_deref());
+        } else {
+            m.item(info.label, key.as_deref());
+        }
+    }
+}
+
+/// The action id of a selection item of the context menu, by its label.
+fn selection_action(label: &str) -> Option<&'static str> {
+    SELECTION_ITEMS
+        .into_iter()
+        .find(|id| action::info(id).is_some_and(|i| i.label == label))
 }
 
 /// What one frame of the viewport knows about its image and time.
@@ -717,8 +762,8 @@ impl ViewportPanel {
         self.tools.cards(ui, rect, app, &mut self.view);
     }
 
-    /// The context menu: Frame, Top view, Isometric, the other projection and the display
-    /// modes.
+    /// The context menu: Frame, Top view, Isometric, the other projection, the display modes
+    /// and, while nodes are selected, the commands of the selection ([`SELECTION_ITEMS`]).
     fn context_menu_ui(
         &mut self,
         ui: &Ui,
@@ -728,6 +773,11 @@ impl ViewportPanel {
     ) {
         let mut picked = None;
         let modes = DisplayMode::available_modes();
+        let has_selection = app.selection.primary().is_some();
+        if keyboard_menu_wanted(ui, app) {
+            // the canvas has no Tab stop: the focused pane takes the chord for it
+            response.request_focus();
+        }
         let clicked = context_menu(ui, response, |m| {
             m.item("Frame", Some("F"));
             m.item("Top view", Some("5"));
@@ -747,6 +797,10 @@ impl ViewportPanel {
                     picked = Some(*md);
                 }
             }
+            if has_selection {
+                m.separator();
+                selection_items(m);
+            }
         });
         if let Some(md) = picked {
             self.view.mode = md;
@@ -758,7 +812,12 @@ impl ViewportPanel {
             Some("Perspective") | Some("Orthographic") => {
                 self.act(&Action::ToggleProjection, f, app)
             }
-            _ => {}
+            Some(label) => {
+                if let Some(id) = selection_action(label) {
+                    app.queue_id(id);
+                }
+            }
+            None => {}
         }
     }
 
@@ -1276,5 +1335,166 @@ mod tests {
         );
         let w = world_bounds(&app);
         assert_eq!(w.max, [16_384.0, 16_384.0, 4_096.0]);
+    }
+
+    /// A core with the trial pack, the mock backend and one Noise node, selected or not.
+    fn core_with_node(selected: bool) -> (AppCore, terrane_core::graph::NodeId) {
+        let mut r = terrane_core::registry::Registry::new();
+        terrane_pack_trial::register(&mut r);
+        let b = Bounds::new([0.0, 0.0, 0.0], [1000.0, 1000.0, 100.0]);
+        let (core, _) = core_with(Some(b));
+        let mut core = core.with_state(AppState::new(std::sync::Arc::new(r)));
+        install(
+            core.extensions(),
+            Box::new(Mock {
+                bounds: Some(b),
+                frames: Rc::default(),
+            }),
+        );
+        let n = core
+            .app_mut()
+            .doc
+            .project
+            .graph
+            .add_node(NodeDoc::new("trial.noise"));
+        if selected {
+            core.app_mut().selection.select(n);
+        }
+        (core, n)
+    }
+
+    fn pointer(at: Pos2, button: PointerButton, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Press and release `button` at `at`, then let the menu settle.
+    fn press(ctx: &Context, core: &mut AppCore, at: Pos2, button: PointerButton) {
+        run(ctx, core, vec![Event::PointerMoved(at)]);
+        run(ctx, core, vec![pointer(at, button, true)]);
+        run(ctx, core, vec![pointer(at, button, false)]);
+        run(ctx, core, vec![]);
+    }
+
+    fn menu_items(ctx: &Context) -> Vec<String> {
+        HitRegistry::frame(ctx)
+            .by_role(HitRole::MenuItem)
+            .iter()
+            .map(|e| e.label.clone())
+            .collect()
+    }
+
+    fn selection_labels() -> Vec<&'static str> {
+        SELECTION_ITEMS
+            .iter()
+            .filter_map(|id| action::info(id).map(|i| i.label))
+            .collect()
+    }
+
+    #[test]
+    fn the_selection_items_name_real_actions_with_their_default_keys() {
+        let keymap = terrane_app_core::keymap::Keymap::new();
+        for id in SELECTION_ITEMS {
+            let info = action::info(id).unwrap_or_else(|| panic!("{id} is an action"));
+            assert!(!info.args, "{id} runs without arguments");
+            assert_ne!(info.menu, action::Menu::Hidden, "{id} is in the menu bar");
+            assert!(Action::from_id(id, &Value::Null).is_ok(), "{id}");
+            assert!(keymap.shortcut_text(id).is_some(), "{id} has a key");
+            assert_eq!(selection_action(info.label), Some(id));
+        }
+        assert_eq!(selection_action("Frame"), None);
+    }
+
+    #[test]
+    fn a_right_click_offers_the_selection_commands_and_runs_them() {
+        let ctx = Context::default();
+        let (mut core, n) = core_with_node(true);
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        press(&ctx, &mut core, c, PointerButton::Secondary);
+        let items = menu_items(&ctx);
+        for l in ["Frame", "Top view"].into_iter().chain(selection_labels()) {
+            assert!(items.iter().any(|i| i == l), "{l} in {items:?}");
+        }
+        let bypass = HitRegistry::frame(&ctx)
+            .by_label("Bypass")
+            .expect("Bypass item")
+            .rect
+            .center();
+        press(&ctx, &mut core, bypass, PointerButton::Primary);
+        run(&ctx, &mut core, vec![]);
+        assert!(core.app().doc.project.graph.nodes[&n].bypass, "bypassed");
+        assert!(menu_items(&ctx).is_empty(), "the menu closed");
+    }
+
+    #[test]
+    fn without_a_selection_the_menu_has_only_the_view_commands() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with_node(false);
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        press(&ctx, &mut core, c, PointerButton::Secondary);
+        let items = menu_items(&ctx);
+        assert!(items.iter().any(|i| i == "Frame"), "{items:?}");
+        for l in selection_labels() {
+            assert!(!items.iter().any(|i| i == l), "{l} in {items:?}");
+        }
+    }
+
+    #[test]
+    fn shift_f10_opens_the_menu_from_the_keyboard_and_enter_runs_an_item() {
+        let ctx = Context::default();
+        let (mut core, n) = core_with_node(true);
+        run(&ctx, &mut core, vec![]);
+        // F6 (Next pane) moves the keyboard to the viewport; the pointer is elsewhere
+        while core.app().ui.pane_name() != "viewport" {
+            core.app_mut().queue(Action::NextPane);
+            run(&ctx, &mut core, vec![]);
+        }
+        let shift_f10 = |pressed| Event::Key {
+            key: Key::F10,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        };
+        let shift = Event::ModifiersChanged(Modifiers::SHIFT);
+        run(
+            &ctx,
+            &mut core,
+            vec![shift, shift_f10(true), shift_f10(false)],
+        );
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::ModifiersChanged(Modifiers::NONE)],
+        );
+        let reg = HitRegistry::frame(&ctx);
+        let focused = reg.focused().map(|e| e.label.clone());
+        assert_eq!(focused.as_deref(), Some("Frame"), "{:?}", menu_items(&ctx));
+        assert!(menu_items(&ctx).iter().any(|i| i == "Delete"));
+        // the arrows walk down to Delete; Enter runs it
+        let focused = |ctx: &Context| HitRegistry::frame(ctx).focused().map(|e| e.label.clone());
+        for _ in 0..menu_items(&ctx).len() {
+            if focused(&ctx).as_deref() == Some("Delete") {
+                break;
+            }
+            // the menu moves the focus in the next frame
+            run(&ctx, &mut core, key(Key::ArrowDown));
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(focused(&ctx).as_deref(), Some("Delete"));
+        run(&ctx, &mut core, key(Key::Enter));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert!(
+            !core.app().doc.project.graph.nodes.contains_key(&n),
+            "deleted from the keyboard"
+        );
     }
 }

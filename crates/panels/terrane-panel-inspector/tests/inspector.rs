@@ -465,3 +465,77 @@ fn document_properties_rename_and_roll_the_seed() {
     settle(&ctx, &mut c);
     assert_eq!(probe(&mut c)["name"], format!("{name} two"));
 }
+
+/// The labels of the open menu's items.
+fn menu_items(ctx: &Context) -> Vec<String> {
+    terrane_ui_kit::hit::HitRegistry::frame(ctx)
+        .by_role(HitRole::MenuItem)
+        .iter()
+        .map(|e| e.label.clone())
+        .collect()
+}
+
+/// One frame with `events` and the window's modifiers set to `modifiers`.
+fn keys(ctx: &Context, core: &mut AppCore, events: Vec<egui::Event>, modifiers: egui::Modifiers) {
+    let mut raw = window();
+    raw.events = std::iter::once(egui::Event::ModifiersChanged(modifiers))
+        .chain(events)
+        .collect();
+    frame(ctx, core, raw);
+}
+
+fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn an_output_thumbnail_has_a_context_menu_by_mouse_and_keyboard() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = core(d.path(), registry());
+    settle(&ctx, &mut c);
+    let n = insert(&ctx, &mut c, "trial.thermal");
+    select(&ctx, &mut c, &[n]);
+    let deposit = PortRef::new(NodeId(n), "deposit");
+    // right click: View shows that output in the viewport
+    right_click(&ctx, &mut c, "Deposit", HitRole::Thumbnail);
+    assert_eq!(menu_items(&ctx), ["View", "Pin preview"]);
+    click(&ctx, &mut c, "View");
+    settle(&ctx, &mut c);
+    assert_eq!(c.app().viewed, Some(deposit.clone()));
+    assert!(menu_items(&ctx).is_empty(), "the menu closed");
+    // Pin preview pins this output, not the node's first one; again unpins it
+    right_click(&ctx, &mut c, "Height", HitRole::Thumbnail);
+    click(&ctx, &mut c, "Pin preview");
+    settle(&ctx, &mut c);
+    assert_eq!(c.app().pinned, Some(PortRef::new(NodeId(n), "height")));
+    right_click(&ctx, &mut c, "Height", HitRole::Thumbnail);
+    let checked = entry(&ctx, "Pin preview").expect("item");
+    assert_eq!(checked.selected, Some(true), "checked while pinned");
+    click(&ctx, &mut c, "Pin preview");
+    settle(&ctx, &mut c);
+    assert_eq!(c.app().pinned, None);
+    // keyboard: focus the thumbnail, Shift+F10 opens the menu on its first item, Enter runs it
+    let id = entry(&ctx, "Height").expect("thumbnail").id;
+    ctx.memory_mut(|m| m.request_focus(id));
+    settle(&ctx, &mut c);
+    let shift = egui::Modifiers::SHIFT;
+    let f10 = |p| key_event(egui::Key::F10, p, shift);
+    keys(&ctx, &mut c, vec![f10(true), f10(false)], shift);
+    settle(&ctx, &mut c);
+    let focused = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+        .focused()
+        .map(|e| e.label.clone());
+    assert_eq!(focused.as_deref(), Some("View"), "{:?}", menu_items(&ctx));
+    let none = egui::Modifiers::NONE;
+    let enter = |p| key_event(egui::Key::Enter, p, none);
+    keys(&ctx, &mut c, vec![enter(true), enter(false)], none);
+    settle(&ctx, &mut c);
+    assert_eq!(c.app().viewed, Some(PortRef::new(NodeId(n), "height")));
+}

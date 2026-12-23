@@ -1,9 +1,9 @@
 //! The Node tab: header (name, kind, status, backend), the "Last run" timing row (HL11),
 //! the Presets menu (HL2), Resolution and Preview simulation pop-ups, error banner with a fix
 //! button, parameter groups, mask inputs with "Paint...", action buttons from `NodeSpec.actions`,
-//! outputs with thumbnails and an eye button. Several selected nodes of one type edit together;
-//! nodes of different types get a short list; with nothing selected the tab shows the
-//! document's properties. Owner: A5.
+//! outputs with thumbnails, an eye button and a context menu (View, Pin preview). Several
+//! selected nodes of one type edit together; nodes of different types get a short list; with
+//! nothing selected the tab shows the document's properties. Owner: A5.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,8 +28,9 @@ use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Category, Status};
 use terrane_ui_kit::widgets::banner::Banner;
+use terrane_ui_kit::widgets::context_menu::context_menu;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
-use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
 use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
 use crate::convert::{copy_value, time_text};
@@ -444,8 +445,10 @@ impl InspectorPanel {
         controls::section_header(ui, "Outputs");
         let latest = cx.app.bridge.latest().cloned();
         let viewed = cx.app.viewed.clone();
+        let pinned = cx.app.pinned.clone();
         let mut outs = Vec::new();
         let mut view: Option<PortRef> = None;
+        let mut pin: Option<PortRef> = None;
         ui.horizontal_wrapped(|ui| {
             for o in spec.outputs {
                 let port = PortRef::new(id, o.id);
@@ -479,6 +482,12 @@ impl InspectorPanel {
                     let eye = ui.add(
                         IconButton::new(Icon::Eye, format!("View {}", o.label)).selected(is_viewed),
                     );
+                    let is_pinned = pinned.as_ref() == Some(&port);
+                    match output_context_menu(ui, &r, is_pinned) {
+                        Some(OutputMenu::View) => view = Some(port.clone()),
+                        Some(OutputMenu::Pin) => pin = Some(port.clone()),
+                        None => {}
+                    }
                     if r.clicked() || eye.clicked() {
                         view = Some(port.clone());
                     }
@@ -507,6 +516,11 @@ impl InspectorPanel {
         });
         if let Some(p) = view {
             cx.app.viewed = Some(p);
+            cx.app.schedule_preview(false);
+        }
+        if let Some(p) = pin {
+            // the check item toggles: pinning the pinned output unpins it
+            cx.app.pinned = (cx.app.pinned.as_ref() != Some(&p)).then_some(p);
             cx.app.schedule_preview(false);
         }
         let live: std::collections::BTreeSet<String> = cx
@@ -951,6 +965,37 @@ pub fn category_label(cat: &str) -> String {
     crate::model::sentence(cat)
         .trim_end_matches('.')
         .to_string()
+}
+
+/// Item of an output thumbnail's context menu that shows this output in the viewport.
+const VIEW_OUTPUT_ITEM: &str = "View";
+/// Check item that pins the preview to this output (the Graph menu's Pin preview, Ctrl+P, pins
+/// the selected node's first output).
+const PIN_OUTPUT_ITEM: &str = "Pin preview";
+
+/// What an output thumbnail's context menu asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutputMenu {
+    View,
+    Pin,
+}
+
+/// The context menu of an output thumbnail (HIG checklist row 4): View (the same as a click or
+/// the eye button) and Pin preview, checked while this output is pinned. Opens on a right
+/// click, the Menu key or Shift+F10 on the focused thumbnail.
+fn output_context_menu(ui: &Ui, thumb: &egui::Response, is_pinned: bool) -> Option<OutputMenu> {
+    let clicked = context_menu(ui, thumb, |m| {
+        m.item(VIEW_OUTPUT_ITEM, Some("Click"));
+        m.add(
+            MenuItem::new(PIN_OUTPUT_ITEM).checked(is_pinned),
+            PIN_OUTPUT_ITEM,
+        );
+    })?;
+    match clicked.as_str() {
+        VIEW_OUTPUT_ITEM => Some(OutputMenu::View),
+        PIN_OUTPUT_ITEM => Some(OutputMenu::Pin),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -70,10 +70,14 @@ impl MenuUi<'_> {
     }
 }
 
+/// Whether the context-menu chord (Menu key or Shift+F10) was pressed this pass.
+pub fn menu_chord_pressed(ui: &Ui) -> bool {
+    ui.input(|i| i.key_pressed(Key::Menu) || (i.modifiers.shift && i.key_pressed(Key::F10)))
+}
+
 /// Whether `response` should open its context menu from the keyboard this pass.
 pub fn keyboard_requested(ui: &Ui, response: &Response) -> bool {
-    response.has_focus()
-        && ui.input(|i| i.key_pressed(Key::Menu) || (i.modifiers.shift && i.key_pressed(Key::F10)))
+    response.has_focus() && menu_chord_pressed(ui)
 }
 
 /// Attach a context menu to `response`. Returns the label of the item clicked this pass.
