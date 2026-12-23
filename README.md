@@ -115,12 +115,15 @@ terrane build my.terrane --res 4096 --tile 2048 --mem-budget 6G --threads 4 --ou
 terrane build my.terrane --profile "Final 8K" --out build-8k --resume   # continue after a stop
 terrane build my.terrane --variants 4 --out variants     # four seed variants in one build
 terrane render my.terrane --out views                    # the pictures of the project's Camera View node
-terrane export tempestarium my.terrane --node Output --out tempest      # Tempestarium height PNG + settings
+terrane export tempestarium my.terrane --node 7 --out tempest           # Tempestarium height PNG + settings (node 7: the height Output)
 terrane gpu info                                         # which Vulkan adapter Terrane would use
 terrane cache info                                       # build scratch and GPU cache folders
 terrane --help                                           # every command; terrane <command> --help for its flags
 ```
 
+`my.terrane` stands for your project. `--node` takes a node id (`terrane info` lists the ids), a
+label you gave the node, or a type id that only one node of the graph has; the nodes of the
+templates have no labels and more than one Output node, so name those by id.
 `--threads N|auto`, `--compute auto|cpu|gpu` and `--gpu-adapter NAME|INDEX` work on every command
 that evaluates. Exit codes: 0 done, 1 error, 2 cancelled, 3 refused by a preflight check (for
 example not enough disk).
@@ -269,7 +272,8 @@ Full report: [`docs/verification.md`](docs/verification.md) (scale tests, Q2) an
 - The time estimate is within 2x for 7 of 12 measured builds, not for all.
 - GPU speed on real hardware as a release figure, frame rates, and timings on more than 4 cores.
 - The package was tested on one distribution (Ubuntu 24.04, the dev machine) with Xvfb; not on a
-  real desktop session, not under Wayland, and the AppImage was not run.
+  real desktop session, not under Wayland. The AppImage ran only with
+  `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE on the dev machine).
 
 ## Feature status
 
