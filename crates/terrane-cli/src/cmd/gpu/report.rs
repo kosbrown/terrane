@@ -142,8 +142,8 @@ pub struct KernelRow {
 pub struct SizeTiming {
     /// Side of the square job in pixels.
     pub side: u32,
-    /// GPU work per pixel (transfers and the fixed cost taken out), or the whole job per pixel
-    /// when `timer` is `wall_clock`.
+    /// GPU work per pixel (transfers and the fixed cost taken out), the work plus the timing
+    /// noise when `timer` is `noise_bound`, or the whole job per pixel when it is `wall_clock`.
     pub gpu_ns_per_px: f64,
     /// Where `gpu_ns_per_px` comes from (reports of version 1: `work`).
     #[serde(default)]
@@ -343,6 +343,10 @@ fn selftest_section(rows: &[SelftestRow]) -> String {
 }
 
 /// Mark of a GPU ns/px value that is the whole job wall time, and its explanation.
+const NOISE_BOUND_MARK: &str = " (bound)";
+const NOISE_BOUND_NOTE: &str = "\n\"(bound)\": the GPU work time was smaller than the timing \
+    noise in every try. The value is the work time plus the noise (the spread of the timed \
+    runs): too high, not too low.\n";
 const WALL_CLOCK_MARK: &str = " (whole job)";
 const WALL_CLOCK_NOTE: &str = "\n\"(whole job)\": the GPU work time stayed below the plausible \
     floor in every try (the transfer estimate was larger than the job). The value is the whole \
@@ -362,11 +366,15 @@ fn kernel_section(r: &Report) -> String {
          |---|---|---|---|---|---|---|\n",
         r.machine.cpu_threads
     ));
-    let mut wall_clock_rows = false;
+    let (mut noise_bound_rows, mut wall_clock_rows) = (false, false);
     for k in &r.kernels {
         for t in &k.sizes {
             let mark = match t.timer {
                 GpuTimer::Work => "",
+                GpuTimer::NoiseBound => {
+                    noise_bound_rows = true;
+                    NOISE_BOUND_MARK
+                }
                 GpuTimer::WallClock => {
                     wall_clock_rows = true;
                     WALL_CLOCK_MARK
@@ -383,6 +391,9 @@ fn kernel_section(r: &Report) -> String {
                 t.gpu_speedup
             ));
         }
+    }
+    if noise_bound_rows {
+        s.push_str(NOISE_BOUND_NOTE);
     }
     if wall_clock_rows {
         s.push_str(WALL_CLOCK_NOTE);
@@ -593,6 +604,19 @@ pub mod tests {
         assert!(md.contains("\"(whole job)\": the GPU work time stayed below"));
         let v: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
         assert_eq!(v["kernels"][0]["sizes"][0]["timer"], "wall_clock");
+    }
+
+    #[test]
+    fn a_noise_bound_gpu_time_is_marked_in_both_files() {
+        let mut r = sample(AdapterKind::Discrete);
+        assert!(!markdown(&r).contains("(bound)"));
+        r.kernels[0].sizes[0].timer = GpuTimer::NoiseBound;
+        let md = markdown(&r);
+        assert!(md.contains("| basic.noise@1 | 1024 | 1.000 (bound) | 4.000 |"));
+        assert!(md.contains("\"(bound)\": the GPU work time was smaller than the timing noise"));
+        assert!(!md.contains("(whole job)"));
+        let v: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        assert_eq!(v["kernels"][0]["sizes"][0]["timer"], "noise_bound");
     }
 
     #[test]

@@ -77,15 +77,23 @@ Notes:
    path only in an error message; that message now names both files. Not changed:
    `tools/scale/verify.py` (it belongs to the M4 build work in progress) still hard-codes the Debian
    path. The same fix is in `terrane-main`.
-2. **Suspect value: a GPU time of zero.** In the GTX 1060 run, Blur at 2048 px shows GPU ns/px
-   **0.000**, but its GPU job time is 14.96 ms. Probably a timestamp query read 0. It did not appear
-   in an earlier run of the same benchmark on `main`, so it is intermittent. The benchmark should
-   discard a zero GPU time or measure again.
-3. **Test design, not a bug: two policy tests require lavapipe.**
+2. **Bug, fixed: a GPU time of zero.** In the GTX 1060 run, Blur at 2048 px shows GPU ns/px
+   **0.000**, but its GPU job time is 14.96 ms. It did not appear in an earlier run of the same
+   benchmark on `main`, so it is intermittent. The cause: Terrane uses no timestamp queries. The
+   GPU work time is the job wall time minus the fixed cost and the transfer estimate. When the
+   estimate is as large as the job, the result is 0 (or a small value that is only noise). The fix
+   (`crates/terrane-gpu/src/calibrate.rs`): the work time is valid only when it is larger than the
+   spread of the timed runs and not below 4e-4 ns/px (10 TB/s). Else the kernel is measured again
+   (3 tries). If no try is valid, the GPU time is the work time plus the spread (`noise_bound`,
+   mark "(bound)"), or the whole job (`wall_clock`, mark "(whole job)"). Both are too high, not too
+   low. A stored calibration with a GPU time below the floor is not used.
+3. **Test design, changed: two policy tests require lavapipe.**
    `calibration_runs_on_lavapipe_round_trips_and_is_not_a_speed_measurement` and
    `auto_never_picks_a_software_adapter_unless_forced` (`crates/terrane-gpu/tests/policy.rs`) assert
-   that the adapter is software. With `VK_ICD_FILENAMES` set to the NVIDIA driver they fail. On
-   lavapipe (the designed setup) they pass. The parity tests were therefore run separately on the GTX 1060.
+   that the adapter is software. With `VK_ICD_FILENAMES` set to the NVIDIA driver they failed. Now the
+   test executor uses lavapipe whenever it is visible, also next to a hardware adapter. When no
+   software adapter is visible, the two tests fail with a clear message; with
+   `TERRANE_GPU_TESTS=skip` they are skipped. The parity tests were run separately on the GTX 1060.
 4. **Setup step: run `cargo fetch` first.** The placement test runs `cargo tree --offline`. It fails
    when the app crates (e.g. `accesskit`) are not yet downloaded. After `cargo fetch` it passes.
 

@@ -18,24 +18,34 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::cost::{CostModel, CostTable, KernelCost, StaticCost};
 use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{
-    ComputePolicy, GpuBind, GpuBuf, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob, GpuKernel,
-    GpuKernelSpec, GpuProg, GpuSetup, GpuStatus, SelfTest,
+    AdapterKind, ComputePolicy, GpuBind, GpuBuf, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob,
+    GpuKernel, GpuKernelSpec, GpuProg, GpuSetup, GpuStatus, SelfTest,
 };
 use terrane_core::params::Params;
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
-use terrane_gpu::adapter::{AdapterChoice, NoAdapter, list_adapters, pick};
+use terrane_gpu::adapter::{AdapterChoice, AdapterSelector, NoAdapter, list_adapters, pick};
 use terrane_gpu::calibrate::{self, CalibrateOptions};
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
 use terrane_gpu::selftest::{self, Outcome};
 use terrane_gpu::store::{AdapterKey, GpuStore};
 use terrane_pack_trial::gpu::{NOISE_KERNEL, NOISE_KSPEC, attach_gpu};
 
-/// The one executor (one device) of this test process, software forced.
+/// The one executor (one device) of this test process. A software adapter is allowed, and it
+/// is forced when one is visible: lavapipe also when a hardware adapter ranks first. Without a
+/// software adapter (`VK_ICD_FILENAMES` set to a hardware driver) it is the best hardware one.
 static EXEC: LazyLock<Option<Arc<WgpuExecutor>>> = LazyLock::new(|| {
     let pool = EvalPool::new("terrane-eval", 2, 0).ok().map(Arc::new);
+    let choice = AdapterChoice::default().software_allowed();
+    let choice = match list_adapters()
+        .iter()
+        .find(|a| a.kind == AdapterKind::Software)
+    {
+        Some(a) => choice.with_selector(AdapterSelector::Index(a.index)),
+        None => choice,
+    };
     WgpuExecutor::new(ExecutorOptions {
-        choice: AdapterChoice::default().software_allowed(),
+        choice,
         budget: Some(256 << 20),
         strip_rows: None,
         eval_pool: pool,
@@ -54,20 +64,28 @@ fn exec() -> Arc<WgpuExecutor> {
     )
 }
 
-/// The executor when it runs on a software adapter (lavapipe), the precondition of the tests
-/// that check software-only behaviour. With `VK_ICD_FILENAMES` set to a hardware driver the
-/// executor picks that adapter: then `None`, and the test is skipped with a message.
+/// The executor on a software adapter (lavapipe), the precondition of the tests that check
+/// software-only behaviour. [`EXEC`] uses lavapipe whenever it is visible. When it is not
+/// (`VK_ICD_FILENAMES` set to a hardware driver), the test fails, as every GPU test of the
+/// repository does, unless `TERRANE_GPU_TESTS=skip`: then `None` and the test is skipped with
+/// a message.
 fn software_exec(test: &str) -> Option<Arc<WgpuExecutor>> {
     let e = exec();
     if e.caps().is_software() {
         return Some(e);
     }
-    eprintln!(
-        "GPU test skipped ({test}): it needs a software adapter (lavapipe), but the executor \
-         runs on {} ({:?}); run it through tools/agent-env.sh <ID> gpu",
+    let why = format!(
+        "{test} needs a software adapter (lavapipe), but no software adapter is visible and \
+         the executor runs on {} ({:?})",
         e.caps().adapter_name,
         e.caps().kind
     );
+    let skip = std::env::var("TERRANE_GPU_TESTS").is_ok_and(|v| v.trim() == "skip");
+    assert!(
+        skip,
+        "{why}; run it through tools/agent-env.sh <ID> gpu, or set TERRANE_GPU_TESTS=skip"
+    );
+    eprintln!("GPU test skipped (TERRANE_GPU_TESTS=skip): {why}");
     None
 }
 
@@ -526,10 +544,7 @@ fn auto_never_picks_a_software_adapter_unless_forced() {
     // on this machine the only adapter is software: not picked without the switch
     let adapters = list_adapters();
     assert!(!adapters.is_empty());
-    if adapters
-        .iter()
-        .all(|a| a.kind == terrane_core::gpu::types::AdapterKind::Software)
-    {
+    if adapters.iter().all(|a| a.kind == AdapterKind::Software) {
         assert_eq!(
             pick(&adapters, &AdapterChoice::default()),
             Err(NoAdapter::OnlySoftware)
@@ -573,7 +588,7 @@ fn auto_never_picks_a_software_adapter_unless_forced() {
 fn auto_after_benchmark_is_cpu_until_a_report_is_stored() {
     let dir = tempfile::tempdir().unwrap();
     let store = GpuStore::new(dir.path());
-    let caps = GpuCaps::portable("Test GPU", terrane_core::gpu::types::AdapterKind::Discrete);
+    let caps = GpuCaps::portable("Test GPU", AdapterKind::Discrete);
     let key = AdapterKey::of(&caps);
     let rec = store.load(&key).unwrap();
     assert_eq!(
