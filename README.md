@@ -53,7 +53,7 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 | System | Linux on x86-64 with **glibc 2.39 or newer** (Ubuntu 24.04, Debian 13, Fedora 40 or newer). The programs link only to glibc; `ldd` lists `libc`, `libm`, `libgcc_s` and the loader. |
 | Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon` or `libwayland-client` at start). The command-line tool needs no window system. |
 | Graphics | **No GPU is needed.** The app draws its window with Vulkan: the driver of your graphics card (Mesa for AMD and Intel, the NVIDIA driver) or the software driver **lavapipe** (`mesa-vulkan-drivers`). With no Vulkan driver at all, the window falls back to OpenGL ES through EGL (Mesa's llvmpipe works); everything is then computed on the CPU. The command-line tool needs neither; without Vulkan it computes on the CPU. |
-| Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K) to 8.82 GiB (Mountain Range template, 4K); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
+| Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K), 8.82 GiB (Mountain Range template, 4K), 10.71 GiB (light graph, 16K, default budget); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
 | Disk | The package: 30 MiB to download, 91 MiB unpacked (version 0.1.0, as `cargo xtask package` prints it). Builds need much more: a 256K build needs 415 GB or more. |
 
 ### From the tar.gz (the guaranteed package)
