@@ -1,0 +1,87 @@
+# A11 light and dark theme: the Settings window's Appearance page switches the theme and the accent
+# (Edit > Settings..., Ctrl+,), the whole window follows, and the window, its Shortcuts page, the
+# Node reference, About and the Issues popover are shown in both themes. The Settings window is
+# checked against goldens per tier in tests/ui/golden/theme_light_dark/<a|b>/ (dark and light).
+# Run: tests/ui/_harness/run.sh tests/ui/theme_light_dark.jsonl (tiers A and B).
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 60}
+{"caption": "Ctrl+, opens Settings on Appearance", "seconds": 2}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/settings/page", "eq": "appearance"}, {"state": "/panels/settings/theme", "eq": "dark"}, {"label": "Settings", "role": "popover"}]}}
+{"assert": {"all": [{"label": "Dark", "role": "segment", "pane": "settings"}, {"label": "Light", "role": "segment", "pane": "settings"}, {"label": "Match system", "role": "segment", "pane": "settings"}, {"label": "Blue", "role": "segment", "pane": "settings"}, {"label": "UI scale", "pane": "settings"}, {"label": "Reduce motion", "role": "toggle", "pane": "settings"}, {"label": "Increase contrast", "role": "toggle", "pane": "settings"}, {"label": "Close", "role": "button", "pane": "settings"}]}}
+{"wait": {"frames": 5}}
+{"assert": {"golden": "${script_dir}/golden/theme_light_dark/${TERRANE_UI_TIER}/settings_dark.png", "pane": "settings"}}
+{"wait": {"frames": 3}}
+{"screenshot": "settings_appearance_dark.png"}
+{"dump_ui": "settings_appearance_dark.json"}
+{"caption": "Light: the whole window follows", "seconds": 2}
+{"click": {"label": "Light", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/theme", "eq": "light"}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"assert": {"golden": "${script_dir}/golden/theme_light_dark/${TERRANE_UI_TIER}/settings_light.png", "pane": "settings"}}
+{"wait": {"frames": 3}}
+{"screenshot": "settings_appearance_light.png"}
+{"caption": "A green accent", "seconds": 2}
+{"click": {"label": "Green", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/accent", "eq": "Green"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "settings_accent_green_light.png"}
+{"click": {"label": "Blue", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/accent", "eq": "Blue"}}, "timeout": 5}
+{"caption": "Increase contrast, then off again", "seconds": 2}
+{"click": {"label": "Increase contrast", "role": "toggle", "pane": "settings"}}
+{"wait": {"until": {"target": {"label": "Increase contrast", "role": "toggle", "pane": "settings"}, "selected": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "settings_contrast_light.png"}
+{"click": {"label": "Increase contrast", "role": "toggle", "pane": "settings"}}
+{"wait": {"until": {"target": {"label": "Increase contrast", "role": "toggle", "pane": "settings"}, "selected": false}}, "timeout": 5}
+{"caption": "The Shortcuts page lists every key", "seconds": 2}
+{"click": {"label": "Shortcuts", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/page", "eq": "shortcuts"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "settings_shortcuts_light.png"}
+{"caption": "Escape closes Settings", "seconds": 1}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
+{"caption": "The Issues popover", "seconds": 2}
+{"click": {"label": "Issues", "role": "button"}}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"label": "Issues", "role": "popover"}, {"label": "No issues"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "issues_empty_light.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": false}}, "timeout": 5}
+{"caption": "Help > Node reference, then F1 on a selected node", "seconds": 2}
+{"action": "help.node_reference"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"label": "Find in the node reference", "role": "search"}}
+{"wait": {"frames": 3}}
+{"screenshot": "node_reference_light.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"key": "F1"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/help/node", "eq": "trial.noise"}}
+{"key": "Escape"}
+{"caption": "Help > About Terrane", "seconds": 1}
+{"action": "help.about"}
+{"wait": {"until": {"state": "/panels/help/about", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "about_light.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
+{"caption": "Back to Dark through Settings", "seconds": 2}
+{"action": "edit.settings"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Appearance", "role": "segment", "pane": "settings"}}
+{"click": {"label": "Dark", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/theme", "eq": "dark"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "main_dark_with_settings.png"}
+{"click": {"label": "Close", "role": "button", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}

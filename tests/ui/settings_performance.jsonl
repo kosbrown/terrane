@@ -1,0 +1,49 @@
+# A11 Settings > Performance: a click on the status bar's compute chip opens Settings on the
+# Performance page; every control there has a label; Threads and Compute change and the chip
+# follows ("CPU · 2 threads"); the self-test and benchmark buttons are there. Back to Auto at the
+# end.
+# Run: tests/ui/_harness/run.sh tests/ui/settings_performance.jsonl (tiers A and B).
+{"caption": "Open a terrain", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 60}
+{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"click": {"label": "Compute", "role": "button"}}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/settings/page", "eq": "performance"}}
+{"assert": {"all": [{"label": "Threads", "role": "menu_button", "pane": "settings"}, {"label": "Low-priority builds", "role": "toggle", "pane": "settings"}, {"label": "Auto", "role": "segment", "pane": "settings"}, {"label": "CPU only", "role": "segment", "pane": "settings"}, {"label": "GPU preferred", "role": "segment", "pane": "settings"}, {"label": "GPU adapter", "role": "menu_button", "pane": "settings"}, {"label": "GPU memory budget", "role": "menu_button", "pane": "settings"}, {"label": "Run self-test", "role": "button", "pane": "settings"}, {"label": "Run benchmark", "role": "button", "pane": "settings"}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "performance_dark.png"}
+{"dump_ui": "performance_dark.json"}
+{"caption": "Threads: 2; the chip follows", "seconds": 2}
+{"click": {"label": "Threads", "role": "menu_button", "pane": "settings"}}
+{"click": {"label": "2", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/settings/threads", "eq": "2"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/statusbar/compute", "contains": "2 threads"}}, "timeout": 10}
+{"caption": "Compute: CPU only; the chip says CPU", "seconds": 2}
+{"click": {"label": "CPU only", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/compute", "eq": "cpu"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/statusbar/compute", "eq": "CPU \u00b7 2 threads"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"screenshot": "performance_cpu_2_threads_dark.png"}
+{"caption": "GPU memory budget: 512 MiB", "seconds": 2}
+{"click": {"label": "GPU memory budget", "role": "menu_button", "pane": "settings"}}
+{"click": {"label": "512 MiB", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/settings/gpu_mem_mib", "eq": 512}}, "timeout": 5}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "performance_light.png"}
+{"action": "view.theme"}
+{"caption": "Back to Auto", "seconds": 2}
+{"click": {"label": "Threads", "role": "menu_button", "pane": "settings"}}
+{"click": {"label": "Auto", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/settings/threads", "eq": "auto"}}, "timeout": 5}
+{"click": {"label": "Auto", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/compute", "eq": "auto"}}, "timeout": 5}
+{"click": {"label": "GPU memory budget", "role": "menu_button", "pane": "settings"}}
+{"click": {"label": "Auto", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/settings/gpu_mem_mib", "eq": null}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}

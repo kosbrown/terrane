@@ -122,6 +122,17 @@ pub fn value_field_width(ui: &Ui, v: f64, decimals: usize, suffix: &str) -> f32 
         .max(VALUE_WIDTH)
 }
 
+/// Gap in points between the track and the value field.
+const TRACK_GAP: f32 = 8.0;
+/// The narrowest a track gets, in points.
+const MIN_TRACK: f32 = 48.0;
+
+/// Width of the track of a slider row `row_width` wide whose value field is `field_width` wide
+/// (see [`value_field_width`]). The range histogram (HL12) uses it to end where the track ends.
+pub fn track_width(row_width: f32, field_width: f32) -> f32 {
+    (row_width - field_width - TRACK_GAP).max(MIN_TRACK)
+}
+
 impl Widget for SliderField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
@@ -148,12 +159,12 @@ impl Widget for SliderField<'_> {
             }
             let row = Vec2::new(ui.available_width(), metrics::CONTROL_HEIGHT_DENSE);
             crate::theme::controls::ltr_row(ui, row, |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = TRACK_GAP;
                 // The field grows past VALUE_WIDTH for long values or units ("200.0 m"); the
                 // track gives way so the row never overflows its column (a side panel would
                 // otherwise widen every frame and spill past the window).
                 let field_w = value_field_width(ui, *value, decimals, &suffix);
-                let track_w = (ui.available_width() - field_w - 8.0).max(48.0);
+                let track_w = track_width(ui.available_width(), field_w);
                 let (rect, mut slider) = ui.allocate_exact_size(
                     egui::vec2(track_w, metrics::CONTROL_HEIGHT_DENSE),
                     Sense::click_and_drag(),

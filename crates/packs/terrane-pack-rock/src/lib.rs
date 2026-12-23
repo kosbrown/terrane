@@ -7,12 +7,14 @@
 //! |---|---|---|---|
 //! | `rock.rock_masses` | Rock Masses | Pull | `height`, opt `mask` -> `height`, `rock` |
 //! | `rock.gully_carve` | Gully Carve | Pull | `height`, opt `mask` -> `height`, `gullies` |
+//! | `rock.branching_gullies` | Branching Gullies | Pull | `height`, opt `mask` -> `height`, `gullies` |
 //!
 //! Rock Masses adds volume by design. Gully Carve keeps the mean height with `ops::volume`
 //! (its mask is applied before the high-pass, so it is not framework-maskable). The rock
 //! presets ([`presets`]) are parameter sets for Rock Layers and Rock Joints of the surface
 //! pack, addressed by type id.
 
+pub mod branching_gullies;
 pub mod common;
 pub mod gully;
 pub mod masses;
@@ -21,12 +23,13 @@ pub mod presets;
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 2;
+pub const NODE_COUNT: usize = 3;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
     r.add(masses::RockMasses);
     r.add(gully::GullyCarve);
+    r.add(branching_gullies::BranchingGullies);
 }
 
 #[cfg(test)]
@@ -80,6 +83,7 @@ mod tests {
         for want in [
             ("Rock Masses", "rock.rock_masses"),
             ("Gully Carve", "rock.gully_carve"),
+            ("Branching Gullies", "rock.branching_gullies"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

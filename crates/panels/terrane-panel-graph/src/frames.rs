@@ -7,10 +7,11 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 use terrane_app_core::edits::{Edit, FrameDoc, Transaction};
-use terrane_core::graph::{GraphDoc, NodeId};
+use terrane_core::graph::NodeId;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
+use crate::card_preview::PreviewModes;
 use crate::model;
 
 /// The document setting holding the frames.
@@ -40,14 +41,14 @@ pub fn store(frames: &[FrameDoc]) -> Edit {
     }
 }
 
-/// The rectangle around the cards of `nodes`, with margin and title bar.
-pub fn rect_around(g: &GraphDoc, reg: &Registry, nodes: &BTreeSet<NodeId>) -> Option<[f32; 4]> {
-    let b = model::bounds(
-        nodes
-            .iter()
-            .filter_map(|id| g.nodes.get(id))
-            .map(|n| model::card_rect(n, reg.spec(&n.type_id))),
-    )?;
+/// The rectangle around the cards of `nodes` (with their previews, HL19), with margin and
+/// title bar.
+pub fn rect_around(p: &Project, reg: &Registry, nodes: &BTreeSet<NodeId>) -> Option<[f32; 4]> {
+    let previews = PreviewModes::load(p);
+    let b = model::bounds(nodes.iter().filter_map(|id| {
+        let n = p.graph.nodes.get(id)?;
+        Some(previews.card_rect(*id, n, reg.spec(&n.type_id)))
+    }))?;
     Some([
         b[0] - MARGIN,
         b[1] - MARGIN - TITLE_H,
@@ -62,7 +63,7 @@ pub fn add_frame(
     reg: &Registry,
     nodes: &BTreeSet<NodeId>,
 ) -> Option<(Transaction, u64)> {
-    let rect = rect_around(&p.graph, reg, nodes)?;
+    let rect = rect_around(p, reg, nodes)?;
     let mut frames = load(p);
     let id = frames.iter().map(|f| f.id + 1).max().unwrap_or(1);
     frames.push(FrameDoc {
@@ -123,7 +124,7 @@ pub fn move_frame(
 /// Fit a frame around its (remaining) nodes; `None` if it is already fitted or has no nodes.
 pub fn fit(p: &Project, reg: &Registry, f: &FrameDoc) -> Option<[f32; 4]> {
     let nodes: BTreeSet<NodeId> = f.nodes.iter().copied().collect();
-    let r = rect_around(&p.graph, reg, &nodes)?;
+    let r = rect_around(p, reg, &nodes)?;
     (r != f.rect).then_some(r)
 }
 

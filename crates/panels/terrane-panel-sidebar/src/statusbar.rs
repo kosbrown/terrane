@@ -31,6 +31,13 @@ pub const COMPUTE_LABEL: &str = "Compute";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SettingsPage(pub Option<String>);
 
+/// HitRegistry label of the "Issues N" button (its value is N).
+pub const ISSUES_LABEL: &str = "Issues";
+
+/// A click on "Issues N" asked for the Issues popover (drawn by the shell panel, A11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IssuesRequested;
+
 /// The compute chip's text: "CPU · 4 threads", "GPU <adapter> · 4 threads", with " !" after a
 /// GPU fallback in this session.
 pub fn compute_chip(gpu: &GpuHandles, threads: u32, fallback: bool) -> String {
@@ -207,12 +214,9 @@ impl Panel for StatusBarPanel {
                 cx.app.queue(Action::Settings);
             }
             let issue_text = format!("Issues {issues}");
-            ui.label(TextRole::Caption.rich(&issue_text).color(if issues > 0 {
-                t.warn
-            } else {
-                t.text_secondary
-            }))
-            .hit(ui, &issue_text, HitRole::Label);
+            if issues_button(ui, &issue_text, issues).clicked() {
+                cx.ext.insert(IssuesRequested);
+            }
             let tool = format!("Tool: {}", cx.app.ui.tool.label());
             ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
             for n in &notices {
@@ -266,6 +270,37 @@ impl Panel for WelcomeInbox {
         Slot::StatusBar
     }
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
+}
+
+/// "Issues N" as a button (A11): text in the 18 px row, with a click target the bar's full
+/// height so it stays at least the minimum target; opens the Issues popover.
+fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
+    let t = tokens(ui.ctx());
+    let color = if count > 0 { t.warn } else { t.text_secondary };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), TextRole::Caption.font(), color);
+    let size = egui::vec2(galley.size().x + 8.0, ui.available_height());
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let target = Rect::from_center_size(
+        rect.center(),
+        egui::vec2(size.x.max(metrics::MIN_TARGET), metrics::MIN_TARGET),
+    );
+    let r = ui.interact(target, ui.scope_id().with("issues"), Sense::click());
+    if r.hovered() {
+        let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
+        ui.painter().rect_filled(rect, radius, t.row_hover);
+    }
+    focus_ring(ui, rect, &r);
+    let at = egui::pos2(rect.left() + 4.0, rect.center().y - galley.size().y * 0.5);
+    ui.painter().galley(at, galley, color);
+    let r = tooltip(r, "Show the issues of the preview", None);
+    HitRegistry::register(
+        ui.ctx(),
+        terrane_ui_kit::hit::HitEntry::from_response(ISSUES_LABEL, HitRole::Button, &r)
+            .with_value(count.to_string()),
+    );
+    r.accessible_name(text)
 }
 
 /// The compute chip: icon and text in the 18 px row of the status bar. Its click target spans

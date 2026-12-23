@@ -1,5 +1,6 @@
 //! Bench `flow` (E4): priority-flood, routing, stack and accumulation, MFD (fixed and, since HR8,
-//! adaptive exponent) and hierarchical routing at 512 and 1024. The per-cell passes (steepest neighbour, MFD weights) run through
+//! adaptive exponent), stochastic accumulation (HL6, default density on the adaptive graph)
+//! and hierarchical routing at 512 and 1024. The per-cell passes (steepest neighbour, MFD weights) run through
 //! ops::par, so the routing benches are measured at 1 and 4 threads; the flood is sequential.
 //!
 //! Run: `cargo bench -p terrane-core --bench flow` (add `-- --quick` for a short run).
@@ -12,6 +13,7 @@ use terrane_core::ops::flow::priority_flood::{Grid, Outlets, priority_flood};
 use terrane_core::ops::flow::routing::{
     HashKey, MFD_EXPONENT, MfdExponent, Router, inherit, mfd, mfd_with, route,
 };
+use terrane_core::ops::flow::stochastic::{StochasticKey, accumulate};
 use terrane_core::ops::hash::hash_unit;
 use terrane_core::ops::pyramid::downsample;
 use terrane_core::region::Region;
@@ -95,6 +97,15 @@ fn bench_flow(c: &mut Criterion) {
                             black_box(m.accumulate(&ord, None).expect("acc"))
                         })
                     })
+                },
+            );
+            let m = mfd_with(&f.filled, &r, &o, MfdExponent::ADAPTIVE, 1.0).expect("mfd");
+            let key = StochasticKey::for_region(1, &t.region);
+            g.bench_with_input(
+                BenchmarkId::new("stochastic_accumulate", &id),
+                &res,
+                |b, _| {
+                    b.iter(|| pool.install(|| black_box(accumulate(&m, None, &key).expect("acc"))))
                 },
             );
         }

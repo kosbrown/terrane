@@ -1,0 +1,33 @@
+{
+  "format": "terrane.preset",
+  "version": 1,
+  "type_id": "basic.noise",
+  "impl_version": 1,
+  "name": "Rolling hills",
+  "params": {
+    "amplitude": {
+      "t": "Float",
+      "v": 900.0
+    },
+    "kind": {
+      "t": "Enum",
+      "v": "fbm"
+    },
+    "octaves": {
+      "t": "Int",
+      "v": 7
+    },
+    "period": {
+      "t": "Float",
+      "v": 6000.0
+    },
+    "roughness": {
+      "t": "Float",
+      "v": 0.42
+    },
+    "warp": {
+      "t": "Float",
+      "v": 0.0
+    }
+  }
+}

@@ -28,6 +28,8 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Ctrl-C / SIGTERM cancel a build cleanly (exit code 2, resumable journal).
+signal-hook.workspace = true
 terrane-gpu = { workspace = true, optional = true }
 terrane-gpu-kernels = { workspace = true, optional = true }
 # The trial pack's GPU kernels (feature `trial-nodes`): `terrane-nodes::register_all` registers

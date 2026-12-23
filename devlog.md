@@ -84,11 +84,198 @@ What was built and when. This file is generated from the git history by `tools/d
 | GP4a | GPU kernel: blur | Built | 2026-12-19 09:46 |
 | GP4b | GPU kernel: thermal erosion tile phase | Built | 2026-12-19 10:24 |
 
+## Milestone M3: builds
+
+32 of 32 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| B2 | Build planner, driver and export of Output nodes | Built | 2026-12-22 09:02 |
+| B3 | Tiled export | Built | 2026-12-22 08:29 |
+| B4 | CLI build commands | Built | 2026-12-22 11:30 |
+| A9 | Build panel | Built | 2026-12-22 13:05 |
+| L2 | Bake and camera render kernels | Built | 2026-12-22 08:58 |
+| N20 | Pack render and CLI render/palette | Built | 2026-12-22 13:25 |
+| A11 | Shell polish, HIG checklist and accessibility pass | Built | 2026-12-22 16:34 |
+| GP5 | GPU kernel: horizon scan (Occlusion) | Built | 2026-12-22 09:56 |
+| GP6 | CLI gpu commands and the user's GPU benchmark | Built | 2026-12-22 14:51 |
+| HL1 | Splat map and normal map export | Built | 2026-12-22 14:07 |
+| HL2 | Per-node presets | Built | 2026-12-22 17:49 |
+| HL3 | Coastline Shaper node | Built | 2026-12-22 11:58 |
+| HL4 | Uplift-driven mountain growth in Hydraulic Erosion | Built | 2026-12-22 10:42 |
+| HL5 | Random receivers per iteration in the stream-power solve | Built | 2026-12-22 15:42 |
+| HL6 | Stochastic flow accumulation | Built | 2026-12-22 13:47 |
+| HL7 | Branching Gullies node (procedural erosion filter) | Built | 2026-12-22 12:11 |
+| HL8 | Dendritic Noise kind | Built | 2026-12-22 13:14 |
+| HL9 | Point Stamp node | Built | 2026-12-22 11:19 |
+| HL10 | Adaptive mesh and GLB export | Built | 2026-12-22 15:22 |
+| HL11 | Per-node time in the UI | Built | 2026-12-22 09:33 |
+| HL12 | Histogram behind range sliders | Built | 2026-12-22 16:56 |
+| HL13 | Replace node, copy and paste all parameters, node notes | Built | 2026-12-22 17:06 |
+| HL14 | Switch, Wire Point, Send and Receive nodes | Built | 2026-12-22 11:39 |
+| HL15 | Seed variants in one build | Built | 2026-12-22 15:40 |
+| HL16 | Compact graph spec for scripts | Built | 2026-12-22 16:09 |
+| HL17 | Talus-limited fill operation (eikonal) | Built | 2026-12-22 11:41 |
+| HL18 | Output-adjust block (pointwise only) | Built | 2026-12-22 13:55 |
+| HL19 | Previews on node cards | Built | 2026-12-22 17:49 |
+| HL20 | Seamless Tile node | Built | 2026-12-22 15:15 |
+| HL21 | Gradient Blend and Cliff Boost nodes | Built | 2026-12-22 16:31 |
+| HL22 | More noise kinds, second set | Built | 2026-12-22 16:35 |
+| HL28 | Drag-to-create registry sweep test | Built | 2026-12-22 17:54 |
+
 ## Log
 
 
+### 2026-12-23
+
+- **08:16** `cee5237` M3 report: self-contained HTML copy with inline images (1 files)
+  - m3-report.html links its images by relative path, so a copy opened alone shows no gallery. The standalone copy embeds all 43 images as WebP data URIs (2.6 MB); checked in Chromium: 43 of 43 images load, no external requests.
+- **07:56** `60f3a22` M3 final: M3 report (45 files)
+  - docs/dev/m3-report.md and the self-contained m3-report.html (theme tokens, light and dark, inline SVG of packages, crates, features and the build pipeline): packages with papers and licence checks, measured 1024/4096/16384 builds against the estimate, CI quick tier of every crate (3212 passed, 4 failed and rerun or fixed, 44 ignored), full-tier conformance of 7 changed packs (34 of 34), rule 12 of
+- **07:49** `8ced94e` M3: user approved the proposed name rows (2 files)
+  - All 7 proposed rows in docs/names.md (A9, HL15, HL10, HL13, HL2, HL19, N20) are now approved; the strict names check passes (11 of 11).
+- **07:26** `da7fa19` M3 final: fix the habitat Add row test racing the node-time row (1 files)
+  - The CI run failed add_row_in_the_habitat_table_starts_from_the_column_defaults once under load: the test clicked "Add row" after four frames, and the node-time row (HL11) and other rows that appear when the preview has run can move the table down between the frame that placed the button and the click. The test now waits for the app to be idle (settle) before the click. Passes 8 of 8 runs, also in 
+- **04:22** `366400c` M3 gaps: card preview goldens (HL19) (7 files)
+  - tests/ui/card_preview.jsonl checks the graph editor pane against per-tier dark and light goldens; handoff M3-gaps-r2-b4 records the name rows of HL15 and HL19 that still need user approval.
+- **04:15** `19f89be` M3 gaps: Render sheet UI script and handoff note (round 2, batch 1) (2 files)
+  - tests/ui/render_sheet.jsonl renders through the sheet over the N20 fixture; the note also records that the GLB mesh label (HL10) waits for the user's approval.
+- **04:06** `02f04ea` M3 gaps: Render sheet for Terrain > Render... (7 files)
+  - The action opened a 'Not available yet' toast. The shell now has a Render sheet: it lists the Camera View nodes, edits Samples, Passes and Format, picks the output folder (project folder by default) and runs the camera's Render action. Routed in dispatch::owner_panel; unit and integration tests (renders a picture).
+- **04:00** `35df02a` M3 gaps: names rows for the render node options (N20) (4 files)
+  - Proposed row for the option labels of Light Bake and Camera View, listed for user approval; names test checks every render option label has a row. HL13 rows still await the user's approval.
+- **03:41** `b4b5609` M3 gaps: record names awaiting user approval (A9, HL2) (1 files)
+  - Both gaps need the user to approve proposed names in docs/names.md; no code change.
+- **03:22** `56fb442` M3 gaps: context menus for outputs and the viewport selection, New Window re-run (8 files)
+  - HIG checklist rows 4 and 7 (A11): output thumbnails get View and Pin preview; the viewport menu adds the selection's commands and opens from the keyboard when the viewport is the focused pane; New Window reaps its child and is tested as a second process; UI script hig_context_menus.jsonl.
+- **03:15** `b40c417` M3 gaps: gpu bench always reports the longest dispatch (3 files)
+  - Seed the dispatch tracker at zero before the self-test so a self-test dispatch that is the longest no longer leaves longest_dispatch empty (flaky gpu_cli test).
+- **03:01** `c4fdcac` M3 gaps: names table for user approval (HL10, A9, HL15, HL13, HL2, HL19) (2 files)
+  - The names are in use; only the user can approve them. No code change.
+- **00:56** `0cbde11` M3 verify crosspack: open_fixture runs in the sidebar crate again (2 files)
+  - 596ccd6 made tests/ui/open_fixture.jsonl wait for the Settings panel (A11) after a click on the compute chip. The sidebar crate runs that script on its own tier-A core (terrane-panel-sidebar tests/sidebar_ui.rs), which has no Settings panel (terrane-panel-shell depends on the sidebar), so the test failed at line 63. The Settings > Performance check moves to verify_app_e2e.jsonl (full app only); op
+- **00:20** `9d40326` M3 verify crosspack: name targets for the new proposed option rows (1 files)
+  - HL10 (Output formats (new)), HL13/HL19 (Node menu items (new)) and HL2 (Preset menu (new)) added proposed option rows to docs/names.md without a target in terrane-nodes tests/names.rs, so proposed_option_rows_have_a_target failed. Output formats target the Output node; the menu rows are app commands (Target::App).
+
 ### 2026-12-22
 
+- **21:51** `82108e6` M3 verify app: Frame the graph whenever the document is replaced (3 files)
+  - The graph panel noticed a new document only by its path and name, so the same file opened again right after New (send_receive.jsonl in tier A) kept the old view, while saving under a new name or renaming reframed it. AppState now counts document replacements (document_generation) and the graph frames all nodes when it changes. Test: graph_panel the_same_document_opened_again_is_framed_and_a_rename
+- **21:34** `582d596` M3 verify contract: re-bless the N01 fixture project for the new Output params (1 files)
+  - HL1 and HL10 added splat, normal and mesh fields to ExportSettings, so ExportSettings::to_params writes five more keys and terrane-pack-basic's fixture test (built project equals the stored file) failed on HEAD. The file gains the five default values only; every golden of the test stayed bit-equal under TERRANE_BLESS=1 (no golden file changed).
+- **21:24** `dce54bc` M3 verify build: OBJ disk estimate as text, partial-block resume test, handoff (3 files)
+  - The grid-mesh disk estimate counted binary-PLY bytes (46 per vertex) for OBJ too; OBJ text measured 133, so the preflight under-counted OBJ outputs about 3x. A test resumes a journal cut inside a block. docs/dev/handoff/M3-verify-build.md lists what was checked, fixed and left to the owners (resume not bit-equal on halo layers via Step Terraces near the world border, time estimates 2-25x low, RSS 
+- **21:02** `ab38296` M3 verify build: revert the whole-block resume request (1 files)
+  - This reverts commit 43a8056. Measured afterwards: a resume after a kill inside a block still differs from the uninterrupted build in the halo layers of the canyon chain, with and without the change, so the request window was not the cause (the results depend on the engine cache's history; see the verify-build findings). The extra recompute is not worth keeping without a measured gain.
+- **20:55** `8281914` M3 verify app: region_build waits for the resumed child to exit before checking Resume (1 files)
+  - In tier A the cancelled outcome arrives a frame before the exit, so the final Resume check raced.
+- **20:51** `79cec0e` M3 verify build: CLI tests for tile sets and refused names; spec make reports each problem once (2 files)
+  - End-to-end: an Output node with the Tiles layout (16-bit PNG, 33 px tiles with shared edges) builds a tile set equal to the single file with shared borders; an Output name with '../' exits 1 before the build and writes nothing. terrane spec make printed every problem of a refused spec twice (report, then refused, which reports again).
+- **20:39** `dc76ec5` M3 verify render: smooth background below the horizon (no seam at the nadir) (2 files)
+  - Rays that miss the terrain below the horizon read the sky table's horizon row in their azimuth, so wide or steep views showed a fan of azimuths meeting at the nadir with a hard vertical seam (fov 120 render of verify-terrain-landforms). Below the horizon the background now fades by cos^2(depression) towards the horizon radiance averaged over 64 azimuths: continuous at the horizon, smooth at the na
+- **20:38** `43a8056` M3 verify build: a resume requests the whole block, as the uninterrupted build did (1 files)
+  - run_block asked only for the union of the missing tiles of a block. A node's result can depend on the request's tile set (materialised tiles cut to their readers, the Pull world-field fallback, the volume rule's coarse grid), so a resume after a kill inside a block gave other bits than an uninterrupted build. The request now always covers the block; only the missing tiles are written. Test: a jour
+- **20:38** `4e3ad81` M3 verify crosspack: split the graph context menu (1 files)
+  - Canvas::context_menu had grown to 170 lines as HL13 (replace, notes, copy and paste parameters) and HL19 (card previews) each added items (clean-code rule 3.1). Split into menu_state (MenuState), fill_menu and node_menu (the items), run_menu_item (the dispatch) and run_frame_item (frame items). Same items, labels, order and actions. clippy -D warnings and the terrane-panel-graph tests pass; no UI 
+- **20:30** `30e668a` M3 verify app: Undo back to the saved state clears the unsaved mark (4 files)
+  - HIG item 1 failed (A11 handoff): the title dot and the discard sheet stayed after every edit was undone, because dirtiness compared edit counters. Document now also compares a content fingerprint (the undo fingerprint without the viewport's camera and view settings, which it stores without an edit) with the state last loaded or saved; a recovered autosave stays unsaved. Unit tests in document.rs; 
+- **20:19** `596ccd6` M3 verify app: Update open_fixture and verify_app_e2e to the M3 library and Settings (2 files)
+  - Search 'trial blur' and 'trial noise' (basic nodes now rank first for 'blur' and 'noise'); 'colour' matches more than two nodes; the compute chip opens Settings > Performance instead of a 'Not available yet' toast.
+- **20:19** `aa99328` M3 verify app: Resume a cancelled build from the Build tab; keep the profile pop-ups in step (6 files)
+  - Plan 5 lists resume for the Build area, but the tab only said tiles were kept while Build removed the journal. A cancelled or stopped build now offers Resume (terrane build --resume into the same folder; skipped tiles in the probe). A built-in profile picked in the tab also shows in the toolbar, and a saved profile missing from the next document falls back to the toolbar's profile instead of silen
+- **20:12** `3ba2071` M3 verify crosspack: record CostModel::gpu_ns in the GPU contract (1 files)
+  - B2 added the default method CostModel::gpu_ns (gpu/cost.rs) to frozen part A of docs/gpu-contract.md without a change-log entry. A6 now lists it, and the change log has the additive entry.
+- **20:05** `29e0530` M3 verify crosspack: CLI stub test names the remaining stub (1 files)
+  - tests/cli.rs info_and_exit_codes still expected 'terrane gpu info' to be a stub naming GP6; GP6 built the command in M3, so the CI step 'test CLI binary (tests/cli.rs)' failed (exit 0, expected 1). The check now uses 'export tempestarium' (X1, still a stub).
+- **19:54** `6185fc4` M3 verify crosspack: one reader of saved build profiles (3 files)
+  - B4 (CLI) and A9 (Build tab) each defined the setting key build_profiles and each parsed the saved profiles (clean-code rule 3.1: duplication across crates that must agree). terrane_core::build::profile now holds PROFILES_SETTING and saved_profiles (profiles plus a message per skipped entry); the CLI logs the messages, the Build tab ignores them as before. Test: build::profile::tests::saved_profile
+- **19:24** `013b124` M3 verify contract: stochastic flow walks honour cancel (4 files)
+  - The random walks of the HL6 stochastic flow accumulation (Water Bodies flow map, Drainage Metrics upslope area) never read the cancel flag; at simulation resolutions of 4K they run for tens of seconds. walk_blocks now reads the flag before every source block (plan 2.9: once per chunk) and ends with Cancelled; Accumulation::run and the two nodes pass the prepare cancel handle. Test: a_set_cancel_fl
+- **19:09** `f15d09f` M3 verify crosspack: no Output-adjust group on pass-through nodes (4 files)
+  - HL18 x HL14: Send, Receive and Wire Point offered the Adjust group, but evaluation skips these nodes (graph::links), so the group changed the node's own view and never the nodes after it. They now set output_adjust: false (a group left in a file has no effect anywhere); change log row 15 of the node contract names them. Test: terrane-pack-basic tests/pass_through_adjust.rs (both cases fail before 
+- **19:05** `927e50f` M3 verify build: write the Tiles layout and colour TIFF, refuse names with folders, preflight for relative output folders (4 files)
+  - The build refused every Output node with the Tiles layout although B3's tile-set writer exists; it is now wired in (StoreSource from the scratch store, pool and IO threads of the build), with a reassembly test. Colour TIFF (offered by the node) is written as RGBA8. An Output name or naming pattern with '/' or '..' wrote files outside the output folder and then failed at the manifest; it is refused
+- **19:01** `1edc0c4` M3 verify crosspack: node notes survive the graph spec (2 files)
+  - HL16's spec predates HL13's NodeDoc::note: a project turned into a spec and back lost every note silently, and same_graph did not compare notes. The spec gets an indented line note "text" (JSON string, read before the = test so a note may hold =), same_graph compares notes, docs/dev/graph-spec.md lists the line. Test: project::spec::tests::a_node_note_survives_the_spec.
+- **18:04** `b39177d` M3 verify crosspack: rustfmt of two committed files (2 files)
+  - cargo fmt --check failed on crates/terrane-core/src/ops/laplace.rs (a test) and crates/terrane-nodes/tests/output_adjust.rs; formatting only.
+- **17:54** `6bd3555` M3 HL28: Drag-to-create registry sweep test (5 files)
+  - Sweep over every port of every node type: quick-add offers exactly the nodes that fit the wire without a Convert node, sorted, and auto-connect follows one fixed rank rule; planted wrong offers and wires fail the checks. UI script quick_add_drop.jsonl (tiers A and B) and handoff note.
+- **17:49** `4120cb4` M3 HL19: Previews on node cards (12 files)
+  - Card preview check item and five modes (Grey, Color ramp, Hillshade, Histogram, Slope and elevation with the hypsometric curve) in the card menu, stored as the document setting graph.card_previews. Pictures of 128 px come from a background job at the 256 px rung (cache hits on the viewed path), cancelled on each edit; cards with a preview are taller everywhere their rectangle is used. Tests, 60-ca
+- **17:49** `4ded36b` M3 HL2: Per-node presets (14 files)
+  - Presets menu on the inspector's Node tab: built-in and user presets (*.tpreset.json), apply as one undo step with a notice for skipped parameters, Save as preset, Delete preset, Show folder. Three built-in Noise presets. UI script node_presets (tiers A and B). Fix: the Output node's Layout uses a drop-down (five segments overflowed the inspector).
+- **17:06** `845cdc5` M3 HL13: Replace node, copy and paste all parameters, node notes (14 files)
+  - Replace with... changes a node's type in one undo step and keeps every link that still fits; Copy/Paste parameters between nodes of one type (another type is refused with a message); NodeDoc::note with a serde default, written only when set, so old files save unchanged. UI script steps in graph_edit_undo.jsonl pass in tiers A and B.
+- **16:59** `4afd3ae` M3 HL12: UI script, fixture and handoff (4 files)
+  - tests/ui/range_histogram.jsonl passes in tier A and B; threads.md lists the terrane-histogram thread.
+- **16:56** `b0d0c2c` M3 HL12: Histogram behind range sliders (13 files)
+  - Remap, Clamp and Band Select draw the histogram of their input heights above their Low and High sliders. The histogram is made on a background thread from the preview at the viewed rung and hidden when no preview passes through the node. New kit widget range_histogram; inspector module input_histogram.
+- **16:35** `49198a3` M3 HL22: Gabor, Phasor and Wavelet noise kinds (9 files)
+  - Three CPU-only kinds of basic.noise: sparse Gabor convolution (Lagae et al. 2009), phasor stripes (Tricard et al. 2019) and wavelet noise (Cook and DeRose 2005), with new parameters Direction, Anisotropy and Bandwidth. Spectrum tests for the band limits; old kinds and goldens unchanged; GPU kernel declines the new kinds. Fixture tests/fixtures/m3/HL22.terrane, docs and handoff.
+- **16:34** `dac8969` M3 A11: Settings, help windows, Issues popover and HIG pass (25 files)
+  - Settings (Appearance, Performance with threads, compute, GPU adapter, budget, self-test and benchmark, Shortcuts), node reference and About windows, Issues popover from the status bar, four UI scripts with light and dark goldens, HIG checklist in the handoff note.
+- **16:31** `361e0c9` M3 HL21: Gradient Blend and Cliff Boost nodes (7 files)
+  - Poisson image editing (Perez, Gangnet and Blake 2003) solved at S with ops::laplace, which gains solve_poisson (right-hand side, pure Neumann case, difference-form residual) and divergence; solve keeps its bits. Gradient Blend joins two terrains by a mask with no step at the seam; Cliff Boost multiplies slopes above a threshold by a gain and rebuilds the terrain. Fixture tests/fixtures/m3/HL21.ter
+- **16:09** `da7dccd` M3 HL16: Compact graph spec for scripts (7 files)
+  - terrane spec from|validate|make: a line-based text form of a project graph (nodes, parameters, links), validated against the registry with line-numbered problems, made into a project with a tidy layout. Every fixture project round-trips to an equal graph. Docs: docs/dev/graph-spec.md.
+- **15:42** `15c4f63` M3 HL5: Random receivers per iteration in the stream-power solve (6 files)
+  - Hydraulic Erosion option Routing: Single receiver (default, old bits) or Random per iteration (Schott et al. 2023): every iteration but the last of a level draws one lower receiver per cell with MFD weights, hashed on world cell, level and iteration; finer levels choose inside the inherited corridor. Tests: MFD mean on a cone, shorter straight runs, threads, tiles (rule 3b), fixture tests/fixtures
+- **15:40** `b3b919f` M3 HL15: Seed variants in one build (11 files)
+  - terrane build --variants N [--vary NODE]: one folder per variant with outputs, manifest and a project copy with the variant's seeds (hash of seed and index); a top manifest; resume skips finished variants. Build tab: Variants field and variant progress; UI script variants_build.jsonl.
+- **15:31** `8c148c0` M3 HL10: handoff, measured triangle counts (2 files)
+  - Canyon chain at 1024 and 4096 with the shared budget; stand-in counts at 1024-4096.
+- **15:22** `c429c56` M3 HL10: Adaptive mesh and GLB export (11 files)
+  - Output layout Adaptive mesh (greedy insertion after Garland and Heckbert 1995, Delaunay, exact integer predicates, deterministic ties), tiles that share border vertices exactly, triangle budget shared over tiles in two passes, GLB writer (gltf crate) and OBJ with normals, UVs and an optional colour texture. Format GLB mesh (proposed name).
+- **15:15** `d6010bd` M3 HL20: Seamless Tile node (6 files)
+  - compose.seamless_tile (Global): makes any field tile in x and y by blending it with copies moved by half the world; Cross-fade or Best cut (minimum-error closed cut, Efros and Freeman 2001) found in prepare at S. Harness runs per mode, unit tests, docs, fixture, handoff note.
+- **14:51** `2ac9592` M3 GP6: CLI gpu commands and the user's GPU benchmark (12 files)
+  - terrane gpu info (adapters, chosen adapter, limits, heaps, features, budget, stored state), gpu selftest (fresh GP2 self-test, stored), gpu bench (self-test, per-kernel calibration at 1K/2K/4K, transfers, longest dispatch, tiled build on both backends, thread scaling; terrane-gpu-report.json/.md; calibration and benchmark mark stored only on hardware adapters). User guide docs/perf/gpu/README.md, 
+- **14:17** `7f77b7e` M3 HL6: source blocks grow with the grid (4 files)
+  - The default stochastic source block is side/256 px (at least 4), so large simulation grids keep about 262 000 walks: Water Bodies at S 4506 went from 370 s to well under 100 s. Handoff with measured speeds and the images looked at.
+- **14:16** `0d60ec2` M3 HL18: UI script waits for the undo preview; handoff results (2 files)
+- **14:07** `7fc75a4` M3 HL1: Splat map and normal map export (9 files)
+  - Output layouts Splat RGBA (Unity/Unreal/Godot file sets, largest-remainder quantisation summing to 255/65535, float sums within 1e-6, JSON sidecar) and Normal map (central differences, strength, OpenGL/DirectX green, 8/16-bit) in build/export_splat.rs; variadic Layers input on basic.output; linear PNGs without colour-space chunks; build wiring in export/plan/driver.
+- **13:55** `8c12a04` M3 HL18: Output-adjust group (pointwise only) (23 files)
+  - Optional framework group fx.adjust.* (invert, gain, gamma, remap, clamp, mix with input) applied by the evaluator to a node's first height output after eval and before the mask blend; part of the cache key only when set, so default results and keys stay bit-equal. Additive contract change (NodeSpec::output_adjust, change log row 15); off on the nine volume-rule nodes. Collapsed Adjust section in t
+- **13:47** `8f2ec89` M3 HL6: Stochastic flow accumulation (11 files)
+  - ops::flow::stochastic: MFD-weighted random walks from world-aligned source blocks, fixed-point atomic sums (same bits for any thread count and tiling), mean equal to MFD accumulation. Licence check of erosiv/geotransport (MIT) and paper venue recorded first. Flow accumulation option (Routed default, Stochastic) in Water Bodies and Drainage Metrics; bench row; fixture; handoff.
+- **13:25** `e7e4896` M3 N20: Pack render (Light Bake, Camera View), terrane render and palette extract (17 files)
+  - Light Bake bakes direct, sky and bounce light with the terrane-light kernels (far field, rule 3b at 4/255); Camera View passes height and colour through and its Render action writes all passes as 16-bit PNG and EXR. terrane render runs a camera from the CLI; terrane palette extract writes .tpal.json files. Fixture tests/fixtures/m3/N20.terrane, docs/nodes/render.md, handoff note.
+- **13:14** `1580791` M3 HL8: Dendritic Noise kind (7 files)
+  - New Noise kind Dendritic (after Gaillard et al. 2019, Dendry): branching valleys or ridges from a multi-level network of downhill links and attachments to coarser links; pointwise, tiles bit-equal, CPU only (GPU kernel declines it). New Bool parameter Ridges. Old kinds keep their bits.
+- **13:05** `730d5fc` M3 A9: Build tab and build child runner (19 files)
+  - Inspector Build tab: profile editor (threads, compute, low priority, on GPU failure), area map for a region, estimates from terrane plan, notices with per-node backends, child runner with thread/compute/GPU/budget split, tile grid, cancel via SIGINT, log, open folder. App previews with one thread while a child builds. Panel::tick hook, CLI start event carries region_px. UI script tests/ui/region_b
+- **12:11** `8a951ad` M3 HL7: Branching Gullies node (10 files)
+  - Multi-octave procedural erosion filter in the rock pack: phasor-noise gully stripes (Tricard et al. 2019) oriented along the accumulated gradient, so finer gullies branch off coarser ones. Licence check of the reference shader recorded first (unclear, so paper only). Conformance quick and full, goldens, docs, fixture.
+- **11:58** `a94d2fa` M3 HL3: Coastline Shaper node (6 files)
+  - New node water.coastline_shaper: Shore profile (Dean 1977 equilibrium shoreface, shelf blend, berm, cut-only scarp that sets cliffs back, after Bruun 1954) and Smooth shore, from the banded signed distance to the waterline; exposure input widens beaches; outputs height, shoreline, beach. Conformance quick and full tier, Dean within 1 %, cliff scarp test, tile test, docs, fixture tests/fixtures/m3/
+- **11:41** `92837d8` M3 HL17: Talus-limited fill operation (eikonal) (5 files)
+  - ops::talus_fill: fast marching (Sethian 1996) with fixed tie-breaks, reach cap, upward/downward growth; tests for the cone error, cap, threads; bench row in benches/ops.rs.
+- **11:39** `2a4a98f` M3 HL14: Switch, Wire Point, Send and Receive nodes (17 files)
+  - Four pass-through nodes in the basic pack. Send/Receive link by channel name; the graph treats the link as a real edge (loops refused on connect, channel change and Send removal) and the evaluation snapshot skips pass-through nodes, so cache keys equal a direct wire. Switch plans only the picked input. Graph panel draws the channel and a dashed link; fixture, UI script, handoff.
+- **11:30** `c5a0c53` M3 B4: CLI build, plan, bench, convert and cache (11 files)
+  - terrane build (profiles, overrides, resume, force, memory budget, JSON progress, SIGINT cancel, exit codes 0/1/2/3, Auto-after-benchmark rule), plan (tiles, bytes, scratch, seconds, backends, threads, uncalibrated GPU label), bench (per node on CPU and GPU), convert (formats and tile sets through B3 writers), cache info/clear. End-to-end tests in tests/build_cli.rs; signal-hook added for safe sign
+- **11:19** `52dc7c1` M3 HL9: Point Stamp node (6 files)
+  - New node compose.point_stamp: stamps a crater, cone, dome, island or a wired shape at points, along a path or at its own Poisson scatter; Max (order independent) or Add (fixed order). Harness runs, docs, fixture project and handoff note.
+- **10:42** `96648a8` M3 HL4: Uplift-driven mountain growth in Hydraulic Erosion (8 files)
+  - Optional Uplift mask input with Uplift rate (m/yr) and Duration (years) in Hydraulic Erosion: every solve step raises the land by U dt before the implicit stream-power step (Braun and Willett 2013), outlets stay the base level. Without the input results are bit-equal. Steady slope-area test, thread and default-bits tests, HL4 fixture and golden, docs and handoff note.
+- **10:39** `116367b` M3 B2: handoff, real-chain build tests (3 files)
+  - Kill/resume, cancel latency, size and tiled-vs-direct measurements on the m2 chains; prepare counter in the build report; handoff note.
+- **09:56** `f1d852e` M3 GP5: GPU kernel horizon scan (Occlusion) (8 files)
+  - WGSL horizon scan for datamaps.occlusion: host-built max pyramids and tables from terrane-light, far field from ctx.coarse, dispatch by row band and azimuth, half resolution with depth-aware upsampling. Rule 12 full tier and rule 3b on the GPU path pass on lavapipe (bit-equal to the CPU there). GPU contract part B frozen.
+- **09:33** `321eb9f` M3 HL11: Per-node time in the UI (8 files)
+  - Engine bridge keeps per node the compute time of the last computing preview rung, its resolution and run/error counts. Node cards show a time badge (Node time), the inspector a Last run row, the Outline a stable Sort by time. UI script tests/ui/node_time.jsonl passes in tiers A and B.
+- **09:02** `901845a` M3 B2: Build planner, driver, journal, estimate and export (10 files)
+  - Profiles, plan (tiles, blocks, node classes, halos, materialisation, backends, estimate), journal with resume, driver with cancel and GPU failure rules, export of Output nodes. Real-chain tests in terrane-nodes/tests/build.rs.
+- **08:59** `d01dc4c` M3 L2: rustfmt of the review test (1 files)
+  - Formatting only.
+- **08:58** `08b9cea` M3 L2: Bake and camera render kernels (7 files)
+  - Texture-space Light Bake (direct, sky with bent normal, one or two horizon-gathered bounces, half-resolution bounce), CPU camera ray-marcher (max-pyramid picks, water with Fresnel and absorption, aerial perspective, height fog with optional light-shaft march, 1/4/16 samples), pass buffers, tone map with dither. Tiles bit-equal to the direct bake; golden test scene.
+- **08:29** `fc382d5` M3 B3: Tiled export (2 files)
+  - Tile sets (any tile size, shared edge, rows from the south, naming templates and presets), single files up to the format caps (PNG streamed by bands, TIFF/BigTIFF and raw r16/r32 written at file offsets in any order, EXR and WebP whole), manifest entries with blake3 and tile placement. Encoding in the evaluation pool, writes on the IO threads. Tests: reassembled tiles equal the single file for 13 
+- **08:55** `5d39d8a` Merge plan update: M2.5 merged, M3 active (#6) (0 files)
+  - Plan: M2.5 is built and merged; M3 is active
 - **07:54** `b9c366b` M2.5 report: header says built and merged (1 files)
 - **07:54** `79b4719` Plan: M2.5 is built and merged; M3 is active (4 files)
   - PLAN.md, plan.json and plan.html: M2.5 merged by PR #5 (merge 5dcad3b, 2026-12-21), report docs/dev/m25-report.md. All 16 M2.5 packages are done, each with its deviations in its statusNote. Gate HG2 approved on 2026-12-21; decision 17 answered. Numbers after the clean-code work: 2571 passed, 0 failed, 30 ignored; full-tier conformance 30 of 30 in 6 packs; rule 12 3 of 3. M3 is active; M4 and M5 st

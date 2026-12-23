@@ -1,0 +1,40 @@
+# HL11 per-node time: after an evaluation each computed node card shows its time and run count
+# ("Node time" badge, pane editor), the inspector's Node tab shows the "Last run" row with the
+# preview rung and the session counts (/panels/inspector/timing), and the Outline sorts by time
+# (/panels/sidebar/outline/sort, order). Runs in tier A (terrane-app --offscreen) and tier B (the
+# window under xvfb-run); screenshots in dark and light theme.
+{"caption": "Open the water fixture and view Water Bodies", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N12.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 9}}
+{"action": "graph.select", "args": {"nodes": [9]}}
+{"action": "window.node_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"caption": "Cards show the time and run count of the last preview rung", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/graph/drawn/text", "eq": true}, {"target": {"label": "Node time", "role": "label", "pane": "editor"}, "exists": true}]}}
+{"caption": "The inspector names the rung and counts runs and errors", "seconds": 2}
+{"wait": {"until": {"state": "/panels/inspector/timing/runs", "ge": 1}}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/inspector/node", "eq": 9}, {"state": "/panels/inspector/timing/errors", "eq": 0}, {"state": "/panels/inspector/timing/res", "ge": 256}, {"state": "/panels/inspector/timing/detail", "contains": "px preview"}, {"target": {"label": "Last run", "role": "label"}, "exists": true}]}}
+{"caption": "The Outline sorts by time, slowest first", "seconds": 2}
+{"click": {"label": "Outline", "role": "tab"}}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "outline"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/sidebar/outline/sort", "eq": "Position"}, {"state": "/panels/sidebar/outline/shown", "eq": 11}]}}
+{"click": {"label": "Time", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/sidebar/outline/sort", "eq": "Time"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "node_time_dark.png"}
+{"dump_ui": "node_time_dark.json"}
+{"caption": "A cached evaluation keeps the times and the order", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 0}}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "graph.view_node", "args": {"node": 9}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/sidebar/outline/sort", "eq": "Time"}, {"state": "/panels/inspector/timing/runs", "ge": 1}]}}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "node_time_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}

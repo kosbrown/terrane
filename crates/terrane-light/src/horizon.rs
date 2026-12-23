@@ -1,8 +1,9 @@
 //! Horizon scan: ambient occlusion, sky visibility, bent normal and horizon angles (plan 2.6).
 //!
-//! Owner: L1. The planned WGSL kernel (GP5) will copy the step pattern ([`STEPS`]) and the
-//! direction rotation ([`ROTATION_4X4`], [`direction`]) from this file; both are described here
-//! once.
+//! Owner: L1. The WGSL kernel of GP5 (`terrane_gpu_kernels::horizon`) builds its tables from
+//! the public items of this file ([`STEPS`], [`steps_upto`], [`direction_tables`],
+//! [`coarse_levels`], [`coarse_factor`], [`BLUR_TAPS`], [`DEPTH_SIGMA_SAMPLES`]); the method is
+//! described here once.
 //!
 //! # Method
 //!
@@ -550,7 +551,7 @@ impl<'a> Scanner<'a> {
 /// Near directions, far directions and the nearest far direction of each near one, for each of
 /// the 16 rotations of [`ROTATION_4X4`].
 #[allow(clippy::type_complexity)]
-fn direction_tables(
+pub fn direction_tables(
     near_n: usize,
 ) -> (Vec<Vec<[f32; 2]>>, Vec<[[f32; 2]; FAR_DIRS]>, Vec<Vec<u8>>) {
     let mut near_dirs = Vec::with_capacity(16);
@@ -585,7 +586,7 @@ fn direction_tables(
 /// The coarse pyramid level read by each fine step level: the largest level `m` whose cell
 /// (`factor << m` fine pixels) still fits in the step's cell; `None` (bilinear on coarse level 0)
 /// where the step's cell is smaller than one coarse pixel, or without a coarse field.
-fn coarse_levels(factor: Option<i64>) -> [Option<usize>; 16] {
+pub fn coarse_levels(factor: Option<i64>) -> [Option<usize>; 16] {
     let mut coarse_level = [None; 16];
     if let Some(f) = factor {
         for (l, cl) in coarse_level.iter_mut().enumerate() {
@@ -620,7 +621,8 @@ fn ifloor(x: f32) -> i64 {
     if (t as f32) > x { t - 1 } else { t }
 }
 
-fn steps_upto(r: f32) -> usize {
+/// The number of [`STEPS`] whose distance is at most `r` base pixels.
+pub fn steps_upto(r: f32) -> usize {
     STEPS.iter().take_while(|s| s.dist_px <= r).count()
 }
 
@@ -628,12 +630,12 @@ fn steps_upto(r: f32) -> usize {
 const RATIO_TOL: f64 = 1e-9;
 /// Depth sigma of the depth-aware blur and upsampling, in sample spacings: the weight of a
 /// neighbour falls to 1/2 at a height step of this many sample spacings (in metres).
-const DEPTH_SIGMA_SAMPLES: f64 = 2.0;
+pub const DEPTH_SIGMA_SAMPLES: f64 = 2.0;
 /// Per-axis weights of the 5 x 5 blur: a 5-tap tent with half weight at the rim, which averages
 /// the 4 x 4 rotation pattern exactly.
-const BLUR_TAPS: [f32; 5] = [0.5, 1.0, 1.0, 1.0, 0.5];
+pub const BLUR_TAPS: [f32; 5] = [0.5, 1.0, 1.0, 1.0, 0.5];
 /// Half width of the blur in samples.
-const BLUR_RADIUS: i64 = 2;
+pub const BLUR_RADIUS: i64 = 2;
 /// A bent normal shorter than this has no direction; the output is straight up.
 const MIN_NORMAL_LEN: f32 = 1e-12;
 
@@ -798,7 +800,7 @@ pub fn horizon_scan(
 }
 
 /// The coarse field with its pixel size as a whole multiple of the fine pixel size `px`.
-fn coarse_factor(
+pub fn coarse_factor(
     coarse: Option<&CoarseHeights>,
     px: f64,
 ) -> Result<Option<(&CoarseHeights, i64)>, NodeError> {

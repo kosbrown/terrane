@@ -1,0 +1,56 @@
+# HL18 Output-adjust group: the Node tab of a node with a height output has a collapsed "Adjust"
+# section (/panels/inspector/adjust: shown, open, active, rows, values). Opening it shows invert,
+# gain, gamma, remap, clamp and, on a node with a height input, "Mix with input"; a source node
+# has no mix row; a volume-rule Surface node (Step Terraces) has no group. Turning Invert on
+# changes the viewed terrain and is one undo step. Runs in tier A (terrane-app --offscreen) and
+# tier B (the window under xvfb-run); screenshots in dark and light theme.
+{"caption": "Open the HL18 fixture and view the Blur node", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/HL18.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 1}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "window.node_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.blur"}}, "timeout": 10}
+{"caption": "The Adjust group starts collapsed", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/inspector/adjust/shown", "eq": true}, {"state": "/panels/inspector/adjust/open", "eq": false}, {"state": "/panels/inspector/adjust/active", "eq": false}, {"state": "/panels/inspector/adjust/rows/6", "eq": "fx.adjust.mix"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "output_adjust_collapsed.png"}
+{"caption": "Open it: seven rows on a node with a height input", "seconds": 2}
+{"click": {"label": "Adjust", "role": "disclosure"}}
+{"wait": {"until": {"state": "/panels/inspector/adjust/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"target": {"label": "Invert", "role": "toggle"}, "exists": true}, {"target": {"label": "Mix with input", "role": "label"}, "exists": true}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "output_adjust_open_dark.png"}
+{"caption": "Invert turns the terrain upside down", "seconds": 2}
+{"click": {"label": "Invert", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/inspector/adjust/active", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/inspector/adjust/values/fx.adjust.invert/v", "eq": true}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"screenshot": "output_adjust_inverted_dark.png"}
+{"dump_ui": "output_adjust_inverted_dark.json"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "output_adjust_inverted_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"caption": "Undo restores the node's own result", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/inspector/adjust/active", "eq": false}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 30}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "output_adjust_undone.png"}
+{"dump_ui": "output_adjust_undone.json"}
+{"caption": "A source node has no mix row", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.noise"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/inspector/adjust/shown", "eq": true}, {"state": "/panels/inspector/adjust/rows/5", "eq": "fx.adjust.clamp"}, {"state": "/panels/inspector/adjust/rows/6", "exists": false}]}}
+{"caption": "A volume-rule Surface node has no Adjust group", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "surface.step_terraces"}}, "timeout": 10}
+{"assert": {"state": "/panels/inspector/adjust/shown", "eq": false}}
+{"wait": {"frames": 3}}
+{"screenshot": "output_adjust_volume_node.png"}

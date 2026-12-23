@@ -4,7 +4,7 @@
 //! Canvas units are pixels at 100 % zoom; `NodeDoc::pos` is the top-left corner of a card.
 
 use terrane_core::data::{Connect, PortKind};
-use terrane_core::graph::NodeDoc;
+use terrane_core::graph::{NodeDoc, links};
 use terrane_core::spec::{NodeSpec, framework::FX_MASK};
 use terrane_ui_kit::tokens::{Category, DataKind, Tokens};
 
@@ -60,11 +60,13 @@ pub struct PortInfo {
     pub framework: bool,
 }
 
-/// The inputs a card shows: the spec's inputs, then `fx.mask` for a maskable node.
+/// The inputs a card shows: the spec's inputs (without the hidden input of a Receive node,
+/// HL14), then `fx.mask` for a maskable node.
 pub fn inputs(spec: &NodeSpec) -> Vec<PortInfo> {
     let mut v: Vec<PortInfo> = spec
         .inputs
         .iter()
+        .filter(|i| !links::is_hidden_input(spec.type_id, i.id))
         .map(|i| PortInfo {
             id: i.id,
             label: i.label,

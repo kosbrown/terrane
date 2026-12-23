@@ -22,6 +22,15 @@
 //!    `n = DampedPlan::new(&plan, Ridged | Turbulence).eval(w)`; `exponential`:
 //!    `n = ExponentialPlan::new(&plan).eval(w)` (the basis parameter is not used); `u = 0.5 n + 0.5`.
 //!    These kinds and the exact edge run on the CPU only (the GPU kernel declines them).
+//!    Kind `dendritic` (HL8): `u = DendriticPlan::new(key, period, min(octaves, 6), roughness,
+//!    ridges).eval(w)` (`crate::dendritic`: the distance to a branching network of downhill
+//!    links, after Gaillard et al. 2019, "Dendry"); basis and lacunarity are not used. CPU only.
+//!    Kinds of HL22, from the same `Fbm` plan (keys, frequencies, offsets, amplitudes; the
+//!    basis is not used): `gabor`: `n = GaborPlan::new(&plan, shape).eval(w)` (Lagae et al.
+//!    2009); `phasor`: `n = PhasorPlan::new(&plan, shape).eval(w)` (Tricard et al. 2019), with
+//!    `shape = WaveShape::new(direction, anisotropy, bandwidth)`; `wavelet`:
+//!    `n = WaveletPlan::new(&plan, tile).eval(w)` with `tile = WaveletTile::new(key)` (Cook and
+//!    DeRose 2005; built once per settings); `u = 0.5 n + 0.5`. CPU only.
 //! 4. `height = base + amplitude * u` (f32, this order).
 //!
 //! Octave fade (HR7, parameter `octave_fade`, off by default): before step 3 the plan of the
@@ -35,8 +44,11 @@
 //!
 //! The many-positions paths (`FbmPlan::eval_many`, `cellular2_many`, `Warp::apply_many`) give
 //! the same bits as the per-position forms, row by row through `ops::par`; tiles equal the whole.
+//! The dendritic kind keeps one `DendriticCache` per band of rows (no effect on the bits).
 
 use crate::common::{metres, number};
+use crate::dendritic::{DendriticCache, DendriticPlan, MAX_LEVELS};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
@@ -47,9 +59,13 @@ use terrane_core::noise::cellular::{CellSample, cellular2_many, edge_distance2_m
 use terrane_core::noise::damped::{DampedForm, DampedPlan};
 use terrane_core::noise::exponential::ExponentialPlan;
 use terrane_core::noise::fbm::{Basis, Fbm, FbmMode, FbmPlan, render_many};
+use terrane_core::noise::gabor::{GaborPlan, MAX_BANDWIDTH, MIN_BANDWIDTH, WaveShape};
+use terrane_core::noise::phasor::PhasorPlan;
 use terrane_core::noise::value::{Freq, Grid, NoiseKey, WPos};
 use terrane_core::noise::warp::Warp;
+use terrane_core::noise::wavelet::{WaveletPlan, WaveletTile};
 use terrane_core::ops::hash::combine_seeds;
+use terrane_core::ops::par;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::Region;
 use terrane_core::spec::{Locality, NodeCost, NodeSpec, OutputSpec};
@@ -69,6 +85,12 @@ pub const CELL_F2_SCALE: f32 = 0.625;
 /// values alike while the centres of large cells (distance above 2/3) rarely reach the clamp at
 /// 1: 0.03% of the pixels of the 1024 px fixture render, against 1.1% with 2.
 pub const EXACT_EDGE_SCALE: f32 = 1.5;
+/// Default Anisotropy of the wave kinds (HL22): stripes that keep to the direction within
+/// +-18 degrees, so they read as one grain but still wander.
+pub const DEFAULT_ANISOTROPY: f32 = 0.8;
+/// Default Bandwidth of the wave kinds (HL22): wave trains about two periods long either side
+/// of each impulse (bell radius `period / 0.5`).
+pub const DEFAULT_BANDWIDTH: f32 = 0.5;
 
 const KINDS: &[(&str, &str)] = &[
     ("fbm", "fBm"),
@@ -78,6 +100,10 @@ const KINDS: &[(&str, &str)] = &[
     ("damped_ridged", "Damped ridged"),
     ("damped_turbulence", "Damped turbulence"),
     ("exponential", "Exponential"),
+    ("dendritic", "Dendritic"),
+    ("gabor", "Gabor"),
+    ("phasor", "Phasor"),
+    ("wavelet", "Wavelet"),
 ];
 const BASES: &[(&str, &str)] = &[
     ("gradient", "Gradient"),
@@ -99,7 +125,45 @@ const NOT_EXPONENTIAL: Cond = Cond::IsNot {
     param: "kind",
     value: CondValue::Enum("exponential"),
 };
-const HAS_BASIS: Cond = Cond::All(&[NOT_CELLULAR, NOT_EXPONENTIAL]);
+const NOT_DENDRITIC: Cond = Cond::IsNot {
+    param: "kind",
+    value: CondValue::Enum("dendritic"),
+};
+const DENDRITIC: Cond = Cond::Is {
+    param: "kind",
+    value: CondValue::Enum("dendritic"),
+};
+/// The kinds of oriented waves (HL22), which read Direction, Anisotropy and Bandwidth.
+const WAVES: Cond = Cond::Any(&[
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("gabor"),
+    },
+    Cond::Is {
+        param: "kind",
+        value: CondValue::Enum("phasor"),
+    },
+]);
+/// The kinds whose sums use a basis noise (not cellular, exponential, dendritic or HL22's).
+const HAS_BASIS: Cond = Cond::All(&[
+    NOT_CELLULAR,
+    NOT_EXPONENTIAL,
+    NOT_DENDRITIC,
+    Cond::IsNot {
+        param: "kind",
+        value: CondValue::Enum("gabor"),
+    },
+    Cond::IsNot {
+        param: "kind",
+        value: CondValue::Enum("phasor"),
+    },
+    Cond::IsNot {
+        param: "kind",
+        value: CondValue::Enum("wavelet"),
+    },
+]);
+/// The kinds whose octaves shrink by the lacunarity (the dendritic levels halve).
+const HAS_LACUNARITY: Cond = Cond::All(&[NOT_CELLULAR, NOT_DENDRITIC]);
 const CELLULAR: Cond = Cond::Is {
     param: "kind",
     value: CondValue::Enum("cellular"),
@@ -135,7 +199,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .help("fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and sharp valleys. Cellular gives cells around random points. Damped ridged gives sharp crests with smooth valleys and clean steep flanks. Damped turbulence gives round hills whose fine detail fades and bends on steep slopes. Exponential gives many gentle slopes and a few steep ones, as in real terrain. The last three run on the CPU only."),
+    .help("fBm gives rolling hills. Ridged gives sharp crests. Billow gives round hills and sharp valleys. Cellular gives cells around random points. Damped ridged gives sharp crests with smooth valleys and clean steep flanks. Damped turbulence gives round hills whose fine detail fades and bends on steep slopes. Exponential gives many gentle slopes and a few steep ones, as in real terrain. Dendritic gives branching valleys like a river network, or branching ridges. Gabor gives noise made of short waves, in stripes along one direction or turned every way. Phasor gives even stripes that bend, end and fork, like dunes, wind streaks or layered rock. Wavelet gives hills like fBm whose layers of detail stay apart, so fine detail stays crisp. Damped ridged, Damped turbulence, Exponential, Dendritic, Gabor, Phasor and Wavelet run on the CPU only."),
     ParamSpec::new(
         "basis",
         "Basis",
@@ -172,14 +236,35 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .visible_when(NOT_CELLULAR)
-    .help("Number of layers of detail. Each one is smaller than the last. More octaves cost more time."),
+    .help("Number of layers of detail. Each one is smaller than the last. More octaves cost more time. Dendritic uses at most 6: each one adds side branches half as far apart."),
     ParamSpec::float("lacunarity", "Lacunarity", 1.5, 4.0, 2.0)
-        .visible_when(NOT_CELLULAR)
+        .visible_when(HAS_LACUNARITY)
         .help("How much smaller each octave is than the one before."),
     ParamSpec::float("roughness", "Roughness", 0.0, 1.0, 0.5)
         .visible_when(NOT_CELLULAR)
         .mutation(0.2)
-        .help("How strong each octave is against the one before. High values give rough ground."),
+        .help("How strong each octave is against the one before. High values give rough ground. For Dendritic: how deep the side branches are against the main valleys."),
+    ParamSpec::new("ridges", "Ridges", ParamKind::Bool { default: false })
+        .visible_when(DENDRITIC)
+        .help("Turns the branching valleys into branching ridges."),
+    ParamSpec::new("direction", "Direction", ParamKind::Angle { default: 0.0 })
+        .visible_when(WAVES)
+        .mutation(0.2)
+        .help("The direction the stripes run along, in degrees clockwise from north."),
+    ParamSpec::float("anisotropy", "Anisotropy", 0.0, 1.0, DEFAULT_ANISOTROPY as f64)
+        .visible_when(WAVES)
+        .mutation(0.2)
+        .help("How closely the stripes keep to the Direction. 1 gives parallel stripes. 0 turns them every way, like a maze or a fingerprint."),
+    ParamSpec::float(
+        "bandwidth",
+        "Bandwidth",
+        MIN_BANDWIDTH as f64,
+        MAX_BANDWIDTH as f64,
+        DEFAULT_BANDWIDTH as f64,
+    )
+    .visible_when(WAVES)
+    .mutation(0.2)
+    .help("How short each train of waves is. Low values give long, regular stripes. High values give short, patchy waves."),
     ParamSpec::new(
         "octave_fade",
         "Octave Fade",
@@ -250,6 +335,14 @@ pub enum NoiseKind {
     DampedRidged,
     DampedTurbulence,
     Exponential,
+    /// Branching valleys or ridges (HL8).
+    Dendritic,
+    /// Sparse convolution of oriented Gabor kernels (HL22).
+    Gabor,
+    /// Even-contrast stripes from the phase of a complex Gabor noise (HL22).
+    Phasor,
+    /// Band-limited wavelet noise octaves (HL22).
+    Wavelet,
 }
 
 impl NoiseKind {
@@ -263,11 +356,17 @@ impl NoiseKind {
         )
     }
 
-    /// True for the kinds of HR12, which the GPU kernel declines.
+    /// True for the kinds of HR12, HL8 and HL22, which the GPU kernel declines.
     pub fn is_cpu_only(self) -> bool {
         matches!(
             self,
-            NoiseKind::DampedRidged | NoiseKind::DampedTurbulence | NoiseKind::Exponential
+            NoiseKind::DampedRidged
+                | NoiseKind::DampedTurbulence
+                | NoiseKind::Exponential
+                | NoiseKind::Dendritic
+                | NoiseKind::Gabor
+                | NoiseKind::Phasor
+                | NoiseKind::Wavelet
         )
     }
 }
@@ -288,6 +387,9 @@ pub enum SumPlan {
     Fbm(FbmPlan),
     Damped(DampedPlan),
     Exponential(ExponentialPlan),
+    Gabor(GaborPlan),
+    Phasor(PhasorPlan),
+    Wavelet(WaveletPlan),
 }
 
 impl SumPlan {
@@ -297,6 +399,9 @@ impl SumPlan {
             SumPlan::Fbm(p) => p.eval(w),
             SumPlan::Damped(p) => p.eval(w),
             SumPlan::Exponential(p) => p.eval(w),
+            SumPlan::Gabor(p) => p.eval(w),
+            SumPlan::Phasor(p) => p.eval(w),
+            SumPlan::Wavelet(p) => p.eval(w),
         }
     }
 
@@ -306,6 +411,9 @@ impl SumPlan {
             SumPlan::Fbm(p) => p.eval_many(ps, out),
             SumPlan::Damped(p) => p.eval_many(ps, out),
             SumPlan::Exponential(p) => p.eval_many(ps, out),
+            SumPlan::Gabor(p) => p.eval_many(ps, out),
+            SumPlan::Phasor(p) => p.eval_many(ps, out),
+            SumPlan::Wavelet(p) => p.eval_many(ps, out),
         }
     }
 }
@@ -324,6 +432,12 @@ pub struct NoiseSettings {
     pub base: f32,
     /// Fade out the octaves shorter than a few pixels of the request (HR7).
     pub octave_fade: bool,
+    /// The branching network of kind Dendritic (HL8); `None` for the other kinds.
+    pub dendritic: Option<DendriticPlan>,
+    /// Direction, anisotropy and bandwidth of the kinds Gabor and Phasor (HL22).
+    pub wave_shape: WaveShape,
+    /// The coefficient tile of kind Wavelet (HL22), built once; `None` for the other kinds.
+    pub wavelet_tile: Option<Arc<WaveletTile>>,
 }
 
 impl NoiseKind {
@@ -337,6 +451,10 @@ impl NoiseKind {
             "damped_ridged" => NoiseKind::DampedRidged,
             "damped_turbulence" => NoiseKind::DampedTurbulence,
             "exponential" => NoiseKind::Exponential,
+            "dendritic" => NoiseKind::Dendritic,
+            "gabor" => NoiseKind::Gabor,
+            "phasor" => NoiseKind::Phasor,
+            "wavelet" => NoiseKind::Wavelet,
             k => return Err(NodeError::bad_param("kind", format!("unknown kind `{k}`"))),
         })
     }
@@ -425,6 +543,23 @@ impl NoiseSettings {
         if !(amplitude.is_finite() && base.is_finite()) {
             return Err(NodeError::bad_param("amplitude", "must be finite"));
         }
+        let dendritic = if kind == NoiseKind::Dendritic {
+            Some(DendriticPlan::new(
+                key,
+                period,
+                octaves.min(MAX_LEVELS),
+                fbm.gain,
+                p.bool("ridges")?,
+            )?)
+        } else {
+            None
+        };
+        let wave_shape = WaveShape::new(
+            p.angle_deg("direction")? as f32,
+            p.float32("anisotropy")?,
+            p.float32("bandwidth")?,
+        )?;
+        let wavelet_tile = (kind == NoiseKind::Wavelet).then(|| Arc::new(WaveletTile::new(key)));
         Ok(Self {
             kind,
             fbm,
@@ -434,6 +569,9 @@ impl NoiseSettings {
             amplitude,
             base,
             octave_fade: p.bool("octave_fade")?,
+            dendritic,
+            wave_shape,
+            wavelet_tile,
         })
     }
 
@@ -448,8 +586,8 @@ impl NoiseSettings {
         })
     }
 
-    /// The sum of a non-cellular kind for pixels of `px_q` metres (for cellular: the fBm plan,
-    /// not used).
+    /// The sum of a non-cellular kind for pixels of `px_q` metres (for cellular and dendritic:
+    /// the fBm plan, not used).
     pub fn sum_plan(&self, px_q: u64) -> Result<SumPlan, NodeError> {
         let plan = self.plan(px_q)?;
         Ok(match self.kind {
@@ -458,8 +596,19 @@ impl NoiseSettings {
                 SumPlan::Damped(DampedPlan::new(&plan, DampedForm::Turbulence))
             }
             NoiseKind::Exponential => SumPlan::Exponential(ExponentialPlan::new(&plan)),
+            NoiseKind::Gabor => SumPlan::Gabor(GaborPlan::new(&plan, self.wave_shape)),
+            NoiseKind::Phasor => SumPlan::Phasor(PhasorPlan::new(&plan, self.wave_shape)),
+            NoiseKind::Wavelet => SumPlan::Wavelet(WaveletPlan::new(&plan, self.wavelet_tile())),
             _ => SumPlan::Fbm(plan),
         })
+    }
+
+    /// The wavelet coefficient tile: the one built by `from_params`, or a new one for settings
+    /// changed to kind Wavelet afterwards.
+    fn wavelet_tile(&self) -> Arc<WaveletTile> {
+        self.wavelet_tile
+            .clone()
+            .unwrap_or_else(|| Arc::new(WaveletTile::new(self.fbm.key)))
     }
 
     /// True when these settings use a kind or cell value that runs on the CPU only.
@@ -507,21 +656,18 @@ pub fn render_cancellable(
     s: &NoiseSettings,
     cancel: Option<&AtomicBool>,
 ) -> Result<Field, NodeError> {
-    let plan = s.sum_plan(Grid::from_region(&region)?.px_q)?;
     let mut out = Field::new(FieldKind::Height, region).with_unit(Unit::Metres);
+    if let Some(dendritic) = &s.dendritic {
+        render_dendritic(&mut out, s, dendritic, cancel)?;
+        return Ok(out);
+    }
+    let plan = s.sum_plan(Grid::from_region(&region)?.px_q)?;
     render_many(&mut out, |ps, row| {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             return;
         }
-        let mut warped;
-        let ps: &[WPos] = match &s.warp {
-            Some(w) => {
-                warped = vec![WPos::default(); ps.len()];
-                w.apply_many(ps, &mut warped);
-                &warped
-            }
-            None => ps,
-        };
+        let mut warped = Vec::new();
+        let ps = warped_positions(s, ps, &mut warped);
         match s.kind {
             NoiseKind::Cellular if s.cell_value == CellValue::ExactEdge => {
                 edge_distance2_many(s.fbm.key, s.fbm.freq, s.jitter, ps, row);
@@ -547,6 +693,53 @@ pub fn render_cancellable(
     Ok(out)
 }
 
+/// The positions `ps`, moved by the settings' domain warp if there is one (into `warped`).
+fn warped_positions<'a>(
+    s: &NoiseSettings,
+    ps: &'a [WPos],
+    warped: &'a mut Vec<WPos>,
+) -> &'a [WPos] {
+    match &s.warp {
+        Some(w) => {
+            warped.resize(ps.len(), WPos::default());
+            w.apply_many(ps, warped);
+            warped
+        }
+        None => ps,
+    }
+}
+
+/// [`render_cancellable`] for kind Dendritic: the rows of each band share one
+/// [`DendriticCache`], which holds the network near the band (the cache changes no bits).
+fn render_dendritic(
+    out: &mut Field,
+    s: &NoiseSettings,
+    plan: &DendriticPlan,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), NodeError> {
+    let g = Grid::from_region(&out.region)?;
+    let w = g.w as usize;
+    let xs: Vec<i64> = (0..g.w).map(|x| g.center_of(g.ix0 + x as i64)).collect();
+    par::for_rows_mut(out, |rows, band| {
+        let mut cache = DendriticCache::default();
+        let (mut ps, mut warped) = (vec![WPos::default(); w], Vec::new());
+        for (ry, row) in rows.zip(band.chunks_mut(w.max(1))) {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return;
+            }
+            let y = g.center_of(g.iy0 + ry as i64);
+            for (p, &x) in ps.iter_mut().zip(&xs) {
+                *p = WPos::new(x, y);
+            }
+            plan.eval_many(&mut cache, warped_positions(s, &ps, &mut warped), row);
+            for v in row.iter_mut() {
+                *v = s.height_of(*v);
+            }
+        }
+    });
+    Ok(())
+}
+
 /// The reference value of one pixel centre (the per-position forms; no caches) of a request
 /// with pixels of `px_q` metres (Q32.32), for tests and for GPU parity checks.
 pub fn value_at(s: &NoiseSettings, px_q: u64, w: WPos) -> Result<f32, NodeError> {
@@ -554,6 +747,9 @@ pub fn value_at(s: &NoiseSettings, px_q: u64, w: WPos) -> Result<f32, NodeError>
         Some(wp) => wp.apply(w),
         None => w,
     };
+    if let Some(dendritic) = &s.dendritic {
+        return Ok(s.height_of(dendritic.eval(w)));
+    }
     Ok(match s.kind {
         NoiseKind::Cellular if s.cell_value == CellValue::ExactEdge => {
             let p = terrane_core::noise::value::lattice2(w, s.fbm.freq);
@@ -614,7 +810,7 @@ mod tests {
     use terrane_core::params::ParamValue;
 
     /// Every kind; `cellular_exact` is the cellular kind with the exact edge.
-    const ALL_KINDS: [&str; 8] = [
+    const ALL_KINDS: [&str; 12] = [
         "fbm",
         "ridged",
         "billow",
@@ -623,6 +819,10 @@ mod tests {
         "damped_ridged",
         "damped_turbulence",
         "exponential",
+        "dendritic",
+        "gabor",
+        "phasor",
+        "wavelet",
     ];
 
     fn params(kind: &str) -> Params {
@@ -706,7 +906,14 @@ mod tests {
             let s = NoiseSettings::from_params(&params(kind), 0).unwrap();
             let new = matches!(
                 kind,
-                "cellular_exact" | "damped_ridged" | "damped_turbulence" | "exponential"
+                "cellular_exact"
+                    | "damped_ridged"
+                    | "damped_turbulence"
+                    | "exponential"
+                    | "dendritic"
+                    | "gabor"
+                    | "phasor"
+                    | "wavelet"
             );
             assert_eq!(s.is_cpu_only(), new, "{kind}");
         }
@@ -720,6 +927,111 @@ mod tests {
         assert!(!cond.eval(&params("cellular")));
         assert!(cond.eval(&params("damped_ridged")));
         assert!(cond.eval(&params("fbm")));
+    }
+
+    #[test]
+    fn dendritic_shows_ridges_and_hides_basis_and_lacunarity() {
+        let visible = |id: &str, kind: &str| {
+            let spec = PARAMS.iter().find(|p| p.id == id).unwrap();
+            spec.visible_when.unwrap().eval(&params(kind))
+        };
+        assert!(visible("ridges", "dendritic"));
+        assert!(!visible("ridges", "fbm"));
+        assert!(!visible("basis", "dendritic"));
+        assert!(!visible("lacunarity", "dendritic"));
+        assert!(visible("lacunarity", "fbm"));
+        assert!(visible("octaves", "dendritic") && visible("roughness", "dendritic"));
+    }
+
+    #[test]
+    fn wave_kinds_show_their_shape_and_hide_the_basis() {
+        let visible = |id: &str, kind: &str| {
+            let spec = PARAMS.iter().find(|p| p.id == id).unwrap();
+            spec.visible_when.unwrap().eval(&params(kind))
+        };
+        for id in ["direction", "anisotropy", "bandwidth"] {
+            assert!(visible(id, "gabor") && visible(id, "phasor"), "{id}");
+            assert!(!visible(id, "wavelet") && !visible(id, "fbm"), "{id}");
+        }
+        for kind in ["gabor", "phasor", "wavelet"] {
+            assert!(!visible("basis", kind), "{kind}");
+            assert!(
+                visible("lacunarity", kind) && visible("octaves", kind),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_kind_wavelet_builds_a_tile() {
+        for kind in ALL_KINDS {
+            let s = NoiseSettings::from_params(&params(kind), 0).unwrap();
+            assert_eq!(s.wavelet_tile.is_some(), kind == "wavelet", "{kind}");
+        }
+    }
+
+    /// The Direction turns the stripes: with anisotropy 1 a row across the crests (crests
+    /// along north, the row runs east) changes much more than a column along them.
+    #[test]
+    fn wave_stripes_run_along_the_direction() {
+        let r = Region::on_grid(8.0, 0, 0, 96, 96);
+        for kind in ["gabor", "phasor"] {
+            for (direction, along_columns) in [(0.0, true), (90.0, false)] {
+                let p = params(kind)
+                    .with("anisotropy", ParamValue::Float(1.0))
+                    .with("direction", ParamValue::Angle(direction))
+                    .with("octaves", ParamValue::Int(1))
+                    .with("period", ParamValue::Float(200.0));
+                let f = render(r, &NoiseSettings::from_params(&p, 7).unwrap()).unwrap();
+                let (mut dx, mut dy) = (0.0f32, 0.0f32);
+                for y in 0..r.h - 1 {
+                    for x in 0..r.w - 1 {
+                        let v = f.get(x, y, 0).unwrap();
+                        dx += (f.get(x + 1, y, 0).unwrap() - v).abs();
+                        dy += (f.get(x, y + 1, 0).unwrap() - v).abs();
+                    }
+                }
+                let ratio = if along_columns { dx / dy } else { dy / dx };
+                assert!(ratio > 3.0, "{kind} {direction}: {dx} {dy}");
+            }
+        }
+    }
+
+    #[test]
+    fn dendritic_ridges_turn_the_valleys_over() {
+        let r = Region::on_grid(32.0, 7, -9, 48, 40);
+        let valleys = NoiseSettings::from_params(&params("dendritic"), 3).unwrap();
+        let p = params("dendritic").with("ridges", ParamValue::Bool(true));
+        let ridges = NoiseSettings::from_params(&p, 3).unwrap();
+        let (a, b) = (render(r, &valleys).unwrap(), render(r, &ridges).unwrap());
+        let (lo, hi) = (valleys.base, valleys.base + valleys.amplitude);
+        for y in 0..r.h {
+            for x in 0..r.w {
+                let (v, w) = (a.get(x, y, 0).unwrap(), b.get(x, y, 0).unwrap());
+                assert!(
+                    (v + w - (lo + hi)).abs() < 1e-3 * valleys.amplitude,
+                    "{v} {w}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dendritic_levels_follow_the_octaves_up_to_six() {
+        let levels = |octaves: i64| {
+            let p = params("dendritic").with("octaves", ParamValue::Int(octaves));
+            let s = NoiseSettings::from_params(&p, 0).unwrap();
+            s.dendritic.unwrap().levels()
+        };
+        assert_eq!(levels(1), 1);
+        assert_eq!(levels(4), 4);
+        assert_eq!(levels(16), MAX_LEVELS);
+        assert!(
+            NoiseSettings::from_params(&params("fbm"), 0)
+                .unwrap()
+                .dendritic
+                .is_none()
+        );
     }
 
     #[test]
@@ -761,12 +1073,17 @@ mod tests {
             let slow = matches!(p.choice("kind"), Ok("damped_turbulence"))
                 || (matches!(p.choice("kind"), Ok("cellular"))
                     && matches!(p.choice("cell_value"), Ok("exact_edge")));
+            let bound = if matches!(p.choice("kind"), Ok("dendritic")) {
+                DENDRITIC_MAX_NS_PER_PX
+            } else if matches!(p.choice("kind"), Ok("gabor" | "phasor")) {
+                WAVE_MAX_NS_PER_PX
+            } else if slow {
+                SLOW_KIND_MAX_NS_PER_PX
+            } else {
+                MAX_NS_PER_PX
+            };
             ConformanceCfg {
-                max_ns_per_px: Some(if slow {
-                    SLOW_KIND_MAX_NS_PER_PX
-                } else {
-                    MAX_NS_PER_PX
-                }),
+                max_ns_per_px: Some(bound),
                 ..Noise.conformance()
             }
         }
@@ -780,6 +1097,14 @@ mod tests {
     /// at the 100 ns guideline: with the guideline as bound the test failed whenever anything
     /// else ran on the machine (101-102 ns measured at load 7 on 4 cores).
     const SLOW_KIND_MAX_NS_PER_PX: f32 = 2.0 * MAX_NS_PER_PX;
+
+    /// Rule 11 bound of kind Dendritic (documented in docs/nodes/basic.md, HL8 table: about
+    /// 450 ns per pixel in release for the defaults, 6 levels).
+    const DENDRITIC_MAX_NS_PER_PX: f32 = 10.0 * MAX_NS_PER_PX;
+
+    /// Rule 11 bound of the kinds Gabor and Phasor (documented in docs/nodes/basic.md, HL22
+    /// table: 27 kernel impulses per octave and pixel).
+    const WAVE_MAX_NS_PER_PX: f32 = 10.0 * MAX_NS_PER_PX;
 
     #[test]
     fn slow_kinds_declare_their_documented_cost() {
@@ -798,6 +1123,10 @@ mod tests {
             bound("cellular", "exact_edge"),
             Some(SLOW_KIND_MAX_NS_PER_PX)
         );
+        assert_eq!(bound("dendritic", "nearest"), Some(DENDRITIC_MAX_NS_PER_PX));
+        assert_eq!(bound("gabor", "nearest"), Some(WAVE_MAX_NS_PER_PX));
+        assert_eq!(bound("phasor", "nearest"), Some(WAVE_MAX_NS_PER_PX));
+        assert_eq!(bound("wavelet", "nearest"), Some(MAX_NS_PER_PX));
     }
 
     fn with_defaults(kind: &'static str, cell_value: &'static str) -> NoiseWithDefaults {
@@ -836,6 +1165,10 @@ mod tests {
             ("damped_turbulence", "nearest"),
             ("exponential", "nearest"),
             ("cellular", "exact_edge"),
+            ("dendritic", "nearest"),
+            ("gabor", "nearest"),
+            ("phasor", "nearest"),
+            ("wavelet", "nearest"),
         ] {
             let node = Arc::new(with_defaults(kind, cell_value));
             let report = Checker::new(node).tier(Tier::from_env()).run();
@@ -1047,6 +1380,8 @@ mod tests {
         let bad = params("fbm").with("basis", ParamValue::Enum("x".into()));
         assert!(NoiseSettings::from_params(&bad, 0).is_err());
         let bad = params("cellular").with("cell_value", ParamValue::Enum("x".into()));
+        assert!(NoiseSettings::from_params(&bad, 0).is_err());
+        let bad = params("gabor").with("bandwidth", ParamValue::Float(9.0));
         assert!(NoiseSettings::from_params(&bad, 0).is_err());
         assert!(freq_of(0.0).is_err());
         assert!(freq_of(100.0).is_ok());

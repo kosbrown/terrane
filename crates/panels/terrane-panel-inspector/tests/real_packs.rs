@@ -84,9 +84,9 @@ fn add_row_in_the_habitat_table_starts_from_the_column_defaults() {
         frame(&ctx, &mut c, window());
     }
     c.app_mut().queue(Action::Select(vec![NodeId(0)]));
-    for _ in 0..4 {
-        frame(&ctx, &mut c, window());
-    }
+    // Rows such as the node time (HL11) appear when the preview has run and move the table
+    // down; wait for the app to be idle so "Add row" is clicked where it is drawn.
+    settle(&ctx, &mut c);
     click(&ctx, &mut c, "Add row");
     let node = &c.app().doc.project.graph.nodes[&NodeId(0)];
     let Some(ParamValue::List(rows)) = node.params.get("species") else {

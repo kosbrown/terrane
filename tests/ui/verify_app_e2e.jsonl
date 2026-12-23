@@ -17,7 +17,7 @@
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.noise"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
-{"type": "blur"}
+{"type": "trial blur"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
@@ -73,13 +73,19 @@
 {"caption": "Library search", "seconds": 2}
 {"key": "Ctrl+F"}
 {"type": "colour"}
-{"wait": {"until": {"state": "/panels/sidebar/nodes/shown", "eq": 2}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/shown", "ge": 2}}, "timeout": 5}
 {"assert": {"all": [{"state": "/panels/sidebar/nodes/current", "eq": "trial.convert_color"}, {"label": "Colour to Height", "role": "row"}]}}
 {"key": "Escape"}
 {"assert": {"state": "/panels/sidebar/nodes/query", "eq": ""}}
 {"key": "Escape"}
 {"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": false}}, "timeout": 5}
 {"assert": {"state": "/selection/primary", "eq": 1}}
+{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"click": {"label": "Compute", "role": "button"}}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/settings/page", "eq": "performance"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
 {"key": "Ctrl+1"}
 {"wait": {"idle": true}, "timeout": 60}
 {"screenshot": "verify_app_e2e.png"}

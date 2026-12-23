@@ -16,12 +16,15 @@
 //!   evaluates the preview with one thread, and shrinks the GPU pool to 256 MiB (plan 2.9, 2.10);
 //! - keeps a [`NodeStatusInfo`] per node: state, the backend (CPU or GPU) and, for the CPU, the
 //!   reason (plan 2.10 "Backend choice"), and the last GPU fallback;
+//! - keeps per node the compute time of the last preview rung that ran it, that rung's
+//!   resolution and the counts of runs and errors in this session (HL11), summed from the
+//!   rung's [`EvalReport::timings`] when the event arrives; the panels only read them;
 //! - turns GPU fallback notices into toasts and Issues entries;
 //! - with View > Water on ([`EngineBridge::set_water_wanted`], HA1): asks for the viewed node's
 //!   water depth ([`water_outputs`]) next to its height, in the same request (one evaluation
 //!   per rung, two wanted outputs); the rung carries it in [`PreviewResult::also`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -116,8 +119,45 @@ pub struct NodeStatusInfo {
     pub cpu_reason: Option<String>,
     /// The last GPU fallback of this node's type in this session.
     pub fallback: Option<String>,
-    /// Time of the node's steps in the last result, milliseconds.
+    /// Compute time of the node's steps in the last preview rung that ran them, milliseconds
+    /// (HL11). A rung that only took the node from the cache keeps the earlier time: the shown
+    /// result is the one that time made.
     pub time_ms: Option<f64>,
+    /// Resolution of the preview rung `time_ms` is from, pixels (HL11: times are of a preview
+    /// rung, not of a build, and the UI says which).
+    pub time_res: Option<u32>,
+    /// Preview rungs that computed this node in this session (cache hits do not count).
+    pub runs: u32,
+    /// Preview rungs in which this node failed in this session.
+    pub errors: u32,
+}
+
+/// A node time in a few characters for cards and lists (HL11): "<1 ms", "42 ms", "1.5 s".
+pub fn short_time(ms: f64) -> String {
+    if !ms.is_finite() || ms < 0.0 {
+        "-".into()
+    } else if ms < 1.0 {
+        "<1 ms".into()
+    } else if ms < 1000.0 {
+        format!("{ms:.0} ms")
+    } else {
+        format!("{:.1} s", ms / 1000.0)
+    }
+}
+
+impl NodeStatusInfo {
+    /// Take one finished or failed preview rung of `res` px (HL11). `computed_ms` is the time of
+    /// the node's steps that ran, `None` when every step came from the cache.
+    pub fn record_rung(&mut self, computed_ms: Option<f64>, res: u32, failed: bool) {
+        if let Some(ms) = computed_ms {
+            self.time_ms = Some(ms);
+            self.time_res = Some(res);
+            self.runs = self.runs.saturating_add(1);
+        }
+        if failed {
+            self.errors = self.errors.saturating_add(1);
+        }
+    }
 }
 
 /// An entry of the Issues popover.
@@ -765,7 +805,7 @@ impl EngineBridge {
                 report,
                 also,
             } => {
-                self.apply_report(&report);
+                self.apply_report(&report, res);
                 self.preview_ms = self.started.map(|s| s.elapsed().as_secs_f64() * 1e3);
                 let generation = base + generation;
                 // A tiled rung carries no further outputs: it keeps the lower rung's (the
@@ -814,8 +854,10 @@ impl EngineBridge {
                     attempt,
                 });
             }
-            PreviewEvent::Failed { error, report, .. } => {
-                self.apply_report(&report);
+            PreviewEvent::Failed {
+                error, report, res, ..
+            } => {
+                self.apply_report(&report, res);
                 if report.status.values().all(NodeStatus::is_ok) {
                     self.toasts
                         .push((Status::Warning, format!("The preview failed: {error}")));
@@ -823,11 +865,20 @@ impl EngineBridge {
                 self.in_flight = None;
             }
             PreviewEvent::Notice { text, .. } => self.toasts.push((Status::Info, text)),
-            PreviewEvent::Finished { .. } => self.in_flight = None,
+            PreviewEvent::Finished { .. } => {
+                self.in_flight = None;
+                // Upstream nodes the plan did not need (a skipped Wire Point, Send or Receive, an
+                // input a Switch does not pick; HL14) never report: they are not computing.
+                for st in self.status.values_mut() {
+                    if st.state == NodeState::Computing {
+                        st.state = NodeState::Idle;
+                    }
+                }
+            }
         }
     }
 
-    fn apply_report(&mut self, r: &EvalReport) {
+    fn apply_report(&mut self, r: &EvalReport, res: u32) {
         for (id, st) in &r.status {
             let s = self.status.entry(*id).or_default();
             s.state = match st {
@@ -838,13 +889,7 @@ impl EngineBridge {
                 NodeStatus::Cancelled => NodeState::Cancelled,
             };
         }
-        let mut times: BTreeMap<NodeId, f64> = BTreeMap::new();
-        for t in &r.timings {
-            *times.entry(t.node).or_default() += t.time.as_secs_f64() * 1e3;
-        }
-        for (id, ms) in times {
-            self.status.entry(id).or_default().time_ms = Some(ms);
-        }
+        self.apply_timings(r, res);
         for (id, st) in &r.status {
             if let NodeStatus::Error(m) = st {
                 self.push_issue(Some(*id), Status::Error, m.clone(), false);
@@ -903,6 +948,23 @@ impl EngineBridge {
                 self.toasts.push((Status::Warning, text.clone()));
                 self.push_issue(ids.first().copied(), Status::Warning, text, true);
             }
+        }
+    }
+
+    /// The per-node times, run and error counts of one rung of `res` px (HL11). Only sums the
+    /// report's step times: the UI thread does no other work for them.
+    fn apply_timings(&mut self, r: &EvalReport, res: u32) {
+        let mut computed: BTreeMap<NodeId, f64> = BTreeMap::new();
+        for t in r.timings.iter().filter(|t| !t.cached) {
+            *computed.entry(t.node).or_default() += t.time.as_secs_f64() * 1e3;
+        }
+        let nodes: BTreeSet<NodeId> = r.status.keys().chain(computed.keys()).copied().collect();
+        for id in nodes {
+            let failed = matches!(r.status.get(&id), Some(NodeStatus::Error(_)));
+            self.status
+                .entry(id)
+                .or_default()
+                .record_rung(computed.get(&id).copied(), res, failed);
         }
     }
 
@@ -1710,5 +1772,67 @@ mod tests {
         // dropping the compute runtime clears the setup
         b.set_compute(None);
         assert!(b.opts(&d).compute.is_none());
+    }
+
+    #[test]
+    fn short_times_round_to_what_a_card_can_show() {
+        assert_eq!(short_time(0.3), "<1 ms");
+        assert_eq!(short_time(42.4), "42 ms");
+        assert_eq!(short_time(1500.0), "1.5 s");
+        assert_eq!(short_time(f64::NAN), "-");
+    }
+
+    #[test]
+    fn record_rung_counts_runs_and_keeps_the_time_through_cache_hits() {
+        let mut s = NodeStatusInfo::default();
+        s.record_rung(Some(12.0), 256, false);
+        s.record_rung(Some(40.0), 1024, false);
+        assert_eq!(
+            (s.time_ms, s.time_res, s.runs, s.errors),
+            (Some(40.0), Some(1024), 2, 0)
+        );
+        s.record_rung(None, 2048, false);
+        assert_eq!((s.time_ms, s.time_res, s.runs), (Some(40.0), Some(1024), 2));
+        s.record_rung(None, 512, true);
+        assert_eq!((s.runs, s.errors), (2, 1));
+    }
+
+    #[test]
+    fn a_preview_records_the_rung_time_and_a_cached_request_keeps_it() {
+        let mut b = bridge();
+        let (d, n) = noise_doc();
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let first = b.node_status(n).expect("status").clone();
+        assert!(first.time_ms.is_some_and(|ms| ms >= 0.0));
+        let last_rung = b.latest().expect("result").res;
+        assert_eq!(
+            first.time_res,
+            Some(last_rung),
+            "the time is of the last rung"
+        );
+        assert!(first.runs >= 1);
+        assert_eq!(first.errors, 0);
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let again = b.node_status(n).expect("status");
+        assert_eq!(again.state, NodeState::Cached);
+        assert_eq!(again.runs, first.runs, "cache hits are not runs");
+        assert_eq!(again.time_ms, first.time_ms);
+    }
+
+    #[test]
+    fn a_failing_node_counts_its_errors() {
+        let mut b = bridge();
+        use terrane_core::params::ParamValue;
+        let (mut d, n) = noise_doc();
+        let node = d.project.graph.nodes.get_mut(&n).expect("node");
+        node.params.set("period", ParamValue::Text("x".into()));
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        let st = b.node_status(n).expect("status");
+        assert!(matches!(st.state, NodeState::Error(_)), "{:?}", st.state);
+        assert!(st.errors >= 1);
+        assert_eq!(st.runs, 0);
     }
 }

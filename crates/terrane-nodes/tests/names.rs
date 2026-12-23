@@ -456,6 +456,20 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ),
     // Save as preset, Apply preset (HL2) and Replace with (HL13) are app menu commands.
     ("Node actions (new)", Target::App),
+    // GLB mesh (HL10): an option of the Output node's format.
+    (
+        "Output formats (new)",
+        Target::Nodes(&["basic.output"], None),
+    ),
+    // Copy and paste parameters, notes (HL13) and card previews (HL19): graph menu items.
+    ("Node menu items (new)", Target::App),
+    // The inspector's preset menu and the built-in preset names (HL2): app, not node options.
+    ("Preset menu (new)", Target::App),
+    // The Enum options of Light Bake and Camera View (N20).
+    (
+        "Render node options (new)",
+        Target::Nodes(&["render.light_bake", "render.camera_view"], None),
+    ),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
@@ -563,6 +577,73 @@ fn rows_where(md: &str) -> BTreeSet<&str> {
         .into_iter()
         .filter_map(|(_, _, c)| c.first().copied())
         .collect()
+}
+
+/// Every option name of the tables "Option names inside nodes" and "Proposed option names",
+/// whatever its status.
+fn option_table_names(md: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (h2, h3, c) in rows(md) {
+        let in_table = h2 == "Option names inside nodes"
+            || (h2 == PROPOSED_SECTION && h3 == "Proposed option names");
+        if in_table && c.len() >= 3 && c[0] != "Where" {
+            out.extend(split_names(c[1]));
+        }
+    }
+    out
+}
+
+/// Packs whose every Enum option label must have a row in docs/names.md (approved or
+/// proposed). The packs of M3 that add option labels are listed here; the older packs were
+/// approved with gate G1 before option rows were kept.
+const PACKS_WITH_OPTION_ROWS: &[&str] = &["render"];
+
+/// The option labels of the packs in [`PACKS_WITH_OPTION_ROWS`] that no option row of `md`
+/// names, as `` `label` (type id) ``.
+fn options_without_a_row(md: &str, r: &Registry) -> Vec<String> {
+    let named = option_table_names(md);
+    let mut missing = Vec::new();
+    for n in r.iter() {
+        let s = n.spec();
+        if !PACKS_WITH_OPTION_ROWS.contains(&s.pack()) {
+            continue;
+        }
+        for label in option_labels(r, s.type_id) {
+            if !named.contains(&label) {
+                missing.push(format!("`{label}` ({})", s.type_id));
+            }
+        }
+    }
+    missing
+}
+
+/// Every option label of the render pack (N20) has a row, so the user sees it before the
+/// M3 merge (gap N20 of the M3 review); without the row the check reports the labels.
+#[test]
+fn render_option_labels_have_a_names_row() {
+    let md = names_md();
+    let r = registry();
+    let missing = options_without_a_row(&md, &r);
+    assert!(
+        missing.is_empty(),
+        "no docs/names.md row: {}",
+        missing.join(", ")
+    );
+    let row_start = md
+        .find("| Render node options (new) |")
+        .expect("render row");
+    let row_end = row_start + md[row_start..].find('\n').expect("row end");
+    let without_row = format!("{}{}", &md[..row_start], &md[row_end + 1..]);
+    let missing = options_without_a_row(&without_row, &r);
+    for want in [
+        "`Beauty Only` (render.camera_view)",
+        "`Two` (render.light_bake)",
+    ] {
+        assert!(
+            missing.iter().any(|m| m == want),
+            "missed {want}: {missing:?}"
+        );
+    }
 }
 
 /// A planted proposed row makes the strict check fail and the normal check pass.

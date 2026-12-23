@@ -1,0 +1,28 @@
+# A11 Render sheet (plan 4 "Viewport tools"): Terrain > Render... opens the sheet over the N20
+# fixture (saved first into the run's folder, which becomes the sheet's output folder), the sheet
+# lists the three Camera View nodes with labelled controls, Samples is set to 1 in the sheet, and
+# Render writes render_beauty.png into that folder; a toast names the file.
+# Run: tests/ui/_harness/run.sh tests/ui/render_sheet.jsonl (tiers A and B).
+{"caption": "Open the render fixture and save it into the run's folder", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/N20.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "ge": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.save_to", "args": {"path": "${out}/render-sheet.terrane"}}
+{"wait": {"idle": true}, "timeout": 120}
+{"caption": "Terrain > Render... opens the Render sheet", "seconds": 2}
+{"action": "terrain.render"}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/render/choices/samples", "eq": "four"}, {"state": "/panels/render/cameras", "eq": ["Camera View", "Fog View", "Top View"]}, {"state": "/panels/render/folder", "eq": "${out}"}, {"label": "Render", "role": "popover"}]}}
+{"assert": {"all": [{"label": "Camera", "pane": "render"}, {"label": "Samples", "pane": "render"}, {"label": "Passes", "pane": "render"}, {"label": "Format", "pane": "render"}, {"label": "Choose folder...", "role": "button", "pane": "render"}, {"label": "Render", "role": "button", "pane": "render"}, {"label": "Close", "role": "button", "pane": "render"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "render_sheet.png"}
+{"dump_ui": "render_sheet.json"}
+{"caption": "One sample per pixel, then Render", "seconds": 2}
+{"click": {"label": "Samples", "pane": "render"}}
+{"click": {"label": "1", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/choices/samples", "eq": "one"}}, "timeout": 5}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/render/last_file", "contains": "render_beauty.png"}}, "timeout": 600}
+{"wait": {"frames": 3}}
+{"screenshot": "render_done_toast.png"}

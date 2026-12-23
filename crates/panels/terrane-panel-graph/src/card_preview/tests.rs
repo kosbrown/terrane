@@ -1,0 +1,214 @@
+//! Tests of the card previews: the setting, the card geometry, and the job end to end with the
+//! trial pack (pictures arrive without the UI thread evaluating, and change after an edit).
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use terrane_app_core::edits::Transaction;
+use terrane_core::graph::{Edge, NodeDoc};
+use terrane_core::params::ParamValue;
+
+use super::*;
+use crate::test_nodes;
+
+/// Longest a test waits for a job, seconds (a debug build evaluates 256 px trial nodes in well
+/// under a second each).
+const JOB_TIMEOUT_S: u64 = 60;
+
+fn project_with(types: &[&str]) -> (Project, Vec<NodeId>) {
+    let mut p = Project::new("Card previews");
+    let ids = types
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut n = NodeDoc::new(t);
+            n.pos = [i as f32 * 240.0, 0.0];
+            p.graph.add_node(n)
+        })
+        .collect();
+    (p, ids)
+}
+
+#[test]
+fn modes_load_from_the_setting_and_skip_damaged_entries() {
+    let (mut p, ids) = project_with(&["t.source", "t.chain"]);
+    p.settings.insert(
+        SETTING.into(),
+        json!({ ids[0].0.to_string(): "hillshade", ids[1].0.to_string(): "sepia", "999": "grey" }),
+    );
+    let modes = PreviewModes::load(&p);
+    assert_eq!(modes.get(ids[0]), Some(PreviewMode::Hillshade));
+    assert_eq!(modes.get(ids[1]), None, "an unknown mode is left out");
+    assert_eq!(modes.len(), 1, "a node that does not exist is left out");
+}
+
+#[test]
+fn storing_no_previews_removes_the_setting() {
+    let (_, ids) = project_with(&["t.source"]);
+    let on = PreviewModes::default().with(&ids, Some(PreviewMode::Grey));
+    let Edit::SetSetting { key, value } = on.store() else {
+        panic!("a setting edit");
+    };
+    assert_eq!(key, SETTING);
+    assert_eq!(value, Some(json!({ ids[0].0.to_string(): "grey" })));
+    let off = on.with(&ids, None);
+    assert!(matches!(off.store(), Edit::SetSetting { value: None, .. }));
+}
+
+#[test]
+fn a_card_with_a_preview_is_taller_and_its_ports_stay_put() {
+    let reg = test_nodes::registry();
+    let (p, ids) = project_with(&["t.chain"]);
+    let n = &p.graph.nodes[&ids[0]];
+    let spec = reg.spec("t.chain");
+    let plain = PreviewModes::default().card_rect(ids[0], n, spec);
+    assert_eq!(plain, model::card_rect(n, spec));
+    let modes = PreviewModes::default().with(&ids, Some(PreviewMode::Grey));
+    let tall = modes.card_rect(ids[0], n, spec);
+    assert_eq!(tall[3] - plain[3], PREVIEW_SIDE + PREVIEW_GAP);
+    let picture = preview_rect(tall);
+    let last_port = model::port_pos(n.pos, model::Side::Out, 0)[1] + model::ROW_H * 0.5;
+    assert!(
+        picture[1] >= last_port,
+        "the picture is below the port rows"
+    );
+    assert!(
+        picture[3] <= tall[3] - model::INFO_H,
+        "and above the info line"
+    );
+    assert!(
+        picture[0] > tall[0] && picture[2] < tall[2],
+        "inside the card"
+    );
+}
+
+#[test]
+fn a_height_output_starts_in_hillshade_and_a_mask_in_grey() {
+    let reg = test_nodes::registry();
+    let (p, ids) = project_with(&["t.source", "t.mask"]);
+    assert_eq!(default_mode(&p.graph, &reg, ids[0]), PreviewMode::Hillshade);
+    assert_eq!(default_mode(&p.graph, &reg, ids[1]), PreviewMode::Grey);
+}
+
+/// An app with trial noise -> trial blur, both previewed.
+fn trial_app() -> (AppState, Vec<NodeId>) {
+    let mut reg = Registry::new();
+    terrane_pack_trial::register(&mut reg);
+    let mut app = AppState::new(Arc::new(reg));
+    let (mut p, ids) = project_with(&["trial.noise", "trial.blur"]);
+    p.graph
+        .connect(Edge {
+            from: PortRef::new(ids[0], "height"),
+            to: PortRef::new(ids[1], "height"),
+            slot: 0,
+        })
+        .expect("wire");
+    app.doc = terrane_app_core::state::document::Document::from_project(p, None);
+    let modes = PreviewModes::default()
+        .with(&ids[..1], Some(PreviewMode::Hillshade))
+        .with(&ids[1..], Some(PreviewMode::SlopeElevation));
+    app.commit(Transaction::new("Card preview").with(modes.store()))
+        .expect("store the modes");
+    (app, ids)
+}
+
+/// Run `update` like frames do until every previewed node shows a picture newer than `before`
+/// (by key), or panic after [`JOB_TIMEOUT_S`]. Returns the longest `update` call.
+fn run_until_ready(
+    previews: &mut CardPreviews,
+    ctx: &Context,
+    app: &mut AppState,
+    before: &BTreeMap<NodeId, PreviewKey>,
+) -> Duration {
+    let end = Instant::now() + Duration::from_secs(JOB_TIMEOUT_S);
+    let mut longest = Duration::ZERO;
+    loop {
+        let t0 = Instant::now();
+        previews.update(ctx, app, false);
+        longest = longest.max(t0.elapsed());
+        let ready = previews.modes().iter().all(|(id, _)| {
+            previews
+                .shown(id)
+                .is_some_and(|s| s.picture.is_ok() && before.get(&id).is_none_or(|k| *k != s.key))
+        });
+        if ready && !previews.busy() {
+            return longest;
+        }
+        assert!(Instant::now() < end, "card previews did not arrive");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn keys(previews: &CardPreviews) -> BTreeMap<NodeId, PreviewKey> {
+    previews
+        .modes()
+        .iter()
+        .filter_map(|(id, _)| Some((id, previews.shown(id)?.key)))
+        .collect()
+}
+
+#[test]
+fn pictures_arrive_from_the_background_and_follow_an_edit() {
+    let (mut app, ids) = trial_app();
+    let ctx = Context::default();
+    let mut previews = CardPreviews::default();
+    let longest = run_until_ready(&mut previews, &ctx, &mut app, &BTreeMap::new());
+    // the UI thread only reads results and uploads 128 px textures: far below a frame
+    assert!(
+        longest < Duration::from_millis(50),
+        "update took {longest:?}"
+    );
+    let first = keys(&previews);
+    let shown = previews.shown(ids[1]).expect("blur preview");
+    let summary = &shown.picture.as_ref().expect("picture").summary;
+    assert!(summary.starts_with("Slope and elevation"), "{summary}");
+    let probe = previews.probe();
+    assert_eq!(probe["nodes"][ids[0].0.to_string()]["ready"], json!(true));
+
+    // an edit of the blur changes its picture, not the noise's
+    app.commit(Transaction::new("Radius").with(Edit::SetParam {
+        node: ids[1],
+        param: "radius".into(),
+        value: Some(ParamValue::Float(400.0)),
+    }))
+    .expect("edit");
+    let before: BTreeMap<NodeId, PreviewKey> = first
+        .iter()
+        .filter(|(id, _)| **id == ids[1])
+        .map(|(i, k)| (*i, *k))
+        .collect();
+    run_until_ready(&mut previews, &ctx, &mut app, &before);
+    let second = keys(&previews);
+    assert_eq!(second[&ids[0]], first[&ids[0]], "the noise did not change");
+    assert_ne!(
+        second[&ids[1]], first[&ids[1]],
+        "the blur has a new picture"
+    );
+}
+
+#[test]
+fn an_edit_cancels_the_running_job_and_removing_the_previews_clears_them() {
+    let (mut app, ids) = trial_app();
+    let ctx = Context::default();
+    let mut previews = CardPreviews::default();
+    previews.update(&ctx, &mut app, false);
+    assert!(previews.busy(), "a job started for the two previews");
+    // a gesture: the job is cancelled at the edit and none starts while the gesture runs
+    app.commit(Transaction::new("Radius").with(Edit::SetParam {
+        node: ids[1],
+        param: "radius".into(),
+        value: Some(ParamValue::Float(300.0)),
+    }))
+    .expect("edit");
+    previews.update(&ctx, &mut app, true);
+    assert!(
+        !previews.busy(),
+        "cancelled and not started during a gesture"
+    );
+    let off = previews.modes().with(&ids, None);
+    app.commit(Transaction::new("Card preview").with(off.store()))
+        .expect("remove");
+    previews.update(&ctx, &mut app, false);
+    assert!(previews.modes().is_empty());
+    assert!(previews.shown(ids[0]).is_none() && !previews.busy());
+}

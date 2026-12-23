@@ -3,7 +3,7 @@
 Rivers and standing water: a meandering river cut into the terrain, and lakes, sea, dam
 reservoirs and streams filled into it.
 
-**Where it runs.** Both nodes run on the CPU only. `prepare` runs once at the simulation
+**Where it runs.** All nodes run on the CPU only. River Channel and Water Bodies are Global: `prepare` runs once at the simulation
 resolution S (`sim_res`) over the world plus a 5 % margin; the tile phase runs per tile at the
 request resolution. Results do not depend on the thread count or on the tiling.
 
@@ -11,6 +11,7 @@ request resolution. Results do not depend on the thread count or on the tiling.
 |---|---|---|---|
 | River Channel | `water.river_channel` | Global {512, 1024, 8192} | height, water_depth, water, direction, floodplain, oxbows, wear, deposit, path, masks |
 | Water Bodies | `water.water_bodies` | Global {512, 1024, 8192} | height, water_surface, water_depth, water, lakes, sea, streams, fresh_water, water_type, flow, shore_distance, lake_id, masks |
+| Coastline Shaper | `water.coastline_shaper` | Halo (the profile's reach, at most 256 px) | height, shoreline, beach |
 
 ## River Channel
 
@@ -138,6 +139,18 @@ Settings:
     On steep ground the flow keeps to the steepest way down and the flow lines are sharp; on
     flat ground it spreads widely.
   - *Fixed*: exponent 1.1 everywhere (Freeman 1991), the result before M2.5 bit for bit.
+- **Flow accumulation** (M3, HL6): how the `flow` map adds up the water from upslope.
+  - *Routed* (default): every cell passes its water on exactly along the multiple-flow split,
+    in topological order; the result before M3 bit for bit.
+  - *Stochastic*: random walks along the same split (`ops::flow::stochastic`, after McDonald
+    and Cordonnier 2026, "Stochastic Geomorphological Transport for Terrain Erosion
+    Simulation", ACM TOG 45(4)). Walks start in every block of the simulation grid (4 x 4
+    pixels, or 1/256 of the grid side when that is larger; 4 walks per block, the start cell
+    picked by rain weight), step to one lower neighbour picked with the split's probabilities,
+    and deposit their water on every cell they pass. The sum divided by the walk count has the
+    Routed map as its mean; the map is grainy and braided and changes with the seed. Slower
+    than Routed: the work grows with the length of the flow paths (about 3 s at S = 1024,
+    under a minute at S = 4096).
 - **Shore band**: shore distance is measured up to this far from the water line (at most
   63 pixels).
 - **Simulation resolution**.
@@ -214,3 +227,63 @@ Laplace solve
 of Smooth over mask runs once at S, over the mask cells: with S 1024 the whole node took 1.2 s
 at 1024 px (Fill basins 1.5 s). It needs about 3 extra layers at S (values, a scratch copy and
 the right-hand side, plus a quarter for the coarser levels).
+
+## Coastline Shaper
+
+Shapes the coast where land meets water (HL3, M3). **Shore profile** carves a natural beach:
+a sea bed that deepens like a sandy shore, a shelf beyond it, a dry beach (berm) and a scarp
+behind it. Land higher than the scarp (a cliff) is set back behind the beach and keeps its own
+height. **Smooth shore** only smooths the ground in a band along the waterline.
+
+Inputs:
+
+- **Height**: the terrain.
+- **Water** (optional mask): values of 0.5 and more are water. Without it, water is the ground
+  below the world sea level. The profile is always measured from the world sea level.
+- **Exposure** (optional mask, for example the exposure of Coastal Fetch): widens the
+  shoreface and the berm on open coast.
+
+Outputs: **Height**; **Shoreline**, a soft line along the waterline (1 at the waterline, 0 at
+half the smoothing band on either side); **Beach**, the sand of the profile (1 on the berm,
+fading over the scarp and across the shoreface) or, in Smooth shore, the weight of the
+smoothing.
+
+Settings:
+
+- **Mode**: *Shore profile* (default) or *Smooth shore*.
+- **Shore slope**: the mean slope of the sea bed across the shoreface. The bed follows the
+  equilibrium beach profile of Dean (1977), depth `h = A y^(2/3)` at distance `y` from the
+  waterline, with `A = shore slope * shoreface width^(1/3)`: steep at the waterline, flatter
+  further out. 0.02 is a sandy beach (A about 0.13 m^(1/3) at 300 m).
+- **Shoreface width**: how far out the bed follows Dean's profile.
+- **Shelf slope** and **Shelf width**: beyond the shoreface the bed goes on down with the
+  shelf slope and blends from it back into the original sea bed over the shelf width plus the
+  smoothing band (a smoothstep weight), so shallower and deeper sea beds both join without a
+  step.
+- **Berm width** and **Berm height**: the dry beach rises linearly from the waterline to the
+  berm height at the berm width.
+- **Scarp height** and **Scarp width**: behind the berm the ground rises by the scarp height
+  over the scarp width (a smooth step). Beyond the scarp the profile keeps rising at the
+  scarp's mean slope; land above it is cut back to it, so a cliff stands behind the beach and
+  rises to its own height (the shore retreat idea of Bruun 1954: the profile moves landward,
+  its shape kept). The scarp only cuts: on land lower than the berm the berm slopes down to
+  the land over the smoothing band, and nothing is built up.
+- **Smoothing band**: Shore profile: the profile fades into the original ground over this
+  width beyond the shelf, the berm and the scarp. Smooth shore: the ground is smoothed
+  (Gaussian, sigma half the band) with a weight falling from 1 at the waterline to 0 at this
+  distance.
+- **Exposure widening**: with an exposure map, the shoreface and the berm are
+  `1 + widening * exposure` times wider (1 doubles them on fully exposed coast). The depth law
+  stays, so a wider shoreface also reaches deeper.
+
+Method: the banded signed Euclidean distance to the waterline (`ops::distance`, the shore
+distance of Water Bodies) gives every pixel its distance from the shore in metres; the profile
+is a function of that distance, so it is the same at every resolution and in every tile (tiles
+equal the whole bit for bit). Within the shoreface, the berm and the scarp the result is the
+profile exactly.
+
+Limits: the reach (the wider side at full exposure plus the smoothing band) is capped at 256
+pixels so the halo holds; on finer grids all widths shrink in proportion and the node warns
+nothing (the depth law stays). The profile is measured from the world sea level, also with a
+water mask (a lake's shore at another level gets the sea's profile). The distance is to the
+nearest water pixel, so narrow inlets and small islands get overlapping profiles.

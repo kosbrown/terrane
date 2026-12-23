@@ -31,13 +31,20 @@ pub fn all() -> Vec<Box<dyn Panel>> {
                 .with_output_colors(terrane_nodes::data_display::display_rgba),
         ),
     );
+    // the Build menu's actions and the build child runner (A9); its face is the Build tab
+    put(&mut v, Box::new(terrane_panel_build::BuildPanel));
+    // Settings, the Help windows and the Issues popover (A11)
+    for p in terrane_panel_shell::panels() {
+        put(&mut v, p);
+    }
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }
 
 /// Fill the inspector's tabs that other panels draw: View is the viewport's view options
-/// (`terrane_panel_viewport::view_tab::shared_view_tab_ui` on the shared `ViewState`). Build
-/// stays with the build package. Both hosts call this through `record::prepare_core`.
+/// (`terrane_panel_viewport::view_tab::shared_view_tab_ui` on the shared `ViewState`); Build is
+/// the build panel's tab (`terrane_panel_build::tab_ui`). Both hosts call this through
+/// `record::prepare_core`.
 ///
 /// It also installs the node presets the sidebar's Nodes tab lists ([`node_presets`]).
 pub fn install_tabs(ext: &mut Extensions) {
@@ -47,6 +54,7 @@ pub fn install_tabs(ext: &mut Extensions) {
         let _ =
             terrane_panel_viewport::view_tab::shared_view_tab_ui_with(ui, cx.ext, note.as_deref());
     }));
+    ext.get_or_default::<InspectorTabs>().build = Some(Box::new(terrane_panel_build::tab_ui));
     ext.insert(node_presets());
 }
 

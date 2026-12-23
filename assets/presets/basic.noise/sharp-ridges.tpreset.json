@@ -1,0 +1,33 @@
+{
+  "format": "terrane.preset",
+  "version": 1,
+  "type_id": "basic.noise",
+  "impl_version": 1,
+  "name": "Sharp ridges",
+  "params": {
+    "amplitude": {
+      "t": "Float",
+      "v": 2200.0
+    },
+    "kind": {
+      "t": "Enum",
+      "v": "ridged"
+    },
+    "octaves": {
+      "t": "Int",
+      "v": 9
+    },
+    "period": {
+      "t": "Float",
+      "v": 5000.0
+    },
+    "roughness": {
+      "t": "Float",
+      "v": 0.55
+    },
+    "warp": {
+      "t": "Float",
+      "v": 400.0
+    }
+  }
+}

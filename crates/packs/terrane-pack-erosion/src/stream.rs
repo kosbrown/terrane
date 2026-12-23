@@ -46,6 +46,40 @@
 //! together with the grid edge and the sea. Without both the result is the same bits as
 //! [`solve_with`].
 //!
+//! **Tectonic uplift** (HL4, [`StreamExtra::uplift`]): with an uplift mask every iteration
+//! first raises each cell by `U dt` (the mask times [`Uplift::total_m`] divided by the number of
+//! iterations of all levels), then routes and erodes. Together with step 3 this is the implicit
+//! stream-power equation with uplift of Braun and Willett (2013, with `n = 1`):
+//! `h_i' = (h_i + U dt + F h_r') / (1 + F)`; at steady state `U dt = F (h_i - h_r)`, the
+//! slope-area relation `S = (U / K)^(1/n) A^(-m/n)` with `K = K dt / dt`. Outlets (the grid edge,
+//! the sea and the painted outlets) are the base level and do not rise. The bedrock floor stays
+//! where it was (uplifted ground above it is erodible). Users paint where land rises and the
+//! ridges and valleys come out of the solve, as in the uplift-driven terrain of Cordonnier et
+//! al. (2016) and Schott et al. (2023, ACM TOG 42(5)). Without the mask nothing of this runs and
+//! the result is the same bits as before.
+//!
+//! **Random receivers per iteration** (HL5, [`StreamExtra::routing`] =
+//! [`Routing::RandomPerIteration`]; after Schott, Paris, Fournier, Guerin and Galin 2023, ACM
+//! TOG 42(5), "Large-scale terrain authoring through interactive erosion simulation"): in every
+//! iteration but the last of a level, step 1 routes as usual and then every cell picks one
+//! strictly lower neighbour of the filled surface at random, with the probability of the MFD
+//! graph (`tan(slope)^p` times the contour length, Freeman 1991 and Quinn et al. 1991,
+//! `p` = [`RANDOM_EXPONENT`]); flat cells and outlets keep their receiver. On a finer level the
+//! choice is limited to the corridor of the inherited routing (the cell's own parent cell and
+//! that cell's receiver): free choices there carve channels across the parent network, which
+//! the inherited routing of the last iteration then reads as lakes. The drainage area of
+//! one iteration is then that of a random single-flow graph whose expectation is the MFD
+//! accumulation (each choice is independent of the area arriving at the cell), so over the
+//! iterations the channels follow multiple-flow routing and lose the straight grid-aligned runs
+//! of single-receiver routing. The random number of a cell is a hash of (seed, level, iteration,
+//! world cell of the level's lattice, [`RandomKey`]): the level's lattice refines the base-level
+//! lattice, so the number depends on the base-level world cell, the cell's place inside it, the
+//! level and the iteration, never on the prepare region, the tile or the thread. The last
+//! iteration of every level routes as [`Routing::Single`] (Rho8 at the base level, inherited
+//! receivers above), so the receivers handed to the next level and to the outputs keep the
+//! stable structure of plan 2.5 item 3. With [`Routing::Single`] (the default) nothing of this
+//! runs and the result is the same bits as before.
+//!
 //! **Sequential by nature** (plan 2.9): the flood, the stack and both stack passes follow one
 //! global order on the calling thread; routing, the relaxation and the resampling use
 //! `ops::par`. The result does not depend on the thread count.
@@ -59,9 +93,9 @@ use crate::talus;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::flow::priority_flood::{Grid, NONE, Outlets, priority_flood};
-use terrane_core::ops::flow::routing::{HashKey, Receivers, Router, inherit, route};
-use terrane_core::ops::fmath;
+use terrane_core::ops::flow::routing::{HashKey, MFD_EXPONENT, Receivers, Router, inherit, route};
 use terrane_core::ops::resample::{Filter, resample};
+use terrane_core::ops::{fmath, hash, par};
 use terrane_core::region::Region;
 
 /// Settings of the solve.
@@ -113,6 +147,164 @@ pub struct StreamExtra<'a> {
     pub bedrock: Option<&'a Field>,
     /// Outlet mask: cells above [`OUTLET_THRESHOLD`] are outlets.
     pub outlets: Option<&'a Field>,
+    /// Tectonic uplift (HL4).
+    pub uplift: Option<Uplift<'a>>,
+    /// How each iteration picks the receivers (HL5).
+    pub routing: Routing,
+}
+
+/// How the iterations of the solve pick the receiver of a cell (HL5; option names in
+/// docs/names.md).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Routing {
+    /// Single receiver: Rho8 at the base level, inherited receivers above (the result before
+    /// HL5).
+    #[default]
+    Single,
+    /// Random per iteration: every iteration but the last of a level picks one lower neighbour
+    /// per cell at random, weighted like MFD routing.
+    RandomPerIteration,
+}
+
+/// MFD exponent `p` of the random receiver choice (HL5): the usual exponent of Freeman (1991),
+/// the same as the MFD accumulation of `ops::flow`, so the mean drainage area over the
+/// iterations is that accumulation.
+pub const RANDOM_EXPONENT: f64 = MFD_EXPONENT;
+
+/// Hash salt of the random receivers (HL5); the level is added to it.
+pub const RANDOM_RECEIVER_SALT: u32 = 0x524e_4452; // "RNDR"
+
+/// Cells per chunk of the parallel random receiver choice.
+const RANDOM_CHUNK: usize = 1 << 14;
+
+/// The random numbers of one iteration of the random receiver choice (HL5): a hash of the seed,
+/// the level, the iteration and the world cell of the level's lattice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RandomKey {
+    pub seed: u64,
+    /// World cell of grid cell (0, 0) on the level's lattice.
+    pub origin: [i64; 2],
+    /// Level above the base level (0 at the base).
+    pub level: u32,
+    /// Iteration within the level.
+    pub iteration: u32,
+}
+
+impl RandomKey {
+    /// The key of iteration `iteration` of level `level` on a grid covering `region`.
+    pub fn for_region(seed: u64, region: &Region, level: u32, iteration: u32) -> Self {
+        Self {
+            seed,
+            origin: region.world_px(),
+            level,
+            iteration,
+        }
+    }
+
+    /// The random number in `[0, 1)` of grid cell `(x, y)`.
+    pub fn u(&self, x: u32, y: u32) -> f64 {
+        hash::hash_unit(
+            self.seed,
+            RANDOM_RECEIVER_SALT.wrapping_add(self.level),
+            self.origin[0] + x as i64,
+            self.origin[1] + y as i64,
+            self.iteration,
+        ) as f64
+    }
+}
+
+/// MFD contour length of a cardinal neighbour in pixels (Quinn, Beven, Chevallier and Planchon
+/// 1991), as in `ops::flow::routing`.
+const CONTOUR_CARDINAL: f64 = 0.5;
+
+/// MFD contour length of a diagonal neighbour in pixels (Quinn et al. 1991).
+const CONTOUR_DIAGONAL: f64 = std::f64::consts::SQRT_2 / 4.0;
+
+/// Random receivers of the filled surface `filled` (HL5). A cell with strictly lower neighbours
+/// that `allowed(cell, neighbour)` admits takes one of them at random, neighbour `k` with the
+/// probability `w_k / sum w`, `w_k = tan_k^p L_k` (the MFD weights of Freeman 1991 with the
+/// contour lengths `L` of Quinn et al. 1991, `p` = [`RANDOM_EXPONENT`]), using the number
+/// `key.u` of the cell. Every other cell keeps its receiver in `fallback` (outlets and flats).
+/// Every random receiver is strictly lower, and the fallback has no cycle on a flat, so the
+/// graph has no cycle. Parallel per chunk of cells; the result does not depend on the thread
+/// count.
+pub fn random_receivers(
+    filled: &[f32],
+    fallback: &Receivers,
+    allowed: &(impl Fn(u32, u32) -> bool + Sync),
+    key: RandomKey,
+) -> Receivers {
+    let grid = fallback.grid;
+    let chunks = par::map_chunks(grid.len(), RANDOM_CHUNK, |r| {
+        r.map(|i| {
+            let c = i as u32;
+            let own = fallback.recv[i];
+            if own == NONE {
+                return NONE;
+            }
+            let (x, y) = grid.xy(c);
+            pick_lower(filled, grid, c, allowed, key.u(x, y)).unwrap_or(own)
+        })
+        .collect::<Vec<u32>>()
+    });
+    Receivers {
+        grid,
+        recv: chunks.concat(),
+    }
+}
+
+/// The strictly lower neighbour of cell `c` that the number `u` in `[0, 1)` picks from the MFD
+/// weights of the allowed lower neighbours ([`random_receivers`]); `None` without one.
+fn pick_lower(
+    filled: &[f32],
+    grid: Grid,
+    c: u32,
+    allowed: &impl Fn(u32, u32) -> bool,
+    u: f64,
+) -> Option<u32> {
+    let zc = filled[c as usize] as f64;
+    let mut cand = [(NONE, 0.0f64); 8];
+    let mut m = 0usize;
+    let mut sum = 0.0f64;
+    for (k, &len) in D8_LEN.iter().enumerate() {
+        let Some(nb) = grid.neighbour(c, k) else {
+            continue;
+        };
+        let dz = zc - filled[nb as usize] as f64;
+        if dz <= 0.0 || !allowed(c, nb) {
+            continue;
+        }
+        let contour = if len > 1.0 {
+            CONTOUR_DIAGONAL
+        } else {
+            CONTOUR_CARDINAL
+        };
+        let w = fmath::powf64(dz / len, RANDOM_EXPONENT) * contour;
+        cand[m] = (nb, w);
+        m += 1;
+        sum += w;
+    }
+    if m == 0 || !(sum > 0.0 && sum.is_finite()) {
+        return None;
+    }
+    let target = u * sum;
+    let mut cum = 0.0f64;
+    for &(nb, w) in &cand[..m] {
+        cum += w;
+        if target < cum {
+            return Some(nb);
+        }
+    }
+    Some(cand[m - 1].0)
+}
+
+/// Tectonic uplift of the solve (HL4).
+#[derive(Clone, Copy)]
+pub struct Uplift<'a> {
+    /// Where the land rises (0..1), on any grid that covers the prepare region.
+    pub mask: &'a Field,
+    /// Uplift over the whole solve (m) where the mask is 1: the uplift rate times the duration.
+    pub total_m: f64,
 }
 
 /// Result of the solve on the prepare region.
@@ -135,6 +327,8 @@ pub struct StreamOut {
     /// True when the creep ran with fewer steps than its coefficient asks (see
     /// [`crate::creep::CreepPlan::saturated`]).
     pub creep_saturated: bool,
+    /// Uplift over the whole solve (m) per cell; `None` without uplift (HL4).
+    pub uplift: Option<Vec<f32>>,
     /// Number of levels.
     pub levels: u32,
 }
@@ -193,6 +387,8 @@ struct Level {
     h: Vec<f32>,
     recv: Receivers,
     soil: Vec<f32>,
+    /// Uplift so far (m) per cell; empty without uplift (HL4).
+    uplift: Vec<f32>,
 }
 
 /// Run the solve. `cancel(progress)` is called before every iteration and between its steps
@@ -271,11 +467,15 @@ pub fn solve_ext(
     cancel: &mut dyn FnMut(f32) -> Result<(), NodeError>,
 ) -> Result<StreamOut, NodeError> {
     let (base, k) = base_level(&inp.height.region, cfg);
+    let eroding_iterations = cfg.iterations + k * cfg.fine_iterations;
     let solver = Solver {
         inp: *inp,
         cfg: *cfg,
         creep: *creep_cfg,
         extra: *extra,
+        uplift_per_iteration: extra
+            .uplift
+            .map_or(0.0, |u| u.total_m / eroding_iterations.max(1) as f64),
     };
     let mut run = Run {
         cancel,
@@ -317,6 +517,8 @@ struct Solver<'a> {
     cfg: StreamCfg,
     creep: CreepCfg,
     extra: StreamExtra<'a>,
+    /// Uplift `U dt` (m) of one iteration where the uplift mask is 1 (HL4).
+    uplift_per_iteration: f64,
 }
 
 /// The running state of the solve over all levels: the progress, the cancel check and the
@@ -361,6 +563,8 @@ struct LevelInputs {
     sea: Vec<bool>,
     /// Outlets of the creep: the grid edge and `sea` (empty when the creep is off).
     creep_fixed: Vec<bool>,
+    /// Uplift `U dt` (m) of one iteration per cell, 0 at outlets; `None` without uplift (HL4).
+    uplift: Option<Vec<f32>>,
     key: HashKey,
 }
 
@@ -419,6 +623,11 @@ impl Solver<'_> {
             recv: vec![NONE; lv.grid.len()],
         };
         let mut soil = level_soil(prev, region)?;
+        let mut uplifted = if lv.uplift.is_some() {
+            level_uplift(prev, region)?
+        } else {
+            Vec::new()
+        };
         run.creep_saturated |= self.creep.is_on() && self.creep.plan(region.px).saturated;
         let iters = if l == 0 {
             self.cfg.iterations
@@ -428,8 +637,18 @@ impl Solver<'_> {
         for it in 0..iters.max(1) {
             run.check()?;
             run.done += 1;
+            if it < iters
+                && let Some(u) = &lv.uplift
+            {
+                uplift_step(&mut h, &mut uplifted, u);
+            }
             let filled;
-            (recv, filled) = route_step(prev, &h, &lv)?;
+            (recv, filled) = if self.random_iteration(it, iters) {
+                let key = RandomKey::for_region(self.cfg.seed, &region, l, it);
+                random_route_step(prev, &h, &lv, key)?
+            } else {
+                route_step(prev, &h, &lv)?
+            };
             if it >= iters {
                 break;
             }
@@ -454,7 +673,14 @@ impl Solver<'_> {
             h,
             recv,
             soil,
+            uplift: uplifted,
         })
+    }
+
+    /// True when iteration `it` of a level with `iters` iterations routes at random (HL5):
+    /// with [`Routing::RandomPerIteration`], every iteration but the last.
+    fn random_iteration(&self, it: u32, iters: u32) -> bool {
+        self.extra.routing == Routing::RandomPerIteration && it + 1 < iters
     }
 
     fn level_inputs(&self, region: Region, l: u32) -> Result<LevelInputs, NodeError> {
@@ -487,6 +713,14 @@ impl Solver<'_> {
         } else {
             Vec::new()
         };
+        let uplift = self.extra.uplift.map(|u| {
+            let fixed = edge_or(&sea, grid.w as usize, grid.h as usize);
+            uplift_rates(
+                &mask_or(Some(u.mask), region, 0.0),
+                &fixed,
+                self.uplift_per_iteration,
+            )
+        });
         Ok(LevelInputs {
             region,
             grid,
@@ -497,6 +731,7 @@ impl Solver<'_> {
             weight,
             sea,
             creep_fixed,
+            uplift,
             key: HashKey::for_region(self.cfg.seed, &region, 1 << l),
         })
     }
@@ -586,6 +821,44 @@ fn level_soil(prev: Option<&Level>, region: Region) -> Result<Vec<f32>, NodeErro
     Ok(finite_copy(&resample(&sf, region, Filter::Bilinear)))
 }
 
+/// The uplift of the levels below so far, on this level (bilinear: the mask is 0..1 and a
+/// cubic would overshoot); zero on the base level.
+fn level_uplift(prev: Option<&Level>, region: Region) -> Result<Vec<f32>, NodeError> {
+    match prev {
+        None => Ok(vec![0.0f32; region.pixel_count() as usize]),
+        Some(pl) => {
+            let uf = Field::from_vec(FieldKind::Scalar, pl.region, 1, &pl.uplift)?;
+            Ok(finite_copy(&resample(&uf, region, Filter::Bilinear)))
+        }
+    }
+}
+
+/// Uplift `U dt` (m) of one iteration per cell: `per_iteration` times the mask, 0 on the
+/// outlets `fixed` (the base level does not rise).
+fn uplift_rates(mask: &[f32], fixed: &[bool], per_iteration: f64) -> Vec<f32> {
+    mask.iter()
+        .zip(fixed)
+        .map(|(m, f)| {
+            if *f {
+                0.0
+            } else {
+                (*m as f64 * per_iteration) as f32
+            }
+        })
+        .collect()
+}
+
+/// The uplift of one iteration (HL4): raises `h` by `u` and adds it to the running total
+/// `uplifted` (when that is kept).
+fn uplift_step(h: &mut [f32], uplifted: &mut [f32], u: &[f32]) {
+    for (v, d) in h.iter_mut().zip(u) {
+        *v += *d;
+    }
+    for (t, d) in uplifted.iter_mut().zip(u) {
+        *t += *d;
+    }
+}
+
 /// `K dt` per cell: the hardness resists, the erodibility mask scales and a loose layer
 /// boosts.
 fn erodibility(kdt: f64, hard: &[f32], area: &[f32], loose: &[f32]) -> Vec<f64> {
@@ -634,6 +907,66 @@ fn route_step(
             let inh = inherit(h, &lv.region, &outlets, &pl.recv, &pl.region, &router)?;
             Ok((inh.receivers, inh.flood.filled))
         }
+    }
+}
+
+/// Step 1 with random receivers (HL5). The base level floods the heights, routes the flats
+/// (Rho8) and lets every cell pick a lower neighbour at random; a finer level runs the
+/// inherited routing of [`route_step`] and lets every cell pick at random among the lower
+/// neighbours that the inheritance allows (its own parent cell and that cell's receiver), so
+/// the random channels stay in the corridor of the parent network that the last iteration
+/// inherits. Returns the receivers and the filled surface.
+fn random_route_step(
+    prev: Option<&Level>,
+    h: &[f32],
+    lv: &LevelInputs,
+    key: RandomKey,
+) -> Result<(Receivers, Vec<f32>), NodeError> {
+    let (fallback, filled) = route_step(prev, h, lv)?;
+    let recv = match prev {
+        None => random_receivers(&filled, &fallback, &|_, _| true, key),
+        Some(pl) => {
+            let corridor = Corridor::new(lv.grid, pl)?;
+            random_receivers(&filled, &fallback, &|c, n| corridor.allows(c, n), key)
+        }
+    };
+    Ok((recv, filled))
+}
+
+/// The corridor of hierarchical routing (`ops::flow::routing::inherit`): a cell of a finer level
+/// may drain only into a cell of its own parent cell or of that parent cell's receiver.
+struct Corridor<'a> {
+    grid: Grid,
+    parent: &'a Receivers,
+    factor: u32,
+}
+
+impl<'a> Corridor<'a> {
+    /// The corridor of a level on `grid` whose parent level is `pl`.
+    fn new(grid: Grid, pl: &'a Level) -> Result<Self, NodeError> {
+        let factor = grid.w / pl.recv.grid.w.max(1);
+        if factor == 0 || pl.recv.grid.w * factor != grid.w || pl.recv.grid.h * factor != grid.h {
+            return Err(NodeError::Contract(
+                "stream: a level is not its parent refined".into(),
+            ));
+        }
+        Ok(Self {
+            grid,
+            parent: &pl.recv,
+            factor,
+        })
+    }
+
+    /// The parent cell of cell `i`.
+    fn block(&self, i: u32) -> u32 {
+        let (x, y) = self.grid.xy(i);
+        self.parent.grid.index(x / self.factor, y / self.factor)
+    }
+
+    /// True when cell `c` may drain into cell `n`.
+    fn allows(&self, c: u32, n: u32) -> bool {
+        let (bc, bn) = (self.block(c), self.block(n));
+        bc == bn || self.parent.recv[bc as usize] == bn
     }
 }
 
@@ -795,6 +1128,7 @@ fn paste_finest(
     let mut dir = vec![[0.0f32; 2]; n];
     let mut sed_out = vec![0.0f64; n];
     let mut soil = vec![0.0f32; n];
+    let mut uplift = (!fin.uplift.is_empty()).then(|| vec![0.0f32; n]);
     let [ox, oy] = p.offset_of(&fin.region).ok_or_else(|| {
         NodeError::Contract("stream: the finest level is not inside the prepare region".into())
     })?;
@@ -811,6 +1145,9 @@ fn paste_finest(
             sed_out[o] = *s;
         }
         soil[o] = fin.soil[i];
+        if let (Some(u), Some(f)) = (uplift.as_mut(), fin.uplift.get(i)) {
+            u[o] = *f;
+        }
         let r = fin.recv.recv[i];
         if r != NONE
             && let Some(k) = grid.direction(i as u32, r)
@@ -830,6 +1167,7 @@ fn paste_finest(
         exported: run.exported,
         creep_exported: run.creep_exported,
         creep_saturated: run.creep_saturated,
+        uplift,
         levels,
     })
 }
@@ -1070,6 +1408,8 @@ mod tests {
         let extra = StreamExtra {
             bedrock: Some(&bed),
             outlets: None,
+            uplift: None,
+            routing: Routing::Single,
         };
         let cc = CreepCfg {
             k: 0.02,
@@ -1132,6 +1472,8 @@ mod tests {
         let extra = StreamExtra {
             bedrock: None,
             outlets: Some(&mask),
+            uplift: None,
+            routing: Routing::Single,
         };
         let closed = solve(&inp, &c, &mut never).unwrap();
         let open = solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
@@ -1152,5 +1494,394 @@ mod tests {
         // directions point into the outlet, which has none
         let centre = 32 * 64 + 32;
         assert_eq!(open.dir[centre], [0.0, 0.0]);
+    }
+    /// A flat, slightly rough plateau 2 m above its open edges (HL4 tests).
+    fn plateau(r: Region) -> Field {
+        Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let (xf, yf) = (x as f32, y as f32);
+            2.0 + 0.3 * fmath::sin(xf * 0.7) * fmath::cos(yf * 0.53)
+        })
+    }
+
+    /// The receiver of cell `i` on a `w`-wide grid from the flow direction; `None` at outlets.
+    fn receiver_of(dir: [f32; 2], i: usize, w: usize) -> Option<(usize, f64)> {
+        let step = |v: f32| (v > 0.3) as i64 - (v < -0.3) as i64;
+        let (dx, dy) = (step(dir[0]), step(dir[1]));
+        if dx == 0 && dy == 0 {
+            return None;
+        }
+        let (x, y) = ((i % w) as i64 + dx, (i / w) as i64 + dy);
+        let len = if dx != 0 && dy != 0 {
+            std::f64::consts::SQRT_2
+        } else {
+            1.0
+        };
+        Some((y as usize * w + x as usize, len))
+    }
+
+    /// Median of `v` (sorted in place); 0 for an empty slice.
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    }
+
+    /// Least-squares slope of `y` over `x`.
+    fn fit_slope(points: &[(f64, f64)]) -> f64 {
+        let n = points.len() as f64;
+        let (mx, my) = points
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+        let (sxy, sxx) = points.iter().fold((0.0, 0.0), |(a, b), (x, y)| {
+            (a + (x - mx) * (y - my), b + (x - mx) * (x - mx))
+        });
+        sxy / sxx
+    }
+
+    /// HL4 definition of done: with uniform uplift a synthetic catchment reaches the steady
+    /// slope-area relation `S = (U / K)^(1/n) A^(-m/n)` (Braun and Willett 2013; here `n = 1`,
+    /// `U / K = U dt / K dt`) within 5 %: the median slope of every drainage-area class (powers
+    /// of two, at least 5 cells) is within 5 % of the relation, the fitted exponent of
+    /// `ln S` over `ln A` is within 5 % of `-m`, and 99 % of the single cells are within 5 %.
+    /// A few cells near divides keep alternating between two Rho8 receivers of nearly equal
+    /// slope, so they settle into a two-step cycle around the relation instead of on it.
+    #[test]
+    fn uniform_uplift_reaches_the_steady_slope_area_relation() {
+        let (w, px) = (48usize, 8.0);
+        let p = Region::on_grid(px, 0, 0, w as u32, w as u32);
+        let h = plateau(p);
+        let ones = Field::from_fn(FieldKind::Mask, p, |_, _, _| 1.0);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = StreamCfg {
+            kdt: 0.1,
+            deposition: 0.0,
+            iterations: 1500,
+            thermal_iterations: 0,
+            base_res: 64,
+            ..cfg(w as u32)
+        };
+        let u_dt = 0.5;
+        let extra = StreamExtra {
+            uplift: Some(Uplift {
+                mask: &ones,
+                total_m: u_dt * c.iterations as f64,
+            }),
+            ..StreamExtra::default()
+        };
+        let out = solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        assert_eq!(out.levels, 1);
+        // (drainage area m^2, slope) of every cell with a receiver
+        let cells: Vec<(f64, f64)> = (0..w * w)
+            .filter_map(|i| {
+                let (r, len) = receiver_of(out.dir[i], i, w)?;
+                let slope = (out.height[i] - out.height[r]) as f64 / (px * len);
+                Some((fmath::exp64(out.ln_area[i] as f64), slope))
+            })
+            .collect();
+        assert!(cells.len() > (w - 2) * (w - 2) * 9 / 10, "cells that drain");
+        let ratio = |(a, s): (f64, f64)| s / (u_dt / c.kdt * fmath::powf64(a, -c.m));
+        let off = cells
+            .iter()
+            .filter(|x| (ratio(**x) - 1.0).abs() > 0.05)
+            .count();
+        println!("{} cells, {off} off by more than 5 %", cells.len());
+        assert!(off * 100 <= cells.len(), "{off} cells off");
+        let cell = px * px;
+        let mut class = 1.0;
+        while class * cell <= cells.iter().map(|x| x.0).fold(0.0, f64::max) {
+            let mut r: Vec<f64> = cells
+                .iter()
+                .filter(|(a, _)| (class..2.0 * class).contains(&(a / cell + 1e-6)))
+                .map(|x| ratio(*x))
+                .collect();
+            if r.len() >= 5 {
+                let m = median(&mut r);
+                println!(
+                    "area {class} to {} cells: {} cells, median ratio {m:.4}",
+                    2.0 * class,
+                    r.len()
+                );
+                assert!((m - 1.0).abs() < 0.05, "area class {class}: {m}");
+            }
+            class *= 2.0;
+        }
+        let logs: Vec<(f64, f64)> = cells
+            .iter()
+            .filter(|(_, s)| *s > 0.0)
+            .map(|(a, s)| (fmath::ln64(*a), fmath::ln64(*s)))
+            .collect();
+        let exponent = fit_slope(&logs);
+        println!("fitted exponent {exponent:.4} (expected {})", -c.m);
+        assert!((exponent / -c.m - 1.0).abs() < 0.05, "{exponent}");
+        // the land rose: mountains grew out of the 2 m plateau
+        let relief = out.height.iter().cloned().fold(f32::MIN, f32::max);
+        assert!(relief > 20.0, "relief {relief}");
+        let up = out.uplift.as_ref().unwrap();
+        assert_eq!(up[w + 1], (u_dt * c.iterations as f64) as f32);
+        assert_eq!(up[0], 0.0, "the edge is the base level");
+    }
+
+    /// HL4: a painted uplift ridge rises above the plain over several levels, the uplift is
+    /// reported, and 1 and 4 threads give the same bits; without the mask the result is the
+    /// bits of `solve_ext` without uplift.
+    #[test]
+    fn painted_uplift_ridge_rises_and_threads_agree() {
+        let p = Region::on_grid(8.0, 0, 0, 66, 66);
+        let h = plateau(p);
+        let ridge = Field::from_fn(FieldKind::Mask, p, |x, _, _| {
+            fmath::saturate(1.0 - (x as f32 - 33.0).abs() / 8.0)
+        });
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = cfg(64);
+        let extra = StreamExtra {
+            uplift: Some(Uplift {
+                mask: &ridge,
+                total_m: 300.0,
+            }),
+            ..StreamExtra::default()
+        };
+        let go = || solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let a = pool(1).install(go);
+        let b = pool(4).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.height), bits(&b.height));
+        assert_eq!(a.levels, 2);
+        assert!(a.height.iter().all(|v| v.is_finite()));
+        let at = |x: usize| a.height[33 * 66 + x] - h.data()[33 * 66 + x];
+        assert!(at(33) > 100.0, "the ridge rose by {}", at(33));
+        assert!(at(5).abs() < 5.0, "the plain stays: {}", at(5));
+        let up = a.uplift.as_ref().unwrap();
+        assert!(
+            (250.0..=300.0).contains(&up[33 * 66 + 33]),
+            "{}",
+            up[33 * 66 + 33]
+        );
+        let plain = solve(&inp, &c, &mut never).unwrap();
+        let none = solve_ext(
+            &inp,
+            &c,
+            &CreepCfg::OFF,
+            &StreamExtra::default(),
+            &mut never,
+        )
+        .unwrap();
+        assert_eq!(bits(&plain.height), bits(&none.height));
+        assert!(none.uplift.is_none());
+    }
+
+    /// A cone: `peak` metres at the centre, falling 1 m per metre outward (HL5 tests).
+    fn cone(w: u32) -> (Grid, Vec<f32>) {
+        let g = Grid::new(w, w).unwrap();
+        let c = (w as f32 - 1.0) / 2.0;
+        let z = (0..g.len() as u32)
+            .map(|i| {
+                let (x, y) = g.xy(i);
+                let (dx, dy) = (x as f32 - c, y as f32 - c);
+                500.0 - (dx * dx + dy * dy).sqrt()
+            })
+            .collect();
+        (g, z)
+    }
+
+    /// Iterations of the HL5 cone test: the Monte Carlo error of the mean falls like
+    /// `1 / sqrt(iterations)` (measured worst cell of a 41 px cone: 9.1 % at 4000, 4.7 % at
+    /// 16,000; 31 px cone: 2.5 % at 32,000).
+    const CONE_ITERATIONS: u32 = 32_000;
+
+    /// HL5 definition of done: on a cone the mean drainage area of the random receivers over
+    /// the iterations is within 5 % of the MFD accumulation in every cell (its expectation is
+    /// that accumulation exactly, since every cell's choice is independent of the flow it
+    /// receives); 1 and 4 threads draw the same receivers.
+    #[test]
+    fn random_receivers_average_to_the_mfd_accumulation_on_a_cone() {
+        use terrane_core::ops::flow::routing::mfd;
+        let w = 31u32;
+        let (g, z) = cone(w);
+        let outlets = Outlets::EDGES;
+        let fl = priority_flood(&z, g, &outlets).unwrap();
+        let region = Region::on_grid(1.0, -7, 3, w, w);
+        let flat = route(&fl.filled, g, &outlets, &Router::D8).unwrap().0;
+        let graph = mfd(&fl.filled, &flat, &outlets, RANDOM_EXPONENT).unwrap();
+        let all = |_: u32, _: u32| true;
+        let want = graph.accumulate(&graph.order().unwrap(), None).unwrap();
+        let mut sum = vec![0.0f64; g.len()];
+        for it in 0..CONE_ITERATIONS {
+            let key = RandomKey::for_region(5, &region, 0, it);
+            let r = random_receivers(&fl.filled, &flat, &all, key);
+            let acc = r.accumulate(&r.stack().unwrap(), None).unwrap();
+            for (s, a) in sum.iter_mut().zip(&acc) {
+                *s += *a as f64;
+            }
+        }
+        let worst = sum
+            .iter()
+            .zip(&want)
+            .map(|(s, m)| (s / CONE_ITERATIONS as f64 / *m as f64 - 1.0).abs())
+            .fold(0.0, f64::max);
+        let rim = want.iter().cloned().fold(0.0, f32::max);
+        println!("worst relative error {worst:.4}, largest MFD area {rim} cells");
+        assert!(worst < 0.05, "mean discharge off by {worst}");
+        let key = RandomKey::for_region(5, &region, 2, 9);
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let one = pool(1).install(|| random_receivers(&fl.filled, &flat, &all, key));
+        let four = pool(4).install(|| random_receivers(&fl.filled, &flat, &all, key));
+        assert_eq!(one, four);
+    }
+
+    /// The random number of a cell depends on its world cell, the level and the iteration, not
+    /// on the grid that holds it (HL5).
+    #[test]
+    fn random_key_is_keyed_on_world_cells() {
+        let a = RandomKey::for_region(3, &Region::on_grid(4.0, 10, 20, 8, 8), 1, 5);
+        let b = RandomKey::for_region(3, &Region::on_grid(4.0, 12, 19, 8, 8), 1, 5);
+        assert_eq!(a.u(4, 2).to_bits(), b.u(2, 3).to_bits());
+        let other_it = RandomKey { iteration: 6, ..a };
+        let other_level = RandomKey { level: 2, ..a };
+        assert_ne!(a.u(4, 2), other_it.u(4, 2));
+        assert_ne!(a.u(4, 2), other_level.u(4, 2));
+        assert!((0.0..1.0).contains(&a.u(0, 0)));
+    }
+
+    /// Lengths of the straight runs of a channel network: maximal chains of channel cells
+    /// (drainage area at least `min_ln_area`) that step in the same direction.
+    fn straight_runs(o: &StreamOut, w: usize, min_ln_area: f32) -> Vec<usize> {
+        let n = o.dir.len();
+        let channel = |i: usize| o.ln_area[i] >= min_ln_area;
+        let next: Vec<Option<usize>> = (0..n)
+            .map(|i| receiver_of(o.dir[i], i, w).map(|r| r.0))
+            .collect();
+        let same = |a: usize, b: usize| o.dir[a] == o.dir[b];
+        // a run continues into cell r from a channel donor with the same direction
+        let mut continued = vec![false; n];
+        for (i, nx) in next.iter().enumerate() {
+            if let Some(r) = *nx
+                && channel(i)
+                && channel(r)
+                && same(i, r)
+            {
+                continued[r] = true;
+            }
+        }
+        let mut runs = Vec::new();
+        for i in (0..n).filter(|&i| channel(i) && !continued[i] && next[i].is_some()) {
+            let (mut c, mut len) = (i, 1);
+            while let Some(r) = next[c]
+                && channel(r)
+                && same(c, r)
+            {
+                c = r;
+                len += 1;
+            }
+            runs.push(len);
+        }
+        runs
+    }
+
+    /// Share of runs of at least `len` cells.
+    fn long_share(runs: &[usize], len: usize) -> f64 {
+        runs.iter().filter(|r| **r >= len).count() as f64 / runs.len().max(1) as f64
+    }
+
+    /// The straight runs of the channels with Single receiver and with Random per iteration on
+    /// a tilted, bumpy plane (130 px of 8 m, S = 128) with the base level at `base_res`;
+    /// checks that the random solve is deterministic and gives the same bits for 1 and 4
+    /// threads. Prints the histograms.
+    fn runs_single_and_random(base_res: u32) -> (Vec<usize>, Vec<usize>) {
+        let w = 130usize;
+        let p = Region::on_grid(8.0, -3, -3, w as u32, w as u32);
+        let h = terrain(p);
+        let inp = StreamIn {
+            height: &h,
+            hardness: None,
+            rain: None,
+            area: None,
+            loose: None,
+        };
+        let c = StreamCfg {
+            kdt: 0.01,
+            iterations: 40,
+            fine_iterations: 6,
+            base_res,
+            ..cfg(128)
+        };
+        let single = solve(&inp, &c, &mut never).unwrap();
+        let extra = StreamExtra {
+            routing: Routing::RandomPerIteration,
+            ..StreamExtra::default()
+        };
+        let go = || solve_ext(&inp, &c, &CreepCfg::OFF, &extra, &mut never).unwrap();
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let random = pool(1).install(go);
+        let random4 = pool(4).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&random.height), bits(&random4.height));
+        assert_eq!(bits(&random.ln_area), bits(&random4.ln_area));
+        assert!(random.height.iter().all(|v| v.is_finite()));
+        assert_ne!(bits(&random.height), bits(&single.height));
+        // channels: at least 30 cells of drainage area
+        let min_ln = fmath::ln64(30.0 * 64.0) as f32;
+        let (rs, rr) = (
+            straight_runs(&single, w, min_ln),
+            straight_runs(&random, w, min_ln),
+        );
+        let mut hist = [[0usize; 2]; 9];
+        for (k, runs) in [&rs, &rr].iter().enumerate() {
+            for r in runs.iter() {
+                hist[(*r).min(8)][k] += 1;
+            }
+        }
+        println!("base level {base_res}: run length, single, random");
+        for (len, row) in hist.iter().enumerate().skip(1) {
+            println!(
+                "{len:>2}{}: {:>5} {:>5}",
+                if len == 8 { "+" } else { " " },
+                row[0],
+                row[1]
+            );
+        }
+        (rs, rr)
+    }
+
+    /// Mean of run lengths.
+    fn mean_run(r: &[usize]) -> f64 {
+        r.iter().sum::<usize>() as f64 / r.len().max(1) as f64
+    }
+
+    /// HL5 definition of done: the channels of Random per iteration have shorter straight runs
+    /// than those of Single receiver (mean and the share of runs of 4 cells or more), on one
+    /// level (the base level at S, every choice free) and on four levels (the finer levels
+    /// choose within the inherited corridor).
+    #[test]
+    fn random_receivers_shorten_the_straight_runs() {
+        for base_res in [128, 32] {
+            let (rs, rr) = runs_single_and_random(base_res);
+            println!(
+                "base level {base_res}: mean {:.3} vs {:.3}; runs >= 4: {:.3} vs {:.3}",
+                mean_run(&rs),
+                mean_run(&rr),
+                long_share(&rs, 4),
+                long_share(&rr, 4)
+            );
+            assert!(
+                mean_run(&rr) < mean_run(&rs),
+                "mean straight run did not fall"
+            );
+            assert!(
+                long_share(&rr, 4) < long_share(&rs, 4),
+                "long runs did not fall"
+            );
+        }
     }
 }

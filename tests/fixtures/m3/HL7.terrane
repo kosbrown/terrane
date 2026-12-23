@@ -1,0 +1,199 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 4,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Mountains",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 7000.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 11
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Branching Gullies",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 30.0
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 5
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "rock.branching_gullies"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Hills",
+        "override_res": null,
+        "params": {
+          "kind": {
+            "t": "Enum",
+            "v": "fbm"
+          },
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 3
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Hill Gullies",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 15.0
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          },
+          "sharpness": {
+            "t": "Float",
+            "v": 2.5
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "min_slope": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "slope_feather": {
+            "t": "Float",
+            "v": 3.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "rock.branching_gullies"
+      }
+    ]
+  },
+  "name": "HL7 Branching Gullies: mountains and rolling hills",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      -500.0,
+      3000.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

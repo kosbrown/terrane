@@ -1,4 +1,4 @@
-//! Widgets (K1, K2). Module list by E0a.
+//! Widgets (K1, K2; `range_histogram` HL12). Module list by E0a.
 
 pub mod banner;
 pub mod color_well;
@@ -12,6 +12,7 @@ pub mod layer_list;
 pub mod popover;
 pub mod popup_menu;
 pub mod progress;
+pub mod range_histogram;
 pub mod search_field;
 pub mod segmented;
 pub mod sheet;

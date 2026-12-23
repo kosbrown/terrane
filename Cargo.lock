@@ -3538,6 +3538,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3832,6 +3842,7 @@ dependencies = [
  "exr",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "terrane-color",
  "terrane-core",
@@ -3945,6 +3956,7 @@ name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "tempfile",
  "terrane-core",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
@@ -4181,7 +4193,9 @@ name = "terrane-pack-render"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "glam",
  "libm",
+ "png",
  "proptest",
  "tempfile",
  "terrane-color",
@@ -4290,8 +4304,13 @@ name = "terrane-panel-build"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-basic",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 
@@ -4322,6 +4341,7 @@ dependencies = [
  "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-nodes",
  "terrane-pack-trial",
  "terrane-ui-kit",
 ]
@@ -4349,8 +4369,13 @@ name = "terrane-panel-shell"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde_json",
+ "tempfile",
  "terrane-app-core",
  "terrane-core",
+ "terrane-nodes",
+ "terrane-panel-build",
+ "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]
 

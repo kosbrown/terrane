@@ -100,6 +100,8 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 400.0,
         mem_layers: 10,
     },
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("compose.detail_transfer", "Detail Transfer", "Compose")
 };
 

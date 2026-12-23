@@ -2,8 +2,8 @@
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
 slope, a blur, a band equalizer (Frequency Bands), mask morphology (Mask Morphology, Mask
-Regions), the Convert node the graph inserts between kinds, and the Output node that marks
-what a build writes. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
+Regions), the Convert node the graph inserts between kinds, the Output node that marks
+what a build writes, and the wiring helpers Switch, Wire Point, Send and Receive. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
 Speeds are for one CPU core, 1024 x 1024 pixels of 16 m, measured on the 4-core development
@@ -13,7 +13,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 
 | Node | Type id | Locality | Speed (release) | Notes |
 |---|---|---|---|---|
-| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only, option names awaiting approval |
+| Noise | `basic.noise` | Pointwise | 54 ns/px defaults | can be slower, see below; kinds Damped ridged, Damped turbulence, Exponential and the cell value Exact edge: M2.5 (HR12), CPU only; kind Dendritic: M3 (HL8), CPU only, about 420 ns/px |
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
@@ -27,6 +27,10 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Frequency Bands | `basic.frequency_bands` | Pull | about 100 ns/px, 6 changed bands; 11 ns/px one band | M2.5 (HR2); label awaiting approval |
 | Mask Morphology | `basic.mask_morphology` | Halo (2 x radius + feather) | 40-130 ns/px at 200 m (test build) | M2.5 (HR3); grows with the radius; label awaiting approval |
 | Mask Regions | `basic.mask_regions` | Global {256, 1024, 2048} | 2-3 ns/px tile phase; `prepare` 45-370 ms at S = 1024 (test build) | M2.5 (HR3); label awaiting approval |
+| Switch | `basic.switch` | Pointwise | 0 ns/px (shares the picked field) | M3 (HL14); computes only the picked input |
+| Wire Point | `basic.wire_point` | Pointwise | 0 (skipped by evaluation) | M3 (HL14) |
+| Send | `basic.send` | Pointwise | 0 (skipped by evaluation) | M3 (HL14); hidden link by channel |
+| Receive | `basic.receive` | Pointwise | 0 (skipped by evaluation) | M3 (HL14); hidden link by channel |
 
 ## Noise
 
@@ -41,11 +45,38 @@ world positions, so it does not move when you change the resolution or build in 
   - **Damped turbulence**: round hills (billows) whose fine detail fades on steep slopes and is
     bent along them.
   - **Exponential**: many gentle slopes and a few steep ones, as in real terrain.
-- **Basis** (not for Cellular and Exponential): the noise inside each octave. Gradient is
-  smooth, Value is blockier, Simplex has fewer grid lines.
-- **Period**: size of the largest features in metres.
+
+  Kind **Dendritic** (M3, HL8) also runs on the CPU only: branching valleys like a river
+  network, or branching ridges. Main valleys about Period apart, with side valleys that join
+  them along their length, smaller side valleys joining those, and so on.
+
+  Three kinds of M3 (HL22) run on the CPU only too, for layered rock, wind streaks and dunes:
+  - **Gabor**: noise made of short trains of waves, Period apart. With a high Anisotropy the
+    waves line up into stripes along the Direction (streaks, grain); with Anisotropy 0 they
+    turn every way. The contrast varies: strong in places, faint where waves cancel.
+  - **Phasor**: even stripes, Period apart, with full contrast everywhere. They bend, end and
+    fork like dune crests, wind ripples or the beds of layered rock; with Anisotropy 0 they
+    form a maze or fingerprint.
+  - **Wavelet**: hills like fBm, but each octave holds only its own band of sizes, so the
+    octaves do not blur into each other and fine detail stays crisp.
+- **Basis** (not for Cellular, Exponential, Dendritic, Gabor, Phasor and Wavelet): the noise
+  inside each octave.
+  Gradient is smooth, Value is blockier, Simplex has fewer grid lines.
+- **Period**: size of the largest features in metres. For Dendritic: the spacing of the main
+  valleys. For Gabor and Phasor: the distance between stripes (the wavelength); for Wavelet,
+  the features of the first octave are one to two Periods across.
 - **Octaves**, **Lacunarity**, **Roughness** (not for Cellular): how many layers of detail, how
-  much smaller each layer is, and how strong it is.
+  much smaller each layer is, and how strong it is. Dendritic uses at most 6 octaves (levels of
+  side valleys, each half as far apart as the level before) and no Lacunarity; its Roughness
+  sets how deep the side valleys are against the main valleys.
+- **Ridges** (Dendritic only, off by default): turns the branching valleys into branching
+  ridges (the result turned upside down inside Base .. Base + Amplitude).
+- **Direction**, **Anisotropy**, **Bandwidth** (Gabor and Phasor only; M3, HL22): the direction
+  the stripes run along (degrees clockwise from north; default 0); how closely they keep to it
+  (1: parallel, 0: every way; default 0.8, which lets them wander by up to 18 degrees); how short
+  each train of waves is (0.2 to 2, default 0.5: each wave train reaches two Periods either side
+  of its centre; low values give long, regular stripes, high values short, patchy waves). Every
+  octave uses the same Direction.
 - **Octave Fade** (M2.5, HR7; fBm, Ridged, Billow and Exponential; off by default): fades out the
   octaves that are smaller than two pixels of the current request and skips those of one pixel
   or less. Zoomed-out views and small previews get faster (16 octaves on 64 m pixels: 3 to 6
@@ -93,6 +124,68 @@ The kinds of HR12 (module docs of `terrane_core::noise::damped`, `noise::exponen
   the pixel are enough unless a farther point could still be nearer (then more rings are
   searched), so the result is exact: 0 on a border, changing by at most one lattice unit per
   lattice unit. `u = min(1.5 d, 1)`.
+
+**Dendritic** (HL8; module docs of `crates/packs/terrane-pack-basic/src/dendritic.rs`). After
+Gaillard, Benes, Guerin, Galin, Rohmer and Cani 2019, "Dendry: a procedural model for dendritic
+patterns" (ACM I3D): a local, multi-resolution construction, so no global solve and every pixel
+is computed on its own. Our design on the paper's idea:
+
+- Levels `k = 0 .. min(octaves, 6) - 1` with cells of `period / 2^k`, exactly nested. Each cell
+  holds one hashed point (jitter 0.9).
+- The height of a point is the "terrain so far": `0.35 c + 0.65 (1 - sum_{j<k} w_j p(d_j))`,
+  with `c` a smooth control function (gradient fBm of 16 periods, 2 octaves, in 0..1), `d_j`
+  the distance to the nearest link of level `j` (in cells of that level), `p(t) = (1 - min(t /
+  0.5, 1))^2` a V-shaped valley half a cell wide, and level weights `w_j` falling by
+  `roughness^1.5` per level (normalised).
+- Links: a point of level 1 or finer within one cell of a coarser link links straight to its
+  nearest point (the paper's attachment: tributaries join the stem along its length); any
+  other point links to its lowest lower neighbour of 8 (steepest descent). Points near a
+  coarser valley lie low, so their chains run into it. Each link is a cubic Hermite curve that
+  leaves along its chord and arrives along the outflow of its end point (rivers bend smoothly
+  through the points, tributaries join along the stem), at most 0.25 cells from its chord,
+  drawn as 3 segments.
+- Output: `u` = the terrain so far of all levels at the pixel (valleys), or `1 - u` (Ridges).
+
+Only links that start in the 5 x 5 cells around a pixel's cell can come within half a cell of
+it (a link reaches at most 1.25 cells from its start), so the clamped distance is exact: the
+result is continuous across cell borders, and tiles equal the whole bit for bit. Caches of
+heights, links and per-cell link lists are kept per band of rows; they change no bits.
+The finer levels form tributaries: in the test
+`dendritic::tests::finer_chains_end_on_the_coarser_network` all 1600 chains of links that start
+at level-2 points end on a coarser link. Where the control function has a pit, the level-0
+links of its basin meet in a star (visible in the renders of `tests/fixtures/m3/HL8.terrane`
+with a period of 1500 m).
+
+**Gabor**, **Phasor** and **Wavelet** (HL22; module docs of `terrane_core::noise::gabor`,
+`noise::phasor`, `noise::wavelet`). All three use the octave keys, offsets, frequencies and
+amplitudes of the fBm plan (Octaves, Lacunarity, Roughness) and are normalised by the sum of
+the amplitudes; the Basis is not used, Octave Fade is not offered.
+
+- **Gabor** (Lagae, Lefebvre, Drettakis and Dutré 2009, "Procedural noise using sparse Gabor
+  convolution", SIGGRAPH): each octave sums kernels `w bell(d) cos(2 pi F d . k)` at hashed
+  impulses: 3 impulses per lattice cell with weights in -1..1, cells as wide as the bell
+  radius `R = Period / Bandwidth`, the 3 x 3 cells around the pixel. The bell is
+  `(1 - (d / R)^2)^3` (close to the paper's Gaussian, but it reaches 0 smoothly at `R`, so no
+  step from cutting the kernel). Each impulse picks its wave direction from a table of 256,
+  spread over `180 (1 - Anisotropy)` degrees around the normal of the Direction. An octave has
+  a deviation of about 1 (gain `sqrt(42 / (3 pi))` from the kernel's variance); the normalised
+  sum `s` gives `n = x / sqrt(1 + x^2)` with `x = 0.4 s`, inside -1..1 without flat tops.
+- **Phasor** (Tricard, Efremov, Zanni, Neyret, Martínez and Lefebvre 2019, "Procedural phasor
+  noise", SIGGRAPH): the same kernels as complex waves, summed to `G`; the octave's value is
+  `sin(arg G) = Im G / |G|`, a sine of the phase with full contrast. At the rare points where
+  `G` is 0 the phase is undefined (the paper's singular points, where stripes end or fork).
+- **Wavelet** (Cook and DeRose 2005, "Wavelet noise", SIGGRAPH): a 128 x 128 tile of hashed
+  coefficients `R`, minus its coarse part (down-sampled with the paper's 32 B-spline analysis
+  coefficients and up-sampled with `1/4, 3/4, 3/4, 1/4`, along x then y), plus itself shifted by
+  65 cells (evens out the variance), scaled to unit RMS; the octave value is its quadratic
+  B-spline, on cells of half the octave's period. The tile is built once per settings (about
+  1 ms) and repeats every 64 octave periods. Normalised and limited like Gabor.
+
+Band limits (tests in `terrane_core::noise`): one anisotropic Gabor octave has more than 90% of
+its power within `0.75 F` of `+-F` across the crests; one isotropic octave more than 90% in the
+ring `|f| = F +- 0.75 F`, evenly over directions; one Phasor octave more than 75% within
+`0.5 F` of `+-F`; one Wavelet octave has 0.1% of its power below 1/8 cycle per cell (value
+noise on the same cells: 3.5%).
 
 These options have no GPU kernel: with Auto or GPU preferred the node runs them on the CPU (the
 inspector shows "the GPU kernel does not support these settings"), with the same result.
@@ -165,6 +258,21 @@ a quiet machine, `cargo test --release -p terrane-pack-basic --lib noise::tests:
 | Exponential | 48 | 44 |
 | Cellular, Exact edge, period 4000 m | 94 | 96 |
 
+Kind Dendritic (HL8), defaults (6 levels, period 4000 m, 16 m pixels), release, one thread, under
+load from other builds: **416** ns per pixel (about 250 for the distances at each pixel, the
+rest for building the network near each band of rows). The cost grows with the number of
+levels and when the finest cells shrink toward the pixel size (small Period at coarse pixels).
+The node's conformance bound for this kind is 10 times the guideline (1000 ns release, 2500 ns
+test build).
+
+Kinds Gabor, Phasor and Wavelet (HL22), defaults (8 octaves, period 4000 m, 16 m pixels), release,
+one thread, under load from other builds (`noise::tests::new_kinds_speed`): Gabor **495**,
+Phasor **482**, Wavelet 74 ns per pixel. Gabor and Phasor evaluate 27 kernel slots per octave
+and pixel (the 3 x 3 cells of 3 impulses, in a branch-free loop that the compiler vectorises),
+so their cost grows with the octave count (about 60 ns per octave) and the conformance bound of
+these two kinds is 10 times the guideline (1000 ns release, 2500 ns test build). Fewer octaves
+are cheaper: stripes rarely need more than 2 or 3.
+
 Octave Fade, fBm gradient, period 4000 m, 256 x 256 px, release, one thread, ns per pixel
 (`cargo test --release -p terrane-pack-basic --lib noise::tests::octave_fade_speed -- --ignored
 --nocapture`; measured while another agent was building, so the figures vary by about 1.4x; the
@@ -182,7 +290,7 @@ octaves on 64 m pixels and measured 182 against 30 ns):
 | 16 octaves, 64 m pixels | 190 | 61 |
 | 16 octaves, 256 m pixels | 193 | 41 |
 
-So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
+Kinds Dendritic, Gabor and Phasor are always above the guideline (see above). So more than about 12 gradient octaves (without Octave Fade, or at fine pixels), simplex sums at
 small pixel sizes, any Warp, and Damped
 turbulence with the simplex basis go above the 100 ns guideline; Damped turbulence with the
 gradient basis is at the guideline. The test build is about 3x slower for the gradient and simplex bases,
@@ -417,6 +525,33 @@ the other way round) are counted as S sees them. The skeleton of a jagged edge s
 side branches, and holes in an area give small loops (thinning keeps the topology); blur the mask
 first for a cleaner centre line. A 2 x 2 block thins away completely (a property of the method).
 
+## Switch
+
+Picks one of several heights and passes it on unchanged. Index 1 picks A, 2 picks B, and 3 and
+up pick the wires of More in their order. Only the picked input is computed, so switching between
+two versions of a graph costs nothing for the version that is not shown. An index whose input has
+no wire is an error that names the input. Bypass passes A on.
+
+## Wire Point
+
+A dot on a wire with one input and one output. It passes the height on unchanged; use it to
+route long wires around other nodes. Evaluation skips it: it takes neither time nor memory and
+does not change the cached results of the nodes after it.
+
+## Send and Receive
+
+A link without a drawn wire. A Send node takes a height; every Receive node with the same
+Channel gives it out again, anywhere in the graph. The link counts as a real wire: a link that
+would make a loop is refused (when you connect a wire, when you change a channel, and when you
+delete a Send whose channel another Send would take over), and a graph with Send and Receive
+gives the same results and cache entries as the graph with a direct wire. Channels are compared
+without surrounding spaces; an empty channel links nothing. When two Send nodes use one channel,
+the first one added is used and the graph check reports the other. A Receive whose channel has no
+Send reports that. The graph shows the channel on both cards, and a dashed line from the Send to
+its Receive nodes while one of them is selected. The Receive card has no input port; a wire into
+it from a script or an older file is reported, and used only while no Send has the channel. These nodes carry heights; connect a mask through
+the Convert node the graph adds.
+
 ## Output
 
 Marks a result for the build and sets how it is written. In the graph it passes its inputs
@@ -426,15 +561,23 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 |---|---|---|
 | Write | `port` | Height, Mask, Color, Points |
 | Name | `name` | base file name; empty means `terrain` |
-| Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points |
+| Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points, GLB mesh |
 | Depth | `depth` | 8-bit, 16-bit, 16-bit float, 32-bit float |
-| Layout | `layout` | Single file, Tiles |
+| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh |
 | Tile Size | `tile_size` | 16 to 16384 pixels (2^n + 1 sizes work with Shared Edge) |
 | Shared Edge | `shared_edge` | tiles repeat their border row and column |
 | Rows Go North | `y_up` | tile rows counted from the south |
 | Naming | `naming` | tokens `{name} {channel} {x} {y} {row} {col} {lod}`; empty means `{name}` or `{name}_{x}_{y}` for tiles |
 | Height Scale | `normalization` | World height range, Measured range |
 | Skirt | `skirt` | walls around a mesh down to its lowest point |
+| Preset | `splat_preset` | Unity, Unreal, Godot (Splat RGBA only) |
+| Convention | `normal_convention` | OpenGL (Y up), DirectX (Y down) (Normal map only) |
+| Strength | `normal_strength` | 0 to 100 (slider 0 to 10), default 1 (Normal map only) |
+| Max Error | `mesh_error` | 0 to 10000 m (slider 0 to 50), default 1 m (Adaptive mesh only) |
+| Max Triangles | `mesh_triangles` | 2 to 50 000 000, default 1 000 000 (Adaptive mesh only) |
+
+Inputs: Height, Mask, Color, Points, and **Layers** (any number of masks, in slot order; only
+the Splat RGBA layout reads them).
 
 Combinations that cannot be written are shown as notices (and the build refuses them): WebP and
 CSV/PLY points for heights, meshes for anything but heights, points only as CSV or PLY points,
@@ -442,3 +585,80 @@ colours only as PNG, WebP, TIFF (8-bit) or OpenEXR, depths a format cannot hold 
 TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), tiles of meshes or
 points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or unknown tokens in
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
+GLB mesh is written only with the Adaptive mesh layout, and Adaptive mesh only as GLB mesh or OBJ
+mesh of Height.
+
+### Splat RGBA (HL1)
+
+Writes the masks wired into **Layers** as material weights for a game engine. In every pixel
+the weights are clamped to 0 or more and divided by their sum, so they add up to full weight; a
+pixel where every mask is 0 goes wholly to the first layer. 8-bit and 16-bit PNG values are
+rounded with a fixed largest-remainder rule (each layer gets the whole part of its share, the
+units still missing go to the largest remainders, ties to the lower layer), so the values of a
+pixel over all files add up to exactly 255 or 65535. 32-bit float OpenEXR values add up to 1
+within 1e-6. Formats: PNG (8 or 16-bit) or OpenEXR (32-bit float). The files are linear data
+(no sRGB, gAMA or colour profile chunk), rows north first. Naming, tiles and Height Scale do not
+apply. File sets (`<name>` is Name, `terrain` when empty):
+
+| Preset | Files | Packing |
+|---|---|---|
+| Unity | `<name>_alphamap0.png`, `<name>_alphamap1.png`, ... | 4 layers per RGBA image: layers 0-3 in R, G, B, A of image 0, layers 4-7 in image 1, ...; unused channels are 0 |
+| Godot | `<name>_splat0.png`, `<name>_splat1.png`, ... | as Unity |
+| Unreal | `<name>_layer0.png`, `<name>_layer1.png`, ... | one greyscale weightmap per layer |
+
+Every set also gets `<name>_splat.json`: preset, format, depth, the pixel sum (255, 65535 or 1),
+size, and for every layer its file, channel and source node.
+
+### Normal map (HL1)
+
+Writes `<name>_normal.png` (RGB, 8 or 16-bit, linear, rows north first). With **Write** = Height
+the normal is computed from the height by central differences (one-sided at the build border):
+`n = normalize(-s dh/dx, -s dh/dy, 1)` with the Strength `s`, encoded as `0.5 + 0.5 n`. OpenGL
+(Y up) puts north in +green; DirectX (Y down) flips green. With **Write** = Color the colour
+wired into Color is taken as an encoded normal map in the OpenGL convention (for example Light
+Bake's Normal output) and is only re-encoded (green flipped for DirectX; Strength unused). A
+tiled build writes the same bytes as a direct build.
+
+### Adaptive mesh (HL10)
+
+Writes the height as a triangle mesh with few triangles on flat ground and many where the
+ground changes: GLB mesh (binary glTF 2.0) or OBJ mesh. Method: greedy insertion (Garland and
+Heckbert 1995, CMU-CS-95-181): start from the corners, then add the grid point that is farthest
+from the mesh, keep the triangles Delaunay, and repeat until every grid point is within **Max
+Error** of the mesh (vertically) or the next point would pass **Max Triangles**. Equal errors
+break by the lower grid index, so the same height always gives the same mesh, and the file bytes
+do not depend on the thread count.
+
+- **Tiles.** The mesh is made per build tile (one GLB primitive or OBJ group `tile_<x>_<y>` per
+  tile). Neighbouring tiles share their edge line of grid points and choose its vertices from
+  those samples alone, so they share every border vertex exactly (no cracks, no T-junctions). A
+  flat tile has 2 triangles.
+- **Budget.** Max Triangles counts the whole mesh. It is shared in two passes: each tile is
+  meshed on its own and the points with the largest errors over all tiles are kept, so rough
+  tiles get more triangles than flat ones (a tile takes at most four times its even share). The
+  tile borders use at most half of an even share. When the budget stops the mesh before Max Error
+  is met, the build manifest reports the error reached (`measured_error`).
+- **Vertices.** Positions in metres from the world's south-west corner (glTF: x east, y up,
+  -z north; OBJ: x east, y north, z up). Normals from the height by central differences, so a
+  vertex shared by two tiles has the same normal. Texture coordinates over the build.
+- **Texture.** A colour wired into **Color** becomes the base colour texture: embedded as PNG in
+  the GLB, or written as `<name>_color.png` with `<name>.mtl` next to the OBJ. At most 8192 px a
+  side (larger builds are averaged down).
+- **Manifest.** `vertices`, `triangles`, `tiles`, `max_error`, `measured_error`, `max_triangles`.
+
+Triangle counts (4 cores, no GPU; full grid = 2 (n-1)^2 triangles):
+
+| Terrain | Build | Max Error | Triangles | Share of the grid | File |
+|---|---|---|---|---|---|
+| Rough test hills (120 m hills, 20 m ripples) | 1024 px, tiles 512 | 8 m | 3,277 | 0.16 % | 0.1 MB |
+| same | 1024 px | 2 m | 66,985 | 3.2 % | 1.9 MB |
+| same | 1024 px | 0.5 m | 661,080 | 31.6 % | 18.6 MB |
+| same | 2048 px, tiles 1024 | 2 m | 80,258 | 0.96 % | 2.3 MB |
+| same | 2048 px | 0.5 m | 889,658 | 10.6 % | 25.0 MB |
+| same | 4096 px, tiles 1024 | 2 m | 86,472 | 0.26 % | 2.5 MB |
+| same | 4096 px | 0.5 m | 1,034,373 | 3.1 % | 29.1 MB |
+| Canyon chain (`tests/fixtures/m2/chain-canyon.terrane`, 16 m px) | 1024 px, tiles 512 | 4 m | 68,840 | 3.3 % | 2.2 MB |
+| same | 1024 px | 1 m | 173,776 | 8.3 % | 5.1 MB |
+| same | 1024 px | 0.25 m | 325,489 | 15.5 % | 9.4 MB |
+| same (4 m px) | 4096 px, tiles 1024, budget 1,000,000 | 1 m | 740,428 | 2.2 % | 24.3 MB |
+

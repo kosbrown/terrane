@@ -26,7 +26,7 @@
 {"click": {"label": "Nodes", "role": "tab"}}
 {"caption": "Search the library and insert with a double-click", "seconds": 2}
 {"click": {"label": "Find a node", "role": "search"}}
-{"type": "blur"}
+{"type": "trial blur"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.blur"}}, "timeout": 5}
 {"wait": {"seconds": 0.5}}
 {"click": {"label": "Trial Blur", "role": "row"}, "count": 2}
@@ -40,7 +40,7 @@
 {"assert": {"label": "Remove from favourites"}}
 {"caption": "Drag a node from the library onto the graph", "seconds": 2}
 {"click": {"label": "Find a node", "role": "search"}}
-{"type": "noise"}
+{"type": "trial noise"}
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "trial.noise"}}, "timeout": 5}
 {"drag": {"from": {"label": "Trial Noise", "role": "row"}, "to": {"pane": "editor", "uv": [0.85, 0.8]}, "steps": 10}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 12}}, "timeout": 5}
@@ -57,10 +57,8 @@
 {"wait": {"until": {"target": {"label": "Pin", "role": "toggle"}, "selected": true}}, "timeout": 5}
 {"click": {"label": "Pin", "role": "toggle"}}
 {"wait": {"until": {"target": {"label": "Pin", "role": "button"}}}, "timeout": 5}
-{"caption": "The compute chip opens Settings > Performance", "seconds": 2}
+{"caption": "The compute chip (Settings > Performance: verify_app_e2e.jsonl, full app only)", "seconds": 2}
 {"assert": {"all": [{"state": "/panels/statusbar/compute", "contains": "thread"}, {"state": "/panels/statusbar/fallback", "eq": false}, {"label": "Compute", "role": "button"}]}}
-{"click": {"label": "Compute", "role": "button"}}
-{"wait": {"until": {"state": "/toasts", "contains": "Settings...: Not available yet."}}, "timeout": 5}
 {"caption": "Help > Welcome, then the three tips", "seconds": 2}
 {"click": {"label": "Help", "role": "menu_button"}}
 {"wait": {"until": {"label": "Welcome", "role": "menu_item"}}, "timeout": 5}

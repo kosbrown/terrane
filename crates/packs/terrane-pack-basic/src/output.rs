@@ -8,15 +8,25 @@
 //! |---|---|---|
 //! | `port` | enum | `height`, `mask`, `color`, `points` |
 //! | `name` | text | base file name (letters, digits, `-`, `_`, `.`, no path) |
-//! | `format` | enum | `png`, `webp`, `tiff`, `exr`, `raw`, `obj`, `ply_mesh`, `csv`, `ply_points` |
+//! | `format` | enum | `png`, `webp`, `tiff`, `exr`, `raw`, `obj`, `ply_mesh`, `csv`, `ply_points`, `glb` |
 //! | `depth` | enum | `u8`, `u16`, `f16`, `f32` |
-//! | `layout` | enum | `single`, `tiles` |
+//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map), `adaptive_mesh` (Adaptive mesh) |
 //! | `tile_size` | int | 16 ..= 16384 pixels (2^n + 1 sizes allowed) |
 //! | `shared_edge` | bool | neighbouring tiles share their edge row and column |
 //! | `y_up` | bool | tile row 0 is the southern row |
 //! | `naming` | text | file name template, tokens `{name} {channel} {x} {y} {row} {col} {lod}` |
 //! | `normalization` | enum | `world` (the world height range), `measured` (the range found) |
 //! | `skirt` | bool | meshes get a skirt down to the lowest height |
+//! | `splat_preset` | enum | `unity`, `unreal`, `godot`: the file set of a splat map |
+//! | `normal_convention` | enum | `opengl` (Y up), `directx` (Y down): the green channel |
+//! | `normal_strength` | float | 0 ..= 100, factor on the gradient of a normal map |
+//! | `mesh_error` | float | 0 ..= 10000 metres, largest vertical error of an adaptive mesh |
+//! | `mesh_triangles` | int | 2 ..= 50 000 000, largest triangle count of an adaptive mesh |
+//!
+//! The variadic `layers` input carries the masks of a splat map, one per material, in slot
+//! order. The build writes the Splat RGBA and Normal map layouts with
+//! `terrane_core::build::export_splat` (HL1), the Adaptive mesh layout with
+//! `terrane_core::build::export_mesh` (HL10).
 //!
 //! [`ExportSettings::problems`] lists combinations that cannot be written (for example a WebP
 //! height, or tiles of a mesh); the node shows them as notices and the build refuses them.
@@ -26,7 +36,7 @@ use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::{Field, FieldKind};
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, ParamValue, Params, UiHint};
 use terrane_core::points::PointSet;
@@ -79,6 +89,7 @@ choice_enum!(
         PlyMesh = "ply_mesh" / "PLY mesh",
         Csv = "csv" / "CSV points",
         PlyPoints = "ply_points" / "PLY points",
+        Glb = "glb" / "GLB mesh",
     }
 );
 
@@ -93,10 +104,30 @@ choice_enum!(
 );
 
 choice_enum!(
-    /// One file or a tile set.
+    /// One file, a tile set, a splat map, a normal map or an adaptive mesh.
     Layout, LAYOUTS {
         Single = "single" / "Single file",
         Tiles = "tiles" / "Tiles",
+        Splat = "splat" / "Splat RGBA",
+        NormalMap = "normal_map" / "Normal map",
+        AdaptiveMesh = "adaptive_mesh" / "Adaptive mesh",
+    }
+);
+
+choice_enum!(
+    /// The file set of a splat map (named after the engines whose layout it follows).
+    SplatPreset, SPLAT_PRESETS {
+        Unity = "unity" / "Unity",
+        Unreal = "unreal" / "Unreal",
+        Godot = "godot" / "Godot",
+    }
+);
+
+choice_enum!(
+    /// The direction of the green channel of a normal map.
+    NormalConvention, NORMAL_CONVENTIONS {
+        OpenGl = "opengl" / "OpenGL (Y up)",
+        DirectX = "directx" / "DirectX (Y down)",
     }
 );
 
@@ -140,6 +171,36 @@ const HEIGHT_PORT: Cond = Cond::Is {
     param: "port",
     value: CondValue::Enum("height"),
 };
+const SPLAT: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("splat"),
+};
+const NORMAL_MAP: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("normal_map"),
+};
+const ADAPTIVE_MESH: Cond = Cond::Is {
+    param: "layout",
+    value: CondValue::Enum("adaptive_mesh"),
+};
+/// Largest vertical error of an adaptive mesh in metres (a whole mountain range).
+pub const MESH_ERROR_MAX_M: f64 = 10_000.0;
+/// Upper end of the error slider in metres.
+const MESH_ERROR_SOFT_MAX_M: f64 = 50.0;
+/// Default vertical error in metres: below what a viewer sees on a 1 m to 10 m grid at game
+/// view distances.
+pub const MESH_ERROR_DEFAULT_M: f64 = 1.0;
+/// Fewest triangles of an adaptive mesh (the two triangles of one tile).
+pub const MESH_TRIANGLES_MIN: i64 = 2;
+/// Most triangles of an adaptive mesh: 50 million keep a GLB file below its 4 GiB limit
+/// (about 32 bytes a triangle).
+pub const MESH_TRIANGLES_MAX: i64 = 50_000_000;
+/// Default triangle budget: one million, a detailed terrain that game engines draw at ease.
+pub const MESH_TRIANGLES_DEFAULT: i64 = 1_000_000;
+/// Largest normal map strength (a factor on the slope).
+pub const NORMAL_STRENGTH_MAX: f64 = 100.0;
+/// Upper end of the strength slider.
+const NORMAL_STRENGTH_SOFT_MAX: f64 = 10.0;
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -163,7 +224,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .help("The file type. PNG, TIFF, OpenEXR and RAW suit heights and masks. WebP suits colours and masks. OBJ and PLY mesh write the height as a 3D surface. CSV and PLY points write points."),
+    .help("The file type. PNG, TIFF, OpenEXR and RAW suit heights and masks. WebP suits colours and masks. OBJ and PLY mesh write the height as a 3D surface. GLB mesh writes an adaptive mesh for game engines and 3D programs. CSV and PLY points write points."),
     ParamSpec::new(
         "depth",
         "Depth",
@@ -181,8 +242,8 @@ static PARAMS: &[ParamSpec] = &[
             default: "single",
         },
     )
-    .ui(UiHint::Segmented)
-    .help("One file, or a set of tiles for very large builds and game engines."),
+    .ui(UiHint::Dropdown)
+    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), or a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ)."),
     ParamSpec::new(
         "tile_size",
         "Tile Size",
@@ -215,10 +276,74 @@ static PARAMS: &[ParamSpec] = &[
     ParamSpec::new("skirt", "Skirt", ParamKind::Bool { default: false })
         .visible_when(MESH)
         .help("Add walls around the mesh down to its lowest point, so it looks solid."),
+    ParamSpec::new(
+        "splat_preset",
+        "Preset",
+        ParamKind::Enum {
+            options: SPLAT_PRESETS,
+            default: "unity",
+        },
+    )
+    .visible_when(SPLAT)
+    .help("The file set of the splat map. Unity and Godot pack four layers into each RGBA image. Unreal writes one greyscale image per layer. The weights of every pixel add up to full weight over all files."),
+    ParamSpec::new(
+        "normal_convention",
+        "Convention",
+        ParamKind::Enum {
+            options: NORMAL_CONVENTIONS,
+            default: "opengl",
+        },
+    )
+    .ui(UiHint::Segmented)
+    .visible_when(NORMAL_MAP)
+    .help("Which way green points. OpenGL (Y up) suits Blender, Unity and Godot. DirectX (Y down) suits Unreal."),
+    ParamSpec::new(
+        "normal_strength",
+        "Strength",
+        ParamKind::Float {
+            min: 0.0,
+            max: NORMAL_STRENGTH_MAX,
+            soft_min: 0.0,
+            soft_max: NORMAL_STRENGTH_SOFT_MAX,
+            default: 1.0,
+            step: 0.0,
+            unit: Unit::None,
+            log: false,
+        },
+    )
+    .visible_when(NORMAL_MAP)
+    .help("How strongly slopes tilt the normals. 1 uses the true slopes; higher values exaggerate small bumps. Not used when a normal colour is wired into Color."),
+    ParamSpec::new(
+        "mesh_error",
+        "Max Error",
+        ParamKind::Float {
+            min: 0.0,
+            max: MESH_ERROR_MAX_M,
+            soft_min: 0.0,
+            soft_max: MESH_ERROR_SOFT_MAX_M,
+            default: MESH_ERROR_DEFAULT_M,
+            step: 0.0,
+            unit: Unit::Metres,
+            log: false,
+        },
+    )
+    .visible_when(ADAPTIVE_MESH)
+    .help("How far the mesh may be from the height, up or down. Smaller values keep more detail and need more triangles."),
+    ParamSpec::new(
+        "mesh_triangles",
+        "Max Triangles",
+        ParamKind::Int {
+            min: MESH_TRIANGLES_MIN,
+            max: MESH_TRIANGLES_MAX,
+            default: MESH_TRIANGLES_DEFAULT,
+        },
+    )
+    .visible_when(ADAPTIVE_MESH)
+    .help("The most triangles the mesh may have. When it is reached the mesh stops before Max Error is met; the build reports the error it reached. Large builds share the budget evenly between their tiles."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. In the graph it passes its inputs through unchanged.",
+    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, a normal map of the height, or an adaptive mesh of the height (textured with the colour wired into Color). In the graph it passes its inputs through unchanged.",
     tags: &["output"],
     params: PARAMS,
     inputs: &[
@@ -226,6 +351,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
+        InputSpec::new("layers", "Layers", PortKind::Mask).variadic(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height),
@@ -242,7 +368,7 @@ pub static SPEC: NodeSpec = NodeSpec {
 };
 
 /// The export settings of one Output node (the typed form of its parameters).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExportSettings {
     pub port: Port,
     pub name: String,
@@ -256,6 +382,13 @@ pub struct ExportSettings {
     pub naming: String,
     pub normalization: Normalization,
     pub skirt: bool,
+    pub splat_preset: SplatPreset,
+    pub normal_convention: NormalConvention,
+    pub normal_strength: f64,
+    /// Largest vertical error of an adaptive mesh in metres.
+    pub mesh_max_error: f64,
+    /// Largest triangle count of an adaptive mesh.
+    pub mesh_max_triangles: u32,
 }
 
 impl Default for ExportSettings {
@@ -272,6 +405,11 @@ impl Default for ExportSettings {
             naming: String::new(),
             normalization: Normalization::World,
             skirt: false,
+            splat_preset: SplatPreset::Unity,
+            normal_convention: NormalConvention::OpenGl,
+            normal_strength: 1.0,
+            mesh_max_error: MESH_ERROR_DEFAULT_M,
+            mesh_max_triangles: MESH_TRIANGLES_DEFAULT as u32,
         }
     }
 }
@@ -299,6 +437,14 @@ impl ExportSettings {
             naming: p.text("naming")?.to_string(),
             normalization: enum_of(p, "normalization", Normalization::parse)?,
             skirt: p.bool("skirt")?,
+            splat_preset: enum_of(p, "splat_preset", SplatPreset::parse)?,
+            normal_convention: enum_of(p, "normal_convention", NormalConvention::parse)?,
+            normal_strength: p.float("normal_strength")?,
+            mesh_max_error: p.float("mesh_error")?,
+            mesh_max_triangles: p
+                .int("mesh_triangles")?
+                .clamp(MESH_TRIANGLES_MIN, MESH_TRIANGLES_MAX)
+                as u32,
         })
     }
 
@@ -317,6 +463,14 @@ impl ExportSettings {
             .with("naming", ParamValue::Text(self.naming.clone()))
             .with("normalization", e(self.normalization.id()))
             .with("skirt", ParamValue::Bool(self.skirt))
+            .with("splat_preset", e(self.splat_preset.id()))
+            .with("normal_convention", e(self.normal_convention.id()))
+            .with("normal_strength", ParamValue::Float(self.normal_strength))
+            .with("mesh_error", ParamValue::Float(self.mesh_max_error))
+            .with(
+                "mesh_triangles",
+                ParamValue::Int(i64::from(self.mesh_max_triangles)),
+            )
     }
 
     /// The base name used (`name`, or [`Self::DEFAULT_NAME`] when empty).
@@ -341,11 +495,20 @@ impl ExportSettings {
 
     /// Whether the format writes a mesh.
     pub fn is_mesh(&self) -> bool {
-        matches!(self.format, Format::Obj | Format::PlyMesh)
+        matches!(self.format, Format::Obj | Format::PlyMesh | Format::Glb)
     }
 
-    /// The depths a format can write for the chosen port (empty for meshes and points).
+    /// The depths a format can write for the chosen port and layout (empty for meshes and
+    /// points, and for formats a splat or normal map cannot use).
     pub fn depths(&self) -> &'static [Depth] {
+        match (self.layout, self.format) {
+            (Layout::Splat, Format::Png) | (Layout::NormalMap, Format::Png) => {
+                return &[Depth::U8, Depth::U16];
+            }
+            (Layout::Splat, Format::Exr) => return &[Depth::F32],
+            (Layout::AdaptiveMesh, _) => return &[],
+            _ => {}
+        }
         match (self.format, self.port) {
             (Format::Png, Port::Color) => &[Depth::U8],
             (Format::Png, _) => &[Depth::U8, Depth::U16],
@@ -382,26 +545,15 @@ impl ExportSettings {
         }
     }
 
-    /// The format must suit the port, and the bit depth must suit the format.
+    /// The format must suit the port (or the layout), and the bit depth must suit the format.
     fn format_problems(&self, v: &mut Vec<String>) {
-        let fmt_ok = match self.port {
-            Port::Points => matches!(self.format, Format::Csv | Format::PlyPoints),
-            Port::Height => !matches!(self.format, Format::Webp | Format::Csv | Format::PlyPoints),
-            Port::Mask => !matches!(
-                self.format,
-                Format::Obj | Format::PlyMesh | Format::Csv | Format::PlyPoints
-            ),
-            Port::Color => matches!(
-                self.format,
-                Format::Png | Format::Webp | Format::Tiff | Format::Exr
-            ),
+        let fmt_ok = match self.layout {
+            Layout::Splat => self.splat_format_ok(v),
+            Layout::NormalMap => self.normal_map_format_ok(v),
+            Layout::AdaptiveMesh => self.adaptive_mesh_format_ok(v),
+            Layout::Single | Layout::Tiles => self.port_format_ok(v),
         };
         if !fmt_ok {
-            v.push(format!(
-                "{} cannot be written as {}.",
-                label_of(PORTS, self.port.id()),
-                label_of(FORMATS, self.format.id())
-            ));
             return;
         }
         let depths = self.depths();
@@ -417,6 +569,72 @@ impl ExportSettings {
                     .join(" or ")
             ));
         }
+    }
+
+    /// A splat map is a PNG or OpenEXR file set.
+    fn splat_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = matches!(self.format, Format::Png | Format::Exr);
+        if !ok {
+            v.push("Splat RGBA is written as PNG or OpenEXR.".into());
+        }
+        ok
+    }
+
+    /// A normal map is a PNG made from Height, or from a normal colour wired into Color.
+    fn normal_map_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = self.format == Format::Png;
+        if !ok {
+            v.push("Normal map is written as PNG.".into());
+        }
+        let port_ok = matches!(self.port, Port::Height | Port::Color);
+        if !port_ok {
+            v.push("Normal map writes Height, or a normal colour wired into Color.".into());
+        }
+        ok && port_ok
+    }
+
+    /// An adaptive mesh is a GLB or OBJ mesh of Height.
+    fn adaptive_mesh_format_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = matches!(self.format, Format::Glb | Format::Obj);
+        if !ok {
+            v.push("Adaptive mesh is written as GLB mesh or OBJ mesh.".into());
+        }
+        let port_ok = self.port == Port::Height;
+        if !port_ok {
+            v.push(
+                "Adaptive mesh writes Height (a colour wired into Color becomes its texture)."
+                    .into(),
+            );
+        }
+        ok && port_ok
+    }
+
+    /// Single files and tiles: the format must suit the written port.
+    fn port_format_ok(&self, v: &mut Vec<String>) -> bool {
+        if self.format == Format::Glb {
+            v.push("GLB mesh is written with the Adaptive mesh layout.".into());
+            return false;
+        }
+        let ok = match self.port {
+            Port::Points => matches!(self.format, Format::Csv | Format::PlyPoints),
+            Port::Height => !matches!(self.format, Format::Webp | Format::Csv | Format::PlyPoints),
+            Port::Mask => !matches!(
+                self.format,
+                Format::Obj | Format::PlyMesh | Format::Glb | Format::Csv | Format::PlyPoints
+            ),
+            Port::Color => matches!(
+                self.format,
+                Format::Png | Format::Webp | Format::Tiff | Format::Exr
+            ),
+        };
+        if !ok {
+            v.push(format!(
+                "{} cannot be written as {}.",
+                label_of(PORTS, self.port.id()),
+                label_of(FORMATS, self.format.id())
+            ));
+        }
+        ok
     }
 
     /// Tiles need a raster port and a naming pattern with position tokens; no naming pattern
@@ -475,6 +693,7 @@ impl ExportSettings {
             Format::Obj => "obj",
             Format::PlyMesh | Format::PlyPoints => "ply",
             Format::Csv => "csv",
+            Format::Glb => "glb",
         }
     }
 }
@@ -485,6 +704,9 @@ fn label_of(opts: &[(&str, &'static str)], id: &str) -> &'static str {
 
 /// The Output node.
 pub struct Output;
+
+/// The variadic mask input whose slots are the layers of a splat map.
+pub const SPLAT_INPUT: &str = "layers";
 
 const FIELD_PORTS: [(&str, FieldKind); 3] = [
     ("height", FieldKind::Height),
@@ -517,18 +739,16 @@ impl Node for Output {
         } else {
             None
         };
-        let connected = match s.port {
-            Port::Height => ctx.field("height").is_some(),
-            Port::Mask => ctx.field("mask").is_some(),
-            Port::Color => ctx.field("color").is_some(),
-            Port::Points => ctx.points("points").is_some(),
+        let connected = match (s.layout, s.port) {
+            (Layout::Splat, _) => !ctx.fields(SPLAT_INPUT).is_empty(),
+            (_, Port::Height) => ctx.field("height").is_some(),
+            (_, Port::Mask) => ctx.field("mask").is_some(),
+            (_, Port::Color) => ctx.field("color").is_some(),
+            (_, Port::Points) => ctx.points("points").is_some(),
         };
         ctx.cancelled()?;
         if !connected {
-            ctx.warn(format!(
-                "Output writes {} but nothing is connected there.",
-                label_of(PORTS, s.port.id())
-            ));
+            ctx.warn(not_connected_warning(&s));
         }
         for p in s.problems() {
             ctx.warn(p);
@@ -540,6 +760,18 @@ impl Node for Output {
             ctx.set("points", p);
         }
         Ok(())
+    }
+}
+
+/// The warning of an Output whose written input has nothing connected.
+fn not_connected_warning(s: &ExportSettings) -> String {
+    if s.layout == Layout::Splat {
+        "Splat RGBA writes the masks wired into Layers, but none is connected.".into()
+    } else {
+        format!(
+            "Output writes {} but nothing is connected there.",
+            label_of(PORTS, s.port.id())
+        )
     }
 }
 
@@ -583,6 +815,11 @@ mod tests {
                             y_up: true,
                             normalization: Normalization::Measured,
                             skirt: true,
+                            splat_preset: SplatPreset::Godot,
+                            normal_convention: NormalConvention::DirectX,
+                            normal_strength: 2.5,
+                            mesh_max_error: 0.25,
+                            mesh_max_triangles: 12_345,
                         };
                         let p = Params::normalize(PARAMS, &s.to_params()).unwrap();
                         let back = Params::from_json(&p.to_json()).unwrap();
@@ -604,24 +841,40 @@ mod tests {
             "[a-z{}_]{0,16}",
             TILE_MIN..=TILE_MAX,
             any::<(bool, bool, bool, bool)>(),
+            (
+                0..SplatPreset::ALL.len(),
+                0..NormalConvention::ALL.len(),
+                0.0..NORMAL_STRENGTH_MAX,
+            ),
+            (
+                0.0..MESH_ERROR_MAX_M,
+                MESH_TRIANGLES_MIN..=MESH_TRIANGLES_MAX,
+            ),
         )
             .prop_map(
-                |(p, f, d, l, name, naming, t, (a, b, c, m))| ExportSettings {
-                    port: Port::ALL[p],
-                    format: Format::ALL[f],
-                    depth: Depth::ALL[d],
-                    layout: Layout::ALL[l],
-                    name,
-                    naming,
-                    tile_size: t as u32,
-                    shared_edge: a,
-                    y_up: b,
-                    skirt: c,
-                    normalization: if m {
-                        Normalization::Measured
-                    } else {
-                        Normalization::World
-                    },
+                |(p, f, d, l, name, naming, t, (a, b, c, m), (sp, nc, ns), (me, mt))| {
+                    ExportSettings {
+                        port: Port::ALL[p],
+                        format: Format::ALL[f],
+                        depth: Depth::ALL[d],
+                        layout: Layout::ALL[l],
+                        name,
+                        naming,
+                        tile_size: t as u32,
+                        shared_edge: a,
+                        y_up: b,
+                        skirt: c,
+                        normalization: if m {
+                            Normalization::Measured
+                        } else {
+                            Normalization::World
+                        },
+                        splat_preset: SplatPreset::ALL[sp],
+                        normal_convention: NormalConvention::ALL[nc],
+                        normal_strength: ns,
+                        mesh_max_error: me,
+                        mesh_max_triangles: mt as u32,
+                    }
                 },
             )
     }
@@ -740,5 +993,104 @@ mod tests {
         b.run(&Output).unwrap();
         // nothing connected, and PNG cannot hold points
         assert_eq!(b.warnings().len(), 2, "{:?}", b.warnings());
+    }
+
+    #[test]
+    fn adaptive_mesh_layout_writes_glb_or_obj_of_height() {
+        let glb = ExportSettings {
+            layout: Layout::AdaptiveMesh,
+            format: Format::Glb,
+            ..ExportSettings::default()
+        };
+        assert!(glb.problems().is_empty(), "{:?}", glb.problems());
+        assert!(glb.depths().is_empty());
+        assert_eq!((glb.extension(), glb.is_mesh()), ("glb", true));
+        let obj = ExportSettings {
+            format: Format::Obj,
+            ..glb.clone()
+        };
+        assert!(obj.problems().is_empty(), "{:?}", obj.problems());
+        let png = ExportSettings {
+            format: Format::Png,
+            ..glb.clone()
+        };
+        assert_eq!(png.problems().len(), 1, "{:?}", png.problems());
+        let mask = ExportSettings {
+            port: Port::Mask,
+            ..glb.clone()
+        };
+        assert_eq!(mask.problems().len(), 1, "{:?}", mask.problems());
+        let single = ExportSettings {
+            layout: Layout::Single,
+            ..glb
+        };
+        assert_eq!(
+            single.problems(),
+            vec!["GLB mesh is written with the Adaptive mesh layout.".to_string()]
+        );
+    }
+
+    #[test]
+    fn splat_and_normal_map_layouts_check_their_formats() {
+        let splat = ExportSettings {
+            layout: Layout::Splat,
+            depth: Depth::U8,
+            ..ExportSettings::default()
+        };
+        assert!(splat.problems().is_empty(), "{:?}", splat.problems());
+        let exr = ExportSettings {
+            format: Format::Exr,
+            depth: Depth::F32,
+            ..splat.clone()
+        };
+        assert!(exr.problems().is_empty(), "{:?}", exr.problems());
+        let half = ExportSettings {
+            depth: Depth::F16,
+            ..exr.clone()
+        };
+        assert_eq!(half.problems().len(), 1, "{:?}", half.problems());
+        let tiff = ExportSettings {
+            format: Format::Tiff,
+            ..splat.clone()
+        };
+        assert!(tiff.problems()[0].contains("Splat RGBA"));
+        let normal = ExportSettings {
+            layout: Layout::NormalMap,
+            ..ExportSettings::default()
+        };
+        assert!(normal.problems().is_empty(), "{:?}", normal.problems());
+        let from_mask = ExportSettings {
+            port: Port::Mask,
+            ..normal.clone()
+        };
+        assert_eq!(from_mask.problems().len(), 1);
+        let raw = ExportSettings {
+            format: Format::Raw,
+            ..normal
+        };
+        assert!(raw.problems()[0].contains("PNG"));
+    }
+
+    #[test]
+    fn splat_layout_warns_without_layers() {
+        let r = Region::on_grid(4.0, 0, 0, 4, 4);
+        let p = ExportSettings {
+            layout: Layout::Splat,
+            depth: Depth::U8,
+            ..ExportSettings::default()
+        }
+        .to_params();
+        let mut b = MemBackend::new(&SPEC, r).with_params(&p).unwrap();
+        b.run(&Output).unwrap();
+        assert_eq!(b.warnings().len(), 1, "{:?}", b.warnings());
+        assert!(b.warnings()[0].contains("Layers"));
+        let m = Field::filled(FieldKind::Mask, r, 0.5);
+        let mut b = MemBackend::new(&SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input(SPLAT_INPUT, m.clone())
+            .input(SPLAT_INPUT, m);
+        b.run(&Output).unwrap();
+        assert!(b.warnings().is_empty(), "{:?}", b.warnings());
     }
 }

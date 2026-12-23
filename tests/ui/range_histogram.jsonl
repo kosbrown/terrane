@@ -1,0 +1,61 @@
+# HL12 histogram behind range sliders: Remap, Clamp and Band Select draw the histogram of their
+# input heights above their Low and High sliders (/panels/inspector/histogram: bins, counts,
+# values, min, max, res, busy). The histogram is made off the UI thread from the preview at the
+# viewed rung; it follows an upstream edit; it is hidden when no preview passes through the node.
+# Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run); screenshots in
+# dark and light theme.
+{"caption": "Open the HL12 fixture, view Band Select and select Remap", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/HL12.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 2}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "window.node_tab"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.remap"}}, "timeout": 10}
+{"caption": "Remap shows the heights of the Noise above Input Low and Input High", "seconds": 2}
+{"wait": {"until": {"state": "/panels/inspector/histogram/values", "gt": 0}}, "timeout": 120}
+{"wait": {"until": {"state": "/panels/inspector/histogram/busy", "eq": false}}, "timeout": 120}
+{"assert": {"all": [{"state": "/panels/inspector/histogram/bins", "eq": 128}, {"target": {"label": "Input Low histogram", "role": "label"}, "exists": true}, {"target": {"label": "Input High histogram", "role": "label"}, "exists": true}, {"target": {"label": "Output Low histogram", "role": "label"}, "exists": false}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "range_histogram_remap_dark.png"}
+{"dump_ui": "range_histogram_remap_dark.json"}
+{"caption": "A lower amplitude upstream: the histogram follows", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 0, "param": "amplitude", "value": {"t": "Float", "v": 1200.0}}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/histogram/max", "lt": 1300}}, "timeout": 120}
+{"wait": {"until": {"state": "/panels/inspector/histogram/busy", "eq": false}}, "timeout": 120}
+{"wait": {"frames": 3}}
+{"screenshot": "range_histogram_remap_edited_dark.png"}
+{"caption": "Band Select counts the heights Remap makes", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [2]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.band_select"}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/inspector/histogram/values", "gt": 0}}, "timeout": 120}
+{"wait": {"until": {"state": "/panels/inspector/histogram/busy", "eq": false}}, "timeout": 120}
+{"assert": {"all": [{"target": {"label": "Low histogram", "role": "label"}, "exists": true}, {"target": {"label": "Falloff histogram", "role": "label"}, "exists": false}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "range_histogram_band_dark.png"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "range_histogram_band_light.png"}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.remap"}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/inspector/histogram/busy", "eq": false}}, "timeout": 120}
+{"wait": {"frames": 5}}
+{"screenshot": "range_histogram_remap_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"caption": "Clamp is not on the way to the viewed output: no histogram", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.clamp"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"assert": {"all": [{"state": "/panels/inspector/histogram", "eq": null}, {"target": {"label": "Low histogram", "role": "label"}, "exists": false}]}}
+{"screenshot": "range_histogram_clamp_hidden.png"}
+{"caption": "Viewing Clamp brings its histogram", "seconds": 2}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/histogram/values", "gt": 0}}, "timeout": 120}
+{"wait": {"until": {"state": "/panels/inspector/histogram/busy", "eq": false}}, "timeout": 120}
+{"assert": {"target": {"label": "High histogram", "role": "label"}, "exists": true}}
+{"wait": {"frames": 3}}
+{"screenshot": "range_histogram_clamp_dark.png"}

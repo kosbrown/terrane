@@ -1,0 +1,756 @@
+//! The Build tab's state and its per-frame work (plan 5 "Build tab", 2.9, 2.10).
+//!
+//! [`BuildState`] lives in the panels' shared `Extensions`, so the panel (which works every
+//! frame, drawn or not) and the inspector's Build tab (drawn only when shown) use one value.
+//! Each frame [`BuildState::tick`]:
+//!
+//! - follows the toolbar's profile pop-up (`BuildProfileChoice`);
+//! - takes the forwarded actions Build (Ctrl+B), Cancel build (Ctrl+.), Plan and Open folder;
+//! - polls the plan and build children ([`crate::child::ChildRun`]) and folds their output into
+//!   [`PlanSummary`] and [`BuildProgress`];
+//! - re-plans a while after the profile or the document changed, when the tab is shown;
+//! - while a build runs: keeps the app's limits on (`EngineBridge::set_build_running`: preview
+//!   on one evaluation thread, cache 1 GiB, GPU pool 256 MiB), samples the resident memory of
+//!   the app and the child, and the longest gap between two frames (the app stays responsive);
+//! - publishes `/panels/build` for scripts.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use terrane_app_core::action::Action;
+use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::file_browser::home_dir;
+use terrane_app_core::panel::AppCtx;
+use terrane_app_core::panel::Extensions;
+use terrane_app_core::state::AppState;
+use terrane_core::build::export::OUTPUT_TAG;
+use terrane_core::build::profile::{BuildProfile, ProfileCompute};
+use terrane_core::eval::budget::default_limit;
+use terrane_core::eval::threads::available_cores;
+use terrane_core::graph::NodeId;
+use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+use terrane_ui_kit::tokens::Status;
+
+use crate::PANEL_ID;
+use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
+use crate::editor::{ProfileEditor, region_fractions, saved_profiles};
+use crate::launch::{AppFacts, ChildMode, ChildSettings, child_args, find_cli, resolve_out_dir};
+use crate::memory::{RssPeaks, rss_of};
+use crate::progress::{BuildProgress, Outcome, PlanSummary};
+use crate::variants::{VariantProgress, Variants};
+
+/// Wait after the last change before the estimate is planned again.
+pub const PLAN_DEBOUNCE: Duration = Duration::from_millis(800);
+/// The tab counts as shown for this long after it was last drawn.
+pub const TAB_SHOWN_FOR: Duration = Duration::from_millis(500);
+/// Interval of the memory samples while a build runs.
+pub const RSS_INTERVAL: Duration = Duration::from_millis(250);
+/// Frames are asked for at least this often while a child runs (progress, cancel).
+pub const REPAINT_WHILE_RUNNING: Duration = Duration::from_millis(200);
+/// Log lines kept (the newest).
+pub const LOG_LINES: usize = 400;
+/// Folder under the system's temporary folder for the document snapshots.
+pub const SNAPSHOT_DIR: &str = "terrane-build";
+
+/// The command's flag that continues a cancelled build from its journal.
+pub const RESUME_FLAG: &str = "--resume";
+
+/// How a build child starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    /// A new build (an earlier journal in the output folder is removed by the command).
+    Fresh,
+    /// Continue the journal of a cancelled or stopped build.
+    Resume,
+}
+
+/// The estimate shown in the tab.
+#[derive(Default)]
+pub enum PlanState {
+    /// Nothing planned yet.
+    #[default]
+    None,
+    Running(ChildRun, Vec<String>, Vec<String>),
+    Ready(PlanSummary, Vec<String>),
+    Failed(String),
+}
+
+/// One build started from the app.
+pub struct BuildRun {
+    pub run: ChildRun,
+    pub progress: BuildProgress,
+    /// The variant that runs (seed variants, HL15).
+    pub variant: VariantProgress,
+    pub out_dir: PathBuf,
+    pub threads: u32,
+    pub log: Vec<String>,
+    pub files_found: Option<Vec<(String, bool)>>,
+    pub manifest_complete: Option<bool>,
+    pub exit_code: Option<i32>,
+    pub rss: RssPeaks,
+    /// Longest time between two frames while the child ran.
+    pub max_frame_gap: Duration,
+    pub elapsed_s: f64,
+}
+
+impl BuildRun {
+    /// Whether the child still runs.
+    pub fn running(&self) -> bool {
+        !self.run.finished()
+    }
+
+    /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
+    /// can continue it (plan 2.5 "Journal and resume").
+    pub fn resumable(&self) -> bool {
+        !self.running()
+            && matches!(
+                self.progress.outcome,
+                Some(Outcome::Cancelled | Outcome::Stopped(_))
+            )
+    }
+}
+
+/// The Build tab's state (one per window, in `Extensions`).
+#[derive(Default)]
+pub struct BuildState {
+    pub editor: ProfileEditor,
+    /// Seed variants of the next build (HL15).
+    pub variants: Variants,
+    pub plan: PlanState,
+    pub build: Option<BuildRun>,
+    /// Builds started in this session.
+    pub builds_started: u64,
+    /// The toolbar's profile choice seen last.
+    seen_choice: Option<usize>,
+    /// The names of the profile pop-up seen last (they change with the document's saved ones).
+    seen_names: Vec<String>,
+    /// What the estimate was planned for: (document revision, profile).
+    planned_for: Option<(u64, BuildProfile)>,
+    /// When the inputs of the estimate last changed.
+    changed_at: Option<Instant>,
+    pub(crate) tab_drawn_at: Option<Instant>,
+    last_frame: Option<Instant>,
+    last_rss: Option<Instant>,
+    /// Resume was asked for (the tab's button); taken by the next tick.
+    resume_requested: bool,
+    /// A message for the tab (a refusal or a start failure).
+    pub message: Option<(Status, String)>,
+    /// The `terrane` command, looked up once.
+    cli: Option<Option<PathBuf>>,
+}
+
+impl BuildState {
+    /// The per-frame work (see the module documentation).
+    pub fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
+        self.follow_toolbar(cx);
+        self.follow_saved_profiles(cx);
+        self.take_actions(cx);
+        self.poll_plan();
+        self.poll_build(cx);
+        self.maybe_replan(cx);
+        let busy = self.build.as_ref().is_some_and(BuildRun::running)
+            || matches!(self.plan, PlanState::Running(..));
+        if busy {
+            ctx.request_repaint_after(REPAINT_WHILE_RUNNING);
+        }
+        let probe = self.probe(cx.app);
+        cx.ext
+            .get_or_default::<terrane_app_core::automation::probes::ScriptProbes>()
+            .set(PANEL_ID.as_str(), probe);
+    }
+
+    /// The `terrane` command, if found.
+    pub fn cli(&mut self) -> Option<PathBuf> {
+        self.cli.get_or_insert_with(find_cli).clone()
+    }
+
+    /// Use `cli` as the `terrane` command (`None`: there is none) instead of looking it up.
+    pub fn set_cli(&mut self, cli: Option<PathBuf>) {
+        self.cli = Some(cli);
+    }
+
+    /// Whether the estimate is for the edited profile and the document as it is now.
+    pub fn plan_is_current(&self, revision: u64) -> bool {
+        self.planned_for
+            .as_ref()
+            .is_some_and(|(r, p)| *r == revision && *p == self.editor.profile)
+    }
+
+    /// Whether a build child runs.
+    pub fn building(&self) -> bool {
+        self.build.as_ref().is_some_and(BuildRun::running)
+    }
+
+    /// Load entry `index` of the profile pop-up.
+    pub fn select_profile(&mut self, app: &AppState, index: usize) {
+        let saved = saved_profiles(&app.doc.project.settings);
+        self.editor.load(&saved, index, app.prefs.perf.low_priority);
+    }
+
+    /// The tab's profile pop-up picked entry `index`: load it and, when the toolbar lists a
+    /// profile of that name (the built-in ones), show it there too, so the toolbar never names
+    /// another profile than the one Build uses.
+    pub fn pick_profile(&mut self, app: &AppState, ext: &mut Extensions, index: usize) {
+        self.select_profile(app, index);
+        if let Some(i) = PROFILES.iter().position(|n| *n == self.editor.profile.name) {
+            *ext.get_or_default::<BuildProfileChoice>() = BuildProfileChoice(i);
+            self.seen_choice = Some(i);
+        }
+    }
+
+    /// Start a build with the edited profile (refused with a message when it cannot start).
+    /// A fresh build removes the journal of an earlier unfinished build in the output folder.
+    pub fn start_build(&mut self, cx: &mut AppCtx<'_>) {
+        self.launch(cx, Launch::Fresh);
+    }
+
+    /// Whether the last build of this session can be resumed: it was cancelled or stopped, no
+    /// build runs and the edited profile still writes into its output folder.
+    pub fn can_resume(&self, app: &AppState) -> bool {
+        self.build
+            .as_ref()
+            .is_some_and(|b| b.resumable() && b.out_dir == self.out_dir(app))
+    }
+
+    /// Ask for [`Self::resume_build`] on the next frame (the tab's Resume button).
+    pub fn request_resume(&mut self) {
+        self.resume_requested = true;
+    }
+
+    /// Continue the last cancelled or stopped build (`terrane build --resume`): the finished
+    /// tiles in its journal are kept. The command refuses when the document or the profile
+    /// changed since (another build key).
+    pub fn resume_build(&mut self, cx: &mut AppCtx<'_>) {
+        if !self.can_resume(cx.app) {
+            let msg = "There is no cancelled build in this output folder to resume.".to_string();
+            cx.app.toast(Status::Warning, msg.clone());
+            self.message = Some((Status::Warning, msg));
+            return;
+        }
+        self.launch(cx, Launch::Resume);
+    }
+
+    fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
+        match self.launch_build(cx, how) {
+            Ok(run) => {
+                self.builds_started += 1;
+                self.build = Some(run);
+                self.message = None;
+                cx.app.bridge.set_build_running(true);
+            }
+            Err(msg) => {
+                cx.app.toast(Status::Error, msg.clone());
+                self.message = Some((Status::Error, msg));
+            }
+        }
+    }
+
+    /// Cancel the running build.
+    pub fn cancel_build(&mut self) {
+        if let Some(b) = self.build.as_mut().filter(|b| b.running()) {
+            b.run.cancel();
+        }
+    }
+
+    /// Plan the edited profile now (the estimate).
+    pub fn start_plan(&mut self, cx: &mut AppCtx<'_>) {
+        let revision = cx.app.doc.revision();
+        self.planned_for = Some((revision, self.editor.profile.clone()));
+        self.changed_at = None;
+        self.plan = match self.spawn_child(cx, ChildMode::Plan, Launch::Fresh) {
+            Ok((run, _, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
+            Err(msg) => PlanState::Failed(msg),
+        };
+    }
+
+    /// Open the output folder of the last build (or of the edited profile) in the file manager.
+    pub fn open_folder(&mut self, cx: &mut AppCtx<'_>) {
+        let dir = match &self.build {
+            Some(b) => b.out_dir.clone(),
+            None => self.out_dir(cx.app),
+        };
+        if !dir.is_dir() {
+            cx.app.toast(
+                Status::Warning,
+                format!("{} does not exist yet. Build first.", dir.display()),
+            );
+            return;
+        }
+        let Some(io) = cx.app.io() else { return };
+        // the file manager is started on an IO thread; the app does not wait for it
+        drop(io.submit(move || std::process::Command::new("xdg-open").arg(dir).status()));
+    }
+
+    /// The output folder of the edited profile.
+    pub fn out_dir(&self, app: &AppState) -> PathBuf {
+        let filled = self.editor.profile.out_dir_for(app.doc.name());
+        let home = home_dir().unwrap_or_else(std::env::temp_dir);
+        resolve_out_dir(&filled, app.doc.path.as_deref(), &home)
+    }
+
+    /// The Output nodes of the document, with their labels.
+    pub fn output_nodes(app: &AppState) -> Vec<(NodeId, String)> {
+        let reg = app.registry();
+        app.doc
+            .project
+            .graph
+            .nodes
+            .iter()
+            .filter(|(_, n)| !n.bypass)
+            .filter_map(|(id, n)| {
+                let spec = reg.spec(&n.type_id)?;
+                spec.tags.contains(&OUTPUT_TAG).then(|| {
+                    let label = n.label.clone().unwrap_or_else(|| spec.label.to_string());
+                    (*id, label)
+                })
+            })
+            .collect()
+    }
+
+    fn follow_toolbar(&mut self, cx: &mut AppCtx<'_>) {
+        let choice = cx.ext.get_or_default::<BuildProfileChoice>().0;
+        // the first frame loads the toolbar's profile with the app's preferences
+        if self.seen_choice != Some(choice) {
+            self.select_profile(cx.app, choice);
+        }
+        self.seen_choice = Some(choice);
+    }
+
+    /// The document's saved profiles changed (another document, or an undone save): keep the
+    /// edited saved profile selected by its name, or go back to the toolbar's profile when the
+    /// document has no profile of that name. Without this the pop-up's index would point at
+    /// another profile (a missing entry was shown as the last built-in one, Region x4).
+    fn follow_saved_profiles(&mut self, cx: &mut AppCtx<'_>) {
+        let saved = saved_profiles(&cx.app.doc.project.settings);
+        let names = ProfileEditor::names(&saved);
+        if names == self.seen_names {
+            return;
+        }
+        self.seen_names = names;
+        if self.editor.selected < BuildProfile::built_in().len() {
+            return;
+        }
+        match self
+            .seen_names
+            .iter()
+            .position(|n| *n == self.editor.profile.name)
+        {
+            Some(i) => self.editor.selected = i,
+            None => {
+                let choice = cx.ext.get_or_default::<BuildProfileChoice>().0;
+                self.select_profile(cx.app, choice);
+            }
+        }
+    }
+
+    fn take_actions(&mut self, cx: &mut AppCtx<'_>) {
+        if std::mem::take(&mut self.resume_requested) {
+            self.resume_build(cx);
+        }
+        for a in cx.app.take_panel_actions(PANEL_ID) {
+            let Ok(f) = a.into_any().downcast::<Forwarded>() else {
+                continue;
+            };
+            match f.action {
+                Action::Build => self.start_build(cx),
+                Action::CancelBuild => self.cancel_build(),
+                Action::BuildPlan => self.start_plan(cx),
+                Action::OpenBuildFolder => self.open_folder(cx),
+                _ => {}
+            }
+        }
+    }
+
+    fn launch_build(&mut self, cx: &mut AppCtx<'_>, how: Launch) -> Result<BuildRun, String> {
+        if self.building() {
+            return Err("A build is already running.".into());
+        }
+        let problems = self.editor.profile.problems();
+        if !problems.is_empty() {
+            return Err(problems.join(" "));
+        }
+        if Self::output_nodes(cx.app).is_empty() {
+            return Err("The document has no Output node. Add one to choose what to build.".into());
+        }
+        let (run, out_dir, threads) = self.spawn_child(cx, ChildMode::Build, how)?;
+        Ok(BuildRun {
+            run,
+            progress: BuildProgress::default(),
+            variant: VariantProgress::default(),
+            out_dir,
+            threads,
+            log: Vec::new(),
+            files_found: None,
+            manifest_complete: None,
+            exit_code: None,
+            rss: RssPeaks::new(default_limit()),
+            max_frame_gap: Duration::ZERO,
+            elapsed_s: 0.0,
+        })
+    }
+
+    /// Start a plan or build child: the snapshot, the profile file and the command line.
+    fn spawn_child(
+        &mut self,
+        cx: &mut AppCtx<'_>,
+        mode: ChildMode,
+        how: Launch,
+    ) -> Result<(ChildRun, PathBuf, u32), String> {
+        let program = self.cli().ok_or_else(|| {
+            format!(
+                "The terrane command was not found next to the app. Set {} to its path.",
+                crate::launch::CLI_ENV
+            )
+        })?;
+        let facts = app_facts(cx);
+        let p = &self.editor.profile;
+        let settings = ChildSettings::resolve(
+            &facts,
+            p.threads,
+            p.compute == ProfileCompute::Inherit,
+            p.mem_budget,
+        );
+        let out_dir = self.out_dir(cx.app);
+        let dir = snapshot_dir(mode);
+        let project = dir.join(format!("{}.terrane", file_stem(cx.app.doc.name())));
+        let snapshot = cx
+            .app
+            .doc
+            .project
+            .save_job(project.clone())
+            .map_err(|e| format!("The document could not be prepared for the build: {e}"))?;
+        let profile_json = serde_json::to_string_pretty(p)
+            .map_err(|e| format!("The build profile could not be written: {e}"))?;
+        let profile_path = dir.join(PROFILE_FILE);
+        let mut args = child_args(mode, &project, &profile_path, &out_dir, &settings);
+        if mode == ChildMode::Build {
+            args.extend(self.variants.args());
+            if how == Launch::Resume {
+                args.push(RESUME_FLAG.into());
+            }
+        }
+        let run = ChildRun::start(ChildSpec {
+            program,
+            args,
+            snapshot,
+            profile_path,
+            profile_json,
+            out_dir: out_dir.clone(),
+        })?;
+        Ok((run, out_dir, settings.threads))
+    }
+
+    fn poll_plan(&mut self) {
+        let PlanState::Running(run, lines, log) = &mut self.plan else {
+            return;
+        };
+        let mut exited = None;
+        for e in run.poll() {
+            match e {
+                ChildEvent::Line(l) => lines.push(l),
+                ChildEvent::Log(l) => log.push(l),
+                ChildEvent::Exited { code, .. } => exited = Some(code),
+                ChildEvent::Failed(m) => {
+                    self.plan = PlanState::Failed(m);
+                    return;
+                }
+                ChildEvent::Started(_) | ChildEvent::Files(_) => {}
+            }
+        }
+        let Some(code) = exited else { return };
+        let text = lines.join("\n");
+        let parsed = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| PlanSummary::from_json(&v));
+        self.plan = match (code, parsed) {
+            (Some(0), Some(summary)) => PlanState::Ready(summary, std::mem::take(log)),
+            _ => PlanState::Failed(last_reason(log, &text)),
+        };
+    }
+
+    fn poll_build(&mut self, cx: &mut AppCtx<'_>) {
+        let Some(b) = self.build.as_mut() else { return };
+        if !b.running() {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(last) = self.last_frame {
+            b.max_frame_gap = b.max_frame_gap.max(now - last);
+        }
+        self.last_frame = Some(now);
+        for e in b.run.poll() {
+            apply_event(b, e);
+        }
+        b.elapsed_s = b.run.elapsed_s();
+        if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
+            self.last_rss = Some(now);
+            b.rss.sample(
+                rss_of("self"),
+                b.run.pid().and_then(|p| rss_of(&p.to_string())),
+            );
+        }
+        if !b.running() {
+            self.last_frame = None;
+            cx.app.bridge.set_build_running(false);
+            let (status, text) = outcome_toast(b);
+            cx.app.toast(status, text);
+        }
+    }
+
+    fn maybe_replan(&mut self, cx: &mut AppCtx<'_>) {
+        let shown = self
+            .tab_drawn_at
+            .is_some_and(|t| t.elapsed() < TAB_SHOWN_FOR);
+        if !shown || self.building() || matches!(self.plan, PlanState::Running(..)) {
+            return;
+        }
+        let key = (cx.app.doc.revision(), self.editor.profile.clone());
+        if self.planned_for.as_ref() == Some(&key) {
+            self.changed_at = None;
+            return;
+        }
+        let since = *self.changed_at.get_or_insert_with(Instant::now);
+        if since.elapsed() >= PLAN_DEBOUNCE {
+            self.start_plan(cx);
+        }
+    }
+
+    /// The `/panels/build` probe.
+    fn probe(&self, app: &AppState) -> Value {
+        let p = &self.editor.profile;
+        let region = p
+            .region
+            .map(|r| region_fractions(&app.doc.project.world.rect, &r));
+        json!({
+            "state": match &self.build {
+                Some(b) if b.running() => "running",
+                Some(_) => "finished",
+                None => "idle",
+            },
+            "profile": p.name,
+            "res": p.res,
+            "tile": p.tile,
+            "area": if p.region.is_some() { "region" } else { "whole" },
+            "region": region,
+            "out_dir_template": p.out_dir,
+            "variants": self.variants.count,
+            "edited": self.editor.edited,
+            "builds_started": self.builds_started,
+            "message": self.message.as_ref().map(|m| m.1.clone()),
+            "plan": plan_probe(&self.plan),
+            "plan_current": self.plan_is_current(app.doc.revision()),
+            "can_resume": self.can_resume(app),
+            "build": self.build.as_ref().map(build_probe),
+            "app_eval_threads": app.bridge.effective_threads(),
+            "app_build_mode": app.bridge.build_running(),
+        })
+    }
+}
+
+/// Fold one child event into the run.
+fn apply_event(b: &mut BuildRun, e: ChildEvent) {
+    match e {
+        ChildEvent::Line(l) => {
+            let phase = b.progress.phase.clone();
+            b.progress.apply_line(&l);
+            b.variant.apply_line(&l);
+            if b.progress.phase != phase {
+                push_log(&mut b.log, format!("phase: {}", b.progress.phase));
+            }
+        }
+        ChildEvent::Log(l) => {
+            b.progress.apply_log(&l);
+            push_log(&mut b.log, l);
+        }
+        ChildEvent::Files(f) => b.files_found = Some(f),
+        ChildEvent::Exited {
+            code,
+            manifest_complete,
+        } => {
+            b.exit_code = code;
+            b.manifest_complete = manifest_complete;
+            let reason = b.log.last().cloned();
+            b.progress.exited(code, reason.as_deref());
+        }
+        ChildEvent::Failed(m) => {
+            push_log(&mut b.log, m.clone());
+            b.progress.outcome = Some(Outcome::Failed(m));
+        }
+        ChildEvent::Started(_) => {}
+    }
+}
+
+fn push_log(log: &mut Vec<String>, line: String) {
+    if log.last() == Some(&line) {
+        return;
+    }
+    log.push(line);
+    if log.len() > LOG_LINES {
+        log.drain(..log.len() - LOG_LINES);
+    }
+}
+
+/// The toast at the end of a build.
+fn outcome_toast(b: &BuildRun) -> (Status, String) {
+    let files = b.progress.files.len();
+    match &b.progress.outcome {
+        Some(Outcome::Complete) => (
+            Status::Ok,
+            format!(
+                "Build complete: {} in {}.",
+                crate::tab::files_word(files),
+                b.out_dir.display()
+            ),
+        ),
+        Some(Outcome::Cancelled) => (
+            Status::Warning,
+            "Build cancelled. Resume continues it with the finished tiles; Build starts again."
+                .into(),
+        ),
+        Some(Outcome::Stopped(m)) => (Status::Warning, format!("Build stopped: {m}")),
+        Some(Outcome::Failed(m)) => (Status::Error, format!("Build failed: {m}")),
+        None => (Status::Error, "Build ended without a result.".into()),
+    }
+}
+
+fn plan_probe(p: &PlanState) -> Value {
+    match p {
+        PlanState::None => json!({"state": "none"}),
+        PlanState::Running(..) => json!({"state": "running"}),
+        PlanState::Failed(m) => json!({"state": "failed", "error": m}),
+        PlanState::Ready(s, log) => json!({
+            "state": "ready",
+            "tiles": s.tiles,
+            "seconds": s.seconds,
+            "disk_bytes": s.disk_bytes(),
+            "peak_bytes": s.peak_bytes,
+            "refused": s.disk_refused,
+            "backends": s.backends.len(),
+            "gpu_nodes": s.gpu_nodes(),
+            "notices": s.notices,
+            "log": log,
+        }),
+    }
+}
+
+fn build_probe(b: &BuildRun) -> Value {
+    let p = &b.progress;
+    let found = b
+        .files_found
+        .as_ref()
+        .map(|f| !f.is_empty() && f.iter().all(|(_, ok)| *ok));
+    json!({
+        "running": b.running(),
+        "phase": p.phase,
+        "done": p.done,
+        "total": p.total,
+        "percent": (p.fraction() * 100.0).round(),
+        "tiles_finished": p.grid.finished_tiles(),
+        "tiles_skipped": p.grid.skipped_tiles(),
+        "grid": [p.grid.cols, p.grid.rows],
+        "outcome": p.outcome.as_ref().map(Outcome::name),
+        "files": p.files,
+        "files_found": found,
+        "manifest_complete": b.manifest_complete,
+        "exit_code": b.exit_code,
+        "out_dir": b.out_dir.display().to_string(),
+        "variant": b.variant.to_json(),
+        "notices": p.notices,
+        "fallbacks": p.fallbacks,
+        "child_threads": b.threads,
+        "child_threads_reported": p.threads,
+        "backend": p.backend,
+        "cancel_sent": b.run.cancel_sent(),
+        "log_lines": b.log.len(),
+        "elapsed_s": b.elapsed_s,
+        "max_frame_gap_ms": b.max_frame_gap.as_secs_f64() * 1000.0,
+        "rss": b.rss.to_json(),
+    })
+}
+
+/// The reason of a failed plan: its last log line, else its output.
+fn last_reason(log: &[String], text: &str) -> String {
+    log.iter()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| {
+            if text.trim().is_empty() {
+                "The plan command gave no result.".into()
+            } else {
+                text.to_string()
+            }
+        })
+}
+
+/// The facts of the app for the child settings.
+fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
+    let compute = cx.gpu.compute.as_ref().filter(|c| c.usable());
+    AppFacts {
+        cores: available_cores(),
+        app_threads: cx.app.bridge.configured_threads(),
+        app_policy: cx.app.prefs.perf.compute,
+        adapter: compute.map(|c| c.adapter()),
+        allow_software: compute.is_some_and(|c| c.executor.caps().allow_software),
+        gpu_mem_pref_mib: cx.app.prefs.perf.gpu_mem_budget,
+        total_budget: default_limit(),
+        app_rss: rss_of("self").unwrap_or(0),
+    }
+}
+
+/// The folder of this process's snapshots for `mode`.
+fn snapshot_dir(mode: ChildMode) -> PathBuf {
+    let kind = match mode {
+        ChildMode::Plan => "plan",
+        ChildMode::Build => "build",
+    };
+    std::env::temp_dir()
+        .join(SNAPSHOT_DIR)
+        .join(std::process::id().to_string())
+        .join(kind)
+}
+
+/// A file name for the document name (path separators replaced).
+fn file_stem(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c == '/' || c == '\\' { '-' } else { c })
+        .collect();
+    if s.trim().is_empty() || Path::new(&s).file_name().is_none() {
+        "untitled".into()
+    } else {
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_names_become_safe_file_names() {
+        assert_eq!(file_stem("alps"), "alps");
+        assert_eq!(file_stem("a/b"), "a-b");
+        assert_eq!(file_stem(" "), "untitled");
+        assert_eq!(file_stem(".."), "untitled");
+    }
+
+    #[test]
+    fn the_log_keeps_the_newest_lines_without_repeats() {
+        let mut log = Vec::new();
+        for i in 0..(LOG_LINES + 10) {
+            push_log(&mut log, format!("l{i}"));
+            push_log(&mut log, format!("l{i}"));
+        }
+        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(log.last().map(String::as_str), Some("l409"));
+    }
+
+    #[test]
+    fn a_failed_plan_names_its_last_log_line() {
+        assert_eq!(last_reason(&["a".into(), "b".into(), " ".into()], ""), "b");
+        assert_eq!(last_reason(&[], "{}"), "{}");
+        assert!(last_reason(&[], "").contains("no result"));
+    }
+}

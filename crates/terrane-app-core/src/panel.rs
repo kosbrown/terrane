@@ -93,6 +93,9 @@ pub trait Panel {
     }
     /// Draw the panel into `ui` (the slot's area, frame and margins already applied).
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>);
+    /// Work the panel does every frame whether it is drawn or not (its inbox, a child process
+    /// it watches). Called for every panel before the slots are drawn. Default: nothing.
+    fn tick(&mut self, _ctx: &egui::Context, _cx: &mut AppCtx<'_>) {}
 }
 
 /// A type map for state that panels share without a field in [`AppCtx`] (one value per type).

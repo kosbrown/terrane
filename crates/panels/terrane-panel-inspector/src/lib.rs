@@ -5,6 +5,7 @@
 //! - [`panel`]: [`InspectorPanel`] (the `Panel` in the inspector slot), the tab strip, and
 //!   [`InspectorTabs`] through which the build package and the viewport fill the Build and View
 //!   tabs.
+//! - [`adjust_group`]: the collapsed "Adjust" group of the Node tab (HL18).
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
 //! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
@@ -12,19 +13,27 @@
 //! - [`model`]: what is shown, without egui (widget per kind, groups, visibility, resolution
 //!   choices, multi-selection, "Paint...", banner, layer/table/knot mappings).
 //! - [`convert`]: value conversions for the K2 editors, formats, the value clipboard.
+//! - [`presets_menu`]: the Presets menu of the Node tab: apply, save, delete, show folder (HL2).
 //! - [`thumbs`]: output thumbnails.
+//! - [`input_histogram`]: the input histogram above the Low and High sliders of Remap, Clamp and
+//!   Band Select, made off the UI thread from the preview (HL12).
 //!
 //! Scripts read `/panels/inspector/...`: `tab`, `mode` (`node`, `multi`, `document`), `node`,
 //! `type`, `rows` (id, label, group, kind, widget, visible), `values` (param id to the value's
 //! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
-//! `mask_inputs`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`.
+//! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`,
+//! `histogram` (`null`, or `bins`, `counts`, `values`, `min`, `max`, `res` and `busy`),
+//! `presets` (`built_in`, `user`, `warnings`, `notice`, `sheet`, `folder`).
 
+pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
+pub mod input_histogram;
 pub mod model;
 pub mod node_tab;
 pub mod panel;
 pub mod param_ui;
+pub mod presets_menu;
 pub mod thumbs;
 
 pub use panel::{InspectorPanel, InspectorTabs, PANEL_ID, TabUi};

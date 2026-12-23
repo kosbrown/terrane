@@ -490,6 +490,14 @@
             "t": "Enum",
             "v": "single"
           },
+          "mesh_error": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "mesh_triangles": {
+            "t": "Int",
+            "v": 1000000
+          },
           "name": {
             "t": "Text",
             "v": "n01"
@@ -497,6 +505,14 @@
           "naming": {
             "t": "Text",
             "v": ""
+          },
+          "normal_convention": {
+            "t": "Enum",
+            "v": "opengl"
+          },
+          "normal_strength": {
+            "t": "Float",
+            "v": 1.0
           },
           "normalization": {
             "t": "Enum",
@@ -513,6 +529,10 @@
           "skirt": {
             "t": "Bool",
             "v": false
+          },
+          "splat_preset": {
+            "t": "Enum",
+            "v": "unity"
           },
           "tile_size": {
             "t": "Int",

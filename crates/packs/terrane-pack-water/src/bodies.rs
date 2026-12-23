@@ -41,6 +41,7 @@ use crate::common::{
 use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
 use glam::DVec2;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -51,6 +52,7 @@ use terrane_core::ops::flow::priority_flood::{Flooded, Grid, NONE, Outlets, prio
 use terrane_core::ops::flow::routing::{
     HashKey, MFD_EXPONENT, MfdExponent, Receivers, Router, mfd_with, route,
 };
+use terrane_core::ops::flow::stochastic::{Accumulation, StochasticKey};
 use terrane_core::ops::flow::streams::{Streams, extract};
 use terrane_core::ops::fmath;
 use terrane_core::ops::laplace::{self, LaplaceCfg};
@@ -218,6 +220,16 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Streams")
     .help("How water divides among the lower neighbours in the Flow map. Adaptive: the steeper the ground, the more the flow keeps to the steepest way down; on flat ground it spreads widely. Fixed: the same moderate spread everywhere (the result before this option existed)."),
+    ParamSpec::new(
+        "flow_accumulation",
+        "Flow accumulation",
+        ParamKind::Enum {
+            options: FLOW_ACCUMULATIONS,
+            default: "routed",
+        },
+    )
+    .group("Streams")
+    .help("How the Flow map adds up the water from upslope. Routed: every cell passes its water on exactly, split among its lower neighbours (smooth; the result before this option existed). Stochastic: water drops start all over the map and each runs down one random way, likelier down steeper ground; the map is their sum. On average it is the same as Routed, with a grainy, braided look that changes with the seed."),
     metres(
         "shore_band",
         "Shore band",
@@ -232,6 +244,9 @@ static PARAMS: &[ParamSpec] = &[
 
 /// Options of `flow_spread` (HR8; names in docs/names.md).
 static FLOW_SPREADS: &[(&str, &str)] = &[("adaptive", "Adaptive"), ("fixed", "Fixed")];
+
+/// Options of `flow_accumulation` (HL6; names in docs/names.md).
+static FLOW_ACCUMULATIONS: &[(&str, &str)] = &[("routed", "Routed"), ("stochastic", "Stochastic")];
 
 pub static SPEC: NodeSpec = NodeSpec {
     // 2: HR8, adaptive MFD exponent of the `flow` output by default.
@@ -320,6 +335,8 @@ pub struct Settings {
     pub shore_band: f64,
     /// MFD exponent law of the `flow` output.
     pub flow_spread: MfdExponent,
+    /// The `flow` output sums random walks (HL6) instead of the exact MFD accumulation.
+    pub stochastic_flow: bool,
 }
 
 impl Settings {
@@ -343,6 +360,7 @@ impl Settings {
                 "fixed" => MfdExponent::Fixed(MFD_EXPONENT),
                 _ => MfdExponent::ADAPTIVE,
             },
+            stochastic_flow: p.choice("flow_accumulation")? == "stochastic",
         })
     }
 
@@ -562,7 +580,21 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         let reach = 0.5 * s.width_at(STREAM_Q_MAX) + pr.px;
         Some(SegmentGrid::new(&lines, reach)?)
     };
-    let flow = flow_map(&fl.filled, &recv, &outlets, rain.as_deref(), thr, &s, pr)?;
+    let accumulation = if s.stochastic_flow {
+        Accumulation::Stochastic(StochasticKey::for_region(ctx.seed(), &pr))
+    } else {
+        Accumulation::Routed
+    };
+    let cancel = ctx.cancel_handle();
+    let flow = flow_map(
+        &fl.filled,
+        (&recv, &outlets),
+        rain.as_deref(),
+        thr,
+        (&s, accumulation),
+        pr,
+        cancel.as_deref(),
+    )?;
     let Table { bodies, label, .. } = table;
     let lakes = bodies.iter().filter(|b| b.kind == BodyKind::Lake).count();
     let dam_lakes = bodies.iter().filter(|b| b.dam).count();
@@ -850,19 +882,19 @@ fn dam_overflows(
     overflows
 }
 
-/// The `flow` map: MFD accumulation on the filled surface, as `ln(1 + A / thr)` normalised by
-/// its largest value.
+/// The `flow` map: MFD accumulation (exact or stochastic, HL6) on the filled surface, as
+/// `ln(1 + A / thr)` normalised by its largest value. `cancel` stops the stochastic walks.
 fn flow_map(
     filled: &[f32],
-    recv: &Receivers,
-    outlets: &Outlets,
+    (recv, outlets): (&Receivers, &Outlets),
     rain: Option<&[f32]>,
     thr: f32,
-    s: &Settings,
+    (s, accumulation): (&Settings, Accumulation),
     pr: Region,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<f32>, NodeError> {
     let m = mfd_with(filled, recv, outlets, s.flow_spread, pr.px)?;
-    let macc = m.accumulate(&m.order()?, rain)?;
+    let macc = accumulation.run(&m, rain, cancel)?;
     let top = macc.iter().fold(1.0f32, |a, b| a.max(*b));
     let norm = fmath::ln(1.0 + top / thr).max(1e-6);
     Ok(macc
@@ -1368,6 +1400,62 @@ mod tests {
         let s = Settings::from_params(&p, 0.0).unwrap();
         assert_eq!(s.flow_spread, MfdExponent::Fixed(MFD_EXPONENT));
         assert_eq!(SPEC.impl_version, 2);
+    }
+
+    /// HL6: Routed by default (the old Flow map bit for bit); Stochastic is read, and its Flow
+    /// map grows downslope like the routed one on a tilted cone.
+    #[test]
+    fn flow_accumulation_is_read_and_stochastic_flow_grows_downslope() {
+        let p = Params::normalize(PARAMS, &Params::new()).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert!(!s.stochastic_flow);
+        let raw = Params::new().with("flow_accumulation", ParamValue::Enum("stochastic".into()));
+        let p = Params::normalize(PARAMS, &raw).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert!(s.stochastic_flow);
+        let n = 96u32;
+        let pr = Region::on_grid(1.0, 0, 0, n, n);
+        let grid = Grid::new(n, n).unwrap();
+        let h: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) as f32 - 48.0, (i / n) as f32 - 48.0);
+                100.0 - fmath::hypot(x, y) + 0.01 * x
+            })
+            .collect();
+        let fl = priority_flood(&h, grid, &Outlets::EDGES).unwrap();
+        let (recv, _) = route(&fl.filled, grid, &Outlets::EDGES, &Router::D8).unwrap();
+        let map = |acc: Accumulation| {
+            flow_map(
+                &fl.filled,
+                (&recv, &Outlets::EDGES),
+                None,
+                50.0,
+                (&s, acc),
+                pr,
+                None,
+            )
+            .unwrap()
+        };
+        let routed = map(Accumulation::Routed);
+        let stoch = map(Accumulation::Stochastic(StochasticKey::for_region(3, &pr)));
+        assert_ne!(routed, stoch);
+        // The map is normalised by its largest value, which single walks make noisy on a small
+        // diverging cone, so compare the shape: low near the apex, high at the foot (the means
+        // of the raw accumulations are tested in terrane-core tests/flow_stochastic.rs).
+        assert!(stoch.iter().all(|v| (0.0..=1.0).contains(v)));
+        let ring = |v: &[f32], r0: f32, r1: f32| {
+            let cells: Vec<f32> = (0..n * n)
+                .filter(|&i| {
+                    let r = fmath::hypot((i % n) as f32 - 48.0, (i / n) as f32 - 48.0);
+                    (r0..r1).contains(&r)
+                })
+                .map(|i| v[i as usize])
+                .collect();
+            cells.iter().sum::<f32>() / cells.len() as f32
+        };
+        for v in [&routed, &stoch] {
+            assert!(ring(v, 4.0, 10.0) < ring(v, 36.0, 46.0));
+        }
     }
 
     /// The preview table names every output except the two heights and the mask set, once.

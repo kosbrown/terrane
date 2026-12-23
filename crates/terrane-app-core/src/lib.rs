@@ -13,4 +13,5 @@ pub mod keymap;
 pub mod menus;
 pub mod node_actions;
 pub mod panel;
+pub mod presets;
 pub mod state;

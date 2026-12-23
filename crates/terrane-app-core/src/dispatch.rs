@@ -79,8 +79,10 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
     use Action::*;
     Some(PanelId(match a {
         QuickAdd | Tidy | AddFrame => "graph",
-        Frame | TopView | ToggleProjection | CameraPreset(_) | ReferenceOverlay | Variations
-        | Render => "viewport",
+        Frame | TopView | ToggleProjection | CameraPreset(_) | ReferenceOverlay | Variations => {
+            "viewport"
+        }
+        Render => "render",
         AddNodeDialog | LibrarySearch => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
@@ -276,13 +278,24 @@ fn file_action(state: &mut AppState, action: Action) -> Routed {
     })
 }
 
-/// Start a second instance of the app in its own process.
+/// Start a second instance of the app in its own process (one document per window).
 fn spawn_new_window() -> Outcome {
     match std::env::current_exe() {
-        Ok(exe) => match std::process::Command::new(exe).spawn() {
-            Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
-        },
+        Ok(exe) => spawn_window(&exe),
+        Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
+    }
+}
+
+/// Start `exe` as an independent process; a thread waits for it so that it does not stay a
+/// zombie when it closes before this window does.
+fn spawn_window(exe: &std::path::Path) -> Outcome {
+    match std::process::Command::new(exe).spawn() {
+        Ok(mut child) => {
+            let _ = std::thread::Builder::new()
+                .name("new-window-reaper".into())
+                .spawn(move || child.wait());
+            Outcome::Done
+        }
         Err(e) => Outcome::Failed(format!("A new window could not start: {e}")),
     }
 }
@@ -1256,5 +1269,41 @@ mod tests {
         assert!(!s.doc.is_dirty());
         let text = std::fs::read_to_string(&good).expect("saved");
         assert!(text.contains("\"valley\""), "{text}");
+    }
+
+    #[test]
+    fn new_window_starts_a_second_process_and_reports_a_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().expect("tmp");
+        let marker = d.path().join("started");
+        let exe = d.path().join("fake-terrane-app");
+        let script = format!("#!/bin/sh\necho $$ > '{}'\n", marker.display());
+        std::fs::write(&exe, script).expect("script");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        // a fork in another test thread can hold the script's write handle for a moment
+        // ("Text file busy"): try again shortly
+        let mut started = spawn_window(&exe);
+        for _ in 0..50 {
+            match &started {
+                Outcome::Failed(m) if m.contains("busy") => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    started = spawn_window(&exe);
+                }
+                _ => break,
+            }
+        }
+        assert!(matches!(started, Outcome::Done));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !marker.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let pid = std::fs::read_to_string(&marker).expect("the second process ran");
+        let pid: u32 = pid.trim().parse().expect("pid");
+        assert_ne!(pid, std::process::id(), "a separate process");
+        let missing = d.path().join("no-such-app");
+        match spawn_window(&missing) {
+            Outcome::Failed(msg) => assert!(msg.starts_with("A new window could not start")),
+            _ => panic!("a missing program fails"),
+        }
     }
 }

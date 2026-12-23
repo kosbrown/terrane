@@ -17,4 +17,5 @@ pub mod resample;
 pub mod scatter;
 pub mod sdf;
 pub mod smooth;
+pub mod talus_fill;
 pub mod volume;

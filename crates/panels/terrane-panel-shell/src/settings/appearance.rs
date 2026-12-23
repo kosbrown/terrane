@@ -1,0 +1,122 @@
+//! Settings > Appearance (plan 4 "Theme"): Theme (Dark, Light, Match system), Accent (the six
+//! presets of the kit), UI scale (80-200 %), Reduce motion and Increase contrast. The values
+//! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame.
+
+use egui::Ui;
+use terrane_app_core::state::prefs::{UI_SCALE_RANGE, UiPrefs};
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::theme::controls::{checkbox, section_header};
+use terrane_ui_kit::theme::{ThemeMode, tokens};
+use terrane_ui_kit::tokens::{AccentPreset, metrics};
+use terrane_ui_kit::widgets::segmented::Segmented;
+use terrane_ui_kit::widgets::slider_field::SliderField;
+
+/// Width of the label column in points (the inspector's label column).
+pub const LABEL_WIDTH: f32 = 140.0;
+
+/// Steps of the UI scale slider, in percent.
+const SCALE_STEP_PERCENT: f64 = 10.0;
+
+/// Draw the page into `ui`, editing `prefs`.
+pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
+    section_header(ui, "Appearance");
+    theme_row(ui, prefs);
+    accent_row(ui, prefs);
+    scale_row(ui, prefs);
+    ui.add_space(4.0);
+    section_header(ui, "Accessibility");
+    checkbox(ui, &mut prefs.reduce_motion, "Reduce motion");
+    note(ui, "Turns animations off; the progress bar stands still.");
+    checkbox(ui, &mut prefs.increase_contrast, "Increase contrast");
+    note(ui, "Stronger borders and secondary text in both themes.");
+}
+
+fn theme_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let modes = ThemeMode::ALL;
+    let mut index = modes
+        .iter()
+        .position(|m| *m == prefs.theme_mode())
+        .unwrap_or(0);
+    let labels: Vec<&str> = modes.iter().map(|m| m.label()).collect();
+    row(ui, "Theme", |ui| {
+        ui.add(Segmented::new("Theme", &mut index, &labels));
+    });
+    if let Some(m) = modes.get(index)
+        && *m != prefs.theme_mode()
+    {
+        prefs.set_theme_mode(*m);
+    }
+}
+
+fn accent_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let labels: Vec<&str> = AccentPreset::ALL.iter().map(|a| a.label()).collect();
+    let current = prefs.accent_preset().unwrap_or_default();
+    let mut index = AccentPreset::ALL
+        .iter()
+        .position(|a| *a == current)
+        .unwrap_or(0);
+    row(ui, "Accent", |ui| {
+        ui.add(Segmented::new("Accent", &mut index, &labels));
+    });
+    let chosen = AccentPreset::ALL.get(index).copied().unwrap_or_default();
+    if chosen != current {
+        prefs.accent = Some(chosen.label().to_string());
+    }
+}
+
+fn scale_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let range = f64::from(UI_SCALE_RANGE.0) * 100.0..=f64::from(UI_SCALE_RANGE.1) * 100.0;
+    let mut percent = (f64::from(prefs.scale) * 100.0).round();
+    row(ui, "UI scale", |ui| {
+        ui.add(
+            SliderField::new("UI scale", &mut percent, range)
+                .step(SCALE_STEP_PERCENT)
+                .decimals(0)
+                .suffix(" %")
+                .show_label(false),
+        );
+    });
+    let scale = (percent / 100.0) as f32;
+    if (scale - prefs.scale).abs() > 1e-4 {
+        prefs.scale = scale;
+    }
+}
+
+/// A row with a fixed-width, left-aligned label before the control (the inspector's label
+/// column).
+pub fn row(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui)) {
+    let t = tokens(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(LABEL_WIDTH, metrics::MIN_TARGET),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(LABEL_WIDTH);
+                ui.label(TextRole::Label.rich(label).color(t.text_secondary));
+            },
+        );
+        control(ui);
+    });
+}
+
+/// A secondary line under a control.
+pub fn note(ui: &mut Ui, text: &str) {
+    let t = tokens(ui.ctx());
+    ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_switch_names_every_mode() {
+        let labels: Vec<&str> = ThemeMode::ALL.iter().map(|m| m.label()).collect();
+        assert_eq!(labels, ["Dark", "Light", "Match system"]);
+        let mut p = UiPrefs::default();
+        for m in ThemeMode::ALL {
+            p.set_theme_mode(m);
+            assert_eq!(p.theme_mode(), m);
+        }
+    }
+}

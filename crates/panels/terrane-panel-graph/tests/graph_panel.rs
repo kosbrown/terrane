@@ -496,3 +496,36 @@ fn ctrl_minus_over_a_large_graph_zooms_the_canvas_and_clears_the_notice() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_same_document_opened_again_is_framed_and_a_rename_keeps_the_view() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        add(g, "t.source", [0.0, 0.0]);
+    });
+    let editor = HitRegistry::frame(&ctx).pane("editor").unwrap().rect;
+    for _ in 0..4 {
+        let mut raw = window();
+        raw.events.push(egui::Event::PointerMoved(editor.center()));
+        raw.events.push(egui::Event::Zoom(0.5));
+        frame(&ctx, &mut c, raw);
+    }
+    frame(&ctx, &mut c, window());
+    let zoomed = state_json(&mut c, false)["panels"]["graph"]["zoom"].clone();
+    assert_eq!(zoomed, json!(25));
+    // a rename is no new document: the view stays
+    c.app_mut().doc.project.name = "Renamed".into();
+    frame(&ctx, &mut c, window());
+    assert_eq!(state_json(&mut c, false)["panels"]["graph"]["zoom"], zoomed);
+    // New, then the same document again before the panel draws a frame (a script, or a fast
+    // open): same path and name as before, still a new document, so its nodes are framed
+    let same = c.app().doc.project.clone();
+    c.app_mut().replace_document(Document::new("Untitled"));
+    c.app_mut()
+        .replace_document(Document::from_project(same, None));
+    for _ in 0..2 {
+        frame(&ctx, &mut c, window());
+    }
+    assert_ne!(state_json(&mut c, false)["panels"]["graph"]["zoom"], zoomed);
+}

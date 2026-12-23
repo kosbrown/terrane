@@ -1,6 +1,7 @@
-//! The Node tab: header (name, kind, status, backend), Resolution and Preview simulation
-//! pop-ups, error banner with a fix button, parameter groups, mask inputs with "Paint...",
-//! action buttons from `NodeSpec.actions`, outputs with thumbnails and an eye button. Several
+//! The Node tab: header (name, kind, status, backend), the "Last run" timing row (HL11),
+//! the Presets menu (HL2), Resolution and Preview simulation pop-ups, error banner with a fix
+//! button, parameter groups, mask inputs with "Paint...", action buttons from `NodeSpec.actions`,
+//! outputs with thumbnails, an eye button and a context menu (View, Pin preview). Several
 //! selected nodes of one type edit together; nodes of different types get a short list; with
 //! nothing selected the tab shows the document's properties. Owner: A5.
 
@@ -27,11 +28,12 @@ use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Category, Status};
 use terrane_ui_kit::widgets::banner::Banner;
+use terrane_ui_kit::widgets::context_menu::context_menu;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
-use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
 use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
-use crate::convert::copy_value;
+use crate::convert::{copy_value, time_text};
 use crate::model::{
     BannerInfo, Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value,
     groups, is_changed, is_visible, mask_inputs, mask_strength, mixed_params, paint_mask_plan,
@@ -131,7 +133,13 @@ impl InspectorPanel {
     }
 
     /// Turn a row change of a single node into an action.
-    fn apply_change(&mut self, cx: &mut AppCtx<'_>, ids: &[NodeId], label: &str, c: Change) {
+    pub(crate) fn apply_change(
+        &mut self,
+        cx: &mut AppCtx<'_>,
+        ids: &[NodeId],
+        label: &str,
+        c: Change,
+    ) {
         let key = format!("inspector/{}/{}", ids.first().map_or(0, |n| n.0), c.param);
         if c.drag {
             self.gesture = true;
@@ -184,6 +192,7 @@ impl InspectorPanel {
         let world = cx.app.doc.project.world.rect;
         let clipboard = self.clipboard.clone();
         let now = ui.input(|i| (i.time * 1000.0) as u64);
+        let histogram = self.histogram_strip(ui.ctx(), cx, spec, ids, &eff);
         let mut changes: Vec<(String, Change)> = Vec::new();
         let mut env = Env {
             node: ids[0],
@@ -195,6 +204,7 @@ impl InspectorPanel {
             memory: &mut self.memory,
             requests: Vec::new(),
             now,
+            histogram,
         };
         for grp in groups(spec.params) {
             let visible: Vec<&ParamSpec> = grp
@@ -252,6 +262,9 @@ impl InspectorPanel {
         let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
 
         header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe);
+        if let Some(s) = &status {
+            timing_ui(ui, s, &mut probe);
+        }
         let Some(spec) = spec else {
             if let Some(b) = banner_for(None, &nd, status.as_ref(), &issues, |n| n.0.to_string()) {
                 let _ = Banner::new(b.status, &b.text).show(ui);
@@ -259,6 +272,7 @@ impl InspectorPanel {
             }
             return probe;
         };
+        self.presets_ui(ui, cx, spec, id, &nd, &mut probe);
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
         if let Some(b) = banner_ui(ui, cx, spec, id, &nd, status.as_ref(), &issues) {
             probe["banner"] = json!(b.text);
@@ -269,8 +283,10 @@ impl InspectorPanel {
         let none = std::collections::BTreeSet::new();
         self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
         probe["rows"] = rows_probe(spec, &nd);
+        probe["histogram"] = self.histogram_probe();
         probe["values"] = values_probe(spec, &nd);
 
+        self.adjust_group_ui(ui, cx, spec, id, &nd, &mut probe);
         self.mask_inputs_ui(ui, cx, spec, id, &nd, &mut probe);
         self.actions_ui(ui, cx, spec, id, &mut probe);
         self.outputs_ui(ui, cx, spec, id, &mut probe);
@@ -339,6 +355,7 @@ impl InspectorPanel {
             memory: &mut self.memory,
             requests: Vec::new(),
             now: 0,
+            histogram: None,
         };
         let c = param_row(ui, &MASK_STRENGTH, &v, changed, false, &mut env);
         let reqs = std::mem::take(&mut env.requests);
@@ -428,8 +445,10 @@ impl InspectorPanel {
         controls::section_header(ui, "Outputs");
         let latest = cx.app.bridge.latest().cloned();
         let viewed = cx.app.viewed.clone();
+        let pinned = cx.app.pinned.clone();
         let mut outs = Vec::new();
         let mut view: Option<PortRef> = None;
+        let mut pin: Option<PortRef> = None;
         ui.horizontal_wrapped(|ui| {
             for o in spec.outputs {
                 let port = PortRef::new(id, o.id);
@@ -463,6 +482,12 @@ impl InspectorPanel {
                     let eye = ui.add(
                         IconButton::new(Icon::Eye, format!("View {}", o.label)).selected(is_viewed),
                     );
+                    let is_pinned = pinned.as_ref() == Some(&port);
+                    match output_context_menu(ui, &r, is_pinned) {
+                        Some(OutputMenu::View) => view = Some(port.clone()),
+                        Some(OutputMenu::Pin) => pin = Some(port.clone()),
+                        None => {}
+                    }
                     if r.clicked() || eye.clicked() {
                         view = Some(port.clone());
                     }
@@ -491,6 +516,11 @@ impl InspectorPanel {
         });
         if let Some(p) = view {
             cx.app.viewed = Some(p);
+            cx.app.schedule_preview(false);
+        }
+        if let Some(p) = pin {
+            // the check item toggles: pinning the pinned output unpins it
+            cx.app.pinned = (cx.app.pinned.as_ref() != Some(&p)).then_some(p);
             cx.app.schedule_preview(false);
         }
         let live: std::collections::BTreeSet<String> = cx
@@ -615,8 +645,7 @@ pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The header of the Node tab: the name and status tag, then the kind, the backend tag and the
-/// last run time.
+/// The header of the Node tab: the name and status tag, then the kind and the backend tag.
 fn header_ui(
     ui: &mut Ui,
     cx: &AppCtx<'_>,
@@ -669,19 +698,92 @@ fn header_ui(
                 HitEntry::from_response("Backend", HitRole::Label, &r)
                     .with_value(s.backend.label()),
             );
-            if let Some(ms) = s.time_ms {
-                controls::label(
-                    ui,
-                    TextRole::Value
-                        .rich(&crate::convert::time_text(ms))
-                        .color(t.text_secondary),
-                );
-            }
             probe["backend"] = json!(s.backend.label());
             probe["backend_tooltip"] = json!(tip);
         }
     });
     ui.add_space(6.0);
+}
+
+/// What the timing row says (HL11): the time ("42 ms") and a detail line that names the preview
+/// resolution and the session counts ("1024 px preview · 3 runs · 1 error"); `None` before the
+/// node ran or failed.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TimingRow {
+    pub time: String,
+    pub detail: String,
+}
+
+impl TimingRow {
+    pub(crate) fn of(s: &NodeStatusInfo) -> Option<Self> {
+        if s.time_ms.is_none() && s.errors == 0 {
+            return None;
+        }
+        let time = s
+            .time_ms
+            .map_or_else(|| "Not computed".to_string(), time_text);
+        let counts = [count_words(s.runs, "run"), count_words(s.errors, "error")];
+        let detail = match s.time_res {
+            Some(res) => format!("{res} px preview · {}", counts.join(" · ")),
+            None => counts.join(" · "),
+        };
+        Some(Self { time, detail })
+    }
+}
+
+/// Tooltip of the timing row: what the numbers measure.
+const TIMING_TOOLTIP: &str = "Compute time of this node in the last preview pass that \
+     computed it, at the resolution shown. A result from the cache keeps that time. Runs and \
+     errors count the preview passes of this session; builds are not included.";
+
+/// The "Last run" row under the header (HL11): the time of the last computing preview pass,
+/// then a caption with its resolution and the run and error counts of this session. Only
+/// reads the bridge's numbers.
+fn timing_ui(ui: &mut Ui, s: &NodeStatusInfo, probe: &mut Value) {
+    let Some(row) = TimingRow::of(s) else {
+        return;
+    };
+    let t = tokens(ui.ctx());
+    labelled(ui, "Last run", |ui| {
+        let r = controls::label(ui, TextRole::Value.rich(&row.time).color(t.text))
+            .on_hover_text(TIMING_TOOLTIP);
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response("Last run", HitRole::Label, &r).with_value(&row.time),
+        );
+    });
+    let tone = if s.errors > 0 {
+        t.status_text(Status::Error)
+    } else {
+        t.text_secondary
+    };
+    let line = vec2(ui.available_width(), TIMING_DETAIL_H);
+    ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+        controls::label(ui, TextRole::Caption.rich(&row.detail).color(tone))
+            .on_hover_text(TIMING_TOOLTIP);
+    });
+    probe["timing"] = json!({
+        "time": row.time,
+        "detail": row.detail,
+        "time_ms": s.time_ms,
+        "res": s.time_res,
+        "runs": s.runs,
+        "errors": s.errors,
+    });
+    ui.add_space(6.0);
+}
+
+/// Height of the timing detail caption, points (one caption line, the kit's 11 px type plus
+/// leading).
+const TIMING_DETAIL_H: f32 = 16.0;
+
+/// "1 run", "0 errors".
+fn count_words(count: u32, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
 }
 
 /// The Resolution pop-up and, for a simulation, the Preview simulation pop-up.
@@ -865,6 +967,37 @@ pub fn category_label(cat: &str) -> String {
         .to_string()
 }
 
+/// Item of an output thumbnail's context menu that shows this output in the viewport.
+const VIEW_OUTPUT_ITEM: &str = "View";
+/// Check item that pins the preview to this output (the Graph menu's Pin preview, Ctrl+P, pins
+/// the selected node's first output).
+const PIN_OUTPUT_ITEM: &str = "Pin preview";
+
+/// What an output thumbnail's context menu asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutputMenu {
+    View,
+    Pin,
+}
+
+/// The context menu of an output thumbnail (HIG checklist row 4): View (the same as a click or
+/// the eye button) and Pin preview, checked while this output is pinned. Opens on a right
+/// click, the Menu key or Shift+F10 on the focused thumbnail.
+fn output_context_menu(ui: &Ui, thumb: &egui::Response, is_pinned: bool) -> Option<OutputMenu> {
+    let clicked = context_menu(ui, thumb, |m| {
+        m.item(VIEW_OUTPUT_ITEM, Some("Click"));
+        m.add(
+            MenuItem::new(PIN_OUTPUT_ITEM).checked(is_pinned),
+            PIN_OUTPUT_ITEM,
+        );
+    })?;
+    match clicked.as_str() {
+        VIEW_OUTPUT_ITEM => Some(OutputMenu::View),
+        PIN_OUTPUT_ITEM => Some(OutputMenu::Pin),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -875,5 +1008,35 @@ mod tests {
         assert_eq!(category_label(c.label()), c.label());
         assert_eq!(category_label(&format!("{c:?}").to_lowercase()), c.label());
         assert_eq!(category_label("trial"), "Trial");
+    }
+
+    #[test]
+    fn the_timing_row_names_the_preview_resolution_and_counts() {
+        assert_eq!(TimingRow::of(&NodeStatusInfo::default()), None);
+        let s = NodeStatusInfo {
+            time_ms: Some(42.0),
+            time_res: Some(1024),
+            runs: 3,
+            errors: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            TimingRow::of(&s),
+            Some(TimingRow {
+                time: "42 ms".into(),
+                detail: "1024 px preview · 3 runs · 1 error".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_node_that_only_failed_says_not_computed() {
+        let s = NodeStatusInfo {
+            errors: 2,
+            ..Default::default()
+        };
+        let row = TimingRow::of(&s).expect("row");
+        assert_eq!(row.time, "Not computed");
+        assert_eq!(row.detail, "0 runs · 2 errors");
     }
 }

@@ -1,0 +1,104 @@
+//! The floating window of the shell's dialogs (Settings, Node reference, About): a panel on top
+//! of the main window that does not block it (HIG checklist item 11: sheets only for decisions
+//! that block). It has the dialog frame of the kit (panel fill, 1 px border, 8 px radius,
+//! shadow), a title row with a Close button, closes on Escape, and registers itself in the
+//! `HitRegistry` as a popover surface and as a pane, so scripts can address its controls with
+//! `{"pane": "<name>"}` and take a golden of it.
+
+use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Stroke};
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::theme::controls::IconButton;
+use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::tokens::metrics;
+
+/// Inner margin of a dialog window (the kit's sheet uses the same 20 px).
+const DIALOG_MARGIN: i8 = 20;
+
+/// Distance of a new window from the top left of the main window, in points: below the menu bar
+/// and toolbar (about 70 px), clear of the sidebar's search field.
+const FIRST_POSITION: egui::Pos2 = egui::pos2(260.0, 90.0);
+
+/// Height the window needs besides its body: title row, margins and the space under the window,
+/// in points.
+const CHROME_HEIGHT: f32 = 160.0;
+
+/// A floating dialog window.
+pub struct DialogWindow<'a> {
+    /// Title (also the popover label in the `HitRegistry`).
+    pub title: &'a str,
+    /// Pane name in the `HitRegistry`.
+    pub pane: &'a str,
+    /// Content width in points.
+    pub width: f32,
+    /// Largest content height in points (the body scrolls beyond it); never more than the main
+    /// window leaves below [`FIRST_POSITION`] and the window's own title row and margins.
+    pub max_height: f32,
+}
+
+/// What the window did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowResponse {
+    /// The user closed it (Close button or Escape).
+    pub closed: bool,
+}
+
+impl DialogWindow<'_> {
+    /// Show the window with `body` under the title row.
+    pub fn show(self, ctx: &Context, body: impl FnOnce(&mut egui::Ui)) -> WindowResponse {
+        let t = tokens(ctx);
+        let mut out = WindowResponse::default();
+        let frame = Frame::new()
+            .fill(t.panel)
+            .stroke(Stroke::new(metrics::BORDER, t.control_border))
+            .corner_radius(CornerRadius::same(metrics::RADIUS_DIALOG))
+            .inner_margin(Margin::same(DIALOG_MARGIN))
+            .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
+        let max_height = self
+            .max_height
+            .min(ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT)
+            .max(CHROME_HEIGHT);
+        let shown = egui::Window::new(self.title)
+            .id(Id::unique(("terrane-shell-window", self.pane)))
+            .title_bar(false)
+            .collapsible(false)
+            .auto_sized()
+            .default_pos(FIRST_POSITION)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(self.width);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                out.closed |= title_row(ui, self.title);
+                egui::ScrollArea::vertical()
+                    .max_height(max_height)
+                    .auto_shrink([false, true])
+                    .show(ui, body);
+            });
+        if let Some(r) = shown {
+            let rect = r.response.rect;
+            HitRegistry::register(ctx, HitEntry::new(self.title, HitRole::Popover, rect));
+            HitRegistry::register(
+                ctx,
+                HitEntry::new(self.pane, HitRole::Pane, rect).with_pane(self.pane),
+            );
+        }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            out.closed = true;
+        }
+        out
+    }
+}
+
+/// The title and the Close button; true when the button was pressed.
+fn title_row(ui: &mut egui::Ui, title: &str) -> bool {
+    let t = tokens(ui.ctx());
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.label(TextRole::Title.rich(title).color(t.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.add(IconButton::new(Icon::Close, "Close")).clicked();
+        });
+    });
+    close
+}

@@ -1,9 +1,9 @@
 //! terrane-gpu-kernels: GPU kernels (WGSL) attached to nodes by `type_id` (plan 2.10).
 //! Depends on core and light, never on wgpu.
 //!
-//! - [`noise`], [`blur`], [`thermal`]: kernels with their WGSL and host code.
-//! - [`bake`], [`erosion_tile`], [`horizon`], [`sand`], [`snow`], [`sun_shadow`]: stubs, owned by
-//!   GP5, GP7 and GP8.
+//! - [`noise`], [`blur`], [`thermal`], [`horizon`]: kernels with their WGSL and host code.
+//! - [`bake`], [`erosion_tile`], [`sand`], [`snow`], [`sun_shadow`]: stubs, owned by GP7 and
+//!   GP8.
 
 pub mod bake;
 pub mod blur;
@@ -20,8 +20,8 @@ use terrane_core::gpu::types::GpuError;
 
 /// Attaches every kernel of this crate to `reg` (plan 2.10). Build `reg` with
 /// [`GpuRegistry::for_nodes`] so stale kernels and kernels of missing nodes are refused and
-/// listed in [`GpuRegistry::problems`]. noise, blur and thermal attach kernels; bake,
-/// erosion_tile, horizon, sand, snow and sun_shadow are stubs owned by GP5, GP7 and GP8.
+/// listed in [`GpuRegistry::problems`]. noise, blur, thermal and horizon attach kernels; bake,
+/// erosion_tile, sand, snow and sun_shadow are stubs owned by GP7 and GP8.
 pub fn attach(reg: &mut GpuRegistry) {
     noise::attach(reg);
     blur::attach(reg);

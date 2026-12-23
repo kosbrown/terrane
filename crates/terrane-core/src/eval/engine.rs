@@ -18,17 +18,19 @@
 //!   fails at execution so the node gets an `Error` status and its dependants `Blocked`.
 //!
 //! **Cache key** (blake3): kind, type_id, impl_version, canonical params, override, region,
-//! quality, seed, world, level, backend tag, mask strength, resource revisions and the keys of
-//! every upstream step (with port names).
+//! quality, seed, world, level, backend tag, mask strength, the Output-adjust group (HL18, only
+//! when set), resource revisions and the keys of every upstream step (with port names).
 //!
 //! **Execution** ([`Engine::execute`]) runs the steps in order on the calling thread: cache hit
-//! or `eval` inside `catch_unwind`, output validation, mask blend, store. Stored results of a
-//! request are pinned until their last consumer has run. A failed GPU attempt switches the
-//! kernel off and [`Engine::evaluate_full`] plans the request again (now CPU).
+//! or `eval` inside `catch_unwind`, output validation, Output-adjust group, mask blend, store.
+//! Stored results of a request are pinned until their last consumer has run. A failed GPU
+//! attempt switches the kernel off and [`Engine::evaluate_full`] plans the request again (now
+//! CPU).
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
 use crate::data::{Data, Resource, ResourceId};
 use crate::error::{NodeError, guarded_result};
+use crate::eval::adjust::{self, Adjust};
 use crate::eval::backend::{
     AttemptOutcome, BackendDecision, BackendSnapshot, BackendTag, JobSize, NodeQuery, Purpose,
     attempt, reserve_bytes,
@@ -142,6 +144,8 @@ pub struct Step {
     /// Framework blend mask of a maskable node.
     pub mask: Option<SourceRef>,
     pub strength: f32,
+    /// Output-adjust group of the node (HL18); `None` is the identity.
+    pub adjust: Option<Adjust>,
     pub backend: BackendDecision,
     /// False for fused intermediates (and invalid steps): never written to the cache.
     pub store: bool,
@@ -324,6 +328,10 @@ impl<'a> Planner<'a> {
             .u64("final", st.level.is_final as u64)
             .bytes("backend", &st.backend.tag.key_bytes())
             .f64("strength", st.strength as f64);
+        // Only a set group enters the key, so the keys of all other steps stay as they were.
+        if let Some(a) = &st.adjust {
+            a.hash_into(&mut h);
+        }
         for (k, v) in st.params.iter() {
             if let ParamValue::Paint(Some(id)) = v {
                 let rev = self.opts.resources.revision(*id).unwrap_or(u64::MAX);
@@ -406,6 +414,7 @@ impl<'a> Planner<'a> {
             level: LevelInfo::FINAL,
             mask: None,
             strength: 1.0,
+            adjust: None,
             backend: CPU,
             store: true,
         }
@@ -699,6 +708,8 @@ impl<'a> Planner<'a> {
                 sources,
             });
         }
+        // A Global node's refine levels read their parent level: only the final level is adjusted.
+        let final_level = global.as_ref().is_none_or(|l| l.level.is_final);
         match global {
             Some(l) => {
                 st.global = Some(l.prepare);
@@ -726,6 +737,12 @@ impl<'a> Planner<'a> {
         if spec.maskable && spec.primary.is_some() {
             st.mask = self.sources(id, MASK_PORT, r, up)?.into_iter().next();
             st.strength = mask_blend::strength(raw);
+        }
+        if final_level && adjust::supports(spec) {
+            match Adjust::from_raw(raw) {
+                Ok(a) => st.adjust = a,
+                Err(e) => return Ok(self.invalid(id, spec.type_id, r, e)),
+            }
         }
         let wanted: Vec<&str> = spec.outputs.iter().map(|o| o.id).collect();
         st.backend = self.snap.plan(&NodeQuery {
@@ -1384,6 +1401,23 @@ fn bind_context(
     Ok(())
 }
 
+/// The Output-adjust group of the step (HL18), on the node's adjusted height output. Runs
+/// before the mask blend, so the mask limits the adjusted result.
+fn apply_output_adjust(spec: &NodeSpec, st: &Step, b: &mut StepBackend) -> Result<(), StepFail> {
+    let (Some(a), Some(port)) = (&st.adjust, adjust::adjusted_output(spec)) else {
+        return Ok(());
+    };
+    let Some(Data::Field(out)) = b.outputs.get(port) else {
+        return Ok(());
+    };
+    let input = adjust::mix_input(spec).and_then(|i| b.fields(i).first().cloned());
+    let adjusted = a
+        .apply(out, input.as_deref(), b.world.height_range)
+        .map_err(StepFail::Node)?;
+    b.outputs.insert(port.to_string(), Data::from(adjusted));
+    Ok(())
+}
+
 /// The mask blend of a maskable node (plan 2.4 step 6): blend the primary output with the
 /// primary input through the mask and strength of the step.
 fn apply_mask_blend(
@@ -1972,6 +2006,7 @@ impl Engine {
             self.collect(st.node, &mut b, report);
             return Err(StepFail::Node(e));
         }
+        apply_output_adjust(spec, st, &mut b)?;
         apply_mask_blend(spec, st, slots, &mut b)?;
         self.collect(st.node, &mut b, report);
         Ok(CacheValue::Outputs(Arc::new(std::mem::take(

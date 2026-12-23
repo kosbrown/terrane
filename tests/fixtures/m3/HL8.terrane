@@ -1,0 +1,250 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [],
+    "next_id": 6,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Dendritic Valleys",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Dendritic Ridges",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          },
+          "ridges": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          0.0,
+          180.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Dendritic Fine",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 4
+          }
+        },
+        "pos": [
+          0.0,
+          360.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Dendritic Warped",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          },
+          "warp": {
+            "t": "Float",
+            "v": 700.0
+          }
+        },
+        "pos": [
+          0.0,
+          540.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Dendritic Deep Branches",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.8
+          }
+        },
+        "pos": [
+          0.0,
+          720.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Dendritic One Level",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 400.0
+          },
+          "period": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "dendritic"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 1
+          }
+        },
+        "pos": [
+          0.0,
+          900.0
+        ],
+        "type": "basic.noise"
+      }
+    ]
+  },
+  "name": "HL8 dendritic noise",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -11,7 +11,8 @@
 //!   "world": { WorldInfo },
 //!   "graph": { "next_id": 7,
 //!              "nodes": [ {"id": 1, "type": "pack.node", "params": {id: ParamValue}, "bypass": false,
-//!                          "override_res": null, "label": null, "pos": [x, y]} ],
+//!                          "override_res": null, "label": null, "pos": [x, y],
+//!                          "note": "text"} ],    // `note` only when the node has one (HL13)
 //!              "edges": [ {"from": {"node": 1, "port": "height"}, "to": {...}, "slot": 0} ] },
 //!   "resources": [ ResourceMeta ],       // files in name.assets/
 //!   "settings": { ... }                  // app settings of the document (build profiles, view)
@@ -484,6 +485,7 @@ impl Project {
         node.override_res = opt_field(&mut o, "override_res", &what)?;
         node.label = opt_field(&mut o, "label", &what)?;
         node.pos = opt_field(&mut o, "pos", &what)?.unwrap_or([0.0; 2]);
+        node.note = opt_field(&mut o, "note", &what)?;
         if !o.is_empty() {
             warnings.push(format!(
                 "node {id}: unknown keys kept: {}",
@@ -536,6 +538,10 @@ impl Project {
             o.insert("override_res".into(), Self::encode(&n.override_res)?);
             o.insert("label".into(), Self::encode(&n.label)?);
             o.insert("pos".into(), Self::encode(&n.pos)?);
+            // HL13: a node without a note has no `note` key, so older files save unchanged
+            if let Some(note) = &n.note {
+                o.insert("note".into(), Value::from(note.clone()));
+            }
             nodes.push(Value::Object(o));
         }
         let mut edges = Vec::with_capacity(self.graph.edges.len() + self.preserved.edges.len());
@@ -709,6 +715,79 @@ mod tests {
         let text1 = p.to_json_string().unwrap();
         let again = Project::from_json_str(&text1).unwrap().project;
         assert_eq!(again.to_json_string().unwrap(), text1);
+    }
+
+    #[test]
+    fn a_node_note_round_trips_and_is_absent_without_one() {
+        let mut p = Project::new("Notes");
+        let a = p.graph.add_node(NodeDoc::new("trial.a"));
+        let b = p.graph.add_node(NodeDoc::new("trial.b"));
+        if let Some(n) = p.graph.nodes.get_mut(&a) {
+            n.note = Some("Keep the ridge low".into());
+        }
+        let out = p.to_value().unwrap();
+        let nodes = out["graph"]["nodes"].as_array().unwrap();
+        assert_eq!(nodes[0]["note"], json!("Keep the ridge low"));
+        assert!(nodes[1].get("note").is_none(), "no key without a note");
+        let back = Project::from_value(out, None).unwrap();
+        assert!(
+            back.report.warnings.is_empty(),
+            "{:?}",
+            back.report.warnings
+        );
+        let g = &back.project.graph;
+        assert_eq!(g.nodes[&a].note.as_deref(), Some("Keep the ridge low"));
+        assert_eq!(g.nodes[&b].note, None);
+    }
+
+    /// `v` with every number as an f64: hand-written fixtures write `20` where a save writes
+    /// `20.0`, which is the same value.
+    fn numbers_as_f64(v: Value) -> Value {
+        match v {
+            Value::Number(n) => n.as_f64().map_or(Value::Number(n), Value::from),
+            Value::Array(a) => Value::Array(a.into_iter().map(numbers_as_f64).collect()),
+            Value::Object(o) => {
+                Value::Object(o.into_iter().map(|(k, x)| (k, numbers_as_f64(x))).collect())
+            }
+            other => other,
+        }
+    }
+
+    /// HL13: every committed fixture loads and saves to the same JSON (only `generator` may
+    /// change), so the new note field changes no existing file.
+    #[test]
+    fn fixture_files_save_unchanged() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        let mut stack = vec![dir];
+        let mut checked = 0;
+        while let Some(d) = stack.pop() {
+            for entry in std::fs::read_dir(&d).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == PROJECT_EXT) {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let mut want: Value = serde_json::from_str(&text).unwrap();
+                    let Ok(loaded) = Project::from_value(want.clone(), None) else {
+                        continue; // a fixture of a broken file
+                    };
+                    if loaded.report.migration.migrated() {
+                        continue;
+                    }
+                    let mut got = loaded.project.to_value().unwrap();
+                    want["generator"] = Value::Null;
+                    got["generator"] = Value::Null;
+                    assert_eq!(
+                        numbers_as_f64(got),
+                        numbers_as_f64(want),
+                        "{}",
+                        path.display()
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 10, "only {checked} fixtures checked");
     }
 
     #[test]

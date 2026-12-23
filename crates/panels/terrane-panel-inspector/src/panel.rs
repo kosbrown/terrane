@@ -17,7 +17,9 @@ use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
+use crate::input_histogram::InputHistograms;
 use crate::param_ui::{PaintInfo, PaletteChoice, Request};
+use crate::presets_menu::PresetsMenu;
 use crate::thumbs::{OutputColors, ThumbCache};
 
 /// The panel id (the core's inspector slot).
@@ -63,6 +65,10 @@ pub struct InspectorPanel {
     pub(crate) paint_cache: HashMap<ResourceId, (u64, Option<PaintInfo>)>,
     /// Built-in palettes (read once).
     pub(crate) builtin_palettes: Option<Vec<PaletteChoice>>,
+    /// The input histogram of the selected range node (HL12).
+    pub(crate) histograms: InputHistograms,
+    /// The preset menu and its sheets (HL2).
+    pub(crate) presets: PresetsMenu,
     /// What the last frame showed, for scripts.
     pub(crate) probe: Value,
 }
@@ -86,6 +92,8 @@ impl InspectorPanel {
             last_folder: None,
             paint_cache: HashMap::new(),
             builtin_palettes: None,
+            histograms: InputHistograms::default(),
+            presets: PresetsMenu::new(),
             probe: Value::Null,
         }
     }
@@ -282,6 +290,7 @@ impl Panel for InspectorPanel {
                     });
             }
         }
+        self.preset_sheets(ui.ctx(), cx);
         // a drag ends when the pointer is released
         if self.gesture && !ui.input(|i| i.pointer.any_down()) {
             self.gesture = false;

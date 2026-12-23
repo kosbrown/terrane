@@ -80,6 +80,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pull,
     primary: Some(("height", "height")),
     cost: cost(80.0),
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("surface.step_terraces", "Step Terraces", "surface")
 };
 

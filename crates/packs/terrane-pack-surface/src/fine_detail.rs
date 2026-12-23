@@ -80,6 +80,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("height", "height")),
     cost: cost(120.0),
     detail: true,
+    // Volume rule: the Output-adjust group (HL18) would break it.
+    output_adjust: false,
     ..NodeSpec::new("surface.fine_detail", "Fine Detail", "surface")
 };
 

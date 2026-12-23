@@ -1,0 +1,524 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 10,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": "Plateau",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": "Canyon",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "gorge"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 20,
+              "scale": [
+                1.0,
+                0.35
+              ],
+              "translate": [
+                0,
+                0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 8
+          },
+          "size": {
+            "t": "Float",
+            "v": 6000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": "Rock Layers",
+        "override_res": null,
+        "params": {
+          "thickness": {
+            "t": "Float",
+            "v": 25.0
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "surface.rock_layers"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": "Step Terraces",
+        "override_res": null,
+        "params": {
+          "sharpness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "step": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "surface.step_terraces"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": "Gully Carve",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Float",
+            "v": 10.0
+          }
+        },
+        "pos": [
+          0.0,
+          200.0
+        ],
+        "type": "rock.gully_carve"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": "Canyon Colour",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          260.0,
+          200.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": "Light Bake",
+        "override_res": null,
+        "params": {
+          "azimuth": {
+            "t": "Angle",
+            "v": 235.0
+          },
+          "elevation": {
+            "t": "Float",
+            "v": 28.0
+          },
+          "bounces": {
+            "t": "Enum",
+            "v": "one"
+          }
+        },
+        "pos": [
+          1300.0,
+          0.0
+        ],
+        "type": "render.light_bake"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": "Camera View",
+        "override_res": null,
+        "params": {
+          "view_azimuth": {
+            "t": "Angle",
+            "v": 200.0
+          },
+          "view_elevation": {
+            "t": "Float",
+            "v": 38.0
+          },
+          "distance": {
+            "t": "Float",
+            "v": 0.9
+          },
+          "haze": {
+            "t": "Float",
+            "v": 1.5
+          },
+          "azimuth": {
+            "t": "Angle",
+            "v": 235.0
+          },
+          "elevation": {
+            "t": "Float",
+            "v": 28.0
+          },
+          "width": {
+            "t": "Int",
+            "v": 960
+          },
+          "height": {
+            "t": "Int",
+            "v": 540
+          },
+          "fov": {
+            "t": "Float",
+            "v": 45.0
+          },
+          "exposure": {
+            "t": "Float",
+            "v": 0.5
+          }
+        },
+        "pos": [
+          1300.0,
+          200.0
+        ],
+        "type": "render.camera_view"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Fog View",
+        "override_res": null,
+        "params": {
+          "view_azimuth": {
+            "t": "Angle",
+            "v": 250.0
+          },
+          "view_elevation": {
+            "t": "Float",
+            "v": 14.0
+          },
+          "distance": {
+            "t": "Float",
+            "v": 0.45
+          },
+          "fov": {
+            "t": "Float",
+            "v": 50.0
+          },
+          "haze": {
+            "t": "Float",
+            "v": 1.5
+          },
+          "fog": {
+            "t": "Float",
+            "v": 3.0
+          },
+          "fog_height": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "fog_thickness": {
+            "t": "Float",
+            "v": 250.0
+          },
+          "light_shafts": {
+            "t": "Bool",
+            "v": true
+          },
+          "azimuth": {
+            "t": "Angle",
+            "v": 120.0
+          },
+          "elevation": {
+            "t": "Float",
+            "v": 14.0
+          },
+          "width": {
+            "t": "Int",
+            "v": 960
+          },
+          "height": {
+            "t": "Int",
+            "v": 540
+          },
+          "exposure": {
+            "t": "Float",
+            "v": 0.5
+          }
+        },
+        "pos": [
+          1300.0,
+          400.0
+        ],
+        "type": "render.camera_view"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": "Top View",
+        "override_res": null,
+        "params": {
+          "projection": {
+            "t": "Enum",
+            "v": "orthographic"
+          },
+          "view_elevation": {
+            "t": "Float",
+            "v": 90.0
+          },
+          "distance": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "haze": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "azimuth": {
+            "t": "Angle",
+            "v": 300.0
+          },
+          "elevation": {
+            "t": "Float",
+            "v": 35.0
+          },
+          "width": {
+            "t": "Int",
+            "v": 768
+          },
+          "height": {
+            "t": "Int",
+            "v": 768
+          },
+          "passes": {
+            "t": "Enum",
+            "v": "all"
+          }
+        },
+        "pos": [
+          1300.0,
+          600.0
+        ],
+        "type": "render.camera_view"
+      }
+    ]
+  },
+  "name": "M3 N20: render pack (Light Bake, Camera View) on the canyon chain",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

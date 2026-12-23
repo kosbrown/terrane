@@ -125,6 +125,8 @@ ab_glyph = "0.2.33"
 rayon = "1.12"
 crossbeam-channel = "0.5.17"
 libc = "0.2.191"
+# Safe SIGINT/SIGTERM flags for `terrane build` cancel (B4).
+signal-hook = { version = "0.3", default-features = false }
 glam = "0.34"
 bytemuck = { version = "1.25", features = ["derive"] }
 blake3 = "1.8"

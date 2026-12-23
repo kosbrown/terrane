@@ -35,6 +35,16 @@
 //!   `min(bedrock, input)`: `h = max(h, floor)` after every step; deposits may cover it. The
 //!   optional `outlets` mask: cells above 0.5 are outlets of the priority-flood, with the map
 //!   edge and the sea. With None and no outlets the result is the same bits as before.
+//! - Tectonic uplift (HL4, Hydraulic Erosion only): the optional `uplift` mask (0..1) says where
+//!   the land rises; `uplift_rate` (m per year) times `duration` (years) is the total uplift
+//!   where the mask is 1, spread evenly over the iterations of the solve. The solve is the
+//!   implicit stream-power equation with uplift of Braun and Willett (2013), so ridges and
+//!   valleys grow out of the painted uplift (Cordonnier et al. 2016; Schott et al. 2023, ACM
+//!   TOG 42(5)). The wear and deposit masks, Preserve volume and the deposit detail of the tile
+//!   phase measure the change against the uplifted input. Without the input the result is the
+//!   same bits as before.
+//! - Routing (HL5, Hydraulic Erosion only): Single receiver (default, the result before HL5) or
+//!   Random per iteration ([`crate::stream::Routing`]; Schott et al. 2023, ACM TOG 42(5)).
 
 use crate::common::{
     AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
@@ -45,7 +55,7 @@ use crate::common::{
 use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg};
 use crate::incise::incise;
-use crate::stream::{self, StreamCfg, StreamExtra, StreamIn, StreamOut};
+use crate::stream::{self, Routing, StreamCfg, StreamExtra, StreamIn, StreamOut, Uplift};
 use crate::talus::Grid;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
@@ -81,6 +91,11 @@ pub const CREEP_YEARS_PER_ITERATION: f64 = 10_000.0;
 pub const CREEP_MAX_STEPS: u32 = 32;
 /// Width of the fade of the automatic soil depth below the cliff angle (degrees).
 pub const CLIFF_FADE_DEG: f64 = 10.0;
+/// Default uplift rate (m per year): 1 mm per year, a fast-rising range such as the Alps
+/// (Braun and Willett 2013 use 0.5 to 2 mm per year in their examples).
+pub const UPLIFT_RATE_DEFAULT: f64 = 0.001;
+/// Default duration of the uplift (years): with the default rate 1000 m of total uplift.
+pub const UPLIFT_DURATION_DEFAULT: f64 = 1_000_000.0;
 /// Local pyramid factors of the tile phase.
 const LEVELS: [u32; 2] = [4, 1];
 
@@ -96,6 +111,12 @@ static BEDROCK_MODES: &[(&str, &str)] = &[
     ("none", "None"),
     ("input", "Input"),
     ("auto", "From elevation and slope"),
+];
+
+/// Options of `routing` (HL5; names in docs/names.md).
+static ROUTINGS: &[(&str, &str)] = &[
+    ("single", "Single receiver"),
+    ("random", "Random per iteration"),
 ];
 
 /// Upper end of the Creep slider (m² per year); typed values go up to 100.
@@ -141,6 +162,21 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     number("droplets", "Droplets", (0.0, 1.0), (0.0, 1.0), 0.5)
         .group("Detail")
         .help("Amount of small rills from droplets above the simulation resolution. 0 is off."),
+    ParamSpec::new(
+        "routing",
+        "Routing",
+        ParamKind::Enum {
+            options: ROUTINGS,
+            default: "single",
+        },
+    )
+    .group("Solve")
+    .help(
+        "How water finds its way down in the solve. Single receiver: every cell drains to its \
+         steepest neighbour. Random per iteration: every step each cell drains to a lower \
+         neighbour picked at random, steeper ones more often, so rivers wander less straight \
+         along the pixel grid.",
+    ),
     flag("preserve_volume", "Preserve volume", false)
         .group("Solve")
         .help("Scales the deposits so they hold exactly the worn material."),
@@ -206,6 +242,46 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
             "From elevation and slope: slopes this steep have no soil, so they keep their \
              shape. The soil thins over the 10 degrees below this angle.",
         ),
+    ParamSpec::new(
+        "uplift_rate",
+        "Uplift rate",
+        ParamKind::Float {
+            min: 0.0,
+            max: 0.1,
+            soft_min: 0.0,
+            soft_max: 0.01,
+            default: UPLIFT_RATE_DEFAULT,
+            step: 0.0001,
+            unit: Unit::None,
+            log: false,
+        },
+    )
+    .group("Uplift")
+    .help(
+        "How fast the land rises where the Uplift input is 1, in metres per year (0.001 is \
+         1 mm per year). Only used when the Uplift input is connected.",
+    )
+    .mutation(0.3),
+    ParamSpec::new(
+        "duration",
+        "Duration",
+        ParamKind::Float {
+            min: 1000.0,
+            max: 100_000_000.0,
+            soft_min: 10_000.0,
+            soft_max: 10_000_000.0,
+            default: UPLIFT_DURATION_DEFAULT,
+            step: 0.0,
+            unit: Unit::Years,
+            log: true,
+        },
+    )
+    .group("Uplift")
+    .help(
+        "Years of uplift over the whole solve. The land rises by the uplift rate times this \
+         time, while the rivers cut it into ridges and valleys.",
+    )
+    .mutation(0.3),
     metres(
         "mask_depth",
         "Mask depth",
@@ -276,6 +352,7 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
         InputSpec::new("loose", "Loose", PortKind::Height).optional(),
         InputSpec::new("bedrock", "Bedrock", PortKind::Height).optional(),
         InputSpec::new("outlets", "Outlets", PortKind::Mask).optional(),
+        InputSpec::new("uplift", "Uplift", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -345,6 +422,8 @@ pub struct HydroState {
     pub sediment: Arc<Field>,
     /// Material moved by the relaxation (m).
     pub soil: Arc<Field>,
+    /// Uplift over the whole solve (m); `None` without uplift (HL4).
+    pub uplift: Option<Arc<Field>>,
     /// `K dt` per iteration used by the solve.
     pub kdt: f64,
     /// Volume change of the solve (m^3).
@@ -365,7 +444,8 @@ impl SimState for HydroState {
         ]
         .iter()
         .map(|f| f.bytes())
-        .sum()
+        .sum::<u64>()
+            + self.uplift.as_ref().map_or(0, |f| f.bytes())
     }
 }
 
@@ -398,6 +478,10 @@ struct Settings {
     critical: f64,
     /// Bedrock floor (HR9).
     bedrock: BedrockMode,
+    /// Total uplift (m) where the uplift mask is 1: rate times duration (HL4).
+    uplift_m: f64,
+    /// Receiver choice of the solve (HL5).
+    routing: Routing,
 }
 
 /// The bedrock mode of the params (`sea_level` of the world, m).
@@ -432,6 +516,8 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
         creep: 0.0,
         critical: 1.0,
         bedrock: BedrockMode::None,
+        uplift_m: 0.0,
+        routing: Routing::Single,
     };
     Ok(match v {
         Variant::Hydraulic => Settings {
@@ -442,6 +528,12 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
             creep: finite_or_zero(p.float("creep")?).clamp(0.0, 100.0),
             critical: tan_deg(p.angle_deg("critical_slope")?.clamp(1.0, 85.0)),
             bedrock: bedrock_mode(p, sea)?,
+            uplift_m: finite_or_zero(p.float("uplift_rate")?).clamp(0.0, 0.1)
+                * finite_or_zero(p.float("duration")?).clamp(0.0, 1e8),
+            routing: match p.choice("routing")? {
+                "random" => Routing::RandomPerIteration,
+                _ => Routing::Single,
+            },
             ..common
         },
         Variant::CutDeepen => Settings {
@@ -547,9 +639,18 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     };
     let bedrock = bedrock_field(ctx, s.bedrock, &h)?;
     let outlets = extra_input(ctx, "outlets");
+    let uplift_mask = extra_input(ctx, "uplift");
     let extra = StreamExtra {
         bedrock: bedrock.as_ref(),
         outlets: outlets.as_ref(),
+        uplift: uplift_mask
+            .as_ref()
+            .filter(|_| s.uplift_m > 0.0)
+            .map(|mask| Uplift {
+                mask,
+                total_m: s.uplift_m,
+            }),
+        routing: s.routing,
     };
     let out = {
         let c = &*ctx;
@@ -570,7 +671,15 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     }
     let h_in = finite_copy(&h);
     let mut h_out = out.height.clone();
-    if s.preserve && !preserve_volume(&mut h_out, &h_in) {
+    // the change of the erosion is measured against the uplifted input (HL4)
+    let h_base = uplifted_input(&h_in, out.uplift.as_deref());
+    if let Some(u) = &out.uplift {
+        ctx.stat(
+            "uplift_m3",
+            u.iter().map(|v| *v as f64).sum::<f64>() * p.px * p.px,
+        );
+    }
+    if s.preserve && !preserve_volume(&mut h_out, &h_base) {
         ctx.warn("Preserve volume: nothing was deposited, so the wear could not be kept.".into());
     }
     let cell = p.px * p.px;
@@ -584,6 +693,14 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     ctx.stat("exported_m3", out.exported);
     ctx.stat("levels", out.levels as f64);
     hydro_state(out, h_in, &h_out, s.kdt, volume_delta)
+}
+
+/// The input raised by the uplift (HL4); the input itself without uplift.
+fn uplifted_input(h_in: &[f32], uplift: Option<&[f32]>) -> Vec<f32> {
+    match uplift {
+        Some(u) => h_in.iter().zip(u).map(|(h, d)| h + d).collect(),
+        None => h_in.to_vec(),
+    }
 }
 
 /// The settings of the solve for the node settings `s` of variant `v`, on the prepare
@@ -683,8 +800,13 @@ fn hydro_state(
 ) -> Result<GlobalState, NodeError> {
     let p = out.region;
     let delta: Vec<f32> = h_out.iter().zip(&h_in).map(|(o, i)| o - i).collect();
-    let wear: Vec<f32> = delta.iter().map(|d| (-d).max(0.0)).collect();
-    let dep: Vec<f32> = delta.iter().map(|d| d.max(0.0)).collect();
+    // the change of the erosion alone: without the uplift (HL4)
+    let eroded: Vec<f32> = match &out.uplift {
+        Some(u) => delta.iter().zip(u).map(|(d, u)| d - u).collect(),
+        None => delta.clone(),
+    };
+    let wear: Vec<f32> = eroded.iter().map(|d| (-d).max(0.0)).collect();
+    let dep: Vec<f32> = eroded.iter().map(|d| d.max(0.0)).collect();
     let sed: Vec<f32> = out
         .sediment
         .iter()
@@ -704,6 +826,10 @@ fn hydro_state(
         deposit: Arc::new(field_of(FieldKind::Height, p, dep)?),
         sediment: Arc::new(field_of(FieldKind::Mask, p, sed)?),
         soil: Arc::new(field_of(FieldKind::Height, p, out.soil)?),
+        uplift: match out.uplift {
+            Some(u) => Some(Arc::new(field_of(FieldKind::Height, p, u)?)),
+            None => None,
+        },
         kdt,
         volume_delta,
     }))
@@ -786,6 +912,10 @@ fn local_passes(
         let ins = onto_smooth(&st.in_s, wj, &cancel)?;
         let ln_a = onto_smooth(&st.ln_area, wj, &cancel)?;
         let dir_f = onto_smooth(&st.dir, wj, &cancel)?;
+        let up_f = match &st.uplift {
+            Some(u) => Some(onto_smooth(u, wj, &cancel)?),
+            None => None,
+        };
         ctx.cancelled()?;
         let n = wj.pixel_count() as usize;
         let mut base = Vec::with_capacity(n);
@@ -793,13 +923,8 @@ fn local_passes(
             let ch = channel(ln_a.data()[i], s.ln_ac);
             let d = delta.data()[i];
             let surface = ins.data()[i] + d;
-            let rough = if v == Variant::Hydraulic && d > 0.0 {
-                // the deposit fills the fine hollows first: up to a level that nears the
-                // coarse surface as the deposit thickens; higher detail stays visible
-                inj.max(surface - DAMP_DEPTH_M * DAMP_DEPTH_M / (d + 1e-3))
-            } else {
-                inj + d
-            };
+            let up = up_f.as_ref().map(|u| u.data()[i]);
+            let rough = detail_level(*inj, surface, d, up, v == Variant::Hydraulic);
             // channel beds keep no detail
             base.push(rough + ch * (surface - rough));
         }
@@ -875,6 +1000,26 @@ fn local_passes(
         }
     }
     Ok(last)
+}
+
+/// The fine detail of the input `inj` under the coarse `surface = coarse input + d`. A deposit
+/// (`deposit_fill`, Hydraulic Erosion) fills the fine hollows first: up to a level that nears
+/// the coarse surface as the deposit thickens; higher detail stays visible. With uplift `up`
+/// (HL4) the detail rises with the land and only the change beyond the uplift is a deposit.
+fn detail_level(inj: f32, surface: f32, d: f32, up: Option<f32>, deposit_fill: bool) -> f32 {
+    let Some(up) = up else {
+        return if deposit_fill && d > 0.0 {
+            inj.max(surface - DAMP_DEPTH_M * DAMP_DEPTH_M / (d + 1e-3))
+        } else {
+            inj + d
+        };
+    };
+    let deposit = d - up;
+    if deposit_fill && deposit > 0.0 {
+        (inj + up).max(surface - DAMP_DEPTH_M * DAMP_DEPTH_M / (deposit + 1e-3))
+    } else {
+        inj + d
+    }
 }
 
 fn ctx_label(v: Variant) -> &'static str {

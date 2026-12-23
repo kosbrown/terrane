@@ -172,6 +172,9 @@ pub struct Setup {
     pub selftest: Option<SelftestStore>,
     /// The `type_id`s this setup has self-tested already.
     pub selftested: Arc<Mutex<BTreeSet<String>>>,
+    /// A `terrane gpu bench` report is stored for the opened adapter and driver (a build profile
+    /// with "Auto after benchmark" may use the GPU only then).
+    pub bench_report: bool,
 }
 
 /// Stores a self-test result: `(type_id, kernel_version, result)`.
@@ -221,6 +224,7 @@ impl Setup {
             notes: Vec::new(),
             selftest: None,
             selftested: Arc::default(),
+            bench_report: false,
         })
     }
 
@@ -248,11 +252,14 @@ impl Setup {
         )];
         let pool = Arc::new(EvalPool::for_plan(&plan).map_err(threads_error)?);
         let mut selftest = None;
+        let mut bench_report = false;
         let compute = if policy == ComputePolicy::CpuOnly {
             notes.push("compute: CPU only".into());
             None
         } else {
-            gpu_setup(flags, policy, reg, &pool, &mut notes, &mut selftest)?
+            let opened = gpu_setup(flags, policy, reg, &pool, &mut notes, &mut selftest)?;
+            bench_report = opened.as_ref().is_some_and(|(_, b)| *b);
+            opened.map(|(s, _)| s)
         };
         let (io, exec) = runtime(reg, &pool)?;
         Ok(Self {
@@ -266,6 +273,7 @@ impl Setup {
             notes,
             selftest,
             selftested: Arc::default(),
+            bench_report,
         })
     }
 
@@ -286,7 +294,8 @@ impl Setup {
     }
 }
 
-/// Opens the GPU executor (feature `gpu`). `None` with a note when no usable adapter exists.
+/// Opens the GPU executor (feature `gpu`): the setup and whether a benchmark report is stored
+/// for the adapter. `None` with a note when no usable adapter exists.
 #[cfg(feature = "gpu")]
 fn gpu_setup(
     flags: &EvalFlags,
@@ -295,7 +304,7 @@ fn gpu_setup(
     pool: &Arc<EvalPool>,
     notes: &mut Vec<String>,
     selftest: &mut Option<SelftestStore>,
-) -> Result<Option<GpuSetup>, CliError> {
+) -> Result<Option<(GpuSetup, bool)>, CliError> {
     use terrane_core::gpu::registry::GpuRegistry;
     use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
     use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor, clamp_budget};
@@ -344,11 +353,9 @@ fn gpu_setup(
                 terrane_gpu::caps::summary_line(exec.device().caps()),
                 kernels.len()
             ));
-            Ok(Some(GpuSetup::new(
-                exec,
-                Arc::new(kernels),
-                policy,
-                installed.cost,
+            Ok(Some((
+                GpuSetup::new(exec, Arc::new(kernels), policy, installed.cost),
+                installed.bench_report,
             )))
         }
         Err(e) => {
@@ -367,7 +374,7 @@ fn gpu_setup(
     _pool: &Arc<EvalPool>,
     notes: &mut Vec<String>,
     _selftest: &mut Option<SelftestStore>,
-) -> Result<Option<GpuSetup>, CliError> {
+) -> Result<Option<(GpuSetup, bool)>, CliError> {
     notes.push(format!(
         "compute: {policy:?} asked, but this build has no GPU support (feature `gpu`); CPU"
     ));
@@ -414,111 +421,34 @@ pub enum Command {
     Info(cmd::info::InfoArgs),
     /// Print the node registry as JSON.
     Nodes(cmd::nodes::NodesArgs),
-    /// Print the build plan: tiles, memory, backends and time estimate (package B4).
-    Plan(PlanArgs),
-    /// Build a project to files (package B4).
-    Build(BuildArgs),
-    /// Measure nodes on this machine (package B4).
-    Bench(BenchArgs),
-    /// Convert between file formats (package B4).
-    Convert(RestArgs),
-    /// Manage the tile cache (package B4).
-    Cache(RestArgs),
+    // `plan`, `build`, `bench`, `convert`: help texts are on the argument structs (B4).
+    Plan(cmd::plan::PlanArgs),
+    Build(cmd::build::BuildArgs),
+    Bench(cmd::bench::BenchArgs),
+    Convert(cmd::convert::ConvertArgs),
+    /// Show or clear the build scratch folders and the GPU cache.
+    #[command(subcommand)]
+    Cache(cmd::cache::CacheCommand),
     /// Palette tools (package N20).
     #[command(subcommand)]
     Palette(PaletteCommand),
     /// Render a camera view (package N20).
-    Render(RenderArgs),
-    /// GPU information, self-test and benchmark (package GP6).
+    Render(cmd::render::RenderArgs),
+    /// GPU information, self-test and benchmark.
     #[command(subcommand)]
-    Gpu(GpuCommand),
+    Gpu(cmd::gpu::GpuCommand),
     /// Exports for other programs.
     #[command(subcommand)]
     Export(ExportCommand),
-}
-
-/// `terrane plan` (owner B4).
-#[derive(Args, Debug)]
-pub struct PlanArgs {
-    pub project: PathBuf,
-    #[arg(long)]
-    pub profile: Option<String>,
-    #[command(flatten)]
-    pub flags: EvalFlags,
-}
-
-/// `terrane build` (owner B4).
-#[derive(Args, Debug)]
-pub struct BuildArgs {
-    pub project: PathBuf,
-    /// A built-in or saved profile name.
-    #[arg(long, conflicts_with = "profile_json")]
-    pub profile: Option<String>,
-    /// A profile as a JSON file.
-    #[arg(long)]
-    pub profile_json: Option<PathBuf>,
-    #[arg(long)]
-    pub resume: bool,
-    #[arg(long)]
-    pub force: bool,
-    /// Progress format (`json`: JSON lines).
-    #[arg(long, value_name = "json")]
-    pub progress: Option<String>,
-    /// Nice +10 and the idle IO class.
-    #[arg(long)]
-    pub low_priority: bool,
-    /// Resume on another adapter or driver: run the self-test again and continue.
-    #[arg(long)]
-    pub accept_driver_change: bool,
-    #[command(flatten)]
-    pub flags: EvalFlags,
-}
-
-/// `terrane bench` (owner B4).
-#[derive(Args, Debug)]
-pub struct BenchArgs {
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    pub rest: Vec<String>,
-    #[command(flatten)]
-    pub flags: EvalFlags,
-}
-
-/// `terrane render` (owner N20).
-#[derive(Args, Debug)]
-pub struct RenderArgs {
-    pub project: PathBuf,
-    #[arg(long)]
-    pub node: Option<String>,
-    #[arg(long)]
-    pub out: Option<PathBuf>,
-    #[command(flatten)]
-    pub flags: EvalFlags,
-}
-
-/// Arguments of a stub whose owner has not fixed them yet.
-#[derive(Args, Debug)]
-pub struct RestArgs {
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    pub rest: Vec<String>,
+    /// The compact graph spec for scripts: write, check, make a project (HL16).
+    #[command(subcommand)]
+    Spec(cmd::spec::SpecCommand),
 }
 
 #[derive(Subcommand, Debug)]
 pub enum PaletteCommand {
-    /// Derive palettes from an image (package N20).
-    Extract(RestArgs),
-}
-
-#[derive(Subcommand, Debug)]
-pub enum GpuCommand {
-    /// Adapters, limits and the capability record (package GP6).
-    Info,
-    /// Run the GPU self-test (package GP6).
-    Selftest,
-    /// Measure the GPU against the CPU and store the calibration (package GP6).
-    Bench {
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
+    /// Derive palettes from images (package N20).
+    Extract(cmd::palette::ExtractArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -583,16 +513,15 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
             emit(&format!("{}\n", cmd::nodes::run(&a, &reg)?))?;
             Ok(())
         }
-        Command::Plan(_) => not_yet("plan", "B4"),
-        Command::Build(_) => not_yet("build", "B4"),
-        Command::Bench(_) => not_yet("bench", "B4"),
-        Command::Convert(_) => not_yet("convert", "B4"),
-        Command::Cache(_) => not_yet("cache", "B4"),
-        Command::Palette(PaletteCommand::Extract(_)) => not_yet("palette extract", "N20"),
-        Command::Render(_) => not_yet("render", "N20"),
-        Command::Gpu(GpuCommand::Info) => not_yet("gpu info", "GP6"),
-        Command::Gpu(GpuCommand::Selftest) => not_yet("gpu selftest", "GP6"),
-        Command::Gpu(GpuCommand::Bench { .. }) => not_yet("gpu bench", "GP6"),
+        Command::Plan(a) => cmd::plan::main(&a),
+        Command::Build(a) => cmd::build::main(&a),
+        Command::Bench(a) => cmd::bench::main(&a),
+        Command::Convert(a) => cmd::convert::main(&a),
+        Command::Cache(c) => cmd::cache::main(&c),
+        Command::Palette(PaletteCommand::Extract(a)) => cmd::palette::main(&a),
+        Command::Render(a) => cmd::render::main(&a),
+        Command::Gpu(c) => cmd::gpu::main(&c),
+        Command::Spec(c) => cmd::spec::main(&c),
         Command::Export(ExportCommand::Tempestarium { .. }) => not_yet("export tempestarium", "X1"),
     }
 }
@@ -678,7 +607,7 @@ mod tests {
             ],
             &["terrane", "plan", "p.terrane"],
             &["terrane", "build", "p.terrane"],
-            &["terrane", "bench"],
+            &["terrane", "bench", "p.terrane"],
             &["terrane", "render", "p.terrane"],
             &[
                 "terrane",
@@ -780,8 +709,8 @@ mod tests {
         assert_eq!(CliError::Refused("x".into()).exit_code(), EXIT_PREFLIGHT);
         assert_eq!(
             CliError::NotYet {
-                command: "build",
-                owner: "B4"
+                command: "render",
+                owner: "N20"
             }
             .exit_code(),
             EXIT_ERROR
@@ -790,30 +719,20 @@ mod tests {
 
     #[test]
     fn stubs_report_their_owner() {
-        for (args, owner) in [
-            (vec!["terrane", "build", "p.terrane"], "B4"),
-            (vec!["terrane", "gpu", "info"], "GP6"),
-            (vec!["terrane", "gpu", "bench", "--out", "d"], "GP6"),
-            (vec!["terrane", "palette", "extract", "img.png"], "N20"),
-            (
-                vec![
-                    "terrane",
-                    "export",
-                    "tempestarium",
-                    "p",
-                    "--node",
-                    "1",
-                    "--out",
-                    "d",
-                ],
-                "X1",
-            ),
-        ] {
-            let cli = Cli::try_parse_from(&args).unwrap();
-            match run(cli) {
-                Err(CliError::NotYet { owner: o, .. }) => assert_eq!(o, owner),
-                other => panic!("{args:?}: {other:?}"),
-            }
+        let args = [
+            "terrane",
+            "export",
+            "tempestarium",
+            "p",
+            "--node",
+            "1",
+            "--out",
+            "d",
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
+        match run(cli) {
+            Err(CliError::NotYet { owner, .. }) => assert_eq!(owner, "X1"),
+            other => panic!("{args:?}: {other:?}"),
         }
     }
 

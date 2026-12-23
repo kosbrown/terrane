@@ -1,0 +1,46 @@
+# HL15 seed variants in the Build tab: set Variants to 3, build the basic fixture in a child
+# process (terrane build --variants 3) and find every variant's output file and the complete
+# manifest of the output folder; the run section names the variant that runs.
+# Needs the terrane command: TERRANE_CLI=<path to terrane> (or a terrane next to terrane-app).
+# Runs in tier A (terrane-app --offscreen) and tier B (the window under xvfb-run). Small build
+# (Draft 1K, three times).
+{"caption": "Open the basic fixture and show the Build tab", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N01.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 14}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 13}}
+{"action": "window.build_tab"}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/build/variants", "eq": 1}, {"target": {"label": "Variants", "role": "number_field"}, "exists": true}]}}
+{"caption": "Output into the script's folder, three seed variants", "seconds": 2}
+{"click": {"label": "Output folder", "role": "text_field"}}
+{"key": "Ctrl+A"}
+{"type": "${out}/variants-build"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/build/out_dir_template", "contains": "variants-build"}}, "timeout": 5}
+{"click": {"label": "Increase Variants", "role": "button"}}
+{"click": {"label": "Increase Variants", "role": "button"}}
+{"wait": {"until": {"state": "/panels/build/variants", "eq": 3}}, "timeout": 5}
+{"wait": {"until": {"all": [{"state": "/panels/build/plan/state", "eq": "ready"}, {"state": "/panels/build/plan_current", "eq": true}]}}, "timeout": 180}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -420]}}
+{"wait": {"frames": 20}}
+{"screenshot": "variants_field_dark.png"}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, 4000]}}
+{"wait": {"frames": 10}}
+{"caption": "Build the three variants in a child process", "seconds": 2}
+{"action": "build.build"}
+{"wait": {"until": {"state": "/panels/build/state", "ne": "idle"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/build/build/variant/index", "ge": 1}}, "timeout": 120}
+{"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "complete"}}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/build/build/files_found", "eq": true}}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/build/build/manifest_complete", "eq": true}, {"state": "/panels/build/build/files", "contains": "variant-01/n01.png"}, {"state": "/panels/build/build/files", "contains": "variant-02/n01.png"}, {"state": "/panels/build/build/files", "contains": "variant-03/n01.png"}, {"state": "/panels/build/build/variant/count", "eq": 3}, {"state": "/panels/build/build/variant/index", "eq": 3}, {"state": "/panels/build/build/exit_code", "eq": 0}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "variants_done_dark.png"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "variants_done_light.png"}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -420]}}
+{"wait": {"frames": 20}}
+{"screenshot": "variants_field_light.png"}
+{"action": "view.theme"}

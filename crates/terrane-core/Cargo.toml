@@ -62,3 +62,7 @@ harness = false
 [[bench]]
 name = "flow"
 harness = false
+
+[[bench]]
+name = "ops"
+harness = false
