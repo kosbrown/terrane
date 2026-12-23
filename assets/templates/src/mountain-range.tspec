@@ -1,0 +1,71 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Mountain Range"
+world rect 0 0 16384 16384
+world height 0 4096
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[2,3]},{"id":3,"title":"Snow and colour","rect":[584.0,-52.0,816.0,336.0],"nodes":[4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+
+hills: basic.noise
+  seed = 5
+  period = 6000.0
+  octaves = 8
+  amplitude = 500.0
+  base = 150.0
+  at 0 0
+  note "Rolling ground the range stands on. Change Seed for other foothills."
+
+range: landform.landform
+  kind = range
+  size = 11000.0
+  height = 2400.0
+  seed = 3
+  placement = {"rotate_deg":30.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}
+  at 0 116
+  note "The main range. Turn it with Placement; Height sets the summits."
+
+water: erosion.hydraulic_erosion
+  iterations = 40
+  seed = 1
+  at 304 0
+  note "Rivers cut valleys and leave fans. More Iterations cut deeper."
+
+slopes: erosion.thermal_erosion
+  iterations = 60
+  at 304 276
+  note "Loose rock slides until slopes are stable."
+
+snow: aeolian.snow_cover
+  snow_line = 1700.0
+  transition = 300.0
+  at 608 0
+  note "Snow above the snow line; it slides off steep faces."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 608 216
+  note "Natural colours from height, slope and the river flow."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+hills.height -> range.base
+range.height -> water.height
+water.height -> slopes.height
+slopes.height -> snow.height
+snow.height -> colour.value
+water.flow -> colour.flow
+snow.height -> height_out.height
+colour.color -> colour_out.color

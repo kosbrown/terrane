@@ -1,0 +1,76 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Rock Outcrop"
+world rect 0 0 2048 2048
+world height 0 512
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,276.0],"nodes":[2,3]},{"id":3,"title":"Scree","rect":[584.0,-52.0,816.0,140.0],"nodes":[4]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,120.0],"nodes":[5]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[6,7]}]}
+
+ground: basic.noise
+  seed = 3
+  period = 800.0
+  octaves = 6
+  amplitude = 20.0
+  base = 60.0
+  at 0 0
+  note "Gentle ground around the rock."
+
+outcrop: landform.landform
+  kind = tableland
+  size = 800.0
+  height = 220.0
+  seed = 4
+  detail_scale = 200.0
+  irregularity_scale = 300.0
+  warp_amount = 60.0
+  warp_scale = 600.0
+  skirt = 80.0
+  at 0 116
+  note "The body of the outcrop. Kind Dome or Spire gives other rocks."
+
+boulders: rock.rock_masses
+  spacing = 90.0
+  density = 0.35
+  height = 25.0
+  seed = 7
+  at 304 0
+  note "Faceted rock masses on the slopes."
+
+joints: surface.rock_joints
+  spacing = 14.0
+  crack_depth = 2.0
+  at 304 136
+  note "Cracks split the rock into blocks."
+
+scree: erosion.talus_apron
+  at 608 0
+  note "Scree collects at the foot of the walls."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  rock_slope = 35.0
+  at 912 0
+  note "Natural colours: bare rock on steep ground, grass on the flat."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1216 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1216 196
+  note "Writes the colour map when you build."
+
+ground.height -> outcrop.base
+outcrop.height -> boulders.height
+boulders.height -> joints.height
+joints.height -> scree.height
+scree.height -> colour.value
+scree.height -> height_out.height
+colour.color -> colour_out.color

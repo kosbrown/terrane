@@ -1,0 +1,64 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Imported Heightmap"
+world rect 0 0 8192 8192
+world height 0 2048
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Import","rect":[-24.0,-52.0,208.0,140.0],"nodes":[0]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[1,2]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,652.0],"nodes":[3,4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+
+heightmap: import.import
+  file = "imported-heightmap.files/heightmap.png"
+  high = 800.0
+  at 0 0
+  note "Choose your own height image in File. Low and High set its height range."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 6
+  at 304 0
+  note "Adds rivers and fans to the imported ground."
+
+slopes: erosion.thermal_erosion
+  iterations = 40
+  at 304 276
+  note "Loose rock slides until slopes are stable."
+
+lakes: water.water_bodies
+  sea = none
+  at 608 0
+  note "Fills the hollows with lakes."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 608 356
+  note "Natural colours from height, slope and the river flow."
+
+tint: color.water_tint
+  at 608 492
+  note "Colours the lakes by their depth."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+heightmap.height -> water.height
+water.height -> slopes.height
+slopes.height -> lakes.height
+lakes.height -> colour.value
+water.flow -> colour.flow
+colour.color -> tint.color
+lakes.water_depth -> tint.water_depth
+lakes.water_type -> tint.water_type
+lakes.height -> height_out.height
+tint.color -> colour_out.color

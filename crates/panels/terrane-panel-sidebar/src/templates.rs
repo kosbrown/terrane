@@ -8,6 +8,11 @@
 //! Documents in the folder that match no approved name are listed after the approved ones under
 //! their project name. Blank needs no file: it is a new empty document.
 //!
+//! A template may name files next to it (the sample image of Imported Heightmap): a relative
+//! file path that exists relative to the template's folder is made absolute when the template
+//! becomes a document ([`resolve_files`]), because the engine reads relative paths from the
+//! working folder.
+//!
 //! The folder is found from `TERRANE_ASSETS` (`$TERRANE_ASSETS/templates`), else by walking up
 //! from the executable and from the working folder to the first `assets/templates`. Listing the
 //! folder reads directory entries only (no file contents) and happens once per scan.
@@ -15,6 +20,7 @@
 use std::path::{Path, PathBuf};
 
 use terrane_core::eval::threads::IoTicket;
+use terrane_core::params::ParamValue;
 use terrane_core::project::format::{Loaded, Project, ProjectError};
 
 /// The approved templates, in the order of `docs/names.md`.
@@ -190,6 +196,8 @@ impl Catalog {
 /// A template being read on the IO threads.
 pub struct TemplateLoad {
     pub name: String,
+    /// The folder of the template document (relative file paths are resolved there).
+    pub dir: Option<PathBuf>,
     pub ticket: IoTicket<Result<Loaded, ProjectError>>,
 }
 
@@ -206,18 +214,46 @@ pub fn start_load(
         .ok_or_else(|| "File threads are not running.".to_string())?;
     Ok(Some(TemplateLoad {
         name: entry.name.clone(),
+        dir: path.parent().map(Path::to_path_buf),
         ticket: Project::load_on(io, path),
     }))
 }
 
 /// The document a loaded template becomes: untitled (no path), named after the template, so
-/// Save asks where to write and never overwrites the template.
+/// Save asks where to write and never overwrites the template. Files next to the template in
+/// `dir` are referred to by absolute paths ([`resolve_files`]).
 pub fn into_document(
     name: &str,
+    dir: Option<&Path>,
     mut loaded: Loaded,
 ) -> terrane_app_core::state::document::Document {
     loaded.project.name = name.replace('/', "-").replace("  ", " ");
+    if let Some(dir) = dir {
+        resolve_files(&mut loaded.project, dir);
+    }
     terrane_app_core::state::document::Document::from_project(loaded.project, None)
+}
+
+/// Makes every relative file path parameter that names an existing file in `dir` absolute.
+/// Other paths stay as written.
+pub fn resolve_files(project: &mut Project, dir: &Path) {
+    for node in project.graph.nodes.values_mut() {
+        let found: Vec<(String, String)> = node
+            .params
+            .iter()
+            .filter_map(|(id, v)| match v {
+                ParamValue::FilePath(p) if !p.is_empty() && Path::new(p).is_relative() => {
+                    let full = dir.join(p);
+                    full.is_file()
+                        .then(|| (id.to_string(), full.to_string_lossy().into_owned()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (id, full) in found {
+            node.params.set(id, ParamValue::FilePath(full));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +271,36 @@ mod tests {
         let mut d = all.clone();
         d.dedup();
         assert_eq!(all.len(), d.len());
+    }
+
+    #[test]
+    fn relative_files_next_to_a_template_become_absolute() {
+        use terrane_core::graph::NodeDoc;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("t.files")).unwrap();
+        std::fs::write(d.path().join("t.files/h.png"), b"png").unwrap();
+        let mut p = Project::new("t");
+        let mut add = |path: &str| {
+            let mut n = NodeDoc::new("import.import");
+            n.params.set("file", ParamValue::FilePath(path.into()));
+            p.graph.add_node(n)
+        };
+        let next_to = add("t.files/h.png");
+        let missing = add("t.files/none.png");
+        let empty = add("");
+        resolve_files(&mut p, d.path());
+        let file = |id| p.graph.nodes[&id].params.get("file").cloned();
+        let want = d
+            .path()
+            .join("t.files/h.png")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(file(next_to), Some(ParamValue::FilePath(want)));
+        assert_eq!(
+            file(missing),
+            Some(ParamValue::FilePath("t.files/none.png".into()))
+        );
+        assert_eq!(file(empty), Some(ParamValue::FilePath(String::new())));
     }
 
     #[test]
@@ -285,7 +351,7 @@ mod tests {
         let path = d.path().join("planet-material-tile.terrane");
         Project::new("file name").save(&path).unwrap();
         let loaded = Project::load(&path).unwrap();
-        let doc = into_document("Planet / Material Tile", loaded);
+        let doc = into_document("Planet / Material Tile", Some(d.path()), loaded);
         assert!(doc.path.is_none());
         assert_eq!(doc.project.name, "Planet - Material Tile");
         let mut state = terrane_app_core::state::AppState::default();

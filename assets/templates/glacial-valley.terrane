@@ -1,0 +1,478 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "ice_depth"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "ice"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 10,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Sharp mountains for the ice to carve.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 2400.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 600.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 10000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Past glaciers widen the valleys into U shapes and leave moraines.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "ice.ice_carve"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Loose rock slides off the steep valley walls.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 40
+          }
+        },
+        "pos": [
+          304.0,
+          216.0
+        ],
+        "type": "erosion.thermal_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Today's glaciers. Lower ELA for more ice.",
+        "override_res": null,
+        "params": {
+          "ela": {
+            "t": "Float",
+            "v": 2200.0
+          }
+        },
+        "pos": [
+          304.0,
+          412.0
+        ],
+        "type": "ice.ice_flow"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Snow above the snow line.",
+        "override_res": null,
+        "params": {
+          "snow_line": {
+            "t": "Float",
+            "v": 2600.0
+          },
+          "transition": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "aeolian.snow_cover"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Natural colours from height and slope.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          608.0,
+          216.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Glacier ice: blue where it is deep, white where it is thin.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.35,
+                    0.55,
+                    0.75,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "range": {
+            "t": "Enum",
+            "v": "auto"
+          },
+          "reverse": {
+            "t": "Bool",
+            "v": true
+          }
+        },
+        "pos": [
+          608.0,
+          352.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Lays the ice colour over the ground where the glacier is.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.9
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          608.0,
+          488.0
+        ],
+        "type": "color.color_layers"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          912.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Glacial Valley",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          100.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          1,
+          2,
+          3
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          612.0
+        ],
+        "title": "Ice"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          648.0
+        ],
+        "title": "Snow and colour"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          8,
+          9
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

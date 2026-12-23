@@ -1,0 +1,76 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Layered Erosion"
+world rect 0 0 16384 16384
+world height 0 4096
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rivers","rect":[280.0,-52.0,512.0,260.0],"nodes":[2]},{"id":3,"title":"Ice","rect":[584.0,-52.0,816.0,200.0],"nodes":[3]},{"id":4,"title":"Slopes","rect":[888.0,-52.0,1120.0,180.0],"nodes":[4]},{"id":5,"title":"Rivers again","rect":[1192.0,-52.0,1424.0,260.0],"nodes":[5]},{"id":6,"title":"Colour","rect":[1496.0,-52.0,1728.0,120.0],"nodes":[6]},{"id":7,"title":"Outputs","rect":[1800.0,-52.0,2032.0,376.0],"nodes":[7,8]}]}
+
+hills: basic.noise
+  seed = 11
+  period = 6000.0
+  octaves = 8
+  amplitude = 500.0
+  base = 200.0
+  at 0 0
+  note "Rolling ground under the range."
+
+range: landform.landform
+  kind = range
+  size = 12000.0
+  height = 2600.0
+  seed = 6
+  placement = {"rotate_deg":-20.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}
+  at 0 116
+  note "The range that the erosion steps wear down."
+
+rivers: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 1
+  at 304 0
+  note "Step 1: rivers cut the first valleys."
+
+ice: ice.ice_carve
+  at 608 0
+  note "Step 2 (optional): glaciers widen the high valleys. Bypass it for a landscape without ice."
+
+slopes: erosion.thermal_erosion
+  iterations = 50
+  at 912 0
+  note "Step 3: loose rock slides off the walls the ice left."
+
+rework: erosion.hydraulic_erosion
+  iterations = 12
+  seed = 2
+  at 1216 0
+  note "Step 4: rivers rework the valleys and spread the debris."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 1520 0
+  note "Natural colours from height, slope and the river flow."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1824 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1824 196
+  note "Writes the colour map when you build."
+
+hills.height -> range.base
+range.height -> rivers.height
+rivers.height -> ice.height
+ice.height -> slopes.height
+slopes.height -> rework.height
+rework.height -> colour.value
+rework.flow -> colour.flow
+rework.height -> height_out.height
+colour.color -> colour_out.color

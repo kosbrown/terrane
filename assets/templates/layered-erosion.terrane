@@ -1,0 +1,451 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "flow"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Rolling ground under the range.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 8
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 11
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "The range that the erosion steps wear down.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 2600.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": -20.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 6
+          },
+          "size": {
+            "t": "Float",
+            "v": 12000.0
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Step 1: rivers cut the first valleys.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Step 2 (optional): glaciers widen the high valleys. Bypass it for a landscape without ice.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "ice.ice_carve"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Step 3: loose rock slides off the walls the ice left.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 50
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "erosion.thermal_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Step 4: rivers rework the valleys and spread the debris.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 12
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          }
+        },
+        "pos": [
+          1216.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Natural colours from height, slope and the river flow.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          1520.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1824.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1824.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Layered Erosion",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          276.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          260.0
+        ],
+        "title": "Rivers"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          200.0
+        ],
+        "title": "Ice"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          4
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          180.0
+        ],
+        "title": "Slopes"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          5
+        ],
+        "rect": [
+          1192.0,
+          -52.0,
+          1424.0,
+          260.0
+        ],
+        "title": "Rivers again"
+      },
+      {
+        "id": 6,
+        "nodes": [
+          6
+        ],
+        "rect": [
+          1496.0,
+          -52.0,
+          1728.0,
+          120.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 7,
+        "nodes": [
+          7,
+          8
+        ],
+        "rect": [
+          1800.0,
+          -52.0,
+          2032.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

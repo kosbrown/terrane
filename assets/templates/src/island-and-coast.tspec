@@ -1,0 +1,74 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Island and Coast"
+world rect 0 0 16384 16384
+world height -1000 2000
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[2]},{"id":3,"title":"Coast","rect":[584.0,-52.0,816.0,496.0],"nodes":[3,4]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,296.0],"nodes":[5,6]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[7,8]}]}
+
+seabed: basic.noise
+  seed = 21
+  period = 5000.0
+  octaves = 6
+  amplitude = 200.0
+  base = -300.0
+  at 0 0
+  note "The sea floor around the island."
+
+island: landform.landform
+  kind = isle
+  size = 9000.0
+  height = 1000.0
+  seed = 6
+  at 0 116
+  note "The island. Size and Height shape it; change Seed for another outline."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 2
+  at 304 0
+  note "Streams cut the slopes and carry sand to the shore."
+
+shore: water.coastline_shaper
+  at 608 0
+  note "Shapes beaches and a shelf along the sea level."
+
+sea: water.water_bodies
+  at 608 156
+  note "The sea at the world's sea level, plus lakes inland."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 912 0
+  note "Natural colours with beaches near the sea level."
+
+tint: color.water_tint
+  at 912 136
+  note "Colours the sea and the lakes by their depth."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1216 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1216 196
+  note "Writes the colour map when you build."
+
+seabed.height -> island.base
+island.height -> water.height
+water.height -> shore.height
+shore.height -> sea.height
+sea.height -> colour.value
+water.flow -> colour.flow
+colour.color -> tint.color
+sea.water_depth -> tint.water_depth
+sea.water_type -> tint.water_type
+sea.height -> height_out.height
+tint.color -> colour_out.color

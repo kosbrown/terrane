@@ -1,0 +1,404 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Gentle ground around the rock.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 20.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 800.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "The body of the outcrop. Kind Dome or Spire gives other rocks.",
+        "override_res": null,
+        "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 220.0
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "tableland"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 800.0
+          },
+          "skirt": {
+            "t": "Float",
+            "v": 80.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 60.0
+          },
+          "warp_scale": {
+            "t": "Float",
+            "v": 600.0
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Faceted rock masses on the slopes.",
+        "override_res": null,
+        "params": {
+          "density": {
+            "t": "Float",
+            "v": 0.35
+          },
+          "height": {
+            "t": "Float",
+            "v": 25.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 90.0
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "rock.rock_masses"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Cracks split the rock into blocks.",
+        "override_res": null,
+        "params": {
+          "crack_depth": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 14.0
+          }
+        },
+        "pos": [
+          304.0,
+          136.0
+        ],
+        "type": "surface.rock_joints"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Scree collects at the foot of the walls.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "erosion.talus_apron"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Natural colours: bare rock on steep ground, grass on the flat.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          },
+          "rock_slope": {
+            "t": "Float",
+            "v": 35.0
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1216.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1216.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Rock Outcrop",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          276.0
+        ],
+        "title": "Shape"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          276.0
+        ],
+        "title": "Rock"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          4
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          140.0
+        ],
+        "title": "Scree"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          5
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          120.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          6,
+          7
+        ],
+        "rect": [
+          1192.0,
+          -52.0,
+          1424.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      512.0
+    ],
+    "rect": {
+      "max": [
+        2048.0,
+        2048.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

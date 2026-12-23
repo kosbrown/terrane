@@ -1,0 +1,80 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Layered Construction"
+world rect 0 0 16384 16384
+world height 0 4096
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Parts","rect":[-24.0,-52.0,208.0,568.0],"nodes":[0,1,2,3]},{"id":2,"title":"Stack","rect":[280.0,-52.0,512.0,456.0],"nodes":[4,5]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,120.0],"nodes":[6]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[7,8]}]}
+
+hills: basic.noise
+  seed = 14
+  period = 5000.0
+  octaves = 7
+  amplitude = 300.0
+  base = 200.0
+  at 0 0
+  note "The base: rolling hills under every layer."
+
+peak: landform.landform
+  kind = peak
+  size = 6000.0
+  height = 1800.0
+  seed = 5
+  at 0 116
+  note "Layer 1: a peak. The Layer Stack moves it."
+
+ridges: basic.noise
+  kind = ridged
+  seed = 7
+  period = 2500.0
+  amplitude = 900.0
+  warp = 300.0
+  at 0 292
+  note "Layer 2: ridges, added at 80 % opacity."
+
+mesa: landform.landform
+  kind = tableland
+  size = 4000.0
+  height = 900.0
+  seed = 9
+  at 0 408
+  note "Layer 3: a table mountain, blended in smoothly."
+
+stack: compose.layer_stack
+  layers = [{"edge":{"t":"Enum","v":"extend"},"k":{"t":"Float","v":50.0},"mode":{"t":"Enum","v":"max"},"name":{"t":"Text","v":"Peak"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"transform":{"t":"Transform2D","v":{"rotate_deg":0.0,"scale":[1.0,1.0],"translate":[-2500.0,1500.0]}},"visible":{"t":"Bool","v":true},"z_offset":{"t":"Float","v":0.0},"z_scale":{"t":"Float","v":1.0}},{"edge":{"t":"Enum","v":"extend"},"k":{"t":"Float","v":50.0},"mode":{"t":"Enum","v":"add"},"name":{"t":"Text","v":"Ridges"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"transform":{"t":"Transform2D","v":{"rotate_deg":0.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}},"visible":{"t":"Bool","v":true},"z_offset":{"t":"Float","v":0.0},"z_scale":{"t":"Float","v":1.0}},{"edge":{"t":"Enum","v":"cut"},"k":{"t":"Float","v":150.0},"mode":{"t":"Enum","v":"smooth_max"},"name":{"t":"Text","v":"Mesa"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"transform":{"t":"Transform2D","v":{"rotate_deg":15.0,"scale":[1.0,1.0],"translate":[3500.0,-3000.0]}},"visible":{"t":"Bool","v":true},"z_offset":{"t":"Float","v":0.0},"z_scale":{"t":"Float","v":1.0}}]
+  at 304 0
+  note "Each row is one layer: its mode, opacity and placement. Open the Stack view to edit the rows."
+
+style: erosion.thermal_erosion
+  iterations = 30
+  at 304 276
+  note "Loose rock slides over the seams, so the layers become one terrain."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 608 0
+  note "Natural colours from height and slope."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+hills.height -> stack.base
+peak.height -> stack.layers
+ridges.height -> stack.layers slot 1
+mesa.height -> stack.layers slot 2
+stack.height -> style.height
+style.height -> colour.value
+style.height -> height_out.height
+colour.color -> colour_out.color

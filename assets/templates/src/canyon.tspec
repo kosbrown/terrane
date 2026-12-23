@@ -1,0 +1,69 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Canyon"
+world rect 0 0 8192 8192
+world height 0 2048
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,432.0],"nodes":[2,3,4]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,120.0],"nodes":[5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+
+plateau: basic.noise
+  seed = 4
+  period = 6000.0
+  octaves = 6
+  amplitude = 60.0
+  base = 900.0
+  at 0 0
+  note "The flat high ground the canyon cuts into."
+
+gorge: landform.landform
+  kind = gorge
+  size = 7000.0
+  height = 600.0
+  seed = 8
+  irregularity = 0.35
+  placement = {"rotate_deg":20.0,"scale":[1.0,0.75],"translate":[0.0,0.0]}
+  at 0 116
+  note "The canyon. Placement turns and stretches it; Height is its depth."
+
+strata: surface.rock_layers
+  thickness = 25.0
+  at 304 0
+  note "Hard and soft beds; the hard beds stand out as ledges."
+
+benches: surface.step_terraces
+  step = 40.0
+  sharpness = 0.6
+  at 304 176
+  note "Steps the walls into benches."
+
+gullies: rock.gully_carve
+  depth = 10.0
+  at 304 312
+  note "Small gullies down the walls."
+
+colour: color.palette_map
+  colors = {"stops":[{"color":[0.3,0.14,0.06,1.0],"pos":0.0},{"color":[0.5,0.22,0.09,1.0],"pos":0.15},{"color":[0.72,0.38,0.18,1.0],"pos":0.3},{"color":[0.55,0.26,0.11,1.0],"pos":0.45},{"color":[0.8,0.5,0.28,1.0],"pos":0.6},{"color":[0.62,0.32,0.15,1.0],"pos":0.75},{"color":[0.78,0.42,0.2,1.0],"pos":0.9},{"color":[0.7,0.36,0.17,1.0],"pos":1.0}]}
+  at 608 0
+  note "Banded red rock from the floor to the rim. Change the stops in Colors."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 912 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 912 196
+  note "Writes the colour map when you build."
+
+plateau.height -> gorge.base
+gorge.height -> strata.height
+strata.height -> benches.height
+benches.height -> gullies.height
+gullies.height -> colour.value
+gullies.height -> height_out.height
+colour.color -> colour_out.color

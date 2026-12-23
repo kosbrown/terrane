@@ -1,0 +1,93 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "River Valley"
+world rect 0 0 8192 8192
+world height 0 2048
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,372.0],"nodes":[0,1,2]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[3]},{"id":3,"title":"River","rect":[584.0,-52.0,816.0,636.0],"nodes":[4,5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,452.0],"nodes":[6,7,8]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[9,10]}]}
+
+hills: basic.noise
+  seed = 12
+  period = 3000.0
+  octaves = 7
+  amplitude = 250.0
+  base = 500.0
+  at 0 0
+  note "The hills on both sides of the valley."
+
+course: path.path
+  paths = {"paths":[{"closed":false,"kind":"Polyline","knots":[{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[-3000.0,1200.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[2400.0,3600.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[5200.0,3000.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[11000.0,6600.0]}]}]}
+  at 0 116
+  note "The course of the valley and the river. Edit it with the Path tool."
+
+valley: path.profile_sweep
+  shape = ridge
+  width = 1800.0
+  height = -280.0
+  caps = flat
+  at 0 232
+  note "Sweeps a broad valley along the course. Width (half the valley) and Height (its depth, below zero) set its size."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 4
+  at 304 0
+  note "Side streams cut into the hills."
+
+river: water.river_channel
+  width = 50.0
+  depth = 4.0
+  floodplain = 250.0
+  valley = 800.0
+  seed = 3
+  at 608 0
+  note "The river follows the main valley and grows bends. Connect the course to Guide to lead it along the path instead."
+
+lakes: water.water_bodies
+  sea = none
+  at 608 296
+  note "Fills the river and the hollows with water."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 912 0
+  note "Natural colours from height, slope and the river flow."
+
+depth: basic.field_math
+  operation = max
+  at 912 136
+  note "Joins the river's water with the lakes' water."
+
+tint: color.water_tint
+  at 912 292
+  note "Colours the water by its depth."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1216 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1216 196
+  note "Writes the colour map when you build."
+
+hills.height -> valley.base
+course.path -> valley.path
+valley.height -> water.height
+water.height -> river.height
+river.height -> lakes.height
+lakes.height -> colour.value
+water.flow -> colour.flow
+colour.color -> tint.color
+lakes.water_depth -> depth.a
+river.water_depth -> depth.b
+depth.height -> tint.water_depth
+lakes.water_type -> tint.water_type
+lakes.height -> height_out.height
+tint.color -> colour_out.color

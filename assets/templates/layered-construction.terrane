@@ -1,0 +1,572 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 1,
+        "to": {
+          "node": 4,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 2,
+        "to": {
+          "node": 4,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 9,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "The base: rolling hills under every layer.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 5000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 14
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Layer 1: a peak. The Layer Stack moves it.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1800.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "peak"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          },
+          "size": {
+            "t": "Float",
+            "v": 6000.0
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Layer 2: ridges, added at 80 % opacity.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "period": {
+            "t": "Float",
+            "v": 2500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 7
+          },
+          "warp": {
+            "t": "Float",
+            "v": 300.0
+          }
+        },
+        "pos": [
+          0.0,
+          292.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Layer 3: a table mountain, blended in smoothly.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 900.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "tableland"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 9
+          },
+          "size": {
+            "t": "Float",
+            "v": 4000.0
+          }
+        },
+        "pos": [
+          0.0,
+          408.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Each row is one layer: its mode, opacity and placement. Open the Stack view to edit the rows.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "edge": {
+                  "t": "Enum",
+                  "v": "extend"
+                },
+                "k": {
+                  "t": "Float",
+                  "v": 50.0
+                },
+                "mode": {
+                  "t": "Enum",
+                  "v": "max"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Peak"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "transform": {
+                  "t": "Transform2D",
+                  "v": {
+                    "rotate_deg": 0.0,
+                    "scale": [
+                      1.0,
+                      1.0
+                    ],
+                    "translate": [
+                      -2500.0,
+                      1500.0
+                    ]
+                  }
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                },
+                "z_offset": {
+                  "t": "Float",
+                  "v": 0.0
+                },
+                "z_scale": {
+                  "t": "Float",
+                  "v": 1.0
+                }
+              },
+              {
+                "edge": {
+                  "t": "Enum",
+                  "v": "extend"
+                },
+                "k": {
+                  "t": "Float",
+                  "v": 50.0
+                },
+                "mode": {
+                  "t": "Enum",
+                  "v": "add"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Ridges"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.8
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "transform": {
+                  "t": "Transform2D",
+                  "v": {
+                    "rotate_deg": 0.0,
+                    "scale": [
+                      1.0,
+                      1.0
+                    ],
+                    "translate": [
+                      0.0,
+                      0.0
+                    ]
+                  }
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                },
+                "z_offset": {
+                  "t": "Float",
+                  "v": 0.0
+                },
+                "z_scale": {
+                  "t": "Float",
+                  "v": 1.0
+                }
+              },
+              {
+                "edge": {
+                  "t": "Enum",
+                  "v": "cut"
+                },
+                "k": {
+                  "t": "Float",
+                  "v": 150.0
+                },
+                "mode": {
+                  "t": "Enum",
+                  "v": "smooth_max"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Mesa"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "transform": {
+                  "t": "Transform2D",
+                  "v": {
+                    "rotate_deg": 15.0,
+                    "scale": [
+                      1.0,
+                      1.0
+                    ],
+                    "translate": [
+                      3500.0,
+                      -3000.0
+                    ]
+                  }
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                },
+                "z_offset": {
+                  "t": "Float",
+                  "v": 0.0
+                },
+                "z_scale": {
+                  "t": "Float",
+                  "v": 1.0
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "compose.layer_stack"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Loose rock slides over the seams, so the layers become one terrain.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          }
+        },
+        "pos": [
+          304.0,
+          276.0
+        ],
+        "type": "erosion.thermal_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Natural colours from height and slope.",
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Writes the colour map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          912.0,
+          196.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Layered Construction",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          568.0
+        ],
+        "title": "Parts"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          4,
+          5
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          456.0
+        ],
+        "title": "Stack"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          6
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          120.0
+        ],
+        "title": "Colour"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          7,
+          8
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          376.0
+        ],
+        "title": "Outputs"
+      }
+    ]
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      4096.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
