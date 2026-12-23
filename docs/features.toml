@@ -677,10 +677,10 @@ name = "Export from Terrane for import in Tempestarium"
 status = "v1"
 packages = "X1"
 parts = "Tempestarium export preset and CLI command: 1000 x 1000 8-bit heightmap plus settings file"
-proof = "not proved"
-evidence_tests = ["terrane-cli::exports_three_files_that_read_back_like_the_terrain", "terrane-cli::exports_are_equal_byte_for_byte", "terrane-cli::sea_level_comes_from_the_flag_then_water_bodies_then_the_world"]
-evidence_reports = ["handoff/X1.md"]
-note = "Partly built in M4 (X1 partial): the CLI command terrane export tempestarium writes the 1000 x 1000 heightmap and the settings files with the warnings; the Output preset with its Build notices is not built, so the feature stays not proved."
+proof = "proved"
+evidence_tests = ["terrane-cli::exports_three_files_that_read_back_like_the_terrain", "terrane-cli::exports_are_equal_byte_for_byte", "terrane-cli::sea_level_comes_from_the_flag_then_water_bodies_then_the_world", "terrane-cli::tempestarium_export_reads_back_like_the_terrain_and_is_the_same_at_any_thread_count", "terrane-cli::tempestarium_warnings_and_clamping", "terrane-core::island_reads_back_with_the_land_fraction_and_peak_of_the_terrain", "terrane-core::settings_file_lists_exact_values_and_clamping", "terrane-core::build_writes_the_three_files_listed_in_the_manifest", "terrane-core::warnings_become_build_notices", "terrane-pack-basic::tempestarium_layout_writes_height_with_fixed_files"]
+evidence_reports = ["handoff/X1.md", "handoff/M4-gaps-r1-b2.md"]
+note = "Built in M4 (X1 and gap round 1): the CLI command terrane export tempestarium and the Tempestarium layout of the Output node write the 1000 x 1000 heightmap and the settings files; the warnings are Build notices and lines of the settings file. A Rust reader written from plan 5.1 reads the PNG back within one grey level. Not checked in Tempestarium itself on this machine."
 
 [[feature]]
 group = "Added by the user"
