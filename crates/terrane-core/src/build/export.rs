@@ -14,10 +14,12 @@
 //! Tile-set layouts are written by B3's tile-set writer (`io/tiles_out.rs`) straight from the
 //! scratch store, in the pool and IO threads of [`ExportSource::threads`]. The Splat RGBA and
 //! Normal map layouts (HL1) are written by [`crate::build::export_splat`], the Adaptive mesh
-//! layout (HL10) by [`crate::build::export_mesh`].
+//! layout (HL10) by [`crate::build::export_mesh`], the USD scene layout (HL25) by
+//! [`crate::build::export_usd`].
 
 use crate::build::export_mesh::export_adaptive_mesh;
 use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
+use crate::build::export_usd::{SceneCurveSet, export_usd_scene};
 use crate::field::{Field, FieldKind};
 use crate::graph::{NodeId, PortRef};
 use crate::io::common::{IoError, MAX_MESH_VERTS, MAX_PNG_PX, Norm, write_file_with};
@@ -32,6 +34,7 @@ use crate::io::raw::{RawFormat, RawSidecar, RawWriter};
 use crate::io::tiles_out::{
     ExportFormat, ExportThreads, NamingTemplate, Samples, StoreSource, TileSetSpec, export_tile_set,
 };
+use crate::io::usda::{USDA_EXTENSION, UpAxis};
 use crate::ops::resample::Filter;
 use crate::params::Params;
 use crate::points::PointSet;
@@ -100,10 +103,11 @@ options!(
     OutDepth { U8 = "u8", U16 = "u16", F16 = "f16", F32 = "f32" }
 );
 options!(
-    /// One file, a tile set, a splat set (HL1), a normal map (HL1) or an adaptive mesh (HL10).
+    /// One file, a tile set, a splat set (HL1), a normal map (HL1), an adaptive mesh (HL10) or
+    /// a USD scene (HL25).
     OutLayout {
         Single = "single", Tiles = "tiles", Splat = "splat", NormalMap = "normal_map",
-        AdaptiveMesh = "adaptive_mesh",
+        AdaptiveMesh = "adaptive_mesh", UsdScene = "usd_scene",
     }
 );
 options!(
@@ -147,6 +151,8 @@ pub struct OutputSettings {
     pub mesh_max_error: f64,
     /// Largest triangle count of the Adaptive mesh layout (HL10).
     pub mesh_max_triangles: u64,
+    /// Up axis of the USD scene layout (HL25).
+    pub usd_up_axis: UpAxis,
 }
 
 /// Default gradient factor of a normal map (the height as it is).
@@ -225,6 +231,7 @@ impl OutputSettings {
                 None => DEFAULT_MESH_MAX_TRIANGLES,
                 Some(_) => p.int("mesh_triangles").map_err(|e| e.to_string())?.max(0) as u64,
             },
+            usd_up_axis: option_or(p, "usd_up_axis", UpAxis::parse, UpAxis::Z)?,
         })
     }
 
@@ -256,6 +263,9 @@ impl OutputSettings {
 
     /// The file extension.
     pub fn extension(&self) -> &'static str {
+        if self.layout == OutLayout::UsdScene {
+            return USDA_EXTENSION;
+        }
         match (self.format, self.depth) {
             (OutFormat::Png, _) => "png",
             (OutFormat::Webp, _) => "webp",
@@ -278,6 +288,9 @@ impl OutputSettings {
 
     /// The format name written into the manifest.
     pub fn format_name(&self) -> &'static str {
+        if self.layout == OutLayout::UsdScene {
+            return USDA_EXTENSION;
+        }
         match self.format {
             OutFormat::Raw => self.extension(),
             f => f.id(),
@@ -391,6 +404,9 @@ impl PlannedOutput {
         if s.format == OutFormat::Glb && s.layout != OutLayout::AdaptiveMesh {
             return Some("GLB mesh is written with the Adaptive mesh layout".into());
         }
+        if s.layout == OutLayout::UsdScene && s.port != OutPort::Height {
+            return Some("USD scene writes Height (with the points and curves wired in)".into());
+        }
         None
     }
 }
@@ -421,6 +437,34 @@ pub fn export_output(
     out: &PlannedOutput,
     points: Option<&PointSet>,
 ) -> Result<Vec<WrittenFile>, ExportError> {
+    export_output_with(
+        src,
+        out,
+        &OutputInputs {
+            points,
+            ..OutputInputs::default()
+        },
+    )
+}
+
+/// The evaluated non-raster inputs of an Output node.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OutputInputs<'a> {
+    /// The point set of a points output, or of a USD scene with points wired in.
+    pub points: Option<&'a PointSet>,
+    /// The label of the node wired into Points (names the USD scene's points prim).
+    pub points_label: Option<&'a str>,
+    /// The curve sets wired into a USD scene's Curves input, in slot order.
+    pub curves: &'a [SceneCurveSet],
+}
+
+/// Write one Output node with its evaluated point and curve inputs.
+pub fn export_output_with(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+    inputs: &OutputInputs<'_>,
+) -> Result<Vec<WrittenFile>, ExportError> {
+    let points = inputs.points;
     if let Some(msg) = out.unavailable() {
         return Err(ExportError::NotAvailable {
             node: out.node,
@@ -432,6 +476,7 @@ pub fn export_output(
         OutLayout::Splat => return export_splat(src, out),
         OutLayout::NormalMap => return export_normal_map(src, out),
         OutLayout::AdaptiveMesh => return export_adaptive_mesh(src, out),
+        OutLayout::UsdScene => return export_usd_scene(src, out, inputs),
         OutLayout::Tiles => return write_tile_set(src, out),
         OutLayout::Single => {}
     }

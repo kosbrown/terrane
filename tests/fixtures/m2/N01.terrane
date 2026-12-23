@@ -538,6 +538,10 @@
             "t": "Int",
             "v": 1024
           },
+          "usd_up_axis": {
+            "t": "Enum",
+            "v": "z"
+          },
           "y_up": {
             "t": "Bool",
             "v": false

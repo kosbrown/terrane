@@ -563,7 +563,7 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Name | `name` | base file name; empty means `terrain` |
 | Format | `format` | PNG, WebP, TIFF, OpenEXR, RAW, OBJ mesh, PLY mesh, CSV points, PLY points, GLB mesh |
 | Depth | `depth` | 8-bit, 16-bit, 16-bit float, 32-bit float |
-| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh |
+| Layout | `layout` | Single file, Tiles, Splat RGBA, Normal map, Adaptive mesh, USD scene |
 | Tile Size | `tile_size` | 16 to 16384 pixels (2^n + 1 sizes work with Shared Edge) |
 | Shared Edge | `shared_edge` | tiles repeat their border row and column |
 | Rows Go North | `y_up` | tile rows counted from the south |
@@ -573,11 +573,13 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Preset | `splat_preset` | Unity, Unreal, Godot (Splat RGBA only) |
 | Convention | `normal_convention` | OpenGL (Y up), DirectX (Y down) (Normal map only) |
 | Strength | `normal_strength` | 0 to 100 (slider 0 to 10), default 1 (Normal map only) |
-| Max Error | `mesh_error` | 0 to 10000 m (slider 0 to 50), default 1 m (Adaptive mesh only) |
-| Max Triangles | `mesh_triangles` | 2 to 50 000 000, default 1 000 000 (Adaptive mesh only) |
+| Max Error | `mesh_error` | 0 to 10000 m (slider 0 to 50), default 1 m (Adaptive mesh and USD scene) |
+| Max Triangles | `mesh_triangles` | 2 to 50 000 000, default 1 000 000 (Adaptive mesh and USD scene) |
+| Up Axis | `usd_up_axis` | Z up, Y up (USD scene only) |
 
-Inputs: Height, Mask, Color, Points, and **Layers** (any number of masks, in slot order; only
-the Splat RGBA layout reads them).
+Inputs: Height, Mask, Color, Points, **Layers** (any number of masks, in slot order; only
+the Splat RGBA layout reads them) and **Curves** (any number of paths, one per slot; only the USD
+scene layout reads them).
 
 Combinations that cannot be written are shown as notices (and the build refuses them): WebP and
 CSV/PLY points for heights, meshes for anything but heights, points only as CSV or PLY points,
@@ -586,7 +588,7 @@ TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), ti
 points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or unknown tokens in
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
 GLB mesh is written only with the Adaptive mesh layout, and Adaptive mesh only as GLB mesh or OBJ
-mesh of Height.
+mesh of Height. USD scene writes Height (Format is hidden and not used: the file is `.usda`).
 
 ### Splat RGBA (HL1)
 
@@ -661,4 +663,44 @@ Triangle counts (4 cores, no GPU; full grid = 2 (n-1)^2 triangles):
 | same | 1024 px | 1 m | 173,776 | 8.3 % | 5.1 MB |
 | same | 1024 px | 0.25 m | 325,489 | 15.5 % | 9.4 MB |
 | same (4 m px) | 4096 px, tiles 1024, budget 1,000,000 | 1 m | 740,428 | 2.2 % | 24.3 MB |
+
+### USD scene (HL25)
+
+Writes one `.usda` file (USD text, written from the OpenUSD specification; no USD library) that
+3D programs open as a scene:
+
+- `/World` (Xform): translated to the world's south-west corner, so the scene keeps its world
+  placement while the positions in the file stay small. Metres (`metersPerUnit = 1`).
+- `/World/Terrain`: the adaptive mesh of Height (as the Adaptive mesh layout, same Max Error and
+  Max Triangles), one `Mesh` per build tile `tile_<x>_<y>`, with vertex normals and `st`
+  texture coordinates.
+- `/World/Looks/TerrainMaterial`: a UsdPreviewSurface material (rough, not metallic). A colour
+  wired into **Color** is written as `<name>_color.png` next to the file and referenced as its
+  base colour texture; without one the terrain is mid grey.
+- `/World/Points/<label>`: the points wired into **Points** (plants, fragments) as a `Points`
+  prim named after the source node: `ids` (index in the point set), `widths` and
+  `primvars:terrane:scale` (the scale), `primvars:terrane:yaw`, `primvars:terrane:class`, and
+  `primvars:displayColor`.
+- `/World/Curves/<label>`: each path wired into **Curves** (roads, rivers; one slot each) as a
+  linear `BasisCurves` prim named after the source node, flattened at 0.5 m and laid on the
+  terrain (a curve whose knots all carry an elevation keeps it); one width per curve (the mean
+  knot width).
+- **Up Axis.** Z up writes Terrane's frame as it is; Y up writes `(x, z, -y)` and
+  `upAxis = "Y"` (the same rotation as GLB mesh).
+- **Manifest.** `vertices`, `triangles`, `meshes`, `tiles`, `max_error`, `measured_error`,
+  `max_triangles`, `points`, `curves`, `up_axis`.
+
+File size: about 100 bytes a triangle (text). A 1 M triangle terrain is about 100 MB; lower Max
+Triangles for large scenes.
+
+Manual import check (not run on the build machine, which has no USD tools and no 3D program):
+
+1. Build a graph whose Output has Layout = USD scene (wire a colour into Color, a scatter into
+   Points, a road or river path into Curves).
+2. `usdcat --loadOnly <out>/<name>.usda` (OpenUSD tools) reads it without an error;
+   `usdview <out>/<name>.usda` shows the terrain textured, the points and the curves.
+3. Blender (3.0 or later): File > Import > Universal Scene Description, pick the file. The
+   terrain appears at its world position, Z up, in metres; the material shows the colour
+   texture. Points import as a point cloud, curves as curves.
+4. With Up Axis = Y up, Maya or Unity's USD importer shows the terrain upright.
 
