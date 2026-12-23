@@ -1,7 +1,8 @@
 //! `cargo xtask`: developer tasks for the Terrane workspace.
 //!
-//! Commands (E0a): `ci [--full] [--tsan] [--all] [--base <ref>] [--dry-run]`, `names`.
-//! Declared for later owners: `golden`, `package`, `bench` (D1), `explainer`, `video` (D2).
+//! Commands (E0a): `ci [--full] [--tsan] [--all] [--base <ref>] [--dry-run]`, `names`;
+//! `package` (D1).
+//! Declared for later owners: `golden`, `bench` (D1), `explainer`, `video` (D2).
 
 mod bench;
 mod ci;
@@ -25,7 +26,10 @@ fn usage() -> &'static str {
      \x20     --full: release profile, all crates, GPU tests on lavapipe. --tsan: ThreadSanitizer run of\n\
      \x20     the core tests and gpu unit tests on nightly (reports, never gates).\n\
      \x20 names        scan the repository for names in tools/names/deny.txt\n\
-     \x20 golden | package | bench | explainer | video   (later packages D1, D2)\n"
+     \x20 package [--no-build] [--out <dir>] | package --third-party\n\
+     \x20     release build of terrane and terrane-app, library check, tar.gz with share data,\n\
+     \x20     menu entry and licences (D1); --third-party writes THIRD-PARTY.md only\n\
+     \x20 golden | bench | explainer | video   (later packages D1, D2)\n"
 }
 
 /// The workspace root (the parent of the xtask crate).

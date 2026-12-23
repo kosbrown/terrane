@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Terrane
+GenericName=Terrain Designer
+Comment=Design procedural terrain from nodes and export heightmaps, colour maps and meshes
+Exec=terrane-app %f
+Icon=terrane
+Terminal=false
+Categories=Graphics;3DGraphics;
+Keywords=terrain;heightmap;landscape;erosion;
+StartupWMClass=terrane

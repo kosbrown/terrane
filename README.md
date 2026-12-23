@@ -5,15 +5,21 @@ You build a terrain from nodes. You import a heightmap, or you generate one in t
 Then you shape it with erosion, rivers, sand, snow, ice, roads and paint.
 You colour it, light it and export it at sizes from 1K up to 256K.
 
-Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D viewport uses wgpu.
+Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D
+viewport uses wgpu.
 
-> **Status: in development.** Milestones **M0** (foundation), **M1** (app shell), **M2** (node packs),
-> **M2.5** (refinements) and **M3** (build, render, polish) are built and merged. The app opens a project,
-> edits it with undo, shows it in the 3D viewport and builds it to files. It has 96 nodes in 20 packs.
-> The next milestone is M4 "Proof and delivery".
-> See [Status](#status) and [`devlog.md`](devlog.md).
+> **Status: in development.** Milestones **M0** to **M3** are built and merged: the app opens a
+> project, edits it with undo, shows it in the 3D viewport and builds it to files, with 96 nodes in
+> 20 packs. Milestone **M4 "Proof and delivery"** is being built: measured speeds, scale tests,
+> 12 templates, this package and README, the Tempestarium and USD exports. See [Status](#status).
 
-## What Terrane will do
+Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
+· [Sizes and speed](#sizes-and-speed) · [Threads and GPU](#threads-and-gpu)
+· [Proved and not proved](#what-is-proved-and-what-is-not) · [Feature status](#feature-status)
+· [Troubleshooting](#troubleshooting) · [Status](#status) · [Build from source](#build-from-source)
+· [Licence](#licence)
+
+## What Terrane does
 
 - **Node graph and layer stack.** Edit the same project as a graph of nodes or as a stack of layers.
 - **Start from any source.** Generate terrain from noise and landforms, or import a heightmap
@@ -23,66 +29,299 @@ Terrane is an original product. It is written in Rust. The UI uses eframe/egui o
 - **Paths and paint.** Draw paths for rivers and roads (Route Grade), paint masks and sketch heights
   directly on the terrain.
 - **Surfacing and colour.** Rock layers and joints, data maps (slope, curvature, occlusion, sun exposure),
-  palette and photo-gradient colouring, light bakes.
+  palette and photo-gradient colouring, light bakes and camera renders.
 - **Live 3D viewport.** An **isometric** view by default (orthographic, 45° around, 35° up).
   You can orbit the camera to any angle, look straight down, and switch to perspective.
 - **Large builds.** Previews up to 8K, tiled builds up to 256K × 256K, with exact tile seams.
 - **Multithreaded.** Nodes, graph branches and tiles run on all CPU cores.
   On the CPU path, the result is the same for any thread count.
-- **Optional GPU compute.** Selected nodes have GPU (wgpu compute) kernels. The CPU result is the
+- **Optional GPU compute.** Four nodes have GPU (wgpu compute) kernels. The CPU result is the
   reference, and Terrane falls back to the CPU when the GPU fails.
 - **Export.** Heightmaps (PNG 8/16, TIFF 16/32f, BigTIFF, EXR, RAW r16/r32), colour and masks
-  (also lossless WebP), meshes (OBJ, PLY), point clouds, SVG paths.
-- **Weather simulation export.** A compatible export for the Tempestarium weather simulator
-  (heightmap PNG plus a settings file). A climate node pack follows in the end phase.
+  (also lossless WebP), meshes (OBJ, PLY, GLB), point clouds, SVG paths, splat and normal maps,
+  USD scenes.
+- **Weather simulation export.** An export for the Tempestarium weather simulator
+  (heightmap PNG plus a settings file).
 - **Command-line tool.** `terrane` evaluates and builds projects without a window.
+
+## Install
+
+### Requirements
+
+| | |
+|---|---|
+| System | Linux on x86-64 with **glibc 2.39 or newer** (Ubuntu 24.04, Debian 13, Fedora 40 or newer). The programs link only to glibc; `ldd` lists `libc`, `libm`, `libgcc_s` and the loader. |
+| Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon` or `libwayland-client` at start). The command-line tool needs no window system. |
+| Graphics | **No GPU is needed.** The app draws its window with Vulkan: the driver of your graphics card (Mesa for AMD and Intel, the NVIDIA driver) or the software driver **lavapipe** (`mesa-vulkan-drivers`). With no Vulkan driver at all, the window falls back to OpenGL ES through EGL (Mesa's llvmpipe works); everything is then computed on the CPU. The command-line tool needs neither; without Vulkan it computes on the CPU. |
+| Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K) to 8.82 GiB (Mountain Range template, 4K); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
+| Disk | The package: 30 MiB to download, 91 MiB unpacked (version 0.1.0, as `cargo xtask package` prints it). Builds need much more: a 256K build needs 415 GB or more. |
+
+### From the tar.gz (the guaranteed package)
+
+```bash
+tar -xzf terrane-0.1.0-linux-x86_64.tar.gz
+cd terrane-0.1.0-linux-x86_64
+./bin/terrane-app                 # run in place, or:
+./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
+./install.sh --uninstall          # removes the links, the menu entry and the icon again
+```
+
+The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
+and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
+`share/`, `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every
+bundled component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
+where it is. Check the download with `sha256sum -c terrane-0.1.0-linux-x86_64.tar.gz.sha256`.
+
+### AppImage (best effort)
+
+`packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
+`appimagetool` is installed, `Terrane-0.1.0-x86_64.AppImage`. The AppImage starts the app; give
+`terrane` as the first argument to run the command-line tool
+(`./Terrane-0.1.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+AppImage is not part of the definition of done.
+
+### Making the package
+
+```bash
+cargo xtask package               # release build, library check, tar.gz + .sha256 in <target dir>/package/
+cargo xtask package --no-build    # package the binaries already in <target dir>/release
+cargo xtask package --third-party # regenerate THIRD-PARTY.md only
+packaging/test-clean.sh <tar.gz>  # test it in a clean environment (env -i, lavapipe, no Vulkan, chroot)
+```
+
+## Quick start
+
+1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
+2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
+   inspector; drag a slider and the view updates.
+4. Open the **Build** tab in the inspector, choose a profile (Draft 1K, Preview 4K, Final 8K, ...)
+   and press Build. The files go to the profile's output folder next to the project.
+
+The command line does the same without a window:
+
+```bash
+terrane build assets/templates/dune-field.terrane --res 1024 --out dunes-1k
+```
+
+## Command-line examples
+
+```bash
+terrane info my.terrane                                  # world, nodes and problems of a project
+terrane eval my.terrane --node Erosion --res 2048 --out erosion.png    # one node (id, label or type id) to PNG + hillshade
+terrane plan my.terrane --profile "Final 8K"             # time, memory and disk estimate of a build
+terrane build my.terrane --profile "Final 8K" --out build-8k            # tiled build to files
+terrane build my.terrane --res 4096 --tile 2048 --mem-budget 6G --threads 4 --out build-4k
+terrane build my.terrane --profile "Final 8K" --out build-8k --resume   # continue after a stop
+terrane build my.terrane --variants 4 --out variants     # four seed variants in one build
+terrane render my.terrane --out views                    # the pictures of the project's Camera View node
+terrane export tempestarium my.terrane --node Output --out tempest      # Tempestarium height PNG + settings
+terrane gpu info                                         # which Vulkan adapter Terrane would use
+terrane cache info                                       # build scratch and GPU cache folders
+terrane --help                                           # every command; terrane <command> --help for its flags
+```
+
+`--threads N|auto`, `--compute auto|cpu|gpu` and `--gpu-adapter NAME|INDEX` work on every command
+that evaluates. Exit codes: 0 done, 1 error, 2 cancelled, 3 refused by a preflight check (for
+example not enough disk).
+
+## Sizes and speed
+
+Every time and memory figure here comes from [`docs/perf/final`](docs/perf/final/README.md): a
+**measurement** on the dev machine (Intel Xeon @ 2.10 GHz, 4 cores, 15 GB RAM, no GPU), or an
+**estimate** where it says so. The machine was shared with other builds while it measured (load
+3-15), so times at 4 threads are 1.5-3x slower than a quiet machine would give. File sizes are
+computed (pixels × bytes per pixel).
+
+| Size | Pixels | 16-bit height file (computed) | 32-bit float (computed) | Light graph: build time, 4 threads | Peak memory |
+|---|---:|---:|---:|---:|---:|
+| 4K (4096²) | 16.8 million | 32 MiB | 64 MiB | 6.3 s (measured) | 0.79 GiB |
+| 8K (8192²) | 67 million | 128 MiB | 256 MiB | 23.8 s (measured) | 2.89 GiB |
+| 16K (16384²) | 268 million | 512 MiB | 1 GiB | 84.1 s (measured) | 10.71 GiB |
+| 64K (65536²) | 4.3 billion | 8 GiB | 16 GiB | 0.8 h (**estimate**) | not reliable |
+| 256K (262144²) | 68.7 billion | 128 GiB | 256 GiB | 6.1 h (**estimate**) | not reliable |
+
+The *light graph* is noise, masks and blur (`tests/fixtures/m2/N01.terrane`), the light graph of the
+plan. Heavier graphs, measured at 4 threads:
+
+| Graph | Size | Time | Peak memory |
+|---|---:|---:|---:|
+| Dune chain | 4096 | 18.9 s | 1.40 GiB |
+| Canyon chain | 4096 | 54.7 s | 3.40 GiB |
+| Alpine chain | 2048 | 163.9 s | 8.72 GiB |
+| Mountain Range template | 4096 (context 2048) | 356.5 s | 8.82 GiB |
+| Mountain Range template | 8192 (context 4096, budget 7152 MiB) | **killed** for lack of memory after 308 s | 11.66 GiB at the kill |
+
+Projected times for 64K and 256K (**estimates** from `terrane plan` and the measured error of the
+estimate): light 0.8 h and 6.1 h, dunes 1.7 h and 26 h, canyon 2.2 h and 35 h, Mountain Range
+4.9 h and 79 h, alpine 7.7 h and 123 h. A 256K build needs 415 GB (light) to 1889 GB (Mountain
+Range) of disk for its output and scratch. `terrane plan` prints the estimate for your own graph;
+after the measured cost update, 7 of 12 measured builds were within 2x of it (0.34-3.0x).
+
+**Memory is not a hard limit yet.** The build's memory budget (`--mem-budget`, the profile's
+Memory budget) bounds the engine's tiles, but not the memory of the nodes' whole-world
+simulation step: real chains use more than the budget (see [Troubleshooting](#troubleshooting)).
+
+## Threads and GPU
+
+### Threads
+
+Terrane uses all processor cores. One evaluation pool per process runs node jobs, the loops inside
+nodes and tile jobs; nothing else starts threads. **On the CPU path the result is the same bits for
+any thread count** (fixed work chunks, ordered sums, randomness keyed by world position; tested at
+1, 2, 4 and 7 threads).
+
+| Setting | Where | Values | Default |
+|---|---|---|---|
+| Threads | Settings > Performance; `--threads`; `TERRANE_THREADS` | Auto, 1 ... cores | Auto: cores - 1 in the app, all cores in `terrane` |
+| Threads for a build | Build profile | Inherit, Auto, 1 ... cores | Inherit |
+| Low-priority builds | Settings > Performance; profile; `--low-priority` | on, off | on for builds from the app, off in the CLI |
+
+`RAYON_NUM_THREADS` is ignored. A tiled build of the light graph at 4096 took 7.1 s at 1 thread,
+6.1 s at 2 and 6.3 s at 4, measured while other builds used 2-3 of the 4 cores; on a quiet machine
+the expected 4-thread speed-up of this graph is 3-3.5x (**estimate** from the quiet kernel table
+[`docs/perf/m0/baseline.md`](docs/perf/m0/baseline.md)). More than 4 cores were not measured.
+
+### GPU
+
+**Requirement: none.** Terrane runs without a GPU. GPU compute is optional and needs a Vulkan
+driver for a graphics card: four nodes have GPU
+kernels (Noise, Blur, Thermal Erosion tile phase, Occlusion). Everything else, and every whole-world
+simulation step (drainage, lakes, dune fields), always runs on the CPU. With no Vulkan adapter
+everything runs on the CPU; a software adapter (lavapipe) is never used for compute unless you ask
+for it (`--gpu-allow-software`, for tests).
+
+| Setting | Where | Values | Default |
+|---|---|---|---|
+| Compute | Settings > Performance; `--compute`; `TERRANE_COMPUTE` | Auto, CPU only, GPU preferred | Auto |
+| Compute of a build | Build profile | Inherit, Auto after benchmark, Auto, CPU only, GPU preferred | Auto after benchmark: CPU until `terrane gpu bench` has run for this card and driver |
+| GPU adapter | Settings > Performance; `--gpu-adapter`; `TERRANE_GPU_ADAPTER` | name or index | discrete, then integrated |
+| GPU memory budget | Settings > Performance; `--gpu-mem` | 256 MiB ... 16 GiB | Auto |
+
+At first use on a card and driver, every kernel runs a short **self-test** against the CPU result;
+a kernel that fails stays off on that card. A GPU attempt that fails (driver error, non-finite
+output, watchdog) is thrown away and the node runs again on the CPU.
+
+What is promised (plan section 2.10):
+
+| Case | Promise |
+|---|---|
+| CPU path | Same bits on every machine and for every thread count |
+| Structure from the whole-world step (drainage, lakes, dunes) | Same bits on every machine and for every compute setting (always computed on the CPU) |
+| GPU path, same card and driver | Same bits from run to run (target; tested on lavapipe) |
+| GPU against CPU, per node | Within the kernel's tolerance (2e-5 of the scale for noise and blur; thermal 1e-3 max, 1e-4 RMS; occlusion 2/255) |
+| **After a GPU node** | Smooth nodes stay close. **Discrete outputs (points, contour lines, ids, thresholded masks) can differ in a few places**, because a tiny difference can flip a threshold |
+| GPU on different vendors | Each within tolerance of the CPU result; not bit-equal to each other |
+| One build or one preview | One backend per node; results of CPU and GPU never mix in one cache |
+| Seams between GPU tiles | Bit-equal for noise; within the tiling bounds for the others |
+| Final builds | **CPU only gives the bit-exact result** on every machine |
+
+**Measure your card** (5-15 minutes; details in [`docs/perf/gpu/README.md`](docs/perf/gpu/README.md),
+in the package `docs/gpu-benchmark.md`):
+
+```bash
+terrane gpu info                      # which card Terrane uses ("chosen")
+terrane gpu selftest                  # every kernel on the card against the CPU
+terrane gpu bench --out ~/terrane-gpu # timings; writes terrane-gpu-report.json and .md
+```
+
+The benchmark stores a calibration, so the build setting "Auto after benchmark" may use the card
+from then on. After a driver update, run it again.
+
+**Not tested on real hardware by the project:** the dev machine has no GPU, so every GPU test of
+the build pipeline ran on lavapipe (software Vulkan), and no GPU speed figure is in
+`docs/perf/final`. One user run on two real cards (an NVIDIA and an AMD integrated GPU) passed the
+self-test and the full benchmark ([`docs/dev/m4/gpu-real/report.md`](docs/dev/m4/gpu-real/report.md));
+it was a development build and is not a release speed figure. Not tested at all: a GPU build
+started from the app's Build tab, GPU memory pressure and device loss on real drivers, and more
+than one card model per vendor.
+
+## What is proved and what is not
+
+Full report: [`docs/verification.md`](docs/verification.md) (scale tests, Q2) and
+[`docs/perf/final`](docs/perf/final/README.md) (speed and memory, Q1b).
+
+**Proved on the dev machine:**
+
+- Full tiled builds of the whole world at 16K, 32K and 64K (light graph; 16K and 32K also with
+  Hydraulic Erosion and refine levels) finish; tiles are **bit-equal** to direct evaluations of
+  the same windows; no seams.
+- A build stopped with Ctrl-C and resumed gives the same bits as an uninterrupted build.
+- Sparse 256K blocks at the origin, the centre and the far corner of the 262144 px grid, and one
+  full 256K tile row: complete, seam-free, bit-equal to direct builds; the far corner keeps its
+  precision.
+- The CPU result does not change with the thread count.
+- GPU kernels match the CPU within their tolerance on lavapipe, and on two real cards in one user
+  run.
+- The tar.gz runs in a clean environment (`env -i`, empty folder): the command line builds a
+  template and the app opens it and takes screenshots, both with lavapipe and with no Vulkan driver
+  and no Vulkan loader at all (the app then draws with OpenGL on llvmpipe); the command line also
+  builds in a chroot that holds only the package and glibc (`packaging/test-clean.sh`).
+
+**Not proved:**
+
+- **No complete 256K build** was run (the disk alone would be 415 GB for the light graph).
+- **Heavy chains do not build at large sizes on a 15 GB machine:** the alpine chain fails at
+  4096 and above, the Mountain Range template is killed at 8K. What is proved above holds for the
+  light graph and a single erosion node, not for every node at every size.
+- **The memory budget is not a hard limit:** the Mountain Range template at 4K peaked at 8.82 GiB
+  with a 7152 MiB budget, the light graph at 16K at 10.71 GiB with the default budget (half the RAM).
+- The time estimate is within 2x for 7 of 12 measured builds, not for all.
+- GPU speed on real hardware as a release figure, frame rates, and timings on more than 4 cores.
+- The package was tested on one distribution (Ubuntu 24.04, the dev machine) with Xvfb; not on a
+  real desktop session, not under Wayland, and the AppImage was not run.
+
+## Feature status
+
+From [`docs/features.toml`](docs/features.toml) (one row per feature of the plan's coverage
+matrix, with the tests that prove it). 112 rows: **97 proved** (63 in full, 34 in a reduced v1
+form), **5 v1 rows not proved yet**, 10 planned for later.
+
+| v1 feature not proved yet | Why |
+|---|---|
+| Large terrain builds up to 256K (two rows) | No complete 256K build was run; sparse blocks and one tile row are proved (above). |
+| Export for Tempestarium | Built in M4 (X1); the feature file is updated when M4 merges. |
+| USD scene export | Built in M4 (HL25); the feature file is updated when M4 merges. |
+| GPU benchmark on the user's machine | The commands exist and are tested on lavapipe; one user report so far. |
+
+Reduced in v1 (proved in the reduced form): hydraulic erosion, rivers, dunes, roads, surfacing,
+8K previews, ice and glaciers, debris, vegetation, the renderer and others; the `note` of each row
+says what is reduced. Later (not in v1): world space, more snow tools, the Tempestarium weather
+simulation inside Terrane, the second set of GPU kernels, droplets with discharge, resynthesis,
+strata per block, road networks, shallow-water flow, a live link to Blender.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| The app does not start and names the graphics adapter | The window needs Vulkan or, as a fallback, OpenGL ES through EGL. Install your card's driver or the Mesa drivers (`sudo apt install mesa-vulkan-drivers libegl1` on Debian/Ubuntu, `sudo dnf install mesa-vulkan-drivers mesa-libEGL` on Fedora). `vulkaninfo --summary` (package `vulkan-tools`) lists the Vulkan drivers. The app's log line `window: ...` names the adapter and backend it chose. The command line needs neither. |
+| `version 'GLIBC_2.39' not found` | Your system's glibc is older than 2.39. Use a newer distribution or build from source. |
+| The app is slow on a machine without GPU | It draws with lavapipe on the processor. Lower the preview resolution in the toolbar; the app leaves one core for the window. |
+| A build is killed or the system swaps | The build used more memory than you have (the budget is not a hard limit for heavy chains). Lower the resolution or the context (simulation) resolution (`--context-res`), lower `--mem-budget`, close the app's preview, or build a region. Check first with `terrane plan`. |
+| "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
+| `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
+| GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
+| The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
+| A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
+| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 
 ## Status
 
 | Milestone | Content | State |
 |---|---|---|
-| **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built and merged** (PR #1, #2; [report](docs/dev/m0-report.md)) |
-| **M1** | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | **Built and merged** (PR #3; [report](docs/dev/m1-report.md)) |
-| **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** (PR #4; [report](docs/dev/m2-report.md)) |
-| **M2.5** | Refinements: new nodes and options from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md), two app fixes | **Built and merged** (PR #5; [report](docs/dev/m25-report.md), [clean-code report](docs/dev/cleanup-report.md)) |
-| **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** (PR #7; [report](docs/dev/m3-report.md)) |
-| M4 | Proof and delivery: measured speeds, scale tests, templates, packaging for Linux, Tempestarium export | Active, next |
+| **M0** | Foundation: engine core, node contract, threads, GPU runtime core, IO, tile store, test kit, CLI skeleton | **Built and merged** ([report](docs/dev/m0-report.md)) |
+| **M1** | App shell: UI kit, panels (graph, stack, inspector, sidebar, viewport), viewport renderer, light kernels | **Built and merged** ([report](docs/dev/m1-report.md)) |
+| **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** ([report](docs/dev/m2-report.md)) |
+| **M2.5** | Refinements from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md) | **Built and merged** ([report](docs/dev/m25-report.md)) |
+| **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** ([report](docs/dev/m3-report.md)) |
+| M4 | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite | Active |
 | M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
 
-### What M3 adds
-
-| Area | Change |
-|---|---|
-| Build pipeline | `terrane build` and the **Build** tab build a project to files. A build has a plan with a time, memory and disk estimate. It runs in tiles, can be cancelled and resumes after a stop. Seed variants come in one build. |
-| Exports | PNG, TIFF and BigTIFF, EXR, RAW, WebP, tile sets, splat maps for game engines, normal maps, and OBJ, PLY and GLB meshes (an adaptive mesh with fewer triangles on flat ground) |
-| Render pack | A new pack **render** with **Light Bake** and **Camera View**: sun, sky light, soft shadows, fog and haze. `terrane render` renders from the command line. |
-| New nodes | **Coastline Shaper**, **Branching Gullies**, **Point Stamp**, **Seamless Tile**, **Gradient Blend**, **Cliff Boost**, **Switch**, **Wire Point**, **Send**, **Receive**; four new Noise kinds; uplift and random receivers in Hydraulic Erosion |
-| App polish | A Settings window, per-node presets, node time on the cards, previews on the cards, node notes, copy and paste of parameters, histograms on range sliders, an accessibility pass |
-| GPU | A GPU kernel for Occlusion, `terrane gpu` commands and a GPU benchmark |
-
-Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md).
-For example, real node chains use more memory than the budget at large sizes.
-
-### What M2.5 adds
-
-| Area | Change |
-|---|---|
-| New nodes (basic) | **Frequency Bands** (band equalizer), **Mask Morphology**, **Mask Regions** |
-| New nodes (data maps) | **Coastal Fetch**, **Landform Classes**, **Terrain Metrics**, **Drainage Metrics**, **Map Clusters**, **Feature Select**; curvature at more than one scale |
-| New nodes (paths) | **Path Roughen** (fractal and meander) |
-| Noise | Three new kinds, an exact-edge cellular mode, and an optional octave fade (off by default) |
-| Landform | Five new kinds: Cirque, Valley Head, Badlands, Plate Field, Basalt Columns |
-| Erosion and flow | Nonlinear hillslope creep, a bedrock floor and painted outlets in Hydraulic Erosion; an adaptive flow-spread exponent (the old fixed mode stays) |
-| Water | Flood tools in Water Bodies |
-| App | The viewport shows the water on the height view; "frame all" in the graph keeps the node titles readable |
-| Viewport | A **Topographic** display mode: soft height tints, brown contour lines, light relief shading, sea in pale blue (also in Flat 2D with "Map look") |
-| Data maps display | Class maps (Landform Classes, Map Clusters) show one fixed colour per class; inspector thumbnails use the same colours |
-| Code | A clean-code review of every crate: long functions split into named steps, named constants, shared helpers. Results are unchanged (all goldens bit-equal) |
-
-All new ideas are written from published papers only. No code or text of other products is used (clean room).
-
-All node names, the M2.5 and M3 names included, are approved ([`docs/names.md`](docs/names.md)).
-The plan with the state of every work package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html).
+Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); the M4 packages
+list theirs in [`docs/dev/handoff/`](docs/dev/handoff/). The plan with the state of every work
+package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
+approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
+papers only (clean room).
 
 ## Architecture
 
@@ -119,9 +358,11 @@ The diagram shows the main dependencies only.
 - **GPU contract** ([`docs/gpu-contract.md`](docs/gpu-contract.md)). A GPU kernel is attached to a node
   by its type. It must match the CPU result within a stated tolerance.
 
-## Build and run
+## Build from source
 
 You need Linux and Rust 1.97.0. The repository pins this version in `rust-toolchain.toml`.
+A release build of both programs is `cargo build --release -p terrane-cli -p terrane-app`;
+`cargo xtask package` does that and makes the tar.gz.
 GPU tests need Vulkan. Without a GPU, the software Vulkan driver **lavapipe** works.
 
 ```bash
@@ -161,7 +402,8 @@ Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and
 | `crates/terrane-nodes` | Registers every node pack |
 | `crates/panels/*`, `crates/terrane-app`, `crates/terrane-app-core`, `crates/terrane-ui-kit`, `crates/terrane-view` | App and UI (M1) |
 | `crates/terrane-cli` | The `terrane` command-line tool |
-| `xtask` | Developer tasks: `cargo xtask ci`, `cargo xtask names` (more come in later milestones) |
+| `xtask` | Developer tasks: `cargo xtask ci`, `cargo xtask names`, `cargo xtask package` |
+| `packaging` | Menu entry, icon, `install.sh`, the AppImage script and the clean-environment test of the package |
 | `docs/PLAN.md`, `docs/plan.html` | The full build plan, with diagrams |
 | `docs/mockup` | The approved look (flat dark theme) |
 | `docs/dev` | Developer notes, milestone reports, handoff notes |
@@ -169,4 +411,6 @@ Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and
 
 ## Licence
 
-All rights reserved. This is proprietary software. It is not published to crates.io.
+Terrane is proprietary software: all rights reserved ([`LICENSE`](LICENSE)). It is not published to
+crates.io. It includes open-source components under their own licences, listed in
+[`THIRD-PARTY.md`](THIRD-PARTY.md); the package carries their licence texts in `licenses/`.

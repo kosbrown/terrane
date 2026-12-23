@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Terrane app icon (D1): an original drawing, two ridges over contour lines. -->
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#1F2024"/>
+  <path d="M14 96 L46 44 L62 66 L80 32 L114 96 Z" fill="#8FB86A"/>
+  <path d="M80 32 L90 48 L84 46 L78 54 L72 46 Z" fill="#E7E8EB"/>
+  <path d="M46 44 L53 55 L47 54 L42 51 Z" fill="#E7E8EB"/>
+  <path d="M14 104 H114 M24 112 H104" stroke="#3D8BFD" stroke-width="4" stroke-linecap="round"/>
+</svg>
