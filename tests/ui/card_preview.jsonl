@@ -3,7 +3,11 @@
 # the five modes are picked from the same menu. The pictures come from a background job at
 # 256 px (nodes on the viewed path from the preview cache, others evaluated at low priority),
 # so the probe /panels/graph/card_previews/nodes/<id>/ready turns true some frames later. An edit
-# upstream makes the pictures again. Tier A and tier B; dark and light screenshots.
+# upstream makes the pictures again. Tier A and tier B; dark and light screenshots, and the graph
+# editor pane with the five modes checked against goldens per tier in
+# tests/ui/golden/card_preview/<a|b>/ (default rules: at most 1% of the pixels may differ by more
+# than 12 in a channel). Write them with:
+#   TERRANE_BLESS=1 tests/ui/_harness/run.sh tests/ui/card_preview.jsonl
 {"caption": "Open the alpine chain and view Thermal Erosion", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m2/chain-alpine.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
@@ -60,11 +64,14 @@
 {"wait": {"frames": 3}}
 {"assert": {"all": [{"state": "/panels/graph/drawn/text", "eq": true}, {"target": {"label": "Node preview", "role": "label", "pane": "editor"}, "exists": true}, {"state": "/panels/graph/card_previews/nodes/3/summary", "contains": "hypsometric integral"}, {"state": "/panels/graph/card_previews/nodes/0/summary", "contains": "Histogram"}]}}
 {"screenshot": "card_preview_dark.png"}
+{"assert": {"golden": "${script_dir}/golden/card_preview/${TERRANE_UI_TIER}/editor_dark.png", "pane": "editor"}}
 {"dump_ui": "card_preview_dark.json"}
 {"caption": "Light theme", "seconds": 2}
 {"action": "view.theme"}
 {"wait": {"frames": 5}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out before the golden"}
 {"screenshot": "card_preview_light.png"}
+{"assert": {"golden": "${script_dir}/golden/card_preview/${TERRANE_UI_TIER}/editor_light.png", "pane": "editor"}}
 {"action": "view.theme"}
 {"wait": {"frames": 2}}
 {"caption": "An edit upstream makes the pictures again", "seconds": 2}
