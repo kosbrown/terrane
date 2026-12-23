@@ -216,7 +216,7 @@ What is promised (plan section 2.10):
 | Seams between GPU tiles | Bit-equal for noise; within the tiling bounds for the others |
 | Final builds | **CPU only gives the bit-exact result** on every machine |
 
-**Measure your card** (5-15 minutes; details in [`docs/perf/gpu/README.md`](docs/perf/gpu/README.md),
+**Measure your card** (5-15 minutes, an **estimate**: the user run on real cards recorded no duration; details in [`docs/perf/gpu/README.md`](docs/perf/gpu/README.md),
 in the package `docs/gpu-benchmark.md`):
 
 ```bash
