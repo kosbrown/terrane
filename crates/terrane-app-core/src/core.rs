@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use egui::{
-    Align, Color32, CornerRadius, Frame, FullOutput, Layout, Margin, Rect, Sense, Stroke, Ui,
+    Align, Color32, CornerRadius, Event, Frame, FullOutput, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
 use serde_json::{Value, json};
 use terrane_core::project::format::{Project, autosave_dir, autosave_path};
@@ -163,9 +163,11 @@ pub struct AppCore {
     /// A2: the automation's virtual clock (seconds) for the next frame, instead of the wall
     /// clock.
     virtual_clock: Option<f64>,
-    /// Whether egui wanted the keyboard at the end of the last frame (a text field had focus).
-    /// egui drops focus on Escape before the panels run, so the key belongs to that field.
+    /// Whether egui wanted the keyboard at the end of the last frame (a widget had focus).
+    /// egui drops focus on Escape before the panels run, so the key belongs to that widget.
     typing_last_frame: bool,
+    /// Whether a text field had focus at the end of the last frame (see `typing_last_frame`).
+    text_field_last_frame: bool,
 }
 
 impl AppCore {
@@ -207,6 +209,7 @@ impl AppCore {
             synced_look: None,
             virtual_clock: None,
             typing_last_frame: false,
+            text_field_last_frame: false,
         }
         .with_panel_list()
     }
@@ -440,6 +443,7 @@ impl AppCore {
         self.end_frame_a1(&ctx);
         let _ = self.toasts.show(&ctx, 34.0);
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
+        self.text_field_last_frame = ctx.text_edit_focused();
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -659,13 +663,22 @@ impl AppCore {
                 .and_then(|e| e.pane.clone())
         });
         let pane = pane.unwrap_or_else(|| self.app.ui.pane_name().to_string());
-        let cx = KeyContext {
-            // a key that ended text editing this frame (Escape, Tab) still belongs to the field
-            typing: ctx.egui_wants_keyboard_input() || self.typing_last_frame,
+        // A plain key belongs to any focused widget (Space on a button, arrows on a slider). A
+        // chord with Ctrl or Alt belongs only to a focused text field, where it can type a
+        // character (AltGr); after a click on a button it still reaches the app (Alt+2 after a
+        // click on a layer switch). A key that ended editing this frame (Escape, Tab) still
+        // belongs to the widget.
+        let focused = ctx.egui_wants_keyboard_input() || self.typing_last_frame;
+        let text_field = ctx.text_edit_focused() || self.text_field_last_frame;
+        let (plain, chords): (Vec<Event>, Vec<Event>) = events.into_iter().partition(is_plain_key);
+        let context = |typing| KeyContext {
+            typing,
             pane: Some(pane.as_str()),
         };
+        let mut ids = self.keymap.actions_for(&plain, context(focused));
+        ids.extend(self.keymap.actions_for(&chords, context(text_field)));
         // a shortcut of a disabled action does nothing, as its greyed-out menu item
-        for id in self.keymap.actions_for(&events, cx) {
+        for id in ids {
             if crate::dispatch::is_enabled(&self.app, id) {
                 self.app.queue_id(id);
             }
@@ -1059,6 +1072,16 @@ impl Panel for ShellStatusBar {
 /// The corner radius of surfaces (cards, panels).
 pub const fn surface_radius() -> CornerRadius {
     CornerRadius::same(metrics::RADIUS_SURFACE)
+}
+
+/// True for an input event that is not a chord with Ctrl or Alt (copy, cut and paste are the
+/// chords Ctrl+C, X and V).
+fn is_plain_key(e: &Event) -> bool {
+    match e {
+        Event::Key { modifiers, .. } => !(modifiers.ctrl || modifiers.command || modifiers.alt),
+        Event::Copy | Event::Cut | Event::Paste(_) => false,
+        _ => true,
+    }
 }
 
 #[cfg(test)]

@@ -91,6 +91,19 @@ pub fn terrain_port(g: &GraphDoc, reg: &Registry, height: &PortRef) -> PortRef {
     terrain(g, reg, &Wires::new(g), height)
 }
 
+/// The port whose data output `p` shows: through every `output` node by the input of the same
+/// name (the colour Output of a template shows its Palette Map, Water Tint or Color Layers).
+/// The captions name this node, not the Output.
+pub fn shown_port(g: &GraphDoc, reg: &Registry, p: &PortRef) -> PortRef {
+    terrain(g, reg, &Wires::new(g), p)
+}
+
+/// The water depth that goes with height `height` (pairing rule 4, also with the Color layer
+/// off): an output of its node, else of the node behind its terrain port. `None` without water.
+pub fn water_of(g: &GraphDoc, reg: &Registry, height: &PortRef) -> Option<PortRef> {
+    water_for(g, reg, &Wires::new(g), height)
+}
+
 /// The shape of colour `color`: the terrain port of the height it was made from, or `None`
 /// when no height is upstream of it.
 pub fn shape_of(g: &GraphDoc, reg: &Registry, color: &PortRef) -> Option<PortRef> {
@@ -469,6 +482,55 @@ mod tests {
             assert_eq!(viewed.shape, Some(height(*h)), "{stem}");
             assert_eq!(viewed.color, Some(colour(*c)), "{stem}");
             assert_eq!(default_target(&g, &reg), Some(height(*h)), "{stem}");
+        }
+    }
+
+    /// Design 1.5 (one evaluation per rung): in every template the plan of the height with its
+    /// colour as a companion evaluates each node of the height as often as the plan of the
+    /// height alone. Palette Map is a Halo node: it reads the height mirrored, not re-planned.
+    #[test]
+    fn every_template_plans_its_height_once_with_its_colour() {
+        use terrane_core::eval::engine::{Engine, StepKind};
+        use terrane_core::eval::{budget::Budget, request::EvalOpts};
+        use terrane_core::graph::GraphSnapshot;
+        let reg = registry();
+        let engine = Engine::new(reg.clone(), Budget::new(8 << 30));
+        let runs = |plan: &terrane_core::eval::engine::Plan| {
+            let mut n: BTreeMap<NodeId, usize> = BTreeMap::new();
+            for st in &plan.steps {
+                if matches!(st.kind, StepKind::Eval | StepKind::Prepare) {
+                    *n.entry(st.node).or_default() += 1;
+                }
+            }
+            n
+        };
+        for stem in TEMPLATES {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates");
+            let project = Project::load(&dir.join(format!("{stem}.terrane")))
+                .unwrap_or_else(|e| panic!("{stem}: {e}"))
+                .project;
+            let g = &project.graph;
+            let target = default_target(g, &reg).expect("a height");
+            let colour = pair_for(g, &reg, &target, None).color.expect("a colour");
+            let opts = EvalOpts {
+                world: project.world.clone(),
+                preview_sim_res: Some(1024),
+                ..EvalOpts::default()
+            };
+            let region = project.world.grid_region(1024);
+            let snap = Engine::snapshot(&opts, region);
+            let graph = GraphSnapshot::new(g.clone(), 0);
+            let plan = |companions: &[PortRef]| {
+                engine
+                    .plan_with_companions(&graph, &target, companions, region, &opts, &snap)
+                    .unwrap_or_else(|e| panic!("{stem}: {e}"))
+                    .0
+            };
+            let alone = runs(&plan(&[]));
+            let both = runs(&plan(std::slice::from_ref(&colour)));
+            for (node, count) in &alone {
+                assert_eq!(both.get(node), Some(count), "{stem}: node {}", node.0);
+            }
         }
     }
 

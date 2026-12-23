@@ -326,17 +326,24 @@ impl ViewOptions {
     }
 
     /// The layers that are on and used, in pop-over order, as one text ("Shape, Color, Light");
-    /// the value of the Layers chip.
-    pub fn layers_text(&self) -> String {
+    /// the value of the Layers chip. `has_color` is false when the Color layer is on but no
+    /// colour belongs to the shown height: Color is then left out and the text ends with
+    /// [`NO_COLOR_NOTE`], so it says what the terrain shows.
+    pub fn layers_text(&self, has_color: bool) -> String {
         let on: Vec<&str> = ViewLayer::ALL
             .into_iter()
-            .filter(|l| self.layer_shown(*l))
+            .filter(|l| self.layer_shown(*l) && (has_color || *l != ViewLayer::Color))
             .map(ViewLayer::label)
             .collect();
-        if on.is_empty() {
-            "None".into()
+        let text = if on.is_empty() {
+            "None".to_string()
         } else {
             on.join(", ")
+        };
+        if !has_color && self.layer_shown(ViewLayer::Color) {
+            format!("{text}. {NO_COLOR_NOTE}")
+        } else {
+            text
         }
     }
 }
@@ -355,6 +362,10 @@ pub struct LayersInfo {
     /// The caption under Water: "Water from <node>".
     pub water_note: Option<String>,
 }
+
+/// The caption (and header chip) when the Color layer is on but no colour belongs to the shown
+/// height (design 1.3).
+pub const NO_COLOR_NOTE: &str = "No color for this height";
 
 /// Height of one layer row (HIG targets are at least 24 x 24).
 const LAYER_ROW_HEIGHT: f32 = 28.0;
@@ -834,7 +845,14 @@ mod tests {
                 ViewLayer::Points
             ]
         );
-        assert_eq!(v.layers_text(), "Shape, Color, Light, Points and curves");
+        assert_eq!(
+            v.layers_text(true),
+            "Shape, Color, Light, Points and curves"
+        );
+        assert_eq!(
+            v.layers_text(false),
+            "Shape, Light, Points and curves. No color for this height"
+        );
         assert_eq!(v.shown_exaggeration(), 1.0);
         // clamped keeps the layers
         let mut w = v;

@@ -116,6 +116,11 @@ user must accept this change (it is visible). All other templates keep their tar
   `companions: Vec<PortRef>` and `PreviewEvent::Rung` gets `companions: Vec<(PortRef, Data)>`.
   This is the evaluator, not the node contract; no node changes, so no `impl_version` raise.
 - **One evaluation, cache reuse.** Each node runs at most once per rung (risk 42 of the plan).
+  A companion with a Halo node (Palette Map) asks for the shared height on a larger region. The
+  planner then does not plan the height chain again: the companion reads the target's step,
+  cropped or mirrored out to that region (`AdaptMode::MirrorExtend`, review fix). The target is planned as
+  without companions (same bits); only the colour within its halo of the edge reads mirrored
+  heights.
   A colour Output toggled on later finds the height chain in the cache, so only the colour chain
   runs.
 - **Rungs and cap.** Companions come with every direct rung up to `DRAPE_MAX_PX = 4096` (the
