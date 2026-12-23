@@ -1,0 +1,53 @@
+# M4 (user report 2026-12-23): nothing hangs below the terrain surface. The CDLOD mesh has no
+# skirts, so no walls show under the node edges or along the world border, and the underside is
+# a plain face. Opens Canyon, puts the camera low at the world edge and level with the terrain
+# (orthographic), then below the terrain (perspective). The views check the triangle count (at
+# least one node of 8192 triangles, within the software budget the harness pins) and that pixels
+# under the terrain edge show the sky, not a wall (with skirts they showed a wall). Runs in tier A
+# and tier B through tests/ui/_harness/run.sh.
+{"caption": "Open Canyon", "seconds": 1}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"wait": {"idle": true}, "timeout": 60}
+{"wait": {"until": {"target": {"label": "Canyon", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"click": {"label": "Canyon", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Canyon - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"click": {"label": "Skip tips"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/triangles", "ge": 8192}, {"state": "/panels/viewport/backend/triangles", "le": 85714}]}}
+{"caption": "Orthographic, the camera low at the world edge", "seconds": 1}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.95]}, "to": {"pane": "viewport", "uv": [0.5, 0.05]}, "steps": 8}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.5]}, "to": {"pane": "viewport", "uv": [0.5, 0.52]}, "steps": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}, {"state": "/panels/viewport/camera/elevation", "lt": 3}]}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/triangles", "ge": 8192}, {"state": "/panels/viewport/backend/triangles", "le": 85714}]}}
+{"screenshot": "ortho_edge_low.png"}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.359, 0.5685]}, "eq": "#394d5c", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.425, 0.5762]}, "eq": "#384c5a", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.4722, 0.5723]}, "eq": "#374b59", "tolerance": 10}}
+{"caption": "Orthographic, level with the terrain", "seconds": 1}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.95]}, "to": {"pane": "viewport", "uv": [0.5, 0.05]}, "steps": 8}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/camera/elevation", "eq": 0}}
+{"screenshot": "ortho_level.png"}
+{"caption": "Perspective, the camera below the terrain", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.95]}, "to": {"pane": "viewport", "uv": [0.5, 0.05]}, "steps": 8}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 450]}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.6]}, "to": {"pane": "viewport", "uv": [0.5, 0.45]}, "steps": 8, "button": "middle"}}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/projection", "eq": "Perspective"}, {"state": "/panels/viewport/camera/elevation", "eq": 0}]}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/triangles", "ge": 8192}, {"state": "/panels/viewport/backend/triangles", "le": 85714}]}}
+{"screenshot": "perspective_below.png"}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.359, 0.4874]}, "eq": "#5c625a", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.3684, 0.4932]}, "eq": "#5c625a", "tolerance": 10}}
+{"dump_ui": "viewport_underside.json"}

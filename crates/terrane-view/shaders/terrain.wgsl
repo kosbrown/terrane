@@ -1,11 +1,12 @@
 // Terrain pass of the viewport (plan 2.7). Owner: V1. V2 composes this file with
 // overlay.wgsl, water.wgsl, points.wgsl and lines.wgsl into one module (src/modes.rs).
 //
-// CDLOD: one shared 65 x 65 grid (plus a skirt ring) drawn instanced; per instance the node's
-// level, position and edge flags (see src/cdlod.rs). Heights are R32Float array-texture pages
-// read with textureLoad and a bilinear interpolation written here (R32Float is not filterable
-// without an optional feature). Positions are relative to the terrain origin (x east, y north),
-// z is the absolute height in metres.
+// CDLOD: one shared 65 x 65 grid drawn instanced; per instance the node's level, position and
+// edge flags (see src/cdlod.rs). There are no skirts: the forced morph on transition edges makes
+// the mesh watertight, so nothing hangs below the surface. Heights are R32Float array-texture
+// pages read with textureLoad and a bilinear interpolation written here (R32Float is not
+// filterable without an optional feature). Positions are relative to the terrain origin (x east,
+// y north), z is the absolute height in metres.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -156,16 +157,6 @@ fn mesh_pos(k: vec2<u32>, l: u32) -> vec2<f32> {
     return clamp((fine + vec2<f32>(0.5)) * px, vec2<f32>(0.5 * px), hi);
 }
 
-// True for a local position on the outer edge of the terrain (mesh_pos clamps edge vertices to
-// the outermost pixel centres).
-fn on_terrain_edge(xy: vec2<f32>) -> bool {
-    let px = g.terrain.x;
-    let lo = vec2<f32>(0.5 * px);
-    let hi = vec2<f32>(g.terrain.y - 0.5, g.terrain.z - 0.5) * px;
-    let eps = 0.01 * px;
-    return any(xy <= lo + vec2<f32>(eps)) || any(xy >= hi - vec2<f32>(eps));
-}
-
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
@@ -174,46 +165,51 @@ struct VsOut {
     @location(2) cell: vec2<f32>,
 };
 
-// Morphed surface position (local xy, height z, before the skirt drop) of grid vertex v of
-// node `node` (shared by the terrain pass and V2's water pass).
+// Morphed surface position (local xy, height z) of grid vertex v of node `node` (shared by the
+// terrain pass and V2's water pass).
 fn cdlod_surface(v: vec4<u32>, node: vec4<u32>) -> vec3<f32> {
     let l = node.x;
     let k = vec2<u32>(node.y * GRID + v.x, node.z * GRID + v.y);
     let p_l = mesh_pos(k, l);
-    var m = clamp(lod_value(p_l) - f32(l), 0.0, 1.0);
+    // Odd vertices move onto the next coarser grid. The morph comes from the LOD value at the
+    // coarse vertex, so the four vertices of a 2 x 2 block move by the same amount and no
+    // triangle collapses onto three distinct points (a T-junction that shows as a pinhole).
+    let p_c = mesh_pos(k & vec2<u32>(~1u), l);
+    var m = clamp(lod_value(p_c) - f32(l), 0.0, 1.0);
     let flags = node.w;
     // Forced morph on transition edges: 1 towards a coarser neighbour, 0 towards a finer one.
     let on_w = v.x == 0u;
     let on_e = v.x == GRID;
     let on_s = v.y == 0u;
     let on_n = v.y == GRID;
-    if ((on_w && (flags & 16u) != 0u) || (on_e && (flags & 32u) != 0u) || (on_s && (flags & 64u) != 0u) || (on_n && (flags & 128u) != 0u)) {
+    // Towards a finer neighbour, the inner part of the row next to the edge does not morph
+    // either: else it collapses onto the edge, and the odd edge vertices (which stay) make thin
+    // vertical triangles along the edge.
+    let inner_col = v.x > 0u && v.x < GRID;
+    let inner_row = v.y > 0u && v.y < GRID;
+    let near_w = on_w || (v.x == 1u && inner_row);
+    let near_e = on_e || (v.x == GRID - 1u && inner_row);
+    let near_s = on_s || (v.y == 1u && inner_col);
+    let near_n = on_n || (v.y == GRID - 1u && inner_col);
+    if ((near_w && (flags & 16u) != 0u) || (near_e && (flags & 32u) != 0u) || (near_s && (flags & 64u) != 0u) || (near_n && (flags & 128u) != 0u)) {
         m = 0.0;
     }
     if ((on_w && (flags & 1u) != 0u) || (on_e && (flags & 2u) != 0u) || (on_s && (flags & 4u) != 0u) || (on_n && (flags & 8u) != 0u)) {
         m = 1.0;
     }
-    // Odd vertices move onto the next coarser grid.
-    let p_c = mesh_pos(k & vec2<u32>(~1u), l);
-    let xy = mix(p_l, p_c, m);
+    // A full morph takes p_c exactly (not through mix, which can round): then the vertex is
+    // bit-equal to the vertex of the coarser neighbour.
+    let xy = select(mix(p_l, p_c, m), p_c, m >= 1.0);
     return vec3<f32>(xy, height_lod(xy, lod_value(xy)));
 }
 
 @vertex
 fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
-    let l = node.x;
     let s = cdlod_surface(v, node);
-    var z = s.z;
-    // Skirts hide cracks between nodes of different levels. On the outer edge of the terrain
-    // there is no neighbour, so the skirt stays on the surface: the terrain shows as a surface,
-    // not as a box with side walls.
-    if (v.z == 1u && !on_terrain_edge(s.xy)) {
-        z = z - 4.0 * level_px(l);
-    }
     var out: VsOut;
-    out.pos = vec3<f32>(s.xy, z);
-    out.clip = g.view_proj * vec4<f32>(s.xy, z, 1.0);
-    out.level = l;
+    out.pos = s;
+    out.clip = g.view_proj * vec4<f32>(s, 1.0);
+    out.level = node.x;
     out.cell = vec2<f32>(v.xy);
     return out;
 }
@@ -322,25 +318,31 @@ fn albedo_at(l: u32, pos: vec2<f32>) -> vec3<f32> {
 }
 
 @fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32> {
     let pos = in.pos;
-    // Per-pixel normal from the page level matching the projected pixel size.
     let ps = pixel_size(pos);
     let pixel_level = log2(max(ps, 1e-12)) + g.levels.w;
     let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
-    let d = level_px(nl);
-    let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
-    let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
-    let hy0 = height_from(nl, pos.xy - vec2<f32>(0.0, d));
-    let hy1 = height_from(nl, pos.xy + vec2<f32>(0.0, d));
-    let n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
+    // The grid is counter-clockwise seen from above, so a back face is the underside of the
+    // surface (the camera is below it, or looks in at the outer edge of the terrain). The
+    // underside is plain: a flat face that looks down, without relief, shadow or occlusion.
+    var n = vec3<f32>(0.0, 0.0, -1.0);
+    if (top) {
+        // Per-pixel normal from the page level matching the projected pixel size.
+        let d = level_px(nl);
+        let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
+        let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
+        let hy0 = height_from(nl, pos.xy - vec2<f32>(0.0, d));
+        let hy1 = height_from(nl, pos.xy + vec2<f32>(0.0, d));
+        n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
+    }
 
     var ao = 1.0;
-    if (g.flags.x != 0u) {
+    if (top && g.flags.x != 0u) {
         ao = light_map(ao_map, g.ao_rect, pos.xy);
     }
     var lit = 1.0;
-    if (g.flags.y != 0u) {
+    if (top && g.flags.y != 0u) {
         lit = light_map(lit_map, g.lit_rect, pos.xy);
     }
     var albedo = albedo_at(nl, pos.xy);

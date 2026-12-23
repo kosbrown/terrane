@@ -1866,7 +1866,7 @@ impl ViewRenderer {
         self.queue.submit([enc.finish()]);
     }
 
-    /// Triangles one node draws (grid and skirts).
+    /// Triangles one node draws.
     pub fn triangles_per_node() -> u32 {
         NODE_TRIANGLES
     }

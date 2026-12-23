@@ -30,7 +30,6 @@ struct WaterOut {
 
 @vertex
 fn vs_water(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> WaterOut {
-    // Skirt vertices stay on the surface (no skirt for water).
     let s = cdlod_surface(v, node);
     let z = s.z + water_depth(s.xy);
     var out: WaterOut;

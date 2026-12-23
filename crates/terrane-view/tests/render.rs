@@ -402,8 +402,9 @@ fn software_frame_time_of_150k_triangles() {
     );
 }
 
-/// A steep perspective view that sees only terrain: no pixel shows the clear colour, so the
-/// level transitions (morph, forced edges, skirts) leave no hole.
+/// Steep perspective views that see only terrain: no pixel shows the clear colour, so the
+/// level transitions (morph and forced edges; there are no skirts) leave no hole. Several
+/// directions and heights, so the transitions cross the image in many places.
 #[test]
 fn level_transitions_leave_no_holes() {
     let g = gpu();
@@ -416,30 +417,37 @@ fn level_transitions_leave_no_holes() {
     let mut r = renderer(&g, 256);
     r.set_terrain_field(&h).expect("terrain");
     let b = r.scene_bounds();
-    let cam = Camera {
-        pivot: DVec3::new(8192.0, 8192.0, 800.0),
-        azimuth_deg: 30.0,
-        elevation_deg: 55.0,
-        distance: 3500.0,
-        projection: Projection::Perspective,
-        fov_y_deg: 50.0,
-        ortho_height: 1.0,
-    };
     let s = ViewSettings {
         sky: false,
         clear: [1.0, 0.0, 1.0, 1.0],
         ..ViewSettings::default()
     };
-    let px = render(&g, &mut r, &cam, &s);
-    let st = r.stats();
-    let (lo, hi) = st.levels.expect("levels");
-    assert!(hi > lo, "several levels: {st:?}");
-    let holes = px
-        .chunks(4)
-        .filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 255)
-        .count();
-    assert_eq!(
-        holes, 0,
-        "{holes} pixels show the clear colour ({st:?}, bounds {b:?})"
-    );
+    for (azimuth_deg, elevation_deg, distance) in [
+        (30.0, 55.0, 3500.0),
+        (120.0, 60.0, 2500.0),
+        (215.0, 65.0, 4500.0),
+        (300.0, 58.0, 1800.0),
+    ] {
+        let cam = Camera {
+            pivot: DVec3::new(8192.0, 8192.0, 800.0),
+            azimuth_deg,
+            elevation_deg,
+            distance,
+            projection: Projection::Perspective,
+            fov_y_deg: 50.0,
+            ortho_height: 1.0,
+        };
+        let px = render(&g, &mut r, &cam, &s);
+        let st = r.stats();
+        let (lo, hi) = st.levels.expect("levels");
+        assert!(hi > lo, "several levels at azimuth {azimuth_deg}: {st:?}");
+        let holes = px
+            .chunks(4)
+            .filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 255)
+            .count();
+        assert_eq!(
+            holes, 0,
+            "azimuth {azimuth_deg}: {holes} pixels show the clear colour ({st:?}, bounds {b:?})"
+        );
+    }
 }
