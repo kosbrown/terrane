@@ -19,8 +19,7 @@ the merge.
   - `Action::ToggleLayer(ViewLayer)`, ids `view.layer_shape` ... `view.layer_contours` (View
     menu, command palette, scripts). The dispatcher forwards them to the viewport.
   - Keymap: Alt+1 ... Alt+7, scope `Pane("viewport")` (over the viewport or when it is the
-    focused pane). A chord with Ctrl or Alt in a pane scope now also acts while a widget has the
-    keyboard (egui counts a focused button as "wants keyboard"; a chord never types).
+    focused pane). They also act after a click on a button; not in a text field (section 9).
   - Menus: the View menu has a layer group with check marks, read from the saved view
     (`menus::VIEWPORT_VIEW_KEY` = `viewport.view`).
 - **terrane-panel-viewport**
@@ -116,3 +115,53 @@ flock /tmp/terrane-bigeval.lock tests/ui/_harness/run.sh --tier both tests/ui/vi
 ```
 
 Expected: all pass.
+
+## 9. Review fixes (2026-12-23)
+
+Two reviewers checked the feature. Commit "M4 viewport layers: review fixes".
+
+- **One evaluation per rung, also with a Halo colour node** (high). Palette Map asks for the
+  height with a margin, so the height chain was planned and run a second time on a larger region
+  (Canyon +100 %). Now `Planner::mirrored_target_step` (terrane-core) gives a companion that
+  asks for a node of the target on another region of the same grid the target's step: cropped
+  when the step holds the region, else mirrored out to it (`AdaptMode::MirrorExtend`,
+  `resample_adapter::mirror_extend`). The target plan does not change (same bits;
+  `the_target_bits_are_the_same_with_and_without_companions`). Only the colour within its halo
+  of the edge reads mirrored heights. Tests: `a_halo_companion_reads_the_target_chain_mirrored`
+  (core), `a_colour_with_a_halo_shares_the_height_chain` (engine bridge, counts node runs) and
+  `every_template_plans_its_height_once_with_its_colour` (view_pair: all 11 templates, the
+  plan with the colour evaluates every node of the height as often as the plan without it).
+  Cost: see the engine handoff, section 7.
+- **Water without Color** (medium). With only View > Water on, the bridge pairs the water of the
+  viewed height (rule 4: of its node, else of the node behind the height Output,
+  `view_pair::water_of`); the viewed output stays the target. Test:
+  `the_water_comes_from_the_node_behind_the_output_with_color_on_or_off`; UI script step
+  "Island and Coast: Water with Color off".
+- **Layers chip value** (medium). With the Color layer on but no colour for the shown height
+  (Landform in Canyon), the chip value leaves Color out and ends with "No color for this height",
+  and a label chip "No color for this height" stands next to the Layers chip (text, not colour
+  alone). UI script step "View Landform".
+- **View menu check marks** (medium). `sync_document` writes a stored view back when `clamped`
+  changed it (old `albedo`, `mask_overlay`, `contour_overlay`), so the menu, which reads the
+  stored view, matches. Kittest `an_old_albedo_view_is_saved_again_so_the_view_menu_matches`.
+  `menus.rs` is not changed.
+- **Captions name the colour node** (medium). "Color from Palette Map" (the node behind the
+  colour Output, `view_pair::shown_port`), not "Color from Output · Color". Chooser items with
+  the same name get the node id: "Palette Map (node 12)".
+- **Contour lines on the colour drape** (low): **not fixed in this commit.** The fix is a light
+  casing on both sides of the dark line in `overlay.wgsl` `v2_overlays` (casing half width
+  +0.9 px, colour (0.85, 0.85, 0.82), opacity 0.55; crowd fade `smoothstep(4, 7)` instead of
+  `smoothstep(2, 4)`). It changes the V2 goldens `contour_overlay_iso`,
+  `slope_mask_contours_persp` and `flat2d_tiling`. These cannot be blessed now: the CDLOD skirt
+  work (uncommitted `terrain.wgsl`, `cdlod.rs` of another workflow) already changes 8 of the
+  V2 golden tests, so a bless would mix both changes. Do it after that work lands.
+- **Shortcut scope** (low). `keymap.rs` is strict again: a pane binding never acts while
+  `typing`. The app core now sets `typing` per key: a plain key while any widget has focus, a
+  chord with Ctrl or Alt only while a text field has focus (`ctx.text_edit_focused()`). So
+  Alt+digit still works after a click on a layer switch, and a text field keeps AltGr and
+  Option characters. Kittest `alt_digits_still_act_after_a_click_on_a_layer_switch`.
+
+New labels: one proposed row "Viewport layers review fixes" in `docs/names.md`.
+Edits outside the owned files: `crates/terrane-core/src/eval/{engine,resample_adapter}.rs`
+(E1), `crates/terrane-app-core/src/{core,keymap}.rs` (A1), `crates/terrane-nodes/tests/names.rs`
+(one `OPTION_TARGETS` row).

@@ -7,8 +7,8 @@ thread scaling), [`raw/`](raw/) (every run with its command, load and output),
 [`scripts/`](scripts/) (how to measure again).
 
 **Machine ("devbox").** Intel Xeon @ 2.10 GHz, 4 cores, 15 GB RAM (16.9 GB reported), Linux
-6.18, rustc 1.97.0, release profile (lto thin), no GPU (lavapipe only; no GPU speed figure is
-recorded anywhere in this folder). Measured 2026-12-23 at commits 794572b-33975ea.
+6.18, rustc 1.97.0, release profile (lto thin), no GPU (lavapipe only; the only GPU speed figures
+are the user run in [GPU speed-ups](#gpu-speed-ups-user-run-not-this-machine), from another machine). Measured 2026-12-23 at commits 794572b-33975ea.
 
 **Load.** The machine was shared with up to three other agents that built and tested at the
 same time. The 1-minute load average was 3-15 during the runs; the kernel bench saw 2-3 foreign
@@ -109,6 +109,23 @@ ns/px over 1, 2 and 4 threads is above 1.25. Checked against `kernels/baseline.j
 unchanged Blur sigma 16 passed (0.62x); the same kernel slowed artificially (`--slow
 blur_gaussian_sigma16=2`) failed (1.79x). Results: [`gate-check/`](gate-check/). The gate only
 means something against a baseline of the same machine at a similar load.
+
+## GPU speed-ups (user run, not this machine)
+
+The dev machine has no GPU. One user run of `terrane gpu bench` on two real cards (2026-12-23,
+development build of this branch; AMD Ryzen 7 7800X3D, CPU side 15 threads, transfer included)
+measured these speed-ups at 4096 px. Source: [`docs/dev/m4/gpu-real/report.md`](../../dev/m4/gpu-real/report.md).
+They replace the GPU estimates of plan section 2.10 for these four kernels.
+
+| Kernel | NVIDIA GTX 1060 | AMD Radeon iGPU | Plan estimate before |
+|---|---:|---:|---:|
+| Occlusion | 5.31x | 2.32x | 20-60x |
+| Noise | 2.17x | 0.80x | 5-20x |
+| Thermal Erosion | 1.68x | 1.56x | 3-10x |
+| Blur | 0.73x | 0.33x | 2-6x |
+
+Below 1x the GPU is slower than the CPU. One card per vendor; no GPU build from the app was timed.
+`check_numbers.py` checks this table, the plan table and the root README against the report.
 
 ## Measure again
 

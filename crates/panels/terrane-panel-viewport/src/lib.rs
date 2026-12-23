@@ -33,6 +33,7 @@ use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::{AppState, PANES};
+use terrane_app_core::view_pair;
 use terrane_core::graph::{NodeId, PortRef};
 use terrane_core::spec::Locality;
 use terrane_ui_kit::fonts::TextRole;
@@ -47,7 +48,7 @@ use terrane_ui_kit::widgets::popover::popover;
 use crate::backend::{BackendSlot, BackendStatus, FrameRequest, LightMapState, ViewportImage};
 use crate::camera_ctrl::{Bounds, CameraCtrl, CameraState, PRESET_ANIM_S, Preset, Projection};
 use crate::overlay::{Chip, CompassAction};
-use crate::view_tab::{DisplayMode, LayersInfo, ViewOptions};
+use crate::view_tab::{DisplayMode, LayersInfo, NO_COLOR_NOTE, ViewOptions};
 
 /// Id of the panel (and the target of forwarded view actions).
 pub const PANEL_ID: PanelId = PanelId("viewport");
@@ -161,12 +162,17 @@ impl ViewportPanel {
                 self.ctrl.framed = false;
             }
         }
-        self.view = s
+        let stored = s
             .get(VIEW_SETTINGS_KEY)
-            .and_then(|v| serde_json::from_value::<ViewOptions>(v.clone()).ok())
-            .unwrap_or_default()
-            .clamped();
-        self.saved_view = Some(self.view);
+            .and_then(|v| serde_json::from_value::<ViewOptions>(v.clone()).ok());
+        self.view = stored.unwrap_or_default().clamped();
+        // A stored view that `clamped` changed (an old `albedo`, `mask_overlay` or
+        // `contour_overlay` mode) is written back at once, so the View menu's check marks,
+        // which read the stored view, match the viewport.
+        self.saved_view = match stored {
+            Some(v) if v != self.view => None,
+            _ => Some(self.view),
+        };
         self.bounds = None;
     }
 
@@ -261,10 +267,20 @@ impl ViewportPanel {
             });
         }
         v.push(Chip::button(self.view.mode.label()));
+        let color_missing = color_missing(app, &self.view);
         v.push(Chip {
-            value: Some(self.view.layers_text()),
+            value: Some(self.view.layers_text(!color_missing)),
             ..Chip::button(LAYERS_CHIP)
         });
+        if color_missing {
+            v.push(Chip {
+                text: NO_COLOR_NOTE.into(),
+                accent: false,
+                warn: false,
+                button: false,
+                value: None,
+            });
+        }
         v.push(Chip::button(self.ctrl.camera.projection.label()));
         if let Some(text) = computing_text(app) {
             v.push(Chip {
@@ -326,7 +342,8 @@ pub const LAYERS_CHIP: &str = "Layers";
 const LAYERS_POPOVER_WIDTH: f32 = 280.0;
 
 /// The pair of the last preview request for scripts: `{shape, color, water, choices}` with node
-/// ids and ports (`null` when absent; all `null` with the Color layer off).
+/// ids and ports (`null` when absent; all `null` with the Color layer and Water off; only
+/// `water` with Water on and Color off).
 fn pair_probe(app: &AppState) -> Value {
     let port = |p: &Option<PortRef>| {
         p.as_ref()
@@ -347,6 +364,44 @@ fn pair_probe(app: &AppState) -> Value {
     }
 }
 
+/// Whether the Color layer is on and used but no colour belongs to the shown height (for
+/// example Landform in Canyon, an intermediate height): the header says so next to the Layers
+/// chip, so the grey terrain is not read as the colour.
+fn color_missing(app: &AppState, view: &ViewOptions) -> bool {
+    view.layer_shown(ViewLayer::Color)
+        && app
+            .bridge
+            .view_pair()
+            .is_some_and(|p| p.shape.is_some() && p.color.is_none())
+}
+
+/// The name of colour `color` for the captions and the "Color from" chooser: the node that
+/// makes it (Palette Map, Water Tint ...), not the Output that passes it on.
+fn colour_name(app: &AppState, color: &PortRef) -> String {
+    let maker = view_pair::shown_port(&app.doc.project.graph, app.registry(), color);
+    node_label(app, &maker)
+}
+
+/// The "Color from" items: each colour's [`colour_name`]; two equal names get the node id
+/// ("Palette Map (node 12)"), so every item can be told apart.
+fn colour_choices(app: &AppState, colours: &[PortRef]) -> Vec<(u64, String)> {
+    let names: Vec<String> = colours.iter().map(|c| colour_name(app, c)).collect();
+    colours
+        .iter()
+        .zip(&names)
+        .map(|(c, name)| {
+            let shared = names.iter().filter(|n| *n == name).count() > 1;
+            let label = if shared {
+                let maker = view_pair::shown_port(&app.doc.project.graph, app.registry(), c);
+                format!("{name} (node {})", maker.node.0)
+            } else {
+                name.clone()
+            };
+            (c.node.0, label)
+        })
+        .collect()
+}
+
 /// The captions and choices of the Layers control from the last preview request (design 1.3).
 pub fn layers_info(app: &AppState, view: &ViewOptions) -> LayersInfo {
     let mut info = LayersInfo {
@@ -357,16 +412,13 @@ pub fn layers_info(app: &AppState, view: &ViewOptions) -> LayersInfo {
         return info;
     };
     if pair.color_choices.len() >= 2 {
-        info.color_choices = pair
-            .color_choices
-            .iter()
-            .map(|p| (p.node.0, node_label(app, p)))
-            .collect();
+        info.color_choices = colour_choices(app, &pair.color_choices);
     }
-    if view.layer_shown(ViewLayer::Color) {
+    // A water-only pair (Color off) has neither: no colour caption.
+    if view.layer_shown(ViewLayer::Color) && (pair.shape.is_some() || pair.color.is_some()) {
         info.color_note = Some(match &pair.color {
-            Some(c) => format!("Color from {}", node_label(app, c)),
-            None => "No color for this height".into(),
+            Some(c) => format!("Color from {}", colour_name(app, c)),
+            None => NO_COLOR_NOTE.into(),
         });
     }
     let viewed = app.bridge.last_viewed();
@@ -1817,6 +1869,61 @@ mod tests {
         run(&ctx, &mut core, vec![]);
         assert_eq!(layer_probe(&mut core, ViewLayer::Light), true);
         assert_eq!(probe(&mut core)["mode"], "Lit");
+    }
+
+    #[test]
+    fn alt_digits_still_act_after_a_click_on_a_layer_switch() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let chip = HitRegistry::frame(&ctx)
+            .by_label(LAYERS_CHIP)
+            .cloned()
+            .expect("Layers chip");
+        click_at(&ctx, &mut core, chip.rect.center());
+        let light = HitRegistry::frame(&ctx)
+            .by_label(ViewLayer::Light.label())
+            .cloned()
+            .expect("Light row");
+        click_at(&ctx, &mut core, light.rect.center());
+        // the switch keeps the keyboard focus (egui then wants the keyboard)
+        ctx.memory_mut(|m| m.request_focus(light.id));
+        run(&ctx, &mut core, vec![]);
+        assert!(ctx.egui_wants_keyboard_input() && !ctx.text_edit_focused());
+        run(&ctx, &mut core, alt_key(Key::Num7));
+        for _ in 0..2 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(layer_probe(&mut core, ViewLayer::Light), false);
+        assert_eq!(layer_probe(&mut core, ViewLayer::Contours), true);
+    }
+
+    #[test]
+    fn an_old_albedo_view_is_saved_again_so_the_view_menu_matches() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.app_mut()
+            .doc
+            .project
+            .settings
+            .insert(VIEW_SETTINGS_KEY.into(), json!({"mode": "albedo"}));
+        core.app_mut().doc.path = Some(PathBuf::from("/tmp/albedo.terrane"));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(probe(&mut core)["mode"], "Lit");
+        assert_eq!(layer_probe(&mut core, ViewLayer::Light), false);
+        let saved = &core.app().doc.project.settings[VIEW_SETTINGS_KEY];
+        assert_eq!(saved["layers"]["light"], false);
+        let light = terrane_app_core::menus::menu_model(core.app(), &Keymap::new())
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .find_map(|e| match e {
+                terrane_app_core::menus::MenuEntry::Item(i) if i.id == "view.layer_light" => {
+                    i.checked
+                }
+                _ => None,
+            });
+        assert_eq!(light, Some(false));
+        assert!(!core.app().history.can_undo());
     }
 
     #[test]

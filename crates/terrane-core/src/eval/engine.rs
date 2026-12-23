@@ -315,6 +315,10 @@ struct Planner<'a> {
     /// field alone is larger fails its step with `OutOfBudget` instead of aborting the process
     /// on allocation (M2 contract verifier).
     budget_limit: u64,
+    /// The steps that `node_at` gave while it planned the target: (node, region, step).
+    target_nodes: Vec<(NodeId, Region, StepId)>,
+    /// True while the companions are planned ([`Planner::mirrored_target_step`]).
+    planning_companions: bool,
 }
 
 const CPU: BackendDecision = BackendDecision {
@@ -408,6 +412,7 @@ impl<'a> Planner<'a> {
                 match mode {
                     AdaptMode::ByRule => h.u64("mode", 0),
                     AdaptMode::BoxDown(k) => h.u64("mode", 1).u64("factor", *k as u64),
+                    AdaptMode::MirrorExtend => h.u64("mode", 2),
                 };
                 for (o, s) in delta {
                     h.str("delta", o);
@@ -463,13 +468,57 @@ impl<'a> Planner<'a> {
 
     /// Plan node `id` on region `r` (cycle-checked entry).
     fn node_at(&mut self, id: NodeId, r: Region, f: Flags) -> Result<StepId, EvalError> {
+        if self.planning_companions
+            && let Some(step) = self.mirrored_target_step(id, r)
+        {
+            return Ok(step);
+        }
         if self.visiting.contains(&id) {
             return Err(EvalError::Cycle);
         }
         self.visiting.push(id);
         let out = self.node_inner(id, r, f);
         self.visiting.pop();
+        if !self.planning_companions
+            && let Ok(step) = out
+        {
+            self.target_nodes.push((id, r, step));
+        }
         out
+    }
+
+    /// For a companion: node `id` on `r` from a step of the target plan, so a chain that the
+    /// target and a companion share runs once per request and the target is planned exactly as
+    /// without companions. A step on `r` itself is taken as it is; a step on a larger region
+    /// is cropped (exact); else the largest step inside `r` is mirrored out to `r` (a Halo
+    /// consumer of the companion, such as Palette Map, asks for its margin). Only the
+    /// companion's border, within its halo of the edge, then reads mirrored values. `None`: no
+    /// such step on the same grid, plan the node as usual.
+    fn mirrored_target_step(&mut self, id: NodeId, r: Region) -> Option<StepId> {
+        let of_node = || self.target_nodes.iter().filter(|(node, ..)| *node == id);
+        let holding = of_node()
+            .filter(|(_, region, _)| region.contains_region(&r))
+            .min_by_key(|(_, region, _)| region.pixel_count());
+        let inside = || {
+            of_node()
+                .filter(|(_, region, _)| r.contains_region(region))
+                .max_by_key(|(_, region, _)| region.pixel_count())
+        };
+        let (region, source) = holding
+            .or_else(inside)
+            .map(|(_, region, step)| (*region, *step))?;
+        if region == r {
+            return Some(source);
+        }
+        let src = &self.steps[source];
+        let (type_id, version) = (src.type_id.clone(), src.impl_version);
+        let kind = StepKind::Resample {
+            source,
+            mode: AdaptMode::MirrorExtend,
+            delta: Vec::new(),
+        };
+        let st = self.base_step(id, &type_id, version, kind, r);
+        Some(self.push(st))
     }
 
     /// The sources of input `port` of `id` (slot order) planned on `r`.
@@ -1666,8 +1715,11 @@ impl Engine {
             visiting: Vec::new(),
             notices: Vec::new(),
             budget_limit: self.budget().limit(),
+            target_nodes: Vec::new(),
+            planning_companions: false,
         };
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
+        p.planning_companions = true;
         let mut roots = Vec::new();
         let mut slots = Vec::with_capacity(companions.len());
         for c in companions {
@@ -3831,6 +3883,47 @@ mod tests {
         assert_eq!(slots, vec![Ok(0)]);
         assert_eq!(plan.roots.len(), 1);
         assert_eq!(plan.steps_of(c).count(), 1);
+    }
+
+    /// const (a ramp) -> add (the target) and const -> blur (the companion, a Halo node): the
+    /// blur asks for the const on a larger region. It reads the target's const mirrored, so the
+    /// const runs once; inside, the blur is the same as alone; the target keeps its bits.
+    #[test]
+    fn a_halo_companion_reads_the_target_chain_mirrored() {
+        let mut g = GraphDoc::new();
+        let ramp = [
+            ("v", ParamValue::Float(5.0)),
+            ("slope", ParamValue::Float(1.0)),
+        ];
+        let c = g.add_node(node("t.konst", &ramp));
+        let a = g.add_node(node("t.add", &[("k", ParamValue::Float(1.0))]));
+        let b = g.add_node(node("t.blur", &[("r", ParamValue::Float(2.0))]));
+        wire(&mut g, c, "height", a, "a");
+        wire(&mut g, c, "height", b, "a");
+        let (target, companion) = (PortRef::new(a, "height"), PortRef::new(b, "height"));
+        let o = EvalOpts::default();
+        let r = rig(GB);
+        let (out, _, comps) =
+            with_companions(&r, &g, &target, std::slice::from_ref(&companion), &o);
+        assert_eq!(
+            r.konst.load(Ordering::SeqCst),
+            1,
+            "the shared const runs once"
+        );
+        assert_eq!(r.blur.load(Ordering::SeqCst), 1);
+        let drape = field(comps[0].1.clone().unwrap());
+        let (alone, _, _) = with_companions(&rig(GB), &g, &companion, &[], &o);
+        let alone = field(alone.result.unwrap());
+        let (target_alone, _, _) = with_companions(&rig(GB), &g, &target, &[], &o);
+        assert!(field(target_alone.result.unwrap()).bits_eq(&field(out.result.unwrap())));
+        let radius = 2;
+        for y in radius..32 - radius {
+            for x in radius..32 - radius {
+                assert_eq!(drape.get(x, y, 0), alone.get(x, y, 0), "({x}, {y})");
+            }
+        }
+        let corner = drape.get(0, 0, 0).unwrap();
+        assert!(corner.is_finite() && corner != alone.get(0, 0, 0).unwrap());
     }
 
     #[test]

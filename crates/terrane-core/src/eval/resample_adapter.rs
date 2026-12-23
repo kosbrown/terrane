@@ -27,6 +27,10 @@ pub enum AdaptMode {
     ByRule,
     /// Box filter by an integer factor (the 2x supersample of `prepare` inputs).
     BoxDown(u32),
+    /// The source on another region of the same grid, mirrored where the region goes past it
+    /// ([`mirror_extend`]): a companion reads a step of the target on its own region (a Halo
+    /// consumer asks for a margin), so the shared chain runs once.
+    MirrorExtend,
 }
 
 /// Bring `src` onto `dst` by `rule`. Same region: a copy of the `Arc`-free data; inside the
@@ -60,6 +64,64 @@ pub fn adapt_field(
             _ => resample_smooth(src, dst),
         },
         Upsample::Smooth | Upsample::DeltaOf(_) => resample_smooth(src, dst),
+    })
+}
+
+/// The source index for index `i` of a mirrored axis of `n` samples: the axis is reflected
+/// about its first and last samples (`-1` reads `1`, `n` reads `n - 2`), repeated as far as
+/// needed.
+fn mirror_index(i: i64, n: i64) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let period = 2 * (n - 1);
+    let k = i.rem_euclid(period);
+    (if k < n { k } else { period - k }) as usize
+}
+
+/// `src` on `dst` (same grid; one region holds the other): the pixels of `src` inside `dst` are
+/// copied exactly (a crop when `src` holds `dst`) and the border outside `src` is its mirror
+/// image. Mirroring keeps the slope size at the border, so a slope- or curvature-based colour
+/// there looks like the colour inside.
+pub fn mirror_extend(src: &Field, dst: Region) -> Result<Field, NodeError> {
+    let nested = dst.contains_region(&src.region) || src.region.contains_region(&dst);
+    if !nested {
+        return Err(NodeError::Contract(format!(
+            "mirror extension: {:?} and {dst:?} are not nested on the same grid",
+            src.region
+        )));
+    }
+    // The offset of `dst` from `src` in pixels (negative when `dst` starts before `src`).
+    let ([src_x, src_y], [dst_x, dst_y]) = (src.region.world_px(), dst.world_px());
+    let (off_x, off_y) = (dst_x - src_x, dst_y - src_y);
+    let ch = src.channels as usize;
+    let (sw, sh) = (src.region.w as i64, src.region.h as i64);
+    let columns: Vec<usize> = (0..dst.w as i64)
+        .map(|x| mirror_index(off_x + x, sw))
+        .collect();
+    let mut out = Field::with_channels(src.kind, dst, src.channels);
+    out.unit = src.unit;
+    for y in 0..dst.h {
+        let row = src.row(mirror_index(off_y + y as i64, sh) as u32);
+        for (o, &column) in out.row_mut(y).chunks_exact_mut(ch).zip(&columns) {
+            o.copy_from_slice(&row[column * ch..(column + 1) * ch]);
+        }
+    }
+    Ok(out)
+}
+
+/// [`mirror_extend`] for any data: mask sets map by map, paths and points unchanged.
+fn mirror_extend_data(d: &Data, dst: Region) -> Result<Data, NodeError> {
+    Ok(match d {
+        Data::Field(f) => Data::from(mirror_extend(f, dst)?),
+        Data::Masks(m) => {
+            let mut out = MaskSet::default();
+            for (k, f) in &m.maps {
+                out.maps.insert(k.clone(), Arc::new(mirror_extend(f, dst)?));
+            }
+            Data::from(out)
+        }
+        Data::Paths(_) | Data::Points(_) => d.clone(),
     })
 }
 
@@ -141,6 +203,7 @@ pub fn adapt_outputs(
                 let rule = spec.output(id).map_or(Upsample::Smooth, |o| o.upsample);
                 adapt_data(d, dst, rule, delta.get(id).map(|f| f.as_ref()))?
             }
+            AdaptMode::MirrorExtend => mirror_extend_data(d, dst)?,
         };
         out.insert(id.clone(), v);
     }
@@ -172,6 +235,30 @@ mod tests {
         let c = adapt_field(&f, sub, Upsample::Smooth, None).unwrap();
         assert_eq!(c.get(0, 0, 0), Some(2.0 + 6.0));
         assert!(adapt_field(&f, Region::on_grid(1.0, 0, 0, 0, 1), Upsample::Smooth, None).is_err());
+    }
+
+    #[test]
+    fn mirror_extension_copies_the_source_and_reflects_the_border() {
+        let f = ramp(1.0, 4, 4);
+        let dst = Region::on_grid(1.0, 1, -3, 10, 10);
+        let m = mirror_extend(&f, dst).unwrap();
+        let inner = m.crop(&f.region).unwrap();
+        assert!(inner.bits_eq(&f));
+        // world x = 3 mirrors x = 5 (one inside the first column x = 4); y = -1 mirrors y = 1.
+        assert_eq!(m.get(2, 2, 0), f.get(1, 1, 0));
+        // world x = 1 is 3 left of the first column: it mirrors source column 3.
+        assert_eq!(m.get(0, 3, 0), f.get(3, 0, 0));
+        // inside the source: a crop
+        let sub = Region::on_grid(1.0, 5, 1, 2, 2);
+        assert!(
+            mirror_extend(&f, sub)
+                .unwrap()
+                .bits_eq(&f.crop(&sub).unwrap())
+        );
+        assert!(mirror_extend(&f, Region::on_grid(1.0, 6, 2, 4, 4)).is_err());
+        let one = Field::filled(FieldKind::Height, Region::on_grid(1.0, 0, 0, 1, 1), 3.0);
+        let wide = mirror_extend(&one, Region::on_grid(1.0, -2, -2, 5, 5)).unwrap();
+        assert!(wide.data().iter().all(|v| *v == 3.0));
     }
 
     #[test]

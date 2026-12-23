@@ -487,6 +487,7 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // The viewport's Layers chip, switches and View menu actions (M4 viewport layers).
     ("Viewport layers (new)", Target::App),
     ("Viewport layer actions (new)", Target::App),
+    ("Viewport layers review fixes (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

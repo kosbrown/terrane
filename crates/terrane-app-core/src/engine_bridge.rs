@@ -20,9 +20,10 @@
 //!   resolution and the counts of runs and errors in this session (HL11), summed from the
 //!   rung's [`EvalReport::timings`] when the event arrives; the panels only read them;
 //! - turns GPU fallback notices into toasts and Issues entries;
-//! - with View > Water on ([`EngineBridge::set_water_wanted`], HA1): asks for the viewed node's
-//!   water depth ([`water_outputs`]) next to its height, in the same request (one evaluation
-//!   per rung, two wanted outputs); the rung carries it in [`PreviewResult::also`];
+//! - with View > Water on ([`EngineBridge::set_water_wanted`], HA1): asks for the water depth
+//!   of the viewed height's node, else of the node behind the height Output
+//!   ([`view_pair::water_of`]), in the same request (one evaluation per rung); the rung carries
+//!   it in [`PreviewResult::also`]. This works with the Color layer on or off;
 //! - with the Color layer on ([`EngineBridge::set_color_wanted`], M4 viewport layers): pairs
 //!   the viewed output with a shape and a colour ([`view_pair::pair_for`]), asks for the shape
 //!   as the target and for the colour (and a water depth of another node) as companions of the
@@ -184,8 +185,8 @@ pub struct PreviewResult {
     /// Edit counter of the document the request was made from.
     pub revision: u64,
     /// Further outputs of the target node from the same evaluation (HA1: the water depth next
-    /// to the viewed height, see [`water_outputs`]); with the Color layer on, also the water
-    /// depth of the node behind the shown height ([`ViewPair::water`]). A tiled rung (above
+    /// to the viewed height, see [`water_outputs`]), also the water depth of the node behind the
+    /// shown height ([`ViewPair::water`]). A tiled rung (above
     /// 4096) keeps those of the rung before it.
     pub also: Vec<(String, Data)>,
     /// The output the user viewed (pinned, viewed or default). It differs from `target` when the
@@ -745,7 +746,7 @@ impl EngineBridge {
             .as_ref()
             .and_then(|p| p.shape.clone())
             .unwrap_or_else(|| viewed.clone());
-        let (also, companions) = self.wanted_outputs(g, &target, pair.as_ref());
+        let (also, companions) = self.wanted_outputs(&target, pair.as_ref());
         let mut up = g.upstream(target.node);
         up.insert(target.node);
         for c in &companions {
@@ -787,29 +788,35 @@ impl EngineBridge {
         Some(generation)
     }
 
-    /// The pair of the viewed output, `None` with the Color layer off.
+    /// The pair of the viewed output. With the Color layer on: shape, colour and water
+    /// ([`view_pair::pair_for`]). With only View > Water on: the viewed output stays the target
+    /// and only its water is paired (rule 4: of its node, else of the node behind the height
+    /// Output), so the Water layer works without the Color layer. `None` with both off.
     fn pair_of(&self, g: &GraphDoc, viewed: &PortRef) -> Option<ViewPair> {
-        self.color_wanted
-            .then(|| view_pair::pair_for(g, &self.registry, viewed, self.color_from))
+        if self.color_wanted {
+            return Some(view_pair::pair_for(
+                g,
+                &self.registry,
+                viewed,
+                self.color_from,
+            ));
+        }
+        self.water_wanted.then(|| ViewPair {
+            water: view_pair::water_of(g, &self.registry, viewed),
+            ..ViewPair::default()
+        })
     }
 
     /// The outputs to ask for next to `target`: further outputs of its node (`also`) and outputs
-    /// of other nodes (companions). With a pair: its colour, and its water with View > Water on
-    /// (an output of the target's node, else a companion). Without a pair: the target node's
-    /// water with View > Water on (HA1).
+    /// of other nodes (companions): the pair's colour, and its water with View > Water on (an
+    /// output of the target's node, else a companion).
     fn wanted_outputs(
         &self,
-        g: &GraphDoc,
         target: &PortRef,
         pair: Option<&ViewPair>,
     ) -> (Vec<String>, Vec<PortRef>) {
         let Some(pair) = pair else {
-            let also = if self.water_wanted {
-                water_outputs(g, &self.registry, target)
-            } else {
-                Vec::new()
-            };
-            return (also, Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let mut also = Vec::new();
         let mut companions: Vec<PortRef> = pair
@@ -1170,7 +1177,7 @@ impl EngineBridge {
 
     /// Switch the water depth next to the viewed height on or off (View > Water, HA1). Returns
     /// true when the preview should be asked for again: Water was switched on and the last
-    /// request's output has water to add ([`water_outputs`]). Switching it off asks for nothing
+    /// request's output has water to add ([`view_pair::water_of`]). Switching it off asks for nothing
     /// (the viewport drops the water it has).
     pub fn set_water_wanted(&mut self, on: bool, doc: &Document) -> bool {
         if self.water_wanted == on {
@@ -1178,12 +1185,10 @@ impl EngineBridge {
         }
         self.water_wanted = on;
         let g = &doc.project.graph;
-        on && self
-            .last_viewed()
-            .is_some_and(|viewed| match self.pair_of(g, viewed) {
-                Some(pair) => pair.water.is_some(),
-                None => !water_outputs(g, &self.registry, viewed).is_empty(),
-            })
+        on && self.last_viewed().is_some_and(|viewed| {
+            self.pair_of(g, viewed)
+                .is_some_and(|pair| pair.water.is_some())
+        })
     }
 
     /// Switch the Color layer on or off (M4 viewport layers): with it on, the preview pairs
@@ -1197,7 +1202,13 @@ impl EngineBridge {
         }
         self.color_wanted = on;
         if !on {
-            return self.request_view.as_ref().is_some_and(|(_, p)| p.is_some());
+            // Ask again when the last request drew a colour or another shape than the viewed
+            // output; a water-only pair stays the same.
+            return self.request_view.as_ref().is_some_and(|(viewed, pair)| {
+                pair.as_ref().is_some_and(|p| {
+                    p.color.is_some() || p.shape.as_ref().is_some_and(|s| s != viewed)
+                })
+            });
         }
         let g = &doc.project.graph;
         self.last_viewed().is_some_and(|v| {
@@ -1234,7 +1245,8 @@ impl EngineBridge {
         self.color_from
     }
 
-    /// The pair of the last request (`None` with the Color layer off or before a request).
+    /// The pair of the last request (`None` with the Color layer and View > Water off, or before
+    /// a request; with only View > Water on, it holds only the water).
     pub fn view_pair(&self) -> Option<&ViewPair> {
         self.request_view.as_ref().and_then(|(_, p)| p.as_ref())
     }
@@ -1641,8 +1653,8 @@ mod tests {
         use terrane_core::error::NodeError;
         use terrane_core::field::{Field, FieldKind};
         use terrane_core::node::Node;
-        use terrane_core::params::ParamSpec;
-        use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
+        use terrane_core::params::{ParamSpec, Params};
+        use terrane_core::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
 
         pub static SOURCE_RUNS: AtomicUsize = AtomicUsize::new(0);
         pub static COLOUR_RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -1658,6 +1670,12 @@ mod tests {
             inputs: &[InputSpec::new("value", "Value", PortKind::Scalar)],
             outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
             ..NodeSpec::new("t.colorize", "Colorize", "t")
+        };
+        pub static HALO_COLORIZE: NodeSpec = NodeSpec {
+            inputs: &[InputSpec::new("value", "Value", PortKind::Scalar)],
+            outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
+            locality: Locality::Halo,
+            ..NodeSpec::new("t.halo_colorize", "Halo colorize", "t")
         };
         /// A constant height `v`.
         pub struct Source;
@@ -1691,6 +1709,20 @@ mod tests {
                 Ok(())
             }
         }
+        /// [`Colorize`] that reads its value with a margin of 4 px (as Palette Map does for its
+        /// slope), so its input region is larger than the request.
+        pub struct HaloColorize;
+        impl Node for HaloColorize {
+            fn spec(&self) -> &'static NodeSpec {
+                &HALO_COLORIZE
+            }
+            fn halo_m(&self, _p: &Params, px: f64, _input: &str) -> f64 {
+                4.0 * px
+            }
+            fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+                Colorize.eval(ctx)
+            }
+        }
     }
 
     /// Source -> Output (height); Source -> Colorize -> Output (colour).
@@ -1711,6 +1743,7 @@ mod tests {
         let mut r = Registry::new();
         r.add(paint::Source);
         r.add(paint::Colorize);
+        r.add(paint::HaloColorize);
         r.add(sink::Sink);
         let mut b = EngineBridge::new(Arc::new(r));
         b.set_overrides(ThreadOverrides::default());
@@ -1820,6 +1853,31 @@ mod tests {
         assert!(!p.bridge.set_color_wanted(false, &p.doc));
     }
 
+    /// A colour node with a halo (Palette Map) reads the height with a margin: the height
+    /// chain still runs once per rung (the core reads it mirrored out to the margin).
+    #[test]
+    fn a_colour_with_a_halo_shares_the_height_chain() {
+        use std::sync::atomic::Ordering;
+        let mut p = painted();
+        if let Some(n) = p.doc.project.graph.nodes.get_mut(&p.colorize) {
+            n.type_id = "t.halo_colorize".into();
+        }
+        p.bridge.set_color_wanted(true, &p.doc);
+        p.set_v(2.0);
+        paint::SOURCE_RUNS.store(0, Ordering::SeqCst);
+        paint::COLOUR_RUNS.store(0, Ordering::SeqCst);
+        let l = p.preview(None);
+        assert_eq!(l.color().and_then(first_value), Some(2.0));
+        assert_eq!(
+            (
+                paint::SOURCE_RUNS.load(Ordering::SeqCst),
+                paint::COLOUR_RUNS.load(Ordering::SeqCst)
+            ),
+            (2, 2),
+            "two rungs (256, 512), each node once per rung"
+        );
+    }
+
     #[test]
     fn no_companion_of_an_older_request_arrives() {
         let mut p = painted();
@@ -1885,44 +1943,51 @@ mod tests {
         assert_eq!(p.bridge.color_from(), Some(second));
     }
 
+    /// The Water layer is independent of the Color layer: with Color on or off, the water of
+    /// a height Output comes from the node behind it, with no extra run.
     #[test]
-    fn with_color_on_the_water_comes_from_the_node_behind_the_output() {
+    fn the_water_comes_from_the_node_behind_the_output_with_color_on_or_off() {
         let _serial = lake::SERIAL
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut r = Registry::new();
-        r.add(lake::Lake);
-        r.add(sink::Sink);
-        let mut b = EngineBridge::new(Arc::new(r));
-        b.set_cores(4);
-        let preview = PreviewPrefs {
-            res_cap: 256,
-            sim_res: Some(64),
-        };
-        b.set_prefs(&PerfPrefs::default(), &preview);
-        let mut d = Document::new("t");
-        let g = &mut d.project.graph;
-        let lake = g.add_node(NodeDoc::new("t.lake"));
-        let out = g.add_node(NodeDoc::new("t.output"));
-        g.edges.push(Edge {
-            from: PortRef::new(lake, "height"),
-            to: PortRef::new(out, "height"),
-            slot: 0,
-        });
-        b.set_color_wanted(true, &d);
-        b.set_water_wanted(true, &d);
-        if let Some(n) = d.project.graph.nodes.get_mut(&lake) {
-            n.params
-                .set("v", terrane_core::params::ParamValue::Float(7.0));
+        for color in [true, false] {
+            let mut r = Registry::new();
+            r.add(lake::Lake);
+            r.add(sink::Sink);
+            let mut b = EngineBridge::new(Arc::new(r));
+            b.set_cores(4);
+            let preview = PreviewPrefs {
+                res_cap: 256,
+                sim_res: Some(64),
+            };
+            b.set_prefs(&PerfPrefs::default(), &preview);
+            let mut d = Document::new("t");
+            let g = &mut d.project.graph;
+            let lake = g.add_node(NodeDoc::new("t.lake"));
+            let out = g.add_node(NodeDoc::new("t.output"));
+            g.edges.push(Edge {
+                from: PortRef::new(lake, "height"),
+                to: PortRef::new(out, "height"),
+                slot: 0,
+            });
+            b.set_color_wanted(color, &d);
+            b.set_water_wanted(true, &d);
+            if let Some(n) = d.project.graph.nodes.get_mut(&lake) {
+                n.params
+                    .set("v", terrane_core::params::ParamValue::Float(7.0));
+            }
+            b.request_preview(&d, None, false);
+            assert!(b.wait_idle(WAIT));
+            let l = b.latest().expect("a rung");
+            assert_eq!(l.target, PortRef::new(out, "height"), "color {color}");
+            assert!(
+                l.also.iter().any(|(p, d)| holds_water(p, d)),
+                "color {color}"
+            );
+            assert_eq!(b.water_source(), Some(lake), "color {color}");
+            let runs = b.node_status(lake).map(|s| s.runs);
+            assert_eq!(runs, Some(1), "one rung, no extra run for the water");
         }
-        b.request_preview(&d, None, false);
-        assert!(b.wait_idle(WAIT));
-        let l = b.latest().expect("a rung");
-        assert_eq!(l.target, PortRef::new(out, "height"));
-        assert!(l.also.iter().any(|(p, d)| holds_water(p, d)));
-        assert_eq!(b.water_source(), Some(lake));
-        let runs = b.node_status(lake).map(|s| s.runs);
-        assert_eq!(runs, Some(1), "one rung, no extra run for the water");
     }
 
     #[test]

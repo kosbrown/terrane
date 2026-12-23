@@ -86,7 +86,7 @@ pub enum Scope {
     Global,
     /// Not while a text field has focus.
     NotTyping,
-    /// Only in this pane; a plain key not while typing (a chord with Ctrl or Alt also then).
+    /// Only in this pane, and not while typing.
     Pane(&'static str),
 }
 
@@ -101,7 +101,8 @@ pub struct Binding {
 /// The state that decides which binding acts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyContext<'a> {
-    /// A text field has keyboard focus.
+    /// The keys go to a focused widget: for a plain key any widget, for a chord with Ctrl or Alt
+    /// only a text field (the app core decides per key).
     pub typing: bool,
     /// The pane with focus (`HitRegistry` pane names), if known.
     pub pane: Option<&'a str>,
@@ -221,9 +222,7 @@ impl Keymap {
                     && match b.scope {
                         Scope::Global => true,
                         Scope::NotTyping => !cx.typing,
-                        // a chord with Ctrl or Alt never types, so it also acts while a
-                        // widget has the keyboard
-                        Scope::Pane(p) => (!cx.typing || !b.chord.is_plain()) && cx.pane == Some(p),
+                        Scope::Pane(p) => !cx.typing && cx.pane == Some(p),
                     }
             })
             .map(|b| b.action)
@@ -360,10 +359,10 @@ mod tests {
             k.actions_for(&[key(Key::Num2, alt)], over("viewport", false)),
             vec!["view.layer_color"]
         );
-        // a focused button (egui counts it as wanting the keyboard) does not stop a chord
-        assert_eq!(
-            k.actions_for(&[key(Key::Num7, alt)], over("viewport", true)),
-            vec!["view.layer_contours"]
+        // a text field in the viewport keeps Alt+digit (AltGr can type a character with it)
+        assert!(
+            k.actions_for(&[key(Key::Num7, alt)], over("viewport", true))
+                .is_empty()
         );
         assert!(
             k.actions_for(&[key(Key::Num2, alt)], over("editor", false))

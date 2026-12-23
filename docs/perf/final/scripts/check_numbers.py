@@ -4,9 +4,10 @@
 
 Checked: each row of the build table (measured time, both estimates, measured / estimate, peak
 RSS, highest load), the summary of the estimate error (range, median, count within the bound),
-the range of measured / planned peak memory at 4K-16K, and the node cost corrections named in
-the text. A number in the README that the raw files do not give makes the check fail, so a
-re-measurement that changes a raw file also has to update the README.
+the range of measured / planned peak memory at 4K-16K, the node cost corrections named in
+the text, and the real-GPU speed-ups of `docs/dev/m4/gpu-real/report.md` in this README, the plan
+table (section 2.10) and the root README. A number in the README that the raw files do not give
+makes the check fail, so a re-measurement that changes a raw file also has to update the README.
 """
 
 import json
@@ -22,6 +23,12 @@ GIB = 2**30
 ESTIMATE_BOUND = 2.0
 # Sizes of the peak-memory comparison in the README text ("at 4K-16K").
 MEMORY_SIZES = (4096, 8192, 16384)
+REPO = FINAL.parents[2]
+# The user's real-GPU benchmark report; its speed-ups replace the plan's GPU estimates.
+GPU_REPORT = REPO / "docs" / "dev" / "m4" / "gpu-real" / "report.md"
+GPU_SPEED_HEADING = "## Speed: GPU against CPU"
+# Documents that must quote every measured speed-up, with the kernel name on the same line.
+GPU_SPEED_DOCS = (README, REPO / "docs" / "PLAN.md", REPO / "README.md")
 
 
 def raw_builds() -> list[dict]:
@@ -120,6 +127,36 @@ def check_corrections(text: str, errors: list[str]) -> None:
                           f"node-costs.json {type_id} {got[0]:g} -> {got[1]:g}")
 
 
+def gpu_speedups(report: str) -> dict[str, list[str]]:
+    """Kernel -> measured speed-ups ("5.31x", one per card) from the report's speed table."""
+    section = report.split(GPU_SPEED_HEADING, 1)[-1].split("\n\n", 2)[1]
+    speedups = {}
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        values = [re.search(r"(\d+\.\d+)x", c) for c in cells[1:]]
+        if values and all(values):
+            speedups[cells[0]] = [f"{v.group(1)}x" for v in values]
+    return speedups
+
+
+def kernel_word(kernel: str) -> str:
+    """The first word of a kernel name, as the plan table names it ("Thermal Erosion" -> "Thermal")."""
+    return kernel.split()[0]
+
+
+def check_gpu_speedups(errors: list[str]) -> None:
+    """Every measured GPU speed-up of the user report appears in each document of GPU_SPEED_DOCS."""
+    speedups = gpu_speedups(GPU_REPORT.read_text())
+    if not speedups:
+        errors.append(f"gpu: no speed table found in {GPU_REPORT.name}")
+    for doc in GPU_SPEED_DOCS:
+        lines = doc.read_text().splitlines()
+        for kernel, values in speedups.items():
+            word = kernel_word(kernel)
+            if not any(word in line and all(v in line for v in values) for line in lines):
+                errors.append(f"gpu: {doc.relative_to(REPO)} lacks {kernel} {' / '.join(values)}")
+
+
 def main() -> int:
     text = README.read_text()
     builds = raw_builds()
@@ -128,6 +165,7 @@ def main() -> int:
     check_error_summary(text, builds, errors)
     check_memory_ratio(text, builds, errors)
     check_corrections(text, errors)
+    check_gpu_speedups(errors)
     for e in errors:
         print(f"MISMATCH {e}")
     print(f"{len(builds)} raw builds checked, {len(errors)} mismatches")

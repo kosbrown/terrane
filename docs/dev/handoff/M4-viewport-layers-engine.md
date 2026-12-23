@@ -47,9 +47,10 @@ With the Color layer off (the default of the bridge) the preview is exactly as b
   does not name this case.
 - The shape walk goes through the primary input only when it is wired, else through the first
   wired input (Color Layers with no Base wire still finds its shape).
-- Water rule 4 applies only with the Color layer on. With it off, Water works as in HA1, so
-  no water golden changes now. A water depth of another node comes as a companion; the bridge
-  moves it into `PreviewResult::also`, so the render bridge finds it there as before.
+- ~~Water rule 4 applies only with the Color layer on.~~ Review fix: rule 4 applies with the
+  Color layer on or off (`view_pair::water_of`; with Color off the viewed output stays the
+  target). A water depth of another node comes as a companion; the bridge moves it into
+  `PreviewResult::also`, so the render bridge finds it there as before.
 - A tiled rung (above 4096) keeps `also` and `companions` of the last direct rung of the same
   request (checked by `res > DIRECT_MAX_PX`).
 
@@ -65,7 +66,26 @@ template tests needed `terrane-nodes` as a dev-dependency of terrane-app-core (m
 
 ## 7. Known issues
 
-- **Cost is higher than the design's estimate.** Measured with
+- **Fixed (review, 2026-12-23): the Halo re-plan.** A companion that asks for a node of the
+  target on another region of the same grid now reads the target's step, cropped or mirrored
+  out to the region (`Planner::mirrored_target_step`, `AdaptMode::MirrorExtend`). The height chain runs once per
+  rung; the target plan and its bits do not change. Measured again (same test and set-up, the
+  machine shared with another workflow):
+
+  | Template | Color off | Color on | Extra |
+  |---|---|---|---|
+  | Canyon | 4.30 s | 4.20 s | -2.4 % (noise: the colour costs about 0) |
+  | Island and Coast | 9.71 s | 9.76 s | +0.5 % |
+  | Glacial Valley | 25.41 s | 30.05 s | +18.3 % |
+
+  `every_template_plans_its_height_once_with_its_colour` shows that no node of the height runs
+  twice in any template now. The rest is the work of the colour nodes themselves (Glacial
+  Valley: two Palette Maps and Color Layers on every rung). Glacial Valley stays above the
+  15 % of design 5.5; a lower `DRAPE_MAX_PX` does not help at 1024 px. Coordinator decision:
+  accept it, or send the height rung before the colour (option 1 below).
+
+  The old text follows for the record.
+- **Cost was higher than the design's estimate.** Measured with
   `tests/viewport_layers_perf.rs` (dev profile, packs at opt-level 3, 4 cores shared with
   another workflow, default prefs: ladder to 1024 px, simulation 1024 px, CPU, median of 3,
   empty cache):
