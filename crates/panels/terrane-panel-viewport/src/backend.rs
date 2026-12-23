@@ -80,6 +80,11 @@ pub struct BackendStatus {
     pub renders: u64,
     /// Terrain nodes the water pass drew in the last frame (0: no water on screen; HA1).
     pub water_nodes: u32,
+    /// Resolution (longer side, pixels) of the colour draped on the terrain (M4 viewport
+    /// layers), `None` without one.
+    pub color_res: Option<u32>,
+    /// Colour pages of the terrain on screen (draped colour or the display mode's colours).
+    pub color_pages: u32,
 }
 
 impl BackendStatus {

@@ -209,6 +209,48 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Set a camera preset by number.",
     ),
     a(
+        "view.layer_shape",
+        "Shape layer",
+        V,
+        "Show the heights as 3D relief, or flat.",
+    ),
+    a(
+        "view.layer_color",
+        "Color layer",
+        V,
+        "Drape the output's colour on the terrain.",
+    ),
+    a(
+        "view.layer_light",
+        "Light layer",
+        V,
+        "Light the terrain with the sun, the sky, AO and shadows.",
+    ),
+    a(
+        "view.layer_water",
+        "Water layer",
+        V,
+        "Show the water surface on the terrain.",
+    ),
+    a(
+        "view.layer_points",
+        "Points and curves layer",
+        V,
+        "Show viewed points as discs and paths as lines.",
+    ),
+    a(
+        "view.layer_mask",
+        "Mask overlay",
+        V,
+        "Draw a viewed mask over the terrain.",
+    ),
+    a(
+        "view.layer_contours",
+        "Contour overlay",
+        V,
+        "Draw contour lines on the terrain.",
+    ),
+    a(
         "view.next_pane",
         "Next pane",
         V,
@@ -397,6 +439,92 @@ pub enum MoveMode {
     Scale,
 }
 
+/// The layers of the viewport (M4 viewport layers): each one is switched on and off on its own,
+/// and they combine. The viewport keeps their state in its view options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ViewLayer {
+    /// The heights as 3D relief (off: flat).
+    Shape,
+    /// The paired colour draped on the terrain.
+    Color,
+    /// Sun, sky, AO and shadow maps (off: even light).
+    Light,
+    /// The water surface.
+    Water,
+    /// Viewed points as discs and paths as draped lines.
+    Points,
+    /// A viewed mask drawn over the terrain.
+    Mask,
+    /// Contour lines on the terrain.
+    Contours,
+}
+
+impl ViewLayer {
+    /// Every layer in pop-over order (Alt+1 ... Alt+7).
+    pub const ALL: [ViewLayer; 7] = [
+        ViewLayer::Shape,
+        ViewLayer::Color,
+        ViewLayer::Light,
+        ViewLayer::Water,
+        ViewLayer::Points,
+        ViewLayer::Mask,
+        ViewLayer::Contours,
+    ];
+
+    /// The label of the layer's switch.
+    pub const fn label(self) -> &'static str {
+        match self {
+            ViewLayer::Shape => "Shape",
+            ViewLayer::Color => "Color",
+            ViewLayer::Light => "Light",
+            ViewLayer::Water => "Water",
+            ViewLayer::Points => "Points and curves",
+            ViewLayer::Mask => "Mask overlay",
+            ViewLayer::Contours => "Contour overlay",
+        }
+    }
+
+    /// The id of the action that switches the layer.
+    pub const fn action_id(self) -> &'static str {
+        match self {
+            ViewLayer::Shape => "view.layer_shape",
+            ViewLayer::Color => "view.layer_color",
+            ViewLayer::Light => "view.layer_light",
+            ViewLayer::Water => "view.layer_water",
+            ViewLayer::Points => "view.layer_points",
+            ViewLayer::Mask => "view.layer_mask",
+            ViewLayer::Contours => "view.layer_contours",
+        }
+    }
+
+    /// The key of the layer in the saved view options (`viewport.view`): `layers.<key>`, except
+    /// Water, which is the older field `water`.
+    pub const fn key(self) -> &'static str {
+        match self {
+            ViewLayer::Shape => "shape",
+            ViewLayer::Color => "color",
+            ViewLayer::Light => "light",
+            ViewLayer::Water => "water",
+            ViewLayer::Points => "points",
+            ViewLayer::Mask => "mask",
+            ViewLayer::Contours => "contours",
+        }
+    }
+
+    /// Whether the layer is on in a new view: Shape, Color, Light and Points and curves.
+    pub const fn on_by_default(self) -> bool {
+        matches!(
+            self,
+            ViewLayer::Shape | ViewLayer::Color | ViewLayer::Light | ViewLayer::Points
+        )
+    }
+
+    /// The layer whose action has this id.
+    pub fn from_action_id(id: &str) -> Option<ViewLayer> {
+        Self::ALL.into_iter().find(|l| l.action_id() == id)
+    }
+}
+
 /// Behaviour a panel adds without touching the enum (plan 2.8:
 /// `Action::Panel(PanelId, Box<dyn PanelAction>)`).
 ///
@@ -459,6 +587,8 @@ pub enum Action {
     TopView,
     ToggleProjection,
     CameraPreset(u8),
+    /// Switch a viewport layer on or off.
+    ToggleLayer(ViewLayer),
     NextPane,
     PrevPane,
     // Graph
@@ -572,6 +702,7 @@ impl Action {
             TopView => "view.top",
             ToggleProjection => "view.projection",
             CameraPreset(_) => "view.camera_preset",
+            ToggleLayer(l) => l.action_id(),
             NextPane => "view.next_pane",
             PrevPane => "view.prev_pane",
             AddNodeDialog => "graph.add_node",
@@ -716,6 +847,13 @@ impl Action {
                     .and_then(|n| u8::try_from(n).ok())
                     .ok_or("action `view.camera_preset`: `preset` must be 0 ... 9")?,
             ),
+            "view.layer_shape" => ToggleLayer(ViewLayer::Shape),
+            "view.layer_color" => ToggleLayer(ViewLayer::Color),
+            "view.layer_light" => ToggleLayer(ViewLayer::Light),
+            "view.layer_water" => ToggleLayer(ViewLayer::Water),
+            "view.layer_points" => ToggleLayer(ViewLayer::Points),
+            "view.layer_mask" => ToggleLayer(ViewLayer::Mask),
+            "view.layer_contours" => ToggleLayer(ViewLayer::Contours),
             "view.next_pane" => NextPane,
             "view.prev_pane" => PrevPane,
             "graph.add_node" => AddNodeDialog,
@@ -819,6 +957,29 @@ mod tests {
             }
         }
         assert!(info("edit.undo").is_some() && info("nope").is_none());
+    }
+
+    #[test]
+    fn every_view_layer_has_its_action() {
+        for l in ViewLayer::ALL {
+            let a = Action::from_id(l.action_id(), &Value::Null).unwrap_or_else(|e| panic!("{e}"));
+            assert!(matches!(a, Action::ToggleLayer(x) if x == l));
+            assert_eq!(ViewLayer::from_action_id(l.action_id()), Some(l));
+            assert_eq!(info(l.action_id()).map(|i| i.menu), Some(Menu::View));
+        }
+        let on: Vec<_> = ViewLayer::ALL
+            .into_iter()
+            .filter(|l| l.on_by_default())
+            .collect();
+        assert_eq!(
+            on,
+            [
+                ViewLayer::Shape,
+                ViewLayer::Color,
+                ViewLayer::Light,
+                ViewLayer::Points
+            ]
+        );
     }
 
     #[test]

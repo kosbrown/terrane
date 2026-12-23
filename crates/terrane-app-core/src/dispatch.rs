@@ -79,9 +79,8 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
     use Action::*;
     Some(PanelId(match a {
         QuickAdd | Tidy | AddFrame => "graph",
-        Frame | TopView | ToggleProjection | CameraPreset(_) | ReferenceOverlay | Variations => {
-            "viewport"
-        }
+        Frame | TopView | ToggleProjection | CameraPreset(_) | ToggleLayer(_)
+        | ReferenceOverlay | Variations => "viewport",
         Render => "render",
         AddNodeDialog | LibrarySearch => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",

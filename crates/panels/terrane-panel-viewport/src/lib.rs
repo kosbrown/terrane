@@ -6,9 +6,12 @@
 //! camera presets), the Navigate gestures, the number keys and the context menu, renders
 //! through the backend and paints the image with the overlays: the header chips (pinned or
 //! viewed node, display mode, projection, computing badge), the view compass, the captions and
-//! the tool options bar. The camera and the view options are saved in the project settings
-//! (`viewport.camera`, `viewport.view`); a new project opens in the Isometric view. The panel
-//! publishes its state for scripts under `/panels/viewport/...`.
+//! the tool options bar. The Layers chip opens the layer switches (M4 viewport layers: Shape,
+//! Color, Light, Water, Points and curves, Mask overlay, Contour overlay; Alt+1 ... Alt+7); with
+//! the Color layer on, the preview drapes the colour that belongs to the shown height on it. The
+//! camera and the view options are saved in the project settings (`viewport.camera`,
+//! `viewport.view`); a new project opens in the Isometric view with the default layers. The
+//! panel publishes its state for scripts under `/panels/viewport/...`.
 
 pub mod backend;
 pub mod camera_ctrl;
@@ -23,14 +26,14 @@ use std::path::PathBuf;
 
 use egui::{Color32, Key, Pos2, Rect, Sense, Ui, vec2};
 use serde_json::{Value, json};
-use terrane_app_core::action::{self, Action, Tool};
+use terrane_app_core::action::{self, Action, Tool, ViewLayer};
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::{AppState, PANES};
-use terrane_core::graph::PortRef;
+use terrane_core::graph::{NodeId, PortRef};
 use terrane_core::spec::Locality;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -44,12 +47,12 @@ use terrane_ui_kit::widgets::popover::popover;
 use crate::backend::{BackendSlot, BackendStatus, FrameRequest, LightMapState, ViewportImage};
 use crate::camera_ctrl::{Bounds, CameraCtrl, CameraState, PRESET_ANIM_S, Preset, Projection};
 use crate::overlay::{Chip, CompassAction};
-use crate::view_tab::{DisplayMode, ViewOptions};
+use crate::view_tab::{DisplayMode, LayersInfo, ViewOptions};
 
 /// Id of the panel (and the target of forwarded view actions).
 pub const PANEL_ID: PanelId = PanelId("viewport");
 /// Project setting that holds the view options.
-pub const VIEW_SETTINGS_KEY: &str = "viewport.view";
+pub const VIEW_SETTINGS_KEY: &str = terrane_app_core::menus::VIEWPORT_VIEW_KEY;
 
 /// The viewport's camera and look, shared through `AppCtx::ext` (the inspector's View tab edits
 /// `view`; other panels may read the camera).
@@ -113,10 +116,12 @@ impl ViewportPanel {
         &self.view
     }
 
-    /// Set the display mode (unavailable modes are refused).
+    /// Set the display mode (unavailable modes are refused; Albedo, Mask overlay and Contour
+    /// overlay become Lit with their layer, see [`ViewOptions::clamped`]).
     pub fn set_mode(&mut self, m: DisplayMode) -> bool {
         if m.available() {
             self.view.mode = m;
+            self.view = self.view.clamped();
             true
         } else {
             false
@@ -130,7 +135,8 @@ impl ViewportPanel {
     }
 
     /// Pick up a new document: its saved camera and view, else the Isometric view framed when
-    /// the terrain arrives.
+    /// the terrain arrives and the default view (Lit with Shape, Color, Light and Points and
+    /// curves: a template opens coloured in 3D).
     fn sync_document(&mut self, app: &AppState) {
         let key = (app.doc.path.clone(), app.doc.name().to_string());
         let rev = app.doc.revision();
@@ -155,12 +161,11 @@ impl ViewportPanel {
                 self.ctrl.framed = false;
             }
         }
-        if let Some(v) = s
+        self.view = s
             .get(VIEW_SETTINGS_KEY)
             .and_then(|v| serde_json::from_value::<ViewOptions>(v.clone()).ok())
-        {
-            self.view = v.clamped();
-        }
+            .unwrap_or_default()
+            .clamped();
         self.saved_view = Some(self.view);
         self.bounds = None;
     }
@@ -214,12 +219,25 @@ impl ViewportPanel {
                 Some(p) => self.ctrl.preset(p, bounds, aspect, now, dur),
                 None => app.toast(Status::Warning, format!("There is no camera preset {n}.")),
             },
+            Action::ToggleLayer(l) => {
+                self.toggle_layer(*l, app);
+                return;
+            }
             other => app.toast(
                 Status::Info,
                 format!("{}: Not available yet.", other.label()),
             ),
         }
         self.ctrl.framed = true;
+    }
+
+    /// Switch `layer` (the action, Alt+digit); a layer the display mode does not use keeps its
+    /// value and says why.
+    fn toggle_layer(&mut self, layer: ViewLayer, app: &mut AppState) {
+        match self.view.layer_disabled_reason(layer) {
+            Some(reason) => app.toast(Status::Info, reason),
+            None => self.view.set_layer(layer, !self.view.layer(layer)),
+        }
     }
 
     fn header_chips(&self, app: &AppState) -> Vec<Chip> {
@@ -231,6 +249,7 @@ impl ViewportPanel {
                 accent: true,
                 warn: false,
                 button: true,
+                value: None,
             });
         } else if let Some(t) = &target {
             v.push(Chip {
@@ -238,9 +257,14 @@ impl ViewportPanel {
                 accent: false,
                 warn: false,
                 button: false,
+                value: None,
             });
         }
         v.push(Chip::button(self.view.mode.label()));
+        v.push(Chip {
+            value: Some(self.view.layers_text()),
+            ..Chip::button(LAYERS_CHIP)
+        });
         v.push(Chip::button(self.ctrl.camera.projection.label()));
         if let Some(text) = computing_text(app) {
             v.push(Chip {
@@ -248,6 +272,7 @@ impl ViewportPanel {
                 accent: false,
                 warn: true,
                 button: false,
+                value: None,
             });
         }
         if self.status.tiles_total > 0 && self.status.tiles_done < self.status.tiles_total {
@@ -259,6 +284,7 @@ impl ViewportPanel {
                 accent: false,
                 warn: false,
                 button: false,
+                value: None,
             });
         }
         v
@@ -288,9 +314,66 @@ impl ViewportPanel {
             // the caption's "Height a to b m": the terrain's height range on screen
             "height_range": self.bounds.map(|b| [b.min[2], b.max[2]]),
             "backend": serde_json::to_value(s).unwrap_or(Value::Null),
+            "pair": pair_probe(app),
             "busy": s.busy() || self.ctrl.anim.is_some(),
         })
     }
+}
+
+/// Label of the header chip that opens the layer switches.
+pub const LAYERS_CHIP: &str = "Layers";
+/// Width of the Layers pop-over (points).
+const LAYERS_POPOVER_WIDTH: f32 = 280.0;
+
+/// The pair of the last preview request for scripts: `{shape, color, water, choices}` with node
+/// ids and ports (`null` when absent; all `null` with the Color layer off).
+fn pair_probe(app: &AppState) -> Value {
+    let port = |p: &Option<PortRef>| {
+        p.as_ref()
+            .map_or(Value::Null, |p| json!({"node": p.node.0, "port": p.port}))
+    };
+    match app.bridge.view_pair() {
+        Some(pair) => json!({
+            "shape": port(&pair.shape),
+            "color": port(&pair.color),
+            "water": port(&pair.water),
+            "choices": pair
+                .color_choices
+                .iter()
+                .map(|p| json!({"node": p.node.0, "port": p.port}))
+                .collect::<Vec<_>>(),
+        }),
+        None => json!({"shape": null, "color": null, "water": null, "choices": []}),
+    }
+}
+
+/// The captions and choices of the Layers control from the last preview request (design 1.3).
+pub fn layers_info(app: &AppState, view: &ViewOptions) -> LayersInfo {
+    let mut info = LayersInfo {
+        water_note: app.bridge.water_note(&app.doc),
+        ..LayersInfo::default()
+    };
+    let Some(pair) = app.bridge.view_pair() else {
+        return info;
+    };
+    if pair.color_choices.len() >= 2 {
+        info.color_choices = pair
+            .color_choices
+            .iter()
+            .map(|p| (p.node.0, node_label(app, p)))
+            .collect();
+    }
+    if view.layer_shown(ViewLayer::Color) {
+        info.color_note = Some(match &pair.color {
+            Some(c) => format!("Color from {}", node_label(app, c)),
+            None => "No color for this height".into(),
+        });
+    }
+    let viewed = app.bridge.last_viewed();
+    if let Some(shape) = pair.shape.as_ref().filter(|s| Some(*s) != viewed) {
+        info.shape_note = Some(format!("Shape from {}", node_label(app, shape)));
+    }
+    info
 }
 
 /// The world box of the document (before any terrain is shown).
@@ -415,6 +498,7 @@ impl Panel for ViewportPanel {
         let mut slot = cx.ext.remove::<BackendSlot>();
         self.sync_document(cx.app);
         self.sync_view_state(cx, now);
+        self.want_color(cx.app);
         self.update_backend(cx.app, slot.as_mut());
         let f = FrameInfo {
             rect,
@@ -530,6 +614,20 @@ impl ViewportPanel {
             if s.camera != self.ctrl.camera && s.camera.is_valid() {
                 self.ctrl.go_to(s.camera, now, 0.0);
             }
+        }
+    }
+
+    /// Tell the preview whether to bring the paired colour (the Color layer is on and the
+    /// display mode uses it) and which one ("Color from"); ask again when that changes what is
+    /// shown. The height comes from the cache.
+    fn want_color(&mut self, app: &mut AppState) {
+        let on = self.view.layer_shown(ViewLayer::Color);
+        let mut again = app.bridge.set_color_wanted(on, &app.doc);
+        again |= app
+            .bridge
+            .set_color_from(self.view.color_from.map(NodeId), &app.doc);
+        if again {
+            app.schedule_preview(false);
         }
     }
 
@@ -693,7 +791,7 @@ impl ViewportPanel {
     }
 
     /// The header chips: the pinned chip unpins, the display mode chip opens the View popover,
-    /// the projection chip toggles the projection.
+    /// the Layers chip the layer switches, the projection chip toggles the projection.
     fn header_chips_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
         let chips = self.header_chips(app);
         let rs = overlay::chips(
@@ -706,9 +804,19 @@ impl ViewportPanel {
                 app.pinned = None;
                 app.schedule_preview(false);
             } else if c.text == self.view.mode.label() {
+                let info = layers_info(app, &self.view);
                 let _ = popover(r, "View", 280.0, |ui| {
                     let mut v = self.view;
-                    if view_tab::view_tab_ui(ui, &mut v) {
+                    if view_tab::view_tab_ui_with(ui, &mut v, &info) {
+                        self.view = v;
+                    }
+                });
+            } else if c.text == LAYERS_CHIP {
+                let info = layers_info(app, &self.view);
+                let _ = popover(r, LAYERS_CHIP, LAYERS_POPOVER_WIDTH, |ui| {
+                    terrane_ui_kit::theme::controls::section_header(ui, LAYERS_CHIP);
+                    let mut v = self.view;
+                    if view_tab::layers_ui(ui, &mut v, &info) {
                         self.view = v;
                     }
                 });
@@ -848,6 +956,7 @@ impl ViewportPanel {
             view: self.view,
         };
         cx.ext.insert(shared);
+        cx.ext.insert(layers_info(cx.app, &self.view));
         self.shared = Some(shared);
         let mut probe = self.probes(cx.app);
         let (tool_probe, variations_probe) = self.tools.probe(cx.app);
@@ -1498,5 +1607,238 @@ mod tests {
             !core.app().doc.project.graph.nodes.contains_key(&n),
             "deleted from the keyboard"
         );
+    }
+
+    fn alt_key(k: Key) -> Vec<Event> {
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        };
+        // as the script runner sends a chord
+        vec![
+            Event::ModifiersChanged(alt),
+            Event::Key {
+                key: k,
+                physical_key: Some(k),
+                pressed: true,
+                repeat: false,
+                modifiers: alt,
+            },
+            Event::Key {
+                key: k,
+                physical_key: Some(k),
+                pressed: false,
+                repeat: false,
+                modifiers: alt,
+            },
+            Event::ModifiersChanged(Modifiers::NONE),
+        ]
+    }
+
+    /// The probe value of `layer` (`view/layers/<key>`, Water: `view/water`).
+    fn layer_probe(core: &mut AppCore, layer: ViewLayer) -> Value {
+        let p = probe(core);
+        match layer {
+            ViewLayer::Water => p["view"]["water"].clone(),
+            l => p["view"]["layers"][l.key()].clone(),
+        }
+    }
+
+    /// A press and release of the primary button at `at`, one frame each.
+    fn click_at(ctx: &Context, core: &mut AppCore, at: Pos2) {
+        run(ctx, core, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            run(
+                ctx,
+                core,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        run(ctx, core, vec![]);
+    }
+
+    #[test]
+    fn a_new_view_shows_the_default_layers() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        for l in ViewLayer::ALL {
+            assert_eq!(layer_probe(&mut core, l), l.on_by_default(), "{l:?}");
+        }
+        let p = probe(&mut core);
+        assert_eq!(p["view"]["color_from"], Value::Null);
+        assert_eq!(p["pair"]["color"], Value::Null);
+        assert_eq!(p["backend"]["color_res"], Value::Null);
+        // the preview is asked for the colour (Color on in Lit)
+        assert!(core.app().bridge.color_wanted());
+        let chip = HitRegistry::frame(&ctx)
+            .by_label(LAYERS_CHIP)
+            .cloned()
+            .expect("Layers chip");
+        assert_eq!(
+            chip.value.as_deref(),
+            Some("Shape, Color, Light, Points and curves")
+        );
+    }
+
+    #[test]
+    fn alt_digits_switch_the_layers_and_plain_digits_still_move_the_camera() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        let c = viewport_rect(&ctx).center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        let keys = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+        ];
+        let preset = probe(&mut core)["camera"]["preset"].clone();
+        for (l, k) in ViewLayer::ALL.into_iter().zip(keys) {
+            run(&ctx, &mut core, alt_key(k));
+            // the action runs at the end of the frame; the panel takes it in the next one
+            run(&ctx, &mut core, vec![]);
+            run(&ctx, &mut core, vec![]);
+            assert_eq!(layer_probe(&mut core, l), !l.on_by_default(), "{l:?}");
+            assert_eq!(probe(&mut core)["camera"]["preset"], preset, "{l:?}");
+        }
+        // every layer flipped once; a plain digit is a camera preset again
+        run(&ctx, &mut core, key(Key::Num5));
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(probe(&mut core)["camera"]["preset"], "Top");
+        for l in ViewLayer::ALL {
+            assert_eq!(layer_probe(&mut core, l), !l.on_by_default(), "{l:?}");
+        }
+        // Color off: the preview is not asked for the colour
+        assert!(!core.app().bridge.color_wanted());
+    }
+
+    #[test]
+    fn the_layers_chip_opens_the_switches() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let chip = HitRegistry::frame(&ctx)
+            .by_label(LAYERS_CHIP)
+            .cloned()
+            .expect("Layers chip");
+        assert!(
+            HitRegistry::frame(&ctx)
+                .by_label("Points and curves")
+                .is_none()
+        );
+        click_at(&ctx, &mut core, chip.rect.center());
+        let reg = HitRegistry::frame(&ctx);
+        for l in ViewLayer::ALL {
+            let e = reg.by_label(l.label()).unwrap_or_else(|| panic!("{l:?}"));
+            assert_eq!(e.role, HitRole::Toggle, "{l:?}");
+            assert_eq!(e.selected, Some(l.on_by_default()), "{l:?}");
+        }
+        assert!(reg.undersized_targets().is_empty(), "HIG rule 2");
+        // combine: Light off and Contour overlay on, Shape stays on
+        for l in [ViewLayer::Light, ViewLayer::Contours] {
+            let at = HitRegistry::frame(&ctx)
+                .by_label(l.label())
+                .expect("row")
+                .rect
+                .center();
+            click_at(&ctx, &mut core, at);
+        }
+        assert_eq!(layer_probe(&mut core, ViewLayer::Light), false);
+        assert_eq!(layer_probe(&mut core, ViewLayer::Contours), true);
+        assert_eq!(layer_probe(&mut core, ViewLayer::Shape), true);
+        let chip_value = HitRegistry::frame(&ctx)
+            .by_role(HitRole::Button)
+            .into_iter()
+            .find(|e| e.label == LAYERS_CHIP)
+            .and_then(|e| e.value.clone());
+        assert_eq!(
+            chip_value.as_deref(),
+            Some("Shape, Color, Points and curves, Contour overlay")
+        );
+        // the view is saved in the document without an undo step
+        let saved = &core.app().doc.project.settings[VIEW_SETTINGS_KEY];
+        assert_eq!(saved["layers"]["contours"], true);
+        assert!(!core.app().history.can_undo());
+    }
+
+    #[test]
+    fn a_layer_the_mode_does_not_use_keeps_its_value() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.app_mut()
+            .doc
+            .project
+            .settings
+            .insert(VIEW_SETTINGS_KEY.into(), json!({"mode": "height_ramp"}));
+        core.app_mut().doc.path = Some(PathBuf::from("/tmp/ramp.terrane"));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(probe(&mut core)["mode"], "Height ramp");
+        for l in [ViewLayer::Color, ViewLayer::Light] {
+            core.app_mut().queue(Action::ToggleLayer(l));
+            for _ in 0..3 {
+                run(&ctx, &mut core, vec![]);
+            }
+            assert_eq!(layer_probe(&mut core, l), true, "{l:?}");
+        }
+        // the mode does not drape colour: the preview is not asked for it
+        assert!(!core.app().bridge.color_wanted());
+        core.app_mut().queue(Action::ToggleLayer(ViewLayer::Shape));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(layer_probe(&mut core, ViewLayer::Shape), false);
+    }
+
+    #[test]
+    fn a_new_document_resets_the_view() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        core.app_mut().queue(Action::ToggleLayer(ViewLayer::Light));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(layer_probe(&mut core, ViewLayer::Light), false);
+        // another document without a saved view (a template) opens with the default view
+        core.app_mut().doc = terrane_app_core::state::document::Document::default();
+        core.app_mut().doc.path = Some(PathBuf::from("/tmp/other.terrane"));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(layer_probe(&mut core, ViewLayer::Light), true);
+        assert_eq!(probe(&mut core)["mode"], "Lit");
+    }
+
+    #[test]
+    fn the_view_menu_checks_the_layers() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let checked = |core: &AppCore, id: &str| {
+            terrane_app_core::menus::menu_model(core.app(), &Keymap::new())
+                .into_iter()
+                .flat_map(|(_, items)| items)
+                .find_map(|e| match e {
+                    terrane_app_core::menus::MenuEntry::Item(i) if i.id == id => i.checked,
+                    _ => None,
+                })
+        };
+        assert_eq!(checked(&core, "view.layer_light"), Some(true));
+        assert_eq!(checked(&core, "view.layer_mask"), Some(false));
+        core.app_mut().queue(Action::ToggleLayer(ViewLayer::Light));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        assert_eq!(checked(&core, "view.layer_light"), Some(false));
     }
 }

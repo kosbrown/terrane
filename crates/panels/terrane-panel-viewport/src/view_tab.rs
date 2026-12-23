@@ -1,7 +1,10 @@
 //! View tab (plan 4 "Inspector tabs": View = display mode, sun, softness, AO, fog, exaggeration,
 //! water, grid, reference overlay). Owner: A7.
 //!
-//! [`ViewOptions`] is the viewport's look; the panel keeps it in [`crate::ViewState`] (shared
+//! [`ViewOptions`] is the viewport's look: the display mode ("how to shade"), the [`ViewLayers`]
+//! (what to show: shape, colour, light, water, points and curves, overlays; M4 viewport layers,
+//! `docs/dev/m4/viewport-layers-design.md`) and the sun and scene settings. The panel keeps it in
+//! [`crate::ViewState`] (shared
 //! through `AppCtx::ext`, so the inspector's View tab and the viewport's own View popover edit
 //! the same value). [`view_tab_ui`] draws the controls. Water, grid, the tiling preview and the
 //! map look of Flat 2D and the reference overlay switch the renderer features of V2 (the render
@@ -9,6 +12,8 @@
 
 use egui::Ui;
 use serde::{Deserialize, Serialize};
+use terrane_app_core::action::ViewLayer;
+use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::Extensions;
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
@@ -86,9 +91,24 @@ impl DisplayMode {
         true
     }
 
-    /// The modes that can be picked now.
+    /// The modes of the menus. Albedo, Mask overlay and Contour overlay are layer combinations
+    /// now (Lit with Light off, with Mask overlay on, with Contour overlay on): they stay valid
+    /// file values and labels for scripts, but leave the menus.
+    pub const MENU: [DisplayMode; 9] = [
+        DisplayMode::Lit,
+        DisplayMode::HeightRamp,
+        DisplayMode::Topographic,
+        DisplayMode::Slope,
+        DisplayMode::Ao,
+        DisplayMode::Shadow,
+        DisplayMode::Normal,
+        DisplayMode::LodLevels,
+        DisplayMode::Flat2d,
+    ];
+
+    /// The modes that can be picked now (the menu).
     pub fn available_modes() -> Vec<DisplayMode> {
-        Self::ALL.into_iter().filter(|m| m.available()).collect()
+        Self::MENU.into_iter().filter(|m| m.available()).collect()
     }
 
     /// The mode with this label.
@@ -99,11 +119,48 @@ impl DisplayMode {
     }
 }
 
+/// The layers of the viewport (M4): what is shown, each switched on its own. Water is the older
+/// field [`ViewOptions::water`] (kept for old files).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewLayers {
+    /// The heights as 3D relief (off: flat).
+    pub shape: bool,
+    /// The paired colour draped on the terrain (off: the neutral albedo).
+    pub color: bool,
+    /// Sun, sky, AO and shadow maps (off: even light).
+    pub light: bool,
+    /// Viewed points as discs and paths as draped lines.
+    pub points: bool,
+    /// A viewed mask drawn over the terrain.
+    pub mask: bool,
+    /// Contour lines on the terrain.
+    pub contours: bool,
+}
+
+impl Default for ViewLayers {
+    fn default() -> Self {
+        Self {
+            shape: ViewLayer::Shape.on_by_default(),
+            color: ViewLayer::Color.on_by_default(),
+            light: ViewLayer::Light.on_by_default(),
+            points: ViewLayer::Points.on_by_default(),
+            mask: ViewLayer::Mask.on_by_default(),
+            contours: ViewLayer::Contours.on_by_default(),
+        }
+    }
+}
+
 /// The look of the viewport.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewOptions {
     pub mode: DisplayMode,
+    /// What is shown (M4 viewport layers).
+    pub layers: ViewLayers,
+    /// "Color from": the node whose colour is draped when several belong to the shown height
+    /// (`None`: Automatic, the first).
+    pub color_from: Option<u64>,
     /// Bearing towards the sun, degrees (0 north, 90 east).
     pub sun_azimuth_deg: f64,
     /// Sun elevation above the horizon, degrees (1 ... 90).
@@ -134,6 +191,8 @@ impl Default for ViewOptions {
     fn default() -> Self {
         Self {
             mode: DisplayMode::Lit,
+            layers: ViewLayers::default(),
+            color_from: None,
             sun_azimuth_deg: 315.0,
             sun_elevation_deg: 35.0,
             softness_deg: 0.267,
@@ -178,30 +237,209 @@ impl ViewOptions {
             EXAGGERATION_RANGE.1,
             d.exaggeration,
         );
-        if !self.mode.available() {
+        // the three modes that became layer combinations (design 2.2)
+        match self.mode {
+            DisplayMode::Albedo => self.layers.light = false,
+            DisplayMode::MaskOverlay => self.layers.mask = true,
+            DisplayMode::ContourOverlay => self.layers.contours = true,
+            _ => {}
+        }
+        if !DisplayMode::MENU.contains(&self.mode) || !self.mode.available() {
             self.mode = DisplayMode::Lit;
         }
         self
     }
 
-    /// Whether `other` needs new light maps (sun, softness or exaggeration changed).
+    /// Whether `other` needs new light maps (sun, softness or the shown heights changed).
     pub fn light_maps_differ(&self, other: &ViewOptions) -> bool {
         self.sun_azimuth_deg != other.sun_azimuth_deg
             || self.sun_elevation_deg != other.sun_elevation_deg
             || self.softness_deg != other.softness_deg
-            || self.exaggeration != other.exaggeration
+            || self.shown_exaggeration() != other.shown_exaggeration()
     }
+
+    /// The switch value of `layer` (whether or not the display mode uses it).
+    pub fn layer(&self, layer: ViewLayer) -> bool {
+        let l = &self.layers;
+        match layer {
+            ViewLayer::Shape => l.shape,
+            ViewLayer::Color => l.color,
+            ViewLayer::Light => l.light,
+            ViewLayer::Water => self.water,
+            ViewLayer::Points => l.points,
+            ViewLayer::Mask => l.mask,
+            ViewLayer::Contours => l.contours,
+        }
+    }
+
+    /// Set the switch of `layer`.
+    pub fn set_layer(&mut self, layer: ViewLayer, on: bool) {
+        let l = &mut self.layers;
+        match layer {
+            ViewLayer::Shape => l.shape = on,
+            ViewLayer::Color => l.color = on,
+            ViewLayer::Light => l.light = on,
+            ViewLayer::Water => self.water = on,
+            ViewLayer::Points => l.points = on,
+            ViewLayer::Mask => l.mask = on,
+            ViewLayer::Contours => l.contours = on,
+        }
+    }
+
+    /// Why `layer` does nothing in this display mode (design 2.3; the disabled hover text), or
+    /// `None` when the mode uses it.
+    pub fn layer_disabled_reason(&self, layer: ViewLayer) -> Option<&'static str> {
+        let flat = self.mode == DisplayMode::Flat2d;
+        let lit = matches!(
+            self.mode,
+            DisplayMode::Lit
+                | DisplayMode::Albedo
+                | DisplayMode::MaskOverlay
+                | DisplayMode::ContourOverlay
+        );
+        match layer {
+            ViewLayer::Shape if flat => Some("Shape: not in the Flat 2D display mode."),
+            ViewLayer::Color if flat && self.map_look => Some("Color: not with Map look."),
+            ViewLayer::Light if flat && self.map_look => Some("Light: not with Map look."),
+            ViewLayer::Color if !(lit || flat) => {
+                Some("Color: only in the Lit and Flat 2D display modes.")
+            }
+            ViewLayer::Light if !(lit || flat) => {
+                Some("Light: only in the Lit and Flat 2D display modes.")
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `layer` is on and the display mode uses it: what the renderer shows.
+    pub fn layer_shown(&self, layer: ViewLayer) -> bool {
+        self.layer(layer) && self.layer_disabled_reason(layer).is_none()
+    }
+
+    /// The vertical exaggeration of the heights on screen: 0 (flat) with the Shape layer off.
+    pub fn shown_exaggeration(&self) -> f64 {
+        if self.layer_disabled_reason(ViewLayer::Shape).is_none() && !self.layers.shape {
+            0.0
+        } else {
+            self.exaggeration
+        }
+    }
+
+    /// The layers that are on and used, in pop-over order, as one text ("Shape, Color, Light");
+    /// the value of the Layers chip.
+    pub fn layers_text(&self) -> String {
+        let on: Vec<&str> = ViewLayer::ALL
+            .into_iter()
+            .filter(|l| self.layer_shown(*l))
+            .map(ViewLayer::label)
+            .collect();
+        if on.is_empty() {
+            "None".into()
+        } else {
+            on.join(", ")
+        }
+    }
+}
+
+/// What the Layers control shows next to the switches, from the document and the preview (the
+/// viewport puts it into `AppCtx::ext` each frame for the inspector's View tab).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayersInfo {
+    /// The colours that belong to the shown height, (node id, label), when there are 2 or more:
+    /// the "Color from" chooser.
+    pub color_choices: Vec<(u64, String)>,
+    /// The caption under Color: "Color from <node>" or "No color for this height".
+    pub color_note: Option<String>,
+    /// The caption under Shape when a viewed colour is draped: "Shape from <node>".
+    pub shape_note: Option<String>,
+    /// The caption under Water: "Water from <node>".
+    pub water_note: Option<String>,
+}
+
+/// Height of one layer row (HIG targets are at least 24 x 24).
+const LAYER_ROW_HEIGHT: f32 = 28.0;
+/// Width of the "Color from" chooser.
+const COLOR_FROM_WIDTH: f32 = 150.0;
+
+/// The Layers control (design 2.4): one row per layer with its switch and its shortcut, the
+/// "Color from" chooser (2 or more colours) and the captions. A layer the display mode does not
+/// use is disabled with its value kept. Used by the Layers pop-over and the View tab. Returns
+/// true when a value changed.
+pub fn layers_ui(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> bool {
+    let before = *v;
+    let keymap = Keymap::new();
+    for layer in ViewLayer::ALL {
+        let reason = v.layer_disabled_reason(layer);
+        let mut on = v.layer(layer);
+        ui.horizontal(|ui| {
+            ui.set_min_height(LAYER_ROW_HEIGHT);
+            ui.add_enabled_ui(reason.is_none(), |ui| {
+                let r = controls::checkbox(ui, &mut on, layer.label());
+                if let Some(text) = reason {
+                    r.on_disabled_hover_text(text);
+                }
+            });
+            if let Some(keys) = keymap.shortcut_text(layer.action_id()) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    controls::key_cap(ui, &keys);
+                });
+            }
+        });
+        if reason.is_none() {
+            v.set_layer(layer, on);
+        }
+        let note = match layer {
+            ViewLayer::Shape => info.shape_note.as_deref(),
+            ViewLayer::Color => {
+                if v.layer_shown(layer) {
+                    color_from_ui(ui, v, &info.color_choices);
+                }
+                info.color_note.as_deref()
+            }
+            ViewLayer::Water => info.water_note.as_deref(),
+            _ => None,
+        };
+        if let Some(note) = note.filter(|_| v.layer_shown(layer)) {
+            caption(ui, note);
+        }
+    }
+    *v != before
+}
+
+/// The "Color from" chooser: Automatic, then each colour that belongs to the shown height.
+fn color_from_ui(ui: &mut Ui, v: &mut ViewOptions, choices: &[(u64, String)]) {
+    if choices.len() < 2 {
+        return;
+    }
+    let mut labels = vec!["Automatic"];
+    labels.extend(choices.iter().map(|(_, l)| l.as_str()));
+    let mut idx = v
+        .color_from
+        .and_then(|id| choices.iter().position(|(n, _)| *n == id))
+        .map_or(0, |i| i + 1);
+    ui.horizontal(|ui| {
+        ui.add_space(22.0);
+        controls::label(ui, "Color from");
+        ui.add(PopupMenu::new("Color from", &mut idx, &labels).width(COLOR_FROM_WIDTH));
+    });
+    v.color_from = idx
+        .checked_sub(1)
+        .and_then(|i| choices.get(i))
+        .map(|(n, _)| *n);
 }
 
 /// Draw the View tab; returns true when a value changed.
 pub fn view_tab_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
-    view_tab_ui_with(ui, v, None)
+    view_tab_ui_with(ui, v, &LayersInfo::default())
 }
 
-/// [`view_tab_ui`] with the source of the water on screen (HA1): `water_from` is the note
-/// "Water from <node>" shown under the Water switch while it is on.
-pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, water_from: Option<&str>) -> bool {
+/// [`view_tab_ui`] with the captions and choices of the Layers section (`info.water_note`, HA1:
+/// "Water from <node>" under the Water switch while it is on).
+pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> bool {
     let before = *v;
+    controls::section_header(ui, "Layers");
+    layers_ui(ui, v, info);
+    ui.add_space(8.0);
     controls::section_header(ui, "Display");
     let modes = DisplayMode::available_modes();
     let labels: Vec<&str> = modes.iter().map(|m| m.label()).collect();
@@ -248,15 +486,6 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, water_from: Option<&st
         .decimals(2)
         .suffix("\u{d7}"),
     );
-    controls::checkbox(ui, &mut v.water, "Water").on_hover_text(
-        "Shows water on the terrain: a viewed water depth, or the water depth of the node whose \
-         height is viewed.",
-    );
-    if before.water
-        && let Some(note) = water_from
-    {
-        water_note(ui, note);
-    }
     controls::checkbox(ui, &mut v.grid, "Grid").on_hover_text("Draws grid lines on the terrain.");
     controls::checkbox(ui, &mut v.reference, "Reference overlay")
         .on_hover_text("Shows the reference image (Terrain > Reference overlay).");
@@ -273,8 +502,8 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, water_from: Option<&st
     *v != before
 }
 
-/// The secondary caption under the Water switch.
-fn water_note(ui: &mut Ui, note: &str) {
+/// A secondary caption under a layer switch.
+fn caption(ui: &mut Ui, note: &str) {
     let t = terrane_ui_kit::theme::tokens(ui.ctx());
     ui.add(
         egui::Label::new(
@@ -297,6 +526,8 @@ pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
 }
 
 /// [`shared_view_tab_ui`] with the source of the water on screen (see [`view_tab_ui_with`]).
+/// The other captions and choices of the Layers section come from the [`LayersInfo`] the
+/// viewport put into `ext`.
 pub fn shared_view_tab_ui_with(
     ui: &mut Ui,
     ext: &mut Extensions,
@@ -306,8 +537,12 @@ pub fn shared_view_tab_ui_with(
         controls::label(ui, "The viewport is not open.");
         return false;
     };
+    let mut info = ext.get::<LayersInfo>().cloned().unwrap_or_default();
+    if let Some(w) = water_from {
+        info.water_note = Some(w.to_string());
+    }
     let mut v = s.view;
-    if !view_tab_ui_with(ui, &mut v, water_from) {
+    if !view_tab_ui_with(ui, &mut v, &info) {
         return false;
     }
     s.view = v;
@@ -323,7 +558,8 @@ mod tests {
     fn modes_have_labels_and_availability() {
         assert_eq!(DisplayMode::default(), DisplayMode::Lit);
         assert_eq!(DisplayMode::ALL.len(), 12);
-        assert_eq!(DisplayMode::available_modes().len(), 12);
+        assert_eq!(DisplayMode::available_modes().len(), 9);
+        assert_eq!(DisplayMode::available_modes(), DisplayMode::MENU);
         for m in DisplayMode::ALL {
             assert_eq!(DisplayMode::from_label(m.label()), Some(m));
         }
@@ -410,7 +646,11 @@ mod tests {
         };
         let mut h = 0.0;
         crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
-            assert!(!view_tab_ui_with(ui, &mut v, note));
+            let info = LayersInfo {
+                water_note: note.map(str::to_string),
+                ..LayersInfo::default()
+            };
+            assert!(!view_tab_ui_with(ui, &mut v, &info));
             h = ui.min_rect().height();
         });
         let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
@@ -555,5 +795,223 @@ mod tests {
         let after = ext.get::<crate::ViewState>().copied().expect("state");
         assert_eq!(after.view.shadows, !before.view.shadows);
         assert_eq!(after.camera, before.camera);
+    }
+
+    #[test]
+    fn old_modes_load_as_lit_with_their_layer() {
+        let load =
+            |j: serde_json::Value| serde_json::from_value::<ViewOptions>(j).unwrap().clamped();
+        let v = load(serde_json::json!({"mode": "albedo"}));
+        assert_eq!(v.mode, DisplayMode::Lit);
+        assert!(!v.layers.light && v.layers.shape && v.layers.color);
+        let v = load(serde_json::json!({"mode": "mask_overlay"}));
+        assert_eq!(v.mode, DisplayMode::Lit);
+        assert!(v.layers.mask && v.layers.light);
+        let v = load(serde_json::json!({"mode": "contour_overlay"}));
+        assert_eq!(v.mode, DisplayMode::Lit);
+        assert!(v.layers.contours && !v.layers.mask);
+        // a file of HA1 keeps its water, and gets the default layers
+        let v = load(serde_json::json!({"mode": "slope", "water": true}));
+        assert_eq!((v.mode, v.water), (DisplayMode::Slope, true));
+        assert_eq!(v.layers, ViewLayers::default());
+        assert_eq!(v.color_from, None);
+    }
+
+    #[test]
+    fn the_default_view_is_coloured_3d() {
+        let v = ViewOptions::default();
+        assert_eq!(v.mode, DisplayMode::Lit);
+        let on: Vec<ViewLayer> = ViewLayer::ALL
+            .into_iter()
+            .filter(|l| v.layer_shown(*l))
+            .collect();
+        assert_eq!(
+            on,
+            [
+                ViewLayer::Shape,
+                ViewLayer::Color,
+                ViewLayer::Light,
+                ViewLayer::Points
+            ]
+        );
+        assert_eq!(v.layers_text(), "Shape, Color, Light, Points and curves");
+        assert_eq!(v.shown_exaggeration(), 1.0);
+        // clamped keeps the layers
+        let mut w = v;
+        w.layers.contours = true;
+        w.color_from = Some(7);
+        assert_eq!(w.clamped(), w);
+        let j = serde_json::to_value(w).unwrap();
+        assert_eq!(j["layers"]["contours"], true);
+        assert_eq!(j["color_from"], 7);
+    }
+
+    #[test]
+    fn layers_follow_the_display_mode() {
+        let mut v = ViewOptions::default();
+        for mode in [
+            DisplayMode::HeightRamp,
+            DisplayMode::Slope,
+            DisplayMode::Normal,
+            DisplayMode::Topographic,
+            DisplayMode::Ao,
+            DisplayMode::Shadow,
+            DisplayMode::LodLevels,
+        ] {
+            v.mode = mode;
+            assert!(v.layer_shown(ViewLayer::Shape), "{mode:?}");
+            for l in [ViewLayer::Color, ViewLayer::Light] {
+                assert!(v.layer(l) && !v.layer_shown(l), "{mode:?} {l:?}");
+                assert!(v.layer_disabled_reason(l).is_some());
+            }
+        }
+        v.mode = DisplayMode::Flat2d;
+        assert!(!v.layer_shown(ViewLayer::Shape));
+        assert!(v.layer_shown(ViewLayer::Color) && v.layer_shown(ViewLayer::Light));
+        v.map_look = true;
+        assert!(!v.layer_shown(ViewLayer::Color) && !v.layer_shown(ViewLayer::Light));
+        // Shape off flattens only where Shape applies
+        v.layers.shape = false;
+        assert_eq!(v.shown_exaggeration(), 1.0);
+        v.mode = DisplayMode::Lit;
+        assert_eq!(v.shown_exaggeration(), 0.0);
+        assert!(v.light_maps_differ(&ViewOptions::default()));
+        // water, points and the overlays apply in every mode
+        for mode in DisplayMode::MENU {
+            v.mode = mode;
+            for l in [
+                ViewLayer::Water,
+                ViewLayer::Points,
+                ViewLayer::Mask,
+                ViewLayer::Contours,
+            ] {
+                assert!(v.layer_disabled_reason(l).is_none(), "{mode:?} {l:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_layer_switches_on_its_own() {
+        for l in ViewLayer::ALL {
+            let mut v = ViewOptions::default();
+            let before = v;
+            v.set_layer(l, !v.layer(l));
+            assert_eq!(v.layer(l), !before.layer(l), "{l:?}");
+            for other in ViewLayer::ALL.into_iter().filter(|o| *o != l) {
+                assert_eq!(v.layer(other), before.layer(other), "{l:?} {other:?}");
+            }
+        }
+    }
+
+    /// The layer switches of [`layers_ui`] in mode `mode` after clicking `label`.
+    fn click_in_layers(mode: DisplayMode, label: &str, info: &LayersInfo) -> ViewOptions {
+        use egui::{Event, PointerButton, RawInput};
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions {
+            mode,
+            ..ViewOptions::default()
+        };
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            layers_ui(ui, &mut v, info);
+        });
+        let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        assert!(reg.undersized_targets().is_empty(), "HIG rule 2");
+        let at = reg
+            .by_label(label)
+            .unwrap_or_else(|| panic!("{label}"))
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+            vec![],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                layers_ui(ui, &mut v, info);
+            });
+        }
+        v
+    }
+
+    #[test]
+    fn each_layer_row_flips_its_switch() {
+        let none = LayersInfo::default();
+        for l in ViewLayer::ALL {
+            let v = click_in_layers(DisplayMode::Lit, l.label(), &none);
+            assert_eq!(v.layer(l), !l.on_by_default(), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn disabled_rows_keep_their_value() {
+        let none = LayersInfo::default();
+        for l in [ViewLayer::Color, ViewLayer::Light] {
+            let v = click_in_layers(DisplayMode::HeightRamp, l.label(), &none);
+            assert!(v.layer(l), "{l:?}");
+        }
+        let v = click_in_layers(DisplayMode::Flat2d, "Shape", &none);
+        assert!(v.layers.shape);
+    }
+
+    #[test]
+    fn the_colour_chooser_shows_only_with_two_choices() {
+        let ctx = egui::Context::default();
+        let draw = |info: &LayersInfo| {
+            let mut v = ViewOptions::default();
+            crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                assert!(!layers_ui(ui, &mut v, info));
+            });
+            terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+                .by_label("Color from")
+                .is_some()
+        };
+        let one = LayersInfo {
+            color_choices: vec![(3, "Output".into())],
+            ..LayersInfo::default()
+        };
+        assert!(!draw(&one));
+        let two = LayersInfo {
+            color_choices: vec![(3, "Output".into()), (4, "Output 2".into())],
+            ..LayersInfo::default()
+        };
+        assert!(draw(&two));
+    }
+
+    #[test]
+    fn the_layers_draw_in_both_themes() {
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            let theme = if dark {
+                terrane_ui_kit::theme::Theme::dark()
+            } else {
+                terrane_ui_kit::theme::Theme::light()
+            };
+            theme.apply(&ctx);
+            let mut v = ViewOptions::default();
+            let info = LayersInfo {
+                color_note: Some("Color from Palette Map".into()),
+                ..LayersInfo::default()
+            };
+            crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                layers_ui(ui, &mut v, &info);
+            });
+            let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+            for l in ViewLayer::ALL {
+                let e = reg.by_label(l.label()).unwrap_or_else(|| panic!("{l:?}"));
+                assert_eq!(e.selected, Some(l.on_by_default()), "{l:?}");
+            }
+            assert!(reg.undersized_targets().is_empty());
+        }
     }
 }

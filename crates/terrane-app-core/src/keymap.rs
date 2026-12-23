@@ -86,7 +86,7 @@ pub enum Scope {
     Global,
     /// Not while a text field has focus.
     NotTyping,
-    /// Only in this pane, and not while typing.
+    /// Only in this pane; a plain key not while typing (a chord with Ctrl or Alt also then).
     Pane(&'static str),
 }
 
@@ -151,6 +151,13 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("G", "tool.region"),
     ("Ctrl+E", "graph.bypass"),
     ("Ctrl+P", "graph.pin"),
+    ("Alt+1", "view.layer_shape"),
+    ("Alt+2", "view.layer_color"),
+    ("Alt+3", "view.layer_light"),
+    ("Alt+4", "view.layer_water"),
+    ("Alt+5", "view.layer_points"),
+    ("Alt+6", "view.layer_mask"),
+    ("Alt+7", "view.layer_contours"),
 ];
 
 /// The keymap.
@@ -168,6 +175,10 @@ impl Default for Keymap {
 fn scope_of(chord: &Chord, action: &str) -> Scope {
     if action == "graph.quick_add" {
         return Scope::Pane("editor");
+    }
+    if crate::action::ViewLayer::from_action_id(action).is_some() {
+        // the layer keys act over the viewport, as its camera digits
+        return Scope::Pane("viewport");
     }
     let function_key = matches!(
         chord.key,
@@ -210,7 +221,9 @@ impl Keymap {
                     && match b.scope {
                         Scope::Global => true,
                         Scope::NotTyping => !cx.typing,
-                        Scope::Pane(p) => !cx.typing && cx.pane == Some(p),
+                        // a chord with Ctrl or Alt never types, so it also acts while a
+                        // widget has the keyboard
+                        Scope::Pane(p) => (!cx.typing || !b.chord.is_plain()) && cx.pane == Some(p),
                     }
             })
             .map(|b| b.action)
@@ -333,6 +346,33 @@ mod tests {
             repeat: false,
             modifiers: m,
         }
+    }
+
+    #[test]
+    fn layer_keys_act_over_the_viewport_only() {
+        let k = Keymap::new();
+        let alt = Modifiers::ALT;
+        let over = |pane, typing| KeyContext {
+            typing,
+            pane: Some(pane),
+        };
+        assert_eq!(
+            k.actions_for(&[key(Key::Num2, alt)], over("viewport", false)),
+            vec!["view.layer_color"]
+        );
+        // a focused button (egui counts it as wanting the keyboard) does not stop a chord
+        assert_eq!(
+            k.actions_for(&[key(Key::Num7, alt)], over("viewport", true)),
+            vec!["view.layer_contours"]
+        );
+        assert!(
+            k.actions_for(&[key(Key::Num2, alt)], over("editor", false))
+                .is_empty()
+        );
+        assert_eq!(
+            k.shortcut_text("view.layer_shape").as_deref(),
+            Some("Alt+1")
+        );
     }
 
     #[test]
