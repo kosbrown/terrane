@@ -647,18 +647,18 @@ Tolerance targets against the CPU reference, confirmed or changed in writing by 
 
 **Which nodes get kernels**
 
-| Order | Node or kernel | Why | Set | Speed-up (estimate, not measured) |
+| Order | Node or kernel | Why | Set | Speed-up at 4096 px: measured GTX 1060 / AMD iGPU (rows 1-4); estimate (rows 5-8) |
 |---|---|---|---|---|
-| 1 | Noise (fBm, ridged, billow, cellular distance, warp) | source, no upload, heavy per pixel | v1 (GP3) | 5-20x |
-| 2 | Blur (separable Gaussian) | used in many graphs | v1 (GP4a) | 2-6x at 2K and above |
-| 3 | Thermal Erosion, tile phase only | Jacobi iterations with no transfer between them | v1, third on the cut list (GP4b) | 3-10x for the tile phase; no gain at or below S |
-| 4 | Occlusion (horizon scan) | 1-3 CPU minutes at 8K (estimate) | v1, first on the cut list (GP5) | 20-60x |
-| 5 | Hydraulic Erosion tile phase: guided incision and thermal steps | Jacobi; the droplet step stays on the CPU between them | later (GP7) | 2-4x for the tile phase |
-| 6 | Snow Cover relaxation, Wind Sand avalanche and ripples | Jacobi, shares the thermal WGSL | later (GP7) | 5-20x |
-| 7 | Light Bake and Sun Shadow | reuse the horizon kernel; the shadow becomes a per-pixel march | later (GP8) | 10-40x |
+| 1 | Noise (fBm, ridged, billow, cellular distance, warp) | source, no upload, heavy per pixel | v1 (GP3) | 2.17x / 0.80x (planned estimate 5-20x) |
+| 2 | Blur (separable Gaussian) | used in many graphs | v1 (GP4a) | 0.73x / 0.33x, slower than the CPU (planned estimate 2-6x) |
+| 3 | Thermal Erosion, tile phase only | Jacobi iterations with no transfer between them | v1, third on the cut list (GP4b) | 1.68x / 1.56x for the tile phase (planned estimate 3-10x); no gain at or below S |
+| 4 | Occlusion (horizon scan) | 1-3 CPU minutes at 8K (estimate) | v1, first on the cut list (GP5) | 5.31x / 2.32x (planned estimate 20-60x) |
+| 5 | Hydraulic Erosion tile phase: guided incision and thermal steps | Jacobi; the droplet step stays on the CPU between them | later (GP7) | estimate: 2-4x for the tile phase |
+| 6 | Snow Cover relaxation, Wind Sand avalanche and ripples | Jacobi, shares the thermal WGSL | later (GP7) | estimate: 5-20x |
+| 7 | Light Bake and Sun Shadow | reuse the horizon kernel; the shadow becomes a per-pixel march | later (GP8) | estimate: 10-40x |
 | 8 | Landform sources; fused Pointwise chains, colour maps and resampling kept on the GPU without readback; `prepare` of Jacobi simulations | need a WGSL chain generator, lazy readback, and an answer to the structure rule | later, no package yet | unknown |
 
-The speed-up column is a guess for a mid-range discrete GPU against 4 CPU threads, transfer included. On integrated GPUs noise and blur may show no gain; the Auto rule then keeps them on the CPU.
+Rows 1-4 are measured: one user run of `terrane gpu bench` (2026-12-23, development build) on an NVIDIA GTX 1060 and the AMD Radeon iGPU of a Ryzen 7 7800X3D, against the CPU with 15 threads, transfer included ([`docs/dev/m4/gpu-real/report.md`](dev/m4/gpu-real/report.md)). They are below the planned guesses, which assumed 4 CPU threads; Blur is slower on the GPU on both cards and Noise on the iGPU, so "Auto after benchmark" should keep them on the CPU there (its choice on these cards was not checked). Rows 5-8 are still guesses for a mid-range discrete GPU against 4 CPU threads. One card per vendor was measured; other cards will differ.
 
 **Effect on a whole graph in v1 (estimate).** A graph of noise and blur without a simulation: 3-10x in the preview above 2K. A graph ruled by Hydraulic Erosion: **no gain in v1** in the preview (the solve is `prepare`, on the CPU), and a small gain in large builds from the noise, blur, thermal and occlusion tiles; 1.2-2x for its tile phase only after GP7.
 

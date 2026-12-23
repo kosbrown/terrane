@@ -232,10 +232,20 @@ The benchmark stores a calibration, so the build setting "Auto after benchmark" 
 from then on. After a driver update, run it again.
 
 **Not tested on real hardware by the project:** the dev machine has no GPU, so every GPU test of
-the build pipeline ran on lavapipe (software Vulkan), and no GPU speed figure is in
-`docs/perf/final`. One user run on two real cards (an NVIDIA and an AMD integrated GPU) passed the
+the build pipeline ran on lavapipe (software Vulkan). The only GPU speed figures come from
+one user run (also in `docs/perf/final`): two real cards (an NVIDIA and an AMD integrated GPU) passed the
 self-test and the full benchmark ([`docs/dev/m4/gpu-real/report.md`](docs/dev/m4/gpu-real/report.md));
-it was a development build and is not a release speed figure. Not tested at all: a GPU build
+it was a development build, so these are not release speed figures. Measured speed-up of the GPU against
+the CPU (15 threads of a Ryzen 7 7800X3D) at 4096 px, transfer included:
+
+| Kernel | NVIDIA GTX 1060 | AMD Radeon iGPU |
+|---|---:|---:|
+| Occlusion | 5.31x | 2.32x |
+| Noise | 2.17x | 0.80x (slower) |
+| Thermal Erosion | 1.68x | 1.56x |
+| Blur | 0.73x (slower) | 0.33x (slower) |
+
+One card per vendor; other cards and CPUs will differ. Not tested at all: a GPU build
 started from the app's Build tab, GPU memory pressure and device loss on real drivers, and more
 than one card model per vendor.
 
