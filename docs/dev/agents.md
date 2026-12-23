@@ -52,8 +52,11 @@ tools/agent-env.sh <ID> gpu -- cargo test -p terrane-gpu -- --test-threads=1   #
 | `app` | `target-app/` | terrane-view, terrane-app, anything with eframe or kittest | `target-app.lock` (flock) |
 | `gpu` | `target-gpu/` | `-p terrane-gpu -p terrane-gpu-kernels -p terrane-testkit-gpu`, full `terrane-cli` (feature `gpu`) | `target-gpu.lock` (flock) |
 
-Never create other target directories. `app` and `gpu` also export
-`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` (when unset) and `LP_NUM_THREADS=2`.
+Never create other target directories. `app` and `gpu` also export `VK_ICD_FILENAMES` (when unset)
+and `LP_NUM_THREADS=2`. `VK_ICD_FILENAMES` is the lavapipe file that `tools/lavapipe-icd.sh` finds:
+`lvp_icd.json` (Debian, Ubuntu) or `lvp_icd.<arch>.json` (Fedora, Bazzite), in
+`/usr/share/vulkan/icd.d` or `/etc/vulkan/icd.d`. On a new checkout, run `cargo fetch` before the
+GPU tests: the placement test runs `cargo tree --offline` and fails when crates are not downloaded.
 Anything that opens a window runs under `xvfb-run -a`.
 
 Profiles (root `Cargo.toml`): dev `opt-level = 1`, `debug = "line-tables-only"`; all dependencies

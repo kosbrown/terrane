@@ -19,9 +19,13 @@
 #
 # Exported: CARGO_TARGET_DIR, CARGO_BUILD_JOBS (TERRANE_JOBS, default 3), TERRANE_PACKAGE,
 # TERRANE_TARGET_KIND, TERRANE_LOCK (app/gpu only), LP_NUM_THREADS=2, and for app/gpu, when no
-# VK_ICD_FILENAMES is set and lavapipe is installed, VK_ICD_FILENAMES=<lavapipe icd>.
+# VK_ICD_FILENAMES is set and lavapipe is installed, VK_ICD_FILENAMES=<lavapipe icd>
+# (tools/lavapipe-icd.sh finds it under its Debian or Fedora name).
 # Defined when sourced: tcargo (cargo under the lock of the target kind).
 # The lock wait is TERRANE_LOCK_WAIT seconds (default 3600); 0 means fail at once.
+
+# lavapipe_icd: the lavapipe ICD file under its Debian or Fedora name.
+. "$(dirname "${BASH_SOURCE[0]}")/lavapipe-icd.sh"
 
 _terrane_usage() {
     echo "usage: source tools/agent-env.sh <package> [headless|app|gpu]" >&2
@@ -58,8 +62,8 @@ _terrane_setup() {
         app|gpu)
             export CARGO_TARGET_DIR="$root/target-$kind"
             export TERRANE_LOCK="$root/target-$kind.lock"
-            local icd=/usr/share/vulkan/icd.d/lvp_icd.json
-            if [ -z "${VK_ICD_FILENAMES:-}" ] && [ -f "$icd" ]; then
+            local icd
+            if [ -z "${VK_ICD_FILENAMES:-}" ] && icd="$(lavapipe_icd)"; then
                 export VK_ICD_FILENAMES="$icd"
             fi
             ;;

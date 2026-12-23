@@ -31,8 +31,8 @@ done
 [ -x "$bin" ] || { echo "gpu-bench smoke: no binary at $bin (build terrane-cli with the gpu feature)" >&2; exit 2; }
 [ -n "$out" ] || out="$(mktemp -d)"
 mkdir -p "$out"
-lavapipe=/usr/share/vulkan/icd.d/lvp_icd.json
-export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$lavapipe}"
+. "$root/tools/lavapipe-icd.sh"
+export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
 export TERRANE_GPU_STORE="$out/store"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 fail=0

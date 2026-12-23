@@ -50,7 +50,8 @@ fi
 if [ "$tier" = b ] || [ "$tier" = all ]; then
     "$root/tools/agent-env.sh" A0 app -- cargo build "${cargo_flags[@]}"
     bin="$root/target-app/$( [ "$profile" = release ] && echo release || echo debug )/terrane-app"
-    export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
+    . "$root/tools/lavapipe-icd.sh"
+    export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
     xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24")
 
