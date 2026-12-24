@@ -101,6 +101,33 @@ Fit, Width and Transform), and the app puts them on a new path node. SVG text, f
 gradients and images are not paths. The action needs an SVG file; anything else is a parameter
 error. From the command line: `terrane eval <project> --action "<label>:make_paths" --out <dir>`.
 
+## Import heightmap command
+
+File > Import heightmap... (Ctrl+Shift+I, also the Welcome sheet's "Import heightmap" button)
+opens the file browser with the filters Height images and Meshes. The chosen file is read once
+for its facts (`probe::probe_file`: kind, size in pixels, bits, the range of a float file, a
+raw file's sidecar), then:
+
+- **New document** (always from the Welcome sheet; from the menu when the open document is
+  empty, or when the user picks it in the sheet): a starter document with Import, Palette Map
+  (Natural, World range) and the height and colour Outputs, in the Imported Heightmap template's
+  frames. The world is the image at 8 m per pixel (a sidecar's pixel size wins), each edge kept
+  between 1,024 and 65,536 m with the aspect kept; Low is 0 m and High is 10 % of the longer
+  edge, rounded to 50 m, between 200 and 4,000 m. Float files (EXR, float TIFF, r32) use
+  "Values are metres" with Low and High at the file's lowest and highest value. The world
+  height range equals Low to High.
+- **Add to this document**: an Import node wired to a free height Output, else to a new one,
+  as one undo step ("Import <file>"). Low and High take the document's height range.
+
+Afterwards the Import node is selected, its **Import settings** (Pixel size, Width, Depth, Low,
+High and the 8-bit notice) are outlined, and the viewport shows the height Output with the
+Color layer on. In a starter document Low and High also set the world height range (one undo
+step). The **Refine** chips (Blur, Surface Style, Hydraulic Erosion, Thermal Erosion, Palette
+Map) insert a ready-wired node after the imported height, always in that order whatever order
+they are clicked; Palette Map takes its Flow from Hydraulic Erosion. A chip of a node that is
+there already shows "Added" and selects it. Scripts use `file.import_path {path, into}`
+(`into`: `new`, `add` or `ask`) and read `/panels/import` and `/panels/inspector/refine`.
+
 ## Speed
 
 1024 x 1024 pixels of 8 m, the fixture files, test build (dev profile), shared 4-core machine

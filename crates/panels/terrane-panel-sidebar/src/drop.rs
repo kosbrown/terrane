@@ -1,15 +1,19 @@
 //! File drop on the window (plan 4 "File drop"): a `.terrane` file opens, a `.tpal.json` file
-//! adds its palettes to the document's library (one undo step), an image or a mesh creates an
-//! Import node with the file set. Files are read on the IO threads, never on the UI thread.
+//! adds its palettes to the document's library (one undo step), an image or a mesh goes to the
+//! Import heightmap command (`file.import_path`): one file on an empty document makes a starter
+//! document, otherwise each file becomes a wired Import node in the open document (no sheet: a
+//! drop on a document means "add it here"). Files are read on the IO threads, never on the UI
+//! thread. Drop and the import file browser accept the same files (the Import pack's lists).
 
 use std::path::{Path, PathBuf};
 
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::import::{IMAGE_EXTENSIONS, ImportInto, MESH_EXTENSIONS};
 use terrane_app_core::state::AppState;
 use terrane_color::palette::{Palette, from_tpal_json};
 use terrane_core::eval::threads::IoTicket;
-use terrane_core::params::{ParamKind, ParamValue};
+use terrane_core::params::ParamKind;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::tokens::Status;
 
@@ -27,13 +31,6 @@ pub enum DropKind {
     /// Anything else.
     Other,
 }
-
-/// Image extensions an Import node reads.
-pub const IMAGE_EXTS: [&str; 10] = [
-    "png", "jpg", "jpeg", "webp", "tif", "tiff", "exr", "r16", "r32", "raw",
-];
-/// Mesh extensions an Import node reads.
-pub const MESH_EXTS: [&str; 3] = ["obj", "ply", "stl"];
 
 /// The largest palette file read (bytes).
 pub const MAX_PALETTE_BYTES: u64 = 32 << 20;
@@ -53,9 +50,9 @@ pub fn classify(path: &Path) -> DropKind {
         .unwrap_or_default();
     if ext == "terrane" {
         DropKind::Project
-    } else if IMAGE_EXTS.contains(&ext.as_str()) {
+    } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
         DropKind::Image
-    } else if MESH_EXTS.contains(&ext.as_str()) {
+    } else if MESH_EXTENSIONS.contains(&ext.as_str()) {
         DropKind::Mesh
     } else {
         DropKind::Other
@@ -129,6 +126,16 @@ impl DropHandler {
     pub fn handle(&mut self, app: &mut AppState, paths: &[PathBuf]) {
         self.last.clear();
         let mut opened = false;
+        let imports = paths
+            .iter()
+            .filter(|p| matches!(classify(p), DropKind::Image | DropKind::Mesh))
+            .count();
+        // one file on an empty document makes a starter document; else each file is added
+        let into = if imports == 1 && crate::import_flow::is_empty(app) {
+            ImportInto::New
+        } else {
+            ImportInto::Add
+        };
         for p in paths {
             let name = p
                 .file_name()
@@ -157,25 +164,11 @@ impl DropHandler {
                     None => "failed",
                 },
                 DropKind::Image | DropKind::Mesh => match import_spec(app) {
-                    Some(spec) => {
-                        let reg = app.registry().clone();
-                        let mut plan = crate::library::plan_insert(
-                            &app.doc.project.graph,
-                            &reg,
-                            spec,
-                            None,
-                            None,
-                        );
-                        if let Some(param) = file_param(spec) {
-                            plan.tx.push(Edit::SetParam {
-                                node: plan.id,
-                                param: param.to_string(),
-                                value: Some(ParamValue::FilePath(p.display().to_string())),
-                            });
-                        }
-                        plan.tx.label = format!("Import {name}");
-                        app.queue(Action::Apply(plan.tx));
-                        app.queue(Action::Select(vec![plan.id]));
+                    Some(_) => {
+                        app.queue(Action::ImportPath {
+                            path: p.clone(),
+                            into,
+                        });
                         "import"
                     }
                     None => {
@@ -254,6 +247,15 @@ mod tests {
         assert_eq!(classify(Path::new("h.PNG")), DropKind::Image);
         assert_eq!(classify(Path::new("h.r16")), DropKind::Image);
         assert_eq!(classify(Path::new("m.obj")), DropKind::Mesh);
+        // the files the Import node reads besides the old list
+        assert_eq!(classify(Path::new("d.svg")), DropKind::Image);
+        assert_eq!(classify(Path::new("m.gltf")), DropKind::Mesh);
+        assert_eq!(classify(Path::new("m.GLB")), DropKind::Mesh);
+        assert_eq!(
+            classify(Path::new("m.ply")),
+            DropKind::Other,
+            "not read by Import"
+        );
         assert_eq!(classify(Path::new("noext")), DropKind::Other);
         assert_eq!(hover_text(&[]), "Drop to open");
         assert_eq!(
@@ -265,7 +267,7 @@ mod tests {
             "Drop to add the palettes"
         );
         assert_eq!(
-            hover_text(&[PathBuf::from("a.png"), PathBuf::from("m.ply")]),
+            hover_text(&[PathBuf::from("a.png"), PathBuf::from("m.stl")]),
             "Drop to import"
         );
         assert_eq!(
@@ -300,6 +302,37 @@ mod tests {
             reg.iter().any(|n| file_param(n.spec()).is_some()),
             "a fixture node has a file path"
         );
+    }
+
+    #[test]
+    fn one_image_on_an_empty_document_makes_a_new_document_else_it_is_added() {
+        let mut r = Registry::new();
+        terrane_pack_import::register(&mut r);
+        let mut a = AppState::new(Arc::new(r));
+        let mut h = DropHandler::default();
+        let into_of = |a: &mut AppState| {
+            a.take_queue()
+                .into_iter()
+                .filter_map(|q| match q {
+                    Action::ImportPath { into, .. } => Some(into),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        h.handle(&mut a, &[PathBuf::from("/maps/h.png")]);
+        assert_eq!(into_of(&mut a), [ImportInto::New]);
+        h.handle(
+            &mut a,
+            &[PathBuf::from("/maps/a.png"), PathBuf::from("/maps/m.glb")],
+        );
+        assert_eq!(into_of(&mut a), [ImportInto::Add, ImportInto::Add]);
+        a.doc
+            .project
+            .graph
+            .add_node(terrane_core::graph::NodeDoc::new("x"));
+        h.handle(&mut a, &[PathBuf::from("/maps/h.svg")]);
+        assert_eq!(into_of(&mut a), [ImportInto::Add]);
+        assert_eq!(h.last, [("h.svg".to_string(), "import")]);
     }
 
     #[test]

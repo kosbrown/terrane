@@ -14,6 +14,9 @@ workspace = true
 terrane-core.workspace = true
 terrane-color.workspace = true
 terrane-ui-kit.workspace = true
+# the Import heightmap command reads file facts with the Import pack's probe (M4 guide)
+terrane-pack-import.workspace = true
+glam.workspace = true
 egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true

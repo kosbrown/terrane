@@ -246,6 +246,24 @@ mod tests {
         assert_eq!(version_in_manifest("[package]\nversion = \"1\"\n"), None);
     }
 
+    /// The names of this command (its flags and files) have an approved row in `docs/names.md`
+    /// (the user approved all M4 names, `docs/dev/m4/names-approval.md`).
+    #[test]
+    fn the_package_names_are_approved_in_names_md() {
+        let names = fs::read_to_string(crate::root().join("docs/names.md")).unwrap();
+        let row = names
+            .lines()
+            .find(|l| l.starts_with("| Linux package (new) |"))
+            .expect("docs/names.md has the Linux package row");
+        for flag in ["--no-build", "--out", "--third-party", "--uninstall"] {
+            assert!(row.contains(&format!("`{flag}`")), "row names {flag}");
+        }
+        assert!(
+            row.trim_end().ends_with("| approved |"),
+            "row is approved: {row}"
+        );
+    }
+
     #[test]
     fn the_real_workspace_has_a_version() {
         assert!(!workspace_version(&crate::root()).unwrap().is_empty());

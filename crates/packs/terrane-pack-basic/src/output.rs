@@ -10,7 +10,7 @@
 //! | `name` | text | base file name (letters, digits, `-`, `_`, `.`, no path) |
 //! | `format` | enum | `png`, `webp`, `tiff`, `exr`, `raw`, `obj`, `ply_mesh`, `csv`, `ply_points`, `glb` |
 //! | `depth` | enum | `u8`, `u16`, `f16`, `f32` |
-//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map), `adaptive_mesh` (Adaptive mesh), `usd_scene` (USD scene) |
+//! | `layout` | enum | `single`, `tiles`, `splat` (Splat RGBA), `normal_map` (Normal map), `adaptive_mesh` (Adaptive mesh), `usd_scene` (USD scene), `tempestarium` (Tempestarium) |
 //! | `tile_size` | int | 16 ..= 16384 pixels (2^n + 1 sizes allowed) |
 //! | `shared_edge` | bool | neighbouring tiles share their edge row and column |
 //! | `y_up` | bool | tile row 0 is the southern row |
@@ -30,7 +30,10 @@
 //! `terrane_core::build::export_mesh` (HL10), the USD scene layout with
 //! `terrane_core::build::export_usd` (HL25): the adaptive mesh of Height, the colour wired into
 //! Color as its texture, the points wired into Points and the curves wired into the variadic
-//! `curves` input, in one `.usda` file.
+//! `curves` input, in one `.usda` file. The Tempestarium layout (X1) is written with
+//! `terrane_core::build::export_tempestarium`: the heightmap and settings files that
+//! Tempestarium's "Your own world" panel reads (plan 5.1), with fixed file names; its range
+//! warnings become Build notices.
 //!
 //! [`ExportSettings::problems`] lists combinations that cannot be written (for example a WebP
 //! height, or tiles of a mesh); the node shows them as notices and the build refuses them.
@@ -108,7 +111,8 @@ choice_enum!(
 );
 
 choice_enum!(
-    /// One file, a tile set, a splat map, a normal map, an adaptive mesh or a USD scene.
+    /// One file, a tile set, a splat map, a normal map, an adaptive mesh, a USD scene or the
+    /// files of Tempestarium.
     Layout, LAYOUTS {
         Single = "single" / "Single file",
         Tiles = "tiles" / "Tiles",
@@ -116,6 +120,7 @@ choice_enum!(
         NormalMap = "normal_map" / "Normal map",
         AdaptiveMesh = "adaptive_mesh" / "Adaptive mesh",
         UsdScene = "usd_scene" / "USD scene",
+        Tempestarium = "tempestarium" / "Tempestarium",
     }
 );
 
@@ -204,6 +209,13 @@ const NOT_USD_SCENE: Cond = Cond::IsNot {
     param: "layout",
     value: CondValue::Enum("usd_scene"),
 };
+const NOT_TEMPESTARIUM: Cond = Cond::IsNot {
+    param: "layout",
+    value: CondValue::Enum("tempestarium"),
+};
+/// Layouts whose files have a format and a name of their own (not a `.usda` scene or the fixed
+/// Tempestarium files).
+const OWN_FORMAT: Cond = Cond::All(&[NOT_USD_SCENE, NOT_TEMPESTARIUM]);
 /// Layouts that mesh the height adaptively.
 const MESHED: Cond = Cond::Any(&[ADAPTIVE_MESH, USD_SCENE]);
 /// Largest vertical error of an adaptive mesh in metres (a whole mountain range).
@@ -237,6 +249,7 @@ static PARAMS: &[ParamSpec] = &[
     .ui(UiHint::Segmented)
     .help("Which input the build writes to a file."),
     ParamSpec::new("name", "Name", ParamKind::Text)
+        .visible_when(NOT_TEMPESTARIUM)
         .help("The base name of the files. Letters, digits, dashes, dots and underscores."),
     ParamSpec::new(
         "format",
@@ -247,7 +260,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .visible_when(NOT_USD_SCENE)
+    .visible_when(OWN_FORMAT)
     .help("The file type. PNG, TIFF, OpenEXR and RAW suit heights and masks. WebP suits colours and masks. OBJ and PLY mesh write the height as a 3D surface. GLB mesh writes an adaptive mesh for game engines and 3D programs. CSV and PLY points write points."),
     ParamSpec::new(
         "depth",
@@ -257,6 +270,7 @@ static PARAMS: &[ParamSpec] = &[
             default: "u16",
         },
     )
+    .visible_when(NOT_TEMPESTARIUM)
     .help("Bits per value. 16-bit is good for heights. 8-bit is enough for colours and masks."),
     ParamSpec::new(
         "layout",
@@ -267,7 +281,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .ui(UiHint::Dropdown)
-    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ), or a scene for 3D programs with that mesh, the points wired into Points and the curves wired into Curves (USD scene, a .usda file)."),
+    .help("One file, a set of tiles for very large builds and game engines, a splat map of the masks wired into Layers (Splat RGBA), a normal map of the height (Normal map), a mesh with few triangles on flat ground and many on detail (Adaptive mesh, as GLB or OBJ), a scene for 3D programs with that mesh, the points wired into Points and the curves wired into Curves (USD scene, a .usda file), or a 1000 x 1000 heightmap and the four values to type for the weather sandbox Tempestarium (Tempestarium; always made with the CPU, warnings go to the Build notices)."),
     ParamSpec::new(
         "tile_size",
         "Tile Size",
@@ -286,6 +300,7 @@ static PARAMS: &[ParamSpec] = &[
         .visible_when(TILES)
         .help("Count tile rows from the south instead of the north."),
     ParamSpec::new("naming", "Naming", ParamKind::Text)
+        .visible_when(NOT_TEMPESTARIUM)
         .help("The file name pattern. Tokens: {name} {channel} {x} {y} {row} {col} {lod}. Tiles need {x} and {y}, or {row} and {col}. Empty means {name}, or {name}_{x}_{y} for tiles."),
     ParamSpec::new(
         "normalization",
@@ -295,7 +310,7 @@ static PARAMS: &[ParamSpec] = &[
             default: "world",
         },
     )
-    .visible_when(HEIGHT_PORT)
+    .visible_when(Cond::All(&[HEIGHT_PORT, NOT_TEMPESTARIUM]))
     .help("World height range keeps the same scale in every build. Measured range stretches the heights found over the full file range."),
     ParamSpec::new("skirt", "Skirt", ParamKind::Bool { default: false })
         .visible_when(MESH)
@@ -378,7 +393,7 @@ static PARAMS: &[ParamSpec] = &[
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, a normal map of the height, an adaptive mesh of the height (textured with the colour wired into Color), or a USD scene with that mesh, the points wired into Points and the roads and rivers wired into Curves. In the graph it passes its inputs through unchanged.",
+    help: "Marks a result for the build and sets how it is written: which input, file format, bit depth, single file or tiles, and file names. It can also write a splat map of the masks wired into Layers, a normal map of the height, an adaptive mesh of the height (textured with the colour wired into Color), a USD scene with that mesh, the points wired into Points and the roads and rivers wired into Curves, or the heightmap and settings files of the weather sandbox Tempestarium. In the graph it passes its inputs through unchanged.",
     tags: &["output"],
     params: PARAMS,
     inputs: &[
@@ -547,7 +562,7 @@ impl ExportSettings {
                 return &[Depth::U8, Depth::U16];
             }
             (Layout::Splat, Format::Exr) => return &[Depth::F32],
-            (Layout::AdaptiveMesh | Layout::UsdScene, _) => return &[],
+            (Layout::AdaptiveMesh | Layout::UsdScene | Layout::Tempestarium, _) => return &[],
             _ => {}
         }
         match (self.format, self.port) {
@@ -593,6 +608,7 @@ impl ExportSettings {
             Layout::NormalMap => self.normal_map_format_ok(v),
             Layout::AdaptiveMesh => self.adaptive_mesh_format_ok(v),
             Layout::UsdScene => self.usd_scene_port_ok(v),
+            Layout::Tempestarium => self.tempestarium_port_ok(v),
             Layout::Single | Layout::Tiles => self.port_format_ok(v),
         };
         if !fmt_ok {
@@ -656,6 +672,16 @@ impl ExportSettings {
         let ok = self.port == Port::Height;
         if !ok {
             v.push("USD scene writes Height (with the colour, points and curves wired in).".into());
+        }
+        ok
+    }
+
+    /// Tempestarium reads a heightmap (Format, Depth and Name are not used: the files are
+    /// fixed, plan 5.1).
+    fn tempestarium_port_ok(&self, v: &mut Vec<String>) -> bool {
+        let ok = self.port == Port::Height;
+        if !ok {
+            v.push("Tempestarium writes Height.".into());
         }
         ok
     }
@@ -732,8 +758,10 @@ impl ExportSettings {
 
     /// The file extension of the format.
     pub fn extension(&self) -> &'static str {
-        if self.layout == Layout::UsdScene {
-            return "usda";
+        match self.layout {
+            Layout::UsdScene => return "usda",
+            Layout::Tempestarium => return "png",
+            _ => {}
         }
         match self.format {
             Format::Png => "png",
@@ -1078,6 +1106,37 @@ mod tests {
         let p = usd_params();
         assert!(!visible(&p, "format"), "Format is not used by a USD scene");
         assert!(visible(&p, "mesh_error") && visible(&p, "usd_up_axis"));
+    }
+
+    #[test]
+    fn tempestarium_layout_writes_height_with_fixed_files() {
+        let t = ExportSettings {
+            layout: Layout::Tempestarium,
+            ..ExportSettings::default()
+        };
+        assert!(t.problems().is_empty(), "{:?}", t.problems());
+        assert!(t.depths().is_empty());
+        assert_eq!(t.extension(), "png");
+        assert_eq!(ExportSettings::from_params(&t.to_params()).unwrap(), t);
+        let mask = ExportSettings {
+            port: Port::Mask,
+            ..t.clone()
+        };
+        assert_eq!(
+            mask.problems(),
+            vec!["Tempestarium writes Height.".to_string()]
+        );
+        let p = t.to_params();
+        for hidden in ["format", "depth", "name", "naming", "normalization"] {
+            assert!(!visible(&p, hidden), "{hidden} is not used by Tempestarium");
+        }
+        assert!(visible(&p, "port") && visible(&p, "layout"));
+        let single = ExportSettings::default().to_params();
+        assert!(
+            ["format", "depth", "name", "naming", "normalization"]
+                .iter()
+                .all(|id| visible(&single, id))
+        );
     }
 
     fn usd_params() -> Params {

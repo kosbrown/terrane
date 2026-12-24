@@ -14,14 +14,27 @@
 //! projection, proportional to view depth in perspective) at `p = (x, y, z_ref)`. A node of level
 //! `l` is drawn whole if `D >= l` on its whole footprint (the minimum is at a footprint corner,
 //! depth being linear), else it is split. The shader morphs each vertex by `saturate(D - l)`
-//! towards the next coarser grid, and its heights are a function of position only (trilinear
+//! towards the next coarser grid, with `D` taken at the coarse vertex the vertex moves to: the
+//! four vertices of a 2 x 2 block move by the same amount, so no triangle collapses onto three
+//! distinct points (a T-junction), and its heights are a function of position only (trilinear
 //! between page levels `floor(D)` and `floor(D) + 1`), so two nodes that evaluate the same point
 //! get the same height.
 //!
-//! **No cracks.** The selection is balanced to a restricted quadtree (neighbours differ by at most
-//! one level). On an edge to a coarser neighbour the morph is forced to 1 (odd vertices collapse
-//! onto the coarse grid); on an edge to a finer neighbour it is forced to 0. Skirts hang under
-//! every node edge as a last guard.
+//! **No cracks, no skirts.** The selection is balanced to a restricted quadtree (neighbours
+//! differ by at most one level). On an edge to a coarser neighbour the morph is forced to 1 (odd
+//! vertices collapse onto the coarse grid); on an edge to a finer neighbour it is forced to 0, on
+//! the edge and on the inner part of the row next to it (else that row could collapse onto the
+//! edge and leave thin vertical triangles along it). Then the two sides of every shared edge
+//! have the same vertex positions, and because the heights are a function of position only, the
+//! same heights: the mesh is watertight. There are
+//! no skirts: nothing hangs below the surface, not between nodes and not at the outer edge of the
+//! terrain, so the terrain shows as one plane-like surface from every side.
+//!
+//! **Culling boxes.** The box of a node holds every height the node and the finer nodes under it
+//! can draw: the range of its block and of every finer block under it, and the ranges of the
+//! coarser blocks above it up to page level `floor(D) + 1` (`D` at its largest on the
+//! footprint). A coarser texel near the node edge also takes in terrain outside the node, so the
+//! blended surface can go below or above the range of the node's own block.
 //!
 //! **Budget.** If the selection exceeds the triangle budget, `bias` grows in steps of 0.25 until
 //! it fits (or only the roots are left).
@@ -31,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 
 use crate::camera::{Aabb, ViewParams};
-use crate::pages::{BLOCK_PX, NodeRanges, TerrainLayout};
+use crate::pages::{BLOCK_PX, NodeRanges, RangeSpan, TerrainLayout, union_range};
 
 /// Cells per node side.
 pub const GRID: u32 = 64;
@@ -39,10 +52,8 @@ pub const GRID: u32 = 64;
 pub const GRID_VERTS: u32 = GRID + 1;
 /// Triangles of the grid of one node.
 pub const GRID_TRIANGLES: u32 = 2 * GRID * GRID;
-/// Triangles of the skirts of one node.
-pub const SKIRT_TRIANGLES: u32 = 4 * 2 * GRID;
-/// Triangles drawn per node.
-pub const NODE_TRIANGLES: u32 = GRID_TRIANGLES + SKIRT_TRIANGLES;
+/// Triangles drawn per node: the grid only (no skirts).
+pub const NODE_TRIANGLES: u32 = GRID_TRIANGLES;
 /// Default projected size of one cell in pixels.
 pub const DEFAULT_TARGET_PX: f64 = 3.0;
 
@@ -109,7 +120,7 @@ pub struct Selection {
     pub nodes: Vec<Node>,
     /// The bias used (after the budget loop).
     pub bias: f64,
-    /// Triangles drawn (grid and skirts).
+    /// Triangles drawn.
     pub triangles: u64,
 }
 
@@ -162,20 +173,49 @@ impl<'a> Quadtree<'a> {
         (a.min(m.max), b.min(m.max))
     }
 
-    /// The world box of a node, `None` if no height data covers it.
-    pub fn node_box(&self, level: u32, x: u32, y: u32) -> Option<Aabb> {
-        let (lo, hi) = self.ranges.range(level, x, y)?;
+    /// The world box of a node for culling, `None` if no height data covers it. It holds every
+    /// height that the node, or a finer node under it, can draw for this view (see "Culling
+    /// boxes" in the module documentation).
+    pub fn node_box(
+        &self,
+        view: &ViewParams,
+        lod: &LodParams,
+        level: u32,
+        x: u32,
+        y: u32,
+    ) -> Option<Aabb> {
+        let mut range = Some(self.ranges.span_range(RangeSpan::Subtree, level, x, y)?);
+        // The shader blends page levels floor(D) and floor(D) + 1 (clamped to the last level).
+        let (_, max_lod) = self.lod_range(view, lod, level, x, y);
+        let last = self.layout.max_level().max(level);
+        let top = (max_lod.floor() + 1.0).clamp(f64::from(level), f64::from(last)) as u32;
+        for coarser in level + 1..=top {
+            let up = (coarser - level).min(31);
+            range = union_range(range, self.ranges.range(coarser, x >> up, y >> up));
+        }
+        let (lo, hi) = range?;
         let (a, b) = self.footprint(level, x, y);
-        // Skirts hang below the lowest point.
-        let skirt = skirt_depth(self.layout, level);
         Some(Aabb::new(
-            DVec3::new(a.x, a.y, f64::from(lo) - skirt),
+            DVec3::new(a.x, a.y, f64::from(lo)),
             DVec3::new(b.x, b.y, f64::from(hi)),
         ))
     }
 
     /// The smallest LOD value on a node's footprint (at a corner).
     pub fn min_lod(&self, view: &ViewParams, lod: &LodParams, level: u32, x: u32, y: u32) -> f64 {
+        self.lod_range(view, lod, level, x, y).0
+    }
+
+    /// The smallest and the largest LOD value on a node's footprint. Both are at corners: the
+    /// view depth is linear on the footprint and `D` grows with it.
+    fn lod_range(
+        &self,
+        view: &ViewParams,
+        lod: &LodParams,
+        level: u32,
+        x: u32,
+        y: u32,
+    ) -> (f64, f64) {
         let (a, b) = self.footprint(level, x, y);
         [
             DVec2::new(a.x, a.y),
@@ -185,7 +225,9 @@ impl<'a> Quadtree<'a> {
         ]
         .into_iter()
         .map(|p| lod_value(view, self.layout, lod, p))
-        .fold(f64::INFINITY, f64::min)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
+            (lo.min(d), hi.max(d))
+        })
     }
 
     /// Selects the nodes for a view with a fixed bias (no budget loop), balanced and flagged.
@@ -203,7 +245,7 @@ impl<'a> Quadtree<'a> {
             if !self.exists(l, x, y) {
                 continue;
             }
-            let Some(b) = self.node_box(l, x, y) else {
+            let Some(b) = self.node_box(view, lod, l, x, y) else {
                 continue;
             };
             if view.culls(&b) {
@@ -366,38 +408,20 @@ fn neighbours(x: u32, y: u32) -> [(Option<u32>, Option<u32>); 4] {
     ]
 }
 
-/// Depth of the skirts of a level-`l` node (metres): four cells.
-pub fn skirt_depth(layout: &TerrainLayout, l: u32) -> f64 {
-    4.0 * layout.px * f64::from(1u32 << l.min(31))
-}
-
-/// The vertices of the shared grid: `[i, j, skirt, 0]` for the 65 x 65 grid, then the skirt
-/// ring (`skirt = 1`; the same `i, j` as the edge vertex it hangs from).
+/// The vertices of the shared grid: `[i, j, 0, 0]` for the 65 x 65 grid, row by row from the
+/// south. The last two components are not used (the vertex layout of the shaders is 4 x u32).
 pub fn grid_vertices() -> Vec<[u32; 4]> {
     let n = GRID_VERTS;
-    let mut v = Vec::with_capacity((n * n + 4 * n) as usize);
+    let mut v = Vec::with_capacity((n * n) as usize);
     for j in 0..n {
         for i in 0..n {
             v.push([i, j, 0, 0]);
         }
     }
-    // Skirts: south row, north row, west column, east column.
-    for i in 0..n {
-        v.push([i, 0, 1, 0]);
-    }
-    for i in 0..n {
-        v.push([i, GRID, 1, 0]);
-    }
-    for j in 0..n {
-        v.push([0, j, 1, 0]);
-    }
-    for j in 0..n {
-        v.push([GRID, j, 1, 0]);
-    }
     v
 }
 
-/// Triangle indices of the shared grid and its skirts (counter-clockwise seen from above).
+/// Triangle indices of the shared grid (counter-clockwise seen from above).
 pub fn grid_indices() -> Vec<u32> {
     let n = GRID_VERTS;
     let at = |i: u32, j: u32| j * n + i;
@@ -412,22 +436,6 @@ pub fn grid_indices() -> Vec<u32> {
                 v.extend_from_slice(&[a, b, c, b, d, c]);
             }
         }
-    }
-    let base = n * n;
-    let south = |i: u32| base + i;
-    let north = |i: u32| base + n + i;
-    let west = |j: u32| base + 2 * n + j;
-    let east = |j: u32| base + 3 * n + j;
-    for k in 0..GRID {
-        // Both windings: skirts are seen from either side.
-        let (t0, t1, s0, s1) = (at(k, 0), at(k + 1, 0), south(k), south(k + 1));
-        v.extend_from_slice(&[t0, s0, s1, t0, s1, t1]);
-        let (t0, t1, s0, s1) = (at(k, GRID), at(k + 1, GRID), north(k), north(k + 1));
-        v.extend_from_slice(&[t0, t1, s1, t0, s1, s0]);
-        let (t0, t1, s0, s1) = (at(0, k), at(0, k + 1), west(k), west(k + 1));
-        v.extend_from_slice(&[t0, t1, s1, t0, s1, s0]);
-        let (t0, t1, s0, s1) = (at(GRID, k), at(GRID, k + 1), east(k), east(k + 1));
-        v.extend_from_slice(&[t0, s0, s1, t0, s1, t1]);
     }
     v
 }
@@ -445,27 +453,55 @@ pub fn level_histogram(nodes: &[Node]) -> HashMap<u32, usize> {
 mod tests {
     use super::*;
     use crate::camera::{Camera, Projection};
-    use crate::pages::TerrainLevels;
+    use crate::pages::{GUTTER, PageId, TerrainLevels};
     use terrane_core::field::{Field, FieldKind};
     use terrane_core::region::Region;
 
     struct Fx {
         layout: TerrainLayout,
         ranges: NodeRanges,
+        /// The texels of every page (with gutters), as uploaded.
+        pages: HashMap<PageId, Vec<f32>>,
     }
 
+    /// A smooth `n x n` terrain of rolling hills.
     fn fixture(n: u32) -> Fx {
+        fixture_with(n, |x, y| {
+            ((x as f32 * 0.05).sin() + (y as f32 * 0.03).cos()) * 50.0 + 100.0
+        })
+    }
+
+    /// An `n x n` terrain of square plateaus (200 m) on a plain (0 m). Every plateau ends 5
+    /// level-0 pixels past a level-1 node edge: the node blocks (with their gutters) inside a
+    /// plateau are flat, but the coarser texels at their edges also take in the plain.
+    fn cliff_fixture(n: u32) -> Fx {
+        let on_plateau = |i: u32| (3..261).contains(&(i % 512));
+        fixture_with(n, move |x, y| {
+            if on_plateau(x) && on_plateau(y) {
+                200.0
+            } else {
+                0.0
+            }
+        })
+    }
+
+    fn fixture_with(n: u32, height: impl Fn(u32, u32) -> f32) -> Fx {
         let layout =
             TerrainLayout::new(Region::on_grid(4.0, 0, 0, n, n), 256, 16384).expect("layout");
-        let f = Field::from_fn(FieldKind::Height, layout.region(), |x, y, _| {
-            ((x as f32 * 0.05).sin() + (y as f32 * 0.03).cos()) * 50.0 + 100.0
-        });
+        let f = Field::from_fn(FieldKind::Height, layout.region(), |x, y, _| height(x, y));
         let lv = TerrainLevels::build(&layout, &f).expect("levels");
         let mut ranges = NodeRanges::new(&layout);
+        let mut pages = HashMap::new();
         for id in layout.page_ids() {
-            ranges.update(id, &lv.page(id).expect("page"));
+            let texels = lv.page(id).expect("page");
+            ranges.update(id, &texels);
+            pages.insert(id, texels);
         }
-        Fx { layout, ranges }
+        Fx {
+            layout,
+            ranges,
+            pages,
+        }
     }
 
     fn bounds(fx: &Fx) -> Aabb {
@@ -649,15 +685,349 @@ mod tests {
     #[test]
     fn grid_mesh_counts() {
         let v = grid_vertices();
-        assert_eq!(v.len() as u32, GRID_VERTS * GRID_VERTS + 4 * GRID_VERTS);
+        assert_eq!(v.len() as u32, GRID_VERTS * GRID_VERTS);
+        assert!(v.iter().all(|p| p[0] <= GRID && p[1] <= GRID && p[2] == 0));
         let i = grid_indices();
         assert_eq!(i.len() as u32, NODE_TRIANGLES * 3);
+        assert_eq!(NODE_TRIANGLES, GRID_TRIANGLES);
         assert!(i.iter().all(|&k| (k as usize) < v.len()));
-        // Skirt vertices mirror an edge vertex.
-        for s in &v[(GRID_VERTS * GRID_VERTS) as usize..] {
-            assert_eq!(s[2], 1);
-            assert!(s[0] == 0 || s[0] == GRID || s[1] == 0 || s[1] == GRID);
+    }
+
+    /// The grid of a node is one sheet with no skirts: every triangle has a positive area seen
+    /// from above (counter-clockwise, so the underside is the back face), every edge on the
+    /// border of the node belongs to exactly one triangle and every inner edge to exactly two.
+    /// Skirts (walls under the node edges, also on the outer edge of the terrain) fail this.
+    #[test]
+    fn grid_is_one_sheet_without_skirts() {
+        let v = grid_vertices();
+        let i = grid_indices();
+        let mut uses: HashMap<(u32, u32), u32> = HashMap::new();
+        for t in i.chunks(3) {
+            let p = |k: u32| {
+                let q = v[k as usize];
+                DVec2::new(f64::from(q[0]), f64::from(q[1]))
+            };
+            let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+            assert!(
+                (b - a).perp_dot(c - a) > 0.0,
+                "triangle {t:?} is not counter-clockwise"
+            );
+            for (x, y) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                *uses.entry((x.min(y), x.max(y))).or_insert(0) += 1;
+            }
         }
+        // An edge along the border: both ends on the same border line.
+        let along_border = |a: u32, b: u32| {
+            let (p, q) = (v[a as usize], v[b as usize]);
+            (p[0] == q[0] && p[0] % GRID == 0) || (p[1] == q[1] && p[1] % GRID == 0)
+        };
+        let mut border = 0;
+        for (&(a, b), &n) in &uses {
+            if along_border(a, b) {
+                assert_eq!(n, 1, "border edge {a}-{b}");
+                border += 1;
+            } else {
+                assert_eq!(n, 2, "inner edge {a}-{b}");
+            }
+        }
+        assert_eq!(border, 4 * GRID);
+    }
+
+    /// The bilinear height of page level `l` at local position `pos`, as the shader's
+    /// `height_at_level` reads it (all pages are resident).
+    fn level_height(fx: &Fx, l: u32, pos: DVec2) -> f64 {
+        let layout = &fx.layout;
+        let c = pos / (layout.px * f64::from(1u32 << l));
+        let page = f64::from(layout.page_px);
+        let n = layout.pages_in_level(l);
+        let pg = [
+            (c.x / page).floor().clamp(0.0, f64::from(n[0] - 1)),
+            (c.y / page).floor().clamp(0.0, f64::from(n[1] - 1)),
+        ];
+        let texels = &fx.pages[&PageId::new(l, pg[0] as u32, pg[1] as u32)];
+        let side = layout.texels() as usize;
+        let t = c - DVec2::splat(0.5) - DVec2::from(pg) * page + DVec2::splat(f64::from(GUTTER));
+        let (i0, f) = (t.floor(), t - t.floor());
+        let at = |dx: f64, dy: f64| {
+            let ix = (i0.x + dx).clamp(0.0, (side - 1) as f64) as usize;
+            let iy = (i0.y + dy).clamp(0.0, (side - 1) as f64) as usize;
+            f64::from(texels[iy * side + ix])
+        };
+        let south = at(0.0, 0.0) + (at(1.0, 0.0) - at(0.0, 0.0)) * f.x;
+        let north = at(0.0, 1.0) + (at(1.0, 1.0) - at(0.0, 1.0)) * f.x;
+        south + (north - south) * f.y
+    }
+
+    /// The height the shader draws at world position `p` (`height_lod`: trilinear between page
+    /// levels `floor(D)` and `floor(D) + 1`).
+    fn drawn_height(fx: &Fx, view: &ViewParams, p: DVec2) -> f64 {
+        let layout = &fx.layout;
+        let (first, last) = (layout.min_level, layout.max_level());
+        let d = lod_value(view, layout, &lod(), p).clamp(f64::from(first), f64::from(last));
+        let l0 = d.floor() as u32;
+        let l1 = (l0 + 1).min(last);
+        let pos = p - layout.origin;
+        let h0 = level_height(fx, l0, pos);
+        let f = d - d.floor();
+        if f <= 0.0 || l1 == l0 {
+            return h0;
+        }
+        h0 + (level_height(fx, l1, pos) - h0) * f
+    }
+
+    /// The box of every selected node holds the height of every vertex the node draws, also
+    /// where the shader blends in a coarser page level whose texels at the node edge take in
+    /// terrain outside the node. The boxes have no skirt margin: none goes below the lowest
+    /// point of the terrain.
+    #[test]
+    fn node_boxes_hold_every_drawn_height() {
+        let fx = cliff_fixture(2048);
+        let q = Quadtree::new(&fx.layout, &fx.ranges);
+        let (lowest, _) = fx.ranges.total().expect("range");
+        let mut outside_own_block = 0;
+        for v in many_views(&fx) {
+            for n in q.select_with_bias(&v, &lod()) {
+                let b = q.node_box(&v, &lod(), n.level, n.x, n.y).expect("box");
+                assert!(
+                    b.min.z >= f64::from(lowest),
+                    "{n:?} hangs below the terrain"
+                );
+                let (own_lo, own_hi) = fx.ranges.range(n.level, n.x, n.y).expect("range");
+                for k in 0..GRID_VERTS * GRID_VERTS {
+                    let p = surface_xy(&q, &v, &lod(), &n, k % GRID_VERTS, k / GRID_VERTS);
+                    let h = drawn_height(&fx, &v, p);
+                    let tolerance = 1e-3;
+                    assert!(
+                        h >= b.min.z - tolerance && h <= b.max.z + tolerance,
+                        "{n:?}: height {h} at {p} is outside {:?}",
+                        (b.min.z, b.max.z)
+                    );
+                    if h < f64::from(own_lo) - tolerance || h > f64::from(own_hi) + tolerance {
+                        outside_own_block += 1;
+                    }
+                }
+            }
+        }
+        // The fixture makes the case that the range of the node's own block does not cover.
+        assert!(
+            outside_own_block > 0,
+            "no vertex outside its own block range"
+        );
+    }
+
+    /// The box of a node holds the boxes of the finer nodes under it, so culling a node never
+    /// removes a part of a finer node that is in view.
+    #[test]
+    fn node_boxes_hold_the_boxes_of_the_nodes_under_them() {
+        let fx = cliff_fixture(2048);
+        let q = Quadtree::new(&fx.layout, &fx.ranges);
+        for v in many_views(&fx) {
+            for n in q.select_with_bias(&v, &lod()) {
+                let b = q.node_box(&v, &lod(), n.level, n.x, n.y).expect("box");
+                for up in 1..=q.root_level().saturating_sub(n.level) {
+                    let a = q
+                        .node_box(&v, &lod(), n.level + up, n.x >> up, n.y >> up)
+                        .expect("ancestor box");
+                    assert!(
+                        a.min.z <= b.min.z && a.max.z >= b.max.z,
+                        "{n:?}: ancestor {up} up"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The local position of level-`l` vertex `k` (the shader's `mesh_pos`).
+    fn mesh_pos(layout: &TerrainLayout, k: [u32; 2], l: u32) -> DVec2 {
+        let px = layout.px;
+        let hi = DVec2::new(f64::from(layout.w) - 0.5, f64::from(layout.h) - 0.5) * px;
+        let fine = DVec2::new(f64::from(k[0] << l), f64::from(k[1] << l));
+        ((fine + DVec2::splat(0.5)) * px).clamp(DVec2::splat(0.5 * px), hi)
+    }
+
+    /// The morphed world position of grid vertex `(i, j)` of `node`, as the shader's
+    /// `cdlod_surface` computes it. The height is a function of this position only, so two
+    /// vertices at the same position have the same height.
+    fn surface_xy(
+        q: &Quadtree,
+        view: &ViewParams,
+        lod: &LodParams,
+        n: &Node,
+        i: u32,
+        j: u32,
+    ) -> DVec2 {
+        let layout = q.layout;
+        let l = n.level;
+        let k = [n.x * GRID + i, n.y * GRID + j];
+        let p_l = mesh_pos(layout, k, l);
+        let p_c = mesh_pos(layout, [k[0] & !1, k[1] & !1], l);
+        let mut m =
+            (lod_value(view, layout, lod, layout.origin + p_c) - f64::from(l)).clamp(0.0, 1.0);
+        let on = [i == 0, i == GRID, j == 0, j == GRID];
+        let (inner_col, inner_row) = (i > 0 && i < GRID, j > 0 && j < GRID);
+        let near = [
+            on[0] || (i == 1 && inner_row),
+            on[1] || (i == GRID - 1 && inner_row),
+            on[2] || (j == 1 && inner_col),
+            on[3] || (j == GRID - 1 && inner_col),
+        ];
+        let bits = [edge::W, edge::E, edge::S, edge::N];
+        if (0..4).any(|e| near[e] && n.flags & (bits[e] << edge::FINER_SHIFT) != 0) {
+            m = 0.0;
+        }
+        if (0..4).any(|e| on[e] && n.flags & bits[e] != 0) {
+            m = 1.0;
+        }
+        let xy = if m >= 1.0 { p_c } else { p_l + (p_c - p_l) * m };
+        layout.origin + xy
+    }
+
+    /// The distinct morphed positions of the vertices on one edge of a node (`axis` 0: the west
+    /// or east edge, a line of constant x; 1: the south or north edge), sorted along the edge
+    /// and limited to `[from, to]` along it.
+    #[allow(clippy::too_many_arguments)]
+    fn edge_points(
+        q: &Quadtree,
+        view: &ViewParams,
+        lod: &LodParams,
+        n: &Node,
+        axis: usize,
+        far: bool,
+        from: f64,
+        to: f64,
+    ) -> Vec<DVec2> {
+        let fixed = if far { GRID } else { 0 };
+        let mut p: Vec<DVec2> = (0..GRID_VERTS)
+            .map(|t| {
+                let (i, j) = if axis == 0 { (fixed, t) } else { (t, fixed) };
+                surface_xy(q, view, lod, n, i, j)
+            })
+            .filter(|p| {
+                let s = if axis == 0 { p.y } else { p.x };
+                s >= from && s <= to
+            })
+            .collect();
+        p.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        p.dedup();
+        p
+    }
+
+    /// Checks that the two sides of every edge between two selected nodes have the same
+    /// morphed vertex positions (bit-equal), so the mesh has no crack and needs no skirt.
+    /// Returns the number of shared edges between nodes of different levels.
+    fn assert_watertight(
+        q: &Quadtree,
+        view: &ViewParams,
+        lod: &LodParams,
+        nodes: &[Node],
+    ) -> usize {
+        let mut transitions = 0;
+        for a in nodes {
+            for b in nodes {
+                let (a0, a1) = q.footprint(a.level, a.x, a.y);
+                let (b0, b1) = q.footprint(b.level, b.x, b.y);
+                // b east of a (axis 0) or b north of a (axis 1).
+                for axis in 0..2 {
+                    let (along, across) = (1 - axis, axis);
+                    if a1[across] != b0[across] {
+                        continue;
+                    }
+                    let from = a0[along].max(b0[along]);
+                    let to = a1[along].min(b1[along]);
+                    if from >= to {
+                        continue;
+                    }
+                    let pa = edge_points(q, view, lod, a, axis, true, from, to);
+                    let pb = edge_points(q, view, lod, b, axis, false, from, to);
+                    assert!(pa.len() >= 2, "{a:?} {b:?}");
+                    assert_eq!(pa, pb, "crack between {a:?} and {b:?}");
+                    if a.level != b.level {
+                        transitions += 1;
+                    }
+                }
+            }
+        }
+        transitions
+    }
+
+    /// 64 perspective views (four pivots, four azimuths, four elevations and distances, low
+    /// over the terrain to high above it) and the isometric orthographic view.
+    fn many_views(fx: &Fx) -> Vec<ViewParams> {
+        let mut views = Vec::new();
+        let pivots = [
+            (1500.0, 1500.0),
+            (4096.0, 4096.0),
+            (300.0, 7800.0),
+            (8000.0, 200.0),
+        ];
+        for (i, &(px, py)) in pivots.iter().enumerate() {
+            for az in [0.0, 30.0, 135.0, 250.0] {
+                for (el, dist) in [(10.0, 600.0), (25.0, 1500.0), (60.0, 3000.0), (1.0, 400.0)] {
+                    let mut cam = Camera::isometric(bounds(fx), 1.6);
+                    cam.projection = Projection::Perspective;
+                    cam.pivot = DVec3::new(px, py, 100.0 + 40.0 * i as f64);
+                    cam.azimuth_deg = az;
+                    cam.elevation_deg = el;
+                    cam.distance = dist;
+                    views.push(cam.view_params([320, 200], bounds(fx)));
+                }
+            }
+        }
+        views.push(q_view(fx));
+        views
+    }
+
+    #[test]
+    fn neighbouring_nodes_meet_without_cracks_at_every_level_transition() {
+        let fx = fixture(2048);
+        let q = Quadtree::new(&fx.layout, &fx.ranges);
+        let mut transitions = 0;
+        for v in many_views(&fx) {
+            let sel = q.select_with_bias(&v, &lod());
+            assert_balanced(&sel, &q);
+            transitions += assert_watertight(&q, &v, &lod(), &sel);
+        }
+        assert!(
+            transitions > 100,
+            "only {transitions} level transitions checked"
+        );
+    }
+
+    /// After the morph, every triangle of every node faces up (positive area seen from above)
+    /// or has collapsed to a line between at most two distinct points. A collapsed triangle with
+    /// three distinct points is a thin vertical wall (its middle point is at its own height, not
+    /// on the line between the others), and its middle point is a T-junction where the
+    /// rasterizer can leave a pinhole. Both show from below. This found walls one cell wide
+    /// along edges with a finer neighbour (the row next to the edge collapsed onto it), and
+    /// small walls where two vertices of one 2 x 2 block morphed by different amounts.
+    #[test]
+    fn morphed_triangles_make_no_vertical_walls() {
+        let fx = fixture(2048);
+        let q = Quadtree::new(&fx.layout, &fx.ranges);
+        let idx = grid_indices();
+        let mut triangles = 0u64;
+        for v in many_views(&fx) {
+            for n in q.select_with_bias(&v, &lod()) {
+                let p: Vec<DVec2> = (0..GRID_VERTS * GRID_VERTS)
+                    .map(|k| surface_xy(&q, &v, &lod(), &n, k % GRID_VERTS, k / GRID_VERTS))
+                    .collect();
+                for t in idx.chunks(3) {
+                    let (a, b, c) = (p[t[0] as usize], p[t[1] as usize], p[t[2] as usize]);
+                    let area = (b - a).perp_dot(c - a);
+                    assert!(
+                        area >= 0.0,
+                        "{n:?}: triangle {t:?} turned over ({a} {b} {c})"
+                    );
+                    let distinct = b != a && c != a && c != b;
+                    assert!(
+                        area > 0.0 || !distinct,
+                        "{n:?}: triangle {t:?} is a vertical wall ({a} {b} {c})"
+                    );
+                    triangles += 1;
+                }
+            }
+        }
+        assert!(triangles > 1_000_000, "{triangles} triangles checked");
     }
 
     #[test]
@@ -672,7 +1042,6 @@ mod tests {
         let (a, b) = q.footprint(3, 0, 0);
         assert_eq!(a, m.min);
         assert_eq!(b, m.max);
-        assert!(skirt_depth(&fx.layout, 1) == 32.0);
         assert!(lod_value(&q_view(&fx), &fx.layout, &lod(), DVec2::new(10.0, 10.0)).is_finite());
         assert!((lod().offset(4.0) - (DEFAULT_TARGET_PX / 4.0).log2()).abs() < 1e-12);
     }

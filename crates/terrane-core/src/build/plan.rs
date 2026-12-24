@@ -24,6 +24,7 @@ use crate::build::export::{
     SPLAT_INPUT,
 };
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
+use crate::build::export_tempestarium::{file_bytes as tempestarium_file_bytes, is_tempestarium};
 use crate::build::export_usd::{usd_scene_file_bytes, usd_scene_sources};
 use crate::build::profile::BuildProfile;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
@@ -398,10 +399,23 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
     if wanted.is_empty() {
         return Err(PlanError::NoOutputs);
     }
-    wanted
+    let outputs = wanted
         .into_iter()
         .map(|id| planned_output(input, id))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    one_tempestarium_output(&outputs)?;
+    Ok(outputs)
+}
+
+/// The Tempestarium files have fixed names (plan 5.1), so a build writes at most one.
+fn one_tempestarium_output(outputs: &[PlannedOutput]) -> Result<(), PlanError> {
+    match outputs.iter().filter(|o| is_tempestarium(o)).nth(1) {
+        Some(second) => Err(PlanError::Output {
+            node: second.node,
+            msg: "a build writes one Tempestarium output (its file names are fixed)".into(),
+        }),
+        None => Ok(()),
+    }
 }
 
 fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, PlanError> {
@@ -800,6 +814,9 @@ fn output_file_bytes(o: &PlannedOutput, region: &Region) -> u64 {
     if o.settings.layout == OutLayout::AdaptiveMesh {
         let textured = o.layers.iter().any(|l| l.kind == FieldKind::Color);
         return adaptive_mesh_file_bytes(&o.settings, region, textured);
+    }
+    if is_tempestarium(o) {
+        return tempestarium_file_bytes();
     }
     if o.settings.layout == OutLayout::UsdScene {
         let textured = o.layers.iter().any(|l| l.kind == FieldKind::Color);

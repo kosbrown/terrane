@@ -478,6 +478,11 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         "Output USD scene options (new)",
         Target::Nodes(&["basic.output"], None),
     ),
+    // The Tempestarium option of Layout of Output (X1).
+    (
+        "Output Tempestarium layout (new)",
+        Target::Nodes(&["basic.output"], Some("layout")),
+    ),
     // `terrane export tempestarium` flags and files (X1), `terrane examples render` (HL24),
     // `cargo xtask package` (D1), `cargo xtask explainer` and `video` (D2).
     ("Tempestarium export (new)", Target::Tools),
@@ -488,6 +493,11 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Viewport layers (new)", Target::App),
     ("Viewport layer actions (new)", Target::App),
     ("Viewport layers review fixes (new)", Target::App),
+    // The File menu command, file browser and sheet of Import heightmap, and the Import
+    // settings and Refine sections of the Import node's inspector (M4 guide): app labels.
+    ("Import heightmap command (new)", Target::App),
+    ("Import settings (new)", Target::App),
+    ("Refine chips (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
@@ -731,6 +741,32 @@ fn strict_no_used_name_is_only_proposed() {
             "names: {} used name(s) are only proposed (fails with TERRANE_NAMES_STRICT=1):\n{}",
             v.len(),
             v.join("\n")
+        );
+    }
+}
+
+/// Rows of M4 names whose approval by the user is recorded in `docs/dev/m4/names-approval.md`
+/// (2026-12-23, "Approve all names"). Their status must read `approved` in `docs/names.md`.
+const USER_APPROVED_M4_ROWS: &[&str] = &[
+    "Tempestarium export (new)",
+    "Output Tempestarium layout (new)",
+    "Explainer and video commands (new)",
+];
+
+/// The recorded M4 approval is applied: the rows above are no longer only proposed, so the
+/// strict check passes for the Tempestarium layout option of Output.
+#[test]
+fn recorded_m4_approvals_are_applied() {
+    let md = names_md();
+    for name in USER_APPROVED_M4_ROWS {
+        let status = rows(&md)
+            .into_iter()
+            .find(|(_, _, c)| c.first() == Some(name))
+            .and_then(|(_, _, c)| c.last().map(|s| s.to_string()));
+        assert_eq!(
+            status.as_deref(),
+            Some("approved"),
+            "row `{name}` of docs/names.md"
         );
     }
 }

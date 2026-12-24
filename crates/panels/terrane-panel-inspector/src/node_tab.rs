@@ -14,6 +14,7 @@ use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::edits::Transaction;
 use terrane_app_core::engine_bridge::NodeStatusInfo;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
+use terrane_app_core::import::ImportHighlight;
 use terrane_app_core::panel::AppCtx;
 use terrane_core::data::{Data, ResourceId};
 use terrane_core::graph::{NodeDoc, NodeId, PortRef};
@@ -60,6 +61,10 @@ impl InspectorPanel {
             .into_iter()
             .filter(|n| g.nodes.contains_key(n))
             .collect();
+        // the outline after an import goes away when another node is selected
+        if let Some(h) = cx.ext.get_mut::<ImportHighlight>() {
+            h.follow(&sel);
+        }
         match sel.len() {
             0 => self.document_ui(ui, cx),
             1 => self.single_ui(ui, cx, sel[0]),
@@ -280,6 +285,14 @@ impl InspectorPanel {
             ui.add_space(6.0);
         }
 
+        if spec.type_id == crate::import_settings::IMPORT_TYPE {
+            self.import_sections_ui(ui, cx, spec, id, &nd, &mut probe);
+        }
+        if let Some(record) = terrane_app_core::generate::generated(&cx.app.doc.project)
+            .filter(|r| r.nodes.contains(&id))
+        {
+            self.generated_section_ui(ui, cx, &record, &mut probe);
+        }
         let none = std::collections::BTreeSet::new();
         self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
         probe["rows"] = rows_probe(spec, &nd);

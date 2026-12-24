@@ -109,6 +109,9 @@ pub enum BrowserOutcome {
     Chosen(FileChoice),
     /// Cancelled.
     Cancelled,
+    /// The extra button of [`FileBrowser::with_alternative`] was pressed: the browser closes
+    /// without a file and the panel that asked does the other thing.
+    Alternative,
 }
 
 /// A listing of one folder.
@@ -226,6 +229,11 @@ pub struct FileBrowser {
     listed: Option<(PathBuf, bool)>,
     error: Option<String>,
     confirm_replace: Option<PathBuf>,
+    /// The label of the confirm button when it is not the mode's own (Import).
+    confirm_label: Option<String>,
+    /// The label of an extra button left of Cancel ("Generate heightmap" in the Import
+    /// browser), if any.
+    alternative: Option<String>,
 }
 
 impl FileBrowser {
@@ -243,6 +251,8 @@ impl FileBrowser {
             listed: None,
             error: None,
             confirm_replace: None,
+            confirm_label: None,
+            alternative: None,
         }
     }
 
@@ -267,6 +277,24 @@ impl FileBrowser {
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
         self
+    }
+
+    /// Replace the label of the confirm button ("Import" in place of "Open").
+    pub fn with_confirm(mut self, label: impl Into<String>) -> Self {
+        self.confirm_label = Some(label.into());
+        self
+    }
+
+    /// Add an extra button left of Cancel that closes the browser with
+    /// [`BrowserOutcome::Alternative`] (a way on for a user who has no file).
+    pub fn with_alternative(mut self, label: impl Into<String>) -> Self {
+        self.alternative = Some(label.into());
+        self
+    }
+
+    /// The label of the extra button, if any.
+    pub fn alternative(&self) -> Option<&str> {
+        self.alternative.as_deref()
     }
 
     /// Add a filter; the first filter added replaces "All files" as the active one, and "All
@@ -489,7 +517,11 @@ impl FileBrowser {
         }
     }
 
-    fn confirm_label(&self) -> &'static str {
+    /// The label of the confirm button.
+    pub fn confirm_label(&self) -> &str {
+        if let Some(l) = &self.confirm_label {
+            return l;
+        }
         match self.mode {
             BrowserMode::Open => "Open",
             BrowserMode::Save => "Save",
@@ -736,6 +768,13 @@ impl FileBrowser {
                 }
                 if ui.add(Button::new("Cancel").min_width(80.0)).clicked() {
                     outcome = Some(BrowserOutcome::Cancelled);
+                }
+                if let Some(label) = &self.alternative
+                    && ui
+                        .add(Button::new(label.as_str()).min_width(80.0))
+                        .clicked()
+                {
+                    outcome = Some(BrowserOutcome::Alternative);
                 }
             });
         });
@@ -987,6 +1026,9 @@ mod tests {
         let d = tree();
         let mut b = FileBrowser::choose_folder(d.path()).with_title("Output folder");
         assert_eq!(b.title(), "Output folder");
+        assert_eq!(b.confirm_label(), "Choose");
+        let import = FileBrowser::open_file(d.path()).with_confirm("Import");
+        assert_eq!(import.confirm_label(), "Import");
         b.refresh(false);
         assert_eq!(names(&b), ["Alpha", "beta"]);
         assert_eq!(

@@ -470,6 +470,23 @@ mod tests {
         assert!(matches!(e, CliError::Usage(_)), "{e}");
     }
 
+    /// The names row of this command (`docs/names.md`, row "Examples command"): the user
+    /// approved it on 2026-12-23 (`docs/dev/m4/names-approval.md`), so it must not stay
+    /// "proposed", and it must still list the setting and folders the code uses.
+    #[test]
+    fn names_row_of_the_command_is_approved() {
+        let names = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/names.md");
+        let text = std::fs::read_to_string(names).expect("docs/names.md");
+        let row = text
+            .lines()
+            .find(|l| l.starts_with("| Examples command"))
+            .expect("names row of the examples command");
+        assert!(row.trim_end().ends_with("| approved |"), "{row}");
+        for name in [SHOW_SETTING, DEFAULT_EXAMPLES_DIR, DEFAULT_OUT_DIR] {
+            assert!(row.contains(name), "names row does not list `{name}`");
+        }
+    }
+
     #[test]
     fn render_all_writes_one_picture_per_example() {
         let out = tempfile::tempdir().expect("temp dir");

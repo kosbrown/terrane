@@ -15,10 +15,12 @@
 //! scratch store, in the pool and IO threads of [`ExportSource::threads`]. The Splat RGBA and
 //! Normal map layouts (HL1) are written by [`crate::build::export_splat`], the Adaptive mesh
 //! layout (HL10) by [`crate::build::export_mesh`], the USD scene layout (HL25) by
-//! [`crate::build::export_usd`].
+//! [`crate::build::export_usd`], the Tempestarium layout (X1) by
+//! [`crate::build::export_tempestarium`].
 
 use crate::build::export_mesh::export_adaptive_mesh;
 use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
+use crate::build::export_tempestarium::export_tempestarium;
 use crate::build::export_usd::{SceneCurveSet, export_usd_scene};
 use crate::field::{Field, FieldKind};
 use crate::graph::{NodeId, PortRef};
@@ -31,6 +33,7 @@ use crate::io::manifest::ExportManifest;
 use crate::io::mesh_out::{GridMesh, GridMeshOptions};
 use crate::io::points_out::{write_points_csv, write_points_ply};
 use crate::io::raw::{RawFormat, RawSidecar, RawWriter};
+use crate::io::tempestarium::TempestariumExport;
 use crate::io::tiles_out::{
     ExportFormat, ExportThreads, NamingTemplate, Samples, StoreSource, TileSetSpec, export_tile_set,
 };
@@ -103,11 +106,11 @@ options!(
     OutDepth { U8 = "u8", U16 = "u16", F16 = "f16", F32 = "f32" }
 );
 options!(
-    /// One file, a tile set, a splat set (HL1), a normal map (HL1), an adaptive mesh (HL10) or
-    /// a USD scene (HL25).
+    /// One file, a tile set, a splat set (HL1), a normal map (HL1), an adaptive mesh (HL10),
+    /// a USD scene (HL25) or the Tempestarium heightmap and settings (X1).
     OutLayout {
         Single = "single", Tiles = "tiles", Splat = "splat", NormalMap = "normal_map",
-        AdaptiveMesh = "adaptive_mesh", UsdScene = "usd_scene",
+        AdaptiveMesh = "adaptive_mesh", UsdScene = "usd_scene", Tempestarium = "tempestarium",
     }
 );
 options!(
@@ -407,6 +410,9 @@ impl PlannedOutput {
         if s.layout == OutLayout::UsdScene && s.port != OutPort::Height {
             return Some("USD scene writes Height (with the points and curves wired in)".into());
         }
+        if s.layout == OutLayout::Tempestarium && s.port != OutPort::Height {
+            return Some("Tempestarium writes Height".into());
+        }
         None
     }
 }
@@ -456,6 +462,8 @@ pub struct OutputInputs<'a> {
     pub points_label: Option<&'a str>,
     /// The curve sets wired into a USD scene's Curves input, in slot order.
     pub curves: &'a [SceneCurveSet],
+    /// The image and settings of a Tempestarium output (X1), made from its CPU-evaluated height.
+    pub tempestarium: Option<&'a TempestariumExport>,
 }
 
 /// Write one Output node with its evaluated point and curve inputs.
@@ -477,6 +485,7 @@ pub fn export_output_with(
         OutLayout::NormalMap => return export_normal_map(src, out),
         OutLayout::AdaptiveMesh => return export_adaptive_mesh(src, out),
         OutLayout::UsdScene => return export_usd_scene(src, out, inputs),
+        OutLayout::Tempestarium => return export_tempestarium(src, out, inputs.tempestarium),
         OutLayout::Tiles => return write_tile_set(src, out),
         OutLayout::Single => {}
     }

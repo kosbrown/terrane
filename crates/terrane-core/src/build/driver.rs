@@ -33,6 +33,7 @@ use crate::build::estimate::{Preflight, preflight};
 use crate::build::export::{
     ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
 };
+use crate::build::export_tempestarium::{self as tempestarium, InputSources};
 use crate::build::export_usd::{UsdSources, usd_scene_sources};
 use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record, tile_hash};
 use crate::build::plan::{Block, BuildPlan, DeviceInfo};
@@ -40,12 +41,13 @@ use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, EvalError};
-use crate::eval::threads::{IoThreads, enter_low_priority};
+use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
 use crate::field::Field;
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::io::common::IoError;
 use crate::io::manifest::ExportManifest;
+use crate::io::tempestarium::TempestariumExport;
 use crate::io::tiles_out::ExportThreads;
 use crate::points::PointSet;
 use crate::region::Region;
@@ -674,11 +676,13 @@ impl<'a> Run<'a> {
         self.emit(BuildEvent::Phase("export"));
         let points = self.evaluate_points()?;
         let scenes = self.evaluate_usd_sources()?;
+        let heights = self.evaluate_tempestarium_heights()?;
         let pool = self
             .exec
             .engine()
             .pool(self.plan.threads)
             .map_err(|e| BuildError::Internal(e.to_string()))?;
+        let weather = self.tempestarium_exports(&heights, &pool)?;
         let io = IoThreads::start().map_err(|e| BuildError::Internal(e.to_string()))?;
         let src = ExportSource {
             store: &self.store,
@@ -700,6 +704,7 @@ impl<'a> Run<'a> {
                     .map(|p| p.as_ref()),
                 points_label: scene.and_then(|s| s.points_label.as_deref()),
                 curves: scene.map_or(&[], |s| s.curves.as_slice()),
+                tempestarium: weather.get(&out.node),
             };
             files.extend(export_output_with(&src, out, &inputs)?);
         }
@@ -740,6 +745,65 @@ impl<'a> Run<'a> {
                 );
             }
             map.insert(out.node, sources);
+        }
+        Ok(map)
+    }
+
+    /// The heights of Tempestarium outputs (X1): one direct request each on the whole world at
+    /// twice the image size, with the CPU kernels only (plan 5.1).
+    fn evaluate_tempestarium_heights(&mut self) -> Result<BTreeMap<NodeId, Data>, BuildError> {
+        let mut map = BTreeMap::new();
+        let opts = tempestarium::cpu_only(&self.plan.opts);
+        let region = tempestarium::eval_region(&opts.world);
+        for out in self
+            .plan
+            .outputs
+            .iter()
+            .filter(|o| tempestarium::is_tempestarium(o))
+        {
+            self.report.requests += 1;
+            let target = PortRef::new(out.node, "height");
+            let r = tiled::evaluate(
+                self.exec,
+                self.graph,
+                &target,
+                region,
+                &opts,
+                &TiledOpts::default(),
+                self.cancel,
+            );
+            let data = r.result.map_err(|error| BuildError::Eval {
+                output: out.node,
+                error,
+            })?;
+            map.insert(out.node, data);
+        }
+        Ok(map)
+    }
+
+    /// The Tempestarium image and settings of every evaluated height, made in the evaluation
+    /// `pool`; their warnings become Build notices.
+    fn tempestarium_exports(
+        &mut self,
+        heights: &BTreeMap<NodeId, Data>,
+        pool: &EvalPool,
+    ) -> Result<BTreeMap<NodeId, TempestariumExport>, BuildError> {
+        let mut map = BTreeMap::new();
+        for out in &self.plan.outputs {
+            let Some(height) = heights.get(&out.node) else {
+                continue;
+            };
+            let sources = InputSources {
+                graph: self.graph.doc(),
+                registry: self.exec.engine().registry(),
+                world: &self.plan.opts.world,
+                target: out.node,
+            };
+            let result = pool.install(|| tempestarium::output_export(out, height, &sources))?;
+            for n in tempestarium::notices(out, &result) {
+                self.notice(n);
+            }
+            map.insert(out.node, result);
         }
         Ok(map)
     }

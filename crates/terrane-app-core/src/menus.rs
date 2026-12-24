@@ -36,6 +36,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "file.revert",
             "-",
             "file.import",
+            "file.generate",
             "file.export",
             "-",
             "file.close",
@@ -180,7 +181,9 @@ pub enum MenuEntry {
     Recent(Vec<(usize, String)>),
 }
 
-fn checked(state: &AppState, id: &str) -> Option<bool> {
+/// The check mark of a menu item: `Some(on)` for items that toggle a state, `None` for others
+/// (the Import heightmap controller reads the layer states through it).
+pub fn checked(state: &AppState, id: &str) -> Option<bool> {
     let u = &state.ui;
     Some(match id {
         "view.sidebar" => u.sidebar_visible,
