@@ -37,6 +37,8 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     for p in terrane_panel_shell::panels() {
         put(&mut v, p);
     }
+    // File > Live link to Blender... (HL31)
+    put(&mut v, Box::new(crate::live_link::LiveLinkPanel::new()));
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }
