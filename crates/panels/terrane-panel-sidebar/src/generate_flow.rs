@@ -4,32 +4,44 @@
 //! node without a file open its sheet:
 //!
 //! ```text
-//! +- Generate heightmap ---------------------------------------------+
-//! | Make a terrain without a height image.                           |
-//! | Kind [ Hills | Mountains | Ridged range | Dunes | Island ]       |
-//! | Rolling hills over all of the world.                             |
-//! | +-----------+  Width  [-] 8192 m [+]                             |
-//! | | thumbnail |  Depth  [-] 8192 m [+]                             |
-//! | |  (relief) |  High   [-]  800 m [+]                             |
-//! | +-----------+  Seed   [-]    1 [+]  [New seed]                   |
-//! |                                          [Cancel]  [Generate]    |
-//! +------------------------------------------------------------------+
+//! +- Generate heightmap -----------------------------------------------+
+//! | Make a terrain without a height image.                             |
+//! | Kind                                                               |
+//! | [Hills ] [Mountains] [Ridged range] [Dunes      ]                  |
+//! | [Island] [Uniform  ] [Continent   ] [Archipelago]                  |
+//! | [Atoll ] [World map] [Equirectangular]                             |
+//! | Rolling hills over all of the world.                               |
+//! | +-----------+  Width  [-] 8192 m [+]                               |
+//! | | thumbnail |  Depth  [-] 8192 m [+]                               |
+//! | |  (relief) |  High   [-]  800 m [+]                               |
+//! | +-----------+  Seed   [-]    1 [+]  [New seed]                     |
+//! | (Equirectangular, world not 2:1) ! Use a world twice as wide ...   |
+//! |                                            [Cancel]  [Generate]    |
+//! +--------------------------------------------------------------------+
 //! ```
+//!
+//! The Kind grid has one tile per [`GenKind`] (a kit `Thumbnail`: Tab reaches it, Space or a
+//! click picks it). A tile's picture shows the kind, not the current seed: the kind's chain on
+//! the default world at [`TILE_PX`] pixels, made once per app session on a worker thread, one
+//! job at a time after the big preview. Picking World map or Equirectangular makes the world
+//! twice as wide as it is deep once (the user can change it again); Equirectangular on another
+//! shape shows [`ASPECT_NOTE`] under the fields.
 //!
 //! Generate runs the action `file.generate_heightmap` with the sheet's values (so scripts and
 //! the tutorial see it), which makes a new document with the chain ([`starter`]), or puts the
 //! chain in the place of an Import node without a file ([`replace_plan`], one undo step,
 //! applied at once; a toast names the Mask and Color wires that had to go). The view then
 //! shows the height Output in coloured 3D, framed, with the chain's last node selected (and the
-//! Water layer on for an Island). The thumbnail is the chain's height at [`THUMB_PX`] pixels,
-//! evaluated on a worker thread with relief shading.
+//! Water layer on for a kind with a sea). The thumbnail is the chain's height at [`THUMB_PX`]
+//! pixels, evaluated on a worker thread with relief shading, the sea in blue-grey.
 //!
 //! "Save as heightmap..." (`file.save_heightmap`, from the inspector) writes the generated
 //! height (of the selected generated chain, else the newest) as a 16-bit PNG and its sidecar
 //! ([`save_heightmap`]) that File > Import heightmap reads back.
 //!
 //! Scripts read `/panels/generate`: `sheet`, `target` (`new` or the Import node id), `kind`,
-//! `seed`, `size`, `high`, `thumb` (`none`, `busy`, `ready`, `failed`), `discarding`,
+//! `seed`, `size`, `high`, `thumb` (`none`, `busy`, `ready`, `failed`), `tiles` (kind pictures
+//! ready, 0 to 11), `aspect_note` (the Equirectangular note shows), `discarding`,
 //! `saving`, `last` (`outcome`: new, replaced, cancelled or failed; `kind`, `seed`, `nodes`,
 //! `message`) and `saved` (`path`, `size_px`, `pixel_m`, `range`).
 
@@ -45,7 +57,8 @@ use terrane_app_core::file_browser::{FileBrowser, FileFilter};
 use terrane_app_core::generate::{
     FIRST_SEED, GENERATE_PANEL, GenKind, GenSettings, GenTarget, GenerateRequest, Generated,
     HIGH_RANGE_M, HeightJob, Saved, WORLD_EDGE_RANGE_M, generated_for_selection, next_seed,
-    preview_graph, replace_plan, save_heightmap, save_name, save_target, shaded_thumbnail, starter,
+    preview_graph, replace_plan, save_heightmap, save_name, save_target, shaded_thumbnail_rgb,
+    starter,
 };
 use terrane_app_core::import::probe_file;
 use terrane_app_core::menus::checked;
@@ -55,12 +68,13 @@ use terrane_core::graph::{Edge, GraphSnapshot, NodeId};
 use terrane_core::params::ParamValue;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
+use terrane_ui_kit::icons::{self, Icon};
 use terrane_ui_kit::theme::controls::Button;
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::segmented::Segmented;
+use terrane_ui_kit::tokens::{Status, metrics};
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 use terrane_ui_kit::widgets::stepper_field::StepperField;
+use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
 use crate::import_flow::{DIALOG_TAG as IMPORT_DIALOG_TAG, discard_sheet, start_dir};
 
@@ -95,8 +109,21 @@ pub const SAVE_TITLE: &str = "Save as heightmap";
 pub const SAVE_CONFIRM: &str = "Save";
 /// Tag of the save browser.
 pub const SAVE_TAG: &str = "generate-save";
+/// The note under the fields while Equirectangular's world is not twice as wide as it is deep
+/// (the wording of the Sphere Noise help).
+pub const ASPECT_NOTE: &str = "Use a world twice as wide as it is deep for true shapes.";
 /// Pixels per edge of the sheet's thumbnail.
 pub const THUMB_PX: u32 = 96;
+/// Pixels across a kind tile's picture before it is cut to the tile's shape.
+pub const TILE_PX: u32 = 64;
+/// Size of a kind tile's picture, in points: wide, as the two map kinds are.
+const TILE_SIZE: egui::Vec2 = egui::vec2(104.0, 64.0);
+/// Kind tiles per row: 4 x 104 points and 3 gaps fit the sheet's 560 points.
+const TILE_COLUMNS: usize = 4;
+/// Gap between kind tiles, in points.
+const TILE_GAP: f32 = 8.0;
+/// How far the world's width over depth may be from 2 before the aspect note shows.
+const ASPECT_TOLERANCE: f64 = 0.01;
 /// Size of the thumbnail on screen, in points.
 const THUMB_SIZE: f32 = 144.0;
 /// Steps of the fields: a world edge moves by a quarter kilometre, the height by 50 m.
@@ -158,8 +185,72 @@ pub struct GenerateFlowPanel {
     save_job: Option<HeightJob<Saved>>,
     saved: Option<Saved>,
     last: Option<Last>,
+    /// The pictures of the kind tiles, kept for the app session.
+    tiles: KindTiles,
 }
 
+/// The pictures of the kind tiles: made one at a time, each once.
+#[derive(Default)]
+struct KindTiles {
+    textures: Vec<(GenKind, TextureHandle)>,
+    job: Option<(GenKind, HeightJob<ColorImage>)>,
+    /// Kinds whose picture could not be made (they keep the placeholder).
+    failed: Vec<GenKind>,
+}
+
+impl KindTiles {
+    /// The number of pictures ready.
+    fn ready(&self) -> usize {
+        self.textures.len()
+    }
+
+    fn texture(&self, kind: GenKind) -> Option<egui::TextureId> {
+        self.textures
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, t)| t.id())
+    }
+
+    fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// Take a finished picture, then start the next missing one unless `wait` (the big preview
+    /// goes first).
+    fn update(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>, wait: bool) {
+        if let Some((kind, job)) = &self.job
+            && let Some(result) = job.poll()
+        {
+            let kind = *kind;
+            self.job = None;
+            match result {
+                Ok(image) => {
+                    let name = format!("generate-tile-{}", kind.id());
+                    let texture = ctx.load_texture(name, image, TextureOptions::LINEAR);
+                    self.textures.push((kind, texture));
+                }
+                Err(_) => self.failed.push(kind),
+            }
+        }
+        if wait || self.job.is_some() {
+            return;
+        }
+        let missing = GenKind::ALL
+            .into_iter()
+            .find(|k| self.texture(*k).is_none() && !self.failed.contains(k));
+        if let Some(kind) = missing {
+            match start_picture(cx, &tile_settings(kind), TILE_PX, Some(TILE_SIZE)) {
+                Some(job) => self.job = Some((kind, job)),
+                None => self.failed.push(kind),
+            }
+        }
+    }
+}
+
+/// The settings a kind tile's picture shows: the kind on its default world, seed 1.
+fn tile_settings(kind: GenKind) -> GenSettings {
+    GenSettings::for_kind(kind)
+}
 impl GenerateFlowPanel {
     pub fn new() -> Self {
         Self::default()
@@ -214,10 +305,7 @@ impl GenerateFlowPanel {
             GenTarget::ReplaceImport(_) => {
                 GenSettings::for_world(args.kind, &cx.app.doc.project.world, FIRST_SEED)
             }
-            GenTarget::NewDocument => GenSettings {
-                kind: args.kind,
-                ..GenSettings::default()
-            },
+            GenTarget::NewDocument => GenSettings::for_kind(args.kind),
         };
         if let Some(seed) = args.seed {
             s.seed = seed;
@@ -396,7 +484,8 @@ impl GenerateFlowPanel {
             return;
         };
         update_thumb(ctx, cx, &mut state);
-        match generate_sheet(ctx, &mut state) {
+        self.tiles.update(ctx, cx, state.thumb.job.is_some());
+        match generate_sheet(ctx, &mut state, &self.tiles) {
             SheetAnswer::Waiting => self.sheet = Some(state),
             SheetAnswer::Cancel => self.cancelled(state.settings),
             SheetAnswer::Generate => cx.app.queue(Action::GenerateHeightmap(args_of(&state))),
@@ -433,6 +522,8 @@ impl GenerateFlowPanel {
                 "size": s.map(|s| s.size_m),
                 "high": s.map(|s| s.high_m),
                 "thumb": sheet.map_or("none", |st| st.thumb.state()),
+                "tiles": self.tiles.ready(),
+                "aspect_note": s.is_some_and(|s| aspect_note(&s)),
                 "discarding": self.discarding.is_some(),
                 "saving": self.save_job.is_some(),
                 "last": last.unwrap_or(Value::Null),
@@ -463,7 +554,7 @@ impl Panel for GenerateFlowPanel {
         self.poll_save(cx);
         self.sheets(ctx, cx);
         let thumb_busy = self.sheet.as_ref().is_some_and(|s| s.thumb.job.is_some());
-        if thumb_busy || self.save_job.is_some() {
+        if thumb_busy || self.tiles.busy() || self.save_job.is_some() {
             ctx.request_repaint();
         }
         self.probe(cx);
@@ -471,15 +562,15 @@ impl Panel for GenerateFlowPanel {
 }
 
 /// After a generation: select the chain's last node (its inspector offers a new seed, Refine
-/// and Save as heightmap) and frame the view; the Shape and Color layers (and Water for an
-/// Island, whose sea is the point) are on. Public actions only.
+/// and Save as heightmap) and frame the view; the Shape and Color layers (and Water for a
+/// kind with a sea, whose sea is the point) are on. Public actions only.
 fn show_result(cx: &mut AppCtx<'_>, chain: &[NodeId], kind: GenKind, fresh: bool) {
     if let Some(end) = chain.last() {
         cx.app.queue(Action::Select(vec![*end]));
     }
     cx.app.queue(Action::InspectorTab("node"));
     let mut layers = vec![ViewLayer::Shape, ViewLayer::Color];
-    if kind == GenKind::Island {
+    if kind.has_sea() {
         layers.push(ViewLayer::Water);
     }
     for layer in layers {
@@ -570,7 +661,7 @@ fn update_thumb(ctx: &egui::Context, cx: &mut AppCtx<'_>, state: &mut SheetState
         thumb.of = Some(s);
         thumb.failed = false;
         // dropping the old job cancels it
-        thumb.job = start_thumb(cx, &s);
+        thumb.job = start_picture(cx, &s, THUMB_PX, None);
         thumb.failed = thumb.job.is_none();
     }
     let Some(result) = thumb.job.as_ref().and_then(HeightJob::poll) else {
@@ -585,22 +676,61 @@ fn update_thumb(ctx: &egui::Context, cx: &mut AppCtx<'_>, state: &mut SheetState
     }
 }
 
-fn start_thumb(cx: &mut AppCtx<'_>, s: &GenSettings) -> Option<HeightJob<ColorImage>> {
+/// The relief picture of `s` at `px` pixels across on a worker thread, cut to the shape of
+/// `cut` (width over height) when given.
+fn start_picture(
+    cx: &mut AppCtx<'_>,
+    s: &GenSettings,
+    px: u32,
+    cut: Option<egui::Vec2>,
+) -> Option<HeightJob<ColorImage>> {
     let reg = cx.app.registry().clone();
     let (project, target) = preview_graph(s, &reg).ok()?;
     let doc = Document::from_project(project, None);
     let opts = cx.app.bridge.opts(&doc);
     let engine = cx.app.bridge.engine().clone();
-    let range = doc.project.world.height_range;
+    let world = &doc.project.world;
+    let (range, sea_level) = (world.height_range, world.sea_level);
     let snap: GraphSnapshot = doc.snapshot();
-    terrane_app_core::generate::evaluate_height(&engine, snap, target, THUMB_PX, opts, move |f| {
-        let grey = shaded_thumbnail(f, range);
-        Ok(ColorImage::from_gray(
-            [f.w() as usize, f.h() as usize],
-            &grey,
-        ))
+    terrane_app_core::generate::evaluate_height(&engine, snap, target, px, opts, move |f| {
+        let rgb = shaded_thumbnail_rgb(f, range, sea_level);
+        let image = ColorImage::from_rgb([f.w() as usize, f.h() as usize], &rgb);
+        Ok(match cut {
+            Some(shape) => cut_to_shape(&image, shape.x / shape.y),
+            None => image,
+        })
     })
     .ok()
+}
+
+/// The middle of `image` with `aspect` (width over height), as large as fits.
+fn cut_to_shape(image: &ColorImage, aspect: f32) -> ColorImage {
+    let [w, h] = image.resolution();
+    let (cw, ch) = if (w as f32) / (h as f32) > aspect {
+        (((h as f32) * aspect).round() as usize, h)
+    } else {
+        (w, ((w as f32) / aspect).round() as usize)
+    };
+    let (cw, ch) = (cw.clamp(1, w), ch.clamp(1, h));
+    image.region_by_pixels([(w - cw) / 2, (h - ch) / 2], [cw, ch])
+}
+
+/// True while the Equirectangular note shows: the world is not twice as wide as it is deep.
+fn aspect_note(s: &GenSettings) -> bool {
+    s.kind == GenKind::Equirectangular
+        && s.kind
+            .preferred_aspect()
+            .is_some_and(|a| (s.size_m[0] / s.size_m[1] - a).abs() > ASPECT_TOLERANCE)
+}
+
+/// Make the world `aspect` times as wide as it is deep, keeping the width (or widening it to
+/// the smallest world that has that shape).
+fn apply_aspect(s: &mut GenSettings, aspect: f64) {
+    let smallest = WORLD_EDGE_RANGE_M.0;
+    if s.size_m[0] / aspect < smallest {
+        s.size_m[0] = smallest * aspect;
+    }
+    s.size_m[1] = s.size_m[0] / aspect;
 }
 
 /// The answer of the sheet this pass.
@@ -610,14 +740,14 @@ enum SheetAnswer {
     Generate,
 }
 
-fn generate_sheet(ctx: &egui::Context, state: &mut SheetState) -> SheetAnswer {
+fn generate_sheet(ctx: &egui::Context, state: &mut SheetState, tiles: &KindTiles) -> SheetAnswer {
     let r = Sheet::new("generate-heightmap", TITLE)
         .width(560.0)
         .message(INTRO)
         .focus_default()
         .button("Cancel", SheetButtonRole::Cancel)
         .button(GENERATE_BUTTON, SheetButtonRole::Default)
-        .show(ctx, |ui| sheet_body(ui, state));
+        .show(ctx, |ui| sheet_body(ui, state, tiles));
     if r.cancelled {
         SheetAnswer::Cancel
     } else if r.pressed == Some(1) {
@@ -627,16 +757,18 @@ fn generate_sheet(ctx: &egui::Context, state: &mut SheetState) -> SheetAnswer {
     }
 }
 
-fn sheet_body(ui: &mut Ui, state: &mut SheetState) {
+fn sheet_body(ui: &mut Ui, state: &mut SheetState, tiles: &KindTiles) {
     let t = tokens(ui.ctx());
     let s = &mut state.settings;
-    let labels: Vec<&str> = GenKind::ALL.iter().map(|k| k.label()).collect();
-    let mut index = GenKind::ALL.iter().position(|k| *k == s.kind).unwrap_or(0);
-    ui.horizontal(|ui| {
-        ui.label(TextRole::Label.rich(KIND_LABEL).color(t.text_secondary));
-        ui.add(Segmented::new(KIND_LABEL, &mut index, &labels).prominent());
-    });
-    s.kind = GenKind::ALL[index];
+    ui.label(TextRole::Label.rich(KIND_LABEL).color(t.text_secondary));
+    if let Some(kind) = kind_grid(ui, s.kind, tiles)
+        && kind != s.kind
+    {
+        s.kind = kind;
+        if let Some(aspect) = kind.preferred_aspect() {
+            apply_aspect(s, aspect);
+        }
+    }
     ui.add(
         egui::Label::new(
             TextRole::Caption
@@ -650,6 +782,48 @@ fn sheet_body(ui: &mut Ui, state: &mut SheetState) {
         ui.add_space(12.0);
         ui.vertical(|ui| fields(ui, &mut state.settings));
     });
+    if aspect_note(&state.settings) {
+        note(ui, ASPECT_NOTE);
+    }
+}
+
+/// The grid of kind tiles in [`GenKind::ALL`] order; the kind picked this frame, if any.
+fn kind_grid(ui: &mut Ui, current: GenKind, tiles: &KindTiles) -> Option<GenKind> {
+    let mut picked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(TILE_GAP, TILE_GAP);
+        for row in GenKind::ALL.chunks(TILE_COLUMNS) {
+            ui.horizontal_top(|ui| {
+                for kind in row {
+                    let tile = Thumbnail::new(tiles.texture(*kind), kind.label())
+                        .size(TILE_SIZE)
+                        .selected(*kind == current);
+                    if ui.add(tile).on_hover_text(kind.description()).clicked() {
+                        picked = Some(*kind);
+                    }
+                }
+            });
+        }
+    });
+    picked
+}
+
+/// A caption in the secondary text colour after the warning icon (not a blocking alert).
+fn note(ui: &mut Ui, text: &str) {
+    let t = tokens(ui.ctx());
+    ui.horizontal(|ui| {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::Vec2::splat(metrics::ICON), egui::Sense::hover());
+        icons::paint(
+            ui,
+            rect,
+            Icon::Warning,
+            metrics::ICON,
+            t.status_color(Status::Warning),
+        );
+        ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap())
+            .hit(ui, text, HitRole::Label);
+    });
 }
 
 fn thumbnail(ui: &mut Ui, thumb: &Thumb) {
@@ -661,7 +835,11 @@ fn thumbnail(ui: &mut Ui, thumb: &Thumb) {
     match &thumb.texture {
         Some(tex) => {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(tex.id(), rect, uv, egui::Color32::WHITE);
+            // the world's shape: a 2:1 map is not squeezed into the square
+            let [w, h] = tex.resolution().map(|v| v.max(1) as f32);
+            let fit = (rect.width() / w).min(rect.height() / h);
+            let image = egui::Rect::from_center_size(rect.center(), egui::vec2(w, h) * fit);
+            painter.image(tex.id(), image, uv, egui::Color32::WHITE);
         }
         None => {
             let text = if thumb.failed {
