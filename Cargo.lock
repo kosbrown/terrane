@@ -3860,6 +3860,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrane-climate"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "png",
+ "serde_json",
+ "terrane-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "terrane-color"
 version = "0.1.0"
 dependencies = [
