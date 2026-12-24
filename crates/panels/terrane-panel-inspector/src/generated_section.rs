@@ -150,8 +150,8 @@ impl InspectorPanel {
             "nodes": record.nodes.iter().map(|n| n.0).collect::<Vec<_>>(),
         });
         if new_seed {
-            cx.app
-                .queue(Action::Apply(reseed(record, next_seed(record.seed))));
+            let tx = reseed(&cx.app.doc.project, record, next_seed(record.seed));
+            cx.app.queue(Action::Apply(tx));
         }
         if save {
             cx.app.queue(Action::SaveHeightmap);

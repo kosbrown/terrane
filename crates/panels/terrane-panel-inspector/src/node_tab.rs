@@ -288,9 +288,7 @@ impl InspectorPanel {
         if spec.type_id == crate::import_settings::IMPORT_TYPE {
             self.import_sections_ui(ui, cx, spec, id, &nd, &mut probe);
         }
-        if let Some(record) = terrane_app_core::generate::generated(&cx.app.doc.project)
-            .filter(|r| r.nodes.contains(&id))
-        {
+        if let Some(record) = terrane_app_core::generate::generated_for(&cx.app.doc.project, id) {
             self.generated_section_ui(ui, cx, &record, &mut probe);
         }
         let none = std::collections::BTreeSet::new();

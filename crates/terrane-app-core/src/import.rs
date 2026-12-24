@@ -7,22 +7,26 @@
 //! The starter document is built like the Imported Heightmap template (same frame titles, Output
 //! names `height` and `colour`, Palette Map in Natural mode with the World range) but without
 //! the erosion and water stages: the user adds those with the Refine chips ([`crate::refine`]).
-//! The file facts come from the Import pack ([`probe_file`]), read once on an IO thread.
+//! The file facts come from the Import pack, plus the world sidecar of a height image
+//! ([`ImageSidecar`]) ([`probe_file`]), read once on an IO thread.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use terrane_core::eval::threads::IoTicket;
 use terrane_core::graph::{GraphDoc, NodeDoc, NodeId};
+use terrane_core::io::raw::sidecar_path;
 use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
+use terrane_core::project::resources::write_atomic;
 use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 
 pub use terrane_pack_import::import::{EIGHT_BIT_NOTICE, FileKind};
 pub use terrane_pack_import::probe::{
-    FileFacts, IMAGE_EXTENSIONS, MESH_EXTENSIONS, SidecarWorld, is_importable, probe_file,
+    FileFacts, IMAGE_EXTENSIONS, MESH_EXTENSIONS, SidecarWorld, is_importable,
 };
 
 use crate::edits::{Edit, FrameDoc, Transaction};
@@ -87,6 +91,54 @@ impl ImportInto {
             ImportInto::Ask => "ask",
         }
     }
+}
+
+/// The world sidecar of a height image: `<file>.json` next to it, named like the sidecar of a
+/// raw file and with the same keys: `min` and `max`, the heights in metres of the lowest and
+/// highest sample value, and `px_m`, the pixel size. "Save as heightmap..." writes one next to
+/// its 16-bit PNG, so that the file imports again with the same world and Low and High; a PNG
+/// alone cannot say either.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageSidecar {
+    pub min: f64,
+    pub max: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub px_m: Option<f64>,
+}
+
+impl ImageSidecar {
+    /// The sidecar of `image`, when there is a valid one (finite, `max` above `min`, a positive
+    /// pixel size).
+    pub fn read(image: &Path) -> Option<ImageSidecar> {
+        let bytes = std::fs::read(sidecar_path(image)).ok()?;
+        let s: ImageSidecar = serde_json::from_slice(&bytes).ok()?;
+        let px_ok = s.px_m.is_none_or(|p| p.is_finite() && p > 0.0);
+        (s.min.is_finite() && s.max.is_finite() && s.max > s.min && px_ok).then_some(s)
+    }
+
+    /// Write the sidecar of `image` (atomically).
+    pub fn write(&self, image: &Path) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let path = sidecar_path(image);
+        write_atomic(&path, &json).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    }
+}
+
+/// The facts of the file at `path` ([`terrane_pack_import::probe::probe_file`]) with the world
+/// of its [`ImageSidecar`], for an integer image that has one.
+pub fn probe_file(path: &Path) -> Result<FileFacts, String> {
+    let mut facts = terrane_pack_import::probe::probe_file(path)?;
+    let integer_image = facts.kind == FileKind::Image && facts.float_range_m.is_none();
+    if integer_image
+        && facts.sidecar.is_none()
+        && let Some(s) = ImageSidecar::read(path)
+    {
+        facts.sidecar = Some(SidecarWorld {
+            px_m: s.px_m,
+            height_range_m: [s.min, s.max],
+        });
+    }
+    Ok(facts)
 }
 
 /// The values an import starts with, read from the file's facts.

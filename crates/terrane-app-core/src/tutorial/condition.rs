@@ -51,6 +51,12 @@ pub enum Condition {
         #[serde(rename = "type")]
         type_id: String,
     },
+    /// No node of this type exists (a step that only one way through a lesson needs: the
+    /// Import settings steps skip a generated terrain, which has no Import node).
+    NodeMissing {
+        #[serde(rename = "type")]
+        type_id: String,
+    },
     /// The primary selection is a node (of this type).
     NodeSelected {
         #[serde(default, rename = "type")]
@@ -193,6 +199,7 @@ impl Condition {
             }
             NodeAdded { type_id } => now.count(type_id) > base.map_or(0, |b| b.count(type_id)),
             NodeExists { type_id } => now.count(type_id) > 0,
+            NodeMissing { type_id } => now.count(type_id) == 0,
             NodeSelected { type_id } => match (&now.selected_type, type_id) {
                 (Some(t), Some(want)) => t == want,
                 (selected, None) => selected.is_some(),
@@ -382,6 +389,12 @@ mod tests {
             type_id: "landform.landform".into(),
         };
         assert!(exists.holds(&base, Some(&base)));
+        let missing = Condition::NodeMissing {
+            type_id: "import.import".into(),
+        };
+        assert!(missing.holds(&base, Some(&base)));
+        now.nodes.push((3, "import.import".into()));
+        assert!(!missing.holds(&now, None));
         let selected = Condition::NodeSelected {
             type_id: Some("landform.landform".into()),
         };

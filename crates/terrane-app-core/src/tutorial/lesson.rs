@@ -275,7 +275,9 @@ fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<
         }
     };
     match c {
-        Condition::NodeAdded { type_id } | Condition::NodeExists { type_id } => node_type(type_id),
+        Condition::NodeAdded { type_id }
+        | Condition::NodeExists { type_id }
+        | Condition::NodeMissing { type_id } => node_type(type_id),
         Condition::NodeSelected { type_id } | Condition::NodeViewed { type_id } => {
             type_id.iter().for_each(|t| node_type(t));
         }

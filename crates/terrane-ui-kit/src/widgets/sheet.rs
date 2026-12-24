@@ -1,9 +1,10 @@
 //! Sheet (K1; HIG checklist "sheets only for decisions that block", "destructive buttons never
 //! default"): a modal dialog over a scrim with a title, a body and a row of buttons.
 //!
-//! Keyboard: focus starts on the Cancel button; Tab moves between buttons; Enter on a focused
-//! button presses it; Enter elsewhere presses only a button with role [`SheetButtonRole::Default`]
-//! (a destructive button is never the default); Escape cancels.
+//! Keyboard: focus starts on the Cancel button (on the default button with
+//! [`Sheet::focus_default`]); Tab moves between buttons; Enter on a focused button presses it;
+//! Enter elsewhere presses only a button with role [`SheetButtonRole::Default`] (a destructive
+//! button is never the default); Escape cancels.
 
 use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Modal, Stroke};
 
@@ -42,7 +43,11 @@ pub struct Sheet {
     message: Option<String>,
     buttons: Vec<(String, SheetButtonRole)>,
     width: f32,
+    focus_default: bool,
 }
+
+/// Frames in which a new sheet takes the focus back to its first button.
+const FOCUS_FRAMES: u8 = 3;
 
 impl Sheet {
     /// A sheet with a title.
@@ -53,6 +58,7 @@ impl Sheet {
             message: None,
             buttons: Vec::new(),
             width: 420.0,
+            focus_default: false,
         }
     }
 
@@ -71,6 +77,14 @@ impl Sheet {
     /// Width in points.
     pub fn width(mut self, w: f32) -> Self {
         self.width = w.max(240.0);
+        self
+    }
+
+    /// Start with the focus on the `Default` button instead of Cancel: for a sheet the user
+    /// opened to do its main action (a form), so Space does that action, not Cancel. A sheet
+    /// that asks before a change keeps the focus on Cancel.
+    pub fn focus_default(mut self) -> Self {
+        self.focus_default = true;
         self
     }
 
@@ -94,9 +108,26 @@ impl Sheet {
         let mut out = SheetResponse::default();
         let enter = self.enter_button();
         let cancel = self.cancel_button();
+        let first_focus = if self.focus_default {
+            enter.or(cancel)
+        } else {
+            cancel.or(enter)
+        };
+        // the first frames of the sheet: its first button asks for the focus while the focus is
+        // outside the sheet (a card that appears in the same frame, the tutorial offer, takes it)
         let first_key = self.id.with("opened");
-        let first = !ctx.data(|d| d.get_temp::<bool>(first_key).unwrap_or(false));
-        ctx.data_mut(|d| d.insert_temp(first_key, true));
+        let frame_no = ctx.data(|d| d.get_temp::<u8>(first_key).unwrap_or(0));
+        let focus_outside = ctx
+            .memory(|m| m.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_none_or(|r| r.layer_id != egui::LayerId::new(egui::Order::Foreground, self.id));
+        let first = frame_no < FOCUS_FRAMES && focus_outside;
+        let frame_no = if focus_outside {
+            frame_no.saturating_add(1)
+        } else {
+            FOCUS_FRAMES
+        };
+        ctx.data_mut(|d| d.insert_temp(first_key, frame_no));
         let frame = Frame::new()
             .fill(t.panel)
             .stroke(Stroke::new(metrics::BORDER, t.control_border))
@@ -126,7 +157,7 @@ impl Sheet {
                             }
                         };
                         let r = ui.add(Button::new(label.as_str()).kind(kind).min_width(80.0));
-                        if first && Some(i) == cancel.or(enter) {
+                        if first && Some(i) == first_focus {
                             r.request_focus();
                         }
                         any_focus |= r.has_focus();
@@ -154,7 +185,7 @@ impl Sheet {
             HitEntry::new(self.title.as_str(), HitRole::Sheet, modal.response.rect),
         );
         if out.cancelled || out.pressed.is_some() {
-            ctx.data_mut(|d| d.remove::<bool>(first_key));
+            ctx.data_mut(|d| d.remove::<u8>(first_key));
         }
         out
     }

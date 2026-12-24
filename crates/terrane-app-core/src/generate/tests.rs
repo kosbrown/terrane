@@ -15,6 +15,11 @@ fn registry() -> Registry {
     r
 }
 
+/// The newest generated chain of a document.
+fn generated(project: &Project) -> Option<Generated> {
+    generated_for_selection(project, &[])
+}
+
 fn settings(kind: GenKind, seed: u64) -> GenSettings {
     GenSettings {
         kind,
@@ -74,9 +79,15 @@ fn every_kind_builds_a_valid_wired_document() {
             source(g, ids.colour_out.unwrap(), "color"),
             Some(PortRef::new(pm, "color"))
         );
-        if ids.chain.len() == 2 {
-            let base = source(g, ids.chain[1], kind_input(kind)).unwrap();
-            assert_eq!(base, PortRef::new(ids.chain[0], "height"), "{kind:?}");
+        let wires = chain(&settings(kind, 7)).wires;
+        assert_eq!(
+            wires.len(),
+            ids.chain.len() - 1,
+            "{kind:?}: one wire per link"
+        );
+        for (from, out, to, input) in wires {
+            let fed = source(g, ids.chain[to], input);
+            assert_eq!(fed, Some(PortRef::new(ids.chain[from], out)), "{kind:?}");
         }
         let record = generated(&project).unwrap();
         assert_eq!(
@@ -97,10 +108,21 @@ fn every_kind_builds_a_valid_wired_document() {
     }
 }
 
-fn kind_input(kind: GenKind) -> &'static str {
-    match kind {
-        GenKind::Dunes => "height",
-        _ => "base",
+#[test]
+fn dunes_are_coloured_as_sand_and_the_others_naturally() {
+    let reg = registry();
+    for kind in GenKind::ALL {
+        let (project, ids) = starter(&settings(kind, 1), &reg).unwrap();
+        let pm = &project.graph.nodes[&ids.palette_map.unwrap()];
+        let mode = match kind {
+            GenKind::Dunes => "gradient",
+            _ => "natural",
+        };
+        assert_eq!(
+            pm.params.get("mode"),
+            Some(&ParamValue::Enum(mode.into())),
+            "{kind:?}"
+        );
     }
 }
 
@@ -163,6 +185,33 @@ fn every_kind_has_relief_within_the_world_heights() {
 }
 
 #[test]
+fn mountains_reach_above_the_snow_line_and_islands_above_the_sea() {
+    let reg = Arc::new(registry());
+    // the Palette Map's Snow Line default: 0.78 of the world range
+    const SNOW_LINE: f32 = 0.78;
+    for seed in [1, 22465] {
+        let s = settings(GenKind::Mountains, seed);
+        let top = cpu_height(&s, &reg, 64)
+            .iter()
+            .map(|b| f32::from_bits(*b))
+            .fold(f32::MIN, f32::max);
+        let high = s.high_m as f32;
+        assert!(
+            top > SNOW_LINE * high && top <= 1.05 * high,
+            "seed {seed}: {top}"
+        );
+    }
+    let s = settings(GenKind::Island, 1);
+    let heights: Vec<f32> = cpu_height(&s, &reg, 64)
+        .iter()
+        .map(|b| f32::from_bits(*b))
+        .collect();
+    let sea = s.world().sea_level;
+    let under = heights.iter().filter(|h| **h < sea).count() as f32 / heights.len() as f32;
+    assert!((0.3..0.95).contains(&under), "share under the sea: {under}");
+}
+
+#[test]
 fn new_seed_is_a_fixed_walk_that_never_repeats_at_once() {
     let mut seed = FIRST_SEED;
     let mut seen = BTreeSet::new();
@@ -184,7 +233,7 @@ fn reseed_sets_every_chain_seed_in_one_undo_step() {
     let mut doc = Document::from_project(project, None);
     let before = doc.project.clone();
     let record = generated(&doc.project).unwrap();
-    let tx = reseed(&record, 42);
+    let tx = reseed(&doc.project, &record, 42);
     assert_eq!(tx.label, RESEED_LABEL);
     let inverse = tx.apply(&mut doc).unwrap();
     for (i, n) in ids.chain.iter().enumerate() {
@@ -284,6 +333,119 @@ fn generate_wires_a_free_height_output_when_the_import_fed_nothing() {
 }
 
 #[test]
+fn generate_replaces_only_an_import_node() {
+    let reg = registry();
+    let (doc, _, blur, _, height_out) = empty_import_doc();
+    for node in [blur, height_out] {
+        let err = replace_plan(&doc.project, &reg, node, &settings(GenKind::Hills, 1)).unwrap_err();
+        assert!(err.contains("Import node"), "{err}");
+    }
+}
+
+#[test]
+fn generate_drops_the_mask_and_colour_wires_and_lists_them() {
+    let reg = registry();
+    let (mut doc, import, blur, _, _) = empty_import_doc();
+    let g = &mut doc.project.graph;
+    let mask_user = g.add_node(NodeDoc::new("basic.blur"));
+    connect(g, import, "mask", mask_user, "mask");
+    let colour_out = g.add_node(output_node("color", "photo", [0.0, 2.0 * ROW_STEP_Y]));
+    connect(g, import, "color", colour_out, "color");
+    // Mountains ends at a Landform, which has a Mask output of another meaning
+    let plan = replace_plan(&doc.project, &reg, import, &settings(GenKind::Mountains, 1)).unwrap();
+    let ports: BTreeSet<&str> = plan.dropped.iter().map(|e| e.from.port.as_str()).collect();
+    assert_eq!(ports, BTreeSet::from(["color", "mask"]));
+    plan.tx.apply(&mut doc).unwrap();
+    let g = &doc.project.graph;
+    assert_eq!(
+        source(g, mask_user, "mask"),
+        None,
+        "not the landform footprint"
+    );
+    assert_eq!(source(g, colour_out, "color"), None);
+    let end = *plan.chain.last().unwrap();
+    assert_eq!(source(g, blur, "height"), Some(PortRef::new(end, "height")));
+}
+
+#[test]
+fn generate_keeps_the_low_and_the_sea_level_of_the_document() {
+    let reg = registry();
+    let (mut doc, import, ..) = empty_import_doc();
+    doc.project.world.height_range = (-200.0, 1000.0);
+    doc.project.world.sea_level = 15.0;
+    let s = GenSettings::for_world(GenKind::Hills, &doc.project.world, 1);
+    let plan = replace_plan(&doc.project, &reg, import, &s).unwrap();
+    plan.tx.apply(&mut doc).unwrap();
+    let w = &doc.project.world;
+    assert_eq!((w.height_range, w.sea_level), ((-200.0, 1000.0), 15.0));
+    // an Island in a document without a sea brings its own sea level
+    let (mut doc, import, ..) = empty_import_doc();
+    doc.project.world.sea_level = 0.0;
+    let s = GenSettings {
+        kind: GenKind::Island,
+        ..GenSettings::for_world(GenKind::Island, &doc.project.world, 1)
+    };
+    let plan = replace_plan(&doc.project, &reg, import, &s).unwrap();
+    plan.tx.apply(&mut doc).unwrap();
+    let expected = (s.high_m * 0.1) as f32;
+    assert_eq!(doc.project.world.sea_level, expected);
+}
+
+#[test]
+fn two_generations_in_one_document_keep_both_records() {
+    let reg = registry();
+    let (mut doc, first_import, ..) = empty_import_doc();
+    let second_import = doc.project.graph.add_node(NodeDoc::new(IMPORT_TYPE));
+    let first = replace_plan(
+        &doc.project,
+        &reg,
+        first_import,
+        &settings(GenKind::Hills, 3),
+    )
+    .unwrap();
+    first.tx.apply(&mut doc).unwrap();
+    let second = replace_plan(
+        &doc.project,
+        &reg,
+        second_import,
+        &settings(GenKind::Dunes, 5),
+    )
+    .unwrap();
+    second.tx.apply(&mut doc).unwrap();
+    let all = generated_all(&doc.project);
+    assert_eq!(all.len(), 2);
+    let hills = generated_for(&doc.project, first.chain[0]).unwrap();
+    assert_eq!((hills.kind, hills.seed), (GenKind::Hills, 3));
+    let dunes = generated_for(&doc.project, *second.chain.last().unwrap()).unwrap();
+    assert_eq!((dunes.kind, dunes.seed), (GenKind::Dunes, 5));
+    // a new seed for one chain leaves the other alone
+    reseed(&doc.project, &dunes, 77).apply(&mut doc).unwrap();
+    assert_eq!(generated_for(&doc.project, first.chain[0]).unwrap().seed, 3);
+    assert_eq!(
+        generated_for(&doc.project, second.chain[0]).unwrap().seed,
+        77
+    );
+    // Save as heightmap means the chain of the selection, else the newest
+    let picked = generated_for_selection(&doc.project, &[first.chain[0]]).unwrap();
+    assert_eq!(picked.kind, GenKind::Hills);
+    assert_eq!(
+        generated_for_selection(&doc.project, &[]).unwrap().kind,
+        GenKind::Dunes
+    );
+}
+
+#[test]
+fn a_record_of_the_first_version_still_reads() {
+    let reg = registry();
+    let (mut project, ids) = starter(&settings(GenKind::Hills, 9), &reg).unwrap();
+    let single = serde_json::json!({"kind": "hills", "seed": 9, "nodes": [ids.chain[0].0]});
+    project
+        .settings
+        .insert(GENERATED_SETTING.to_string(), single);
+    assert_eq!(generated_for(&project, ids.chain[0]).unwrap().seed, 9);
+}
+
+#[test]
 fn the_save_target_follows_refine_nodes_to_the_height_output() {
     let reg = registry();
     let (mut doc, import, blur, _, _) = empty_import_doc();
@@ -294,13 +456,13 @@ fn the_save_target_follows_refine_nodes_to_the_height_output() {
     assert_eq!(target, PortRef::new(blur, "height"));
 }
 
-#[test]
-fn a_saved_heightmap_imports_again_with_the_same_world_and_heights() {
+/// Save the height of a generated document of `s` and read the file's import defaults.
+fn save_and_probe(s: &GenSettings, world: WorldInfo) -> (Saved, crate::import::ImportDefaults) {
     let reg = Arc::new(registry());
-    let (project, ids) = starter(&settings(GenKind::Hills, 4), &reg).unwrap();
+    let (mut project, ids) = starter(s, &reg).unwrap();
+    project.world = world;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(save_name(&generated(&project).unwrap()));
-    assert!(path.ends_with("hills-4.png"));
     let engine = Arc::new(Engine::new(reg.clone(), Budget::default()));
     let opts = EvalOpts {
         world: project.world.clone(),
@@ -309,24 +471,75 @@ fn a_saved_heightmap_imports_again_with_the_same_world_and_heights() {
     let target = PortRef::new(*ids.chain.last().unwrap(), "height");
     let snap = GraphSnapshot::new(project.graph.clone(), 1);
     let job = save_heightmap(&engine, snap, target, opts, &path).unwrap();
-    let saved = job.wait(Duration::from_secs(120)).unwrap().unwrap();
+    let saved = job.wait(Duration::from_secs(300)).unwrap().unwrap();
+    let facts = probe_file(&path).unwrap();
+    assert_eq!((facts.size_px, facts.bits), (saved.size_px, Some(16)));
+    (saved, defaults(&facts))
+}
+
+#[test]
+fn a_saved_heightmap_imports_again_with_the_same_world_and_heights() {
+    let s = settings(GenKind::Hills, 4);
+    assert_eq!(
+        save_name(&Generated {
+            kind: s.kind,
+            seed: 4,
+            nodes: vec![]
+        }),
+        "hills-4.png"
+    );
+    let (saved, d) = save_and_probe(&s, s.world());
     assert_eq!(saved.size_px, [1024, 1024], "8192 m at 8 m per pixel");
     assert_eq!(saved.range_m, [0.0, 800.0]);
-    let facts = probe_file(&path).unwrap();
-    assert_eq!((facts.size_px, facts.bits), ([1024, 1024], Some(16)));
-    let d = defaults(&facts);
     assert_eq!(d.world_size_m, [8192.0, 8192.0]);
     assert_eq!((d.low_m, d.high_m), (0.0, 800.0));
 }
 
 #[test]
-fn save_resolution_follows_the_world_at_the_import_pixel_size() {
-    let mut w = GenSettings::default().world();
-    assert_eq!(save_resolution(&w), 1024);
-    w.rect.max = glam::DVec2::new(65536.0, 1024.0);
-    assert_eq!(save_resolution(&w), MAX_SAVE_PX);
-    w.rect.max = glam::DVec2::new(1024.0, 1024.0);
-    assert_eq!(save_resolution(&w), MIN_SAVE_PX);
+fn a_saved_heightmap_keeps_a_deep_world_and_a_set_height_range() {
+    // deeper than wide, with a Low below 0 and a High that is not the import default
+    let s = GenSettings {
+        size_m: [1024.0, 3072.0],
+        high_m: 1500.0,
+        ..settings(GenKind::Hills, 2)
+    };
+    let mut world = s.world();
+    world.height_range = (-120.0, 1500.0);
+    let (saved, d) = save_and_probe(&s, world);
+    assert_eq!(saved.size_px, [128, 384]);
+    assert_eq!(saved.pixel_m, 8.0);
+    assert_eq!(d.world_size_m, [1024.0, 3072.0]);
+    assert_eq!((d.low_m, d.high_m), (-120.0, 1500.0));
+}
+
+#[test]
+fn the_save_grid_gives_the_same_world_on_import_for_every_size() {
+    for size in [
+        [8192.0, 8192.0],
+        [2048.0, 8192.0],
+        [8192.0, 2048.0],
+        [1024.0, 1024.0],
+        [1032.0, 3000.0],
+        [65536.0, 65536.0],
+        [65536.0, 1024.0],
+        [1500.0, 4100.0],
+    ] {
+        let mut w = GenSettings::default().world();
+        w.rect.max = glam::DVec2::new(size[0], size[1]);
+        let (across, pixel_m) = save_grid(&w);
+        let region = w.grid_region(across);
+        assert!(region.w.max(region.h) <= MAX_SAVE_PX, "{size:?}");
+        let imported = crate::import::world_size_for([region.w, region.h], pixel_m);
+        // exact when an edge is a whole number of pixels, else within one pixel
+        for axis in 0..2 {
+            let whole = (size[axis] / pixel_m).fract() == 0.0;
+            let tolerance = if whole { 1e-6 } else { pixel_m };
+            assert!(
+                (imported[axis] - size[axis]).abs() < tolerance,
+                "{size:?} imports as {imported:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -349,4 +562,47 @@ fn the_thumbnail_is_brighter_where_the_ground_is_higher() {
     let grey = shaded_thumbnail(&f, (0.0, 100.0));
     assert_eq!(grey.len(), 4);
     assert!(grey[3] > grey[0]);
+}
+
+#[test]
+fn lesson_two_takes_the_generated_path_past_import_settings() {
+    use crate::tutorial::condition::LoggedAction;
+    let (_, text) = crate::tutorial::LESSON_FILES
+        .into_iter()
+        .find(|(stem, _)| *stem == "import-and-refine")
+        .unwrap();
+    let lesson = crate::tutorial::Lesson::parse(text).unwrap();
+    let step = |id: &str| &lesson.steps[lesson.step_index(id).unwrap()];
+    let reg = registry();
+    let (project, _) = starter(&settings(GenKind::Mountains, 1), &reg).unwrap();
+    let nodes = |p: &Project| -> Vec<(u64, String)> {
+        p.graph
+            .nodes
+            .iter()
+            .map(|(id, n)| (id.0, n.type_id.clone()))
+            .collect()
+    };
+    let before = crate::tutorial::Facts::default();
+    let generated = crate::tutorial::Facts {
+        nodes: nodes(&project),
+        actions: vec![LoggedAction {
+            seq: 1,
+            id: "file.generate_heightmap".into(),
+            ok: true,
+        }],
+        ..crate::tutorial::Facts::default()
+    };
+    assert!(step("import").done_when.holds(&generated, Some(&before)));
+    for id in ["size", "height"] {
+        let skip = step(id).skip_if.as_ref().unwrap();
+        assert!(skip.holds(&generated, Some(&generated)), "{id} is skipped");
+    }
+    // the import path keeps the Import settings steps
+    let imported = crate::tutorial::Facts {
+        nodes: vec![(0, IMPORT_TYPE.to_string())],
+        ..crate::tutorial::Facts::default()
+    };
+    assert!(step("import").done_when.holds(&imported, Some(&before)));
+    let skip = step("size").skip_if.as_ref().unwrap();
+    assert!(!skip.holds(&imported, Some(&imported)));
 }

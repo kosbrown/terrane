@@ -18,7 +18,7 @@ use terrane_app_core::ctx::HostInfo;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::generate::{
     GENERATE_PANEL, GenKind, GenSettings, GenTarget, GenerateRequest, RESEED_LABEL, SAVE_AS_LABEL,
-    TITLE, generated, next_seed, starter,
+    TITLE, generated_for_selection, next_seed, starter,
 };
 use terrane_app_core::import::output_node;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
@@ -234,7 +234,7 @@ fn a_generated_chain_offers_a_new_seed_save_and_refine() {
     click_button(&ctx, &mut c, RESEED_LABEL);
     assert_eq!(c.app().history.undo_label(), Some(RESEED_LABEL));
     assert_eq!(c.app().history.len(), 1);
-    let record = generated(&c.app().doc.project).expect("record");
+    let record = generated_for_selection(&c.app().doc.project, &[]).expect("record");
     assert_eq!(record.seed, next_seed(1));
     // a Refine chip inserts after the chain, one undo step
     click_button(&ctx, &mut c, "Hydraulic Erosion");
