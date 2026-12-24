@@ -145,18 +145,38 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-24
 
+- **21:10** `17f9b5f` Gen kinds: names, guide, README and UI scripts (6 files)
+  - docs/names.md: new row "Generate heightmap kinds (new)", proposed (owner approval): the six labels and ids (World map has the id world; the label is not World, which the app uses for the world settings), their captions, the node notes, the aspect note and the probe keys tiles and aspect_note; and the change of the approved Kind control to a grid of tiles. names.rs lists the row as app labels (no n
+- **20:56** `3221b3b` Gen kinds: kind grid in the Generate heightmap sheet (2 files)
+  - Eleven kinds do not fit a segmented control: the Kind row is a grid of kit Thumbnails in four columns, in GenKind::ALL order (Tab reaches each tile, Space or a click picks it, the selected one has the accent border, the description is the hover text and stays the caption under the grid). The tile pictures are each kind's chain on its default world, made once per app session on a worker, one at a t
+- **20:56** `6a10a97` Gen kinds: six new kinds in the generator core (5 files)
+  - Owner request: "add to the heightmap generator the next types: uniform, continent, archipelago, atoll, world, equirectangular" (design docs/dev/gen-kinds/design.md). GenKind gets Uniform, Continent, Archipelago, Atoll, World (label World map) and Equirectangular after Island; the five M4 kinds keep their places, ids, chains and values (old_kinds_are_bit_equal_to_m4 passes). Every chain uses existi
+- **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
+  - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:09** `9d77a4e` Gen kinds: design (1 files)
+- **11:43** `995faad` Merge M4 Done: closing checks, names, plan (#18) (0 files)
+  - M4 Done: closing checks, names, plan
+- **10:42** `fe2b2d6` Docs: status report 2026-12-24 (7 files)
 - **10:39** `56aea04` M4 finish: names approved, plan and README M4 Done, report and devlog closing (9 files)
   - Names: every M4 row of docs/names.md is approved (acbdac2 set the last two); cargo xtask names --strict and the strict names test (12 passed) pass. PLAN.md, plan.json (planMarkdown in sync) and plan.html: M4 built and merged by PRs #9 to #17, report docs/dev/m4-report.md, each M4 package done with its state note (partials: Q1b 8K budget check failed, Q2 no complete 256K build, X1 Output preset cam
 - **07:55** `acbdac2` M4 finish: fix proposed name rows without a target (2 files)
   - The names test proposed_option_rows_have_a_target failed: the rows "Tutorial review fixes (new)" and "Generate heightmap, review fixes (new)" were proposed and had no entry in OPTION_TARGETS. Add both rows as app labels. Set their status to approved: the user's approval of the M4 fix rounds covers them (docs/dev/m4/names-approval.md).
+- **05:55** `312b0a6` Merge M4 part 8: Generate heightmap review fixes (#17) (0 files)
+  - M4 part 8: Generate heightmap review fixes
 - **04:51** `c3a33ad` M4 guide: Generate heightmap, review fixes (29 files)
   - High severity first: - Save as heightmap round trip: the PNG gets a world sidecar (<file>.png.json: min, max, px_m) that probe_file reads, so a saved heightmap imports again with the same world, Low and High for any world size and shape (pixel 8 m, doubled until the long edge fits 4096 px; within one pixel when the depth is not whole pixels). - Replace an Import node: only an Import node, only one
+- **05:20** `4ec9f01` Merge M4 part 7: tutorial and Import heightmap proof (#16) (0 files)
+  - M4 part 7: tutorial and Import heightmap proof sheet and video
 - **04:19** `f2b1b90` M4 guide: final proof sheet, lesson 2 video and README (3 files)
   - overview.png: Help > Tutorials, the Welcome card, three tutorial steps with the spotlight, the Import heightmap sheet, the Refine chips and the result of lesson 2 (real app, 1280 x 800). lesson2.mp4: lesson 2 from Help > Tutorials to the build (65 s, H.264). README.md: start a tutorial, import and refine a heightmap, lessons, names that wait for approval, known limits (ASD-STE100). import_heightma
+- **04:46** `ee1a3aa` Merge M4 part 6: M4 report, tutorial review fixes (#15) (0 files)
+  - M4 part 6: M4 report, tutorial review fixes
 - **03:45** `802a1dc` M4 final: M4 report (9 files)
   - docs/dev/m4-report.md, the HTML version (theme tokens, light and dark, inline SVG diagram) and the standalone version, with the final screenshots in docs/dev/m4/final/. CI quick tier, UI scripts in tiers A and B, the package and its clean start test, the explainer, names, R1 and the open items with owners.
 - **03:34** `a81c05c` M4 guide: review fixes (28 files)
   - Tutorial engine and card: - "Change a value" steps no longer pass by themselves after an automatic advance: the facts carry the params of every step of the lesson, and the engine takes a new baseline when the watched params differ. - Back goes to the nearest earlier step whose skip_if does not hold. - A place saved by another lesson version starts the lesson again. - Resume uses the template of th
+- **04:11** `8af027c` Merge M4 part 5: contour casing, guided tutorial, M4 final fixes (#14) (0 files)
+  - M4 part 5: contour casing, guided tutorial, M4 final fixes
 - **03:07** `d917b9c` M4 viewport layers: contour casing, review fixes (14 files)
   - Review finding (important): v2_dh_coarse read the height 5 times for each fragment (5 page-table reads, 20 texel loads, more for pages that are not resident). Review finding (medium): on Island and Coast, zoomed out, the casing made a dotted light rim along the shoreline and on the shelf contours under the sea. overlay.wgsl: v2_dh_coarse and the ratio gate are removed. A new gate by zoom replaces 
 - **02:07** `8291f06` M4 final: approve the M4 tutorial and generate name rows (1 files)
@@ -169,6 +189,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - cargo fmt --check failed after a575a88 and 400f795. rustfmt only; no code change.
 - **00:46** `a575a88` M4 guide: guided tutorial with 3 lessons (43 files)
   - Part C of docs/dev/m4/guide-and-import-design.md: a step-by-step tutorial inside the app (user request: "a guided step by step tutorial within the app"). - terrane-app-core::tutorial: lesson files with validation (counts, ASD-STE100 limits, node types, parameters, templates, layers, display modes, actions, button arguments), conditions checked against the state at the start of each step, the step 
+- **01:11** `4cbf9c4` Merge M4 part 4: skirt removal, devlog, M4 final checks (#13) (0 files)
+  - M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks
 
 ### 2026-12-23
 
@@ -204,8 +226,12 @@ What was built and when. This file is generated from the git history by `tools/d
   - X1 gap: the Output preset of plan 5.1 was missing. Layout 'Tempestarium' of basic.output writes tempestarium-height.png and the two settings files in a build, from a CPU-only evaluation of Height on the whole world at 2000 px; the warnings become Build notices. The sea level / latitude lookup, evaluation region and file writer moved to terrane_core::build::export_tempestarium and the CLI command u
 - **21:15** `fe3c2c0` M4 guide: Import heightmap command and Refine chips (30 files)
   - Part A and B of docs/dev/m4/guide-and-import-design.md. - File > Import heightmap... (Ctrl+Shift+I), the Welcome button and file drops open the in-app browser "Import heightmap" and read the file's facts on the IO pool (terrane-pack-import::probe). On an empty document (or by choice in the ask sheet) a starter document is made: Import, Palette Map and two Outputs in frames, world size and height r
+- **22:12** `4bd9884` Merge M4 viewport layers: proof sheet and README (#12) (0 files)
+  - M4 viewport layers: proof sheet and README
 - **21:11** `8cdacc0` M4 viewport layers: proof sheet and README (2 files)
   - overview.png: three templates in colour and 3D, each layer switched, the Layers pop-over (tier B, lavapipe). README: use, golden changes, names, preview time, test results, limits.
+- **22:11** `7119b95` Merge M4 part 3: neutral grey base mesh, viewport layers review fixes (#11) (0 files)
+  - M4 part 3: neutral grey base mesh, viewport layers review fixes
 - **21:09** `78dcb43` M4: neutral grey base mesh, review fixes (chip row of 8a4edac) (48 files)
   - 8a4edac (viewport layers review fixes) was committed while 1651a12 was being made; it adds the "No color for this height" chip, which the UI goldens of 1651a12 (blessed from clean 8ba1532) did not show. The viewport_presets_golden and water_view goldens, tiers A and B, are re-blessed from a clean worktree of 1651a12. Against 1651a12's goldens only rows 0-39 (the chip row) change; every other pixel
 - **21:01** `1651a12` M4: neutral grey base mesh, review fixes (86 files)
@@ -222,6 +248,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Terrain without colour (no colour Output paired with the height, or the Color layer off; Lit, Albedo, Flat 2D) is drawn in a neutral grey instead of the brown-tan [0.30, 0.27, 0.22]. One constant, terrane_view::renderer::NEUTRAL_BASE_ALBEDO = [0.3; 3], is the default of ViewSettings::albedo, which every viewport path reads (GPU, software mode, kittest/offscreen host). It is terrane_light::bake::DE
 - **20:14** `b93661b` M4 gaps: real GPU speed-ups replace the 2.10 estimates (Q1b) (5 files)
   - Plan 2.10 table, README and docs/perf/final now quote the measured 4096 px speed-ups of the user's gpu bench report (GTX 1060 / AMD iGPU); check_numbers.py checks all three against docs/dev/m4/gpu-real/report.md.
+- **21:04** `1eb6714` Merge M4 part 2 (#10) (0 files)
+  - M4 part 2: template open fix, colour on the 3D view, verification fixes
 - **19:34** `0e9f6ed` M4: the user approved the visual changes and the new names (1 files)
 - **19:34** `fb4436d` M4: the user approved all new M4 names (1 files)
 - **18:59** `b5dfd05` M4 verify crosspack: remove the unused CliError::NotYet (1 files)
@@ -256,6 +284,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Tempestarium (X1): the width to type is the longer side of the world (the image is the square around a non-square world; a tall world typed half its width). Non-finite --sea-level/--latitude are refused instead of writing NaN values. USD scene (HL25): the colour texture file name replaces @ like the asset path, so the reference names the written file. New tests/verify_exports.rs: an independent Te
 - **16:16** `32a22a7` M4 verify docs: explainer known limits use the measured Q1b figures (1 files)
   - The explainer still quoted the M3 estimate error (2 to 25 times too low) and said the Mountain Range runs out of memory at 4,096 px. Q1b measured 0.34-3.0x after the cost update, a 1.5-4x low peak-memory estimate, and a finished 4K Mountain Range build at 8.8 GiB (OOM at 8K). New test known_limits_carry_the_measured_m4_figures.
+- **17:16** `f2aa12e` Merge M4: Proof and delivery, first part (#9) (0 files)
+  - M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)
 - **15:57** `f0b2c5e` M4 verify numbers: mark the GPU benchmark duration as an estimate (1 files)
   - README gave 5-15 minutes for terrane gpu bench without a measurement; the real-GPU report records no duration.
 - **15:57** `97b877a` M4 verify numbers: README memory range includes the 16K light peak (1 files)
