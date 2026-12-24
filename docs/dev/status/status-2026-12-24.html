@@ -205,7 +205,7 @@
       <tr><td>A Generate heightmap button when no heightmap is imported</td><td><span class="badge b-done">Done</span><br><span class="small dim">File &gt; Generate heightmap... and a button in the empty Import section. Kinds: Hills, Mountains, Ridged range, Dunes, Island.</span></td><td>#13 (<code>400f795</code>), review fixes #17 (<code>c3a33ad</code>)</td><td><a href="../m4/guide/generate-sheet-light.png"><img class="thumb" src="../m4/guide/generate-sheet-light.png" alt="Generate heightmap sheet, light theme" loading="lazy"></a></td></tr>
       <tr><td>A grey base mesh</td><td><span class="badge b-done">Done</span><br><span class="small dim">With the Color layer off, the terrain is neutral grey, not tan.</span></td><td>#11 (<code>1651a12</code>, <code>78dcb43</code>)</td><td><a href="../m4/grey-base/before-after.png"><img class="thumb" src="../m4/grey-base/before-after.png" alt="Before tan, after neutral grey" loading="lazy"></a></td></tr>
       <tr><td>A public repository, and keep the licence</td><td><span class="badge b-done">Done</span><br><span class="small dim">The GitHub API gives visibility "public". The <code>LICENSE</code> file stays as it is ("All rights reserved").</span></td><td><code>LICENSE</code> from #9 (<code>262ed30</code>)</td><td class="dim small">No screenshot. This is not a visual feature.</td></tr>
-      <tr><td>A devlog</td><td><span class="badge b-done">Done</span><br><span class="small dim"><a href="../DEVLOG.html">DEVLOG.html</a> and <a href="../DEVLOG.md">DEVLOG.md</a>. The "Devlog: events" commits add new entries.</span></td><td>#13 (<code>33ccff0</code>); the PR #18 entry is in <code>2081c84</code></td><td class="dim small">No screenshot. Open the devlog page.</td></tr>
+      <tr><td>A devlog</td><td><span class="badge b-done">Done</span><br><span class="small dim"><a href="../DEVLOG.html">DEVLOG.html</a> and <a href="../DEVLOG.md">DEVLOG.md</a>. The "Devlog: events" commits add new entries.</span></td><td>#13 (<code>33ccff0</code>); the PR #18 entry is in <code>2081c84</code> on <code>claude/m5-build</code></td><td class="dim small">No screenshot. Open the devlog page.</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -226,7 +226,7 @@
   </table></div>
   <p class="dim small">Machine 15 GB RAM. No memory kills. No panics. The tier B screenshots of <code>viewport_8k</code> are in section 7: first tiles (Tiles 1 of 16), half (Tiles 8 of 16), full 8K (8192 px, Ready).</p>
 
-  <h3>Final CI run (<code>cargo xtask ci</code>, quick tier, on <code>acbdac2</code>)</h3>
+  <h3>Final CI run (<code>cargo xtask ci --all</code>, quick tier, on <code>acbdac2</code>)</h3>
   <div class="callout info"><p><strong>CI is green.</strong> This is the second full quick-tier run on <code>acbdac2</code>. It took 9408 s (2 h 37 min) and ended with exit code 0. All 16 steps are ok.</p></div>
   <div class="wrap"><table>
     <thead><tr><th scope="col">Test group</th><th scope="col">Test binaries</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Ignored</th></tr></thead>
@@ -321,7 +321,7 @@
   <ul>
     <li>CI: the final run is green (section 5). The names test failure is fixed in <code>acbdac2</code>.</li>
     <li>All M4 names are approved. <code>names --strict</code> passes.</li>
-    <li>The M4 closing PR #18 merged at 11:43 (10:43 UTC). Plan, README and devlog list PR #18.</li>
+    <li>The M4 closing PR #18 merged at 11:43 (10:43 UTC). Plan, README and devlog list PR #18 (commit <code>2081c84</code> on <code>claude/m5-build</code>, not yet on <code>main</code>).</li>
   </ul>
 </section>
 
