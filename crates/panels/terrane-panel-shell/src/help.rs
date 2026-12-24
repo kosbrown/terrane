@@ -4,7 +4,7 @@
 //! its Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
-//! every registered node by pack and one page per node: what it does, the nodes it usually
+//! every registered node under the headings of the Nodes tab and one page per node: what it does, the nodes it usually
 //! comes after and goes before, the tips of its docs page, its inputs and outputs with their
 //! kinds, its main settings, and a button that opens its example project. The page content comes
 //! from `terrane_app_core::guide::pages`; this module only draws it.
@@ -22,6 +22,7 @@ use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_core::registry::Registry;
 use terrane_panel_graph::canvas::paint_port;
 use terrane_panel_graph::model::{kind_color, shape};
+use terrane_panel_sidebar::library::{self, LibraryEntry};
 use terrane_panel_sidebar::statusbar::SettingsPage;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -141,8 +142,8 @@ impl HelpPanel {
                     .label(SEARCH_LABEL)
                     .width(LIST_WIDTH),
             );
-            let groups = pages::search(reg, &self.query);
-            let Some(first) = groups.first().and_then(|g| g.specs.first()).copied() else {
+            let groups = by_category(pages::search(reg, &self.query));
+            let Some(first) = groups.first().and_then(|(_, e)| e.first()).map(|e| e.spec) else {
                 EmptyState::new(
                     Icon::Search,
                     "No matching nodes",
@@ -277,21 +278,32 @@ fn selected_type(cx: &AppCtx<'_>) -> Option<String> {
         .map(|n| n.type_id.clone())
 }
 
-/// The list of nodes, grouped by pack; a click shows the node. With `reveal`, the row of the
+/// The found nodes under the headings of the Nodes tab ("Wind and snow"), in its order, so that
+/// the guide and the sidebar group the nodes in the same way.
+fn by_category(found: Vec<PackGroup>) -> Vec<(String, Vec<LibraryEntry>)> {
+    let entries: Vec<LibraryEntry> = found
+        .into_iter()
+        .flat_map(|g| g.specs)
+        .map(|spec| LibraryEntry { spec })
+        .collect();
+    library::groups(&entries)
+}
+
+/// The list of nodes, grouped as in the Nodes tab; a click shows the node. With `reveal`, the row of the
 /// shown node is scrolled into view (the guide opened on a node, or a chain link was followed).
 /// Returns true when the row of the shown node is in view, so the scrolling can stop: a
 /// window's first frame only measures its size and does not scroll.
 fn node_list(
     ui: &mut Ui,
-    groups: &[PackGroup],
+    groups: &[(String, Vec<LibraryEntry>)],
     shown: &str,
     reveal: bool,
     current: &mut Option<String>,
 ) -> bool {
     let mut in_view = false;
-    for g in groups {
-        section_header(ui, g.pack);
-        for s in &g.specs {
+    for (heading, entries) in groups {
+        section_header(ui, heading);
+        for s in entries.iter().map(|e| e.spec) {
             let is_shown = s.type_id == shown;
             let r = list_row(ui, s.label, is_shown);
             if is_shown {
@@ -364,8 +376,9 @@ fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
     ui.label(
         TextRole::Caption
             .rich(&format!(
-                "{} \u{b7} {} \u{b7} {}",
-                p.pack, p.category, p.type_id
+                "{} \u{b7} {}",
+                library::group_label(p.category),
+                p.type_id
             ))
             .color(t.text_secondary),
     );
@@ -567,5 +580,26 @@ mod tests {
         h.open_reference(Some("basic.noise".into()));
         assert_eq!(h.current.as_deref(), Some("basic.noise"));
         assert!(h.query.is_empty());
+    }
+
+    #[test]
+    fn the_list_uses_the_headings_of_the_nodes_tab() {
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let groups = by_category(pages::search(&reg, ""));
+        let heading_of = |type_id: &str| {
+            groups
+                .iter()
+                .find(|(_, e)| e.iter().any(|e| e.spec.type_id == type_id))
+                .map(|(h, _)| h.as_str())
+        };
+        assert_eq!(heading_of("aeolian.wind_sand"), Some("Wind and snow"));
+        assert_eq!(heading_of("ice.ice_flow"), Some("Wind and snow"));
+        assert_eq!(heading_of("landform.landform"), Some("Landform"));
+        let headings: Vec<&str> = groups.iter().map(|(h, _)| h.as_str()).collect();
+        assert_eq!(headings[0], "Landform", "in the order of the Nodes tab");
+        assert!(!headings.contains(&"aeolian"), "no pack ids: {headings:?}");
+        let total: usize = groups.iter().map(|(_, e)| e.len()).sum();
+        assert_eq!(total, reg.iter().count(), "every node once");
     }
 }
