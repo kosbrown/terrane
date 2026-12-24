@@ -978,9 +978,8 @@ impl Action {
                 path: string("path")?.into(),
                 into: match opt_string("into") {
                     None => ImportInto::Ask,
-                    Some(i) => ImportInto::parse(&i).ok_or(
-                        "action `file.import_path`: `into` must be new, add or ask",
-                    )?,
+                    Some(i) => ImportInto::parse(&i)
+                        .ok_or("action `file.import_path`: `into` must be new, add or ask")?,
                 },
             },
             "file.generate" => Generate,
@@ -1233,7 +1232,10 @@ mod tests {
                 json!({"node": 1, "param": "p", "value": {"Nope": 1}}),
             ),
             ("view.camera_preset", json!({"preset": 300})),
-            ("file.import_path", json!({"path": "/h.png", "into": "maybe"})),
+            (
+                "file.import_path",
+                json!({"path": "/h.png", "into": "maybe"}),
+            ),
             ("file.generate_heightmap", json!({"kind": "volcano"})),
             (
                 "file.generate_heightmap",

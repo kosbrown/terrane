@@ -41,9 +41,9 @@ pub mod welcome;
 
 use terrane_app_core::panel::Panel;
 
-pub use sidebar::{SidebarPanel, SidebarTab};
 pub use generate_flow::GenerateFlowPanel;
 pub use import_flow::ImportFlowPanel;
+pub use sidebar::{SidebarPanel, SidebarTab};
 pub use statusbar::{StatusBarPanel, TutorialInbox, WelcomeInbox};
 pub use toolbar::ToolbarPanel;
 
