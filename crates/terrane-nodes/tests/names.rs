@@ -502,6 +502,8 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // probe keys and tutorial condition kinds.
     ("Tutorial review fixes (new)", Target::App),
     ("Generate heightmap, review fixes (new)", Target::App),
+    // Guide 2: the graph hints (Start here card, port tooltips, Add next chips, Help menu).
+    ("Guide 2 graph hints (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

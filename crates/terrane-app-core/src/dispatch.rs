@@ -395,6 +395,10 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             };
             save_prefs(state);
         }
+        GraphHints => {
+            state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
+            save_prefs(state);
+        }
         NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
         PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
         not_mine => return Routed::NotMine(not_mine),
@@ -980,6 +984,19 @@ mod tests {
             to: PortRef::new(to, "height"),
             slot: 0,
         }
+    }
+
+    #[test]
+    fn graph_hints_toggle_the_pref_and_save_it() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        assert!(s.prefs.ui.graph_hints);
+        let a = Action::from_id("help.graph_hints", &serde_json::Value::Null).expect("known id");
+        assert_eq!(a.id(), "help.graph_hints");
+        assert_eq!(dispatch(&mut s, a), Outcome::Done);
+        assert!(!s.prefs.ui.graph_hints);
+        assert_eq!(dispatch(&mut s, Action::GraphHints), Outcome::Done);
+        assert!(s.prefs.ui.graph_hints);
     }
 
     #[test]

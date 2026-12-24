@@ -422,6 +422,12 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     a("help.shortcuts", "Keyboard shortcuts", H, "Every key."),
     a(
+        "help.graph_hints",
+        "Graph hints",
+        H,
+        "Show tips and suggestions on the graph.",
+    ),
+    a(
         "help.tutorials",
         "Tutorials...",
         H,
@@ -790,6 +796,8 @@ pub enum Action {
     // Help
     NodeReference,
     Shortcuts,
+    /// Turn the graph hints on or off (pref `ui.graph_hints`).
+    GraphHints,
     Welcome,
     /// Open the Tutorials window.
     Tutorials,
@@ -910,6 +918,7 @@ impl Action {
             },
             NodeReference => "help.node_reference",
             Shortcuts => "help.shortcuts",
+            GraphHints => "help.graph_hints",
             Welcome => "help.welcome",
             Tutorials => "help.tutorials",
             StartLesson { .. } => "help.start_lesson",
@@ -1099,6 +1108,7 @@ impl Action {
             "window.view_tab" => InspectorTab("view"),
             "help.node_reference" => NodeReference,
             "help.shortcuts" => Shortcuts,
+            "help.graph_hints" => GraphHints,
             "help.welcome" => Welcome,
             "help.tutorials" => Tutorials,
             "help.start_lesson" => StartLesson {

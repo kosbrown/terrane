@@ -1321,6 +1321,7 @@ mod tests {
             reduce_motion: true,
             increase_contrast: true,
             accent: None,
+            ..UiPrefs::default()
         };
         // as the hosts: the command line's settings (none given), then the state with the prefs
         let mut core = AppCore::new(Vec::new(), HostInfo::default());
