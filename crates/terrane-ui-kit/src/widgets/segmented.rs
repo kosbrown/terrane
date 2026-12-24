@@ -19,6 +19,7 @@ pub struct Segmented<'a> {
     label: String,
     selected: &'a mut usize,
     options: &'a [&'a str],
+    prominent: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -28,7 +29,15 @@ impl<'a> Segmented<'a> {
             label: label.into(),
             selected,
             options,
+            prominent: false,
         }
+    }
+
+    /// Fill the selected segment with the accent, for the main choice of a sheet: the default
+    /// tint is quiet (about 1.1:1 against the field), the accent fill meets 3:1.
+    pub fn prominent(mut self) -> Self {
+        self.prominent = true;
+        self
     }
 }
 
@@ -117,7 +126,9 @@ impl Widget for Segmented<'_> {
             let is_sel = i == *self.selected;
             let r = resp.rect;
             let hot = resp.hovered();
-            let (fill, color) = if is_sel {
+            let (fill, color) = if is_sel && self.prominent {
+                (t.accent_fill, t.on_accent)
+            } else if is_sel {
                 (t.tint_over(t.field), t.text)
             } else if hot {
                 (t.row_hover, t.text)
@@ -132,10 +143,16 @@ impl Widget for Segmented<'_> {
             );
             ui.painter().galley(r.center() - g.size() * 0.5, g, color);
             if resp.has_focus() {
+                // on the accent fill the focus colour would vanish: a ring in the text colour
+                let ring = if is_sel && self.prominent {
+                    t.on_accent
+                } else {
+                    t.focus
+                };
                 ui.painter().rect_stroke(
                     r,
                     CornerRadius::same(3),
-                    Stroke::new(metrics::FOCUS_RING, t.focus),
+                    Stroke::new(metrics::FOCUS_RING, ring),
                     StrokeKind::Inside,
                 );
             }

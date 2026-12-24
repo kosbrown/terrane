@@ -8,44 +8,51 @@
 //! | Make a terrain without a height image.                           |
 //! | Kind [ Hills | Mountains | Ridged range | Dunes | Island ]       |
 //! | Rolling hills over all of the world.                             |
-//! | +-----------+  Width  [-] 8192 [+] m                             |
-//! | | thumbnail |  Depth  [-] 8192 [+] m                             |
-//! | |  (relief) |  Height [-]  800 [+] m                             |
+//! | +-----------+  Width  [-] 8192 m [+]                             |
+//! | | thumbnail |  Depth  [-] 8192 m [+]                             |
+//! | |  (relief) |  High   [-]  800 m [+]                             |
 //! | +-----------+  Seed   [-]    1 [+]  [New seed]                   |
 //! |                                          [Cancel]  [Generate]    |
 //! +------------------------------------------------------------------+
 //! ```
 //!
-//! Generate makes a new document with the chain ([`starter`]), or puts the chain in the place
-//! of an Import node without a file ([`replace_plan`], one undo step). The view then shows the
-//! height Output in coloured 3D, framed, with the chain's last node selected. The thumbnail is
-//! the chain's height at [`THUMB_PX`] pixels, evaluated on a worker thread with relief shading.
+//! Generate runs the action `file.generate_heightmap` with the sheet's values (so scripts and
+//! the tutorial see it), which makes a new document with the chain ([`starter`]), or puts the
+//! chain in the place of an Import node without a file ([`replace_plan`], one undo step,
+//! applied at once; a toast names the Mask and Color wires that had to go). The view then
+//! shows the height Output in coloured 3D, framed, with the chain's last node selected (and the
+//! Water layer on for an Island). The thumbnail is the chain's height at [`THUMB_PX`] pixels,
+//! evaluated on a worker thread with relief shading.
 //!
 //! "Save as heightmap..." (`file.save_heightmap`, from the inspector) writes the generated
-//! height as a 16-bit PNG ([`save_heightmap`]) that File > Import heightmap reads back.
+//! height (of the selected generated chain, else the newest) as a 16-bit PNG and its sidecar
+//! ([`save_heightmap`]) that File > Import heightmap reads back.
 //!
 //! Scripts read `/panels/generate`: `sheet`, `target` (`new` or the Import node id), `kind`,
 //! `seed`, `size`, `high`, `thumb` (`none`, `busy`, `ready`, `failed`), `discarding`,
 //! `saving`, `last` (`outcome`: new, replaced, cancelled or failed; `kind`, `seed`, `nodes`,
-//! `message`) and `saved` (`path`, `size_px`, `range`).
+//! `message`) and `saved` (`path`, `size_px`, `pixel_m`, `range`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{ColorImage, TextureHandle, TextureOptions, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, GenerateArgs, ViewLayer};
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::file_browser::{FileBrowser, FileFilter};
 use terrane_app_core::generate::{
     FIRST_SEED, GENERATE_PANEL, GenKind, GenSettings, GenTarget, GenerateRequest, Generated,
-    HIGH_RANGE_M, HeightJob, Saved, WORLD_EDGE_RANGE_M, generated, next_seed, preview_graph,
-    replace_plan, save_heightmap, save_name, save_target, shaded_thumbnail, starter,
+    HIGH_RANGE_M, HeightJob, Saved, WORLD_EDGE_RANGE_M, generated_for_selection, next_seed,
+    preview_graph, replace_plan, save_heightmap, save_name, save_target, shaded_thumbnail, starter,
 };
+use terrane_app_core::import::probe_file;
 use terrane_app_core::menus::checked;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::document::Document;
-use terrane_core::graph::{GraphSnapshot, NodeId};
+use terrane_core::graph::{Edge, GraphSnapshot, NodeId};
+use terrane_core::params::ParamValue;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::theme::controls::Button;
@@ -70,11 +77,19 @@ pub const NEW_SEED: &str = terrane_app_core::generate::RESEED_LABEL;
 pub const INTRO: &str = "Make a terrain without a height image.";
 /// The label of the kind picker.
 pub const KIND_LABEL: &str = "Kind";
-/// The field labels (the world fields reuse the approved Width and Depth).
+/// The field labels: the world fields reuse the approved Width and Depth, and the top height
+/// is High, as in Import settings (the node a generated chain replaces).
 pub const WIDTH_LABEL: &str = "Width";
 pub const DEPTH_LABEL: &str = "Depth";
-pub const HEIGHT_LABEL: &str = "Height";
+pub const HIGH_LABEL: &str = "High";
 pub const SEED_LABEL: &str = "Seed";
+/// The unit after the world fields' numbers.
+const METRES_SUFFIX: &str = " m";
+/// The thumbnail while it is computed, and when it cannot be.
+pub const PREVIEW_BUSY: &str = "Making preview...";
+pub const PREVIEW_FAILED: &str = "No preview";
+/// The accessible name of the thumbnail.
+pub const PREVIEW_LABEL: &str = "Preview of the heightmap";
 /// Title and confirm button of the save browser.
 pub const SAVE_TITLE: &str = "Save as heightmap";
 pub const SAVE_CONFIRM: &str = "Save";
@@ -213,6 +228,12 @@ impl GenerateFlowPanel {
         if let Some(high) = args.high_m {
             s.high_m = high;
         }
+        if let GenTarget::ReplaceImport(node) = target
+            && has_usable_file(cx, node)
+        {
+            self.failed(cx, s, REPLACE_REFUSED.to_string());
+            return;
+        }
         self.generate(cx, target, s.clamped(), false);
     }
 
@@ -234,17 +255,23 @@ impl GenerateFlowPanel {
                 starter(&s, &reg).map(|(project, ids)| {
                     cx.app
                         .replace_document(Document::from_project(project, None));
-                    show_result(cx, &ids.chain, Some(ids.height_out), true);
+                    cx.app.queue(Action::ViewNode(ids.height_out));
                     ("new", ids.chain)
                 })
             }
             GenTarget::ReplaceImport(import) => replace_plan(&cx.app.doc.project, &reg, import, &s)
-                .map(|plan| {
-                    cx.app.queue(Action::Apply(plan.tx));
-                    show_result(cx, &plan.chain, None, false);
-                    ("replaced", plan.chain)
+                .and_then(|plan| {
+                    // applied now, not queued: the plan's node ids follow the graph of this moment
+                    cx.app.commit(plan.tx).map_err(|e| e.to_string())?;
+                    if let Some(note) = dropped_note(&plan.dropped) {
+                        cx.app.toast(Status::Warning, note);
+                    }
+                    Ok(("replaced", plan.chain))
                 }),
         };
+        if let Ok((_, chain)) = &result {
+            show_result(cx, chain, s.kind, target == GenTarget::NewDocument);
+        }
         self.last = Some(match result {
             Ok((outcome, nodes)) => Last {
                 outcome,
@@ -253,16 +280,20 @@ impl GenerateFlowPanel {
                 nodes,
                 message: None,
             },
-            Err(e) => {
-                cx.app.toast(Status::Error, format!("Cannot generate: {e}"));
-                Last {
-                    outcome: "failed",
-                    kind: s.kind,
-                    seed: s.seed,
-                    nodes: Vec::new(),
-                    message: Some(e),
-                }
-            }
+            Err(e) => return self.failed(cx, s, e),
+        });
+    }
+
+    /// A generation that could not run: a toast and the probe's `last`.
+    fn failed(&mut self, cx: &mut AppCtx<'_>, s: GenSettings, reason: String) {
+        cx.app
+            .toast(Status::Error, format!("Cannot generate: {reason}"));
+        self.last = Some(Last {
+            outcome: "failed",
+            kind: s.kind,
+            seed: s.seed,
+            nodes: Vec::new(),
+            message: Some(reason),
         });
     }
 
@@ -277,7 +308,8 @@ impl GenerateFlowPanel {
     }
 
     fn open_save_dialog(&mut self, cx: &mut AppCtx<'_>) {
-        let Some(record) = generated(&cx.app.doc.project) else {
+        let selection = selected_nodes(cx);
+        let Some(record) = generated_for_selection(&cx.app.doc.project, &selection) else {
             cx.app
                 .toast(Status::Warning, "There is no generated heightmap to save.");
             return;
@@ -308,8 +340,10 @@ impl GenerateFlowPanel {
     /// Write the generated height to `path` on a worker thread.
     fn start_save(&mut self, cx: &mut AppCtx<'_>, path: PathBuf) {
         let reg = cx.app.registry().clone();
-        let Some(target) = generated(&cx.app.doc.project)
-            .and_then(|record: Generated| save_target(&cx.app.doc.project.graph, &reg, &record))
+        let selection = selected_nodes(cx);
+        let project = &cx.app.doc.project;
+        let Some(target) = generated_for_selection(project, &selection)
+            .and_then(|record: Generated| save_target(&project.graph, &reg, &record))
         else {
             cx.app
                 .toast(Status::Warning, "There is no generated heightmap to save.");
@@ -365,9 +399,7 @@ impl GenerateFlowPanel {
         match generate_sheet(ctx, &mut state) {
             SheetAnswer::Waiting => self.sheet = Some(state),
             SheetAnswer::Cancel => self.cancelled(state.settings),
-            SheetAnswer::Generate => {
-                self.generate(cx, state.target, state.settings.clamped(), false)
-            }
+            SheetAnswer::Generate => cx.app.queue(Action::GenerateHeightmap(args_of(&state))),
         }
     }
 
@@ -387,6 +419,7 @@ impl GenerateFlowPanel {
             json!({
                 "path": s.path.display().to_string(),
                 "size_px": s.size_px,
+                "pixel_m": s.pixel_m,
                 "range": s.range_m,
             })
         });
@@ -438,24 +471,95 @@ impl Panel for GenerateFlowPanel {
 }
 
 /// After a generation: select the chain's last node (its inspector offers a new seed, Refine
-/// and Save as heightmap), view the height Output (a new document) with the Shape and Color
-/// layers on, and frame the view. Public actions only.
-fn show_result(cx: &mut AppCtx<'_>, chain: &[NodeId], viewed: Option<NodeId>, fresh: bool) {
+/// and Save as heightmap) and frame the view; the Shape and Color layers (and Water for an
+/// Island, whose sea is the point) are on. Public actions only.
+fn show_result(cx: &mut AppCtx<'_>, chain: &[NodeId], kind: GenKind, fresh: bool) {
     if let Some(end) = chain.last() {
         cx.app.queue(Action::Select(vec![*end]));
     }
     cx.app.queue(Action::InspectorTab("node"));
-    if let Some(v) = viewed {
-        cx.app.queue(Action::ViewNode(v));
+    let mut layers = vec![ViewLayer::Shape, ViewLayer::Color];
+    if kind == GenKind::Island {
+        layers.push(ViewLayer::Water);
     }
-    if !fresh {
-        for layer in [ViewLayer::Shape, ViewLayer::Color] {
-            if checked(cx.app, layer.action_id()) == Some(false) {
-                cx.app.queue(Action::ToggleLayer(layer));
-            }
+    for layer in layers {
+        // a new view has Shape and Color on (ViewLayer::on_by_default)
+        let on = if fresh {
+            layer.on_by_default()
+        } else {
+            checked(cx.app, layer.action_id()) != Some(false)
+        };
+        if !on {
+            cx.app.queue(Action::ToggleLayer(layer));
         }
     }
     cx.app.queue(Action::Frame);
+}
+
+fn selected_nodes(cx: &AppCtx<'_>) -> Vec<NodeId> {
+    cx.app.selection.nodes().iter().copied().collect()
+}
+
+/// The script action the sheet's Generate runs: every value of the sheet.
+fn args_of(state: &SheetState) -> GenerateArgs {
+    let s = state.settings.clamped();
+    GenerateArgs {
+        kind: s.kind,
+        seed: Some(s.seed),
+        size_m: Some(s.size_m),
+        high_m: Some(s.high_m),
+        node: match state.target {
+            GenTarget::ReplaceImport(n) => Some(n),
+            GenTarget::NewDocument => None,
+        },
+    }
+}
+
+/// Why a generation into an Import node with a usable file is refused.
+const REPLACE_REFUSED: &str =
+    "the Import node has a height image. Generate heightmap replaces an Import node without one.";
+
+/// True when the Import node `node` has a file it can use: the inspector offers Generate
+/// heightmap only for an Import node without a file or whose file cannot be read, and the
+/// script action keeps to the same rule.
+fn has_usable_file(cx: &AppCtx<'_>, node: NodeId) -> bool {
+    let file = match cx.app.doc.project.graph.nodes.get(&node) {
+        Some(n) => match n.params.get("file") {
+            Some(ParamValue::FilePath(f)) if !f.trim().is_empty() => f.trim().to_string(),
+            _ => return false,
+        },
+        None => return false,
+    };
+    let readable = probe_file(Path::new(&file)).is_ok();
+    let failed = cx
+        .app
+        .bridge
+        .node_status(node)
+        .is_some_and(|s| matches!(s.state, NodeState::Error(_)));
+    readable || !failed
+}
+
+/// The toast after a replace that dropped wires of the Import node's Mask or Color.
+fn dropped_note(dropped: &[Edge]) -> Option<String> {
+    if dropped.is_empty() {
+        return None;
+    }
+    let mut ports: Vec<&str> = dropped
+        .iter()
+        .map(|e| match e.from.port.as_str() {
+            "mask" => "Mask",
+            "color" => "Color",
+            other => other,
+        })
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    let wires = if dropped.len() == 1 { "wire" } else { "wires" };
+    Some(format!(
+        "{} {wires} from the Import node's {} were removed: the generated heightmap has no such output.",
+        dropped.len(),
+        ports.join(" and ")
+    ))
 }
 
 /// Start a thumbnail job when the settings changed, and take a finished one.
@@ -510,6 +614,7 @@ fn generate_sheet(ctx: &egui::Context, state: &mut SheetState) -> SheetAnswer {
     let r = Sheet::new("generate-heightmap", TITLE)
         .width(560.0)
         .message(INTRO)
+        .focus_default()
         .button("Cancel", SheetButtonRole::Cancel)
         .button(GENERATE_BUTTON, SheetButtonRole::Default)
         .show(ctx, |ui| sheet_body(ui, state));
@@ -529,7 +634,7 @@ fn sheet_body(ui: &mut Ui, state: &mut SheetState) {
     let mut index = GenKind::ALL.iter().position(|k| *k == s.kind).unwrap_or(0);
     ui.horizontal(|ui| {
         ui.label(TextRole::Label.rich(KIND_LABEL).color(t.text_secondary));
-        ui.add(Segmented::new(KIND_LABEL, &mut index, &labels));
+        ui.add(Segmented::new(KIND_LABEL, &mut index, &labels).prominent());
     });
     s.kind = GenKind::ALL[index];
     ui.add(
@@ -560,9 +665,9 @@ fn thumbnail(ui: &mut Ui, thumb: &Thumb) {
         }
         None => {
             let text = if thumb.failed {
-                "No preview"
+                PREVIEW_FAILED
             } else {
-                "Preview"
+                PREVIEW_BUSY
             };
             painter.text(
                 rect.center(),
@@ -574,46 +679,34 @@ fn thumbnail(ui: &mut Ui, thumb: &Thumb) {
         }
     }
     let state = thumb.state();
-    r.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Image, true, "Preview of the heightmap")
-    });
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, PREVIEW_LABEL));
     HitRegistry::register(
         ui.ctx(),
-        HitEntry::from_response("Preview of the heightmap", HitRole::Label, &r).with_value(state),
+        HitEntry::from_response(PREVIEW_LABEL, HitRole::Label, &r).with_value(state),
     );
 }
 
 fn fields(ui: &mut Ui, s: &mut GenSettings) {
     let edge = WORLD_EDGE_RANGE_M.0..=WORLD_EDGE_RANGE_M.1;
-    let field = |ui: &mut Ui, label: &str, v: &mut f64, range, step| {
+    let metres = |ui: &mut Ui, label: &str, v: &mut f64, range, step| {
         ui.add(
             StepperField::new(label, v, range)
                 .step(step)
-                .width(80.0)
+                .suffix(METRES_SUFFIX)
+                .width(96.0)
                 .show_label(true),
         );
     };
-    labelled_metres(ui, |ui| {
-        field(ui, WIDTH_LABEL, &mut s.size_m[0], edge.clone(), EDGE_STEP_M)
-    });
-    labelled_metres(ui, |ui| {
-        field(ui, DEPTH_LABEL, &mut s.size_m[1], edge.clone(), EDGE_STEP_M)
-    });
-    labelled_metres(ui, |ui| {
-        field(
-            ui,
-            HEIGHT_LABEL,
-            &mut s.high_m,
-            HIGH_RANGE_M.0..=HIGH_RANGE_M.1,
-            HEIGHT_STEP_M,
-        )
-    });
+    metres(ui, WIDTH_LABEL, &mut s.size_m[0], edge.clone(), EDGE_STEP_M);
+    metres(ui, DEPTH_LABEL, &mut s.size_m[1], edge, EDGE_STEP_M);
+    let high = HIGH_RANGE_M.0..=HIGH_RANGE_M.1;
+    metres(ui, HIGH_LABEL, &mut s.high_m, high, HEIGHT_STEP_M);
     ui.horizontal(|ui| {
         let mut seed = s.seed as f64;
         let limit = (terrane_app_core::generate::SEED_LIMIT - 1) as f64;
         ui.add(
             StepperField::new(SEED_LABEL, &mut seed, 0.0..=limit)
-                .width(80.0)
+                .width(96.0)
                 .show_label(true),
         );
         s.seed = seed.round().max(0.0) as u64;
@@ -625,14 +718,5 @@ fn fields(ui: &mut Ui, s: &mut GenSettings) {
         {
             s.seed = next_seed(s.seed);
         }
-    });
-}
-
-/// A field row with the unit after it.
-fn labelled_metres(ui: &mut Ui, field: impl FnOnce(&mut Ui)) {
-    let t = tokens(ui.ctx());
-    ui.horizontal(|ui| {
-        field(ui);
-        ui.label(TextRole::Caption.rich("m").color(t.text_secondary));
     });
 }

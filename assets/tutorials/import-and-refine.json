@@ -13,23 +13,26 @@
       "title": "Import a height image",
       "body": [
         "Press Ctrl+Shift+I to open Import heightmap.",
-        "Select your height image.",
-        "Click Import.",
-        "If you have no image, click Use the sample image."
+        "Select your height image and click Import.",
+        "If you do not have an image, click Generate heightmap in that window.",
+        "Select a kind and click Generate, or click Use the sample image."
       ],
       "button": {
         "label": "Use the sample image",
         "action": "file.import_path",
         "args": {"path": "${templates}/imported-heightmap.files/heightmap.png", "into": "new"}
       },
-      "done_when": {"kind": "node_added", "type": "import.import"},
+      "done_when": {"kind": "any", "of": [
+        {"kind": "node_added", "type": "import.import"},
+        {"kind": "action_ran", "id": "file.generate_heightmap", "ok": true}
+      ]},
       "checkpoint": true
     },
     {
       "id": "look",
       "title": "Look at your terrain",
       "body": [
-        "The 3D view shows the image as a terrain with color.",
+        "The 3D view shows your terrain with color.",
         "Drag on the 3D view to turn the terrain."
       ],
       "target": {"pane": "viewport"},
@@ -47,7 +50,8 @@
       ],
       "target": {"label": "Pixel size", "role": "number_field", "pane": "inspector"},
       "look_for": "Pixel size, under Import settings in the inspector.",
-      "done_when": {"kind": "world_changed"}
+      "done_when": {"kind": "world_changed"},
+      "skip_if": {"kind": "node_missing", "type": "import.import"}
     },
     {
       "id": "height",
@@ -59,7 +63,8 @@
       ],
       "target": {"label": "Import high height", "role": "number_field", "pane": "inspector"},
       "look_for": "High, under Import settings in the inspector.",
-      "done_when": {"kind": "param_changed", "type": "import.import", "param": "high"}
+      "done_when": {"kind": "param_changed", "type": "import.import", "param": "high"},
+      "skip_if": {"kind": "node_missing", "type": "import.import"}
     },
     {
       "id": "blur",
@@ -67,7 +72,7 @@
       "body": [
         "If Refine is not shown, click the Import node in the graph.",
         "Click Blur in the Refine section.",
-        "Blur removes noise and small steps from the image."
+        "Blur removes noise and small steps from the surface."
       ],
       "target": {"label": "Blur", "role": "button", "pane": "inspector"},
       "look_for": "Blur, under Refine in the inspector.",

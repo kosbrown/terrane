@@ -23,6 +23,7 @@ pub struct StepperField<'a> {
     decimals: usize,
     width: f32,
     show_label: bool,
+    suffix: String,
 }
 
 impl<'a> StepperField<'a> {
@@ -36,6 +37,7 @@ impl<'a> StepperField<'a> {
             decimals: 0,
             width: 72.0,
             show_label: false,
+            suffix: String::new(),
         }
     }
 
@@ -56,6 +58,13 @@ impl<'a> StepperField<'a> {
     /// Field width.
     pub fn width(mut self, w: f32) -> Self {
         self.width = w.max(metrics::MIN_TARGET);
+        self
+    }
+
+    /// A unit after the number, inside the field (`" m"`): it is part of the value that
+    /// assistive technology reads.
+    pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
+        self.suffix = suffix.into();
         self
     }
 
@@ -88,6 +97,7 @@ impl Widget for StepperField<'_> {
             decimals,
             width,
             show_label,
+            suffix,
         } = self;
         let label_w = if show_label {
             crate::theme::controls::text_width(ui, &label, TextRole::Label) + 8.0
@@ -112,7 +122,8 @@ impl Widget for StepperField<'_> {
                 DragValue::new(value)
                     .range(range.clone())
                     .speed(step)
-                    .fixed_decimals(decimals),
+                    .fixed_decimals(decimals)
+                    .suffix(suffix),
             );
             let field = field.accessible_name(label.as_str());
             let plus = ui.add(IconButton::new(Icon::Plus, plus_label.as_str()).tooltip(false));

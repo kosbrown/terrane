@@ -13,7 +13,7 @@ use serde_json::Value;
 use terrane_app_core::action::Action;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::HostInfo;
-use terrane_app_core::generate::{GenKind, generated, next_seed};
+use terrane_app_core::generate::{GenKind, generated_for_selection, next_seed};
 use terrane_app_core::state::AppState;
 use terrane_core::registry::Registry;
 use terrane_panel_sidebar::generate_flow::{GENERATE_BUTTON, NEW_SEED, TITLE};
@@ -155,7 +155,7 @@ fn the_welcome_sheet_opens_the_sheet_and_generate_makes_a_new_document() {
     click(&ctx, &mut c, GENERATE_BUTTON, HitRole::Button);
     let p = wait_for(&ctx, &mut c, |p| p["last"]["outcome"] == "new");
     assert_eq!(p["sheet"], false);
-    let record = generated(&c.app().doc.project).expect("a generated document");
+    let record = generated_for_selection(&c.app().doc.project, &[]).expect("a generated document");
     assert_eq!(
         (record.kind, record.seed),
         (GenKind::Mountains, next_seed(1))
@@ -186,7 +186,7 @@ fn tab_reaches_every_control_of_the_sheet_and_escape_cancels() {
         "Hills",
         "Width",
         "Depth",
-        "Height",
+        "High",
         "Seed",
         NEW_SEED,
         "Cancel",
@@ -216,6 +216,26 @@ fn tab_reaches_every_control_of_the_sheet_and_escape_cancels() {
         c.app().doc.project.graph.nodes.is_empty(),
         "nothing changed"
     );
+}
+
+#[test]
+fn the_sheet_opens_with_the_focus_on_generate() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = real_core(d.path());
+    welcome_up(&ctx, &mut c);
+    click(&ctx, &mut c, TITLE, HitRole::Button);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    let focused: Vec<String> = HitRegistry::frame(&ctx)
+        .entries()
+        .iter()
+        .filter(|e| e.focused)
+        .map(|e| e.label.clone())
+        .collect();
+    assert_eq!(focused, [GENERATE_BUTTON], "Space and Enter both generate");
 }
 
 #[test]

@@ -4,8 +4,10 @@
 # Outputs) shown in coloured 3D. A Refine chip on the generated chain is one undo step; Ctrl+Z
 # takes it back. "Save as heightmap..." opens its browser (Escape closes it) and the script action
 # writes the 16-bit PNG; importing that file again gives the same world (8192 m) and heights
-# (0 to 800 m). Last, an Import node without a file shows "Choose file..." and "Generate
-# heightmap": Generate puts hills in its place (one undo step). Light and dark screenshots.
+# (0 to 800 m; the sidecar mountains-22465.png.json keeps them). An Import node without a file
+# shows "Choose file..." and "Generate heightmap": Generate puts hills in its place (one undo
+# step). Last, Dunes (sand colours) and an Island (its sea on the Water layer) from the script
+# action. Light and dark screenshots.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "The Welcome sheet offers Generate heightmap", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
@@ -62,7 +64,7 @@
 {"wait": {"until": {"target": {"label": "Save as heightmap", "role": "sheet"}, "exists": false}}, "timeout": 10}
 {"action": "file.save_heightmap_to", "args": {"path": "${out}/mountains-22465.png"}}
 {"wait": {"until": {"state": "/panels/generate/saved/path", "contains": "mountains-22465.png"}}, "timeout": 600}
-{"assert": {"all": [{"state": "/panels/generate/saved/size_px", "eq": [1024, 1024]}, {"state": "/panels/generate/saved/range", "eq": [0.0, 800.0]}]}}
+{"assert": {"all": [{"state": "/panels/generate/saved/size_px", "eq": [1024, 1024]}, {"state": "/panels/generate/saved/pixel_m", "eq": 8.0}, {"state": "/panels/generate/saved/range", "eq": [0.0, 800.0]}]}}
 {"caption": "The saved file imports with the same world and heights", "seconds": 2}
 {"action": "file.import_path", "args": {"path": "${out}/mountains-22465.png", "into": "new"}}
 {"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "new"}}, "timeout": 60}
@@ -86,10 +88,32 @@
 {"click": {"label": "Generate", "role": "button"}}
 {"wait": {"until": {"state": "/panels/generate/last/outcome", "eq": "replaced"}}, "timeout": 30}
 {"wait": {"until": {"state": "/history/undo_label", "eq": "Generate heightmap"}}, "timeout": 10}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/panels/inspector/generated/kind", "eq": "hills"}, {"state": "/panels/inspector/type", "eq": "basic.noise"}]}}
+{"wait": {"until": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/panels/inspector/generated/kind", "eq": "hills"}, {"state": "/panels/inspector/type", "eq": "basic.noise"}]}}, "timeout": 10}
 {"key": "Ctrl+Z"}
 {"wait": {"until": {"state": "/history/can_redo", "eq": true}}, "timeout": 10}
 {"action": "graph.select", "args": {"nodes": [4]}}
 {"wait": {"until": {"state": "/panels/inspector/import_empty", "eq": true}}, "timeout": 10}
 {"assert": {"state": "/doc/nodes", "eq": 5}}
+{"caption": "Dunes have the colours of sand", "seconds": 2}
+{"action": "file.generate_heightmap", "args": {"kind": "dunes", "seed": 3}}
+{"wait": {"until": {"state": "/panels/generate/discarding", "eq": true}}, "timeout": 10}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "dunes"}]}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"wait": {"frames": 3}}
+{"screenshot": "dunes_dark.png"}
+{"caption": "An island in its sea", "seconds": 2}
+{"action": "file.generate_heightmap", "args": {"kind": "island", "seed": 3}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "island"}]}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/doc/nodes", "eq": 6}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "island_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "island_light.png"}
+{"action": "view.theme"}
 {"dump_ui": "generate_heightmap.json"}

@@ -11,18 +11,19 @@
 //! | Mountains | Noise (foothills) -> Landform (Range) |
 //! | Ridged range | Noise (Ridged) |
 //! | Dunes | Noise (desert floor) -> Wind Sand |
-//! | Island | Noise (sea floor) -> Landform (Isle) |
+//! | Island | Noise (sea floor) -> Landform (Isle) -> Water Bodies (the sea) |
 //!
 //! The values scale with the world size and the height the user picks, so every kind fills the
 //! world and the height range. One seed sets the seeds of every node of the chain
 //! ([`node_seed`]); the same settings give the same graph, and so the same heights.
 //!
 //! [`starter`] makes a new document (the chain, a Palette Map and the height and colour Outputs,
-//! like the Import starter document); [`replace_plan`] puts the chain where an Import node's
-//! height went (one undo step: the Import node goes, its wires move to the chain). The chain
-//! is recorded in the document setting [`GENERATED_SETTING`], so the inspector can offer a new
-//! seed, the Refine chips and "Save as heightmap..." ([`save_heightmap`]: a 16-bit PNG that
-//! the Import heightmap command reads back with the same world and height range).
+//! like the Import starter document); [`replace_plan`] puts the chain where an Import node
+//! without a file was (one undo step: the Import node goes, its Height wires move to the
+//! chain). Every chain is recorded in the document setting [`GENERATED_SETTING`], so the
+//! inspector can offer a new seed, the Refine chips and "Save as heightmap..."
+//! ([`save_heightmap`]: a 16-bit PNG and its [`ImageSidecar`], which the Import heightmap
+//! command reads back with the same world and height range).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use terrane_core::field::Field;
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::io::common::Norm;
 use terrane_core::io::image_out::{FieldEncoding, encode_field};
-use terrane_core::params::{ParamValue, Params};
+use terrane_core::params::{GradientStop, GradientValue, ParamValue, Params, Transform2D};
 use terrane_core::project::format::Project;
 use terrane_core::project::resources::write_atomic;
 use terrane_core::registry::Registry;
@@ -46,8 +47,8 @@ use terrane_core::world::WorldInfo;
 use crate::action::PanelAction;
 use crate::edits::{Edit, FrameDoc, Transaction};
 use crate::import::{
-    DEFAULT_PIXEL_M, MESH_WORLD_M, OUTPUT_TYPE, PALETTE_MAP_TYPE, default_high, output_node,
-    palette_map_node, writes,
+    DEFAULT_PIXEL_M, IMPORT_TYPE, ImageSidecar, MESH_WORLD_M, OUTPUT_TYPE, PALETTE_MAP_TYPE,
+    default_high, output_node, palette_map_node, writes,
 };
 use crate::panel::PanelId;
 use crate::refine::{FRAMES_SETTING, NODE_STEP_X, ROW_STEP_Y, frame_rect};
@@ -80,7 +81,7 @@ impl PanelAction for GenerateRequest {
     }
 }
 
-/// Document setting that records the generated chain ([`Generated`]).
+/// Document setting that records the generated chains (a list of [`Generated`], oldest first).
 pub const GENERATED_SETTING: &str = "generate.heightmap";
 /// Title of the graph frame around the generated nodes.
 pub const GENERATE_FRAME: &str = "Generate";
@@ -103,10 +104,9 @@ pub const HIGH_RANGE_M: (f64, f64) = (50.0, 8000.0);
 pub const FIRST_SEED: u64 = 1;
 /// Seeds stay below this, so the field shows a short number.
 pub const SEED_LIMIT: u64 = 100_000;
-/// Most pixels per edge of a saved heightmap (16 MP; a larger world gets a coarser pixel).
+/// Most pixels on the longer edge of a saved heightmap (16 MP; a larger world gets a coarser
+/// pixel).
 pub const MAX_SAVE_PX: u32 = 4096;
-/// Fewest pixels per edge of a saved heightmap.
-pub const MIN_SAVE_PX: u32 = 256;
 /// Thread name of the evaluation jobs of this module.
 const JOB_THREAD: &str = "terrane-generate";
 
@@ -173,7 +173,8 @@ impl GenKind {
     pub fn node_types(self) -> &'static [&'static str] {
         match self {
             GenKind::Hills | GenKind::RidgedRange => &[NOISE_TYPE],
-            GenKind::Mountains | GenKind::Island => &[NOISE_TYPE, LANDFORM_TYPE],
+            GenKind::Mountains => &[NOISE_TYPE, LANDFORM_TYPE],
+            GenKind::Island => &[NOISE_TYPE, LANDFORM_TYPE, WATER_BODIES_TYPE],
             GenKind::Dunes => &[NOISE_TYPE, WIND_SAND_TYPE],
         }
     }
@@ -190,6 +191,8 @@ pub const NOISE_TYPE: &str = "basic.noise";
 pub const LANDFORM_TYPE: &str = "landform.landform";
 /// Type id of the Wind Sand node.
 pub const WIND_SAND_TYPE: &str = "aeolian.wind_sand";
+/// Type id of the Water Bodies node.
+pub const WATER_BODIES_TYPE: &str = "water.water_bodies";
 
 /// What the sheet asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,12 +268,19 @@ impl GenSettings {
         w
     }
 
-    /// This world applied to `world` (origin and seed kept).
+    /// The size and height of this generation applied to the world of an open document, which
+    /// the other nodes share: origin and seed are kept, and so are a Low below 0 m and the sea
+    /// level. Only an Island in a document without a sea (sea level at or below 0 m, its sea
+    /// floor) gets the Island's sea level.
     pub fn applied_to(&self, world: &WorldInfo) -> WorldInfo {
         let mut w = world.clone();
         w.rect.max = w.rect.min + glam::DVec2::new(self.size_m[0], self.size_m[1]);
-        w.height_range = (0.0, self.high_m as f32);
-        w.sea_level = (self.high_m * sea_share(self.kind)) as f32;
+        let high = self.high_m as f32;
+        w.height_range = (world.height_range.0.min(0.0), high);
+        if self.kind == GenKind::Island && w.sea_level <= 0.0 {
+            w.sea_level = (self.high_m * sea_share(self.kind)) as f32;
+        }
+        w.sea_level = w.sea_level.min(high);
         w
     }
 }
@@ -312,19 +322,57 @@ impl Generated {
         self.nodes.last().copied()
     }
 
-    /// The record as a setting value.
-    pub fn to_value(&self) -> Option<Value> {
-        serde_json::to_value(self).ok()
+    /// True when every node of the chain is in `project`.
+    fn is_whole_in(&self, project: &Project) -> bool {
+        !self.nodes.is_empty()
+            && self
+                .nodes
+                .iter()
+                .all(|n| project.graph.nodes.contains_key(n))
     }
 }
 
-/// The generated chain of a document whose nodes are all still there.
-pub fn generated(project: &Project) -> Option<Generated> {
-    let g: Generated =
-        serde_json::from_value(project.settings.get(GENERATED_SETTING)?.clone()).ok()?;
-    let all_there =
-        !g.nodes.is_empty() && g.nodes.iter().all(|n| project.graph.nodes.contains_key(n));
-    all_there.then_some(g)
+/// Every generated chain of a document whose nodes are all still there, oldest first.
+pub fn generated_all(project: &Project) -> Vec<Generated> {
+    let Some(value) = project.settings.get(GENERATED_SETTING) else {
+        return Vec::new();
+    };
+    // a document of the first version holds one record, not a list
+    let records = serde_json::from_value::<Vec<Generated>>(value.clone())
+        .or_else(|_| serde_json::from_value::<Generated>(value.clone()).map(|g| vec![g]))
+        .unwrap_or_default();
+    records
+        .into_iter()
+        .filter(|g| g.is_whole_in(project))
+        .collect()
+}
+
+/// The generated chain that `node` belongs to.
+pub fn generated_for(project: &Project, node: NodeId) -> Option<Generated> {
+    generated_all(project)
+        .into_iter()
+        .find(|g| g.nodes.contains(&node))
+}
+
+/// The generated chain a command means (Save as heightmap): the one a selected node belongs
+/// to, else the newest.
+pub fn generated_for_selection(project: &Project, selection: &[NodeId]) -> Option<Generated> {
+    let all = generated_all(project);
+    let selected = all
+        .iter()
+        .find(|g| selection.iter().any(|n| g.nodes.contains(n)))
+        .cloned();
+    selected.or_else(|| all.last().cloned())
+}
+
+/// The setting value with `record` in place of the record of the same nodes (or added last).
+fn records_with(project: &Project, record: &Generated) -> Option<Value> {
+    let mut all = generated_all(project);
+    match all.iter_mut().find(|g| g.nodes == record.nodes) {
+        Some(g) => *g = record.clone(),
+        None => all.push(record.clone()),
+    }
+    serde_json::to_value(all).ok()
 }
 
 /// The nodes of a generated chain, not yet in a graph.
@@ -341,75 +389,120 @@ impl Chain {
     pub const HEIGHT_OUT: &'static str = "height";
 }
 
-/// The chain of a kind with values scaled to the world and the height.
+/// The chain of a kind with values scaled to the world and the height. Each node feeds its
+/// height into the next one.
 pub fn chain(s: &GenSettings) -> Chain {
     let s = s.clamped();
     let edge = s.size_m[0].min(s.size_m[1]);
     let h = s.high_m;
-    let mut nodes = match s.kind {
-        GenKind::Hills => vec![noted(
-            noise("fbm", 0.35 * edge, h, 0.0, 0.45),
-            "Rolling hills. Period sets their size, Amplitude their height.",
+    // (node, the input of this node that takes the height of the node before it)
+    let steps: Vec<(NodeDoc, Option<&'static str>)> = match s.kind {
+        GenKind::Hills => vec![(
+            noted(
+                noise("fbm", 0.35 * edge, h, 0.0, 0.45),
+                "Rolling hills. Period sets their size, Amplitude their height.",
+            ),
+            None,
         )],
-        GenKind::RidgedRange => vec![noted(
-            noise("ridged", 0.45 * edge, h, 0.0, 0.5),
-            "Sharp crests from ridged noise. Roughness adds small ridges.",
+        GenKind::RidgedRange => vec![(
+            noted(
+                noise("ridged", 0.45 * edge, h, 0.0, 0.5),
+                "Sharp crests from ridged noise. Roughness adds small ridges.",
+            ),
+            None,
         )],
         GenKind::Mountains => vec![
-            noted(
-                noise("fbm", 0.4 * edge, 0.2 * h, 0.0, 0.5),
-                "Low foothills under the range.",
+            (
+                noted(
+                    noise("ridged", 0.25 * edge, 0.25 * h, 0.0, 0.55),
+                    "Ridged foothills under the range.",
+                ),
+                None,
             ),
-            noted(
-                landform("range", 0.55 * edge, 0.7 * h),
-                "The mountain range. Turn it with Placement; Height sets the summits.",
+            (
+                noted(
+                    mountain_range(edge, h),
+                    "The mountain range. Turn it with Placement; Height sets the summits.",
+                ),
+                Some("base"),
             ),
         ],
         GenKind::Island => vec![
-            noted(
-                noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
-                "The sea floor around the island.",
+            (
+                noted(
+                    noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
+                    "The sea floor around the island.",
+                ),
+                None,
             ),
-            noted(
-                landform("isle", 0.32 * edge, 0.85 * h),
-                "The island. Size and Height shape it; Seed gives another outline.",
+            (
+                noted(
+                    island(edge, h, s.seed),
+                    "The island. Size and Height shape it; Seed gives another outline.",
+                ),
+                Some("base"),
+            ),
+            (
+                noted(
+                    NodeDoc::new(WATER_BODIES_TYPE),
+                    "The sea at the world's sea level, plus lakes inland.",
+                ),
+                Some("height"),
             ),
         ],
         GenKind::Dunes => vec![
-            noted(
-                noise("fbm", 0.5 * edge, 0.15 * h, 0.1 * h, 0.4),
-                "The desert floor under the sand.",
+            (
+                noted(
+                    noise("fbm", 0.5 * edge, 0.15 * h, 0.1 * h, 0.4),
+                    "The desert floor under the sand.",
+                ),
+                None,
             ),
-            noted(
-                wind_sand((DUNE_SAND_SHARE * h).clamp(DUNE_SAND_M.0, DUNE_SAND_M.1)),
-                "Wind builds dunes. Wind from sets the direction; Sand depth the size.",
+            (
+                noted(
+                    wind_sand((DUNE_SAND_SHARE * h).clamp(DUNE_SAND_M.0, DUNE_SAND_M.1)),
+                    "Wind builds dunes. Wind from sets the direction; Sand depth the size.",
+                ),
+                Some("height"),
             ),
         ],
     };
-    for (i, n) in nodes.iter_mut().enumerate() {
+    let mut nodes = Vec::with_capacity(steps.len());
+    let mut wires = Vec::new();
+    for (i, (mut n, input)) in steps.into_iter().enumerate() {
         n.params.set("seed", ParamValue::Seed(node_seed(s.seed, i)));
         n.pos = [i as f32 * NODE_STEP_X, 0.0];
+        if let Some(input) = input {
+            wires.push((i - 1, Chain::HEIGHT_OUT, i, input));
+        }
+        nodes.push(n);
     }
-    let base_input = match s.kind {
-        GenKind::Mountains | GenKind::Island => Some("base"),
-        GenKind::Dunes => Some("height"),
-        GenKind::Hills | GenKind::RidgedRange => None,
-    };
-    Chain {
-        nodes,
-        wires: base_input
-            .map(|input| vec![(0, Chain::HEIGHT_OUT, 1, input)])
-            .unwrap_or_default(),
-    }
+    Chain { nodes, wires }
 }
-
-/// The Import node's outputs whose wires move to the chain's last node.
-const MOVED_PORTS: [&str; 2] = ["height", "mask"];
 
 /// Sand depth of Dunes as a share of the height (the Dune Field template: 15 m on 1 km).
 const DUNE_SAND_SHARE: f64 = 0.03;
 /// Smallest and largest sand depth of Dunes, in metres (the node's soft range).
 const DUNE_SAND_M: (f64, f64) = (2.0, 40.0);
+
+/// Footprint radius of the Mountains range as a share of the shorter world edge.
+const MOUNTAIN_SIZE_SHARE: f64 = 0.6;
+/// Height of the Mountains range as a share of the world's height. A Range reaches about 0.6
+/// of its Height at the crest, so with the foothills under it the summits come near the top
+/// of the world's range, above the Palette Map's snow line (0.78).
+const MOUNTAIN_HEIGHT_SHARE: f64 = 1.1;
+/// Scale of the Mountains footprint along and across the range: a long, narrow range.
+const MOUNTAIN_STRETCH: [f64; 2] = [1.0, 0.6];
+/// Turn of the Mountains range, in degrees (the Mountain Range template's 30 degrees).
+const MOUNTAIN_TURN_DEG: f64 = 30.0;
+/// Ridge sharpness of the Mountains range (the node's default is 0.5): thin crests.
+const MOUNTAIN_SHARPNESS: f64 = 0.75;
+/// Surface detail of the Mountains range (the node's default is 0.5): gullies between crests.
+const MOUNTAIN_ROUGHNESS: f64 = 0.7;
+/// The Island outline is turned by one of this many steps over half a turn, chosen by the seed.
+const ISLAND_TURNS: u64 = 6;
+/// Scale of the Island footprint along and across its long axis.
+const ISLAND_STRETCH: [f64; 2] = [1.3, 0.8];
 
 /// Sea level of a kind as a share of the height: Island has a sea a little above its sea
 /// floor (the floor stays under water, the beach is near this level); the other kinds keep
@@ -457,7 +550,7 @@ pub fn starter(s: &GenSettings, reg: &Registry) -> Result<(Project, GenIds), Str
         colour_out: None,
     };
     if reg.spec(PALETTE_MAP_TYPE).is_some() {
-        let mut pm = palette_map_node();
+        let mut pm = colour_node(s.kind);
         pm.pos = [columns * NODE_STEP_X, ROW_STEP_Y];
         let pm = g.add_node(pm);
         let colour_out = g.add_node(output_node("color", "colour", [out_x, ROW_STEP_Y]));
@@ -485,7 +578,7 @@ pub fn starter(s: &GenSettings, reg: &Registry) -> Result<(Project, GenIds), Str
         seed: s.seed,
         nodes: ids,
     };
-    if let Some(v) = record.to_value() {
+    if let Some(v) = records_with(&project, &record) {
         project.settings.insert(GENERATED_SETTING.to_string(), v);
     }
     Ok((project, gen_ids))
@@ -497,15 +590,22 @@ pub struct ReplacePlan {
     pub tx: Transaction,
     /// The chain's nodes, first to last, once the transaction is applied.
     pub chain: Vec<NodeId>,
+    /// The Import node's wires that have no counterpart on the chain and go (its Mask and
+    /// Color): the caller tells the user.
+    pub dropped: Vec<Edge>,
 }
 
 /// Put a generated chain where the Import node `import` is: the chain's last node takes the
-/// Import node's place on the canvas and every wire of its Height (and Mask, where the last
-/// node has one), and the Import node is removed. The world takes the sheet's size and height.
-/// One undo step ([`UNDO_LABEL`]); undo brings the Import node and its wires back.
+/// Import node's place on the canvas and every wire of its Height, and the Import node is
+/// removed. The world takes the sheet's size and height ([`GenSettings::applied_to`]). One
+/// undo step ([`UNDO_LABEL`]); undo brings the Import node and its wires back. Plan and apply
+/// it in the same frame: the new node ids follow the graph as it is now.
 ///
 /// The Import node is removed rather than bypassed: an Import node without a file only shows
-/// an error, and a bypassed one would still sit in the chain and confuse the next reader.
+/// an error, and a bypassed one would still sit in the chain and confuse the next reader. Its
+/// Mask (the image's coverage) and Color have no counterpart in a height chain, so their wires
+/// go and are listed in [`ReplacePlan::dropped`]. Only an Import node can be replaced; whether
+/// its file is usable is the caller's check (it needs the file system).
 pub fn replace_plan(
     project: &Project,
     reg: &Registry,
@@ -519,6 +619,9 @@ pub fn replace_plan(
         .nodes
         .get(&import)
         .ok_or("The Import node is not in the document.")?;
+    if import_doc.type_id != IMPORT_TYPE {
+        return Err("only an Import node can be replaced with a generated heightmap.".into());
+    }
     let c = chain(&s);
     let columns = c.nodes.len() as f32;
     let origin = [
@@ -527,12 +630,12 @@ pub fn replace_plan(
     ];
     let mut work = g.clone();
     let mut tx = Transaction::new(UNDO_LABEL);
-    let moved: Vec<Edge> = g
+    let (moved, dropped): (Vec<Edge>, Vec<Edge>) = g
         .edges
         .iter()
         .filter(|e| e.from.node == import)
         .cloned()
-        .collect();
+        .partition(|e| e.from.port == Chain::HEIGHT_OUT);
     tx.push(Edit::RemoveNode { id: import });
     let _ = work.remove_node(import);
     let mut ids = Vec::with_capacity(c.nodes.len());
@@ -557,15 +660,9 @@ pub fn replace_plan(
         wire(&mut work, &mut tx, e);
     }
     let end = *ids.last().ok_or("The chain is empty.")?;
-    let end_spec = reg.spec(&c.nodes[c.nodes.len() - 1].type_id);
-    let end_has = |port: &str| end_spec.is_some_and(|sp| sp.outputs.iter().any(|o| o.id == port));
     for e in moved {
-        // the Import node's Color has no counterpart in a height chain: that wire goes
-        if !MOVED_PORTS.contains(&e.from.port.as_str()) || !end_has(&e.from.port) {
-            continue;
-        }
         let e = Edge {
-            from: PortRef::new(end, &e.from.port),
+            from: PortRef::new(end, Chain::HEIGHT_OUT),
             ..e
         };
         wire(&mut work, &mut tx, e);
@@ -590,17 +687,21 @@ pub fn replace_plan(
     };
     tx.push(Edit::SetSetting {
         key: GENERATED_SETTING.to_string(),
-        value: record.to_value(),
+        value: records_with(project, &record),
     });
     if let Some(frames) = frames_with_chain(project, import, &ids, &work) {
         tx.push(frames);
     }
-    Ok(ReplacePlan { tx, chain: ids })
+    Ok(ReplacePlan {
+        tx,
+        chain: ids,
+        dropped,
+    })
 }
 
-/// A new seed for the generated chain: the seed of every chain node and the record, one undo
-/// step ([`RESEED_LABEL`]).
-pub fn reseed(record: &Generated, seed: u64) -> Transaction {
+/// A new seed for the generated chain `record` of `project`: the seed of every chain node and
+/// the record, one undo step ([`RESEED_LABEL`]). The other chains keep theirs.
+pub fn reseed(project: &Project, record: &Generated, seed: u64) -> Transaction {
     let seed = seed % SEED_LIMIT;
     let mut tx = Transaction::new(RESEED_LABEL);
     for (i, n) in record.nodes.iter().enumerate() {
@@ -616,7 +717,7 @@ pub fn reseed(record: &Generated, seed: u64) -> Transaction {
     };
     tx.push(Edit::SetSetting {
         key: GENERATED_SETTING.to_string(),
-        value: record.to_value(),
+        value: records_with(project, &record),
     });
     tx
 }
@@ -637,13 +738,21 @@ pub fn save_target(g: &GraphDoc, reg: &Registry, record: &Generated) -> Option<P
     source.or_else(|| Some(PortRef::new(last, Chain::HEIGHT_OUT)))
 }
 
-/// Pixels per edge of a saved heightmap: the world at the Import command's default pixel size
-/// ([`DEFAULT_PIXEL_M`]), so that importing the file again gives the same world; within
-/// [`MIN_SAVE_PX`] .. [`MAX_SAVE_PX`].
-pub fn save_resolution(world: &WorldInfo) -> u32 {
+/// The pixel grid of a saved heightmap: the pixels across the world's width (the evaluation
+/// grid, [`WorldInfo::grid_region`]) and the pixel size in metres. The pixel is the Import
+/// command's default ([`DEFAULT_PIXEL_M`]), doubled until the longer edge has at most
+/// [`MAX_SAVE_PX`] pixels, and then fitted to the width. The pixel size goes into the
+/// [`ImageSidecar`], so the import gives the same world for any size and shape (exact when the
+/// depth is a whole number of pixels, else within one pixel); at 8 m the file gives it even
+/// without the sidecar.
+pub fn save_grid(world: &WorldInfo) -> (u32, f64) {
     let size = world.rect.size();
-    let px = (size.x.max(size.y) / DEFAULT_PIXEL_M).round();
-    (px as u32).clamp(MIN_SAVE_PX, MAX_SAVE_PX)
+    let mut pixel_m = DEFAULT_PIXEL_M;
+    while size.x.max(size.y) / pixel_m > f64::from(MAX_SAVE_PX) {
+        pixel_m *= 2.0;
+    }
+    let across = (size.x / pixel_m).round().max(1.0);
+    (across as u32, size.x / across)
 }
 
 /// The default file name of a saved heightmap.
@@ -656,7 +765,10 @@ pub fn save_name(record: &Generated) -> String {
 pub struct Saved {
     pub path: PathBuf,
     pub size_px: [u32; 2],
-    /// The world height range the 16-bit values map to (0 is Low, 65535 is High).
+    /// Metres per pixel (in the sidecar).
+    pub pixel_m: f64,
+    /// The world height range the 16-bit values map to (0 is Low, 65535 is High; in the
+    /// sidecar).
     pub range_m: [f32; 2],
 }
 
@@ -734,8 +846,9 @@ pub fn evaluate_height<T: Send + 'static>(
 }
 
 /// Write the height `target` of `project` as a 16-bit grey PNG at `path` on a worker thread:
-/// [`save_resolution`] pixels, the world height range mapped to 0 .. 65535 (the encoding of
-/// the CLI's PNG export with the World range), written atomically. Final quality.
+/// the [`save_grid`] pixels, the world height range mapped to 0 .. 65535 (the encoding of the
+/// CLI's PNG export with the World range), written atomically at the final quality. The
+/// [`ImageSidecar`] next to it records the range and the pixel size.
 pub fn save_heightmap(
     engine: &Arc<Engine>,
     snap: GraphSnapshot,
@@ -744,9 +857,14 @@ pub fn save_heightmap(
     path: &Path,
 ) -> Result<HeightJob<Saved>, String> {
     opts.quality = Quality::Final;
-    let res = save_resolution(&opts.world);
+    let (res, pixel_m) = save_grid(&opts.world);
     let (lo, hi) = opts.world.height_range;
     let path = path.to_path_buf();
+    let sidecar = ImageSidecar {
+        min: f64::from(lo),
+        max: f64::from(hi),
+        px_m: Some(pixel_m),
+    };
     evaluate_height(engine, snap, target, res, opts, move |f| {
         let bytes = encode_field(
             f,
@@ -756,9 +874,11 @@ pub fn save_heightmap(
         )
         .map_err(|e| e.to_string())?;
         write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        sidecar.write(&path)?;
         Ok(Saved {
             path,
             size_px: [f.w(), f.h()],
+            pixel_m,
             range_m: [lo, hi],
         })
     })
@@ -897,24 +1017,86 @@ fn landform(kind: &str, size_m: f64, height_m: f64) -> NodeDoc {
     node(LANDFORM_TYPE, p)
 }
 
+/// The Landform of Mountains: a Range across most of the world, turned off the axes like the
+/// Mountain Range template, with summits near the top of the height range and sharp crests,
+/// so the Palette Map puts rock and snow on them.
+fn mountain_range(edge_m: f64, high_m: f64) -> NodeDoc {
+    let mut n = landform(
+        "range",
+        MOUNTAIN_SIZE_SHARE * edge_m,
+        MOUNTAIN_HEIGHT_SHARE * high_m,
+    );
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            rotate_deg: MOUNTAIN_TURN_DEG,
+            scale: MOUNTAIN_STRETCH,
+            ..Transform2D::default()
+        }),
+    );
+    n.params
+        .set("ridge_sharpness", ParamValue::Float(MOUNTAIN_SHARPNESS));
+    n.params
+        .set("roughness", ParamValue::Float(MOUNTAIN_ROUGHNESS));
+    n.params
+        .set("detail_scale", ParamValue::Float(0.15 * edge_m));
+    n
+}
+
+/// The Landform of Island: an Isle with a ragged, warped outline that is longer than it is
+/// wide and turned by the seed, so that New seed gives another coast and not the same round
+/// blob.
+fn island(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
+    let mut n = landform("isle", 0.3 * edge_m, 0.85 * high_m);
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            rotate_deg: (next_seed(seed) % ISLAND_TURNS) as f64 * (180.0 / ISLAND_TURNS as f64),
+            scale: ISLAND_STRETCH,
+            ..Transform2D::default()
+        }),
+    );
+    n.params.set("irregularity", ParamValue::Float(0.6));
+    n.params
+        .set("irregularity_scale", ParamValue::Float(0.12 * edge_m));
+    n.params
+        .set("warp_amount", ParamValue::Float(0.06 * edge_m));
+    n.params.set("warp_scale", ParamValue::Float(0.25 * edge_m));
+    n
+}
+
+/// The Palette Map of a generated document: Natural colours over the world range (the Import
+/// starter's), or for Dunes the Dune Field template's sand ramp over the lowest to highest
+/// value, so the dunes read as sand and not as green ground.
+fn colour_node(kind: GenKind) -> NodeDoc {
+    if kind != GenKind::Dunes {
+        return palette_map_node();
+    }
+    let stop = |pos: f32, color: [f32; 3]| GradientStop {
+        pos,
+        color: [color[0], color[1], color[2], 1.0],
+    };
+    let mut n = NodeDoc::new(PALETTE_MAP_TYPE);
+    n.params.set("mode", ParamValue::Enum("gradient".into()));
+    n.params.set(
+        "colors",
+        ParamValue::Gradient(GradientValue {
+            stops: vec![
+                stop(0.0, [0.55, 0.38, 0.22]),
+                stop(0.5, [0.82, 0.64, 0.4]),
+                stop(1.0, [0.95, 0.85, 0.65]),
+            ],
+        }),
+    );
+    noted(n, "Sand colours from dark troughs to bright crests.")
+}
+
 /// A Wind Sand node with a sand depth in metres (the Dune Field template's 300 iterations).
 fn wind_sand(sand_depth_m: f64) -> NodeDoc {
     let mut p = Params::new();
     p.set("sand_depth", ParamValue::Float(sand_depth_m));
     p.set("iterations", ParamValue::Int(300));
     node(WIND_SAND_TYPE, p)
-}
-
-/// The record of a document, for the probe and the inspector (`null` when none).
-pub fn generated_json(project: &Project) -> Value {
-    match generated(project) {
-        Some(g) => serde_json::json!({
-            "kind": g.kind.id(),
-            "seed": g.seed,
-            "nodes": g.nodes.iter().map(|n| n.0).collect::<Vec<_>>(),
-        }),
-        None => Value::Null,
-    }
 }
 
 #[cfg(test)]

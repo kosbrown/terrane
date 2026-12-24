@@ -392,6 +392,7 @@ actions `(frame, id, OutcomeKind)`, written in `run_queue`. Conditions on action
 | `node_added` | `type` | more nodes of `type` than at the baseline |
 | `node_exists` | `type` | a node of `type` exists |
 | `document_saved` | | the document is in a file and has no unsaved changes (lesson 2's save step: Save with a path logs `file.save`, the browser logs `file.save_to`) |
+| `node_missing` | `type` | no node of `type` exists (a `skip_if` for steps of one path only: lesson 2 skips Import settings for a generated terrain) |
 | `node_selected` | `type?` | the primary selection is a node (of `type`) |
 | `param_changed` | `type`, `param` | a node of `type` has a value of `param` other than at the baseline |
 | `world_changed` | | the world rect or height range differs from the baseline |
