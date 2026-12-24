@@ -700,6 +700,10 @@ EXAMPLES = {
         "Lakes in the basins and streams along the valleys.",
         [hills(), n("water", "water.water_bodies")],
         ["ground.height -> water.height"], ("water", "water")),
+    "water.water_flow": ex(
+        "An hour of heavy rain: the water runs into streams and fills the hollows.",
+        [hills(), n("flow", "water.water_flow", duration=3600.0, wet_depth=0.2)],
+        ["ground.height -> flow.height"], ("flow", "water")),
 
     # --- weather -------------------------------------------------------------------------
     "weather.mineral_staining": ex(
