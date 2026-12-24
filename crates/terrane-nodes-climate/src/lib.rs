@@ -44,7 +44,7 @@ mod tests {
     use terrane_core::node::Node;
     use terrane_core::registry::Registry;
     use terrane_testkit::cfg::Tier;
-    use terrane_testkit::conformance::{check_node, check_pack};
+    use terrane_testkit::conformance::{Checker, Rule, check_node, check_pack};
 
     /// Plan 2.3: every node of this pack through the conformance harness, one test per node so
     /// they run side by side.
@@ -55,13 +55,57 @@ mod tests {
         assert!(r.is_ok(), "conformance failed:\n{}", r.summary());
     }
 
-    /// Slow: about 450 model years (the harness runs `prepare` for every output of every
-    /// request), so it is not in the quick suite. Run it with
-    /// `cargo test -p terrane-nodes-climate --lib conformance_climate -- --ignored`.
+    /// Climate through the harness for a group of rules. One model year takes some seconds,
+    /// and the harness runs `prepare` again for every output of every request, so all rules
+    /// together cost about 500 model years (hours on a shared machine). The groups below cover
+    /// every rule; each runs in its own process with
+    /// `cargo test --release -p terrane-nodes-climate --lib conformance_climate -- --ignored`
+    /// (all groups) or with the name of one group.
+    fn conformance_climate_rules(rules: &[Rule]) {
+        let t = std::time::Instant::now();
+        let r = Checker::new(Arc::new(crate::climate::Climate))
+            .tier(Tier::from_env())
+            .only(rules)
+            .run();
+        println!("{}  ({:.1} s)", r.summary(), t.elapsed().as_secs_f64());
+        assert!(r.is_ok(), "conformance failed:\n{}", r.summary());
+    }
+
+    /// Rules 1, 2, 4, 5, 7, 8, 9 and 11 (about 60 model years).
     #[test]
-    #[ignore = "about 450 model years; run on its own, see the doc comment"]
-    fn conformance_climate() {
-        conformance(Arc::new(crate::climate::Climate));
+    #[ignore = "about 60 model years; see conformance_climate_rules"]
+    fn conformance_climate_basic() {
+        conformance_climate_rules(&[
+            Rule::OutputSize,
+            Rule::Determinism,
+            Rule::Coherence,
+            Rule::Cancel,
+            Rule::Finite,
+            Rule::Volume,
+            Rule::Bypass,
+            Rule::Speed,
+        ]);
+    }
+
+    /// Rule 3a, tiles on the direct path (about 110 model years).
+    #[test]
+    #[ignore = "about 110 model years; see conformance_climate_rules"]
+    fn conformance_climate_tiles_direct() {
+        conformance_climate_rules(&[Rule::TilesA]);
+    }
+
+    /// Rule 3b, tiles on the coarse path (about 230 model years).
+    #[test]
+    #[ignore = "about 230 model years; see conformance_climate_rules"]
+    fn conformance_climate_tiles_coarse() {
+        conformance_climate_rules(&[Rule::TilesB]);
+    }
+
+    /// Rules 6 and 10 (about 90 model years, some at a larger grid).
+    #[test]
+    #[ignore = "about 90 model years; see conformance_climate_rules"]
+    fn conformance_climate_state_and_regions() {
+        conformance_climate_rules(&[Rule::HiddenState, Rule::DeclaredRegions]);
     }
 
     #[test]
