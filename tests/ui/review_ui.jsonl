@@ -14,8 +14,8 @@
 {"wait": {"frames": 3}}
 {"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "graph.view_node", "args": {"node": 4}}
 {"action": "graph.select", "args": {"nodes": [2]}}

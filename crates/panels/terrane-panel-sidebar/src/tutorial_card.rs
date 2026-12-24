@@ -1,0 +1,767 @@
+//! The guided tutorial on screen (design C.5, C.6): the host that runs the step engine of
+//! `terrane_app_core::tutorial`, the non-modal card, the spotlight outline and the arrow.
+//!
+//! The card floats in the bottom-right corner of the 3D view (bottom-left or top-right when the
+//! target is under it), never takes input from the rest of the window and stays below sheets.
+//! It names its target in words ("Look for: ..."), so the accent outline is never the only
+//! signal; the outline pulses twice when a step starts, or stays still with Reduce motion. The
+//! card is an AccessKit group "Tutorial: <lesson>, step n of m" and announces each step in a
+//! polite live region; the engine never moves the keyboard focus. Escape closes the card only
+//! while one of its controls has the focus.
+//!
+//! The host also owns the Tutorials window (Help > Tutorials...), the first-run offer and the
+//! progress in the prefs, and publishes the probe `/panels/tutorial` for scripts.
+
+use std::sync::Arc;
+
+use egui::{
+    Align2, Context, CornerRadius, Frame, Id, Margin, Pos2, Rect, Stroke, StrokeKind, Vec2,
+};
+use serde_json::{Value, json};
+use terrane_app_core::action::Action;
+use terrane_app_core::automation::probes::ScriptProbes;
+use terrane_app_core::keymap::Keymap;
+use terrane_app_core::panel::AppCtx;
+use terrane_app_core::state::AppState;
+use terrane_app_core::tutorial::lesson::expand_args;
+use terrane_app_core::tutorial::{
+    Effect, Engine, Event, Known, Lesson, LessonTarget, Lessons, Progress, load,
+};
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::icons::{self, Icon};
+use terrane_ui_kit::theme::controls::{Button, ButtonKind, IconButton};
+use terrane_ui_kit::theme::{self, tokens};
+use terrane_ui_kit::tokens::{Status, metrics};
+use terrane_ui_kit::widgets::progress::Progress as ProgressBar;
+
+use crate::coach::{Offer, OfferChoice};
+use crate::templates;
+use crate::tutorial_facts::{FactsBuilder, Sources, resolve};
+use crate::tutorials_window::{Choice, TutorialsWindow};
+
+/// The card's AccessKit group name and HitRegistry label.
+pub const CARD_LABEL: &str = "Tutorial";
+/// Pane name of the card in the HitRegistry and name of the probe.
+pub const PANE: &str = "tutorial";
+/// The icon button that closes the card.
+pub const CLOSE: &str = "Close tutorial";
+pub const BACK: &str = "Back";
+pub const NEXT: &str = "Next";
+pub const SKIP: &str = "Skip step";
+pub const FINISH: &str = "Finish";
+/// Footer text while the step's condition is not met.
+pub const WAITING: &str = "Waiting for you";
+/// Footer text when it is met.
+pub const DONE: &str = "Done";
+/// Start of the line that names the target.
+pub const LOOK_FOR: &str = "Look for:";
+/// Width of the card in points.
+pub const CARD_WIDTH: f32 = 320.0;
+/// Height of the card used before it has measured itself.
+const FIRST_HEIGHT: f32 = 220.0;
+/// Space between the card and the edge of the 3D view.
+const CARD_MARGIN: f32 = 12.0;
+/// Space between a target and its outline.
+const OUTLINE_GAP: f32 = 3.0;
+/// Width of the outline and the arrow.
+const STROKE: f32 = 2.0;
+/// Length of the arrow head.
+const ARROW_HEAD: f32 = 8.0;
+/// One fade of the outline when a step starts (seconds); it fades twice.
+const PULSE_S: f64 = 0.6;
+/// The two fades take this long.
+const PULSE_TOTAL_S: f64 = 2.0 * PULSE_S;
+
+/// Where the card goes in `pane` for a card of `size`: the bottom-right corner, else the
+/// bottom-left, else the top-right corner, the first that does not cover `target`.
+pub fn card_rect(pane: Rect, size: Vec2, target: Option<Rect>) -> Rect {
+    let inner = pane.shrink(CARD_MARGIN);
+    let at = |x: f32, y: f32| Rect::from_min_size(Pos2::new(x, y), size);
+    let right = (inner.right() - size.x).max(inner.left());
+    let bottom = (inner.bottom() - size.y).max(inner.top());
+    let candidates = [
+        at(right, bottom),
+        at(inner.left(), bottom),
+        at(right, inner.top()),
+        at(inner.left(), inner.top()),
+    ];
+    let covers = |r: &Rect| target.is_some_and(|t| r.intersects(t.expand(OUTLINE_GAP + STROKE)));
+    candidates
+        .iter()
+        .find(|r| !covers(r))
+        .copied()
+        .unwrap_or(candidates[0])
+}
+
+/// The corner of `card` that stays put when the card's height changes, and where it is: the
+/// card keeps the edge of the 3D view that it sits on, so a taller step never moves it off its
+/// corner (and a click never lands between two placements).
+pub fn anchor_of(pane: Rect, card: Rect) -> (Align2, Pos2) {
+    let right = card.center().x > pane.center().x;
+    let bottom = card.center().y > pane.center().y;
+    let x = if right { card.right() } else { card.left() };
+    let y = if bottom { card.bottom() } else { card.top() };
+    let align = match (right, bottom) {
+        (true, true) => Align2::RIGHT_BOTTOM,
+        (false, true) => Align2::LEFT_BOTTOM,
+        (true, false) => Align2::RIGHT_TOP,
+        (false, false) => Align2::LEFT_TOP,
+    };
+    (align, Pos2::new(x, y))
+}
+
+/// The arrow from the card's edge to the outline of `target` (start, tip); `None` when they
+/// overlap.
+pub fn arrow(card: Rect, target: Rect) -> Option<(Pos2, Pos2)> {
+    let outline = target.expand(OUTLINE_GAP);
+    if card.intersects(outline) {
+        return None;
+    }
+    let from = card.center();
+    let to = outline.center();
+    let start = border_point(card, from, to - from);
+    let tip = border_point(outline, to, from - to);
+    Some((start, tip))
+}
+
+/// Where the ray from `inside` (a point in `rect`) in direction `dir` leaves `rect`.
+fn border_point(rect: Rect, inside: Pos2, dir: Vec2) -> Pos2 {
+    let limit = |d: f32, p: f32, lo: f32, hi: f32| {
+        if d > 0.0 {
+            (hi - p) / d
+        } else if d < 0.0 {
+            (lo - p) / d
+        } else {
+            f32::INFINITY
+        }
+    };
+    let t = limit(dir.x, inside.x, rect.left(), rect.right()).min(limit(
+        dir.y,
+        inside.y,
+        rect.top(),
+        rect.bottom(),
+    ));
+    if t.is_finite() {
+        inside + dir * t
+    } else {
+        inside
+    }
+}
+
+/// Opacity factor of the outline `since` seconds after the step started: two fades, then
+/// steady; always steady with Reduce motion.
+pub fn pulse(since: f64, reduce_motion: bool) -> f32 {
+    if reduce_motion || !(0.0..PULSE_TOTAL_S).contains(&since) {
+        return 1.0;
+    }
+    let phase = (since / PULSE_S) * std::f64::consts::TAU;
+    (0.65 + 0.35 * phase.cos()) as f32
+}
+
+/// The guided tutorial: lessons, progress, the running lesson, its card and the windows.
+#[derive(Default)]
+pub struct Tutorial {
+    lessons: Option<Lessons>,
+    progress: Option<Progress>,
+    engine: Option<Engine>,
+    facts: FactsBuilder,
+    pub window: TutorialsWindow,
+    pub offer: Offer,
+    keymap: Option<Keymap>,
+    /// App time when the shown step started (for the pulse).
+    entered_at: f64,
+    /// (lesson, step) of the last frame, to notice a new step.
+    shown_step: Option<(String, usize)>,
+    /// The last announcement (the live region).
+    announcement: Option<String>,
+    /// A control of the card had keyboard focus in the last frame.
+    card_focus: bool,
+    target_found: Option<bool>,
+    card_size: Option<Vec2>,
+}
+
+/// What the card's controls did this frame.
+#[derive(Debug, Default)]
+struct CardInput {
+    back: bool,
+    next: bool,
+    skip: bool,
+    close: bool,
+    button: bool,
+    focus: bool,
+}
+
+impl Tutorial {
+    /// Load the lessons (once) and the progress (from the prefs, once).
+    fn ensure(&mut self, app: &AppState) {
+        if self.lessons.is_none() {
+            let known = Known {
+                registry: app.registry(),
+                templates: Some(&templates::TEMPLATE_NAMES),
+                display_modes: None,
+            };
+            let lessons = load(&known);
+            for e in &lessons.errors {
+                eprintln!("terrane: tutorial: {e}");
+            }
+            self.lessons = Some(lessons);
+        }
+        if self.progress.is_none() {
+            self.progress = Some(Progress::from_prefs(&app.prefs.extra));
+        }
+    }
+
+    fn lessons(&self) -> &[Arc<Lesson>] {
+        self.lessons.as_ref().map_or(&[], |l| &l.lessons)
+    }
+
+    fn progress(&self) -> Progress {
+        self.progress.clone().unwrap_or_default()
+    }
+
+    /// Minutes of all lessons (the Welcome card) and of the first one (the offer).
+    pub fn minutes(&mut self, app: &AppState) -> (u32, u32) {
+        self.ensure(app);
+        let all = self.lessons().iter().map(|l| l.minutes).sum();
+        let first = self.lessons().first().map_or(0, |l| l.minutes);
+        (all, first)
+    }
+
+    /// The first-run offer was answered before.
+    pub fn offer_seen(&mut self, app: &AppState) -> bool {
+        self.ensure(app);
+        self.progress().offer_seen
+    }
+
+    /// Remember that the offer was answered and save the prefs.
+    pub fn set_offer_seen(&mut self, app: &mut AppState) {
+        self.ensure(app);
+        let mut p = self.progress();
+        p.offer_seen = true;
+        self.progress = Some(p);
+        self.save(app);
+    }
+
+    /// A lesson is running.
+    pub fn is_running(&self) -> bool {
+        self.engine.is_some()
+    }
+
+    /// Start the lesson `id`: from step 1, or where it stopped (resume, design C.3).
+    pub fn start(
+        &mut self,
+        app: &mut AppState,
+        id: &str,
+        from_start: bool,
+        ctx: &Context,
+        cx_probes: &ScriptProbes,
+    ) {
+        self.ensure(app);
+        let Some(lesson) = self.lessons.as_ref().and_then(|l| l.get(id)).cloned() else {
+            app.toast(
+                Status::Warning,
+                format!("The lesson {id:?} is not available."),
+            );
+            return;
+        };
+        let index = if from_start {
+            0
+        } else {
+            let sources = Sources {
+                probes: cx_probes,
+                registry: &HitRegistry::frame(ctx),
+                opened_template: None,
+                card_focus: false,
+            };
+            let facts = self.facts.build(app, &lesson.steps[0], &sources);
+            self.progress().resume_index(&lesson, &facts)
+        };
+        self.offer.hide();
+        self.window.close();
+        self.engine = Some(Engine::new(lesson, index));
+        self.shown_step = None;
+        self.save(app);
+    }
+
+    /// Start the first lesson that is not done (the Welcome card and the offer).
+    pub fn start_first_open(&mut self, app: &mut AppState, ctx: &Context, probes: &ScriptProbes) {
+        self.ensure(app);
+        let progress = self.progress();
+        if let Some(id) = progress.first_open(self.lessons()).map(|l| l.id.clone()) {
+            self.start(app, &id, false, ctx, probes);
+        }
+    }
+
+    /// Apply a command of the Tutorial actions (`tutorial.next` and the others).
+    pub fn command(&mut self, app: &mut AppState, event: Event<'_>) {
+        let now = app.clock();
+        if let Some(e) = self.engine.as_mut() {
+            let effects = e.on(event, now);
+            self.apply(app, effects);
+        }
+    }
+
+    /// One frame: the facts, the engine, the card, the Tutorials window and the offer.
+    pub fn ui(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, opened_template: Option<String>) {
+        self.ensure(cx.app);
+        let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
+        let reg = HitRegistry::frame(ctx);
+        self.feed_facts(cx.app, &probes, &reg, opened_template);
+        self.card(ctx, cx.app, &reg);
+        let progress = self.progress();
+        let errors = self.lessons.as_ref().map_or(0, |l| l.errors.len());
+        let lessons = self.lessons().to_vec();
+        if let Some(Choice { lesson, from_start }) =
+            self.window.ui(ctx, &lessons, &progress, errors)
+        {
+            self.start(cx.app, &lesson, from_start, ctx, &probes);
+        }
+        let area = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
+        let (_, first_minutes) = self.minutes(cx.app);
+        match self.offer.ui(ctx, area, first_minutes) {
+            Some(OfferChoice::Start) => {
+                self.set_offer_seen(cx.app);
+                self.start_first_open(cx.app, ctx, &probes);
+            }
+            Some(OfferChoice::NotNow) => self.set_offer_seen(cx.app),
+            None => {}
+        }
+        if self.engine.is_some() || self.offer.is_shown() {
+            ctx.request_repaint();
+        }
+        let probe = self.probe();
+        cx.ext.get_or_default::<ScriptProbes>().set(PANE, probe);
+    }
+
+    fn feed_facts(
+        &mut self,
+        app: &mut AppState,
+        probes: &ScriptProbes,
+        reg: &HitRegistry,
+        opened_template: Option<String>,
+    ) {
+        let Some(engine) = &self.engine else {
+            return;
+        };
+        let sources = Sources {
+            probes,
+            registry: reg,
+            opened_template,
+            card_focus: self.card_focus,
+        };
+        let facts = self.facts.build(app, engine.step(), &sources);
+        self.command(app, Event::Facts(&facts));
+    }
+
+    fn apply(&mut self, app: &mut AppState, effects: Vec<Effect>) {
+        for effect in effects {
+            match effect {
+                Effect::SaveProgress => self.save(app),
+                Effect::Announce(text) => self.announcement = Some(text),
+                Effect::Finish => {
+                    if let Some(e) = self.engine.take() {
+                        app.toast(
+                            Status::Ok,
+                            format!("Lesson complete: {}.", e.lesson().title),
+                        );
+                    }
+                }
+                Effect::Close => self.engine = None,
+            }
+        }
+    }
+
+    /// Record the running lesson's place and write the progress into the prefs.
+    fn save(&mut self, app: &mut AppState) {
+        let mut progress = self.progress();
+        if let Some(e) = &self.engine {
+            progress.record(e.lesson(), e.index(), e.finished());
+        }
+        let mut prefs = app.prefs.clone();
+        progress.write(&mut prefs.extra);
+        app.prefs.extra = prefs.extra.clone();
+        app.queue(Action::SetPrefs(Box::new(prefs)));
+        self.progress = Some(progress);
+    }
+
+    /// Draw the card, the outline and the arrow, and act on the card's buttons.
+    fn card(&mut self, ctx: &Context, app: &mut AppState, reg: &HitRegistry) {
+        let Some(engine) = &self.engine else {
+            self.card_focus = false;
+            self.target_found = None;
+            return;
+        };
+        let key = (engine.lesson().id.clone(), engine.index());
+        if self.shown_step.as_ref() != Some(&key) {
+            self.shown_step = Some(key);
+            self.entered_at = app.clock();
+            self.announcement = Some(engine.announcement());
+        }
+        let step = engine.step().clone();
+        let target_rect = step.target.as_ref().and_then(|t| resolve(app, reg, t));
+        self.target_found = step.target.as_ref().map(|_| target_rect.is_some());
+        let pane = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
+        let size = self
+            .card_size
+            .unwrap_or(Vec2::new(CARD_WIDTH, FIRST_HEIGHT));
+        let rect = card_rect(pane, size, target_rect);
+        let sheet_open = !reg.by_role(HitRole::Sheet).is_empty();
+        if let Some(target) = target_rect {
+            let reduce = theme::current(ctx).settings.reduce_motion;
+            let alpha = pulse(app.clock() - self.entered_at, reduce);
+            spotlight(ctx, target, (!sheet_open).then_some(rect), alpha);
+        }
+        let keymap = self.keymap.get_or_insert_with(Keymap::new);
+        let hint = missing_hint(app, keymap, step.target.as_ref(), target_rect.is_some());
+        let view = CardView {
+            engine,
+            hint: hint.as_deref(),
+            announcement: self.announcement.as_deref(),
+        };
+        let (pivot, anchor) = anchor_of(pane, rect);
+        let (input, drawn) = view.show(ctx, pivot, anchor);
+        self.card_size = Some(drawn.size());
+        self.card_focus = input.focus;
+        let escape = input.focus && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if input.button
+            && let Some(b) = &step.button
+        {
+            self.run_button(app, b);
+        }
+        let event = if input.close || escape {
+            Some(Event::Close)
+        } else if input.back {
+            Some(Event::Back)
+        } else if input.skip {
+            Some(Event::Skip)
+        } else if input.next {
+            Some(Event::Next)
+        } else {
+            None
+        };
+        if let Some(e) = event {
+            self.command(app, e);
+        }
+    }
+
+    /// Run a step's button ("Use the sample image").
+    fn run_button(
+        &self,
+        app: &mut AppState,
+        button: &terrane_app_core::tutorial::lesson::StepButton,
+    ) {
+        let dir = templates::find_dir()
+            .map(|d| d.display().to_string())
+            .unwrap_or_default();
+        match Action::from_id(&button.action, &expand_args(&button.args, &dir)) {
+            Ok(a) => app.queue(a),
+            Err(e) => app.toast(Status::Error, e),
+        }
+    }
+
+    /// The probe `/panels/tutorial`.
+    fn probe(&self) -> Value {
+        let progress = self.progress();
+        let engine = self.engine.as_ref();
+        json!({
+            "open": engine.is_some(),
+            "window": self.window.is_open(),
+            "offer": self.offer.is_shown(),
+            "lesson": engine.map(|e| e.lesson().id.clone()),
+            "step": engine.map(|e| e.index() + 1),
+            "step_id": engine.map(|e| e.step().id.clone()),
+            "of": engine.map(|e| e.lesson().steps.len()),
+            "title": engine.map(|e| e.step().title.clone()),
+            "waiting": engine.is_some_and(Engine::waiting),
+            "met": engine.is_some_and(Engine::met),
+            "target_found": self.target_found,
+            "card_focus": self.card_focus,
+            "announcement": self.announcement,
+            "progress": progress.lessons.iter().map(|(id, p)| {
+                (id.clone(), json!({"step": p.step, "done": p.done}))
+            }).collect::<serde_json::Map<_, _>>(),
+            "offer_seen": progress.offer_seen,
+            "available": self.lessons().iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
+            "errors": self.lessons.as_ref().map_or(Vec::new(), |l| l.errors.clone()),
+        })
+    }
+}
+
+/// Where to find a target that is not on the screen now (`None` when it is found or there is
+/// none).
+fn missing_hint(
+    app: &AppState,
+    keymap: &Keymap,
+    target: Option<&LessonTarget>,
+    found: bool,
+) -> Option<String> {
+    let target = target.filter(|_| !found)?;
+    let pane = match target {
+        LessonTarget::Label { pane, .. } => pane.clone(),
+        LessonTarget::Pane { pane } => Some(pane.clone()),
+        LessonTarget::NodeType { .. } => Some("editor".into()),
+    };
+    let show = |what: &str, id: &str| {
+        keymap
+            .shortcut_text(id)
+            .map(|k| format!("Show the {what} with {k}."))
+    };
+    let hint = match pane.as_deref() {
+        Some("inspector") if !app.ui.inspector_visible => show("inspector", "view.inspector"),
+        Some("sidebar") if !app.ui.sidebar_visible => show("sidebar", "view.sidebar"),
+        Some("editor") if app.ui.editor_tab != "graph" => show("graph", "view.graph"),
+        // a node outside the visible part of the graph
+        Some("editor") => keymap
+            .shortcut_text("view.frame")
+            .map(|k| format!("Press {k} on the graph to see all of the nodes.")),
+        _ => None,
+    };
+    Some(hint.unwrap_or_else(|| "It is not on the screen now.".into()))
+}
+
+/// The 2 px accent outline 3 px outside the target, and the arrow from the card.
+fn spotlight(ctx: &Context, target: Rect, card: Option<Rect>, alpha: f32) {
+    let t = tokens(ctx);
+    let color = t.accent.gamma_multiply(alpha);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        Id::unique("terrane-tutorial-spotlight"),
+    ));
+    painter.rect_stroke(
+        target.expand(OUTLINE_GAP),
+        CornerRadius::same(metrics::RADIUS_CONTROL),
+        Stroke::new(STROKE, color),
+        StrokeKind::Outside,
+    );
+    let Some((start, tip)) = card.and_then(|c| arrow(c, target)) else {
+        return;
+    };
+    let stroke = Stroke::new(STROKE, t.accent);
+    painter.line_segment([start, tip], stroke);
+    let back = (start - tip).normalized() * ARROW_HEAD;
+    let side = back.rot90() * 0.5;
+    painter.line_segment([tip, tip + back + side], stroke);
+    painter.line_segment([tip, tip + back - side], stroke);
+}
+
+/// What the card shows.
+struct CardView<'a> {
+    engine: &'a Engine,
+    hint: Option<&'a str>,
+    announcement: Option<&'a str>,
+}
+
+impl CardView<'_> {
+    /// Draw the card at `pos`; returns what its controls did and its rect.
+    fn show(&self, ctx: &Context, pivot: Align2, anchor: Pos2) -> (CardInput, Rect) {
+        let t = tokens(ctx);
+        let mut input = CardInput::default();
+        let area = egui::Area::new(Id::unique("terrane-tutorial-card"))
+            .order(egui::Order::Middle)
+            .pivot(pivot)
+            .fixed_pos(anchor)
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(t.card)
+                    .stroke(Stroke::new(metrics::BORDER, t.control_border))
+                    .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
+                    .inner_margin(Margin::same(12))
+                    .shadow(ctx.style_of(ctx.theme()).visuals.popup_shadow)
+                    .show(ui, |ui| {
+                        ui.set_width(CARD_WIDTH - 24.0);
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        self.header(ui, &mut input);
+                        self.body(ui, &mut input);
+                        self.footer(ui, &mut input);
+                    });
+            });
+        let rect = area.response.rect;
+        let e = self.engine;
+        let of = e.lesson().steps.len();
+        let group = format!(
+            "{CARD_LABEL}: {}, step {} of {of}",
+            e.lesson().title,
+            e.index() + 1
+        );
+        ctx.accesskit_node_builder(area.response.id, |b| {
+            b.set_role(egui::accesskit::Role::Group);
+            b.set_label(group.clone());
+        });
+        if let Some(text) = self.announcement {
+            ctx.accesskit_node_builder(Id::unique("terrane-tutorial-live"), |b| {
+                b.set_role(egui::accesskit::Role::Label);
+                b.set_live(egui::accesskit::Live::Polite);
+                b.set_label(text.to_string());
+            });
+        }
+        HitRegistry::register(
+            ctx,
+            HitEntry::new(CARD_LABEL, HitRole::Popover, rect)
+                .with_value(format!("step {} of {of}", e.index() + 1)),
+        );
+        HitRegistry::register(
+            ctx,
+            HitEntry::new(PANE, HitRole::Pane, rect).with_pane(PANE),
+        );
+        (input, rect)
+    }
+
+    fn header(&self, ui: &mut egui::Ui, input: &mut CardInput) {
+        let t = tokens(ui.ctx());
+        let e = self.engine;
+        let of = e.lesson().steps.len();
+        ui.horizontal(|ui| {
+            let title = format!("{CARD_LABEL} \u{b7} {}", e.lesson().title);
+            ui.label(TextRole::Caption.rich(&title).color(t.text_secondary));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = ui.add(IconButton::new(Icon::Close, CLOSE));
+                input.focus |= r.has_focus();
+                input.close |= r.clicked();
+            });
+        });
+        let step_text = format!("Step {} of {of}", e.index() + 1);
+        let fraction = (e.index() + 1) as f32 / of.max(1) as f32;
+        ui.add(
+            ProgressBar::new(Some(fraction))
+                .label(step_text)
+                .percent(false),
+        );
+    }
+
+    fn body(&self, ui: &mut egui::Ui, input: &mut CardInput) {
+        let t = tokens(ui.ctx());
+        let step = self.engine.step();
+        let r = ui.label(TextRole::Title.rich(&step.title).color(t.text));
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response(&step.title, HitRole::Label, &r).with_pane(PANE),
+        );
+        for sentence in &step.body {
+            ui.add(egui::Label::new(TextRole::Body.rich(sentence).color(t.text)).wrap());
+        }
+        if let Some(words) = &step.look_for {
+            let mut text = format!("{LOOK_FOR} {words}");
+            if let Some(h) = self.hint {
+                text.push(' ');
+                text.push_str(h);
+            }
+            ui.add(egui::Label::new(TextRole::Caption.rich(&text).color(t.text_secondary)).wrap());
+        }
+        if let Some(b) = &step.button {
+            let r = ui.add(Button::new(&b.label).dense(true));
+            note_focus(&r, input);
+            input.button |= r.clicked();
+        }
+    }
+
+    fn footer(&self, ui: &mut egui::Ui, input: &mut CardInput) {
+        let t = tokens(ui.ctx());
+        let e = self.engine;
+        // a manual step has no status: Next is the way on
+        let status = if e.met() {
+            Some((Icon::Success, DONE, t.ok))
+        } else if e.waiting() {
+            Some((Icon::Clock, WAITING, t.text_secondary))
+        } else {
+            None
+        };
+        if let Some((icon, text, color)) = status {
+            ui.horizontal(|ui| {
+                let (r, _) =
+                    ui.allocate_exact_size(Vec2::splat(metrics::ICON), egui::Sense::hover());
+                icons::paint(ui, r, icon, metrics::ICON, color);
+                let label = ui.label(TextRole::Caption.rich(text).color(t.text));
+                HitRegistry::register(
+                    ui.ctx(),
+                    HitEntry::from_response(text, HitRole::Label, &label).with_pane(PANE),
+                );
+            });
+        }
+        ui.horizontal(|ui| {
+            let back = ui.add_enabled(e.index() > 0, Button::new(BACK).dense(true));
+            note_focus(&back, input);
+            input.back |= back.clicked();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let primary = if e.is_last() { FINISH } else { NEXT };
+                if e.met() || e.is_manual() {
+                    let r = ui.add(Button::primary(primary).dense(true));
+                    note_focus(&r, input);
+                    input.next |= r.clicked();
+                    let enter = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    input.next |= enter;
+                } else {
+                    let r = ui.add(Button::new(SKIP).dense(true).kind(ButtonKind::Plain));
+                    note_focus(&r, input);
+                    input.skip |= r.clicked();
+                }
+            });
+        });
+    }
+}
+
+/// Note the focus of a card control.
+fn note_focus(r: &egui::Response, input: &mut CardInput) {
+    input.focus |= r.has_focus();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h))
+    }
+
+    #[test]
+    fn the_card_moves_away_from_its_target() {
+        let pane = rect(240.0, 76.0, 1060.0, 518.0);
+        let size = Vec2::new(320.0, 200.0);
+        let bottom_right = card_rect(pane, size, None);
+        assert_eq!(bottom_right, rect(968.0, 382.0, 320.0, 200.0));
+        let under = rect(1100.0, 500.0, 40.0, 24.0);
+        assert_eq!(
+            card_rect(pane, size, Some(under)).min,
+            Pos2::new(252.0, 382.0)
+        );
+        let wide = rect(240.0, 400.0, 1060.0, 24.0);
+        assert_eq!(
+            card_rect(pane, size, Some(wide)).min,
+            Pos2::new(968.0, 88.0)
+        );
+        let far = rect(10.0, 10.0, 20.0, 20.0);
+        assert_eq!(card_rect(pane, size, Some(far)), bottom_right);
+    }
+
+    #[test]
+    fn the_card_is_anchored_at_its_corner_of_the_view() {
+        let pane = rect(240.0, 76.0, 1060.0, 518.0);
+        let size = Vec2::new(320.0, 200.0);
+        let br = card_rect(pane, size, None);
+        assert_eq!(anchor_of(pane, br), (Align2::RIGHT_BOTTOM, br.max));
+        let tr = card_rect(pane, size, Some(rect(240.0, 400.0, 1060.0, 24.0)));
+        assert_eq!(anchor_of(pane, tr), (Align2::RIGHT_TOP, tr.right_top()));
+    }
+
+    #[test]
+    fn the_arrow_runs_from_the_card_edge_to_the_outline() {
+        let card = rect(600.0, 400.0, 300.0, 200.0);
+        let target = rect(100.0, 450.0, 100.0, 100.0);
+        let (start, tip) = arrow(card, target).expect("apart");
+        assert_eq!(start, Pos2::new(600.0, 500.0));
+        assert_eq!(tip, Pos2::new(203.0, 500.0));
+        assert!(
+            arrow(card, rect(650.0, 450.0, 10.0, 10.0)).is_none(),
+            "overlap"
+        );
+    }
+
+    #[test]
+    fn the_outline_pulses_twice_unless_motion_is_reduced() {
+        assert_eq!(pulse(0.0, false), 1.0);
+        assert!((pulse(0.3, false) - 0.3).abs() < 1e-6);
+        assert_eq!(pulse(PULSE_TOTAL_S, false), 1.0);
+        assert_eq!(pulse(0.3, true), 1.0);
+        assert_eq!(pulse(-1.0, false), 1.0);
+    }
+}

@@ -1,0 +1,95 @@
+# M4 guide, part C (docs/dev/m4/guide-and-import-design.md): the lesson "First terrain" from the
+# first-run offer to its end, through the real UI. Each step is done the way its card says; the
+# probe /panels/tutorial shows the step and whether its condition is met. Steps with a condition
+# go on by themselves one second after they are met. The document is saved into the run's own
+# folder before the build, so the build writes there (not into HOME).
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
+{"caption": "The tutorial offer follows the first Welcome", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}]}}
+{"screenshot": "offer.png"}
+{"click": {"label": "Start tutorial"}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "first-terrain"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/welcome/coach", "eq": null}, {"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/waiting", "eq": true}, {"state": "/panels/tutorial/target_found", "eq": true}, {"label": "Tutorial", "role": "popover"}, {"label": "Skip step", "role": "button"}, {"target": {"label": "Back", "role": "button"}, "enabled": false}]}}
+{"screenshot": "step1_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step1_light.png"}
+{"action": "view.theme"}
+{"caption": "1. Open Mountain Range from the Templates tab", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Mountain Range - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "2. Turn the terrain", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.4]}, "to": {"pane": "viewport", "uv": [0.55, 0.35]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 10}
+{"caption": "3. Zoom with the wheel", "seconds": 2}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.4, 0.4]}, "delta": [0, 120]}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.4, 0.4]}, "delta": [0, 120]}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.4, 0.4]}, "delta": [0, 120]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 10}
+{"caption": "4. Color off and on in the Layers pop-over", "seconds": 2}
+{"click": {"label": "Layers", "role": "button"}}
+{"wait": {"until": {"label": "Color", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Color", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/color", "eq": false}}, "timeout": 30}
+{"assert": {"state": "/panels/tutorial/met", "eq": false}}
+{"click": {"label": "Color", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/color", "eq": true}}, "timeout": 30}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/open", "eq": true}}
+{"caption": "5. Select the Landform node", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 10}
+{"caption": "6. Drag the Height slider", "seconds": 2}
+{"wait": {"until": {"label": "Height", "role": "slider", "pane": "inspector"}}, "timeout": 10}
+{"drag": {"from": {"label": "Height", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "to": {"label": "Height", "role": "slider", "pane": "inspector", "uv": [0.8, 0.5]}, "steps": 6}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 10}
+{"caption": "7. View the Landform node, then an Output", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/met", "eq": false}}, "timeout": 5}
+{"click": {"node": 6, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"frames": 5}}
+{"action": "graph.view_node", "args": {"node": 6}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 10}
+{"caption": "8. Find Blur and add it with Enter", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"click": {"label": "Nodes", "role": "tab"}}
+{"click": {"label": "Find a node", "role": "search"}}
+{"type": "blur"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 10}
+{"caption": "9. Escape, then Ctrl+Z", "seconds": 2}
+{"key": "Escape"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 8}, {"state": "/panels/tutorial/open", "eq": true}]}}
+{"caption": "10. Build (the document is saved into this run's folder first)", "seconds": 2}
+{"action": "file.save_to", "args": {"path": "${out}/first-terrain.terrane"}}
+{"wait": {"until": {"state": "/title", "contains": "first-terrain"}}, "timeout": 30}
+{"click": {"label": "Build", "role": "button", "pane": "toolbar"}}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "finished"}}, "timeout": 1800}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 10}
+{"caption": "11. The last step waits for Finish", "seconds": 2}
+{"assert": {"all": [{"state": "/panels/tutorial/waiting", "eq": false}, {"label": "Finish", "role": "button"}]}}
+{"screenshot": "step11.png"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/progress/first-terrain/done", "eq": true}, {"not": {"label": "Tutorial", "role": "popover"}}]}}
+{"caption": "Help > Tutorials shows the lesson as done", "seconds": 2}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"label": "Tutorials", "role": "popover"}, {"label": "Start again", "role": "button"}]}}
+{"screenshot": "tutorials_window.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": false}}, "timeout": 5}

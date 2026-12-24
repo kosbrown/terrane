@@ -1,31 +1,35 @@
 //! Window overlays, hosted by the status bar (drawn in every layout, even with both side panels
-//! hidden): the start-up splash (when the app put one in), the Welcome sheet, the template opener and its "Discard changes?" sheet, the coach
-//! marks, and file drop (an overlay while files hover, then [`DropHandler`]).
+//! hidden): the start-up splash (when the app put one in), the Welcome sheet, the template
+//! opener and its "Discard changes?" sheet, the guided tutorial (its card, the Tutorials window
+//! and the first-run offer, [`Tutorial`]), and file drop (an overlay while files hover, then
+//! [`DropHandler`]).
 
 use std::path::PathBuf;
 
 use egui::{Color32, Context, CornerRadius, Stroke, StrokeKind};
-use terrane_app_core::action::Action;
+use terrane_app_core::action::{Action, TutorialStep};
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::AppCtx;
+use terrane_app_core::tutorial::Event;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
 
-use crate::coach::Coach;
 use crate::drop::{DropHandler, hover_text};
 use crate::splash::Splash;
-use crate::statusbar::WELCOME_ID;
+use crate::statusbar::{TUTORIAL_ID, WELCOME_ID};
 use crate::templates_ui::Opener;
+use crate::tutorial_card::Tutorial;
 use crate::welcome::{Closed, Welcome};
 
 /// The overlays' state.
 #[derive(Default)]
 pub struct Overlays {
     pub welcome: Welcome,
-    pub coach: Coach,
+    pub tutorial: Tutorial,
     pub drops: DropHandler,
-    coach_pending: bool,
+    /// The Welcome sheet was closed by the user: offer the tutorial in the next frame.
+    offer_pending: bool,
 }
 
 impl Overlays {
@@ -39,6 +43,7 @@ impl Overlays {
                 self.welcome.open(cx.app);
             }
         }
+        self.tutorial_actions(ctx, cx);
         // templates being opened
         let mut opener = cx.ext.remove::<Opener>().unwrap_or_default();
         opener.poll(cx.app);
@@ -68,7 +73,7 @@ impl Overlays {
             self.drops.handle(cx.app, &dropped);
         }
         self.drops.poll(cx.app);
-        // The start-up splash (put in by the app), then Welcome, then coach marks
+        // The start-up splash (put in by the app), then Welcome, then the tutorial
         let mut splash_on = false;
         if let Some(mut sp) = cx.ext.remove::<Splash>() {
             let was_done = sp.is_done();
@@ -79,15 +84,25 @@ impl Overlays {
             cx.ext.insert(sp);
         }
         if !splash_on {
-            if self.coach_pending {
-                self.coach_pending = false;
-                self.coach.start(cx.app);
+            if self.offer_pending {
+                self.offer_pending = false;
+                let seen = self.tutorial.offer_seen(cx.app);
+                if !self.tutorial.is_running() {
+                    self.tutorial.offer.start(seen);
+                }
             }
+            self.welcome.tutorial_minutes = Some(self.tutorial.minutes(cx.app).0);
             if let Some(Closed::ByUser) = self.welcome.ui(ctx, cx) {
-                self.coach_pending = true;
+                self.offer_pending = true;
+            }
+            if self.welcome.take_tutorial_request() {
+                self.offer_pending = false;
+                self.tutorial.set_offer_seen(cx.app);
+                let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
+                self.tutorial.start_first_open(cx.app, ctx, &probes);
             }
             if !self.welcome.is_open() {
-                self.coach.ui(ctx, cx.app);
+                self.tutorial.ui(ctx, cx, opened.clone());
             }
         }
         if loading || self.drops.busy() {
@@ -99,13 +114,42 @@ impl Overlays {
                 "open": self.welcome.is_open(),
                 "splash": splash_on,
                 "template": self.welcome.template(),
-                "coach": self.coach.step(),
+                "coach": self.tutorial.offer.step(),
                 "loading": loading,
                 "opened": opened,
                 "busy": loading || self.drops.busy(),
                 "last_drop": self.drops.last.iter().map(|(n, w)| format!("{n}: {w}")).collect::<Vec<_>>(),
             }),
         );
+    }
+}
+
+impl Overlays {
+    /// Help > Tutorials..., `help.start_lesson` and the card's actions (`tutorial.next`, ...).
+    fn tutorial_actions(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
+        for a in cx.app.take_panel_actions(TUTORIAL_ID) {
+            let Ok(f) = a.into_any().downcast::<Forwarded>() else {
+                continue;
+            };
+            match f.action {
+                Action::Tutorials => self.tutorial.window.open(),
+                Action::StartLesson { lesson, from_start } => {
+                    let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
+                    self.tutorial
+                        .start(cx.app, &lesson, from_start, ctx, &probes);
+                }
+                Action::TutorialStep(step) => {
+                    let event = match step {
+                        TutorialStep::Next => Event::Next,
+                        TutorialStep::Back => Event::Back,
+                        TutorialStep::Skip => Event::Skip,
+                        TutorialStep::Close => Event::Close,
+                    };
+                    self.tutorial.command(cx.app, event);
+                }
+                _ => {}
+            }
+        }
     }
 }
 

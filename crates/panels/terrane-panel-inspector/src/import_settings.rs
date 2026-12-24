@@ -16,8 +16,8 @@ use terrane_app_core::action::Action;
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::import::{
-    EIGHT_BIT_NOTICE, FactsCache, FileFacts, ImportHighlight, pixel_size_of, set_heights, set_pixel_size,
-    world_follows,
+    EIGHT_BIT_NOTICE, FactsCache, FileFacts, ImportHighlight, pixel_size_of, set_heights,
+    set_pixel_size, world_follows,
 };
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::refine::{self, RefineCtx, RefineKind, RefinePlan, frames_of};
@@ -64,7 +64,11 @@ impl InspectorPanel {
         nd: &NodeDoc,
         probe: &mut Value,
     ) {
-        let highlighted = cx.ext.get::<ImportHighlight>().and_then(ImportHighlight::node) == Some(id);
+        let highlighted = cx
+            .ext
+            .get::<ImportHighlight>()
+            .and_then(ImportHighlight::node)
+            == Some(id);
         let file = file_of(spec, &nd.params);
         let facts = file.as_deref().and_then(|p| {
             cx.ext
@@ -81,7 +85,17 @@ impl InspectorPanel {
             self.import_empty_state(ui, cx, spec, id, file.is_some(), probe);
             return;
         }
-        let changed = self.settings_ui(ui, cx, spec, id, nd, file.as_deref(), facts.as_ref(), highlighted, probe);
+        let changed = self.settings_ui(
+            ui,
+            cx,
+            spec,
+            id,
+            nd,
+            file.as_deref(),
+            facts.as_ref(),
+            highlighted,
+            probe,
+        );
         if changed && highlighted {
             cx.ext.insert(ImportHighlight::default());
         }
@@ -167,7 +181,11 @@ impl InspectorPanel {
                     edit = Some((set_heights(&cx.app.doc.project, id, lo, hi), "heights"));
                 }
             });
-            let caption = if follows { FOLLOWS_CAPTION } else { SHARED_CAPTION };
+            let caption = if follows {
+                FOLLOWS_CAPTION
+            } else {
+                SHARED_CAPTION
+            };
             ui.add(
                 egui::Label::new(TextRole::Caption.rich(caption).color(t.text_secondary)).wrap(),
             );
@@ -200,7 +218,13 @@ impl InspectorPanel {
 
 /// The Refine chips after the height chain that starts at `import` (an Import node or the
 /// last node of a generated chain); fills the probe's `refine`.
-pub(crate) fn refine_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, import: NodeId, ctx: RefineCtx, probe: &mut Value) {
+pub(crate) fn refine_ui(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    import: NodeId,
+    ctx: RefineCtx,
+    probe: &mut Value,
+) {
     controls::section_header(ui, REFINE_TITLE).hit(ui, REFINE_TITLE, HitRole::Label);
     let reg = cx.app.registry().clone();
     let graph = cx.app.doc.project.graph.clone();
@@ -221,9 +245,7 @@ pub(crate) fn refine_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, import: NodeId, ctx: R
                 None => spec.label.to_string(),
             };
             let r = ui.add(b).on_hover_text(kind.hover());
-            r.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name)
-            });
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name));
             let mut entry = HitEntry::from_response(spec.label, HitRole::Button, &r);
             if added.is_some() {
                 entry = entry.with_value(ADDED);
@@ -288,7 +310,10 @@ fn eight_bit_note(ui: &mut Ui, deband: &str) {
     };
     let text = format!("{EIGHT_BIT_NOTICE} {deband_line}");
     ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(metrics::ICON, metrics::ICON), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(metrics::ICON, metrics::ICON),
+            egui::Sense::hover(),
+        );
         icons::paint(ui, rect, Icon::Info, metrics::ICON, t.text_secondary);
         ui.add(egui::Label::new(TextRole::Caption.rich(&text).color(t.text_secondary)).wrap())
             .hit(ui, "8-bit notice", HitRole::Label);

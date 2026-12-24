@@ -13,8 +13,8 @@
 {"wait": {"frames": 3}}
 {"click": {"label": "Canyon", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/title", "eq": "Canyon - Terrane"}}, "timeout": 30}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
 {"wait": {"frames": 3}}

@@ -1,0 +1,311 @@
+//! The facts of the guided tutorial (design C.4): one snapshot per frame from the app state, the
+//! script probes of the other panels (viewport camera, layers and display mode; the build state)
+//! and the hit registry of the last frame, plus target resolution for the spotlight.
+//!
+//! The node scan and the watched parameter values are rebuilt only when the document revision
+//! changes; everything else is a few lookups.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::Rect;
+use serde_json::Value;
+use terrane_app_core::action::ViewLayer;
+use terrane_app_core::automation::probes::ScriptProbes;
+use terrane_app_core::automation::target::find_entry;
+use terrane_app_core::state::AppState;
+use terrane_app_core::tutorial::condition::{
+    CameraFacts, Condition, Facts, LoggedAction, param_key,
+};
+use terrane_app_core::tutorial::{LessonTarget, Step};
+use terrane_ui_kit::hit::HitRegistry;
+
+/// What the cached document part of the facts was built from: document generation, revision
+/// and the watched (node type, parameter) pairs.
+type CacheKey = (u64, u64, Vec<(String, String)>);
+
+/// Builds [`Facts`] each frame and keeps the document part until the document changes.
+#[derive(Debug, Default)]
+pub struct FactsBuilder {
+    key: Option<CacheKey>,
+    nodes: Vec<(u64, String)>,
+    params: BTreeMap<String, Vec<Value>>,
+}
+
+/// What the builder reads besides the app state.
+pub struct Sources<'a> {
+    pub probes: &'a ScriptProbes,
+    pub registry: &'a HitRegistry,
+    /// The template the last opened template document came from.
+    pub opened_template: Option<String>,
+    pub card_focus: bool,
+}
+
+impl FactsBuilder {
+    /// The facts of this frame for `step` (its watched params and targets).
+    pub fn build(&mut self, app: &AppState, step: &Step, src: &Sources<'_>) -> Facts {
+        let watched = step_watched_params(step);
+        self.refresh_nodes(app, &watched);
+        let world = &app.doc.project.world;
+        let graph = &app.doc.project.graph;
+        let type_of =
+            |id: terrane_core::graph::NodeId| graph.nodes.get(&id).map(|n| n.type_id.clone());
+        let viewport = src.probes.get("viewport");
+        let build = src.probes.get("build");
+        let shown = step_watched_targets(step)
+            .into_iter()
+            .filter(|t| resolve(app, src.registry, t).is_some())
+            .map(|t| t.key())
+            .collect::<BTreeSet<_>>();
+        Facts {
+            document: app.document_generation(),
+            opened_template: src.opened_template.clone(),
+            nodes: self.nodes.clone(),
+            params: self.params.clone(),
+            selected_type: app.selection.primary().and_then(type_of),
+            world: [
+                world.rect.min.x,
+                world.rect.min.y,
+                world.rect.max.x,
+                world.rect.max.y,
+                f64::from(world.height_range.0),
+                f64::from(world.height_range.1),
+            ],
+            viewed: app
+                .preview_target()
+                .and_then(|p| Some((p.node.0, type_of(p.node)?))),
+            camera: viewport.and_then(camera_facts),
+            layers: viewport.map(layer_facts).unwrap_or_default(),
+            display_mode: viewport
+                .and_then(|v| v.get("mode"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            tabs: [
+                ("sidebar", app.ui.sidebar_tab),
+                ("inspector", app.ui.inspector_tab),
+                ("editor", app.ui.editor_tab),
+            ]
+            .into_iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect(),
+            actions: app
+                .action_log
+                .records()
+                .map(|r| LoggedAction {
+                    seq: r.seq,
+                    id: r.id.to_string(),
+                    ok: r.ok,
+                })
+                .collect(),
+            builds_started: build
+                .and_then(|b| b.get("builds_started"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            build_ok: build.is_some_and(build_ok),
+            shown,
+            card_focus: src.card_focus,
+        }
+    }
+
+    fn refresh_nodes(&mut self, app: &AppState, watched: &[(String, String)]) {
+        let key = (
+            app.document_generation(),
+            app.doc.revision(),
+            watched.to_vec(),
+        );
+        if self.key.as_ref() == Some(&key) {
+            return;
+        }
+        let graph = &app.doc.project.graph;
+        self.nodes = graph
+            .nodes
+            .iter()
+            .map(|(id, n)| (id.0, n.type_id.clone()))
+            .collect();
+        self.params = watched
+            .iter()
+            .map(|(type_id, param)| {
+                let values = graph
+                    .nodes
+                    .values()
+                    .filter(|n| &n.type_id == type_id)
+                    .map(|n| {
+                        n.params
+                            .get(param)
+                            .and_then(|v| serde_json::to_value(v).ok())
+                            .unwrap_or(Value::Null)
+                    })
+                    .collect();
+                (param_key(type_id, param), values)
+            })
+            .collect();
+        self.key = Some(key);
+    }
+}
+
+/// The params a step's conditions watch (done_when and skip_if).
+fn step_watched_params(step: &Step) -> Vec<(String, String)> {
+    let mut v = step.done_when.watched_params();
+    v.extend(step.skip_if.iter().flat_map(Condition::watched_params));
+    v
+}
+
+/// The targets a step's conditions watch.
+fn step_watched_targets(step: &Step) -> Vec<LessonTarget> {
+    let mut v = step.done_when.watched_targets();
+    v.extend(step.skip_if.iter().flat_map(Condition::watched_targets));
+    v
+}
+
+/// The screen rect of a lesson target in the last frame, if it is on screen.
+pub fn resolve(app: &AppState, reg: &HitRegistry, target: &LessonTarget) -> Option<Rect> {
+    match target {
+        LessonTarget::NodeType { node_type } => {
+            let (id, _) = app
+                .doc
+                .project
+                .graph
+                .nodes
+                .iter()
+                .find(|(_, n)| &n.type_id == node_type)?;
+            reg.node(id.0).map(|e| e.rect)
+        }
+        other => {
+            let script = other.script_target()?;
+            find_entry(reg, &script).ok().flatten().map(|e| e.rect)
+        }
+    }
+}
+
+/// The camera of the viewport probe.
+fn camera_facts(viewport: &Value) -> Option<CameraFacts> {
+    let c = viewport.get("camera")?;
+    let num = |k: &str| c.get(k).and_then(Value::as_f64);
+    Some(CameraFacts {
+        azimuth_deg: num("azimuth")?,
+        elevation_deg: num("elevation")?,
+        distance: num("distance").unwrap_or(0.0),
+        ortho_height: num("ortho_height").unwrap_or(0.0),
+    })
+}
+
+/// The layer switches of the viewport probe by key: `view.layers.<key>`, Water as `view.water`.
+fn layer_facts(viewport: &Value) -> BTreeMap<String, bool> {
+    let view = viewport.get("view");
+    ViewLayer::ALL
+        .into_iter()
+        .filter_map(|l| {
+            let v = view?;
+            let on = v
+                .get("layers")
+                .and_then(|layers| layers.get(l.key()))
+                .or_else(|| v.get(l.key()))
+                .and_then(Value::as_bool)?;
+            Some((l.key().to_string(), on))
+        })
+        .collect()
+}
+
+/// The build probe says the last build finished without an error.
+fn build_ok(build: &Value) -> bool {
+    let state = build.get("state").and_then(Value::as_str);
+    let run = build.get("build");
+    let outcome = run.and_then(|r| r.get("outcome")).and_then(Value::as_str);
+    let exit = run.and_then(|r| r.get("exit_code")).and_then(Value::as_i64);
+    state == Some("finished") && outcome == Some("complete") && exit.is_none_or(|c| c == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use terrane_core::graph::NodeDoc;
+    use terrane_ui_kit::hit::{HitEntry, HitRole};
+
+    fn step(done: Value) -> Step {
+        serde_json::from_value(json!({"id": "s", "title": "S", "body": ["B."], "done_when": done}))
+            .expect("step")
+    }
+
+    #[test]
+    fn facts_read_the_document_and_the_probes() {
+        let mut app = AppState::default();
+        let mut n = NodeDoc::new("landform.landform");
+        n.params = n
+            .params
+            .with("height", terrane_core::params::ParamValue::Float(2400.0));
+        let id = app.doc.project.graph.add_node(n);
+        app.selection.set(vec![id]);
+        let mut probes = ScriptProbes::new();
+        probes.set(
+            "viewport",
+            json!({"camera": {"azimuth": 30.0, "elevation": 35.0, "distance": 900.0,
+                              "ortho_height": 700.0},
+                   "mode": "Lit",
+                   "view": {"layers": {"shape": true, "color": false}, "water": true}}),
+        );
+        probes.set(
+            "build",
+            json!({"state": "finished", "builds_started": 2,
+                   "build": {"outcome": "complete", "exit_code": 0}}),
+        );
+        let reg = HitRegistry::default();
+        let src = Sources {
+            probes: &probes,
+            registry: &reg,
+            opened_template: Some("Mountain Range".into()),
+            card_focus: true,
+        };
+        let s =
+            step(json!({"kind": "param_changed", "type": "landform.landform", "param": "height"}));
+        let f = FactsBuilder::default().build(&app, &s, &src);
+        assert_eq!(f.nodes, [(id.0, "landform.landform".to_string())]);
+        assert_eq!(f.selected_type.as_deref(), Some("landform.landform"));
+        assert_eq!(
+            f.params[&param_key("landform.landform", "height")],
+            [json!({"t": "Float", "v": 2400.0})]
+        );
+        assert_eq!(f.camera.map(|c| c.distance), Some(900.0));
+        assert_eq!(f.layers.get("color"), Some(&false));
+        assert_eq!(f.layers.get("water"), Some(&true));
+        assert_eq!(f.display_mode.as_deref(), Some("Lit"));
+        assert_eq!(f.tabs.get("inspector").map(String::as_str), Some("node"));
+        assert_eq!(
+            (f.builds_started, f.build_ok, f.card_focus),
+            (2, true, true)
+        );
+    }
+
+    #[test]
+    fn targets_resolve_by_label_pane_and_node_type() {
+        let mut app = AppState::default();
+        let id = app
+            .doc
+            .project
+            .graph
+            .add_node(NodeDoc::new("color.palette_map"));
+        let r = |x: f32| Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(40.0, 24.0));
+        let reg = HitRegistry::from_entries(vec![
+            HitEntry::new("viewport", HitRole::Pane, r(0.0)).with_pane("viewport"),
+            HitEntry::new("Layers", HitRole::Button, r(10.0)),
+            HitEntry::new("Palette Map", HitRole::Node, r(100.0)).with_node(id.0),
+        ]);
+        let layers = LessonTarget::Label {
+            label: "Layers".into(),
+            role: None,
+            pane: Some("viewport".into()),
+        };
+        assert_eq!(resolve(&app, &reg, &layers), Some(r(10.0)));
+        let node = LessonTarget::NodeType {
+            node_type: "color.palette_map".into(),
+        };
+        assert_eq!(resolve(&app, &reg, &node), Some(r(100.0)));
+        let missing = LessonTarget::NodeType {
+            node_type: "basic.blur".into(),
+        };
+        assert_eq!(resolve(&app, &reg, &missing), None);
+        let pane = LessonTarget::Pane {
+            pane: "viewport".into(),
+        };
+        assert_eq!(resolve(&app, &reg, &pane), Some(r(0.0)));
+    }
+}

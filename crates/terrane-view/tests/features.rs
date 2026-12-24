@@ -323,6 +323,31 @@ fn overlay_goldens() {
     let contours = render_cam(&g, &mut r, iso, &with_mode(DisplayMode::ContourOverlay));
     assert!(diff(&lit, &contours, 8).1 > 300);
     check_golden(&g, "contour_overlay_iso", &contours);
+    // Zoomed in on the hill flank (a pixel is about 1/3 of a terrain pixel): the lines get the
+    // light casing. In the iso view above a pixel is larger than a terrain pixel: no casing.
+    let near = |r: &ViewRenderer| {
+        let mut c = top(r);
+        c.ortho_height = 4096.0;
+        c.pivot.x += 2500.0;
+        c
+    };
+    let plain = render_cam(&g, &mut r, near, &ViewSettings::default());
+    let cased = render_cam(&g, &mut r, near, &with_mode(DisplayMode::ContourOverlay));
+    let lighter = plain
+        .chunks(4)
+        .zip(cased.chunks(4))
+        .filter(|(p, q)| {
+            q[..3]
+                .iter()
+                .zip(&p[..3])
+                .all(|(a, b)| *a > b.saturating_add(16))
+        })
+        .count();
+    assert!(
+        lighter > 200,
+        "casing pixels lighter than the drape: {lighter}"
+    );
+    check_golden(&g, "contour_casing_top_near", &cased);
     let mut both = with_mode(DisplayMode::Slope);
     both.display.contours.always = true;
     both.display.mask_always = true;

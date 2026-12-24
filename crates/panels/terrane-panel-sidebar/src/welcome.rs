@@ -1,5 +1,6 @@
 //! The Welcome sheet (plan 4 "Onboarding"; the Welcome screen of the mockup): recent files,
-//! the templates of `docs/names.md`, Open file, Import heightmap and New terrain (Enter).
+//! the "Take the tutorial" card, the templates of `docs/names.md`, Open file, Import heightmap
+//! and New terrain (Enter).
 //!
 //! It opens at start when the app has no document (no file argument, nothing loaded) and from
 //! Help > Welcome. It closes by itself as soon as another document becomes the open one (a file
@@ -7,14 +8,17 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Ui, Vec2};
+use egui::{Context, CornerRadius, Frame, Margin, Stroke, Ui, Vec2};
 use terrane_app_core::action::Action;
 use terrane_app_core::generate::{GenTarget, GenerateRequest};
 use terrane_app_core::import::ImportInto;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::theme::controls::Button;
 use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
 use crate::generate_flow::{GENERATE_ID, TITLE as GENERATE_TITLE};
@@ -29,6 +33,10 @@ pub const TITLE: &str = "Welcome to Terrane";
 pub const PREF_AT_START: &str = "welcome_at_start";
 /// Size of a template card in the sheet.
 pub const CARD: Vec2 = Vec2::new(112.0, 100.0);
+/// Title of the tutorial card (its HitRegistry label).
+pub const TUTORIAL_CARD: &str = "Take the tutorial";
+/// The tutorial card's button.
+pub const TUTORIAL_START: &str = "Start";
 
 /// What identifies the open document, to notice that another one replaced it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +80,10 @@ pub struct Welcome {
     key: Option<DocKey>,
     template: usize,
     recent: Option<usize>,
+    /// Minutes of all lessons, for the tutorial card (`None`: no card).
+    pub tutorial_minutes: Option<u32>,
+    /// The tutorial card's Start was pressed.
+    tutorial_requested: bool,
 }
 
 impl Welcome {
@@ -82,6 +94,11 @@ impl Welcome {
     /// The selected template (index into the catalogue).
     pub fn template(&self) -> usize {
         self.template
+    }
+
+    /// True once after the tutorial card's Start was pressed (the sheet closed).
+    pub fn take_tutorial_request(&mut self) -> bool {
+        std::mem::take(&mut self.tutorial_requested)
     }
 
     /// Open the sheet (Help > Welcome).
@@ -132,6 +149,7 @@ impl Welcome {
         let recents = cx.app.prefs.recents.clone();
         let mut open_recent = None;
         let mut open_template = false;
+        let mut start_tutorial = false;
         let r = Sheet::new("terrane-welcome", TITLE)
             .width(780.0)
             .button("Open file", SheetButtonRole::Other)
@@ -144,6 +162,10 @@ impl Welcome {
                     ui.vertical(|ui| {
                         ui.set_width(250.0);
                         recents_ui(ui, &recents, &mut self.recent, &mut open_recent);
+                        if let Some(minutes) = self.tutorial_minutes.filter(|m| *m > 0) {
+                            ui.add_space(12.0);
+                            start_tutorial |= tutorial_card(ui, minutes);
+                        }
                     });
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
@@ -180,6 +202,11 @@ impl Welcome {
             });
         if let Some(i) = open_recent {
             cx.app.queue(Action::OpenRecent(i));
+            self.open = false;
+            return Some(Closed::ByUser);
+        }
+        if start_tutorial {
+            self.tutorial_requested = true;
             self.open = false;
             return Some(Closed::ByUser);
         }
@@ -231,6 +258,42 @@ fn open_template_now(
     w.open = false;
     cx.ext.get_or_default::<Opener>().request(cx.app, &e);
     Some(Closed::ByUser)
+}
+
+/// The "Take the tutorial" card; true when its Start was pressed.
+fn tutorial_card(ui: &mut Ui, minutes: u32) -> bool {
+    let t = tokens(ui.ctx());
+    let mut start = false;
+    let r = Frame::new()
+        .fill(t.card)
+        .stroke(Stroke::new(metrics::BORDER, t.control_border))
+        .corner_radius(CornerRadius::same(metrics::RADIUS_SURFACE))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(TextRole::Label.rich(TUTORIAL_CARD).color(t.text));
+            ui.add(
+                egui::Label::new(
+                    TextRole::Caption
+                        .rich(&format!("Three short lessons, about {minutes} min."))
+                        .color(t.text_secondary),
+                )
+                .wrap(),
+            );
+            // a row of its own height: a right-to-left layout in a column would take all of the
+            // column's height (and the sheet would grow with it)
+            let row = Vec2::new(ui.available_width(), metrics::MIN_TARGET);
+            ui.allocate_ui_with_layout(
+                row,
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| start = ui.add(Button::new(TUTORIAL_START).dense(true)).clicked(),
+            );
+        });
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::new(TUTORIAL_CARD, HitRole::Label, r.response.rect),
+    );
+    start
 }
 
 fn recents_ui(

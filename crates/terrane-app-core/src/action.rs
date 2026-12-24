@@ -421,6 +421,33 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Every node and parameter.",
     ),
     a("help.shortcuts", "Keyboard shortcuts", H, "Every key."),
+    a(
+        "help.tutorials",
+        "Tutorials...",
+        H,
+        "Short lessons that show the main steps.",
+    ),
+    x(
+        "help.start_lesson",
+        "Start lesson",
+        "Start a tutorial lesson: `lesson` (its id), optional `from_start`.",
+    ),
+    x(
+        "tutorial.next",
+        "Next step",
+        "Go to the next step of the lesson.",
+    ),
+    x(
+        "tutorial.back",
+        "Previous step",
+        "Go back one step of the lesson.",
+    ),
+    x("tutorial.skip", "Skip step", "Pass the step of the lesson."),
+    x(
+        "tutorial.close",
+        "Close tutorial",
+        "Close the lesson; it can resume later.",
+    ),
     a("help.welcome", "Welcome", H, "Show the Welcome sheet."),
     a("help.about", "About Terrane", H, "Version and licences."),
     x("panel", "Panel action", "An action of a panel."),
@@ -551,6 +578,15 @@ impl ViewLayer {
     pub fn from_action_id(id: &str) -> Option<ViewLayer> {
         Self::ALL.into_iter().find(|l| l.action_id() == id)
     }
+}
+
+/// A button of the tutorial card as an action (scripts and keyboard users).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TutorialStep {
+    Next,
+    Back,
+    Skip,
+    Close,
 }
 
 /// Behaviour a panel adds without touching the enum (plan 2.8:
@@ -755,6 +791,15 @@ pub enum Action {
     NodeReference,
     Shortcuts,
     Welcome,
+    /// Open the Tutorials window.
+    Tutorials,
+    /// Start the lesson with this id, where it stopped or (`from_start`) from step 1.
+    StartLesson {
+        lesson: String,
+        from_start: bool,
+    },
+    /// A button of the tutorial card.
+    TutorialStep(TutorialStep),
     About,
     /// A panel's own action.
     Panel(PanelId, Box<dyn PanelAction>),
@@ -866,6 +911,14 @@ impl Action {
             NodeReference => "help.node_reference",
             Shortcuts => "help.shortcuts",
             Welcome => "help.welcome",
+            Tutorials => "help.tutorials",
+            StartLesson { .. } => "help.start_lesson",
+            TutorialStep(s) => match s {
+                self::TutorialStep::Next => "tutorial.next",
+                self::TutorialStep::Back => "tutorial.back",
+                self::TutorialStep::Skip => "tutorial.skip",
+                self::TutorialStep::Close => "tutorial.close",
+            },
             About => "help.about",
             Panel(..) => "panel",
         }
@@ -925,9 +978,8 @@ impl Action {
                 path: string("path")?.into(),
                 into: match opt_string("into") {
                     None => ImportInto::Ask,
-                    Some(i) => ImportInto::parse(&i).ok_or(
-                        "action `file.import_path`: `into` must be new, add or ask",
-                    )?,
+                    Some(i) => ImportInto::parse(&i)
+                        .ok_or("action `file.import_path`: `into` must be new, add or ask")?,
                 },
             },
             "file.generate" => Generate,
@@ -1048,6 +1100,18 @@ impl Action {
             "help.node_reference" => NodeReference,
             "help.shortcuts" => Shortcuts,
             "help.welcome" => Welcome,
+            "help.tutorials" => Tutorials,
+            "help.start_lesson" => StartLesson {
+                lesson: string("lesson")?,
+                from_start: args
+                    .get("from_start")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            },
+            "tutorial.next" => TutorialStep(self::TutorialStep::Next),
+            "tutorial.back" => TutorialStep(self::TutorialStep::Back),
+            "tutorial.skip" => TutorialStep(self::TutorialStep::Skip),
+            "tutorial.close" => TutorialStep(self::TutorialStep::Close),
             "help.about" => About,
             "edit.apply" | "panel" => {
                 return Err(format!("action `{id}` cannot be built from arguments"));
@@ -1138,6 +1202,9 @@ mod tests {
             ("graph.set_resolution", json!({"node": 1, "res": 512})),
             ("graph.run_action", json!({"node": 1, "action": "measure"})),
             ("terrain.preview_res", json!({"res": 512})),
+            ("help.start_lesson", json!({"lesson": "first-terrain"})),
+            ("tutorial.next", Value::Null),
+            ("tutorial.close", Value::Null),
             (
                 "edit.set_prefs",
                 json!({"prefs": {"perf": {"threads": "2"}}}),
@@ -1165,7 +1232,10 @@ mod tests {
                 json!({"node": 1, "param": "p", "value": {"Nope": 1}}),
             ),
             ("view.camera_preset", json!({"preset": 300})),
-            ("file.import_path", json!({"path": "/h.png", "into": "maybe"})),
+            (
+                "file.import_path",
+                json!({"path": "/h.png", "into": "maybe"}),
+            ),
             ("file.generate_heightmap", json!({"kind": "volcano"})),
             (
                 "file.generate_heightmap",

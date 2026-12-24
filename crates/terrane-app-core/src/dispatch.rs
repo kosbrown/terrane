@@ -87,6 +87,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Settings => "settings",
         NodeHelp | NodeReference | Shortcuts | About => "help",
         Welcome => "welcome",
+        Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
         Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",
         Export => "files",

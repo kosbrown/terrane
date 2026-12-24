@@ -81,7 +81,9 @@ struct Last {
 enum Stage {
     Idle,
     /// The file browser is open.
-    Dialog { into: ImportInto },
+    Dialog {
+        into: ImportInto,
+    },
     /// The file's facts are being read.
     Reading {
         path: PathBuf,
@@ -89,9 +91,15 @@ enum Stage {
         ticket: IoTicket<Result<FileFacts, String>>,
     },
     /// The sheet asks: new document or add to this one.
-    Asking { path: PathBuf, facts: FileFacts },
+    Asking {
+        path: PathBuf,
+        facts: FileFacts,
+    },
     /// "Discard changes?" before a new document replaces an edited one.
-    Discarding { path: PathBuf, facts: FileFacts },
+    Discarding {
+        path: PathBuf,
+        facts: FileFacts,
+    },
 }
 
 /// The import controller.
@@ -196,14 +204,14 @@ impl ImportFlowPanel {
             Ok(Err(e)) => return self.fail(cx.app, &path, into, e),
             Err(e) => return self.fail(cx.app, &path, into, e.to_string()),
         };
-        cx.ext.get_or_default::<FactsCache>().put(&path, facts.clone());
+        cx.ext
+            .get_or_default::<FactsCache>()
+            .put(&path, facts.clone());
         self.facts = Some(facts.clone());
         match into {
             ImportInto::Add => self.add(cx, &path, &facts),
             ImportInto::New => self.new_document(cx, path, facts, into, false),
-            ImportInto::Ask if is_empty(cx.app) => {
-                self.new_document(cx, path, facts, into, false)
-            }
+            ImportInto::Ask if is_empty(cx.app) => self.new_document(cx, path, facts, into, false),
             ImportInto::Ask => self.stage = Stage::Asking { path, facts },
         }
     }
@@ -224,7 +232,8 @@ impl ImportFlowPanel {
         }
         let reg = cx.app.registry().clone();
         let (project, ids) = starter(&path, &facts, &reg);
-        cx.app.replace_document(Document::from_project(project, None));
+        cx.app
+            .replace_document(Document::from_project(project, None));
         show_result(cx, ids.import, ids.height_out, true);
         remember_folder(cx.app, &path);
         self.finish(display(&path), into, "new", Some(ids.import), None);
@@ -240,7 +249,13 @@ impl ImportFlowPanel {
         cx.app.queue(Action::Apply(plan.tx));
         show_result(cx, plan.import, plan.output, false);
         remember_folder(cx.app, path);
-        self.finish(display(path), ImportInto::Add, "added", Some(plan.import), None);
+        self.finish(
+            display(path),
+            ImportInto::Add,
+            "added",
+            Some(plan.import),
+            None,
+        );
     }
 
     fn fail(&mut self, app: &mut AppState, path: &Path, into: ImportInto, reason: String) {
@@ -314,7 +329,11 @@ impl ImportFlowPanel {
                 },
             })
         });
-        let highlight = cx.ext.get::<ImportHighlight>().and_then(ImportHighlight::node).is_some();
+        let highlight = cx
+            .ext
+            .get::<ImportHighlight>()
+            .and_then(ImportHighlight::node)
+            .is_some();
         cx.ext.get_or_default::<ScriptProbes>().set(
             "import",
             json!({
@@ -367,7 +386,13 @@ pub fn start_dir(app: &AppState) -> PathBuf {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .filter(|d| d.is_dir())
-        .or_else(|| app.doc.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf))
+        .or_else(|| {
+            app.doc
+                .path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .map(Path::to_path_buf)
+        })
         .or_else(home_dir)
         .unwrap_or_else(|| PathBuf::from("/"))
 }
@@ -381,7 +406,9 @@ fn remember_folder(app: &mut AppState, path: &Path) {
         return;
     }
     let mut prefs = app.prefs.clone();
-    prefs.extra.insert(PREF_IMPORT_DIR.into(), Value::String(dir));
+    prefs
+        .extra
+        .insert(PREF_IMPORT_DIR.into(), Value::String(dir));
     app.queue(Action::SetPrefs(Box::new(prefs)));
 }
 

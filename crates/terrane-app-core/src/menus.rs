@@ -154,6 +154,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
         &[
             "help.node_reference",
             "help.shortcuts",
+            "help.tutorials",
             "-",
             "help.welcome",
             "help.about",

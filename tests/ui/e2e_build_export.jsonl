@@ -12,8 +12,8 @@
 {"wait": {"idle": true}, "timeout": 30}
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "graph.view_node", "args": {"node": 3}}
 {"click": {"label": "Build", "role": "segment"}}

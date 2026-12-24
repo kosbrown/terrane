@@ -1,0 +1,128 @@
+{
+  "id": "color-and-render",
+  "version": 1,
+  "title": "Color and render",
+  "minutes": 7,
+  "summary": [
+    "Change the colors and make a picture of the terrain."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open a terrain with color",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Mountain Range."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "node_exists", "type": "color.palette_map"},
+      "skip_if": {"kind": "node_exists", "type": "color.palette_map"},
+      "checkpoint": true
+    },
+    {
+      "id": "select",
+      "title": "Select the color node",
+      "body": [
+        "Click the Palette Map node in the graph."
+      ],
+      "target": {"node_type": "color.palette_map"},
+      "look_for": "The Palette Map node, in the graph below the 3D view.",
+      "done_when": {"kind": "node_selected", "type": "color.palette_map"}
+    },
+    {
+      "id": "palette",
+      "title": "Choose a palette",
+      "body": [
+        "Click Palette in the inspector.",
+        "Select a palette from the list."
+      ],
+      "target": {"label": "Palette", "pane": "inspector"},
+      "look_for": "Palette, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "color.palette_map", "param": "palette"}
+    },
+    {
+      "id": "mode",
+      "title": "Look at the heights",
+      "body": [
+        "Click the View tab in the inspector.",
+        "Set Display mode to Topographic."
+      ],
+      "target": {"label": "View", "role": "segment", "pane": "inspector"},
+      "look_for": "View, at the top of the inspector.",
+      "done_when": {"kind": "display_mode_is", "mode": "Topographic"}
+    },
+    {
+      "id": "lit",
+      "title": "Go back to color",
+      "body": [
+        "Set Display mode to Lit."
+      ],
+      "target": {"label": "Display mode", "pane": "inspector"},
+      "look_for": "Display mode, in the View tab of the inspector.",
+      "done_when": {"kind": "display_mode_is", "mode": "Lit"}
+    },
+    {
+      "id": "light",
+      "title": "Turn the light off and on",
+      "body": [
+        "Click Layers in the view header.",
+        "Click Light to turn the light off.",
+        "The terrain shows its flat colors.",
+        "Click Light again to turn it on."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "layer_is", "layer": "light", "on": false},
+        {"kind": "layer_is", "layer": "light", "on": true}
+      ]}
+    },
+    {
+      "id": "camera-add",
+      "title": "Add a camera",
+      "body": [
+        "Open the Terrain menu in the menu bar.",
+        "Click Render.",
+        "Click Add Camera View in the Render window."
+      ],
+      "target": {"label": "Terrain", "role": "menu_button"},
+      "look_for": "Terrain, in the menu bar.",
+      "done_when": {"kind": "node_added", "type": "render.camera_view"}
+    },
+    {
+      "id": "camera-view",
+      "title": "Aim the camera",
+      "body": [
+        "The camera uses the angle of the 3D view.",
+        "Drag on the 3D view to turn the terrain.",
+        "Stop at a good angle."
+      ],
+      "target": {"pane": "viewport"},
+      "look_for": "The 3D view, in the middle of the window.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "render",
+      "title": "Make a picture",
+      "body": [
+        "Click Render in the Render window.",
+        "If the window is closed, open Terrain and click Render.",
+        "If no folder is shown, click Choose folder and select a folder."
+      ],
+      "target": {"label": "Render", "role": "button", "pane": "render"},
+      "look_for": "Render, at the bottom of the Render window.",
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+    },
+    {
+      "id": "finish",
+      "title": "Well done",
+      "body": [
+        "A message shows the name of the picture file.",
+        "You can find more lessons in Help, Tutorials.",
+        "Click Finish to end the lesson."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}

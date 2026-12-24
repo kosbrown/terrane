@@ -13,8 +13,8 @@
 {"wait": {"idle": true}, "timeout": 30}
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"wait": {"until": {"all": [{"state": "/panels/viewport/height_range/0", "ge": 100}, {"state": "/panels/viewport/height_range/1", "ge": 300}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300, "comment": "the 1024 px preview of the dunes is on screen"}
 {"assert": {"all": [{"state": "/panels/viewport/target", "eq": {"node": 3, "port": "height"}}, {"state": "/panels/viewport/height_range/1", "le": 1024}]}}

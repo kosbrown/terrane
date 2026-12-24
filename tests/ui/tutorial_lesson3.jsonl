@@ -1,0 +1,91 @@
+# M4 guide, part C: the lesson "Color and render" from Help > Tutorials... to its end, through the
+# real UI, with a resume in the middle: the card is closed at step 4 and Help > Tutorials...
+# offers Resume, which comes back at step 4 (the document still has its Palette Map). The Render
+# window's empty state adds the camera ("Add Camera View", one undo step); the render uses one
+# sample per pixel and goes into the run's own folder (the document is saved there first).
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"click": {"label": "Start", "role": "button", "index": 2}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "color-and-render"}}, "timeout": 5}
+{"caption": "1. Open Mountain Range", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Mountain Range - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 10}
+{"action": "file.save_to", "args": {"path": "${out}/color-and-render.terrane"}, "comment": "the render goes next to the document"}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "2. Select the Palette Map node", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 10}
+{"caption": "3. Pick a palette", "seconds": 2}
+{"click": {"label": "Palette", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Highland summer", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Highland summer", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 10}
+{"caption": "Close the card, then resume from Help > Tutorials...", "seconds": 2}
+{"wait": {"frames": 3}}
+{"click": {"label": "Close tutorial", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/tutorial/progress/color-and-render/step", "eq": "mode"}}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"label": "Resume", "role": "button"}}, "timeout": 5}
+{"click": {"label": "Resume", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 5}
+{"caption": "4. View tab, Display mode Topographic", "seconds": 2}
+{"click": {"label": "View", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"label": "Display mode", "role": "menu_button"}}, "timeout": 5}
+{"click": {"label": "Display mode", "role": "menu_button"}}
+{"wait": {"until": {"label": "Topographic", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Topographic", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 10}
+{"caption": "5. Display mode Lit", "seconds": 2}
+{"click": {"label": "Display mode", "role": "menu_button"}}
+{"wait": {"until": {"label": "Lit", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Lit", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 10}
+{"caption": "6. Light off and on", "seconds": 2}
+{"click": {"label": "Layers", "role": "button"}}
+{"wait": {"until": {"label": "Light", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Light", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/light", "eq": false}}, "timeout": 30}
+{"click": {"label": "Light", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/view/layers/light", "eq": true}}, "timeout": 30}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 10}
+{"caption": "7. Terrain > Render..., then Add Camera View", "seconds": 2}
+{"click": {"label": "Terrain", "role": "menu_button"}}
+{"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Render...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Add Camera View", "role": "button"}, "enabled": true}}, "timeout": 30}
+{"screenshot": "render_empty.png"}
+{"click": {"label": "Add Camera View", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Camera View"}, {"state": "/panels/render/cameras", "eq": ["Camera View"]}]}}
+{"caption": "8. Aim the camera with the 3D view", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.2, 0.75]}, "to": {"pane": "viewport", "uv": [0.4, 0.7]}, "steps": 8}, "comment": "below the Render window"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 10}
+{"caption": "9. One sample per pixel, then Render", "seconds": 2}
+{"click": {"label": "Samples", "pane": "render"}}
+{"click": {"label": "1", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/choices/samples", "eq": "one"}}, "timeout": 5}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/render/last_file", "contains": ".png"}}, "timeout": 900}
+{"caption": "10. Finish", "seconds": 2}
+{"screenshot": "lesson3_last.png"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/tutorial/progress/color-and-render/done", "eq": true}}

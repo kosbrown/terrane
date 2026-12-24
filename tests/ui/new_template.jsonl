@@ -17,8 +17,8 @@
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
 {"assert": {"all": [{"state": "/panels/welcome/open", "eq": false}, {"state": "/title", "eq": "Dune Field - Terrane"}, {"state": "/doc/path", "eq": null}, {"state": "/doc/edges", "eq": 4}, {"state": "/panels/graph/frames", "eq": 4}, {"state": "/history/can_undo", "eq": false}]}}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"caption": "The preview evaluates the real packs", "seconds": 2}
 {"action": "graph.view_node", "args": {"node": 3}}

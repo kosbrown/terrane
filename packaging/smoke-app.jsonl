@@ -7,8 +7,8 @@
 {"screenshot": "welcome.png"}
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 60}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 20}
-{"click": {"label": "Skip tips"}}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 20}
+{"click": {"label": "Not now"}}
 {"action": "graph.view_node", "args": {"node": 1}, "comment": "Wind Sand: the dunes (the Outputs show colour)"}
 {"wait": {"idle": true}, "timeout": 300}
 {"screenshot": "dune_field.png"}

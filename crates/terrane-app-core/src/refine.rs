@@ -120,7 +120,10 @@ impl RefineKind {
         match self {
             RefineKind::Blur => {
                 let px = ctx.pixel_m.unwrap_or(DEFAULT_PIXEL_M);
-                vec![("radius", Raw::Num((BLUR_RADIUS_PX * px).max(MIN_BLUR_RADIUS_M)))]
+                vec![(
+                    "radius",
+                    Raw::Num((BLUR_RADIUS_PX * px).max(MIN_BLUR_RADIUS_M)),
+                )]
             }
             RefineKind::SurfaceStyle => vec![
                 ("style", Raw::Choice("weathered")),
@@ -320,7 +323,11 @@ fn insert_palette_map(
         Some(o) => o,
         None => {
             let pos = p.graph.nodes[&pm].pos;
-            let o = p.add_node(output_node("color", "colour", [pos[0] + NODE_STEP_X, pos[1]]));
+            let o = p.add_node(output_node(
+                "color",
+                "colour",
+                [pos[0] + NODE_STEP_X, pos[1]],
+            ));
             p.join_frame(o, &[(o, "", "Outputs")]);
             o
         }
@@ -335,16 +342,18 @@ fn ensure_height_output(p: &mut Planner, reg: &Registry, end: NodeId) {
     let Some(out) = spec_of(&p.graph, reg, end).and_then(height_out) else {
         return;
     };
-    let written = p
-        .graph
-        .edges
-        .iter()
-        .any(|e| e.from.node == end && e.from.port == out && is_height_output_input(&p.graph, &e.to));
+    let written = p.graph.edges.iter().any(|e| {
+        e.from.node == end && e.from.port == out && is_height_output_input(&p.graph, &e.to)
+    });
     if written {
         return;
     }
     let pos = p.graph.nodes[&end].pos;
-    let o = p.add_node(output_node("height", "height", [pos[0] + NODE_STEP_X, pos[1]]));
+    let o = p.add_node(output_node(
+        "height",
+        "height",
+        [pos[0] + NODE_STEP_X, pos[1]],
+    ));
     p.connect(end, out, o, "height");
     p.join_frame(o, &[(o, "", "Outputs")]);
 }
@@ -375,11 +384,17 @@ fn palette_fed_by(g: &GraphDoc, chain: &[NodeId]) -> Option<NodeId> {
         .iter()
         .filter(|e| chain.contains(&e.from.node) && e.to.port == "value")
         .map(|e| e.to.node)
-        .find(|n| g.nodes.get(n).is_some_and(|d| d.type_id == PALETTE_MAP_TYPE))
+        .find(|n| {
+            g.nodes
+                .get(n)
+                .is_some_and(|d| d.type_id == PALETTE_MAP_TYPE)
+        })
 }
 
 fn has_input(g: &GraphDoc, node: NodeId, port: &str) -> bool {
-    g.edges.iter().any(|e| e.to.node == node && e.to.port == port)
+    g.edges
+        .iter()
+        .any(|e| e.to.node == node && e.to.port == port)
 }
 
 /// The first Output that writes `port` with nothing wired into that input.
@@ -678,9 +693,21 @@ mod tests {
     /// Click a chip and apply its plan; returns the new node.
     fn click(doc: &mut Document, reg: &Registry, import: NodeId, kind: RefineKind) -> NodeId {
         let frames = frames_of(&doc.project.settings);
-        match plan(&doc.project.graph, reg, import, kind, RefineCtx::default(), &frames).unwrap() {
+        match plan(
+            &doc.project.graph,
+            reg,
+            import,
+            kind,
+            RefineCtx::default(),
+            &frames,
+        )
+        .unwrap()
+        {
             RefinePlan::Insert { tx, node } => {
-                assert_eq!(tx.label, format!("Add {}", reg.spec(kind.type_id()).unwrap().label));
+                assert_eq!(
+                    tx.label,
+                    format!("Add {}", reg.spec(kind.type_id()).unwrap().label)
+                );
                 tx.apply(doc).unwrap();
                 node
             }
@@ -731,7 +758,11 @@ mod tests {
                         for i in [a, b, c, d] {
                             click(&mut doc, &reg, ids.import, kinds[i]);
                         }
-                        assert_eq!(chain_types(&doc, &reg, ids.import), expected, "{a}{b}{c}{d}");
+                        assert_eq!(
+                            chain_types(&doc, &reg, ids.import),
+                            expected,
+                            "{a}{b}{c}{d}"
+                        );
                         let end = *chain(&doc.project.graph, &reg, ids.import).last().unwrap();
                         assert_eq!(source(&doc, ids.height_out, "height"), Some(end));
                         let pm = ids.palette_map.unwrap();
@@ -758,7 +789,9 @@ mod tests {
             &reg,
             ids.import,
             RefineKind::Blur,
-            RefineCtx { pixel_m: Some(20.0) },
+            RefineCtx {
+                pixel_m: Some(20.0),
+            },
             &frames,
         )
         .unwrap() else {
@@ -777,7 +810,10 @@ mod tests {
             .map(|f| f.title)
             .collect();
         assert!(titles.contains(&"Refine".to_string()), "{titles:?}");
-        assert!(doc.project.graph.nodes[&ids.height_out].pos[0] > before.graph.nodes[&ids.height_out].pos[0]);
+        assert!(
+            doc.project.graph.nodes[&ids.height_out].pos[0]
+                > before.graph.nodes[&ids.height_out].pos[0]
+        );
         crate::edits::apply_all(&inverse, &mut doc).unwrap();
         assert_eq!(doc.project.graph.nodes, before.graph.nodes);
         let edges = |g: &GraphDoc| g.edges.iter().cloned().collect::<BTreeSet<Edge>>();
@@ -785,7 +821,16 @@ mod tests {
         assert_eq!(doc.project.settings, before.settings);
         // the starter has its Palette Map: the chip says "Added" and selects it
         let frames = frames_of(&doc.project.settings);
-        match plan(&doc.project.graph, &reg, ids.import, RefineKind::PaletteMap, RefineCtx::default(), &frames).unwrap() {
+        match plan(
+            &doc.project.graph,
+            &reg,
+            ids.import,
+            RefineKind::PaletteMap,
+            RefineCtx::default(),
+            &frames,
+        )
+        .unwrap()
+        {
             RefinePlan::Existing(n) => assert_eq!(Some(n), ids.palette_map),
             RefinePlan::Insert { .. } => panic!("the Palette Map is there"),
         }
@@ -800,10 +845,25 @@ mod tests {
         let g = &mut doc.project.graph;
         let user = g.add_node(NodeDoc::new("basic.blur"));
         g.nodes.get_mut(&user).unwrap().label = Some("mine".into());
-        let e = g.edges.iter().find(|e| e.to.node == thermal).unwrap().clone();
+        let e = g
+            .edges
+            .iter()
+            .find(|e| e.to.node == thermal)
+            .unwrap()
+            .clone();
         g.disconnect(&e);
-        g.connect(Edge { from: e.from.clone(), to: PortRef::new(user, "height"), slot: 0 }).unwrap();
-        g.connect(Edge { from: PortRef::new(user, "height"), to: e.to.clone(), slot: 0 }).unwrap();
+        g.connect(Edge {
+            from: e.from.clone(),
+            to: PortRef::new(user, "height"),
+            slot: 0,
+        })
+        .unwrap();
+        g.connect(Edge {
+            from: PortRef::new(user, "height"),
+            to: e.to.clone(),
+            slot: 0,
+        })
+        .unwrap();
         // the user's Blur counts as the Blur stage: the chip says it is there
         let frames = frames_of(&doc.project.settings);
         assert!(matches!(
@@ -816,8 +876,16 @@ mod tests {
         // a fork after the Import ends the chain there
         let g = &mut doc.project.graph;
         let other = g.add_node(NodeDoc::new("basic.blur"));
-        g.connect(Edge { from: PortRef::new(ids.import, "height"), to: PortRef::new(other, "height"), slot: 0 }).unwrap();
-        assert_eq!(chain(&doc.project.graph, &reg, ids.import), vec![ids.import]);
+        g.connect(Edge {
+            from: PortRef::new(ids.import, "height"),
+            to: PortRef::new(other, "height"),
+            slot: 0,
+        })
+        .unwrap();
+        assert_eq!(
+            chain(&doc.project.graph, &reg, ids.import),
+            vec![ids.import]
+        );
     }
 
     #[test]
@@ -855,7 +923,10 @@ mod tests {
         assert_eq!(source(&doc, pm, "value"), Some(thermal));
         assert_eq!(source(&doc, pm, "flow"), Some(hydro));
         assert!(doc.project.graph.check(&reg).is_empty());
-        assert_eq!(RefineKind::parse("thermal_erosion"), Some(RefineKind::ThermalErosion));
+        assert_eq!(
+            RefineKind::parse("thermal_erosion"),
+            Some(RefineKind::ThermalErosion)
+        );
         assert_eq!(RefineKind::parse("smooth"), None);
     }
 }

@@ -105,6 +105,31 @@ mod tests {
         assert!(g < s, "{ids:?}");
     }
 
+    /// M4 guide, part C: every lesson file is valid against the app's real registry, the
+    /// template names of the sidebar and the display mode labels of the viewport (the core's own
+    /// test checks the registry and the actions only).
+    #[test]
+    fn every_tutorial_lesson_is_valid_in_the_app() {
+        use terrane_app_core::tutorial::{Known, load};
+        use terrane_core::registry::Registry;
+        use terrane_panel_viewport::view_tab::DisplayMode;
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let modes: Vec<&str> = DisplayMode::ALL.iter().map(|m| m.label()).collect();
+        let known = Known {
+            registry: &reg,
+            templates: Some(&terrane_panel_sidebar::templates::TEMPLATE_NAMES),
+            display_modes: Some(&modes),
+        };
+        let lessons = load(&known);
+        assert_eq!(lessons.errors, Vec::<String>::new());
+        let ids: Vec<&str> = lessons.lessons.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["first-terrain", "import-and-refine", "color-and-render"]
+        );
+    }
+
     #[test]
     fn the_rock_presets_reach_the_nodes_tab_and_insert() {
         use terrane_app_core::state::document::Document;

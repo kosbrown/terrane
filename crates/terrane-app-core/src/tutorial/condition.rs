@@ -1,0 +1,516 @@
+//! Completion conditions of tutorial steps (design C.4) and the facts they read.
+//!
+//! A [`Condition`] is a closed set of kinds, parsed from the lesson files with
+//! `deny_unknown_fields`, so the app never meets an unknown kind at run time. Conditions are
+//! checked against a [`Facts`] snapshot that the tutorial card builds each frame from the app
+//! state, the script probes and the hit registry, and against the facts of the moment the step
+//! was entered (the baseline): "change a value" needs a change made in this step, not before.
+//! Without a baseline (resuming a lesson) a condition asks whether its state holds now.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::lesson::LessonTarget;
+
+/// Smallest turn of the 3D view (azimuth or elevation, degrees) that counts as "turned".
+pub const ORBIT_MIN_DEG: f64 = 10.0;
+/// Smallest relative change of the camera distance (or orthographic height) that counts as
+/// "zoomed": 20 %.
+pub const ZOOM_MIN_RATIO: f64 = 0.2;
+
+/// How the camera must move for [`Condition::CameraMoved`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraMove {
+    /// Azimuth or elevation changed by at least [`ORBIT_MIN_DEG`].
+    Orbit,
+    /// Distance or orthographic height changed by at least [`ZOOM_MIN_RATIO`].
+    Zoom,
+}
+
+/// When a step is complete (JSON `{"kind": ...}`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Condition {
+    /// The user presses Next.
+    Manual,
+    /// Another document became the open one (from this template, when given).
+    DocumentOpened {
+        #[serde(default)]
+        template: Option<String>,
+    },
+    /// More nodes of this type than at the baseline.
+    NodeAdded {
+        #[serde(rename = "type")]
+        type_id: String,
+    },
+    /// A node of this type exists.
+    NodeExists {
+        #[serde(rename = "type")]
+        type_id: String,
+    },
+    /// The primary selection is a node (of this type).
+    NodeSelected {
+        #[serde(default, rename = "type")]
+        type_id: Option<String>,
+    },
+    /// A node of this type has another value of the parameter than at the baseline.
+    ParamChanged {
+        #[serde(rename = "type")]
+        type_id: String,
+        param: String,
+    },
+    /// The world rectangle or height range changed.
+    WorldChanged,
+    /// The viewed node changed (to a node of this type).
+    NodeViewed {
+        #[serde(default, rename = "type")]
+        type_id: Option<String>,
+    },
+    /// The 3D view turned or zoomed.
+    CameraMoved { how: CameraMove },
+    /// A viewport layer is on or off.
+    LayerIs { layer: String, on: bool },
+    /// A viewport layer was switched since the baseline.
+    LayerToggled { layer: String },
+    /// The viewport display mode has this label.
+    DisplayModeIs { mode: String },
+    /// A pane shows this tab.
+    TabIs { pane: String, tab: String },
+    /// An action ran after the baseline (and did not fail, with `ok`).
+    ActionRan {
+        id: String,
+        #[serde(default)]
+        ok: bool,
+    },
+    /// A build started after the baseline finished without an error.
+    BuildFinished,
+    /// The target is on screen (a sheet or window opened).
+    UiShown { target: LessonTarget },
+    /// Every inner condition holds.
+    All { of: Vec<Condition> },
+    /// One of the inner conditions holds.
+    Any { of: Vec<Condition> },
+    /// The inner conditions become true one after the other; each one counts from the moment
+    /// the one before it was met (the engine keeps the place).
+    Sequence { of: Vec<Condition> },
+}
+
+/// One dispatched action in [`Facts::actions`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoggedAction {
+    /// Grows by one per action (see `AppState::action_log`).
+    pub seq: u64,
+    pub id: String,
+    /// Done or Started (not refused, failed or not available).
+    pub ok: bool,
+}
+
+/// The camera of the 3D view.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CameraFacts {
+    pub azimuth_deg: f64,
+    pub elevation_deg: f64,
+    pub distance: f64,
+    pub ortho_height: f64,
+}
+
+/// What the conditions read, taken once per frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Facts {
+    /// Changes whenever another document becomes the open one.
+    pub document: u64,
+    /// The template the last opened template document came from.
+    pub opened_template: Option<String>,
+    /// Every node as (id, type id), in id order.
+    pub nodes: Vec<(u64, String)>,
+    /// Values of the watched parameters ([`Condition::watched_params`]), one per node of the
+    /// type in id order, keyed by `"<type>/<param>"`.
+    pub params: BTreeMap<String, Vec<Value>>,
+    /// The type of the primary selected node.
+    pub selected_type: Option<String>,
+    /// World rectangle (min x, min y, max x, max y) and height range (low, high).
+    pub world: [f64; 6],
+    /// The node shown in the 3D view (id, type).
+    pub viewed: Option<(u64, String)>,
+    pub camera: Option<CameraFacts>,
+    /// Viewport layers by key (`shape`, `color`, ...).
+    pub layers: BTreeMap<String, bool>,
+    /// Label of the viewport display mode.
+    pub display_mode: Option<String>,
+    /// The shown tab of each pane (`sidebar`, `inspector`, `editor`).
+    pub tabs: BTreeMap<String, String>,
+    /// The recent actions, oldest first.
+    pub actions: Vec<LoggedAction>,
+    /// Builds started in this session.
+    pub builds_started: u64,
+    /// The last build finished without an error.
+    pub build_ok: bool,
+    /// Keys ([`LessonTarget::key`]) of the watched targets that are on screen.
+    pub shown: BTreeSet<String>,
+    /// A control of the tutorial card has keyboard focus.
+    pub card_focus: bool,
+}
+
+impl Facts {
+    /// Nodes of a type.
+    pub fn count(&self, type_id: &str) -> usize {
+        self.nodes.iter().filter(|(_, t)| t == type_id).count()
+    }
+
+    /// The highest action sequence number seen (0 when none).
+    pub fn last_action(&self) -> u64 {
+        self.actions.last().map_or(0, |a| a.seq)
+    }
+}
+
+/// The key of a watched parameter in [`Facts::params`].
+pub fn param_key(type_id: &str, param: &str) -> String {
+    format!("{type_id}/{param}")
+}
+
+impl Condition {
+    /// Whether the condition holds for `now`, counting changes since `base` (the facts when the
+    /// step was entered). Without a baseline the change conditions ask whether their end state
+    /// holds now (resume). [`Condition::Manual`] never holds by itself; a sequence holds when
+    /// all its parts hold.
+    pub fn holds(&self, now: &Facts, base: Option<&Facts>) -> bool {
+        use Condition::*;
+        match self {
+            Manual => false,
+            DocumentOpened { template } => {
+                let replaced = base.is_none_or(|b| b.document != now.document);
+                let from_template = template
+                    .as_ref()
+                    .is_none_or(|t| now.opened_template.as_ref() == Some(t));
+                replaced && from_template && !now.nodes.is_empty()
+            }
+            NodeAdded { type_id } => now.count(type_id) > base.map_or(0, |b| b.count(type_id)),
+            NodeExists { type_id } => now.count(type_id) > 0,
+            NodeSelected { type_id } => match (&now.selected_type, type_id) {
+                (Some(t), Some(want)) => t == want,
+                (selected, None) => selected.is_some(),
+                (None, Some(_)) => false,
+            },
+            ParamChanged { type_id, param } => base.is_some_and(|b| {
+                let key = param_key(type_id, param);
+                now.count(type_id) > 0 && now.params.get(&key) != b.params.get(&key)
+            }),
+            WorldChanged => base.is_some_and(|b| b.world != now.world),
+            NodeViewed { type_id } => {
+                let changed = base.is_none_or(|b| b.viewed != now.viewed);
+                let of_type = type_id
+                    .as_ref()
+                    .is_none_or(|t| now.viewed.as_ref().is_some_and(|(_, v)| v == t));
+                changed && now.viewed.is_some() && of_type
+            }
+            CameraMoved { how } => match (base.and_then(|b| b.camera), now.camera) {
+                (Some(a), Some(b)) => camera_moved(*how, &a, &b),
+                _ => false,
+            },
+            LayerIs { layer, on } => now.layers.get(layer) == Some(on),
+            LayerToggled { layer } => base.is_some_and(|b| {
+                matches!((b.layers.get(layer), now.layers.get(layer)), (Some(was), Some(is)) if was != is)
+            }),
+            DisplayModeIs { mode } => now.display_mode.as_deref() == Some(mode.as_str()),
+            TabIs { pane, tab } => now.tabs.get(pane) == Some(tab),
+            ActionRan { id, ok } => {
+                let after = base.map_or(0, Facts::last_action);
+                now.actions
+                    .iter()
+                    .any(|a| a.seq > after && a.id == *id && (a.ok || !ok))
+            }
+            BuildFinished => {
+                base.is_none_or(|b| now.builds_started > b.builds_started) && now.build_ok
+            }
+            UiShown { target } => now.shown.contains(&target.key()),
+            All { of } | Sequence { of } => of.iter().all(|c| c.holds(now, base)),
+            Any { of } => of.iter().any(|c| c.holds(now, base)),
+        }
+    }
+
+    /// The inner conditions of `all`, `any` and `sequence` (empty for the others).
+    pub fn children(&self) -> &[Condition] {
+        match self {
+            Condition::All { of } | Condition::Any { of } | Condition::Sequence { of } => of,
+            _ => &[],
+        }
+    }
+
+    /// Every condition of the tree, this one first.
+    pub fn walk(&self) -> Vec<&Condition> {
+        let mut out = vec![self];
+        for c in self.children() {
+            out.extend(c.walk());
+        }
+        out
+    }
+
+    /// The (type, param) pairs whose values the facts must carry.
+    pub fn watched_params(&self) -> Vec<(String, String)> {
+        self.walk()
+            .into_iter()
+            .filter_map(|c| match c {
+                Condition::ParamChanged { type_id, param } => {
+                    Some((type_id.clone(), param.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The targets whose presence the facts must carry ([`Facts::shown`]).
+    pub fn watched_targets(&self) -> Vec<LessonTarget> {
+        self.walk()
+            .into_iter()
+            .filter_map(|c| match c {
+                Condition::UiShown { target } => Some(target.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Whether the camera moved from `a` to `b` the way `how` asks.
+fn camera_moved(how: CameraMove, a: &CameraFacts, b: &CameraFacts) -> bool {
+    match how {
+        CameraMove::Orbit => {
+            let turn = (b.azimuth_deg - a.azimuth_deg).rem_euclid(360.0);
+            let turn = turn.min(360.0 - turn);
+            turn >= ORBIT_MIN_DEG || (b.elevation_deg - a.elevation_deg).abs() >= ORBIT_MIN_DEG
+        }
+        CameraMove::Zoom => {
+            let changed = |x: f64, y: f64| x > 0.0 && ((y - x) / x).abs() >= ZOOM_MIN_RATIO;
+            changed(a.distance, b.distance) || changed(a.ortho_height, b.ortho_height)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn parse(v: Value) -> Result<Condition, String> {
+        serde_json::from_value(v).map_err(|e| e.to_string())
+    }
+
+    fn facts() -> Facts {
+        Facts {
+            document: 1,
+            nodes: vec![(0, "basic.noise".into()), (1, "landform.landform".into())],
+            camera: Some(CameraFacts {
+                azimuth_deg: 30.0,
+                elevation_deg: 35.0,
+                distance: 1000.0,
+                ortho_height: 800.0,
+            }),
+            layers: [("color".to_string(), true)].into(),
+            ..Facts::default()
+        }
+    }
+
+    #[test]
+    fn conditions_parse_from_json_and_reject_unknown_kinds_and_fields() {
+        assert_eq!(parse(json!({"kind": "manual"})), Ok(Condition::Manual));
+        assert_eq!(
+            parse(json!({"kind": "node_added", "type": "basic.blur"})),
+            Ok(Condition::NodeAdded {
+                type_id: "basic.blur".into()
+            })
+        );
+        assert!(parse(json!({"kind": "teleport"})).is_err());
+        assert!(parse(json!({"kind": "node_added", "type": "a", "colour": 1})).is_err());
+        assert!(parse(json!({"kind": "camera_moved", "how": "spin"})).is_err());
+        let all = parse(json!({"kind": "all", "of": [{"kind": "world_changed"},
+            {"kind": "param_changed", "type": "a.b", "param": "p"}]}))
+        .expect("all");
+        assert_eq!(all.walk().len(), 3);
+        assert_eq!(all.watched_params(), [("a.b".to_string(), "p".to_string())]);
+    }
+
+    #[test]
+    fn a_change_before_the_step_does_not_count() {
+        let base = facts();
+        let mut now = base.clone();
+        let changed = Condition::ParamChanged {
+            type_id: "landform.landform".into(),
+            param: "height".into(),
+        };
+        let key = param_key("landform.landform", "height");
+        now.params.insert(key.clone(), vec![json!(2400.0)]);
+        let mut base_with = base.clone();
+        base_with.params.insert(key.clone(), vec![json!(2400.0)]);
+        assert!(
+            !changed.holds(&now, Some(&base_with)),
+            "same value as at entry"
+        );
+        now.params.insert(key, vec![json!(2600.0)]);
+        assert!(changed.holds(&now, Some(&base_with)));
+        assert!(!changed.holds(&now, None), "no baseline: no change to see");
+    }
+
+    #[test]
+    fn node_conditions_count_against_the_baseline() {
+        let base = facts();
+        let mut now = base.clone();
+        let added = Condition::NodeAdded {
+            type_id: "basic.blur".into(),
+        };
+        assert!(!added.holds(&now, Some(&base)));
+        now.nodes.push((2, "basic.blur".into()));
+        assert!(added.holds(&now, Some(&base)));
+        assert!(added.holds(&now, None), "resume: it exists");
+        let exists = Condition::NodeExists {
+            type_id: "landform.landform".into(),
+        };
+        assert!(exists.holds(&base, Some(&base)));
+        let selected = Condition::NodeSelected {
+            type_id: Some("landform.landform".into()),
+        };
+        assert!(!selected.holds(&now, Some(&base)));
+        now.selected_type = Some("landform.landform".into());
+        assert!(selected.holds(&now, Some(&base)));
+        assert!(Condition::NodeSelected { type_id: None }.holds(&now, None));
+    }
+
+    #[test]
+    fn documents_views_and_world() {
+        let base = facts();
+        let mut now = base.clone();
+        let opened = Condition::DocumentOpened {
+            template: Some("Mountain Range".into()),
+        };
+        assert!(!opened.holds(&now, Some(&base)));
+        now.document = 2;
+        assert!(!opened.holds(&now, Some(&base)), "not from the template");
+        now.opened_template = Some("Mountain Range".into());
+        assert!(opened.holds(&now, Some(&base)));
+        assert!(opened.holds(&now, None));
+        let viewed = Condition::NodeViewed {
+            type_id: Some("landform.landform".into()),
+        };
+        now.viewed = Some((0, "basic.noise".into()));
+        assert!(!viewed.holds(&now, Some(&base)), "another type");
+        now.viewed = Some((1, "landform.landform".into()));
+        assert!(viewed.holds(&now, Some(&base)));
+        assert!(!viewed.holds(&now, Some(&now.clone())), "no change");
+        assert!(!Condition::WorldChanged.holds(&now, Some(&base)));
+        now.world[2] = 8192.0;
+        assert!(Condition::WorldChanged.holds(&now, Some(&base)));
+    }
+
+    #[test]
+    fn the_camera_must_turn_ten_degrees_or_zoom_twenty_percent() {
+        let base = facts();
+        let mut now = base.clone();
+        let orbit = Condition::CameraMoved {
+            how: CameraMove::Orbit,
+        };
+        let zoom = Condition::CameraMoved {
+            how: CameraMove::Zoom,
+        };
+        fn cam(f: &mut Facts) -> &mut CameraFacts {
+            f.camera.as_mut().expect("camera")
+        }
+        cam(&mut now).azimuth_deg = 39.0;
+        assert!(!orbit.holds(&now, Some(&base)));
+        cam(&mut now).azimuth_deg = 380.0;
+        assert!(orbit.holds(&now, Some(&base)), "the turn wraps at 360");
+        cam(&mut now).azimuth_deg = 30.0;
+        cam(&mut now).elevation_deg = 50.0;
+        assert!(orbit.holds(&now, Some(&base)));
+        assert!(!zoom.holds(&now, Some(&base)));
+        cam(&mut now).distance = 1150.0;
+        assert!(!zoom.holds(&now, Some(&base)));
+        cam(&mut now).distance = 700.0;
+        assert!(zoom.holds(&now, Some(&base)));
+        assert!(!zoom.holds(&now, None), "no baseline: no move to see");
+    }
+
+    #[test]
+    fn layers_modes_tabs_actions_and_builds() {
+        let base = facts();
+        let mut now = base.clone();
+        let toggled = Condition::LayerToggled {
+            layer: "color".into(),
+        };
+        let on = Condition::LayerIs {
+            layer: "color".into(),
+            on: true,
+        };
+        assert!(on.holds(&now, None) && !toggled.holds(&now, Some(&base)));
+        now.layers.insert("color".into(), false);
+        assert!(toggled.holds(&now, Some(&base)) && !on.holds(&now, None));
+        let both = Condition::All {
+            of: vec![toggled.clone(), on.clone()],
+        };
+        assert!(!both.holds(&now, Some(&base)));
+        let mode = Condition::DisplayModeIs {
+            mode: "Topographic".into(),
+        };
+        now.display_mode = Some("Topographic".into());
+        assert!(mode.holds(&now, None));
+        let tab = Condition::TabIs {
+            pane: "inspector".into(),
+            tab: "view".into(),
+        };
+        now.tabs.insert("inspector".into(), "view".into());
+        assert!(tab.holds(&now, None));
+        let ran = Condition::ActionRan {
+            id: "edit.undo".into(),
+            ok: true,
+        };
+        let mut base2 = base.clone();
+        base2.actions.push(LoggedAction {
+            seq: 4,
+            id: "edit.undo".into(),
+            ok: true,
+        });
+        now.actions = base2.actions.clone();
+        assert!(!ran.holds(&now, Some(&base2)), "it ran before the step");
+        now.actions.push(LoggedAction {
+            seq: 5,
+            id: "edit.undo".into(),
+            ok: false,
+        });
+        assert!(!ran.holds(&now, Some(&base2)), "it failed");
+        now.actions.push(LoggedAction {
+            seq: 6,
+            id: "edit.undo".into(),
+            ok: true,
+        });
+        assert!(ran.holds(&now, Some(&base2)));
+        now.build_ok = true;
+        assert!(
+            !Condition::BuildFinished.holds(&now, Some(&base)),
+            "an old build"
+        );
+        now.builds_started = 1;
+        assert!(Condition::BuildFinished.holds(&now, Some(&base)));
+        let any = Condition::Any {
+            of: vec![Condition::Manual, mode],
+        };
+        assert!(any.holds(&now, None));
+        assert!(!Condition::Manual.holds(&now, None));
+    }
+
+    #[test]
+    fn ui_shown_reads_the_watched_targets() {
+        let target = LessonTarget::Label {
+            label: "Render".into(),
+            role: Some("popover".into()),
+            pane: None,
+        };
+        let shown = Condition::UiShown {
+            target: target.clone(),
+        };
+        assert_eq!(shown.watched_targets(), std::slice::from_ref(&target));
+        let mut now = facts();
+        assert!(!shown.holds(&now, None));
+        now.shown.insert(target.key());
+        assert!(shown.holds(&now, None));
+    }
+}

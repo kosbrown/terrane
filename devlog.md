@@ -143,6 +143,21 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-24
+
+- **03:07** `d917b9c` M4 viewport layers: contour casing, review fixes (14 files)
+  - Review finding (important): v2_dh_coarse read the height 5 times for each fragment (5 page-table reads, 20 texel loads, more for pages that are not resident). Review finding (medium): on Island and Coast, zoomed out, the casing made a dotted light rim along the shoreline and on the shelf contours under the sea. overlay.wgsl: v2_dh_coarse and the ratio gate are removed. A new gate by zoom replaces 
+- **02:07** `8291f06` M4 final: approve the M4 tutorial and generate name rows (1 files)
+  - Tutorials, Tutorial card, Tutorial lessons, Tutorial entry points, Add Camera View, Generate heightmap command, Generated heightmap, Import empty state: covered by the user's approval of 2026-12-23 of the M4 rows that the running work still adds (docs/dev/m4/names-approval.md). Status cells only.
+- **01:53** `3808c24` M4 viewport layers: contour casing on the coloured drape (10 files)
+  - Review finding (low): a dark contour line is hard to read on a dark colour drape. overlay.wgsl v2_overlays now draws a light casing on both sides of the line (half width + 0.9 px, colour 0.85/0.85/0.82, opacity 0.55, the values of the handoff patch). The dark line and its crowd fade do not change. The casing has its own fade: it shows only where the lines are about 7 px apart or more, by fwidth of
+- **01:23** `3246ad0` M4 final: fix the package smoke script and the demo scenes after the tutorial (2 files)
+  - a575a88 renamed the tips offer button from 'Skip tips' to 'Not now'; packaging/smoke-app.jsonl and docs/media/scenes/demo.jsonl still waited for the old label, so packaging/test-clean.sh failed app-lavapipe and app-no-vulkan. Now 9 of 9 checks pass.
+- **00:46** `cf25a98` M4 final: fix rustfmt of five guide and tutorial files (5 files)
+  - cargo fmt --check failed after a575a88 and 400f795. rustfmt only; no code change.
+- **00:46** `a575a88` M4 guide: guided tutorial with 3 lessons (43 files)
+  - Part C of docs/dev/m4/guide-and-import-design.md: a step-by-step tutorial inside the app (user request: "a guided step by step tutorial within the app"). - terrane-app-core::tutorial: lesson files with validation (counts, ASD-STE100 limits, node types, parameters, templates, layers, display modes, actions, button arguments), conditions checked against the state at the start of each step, the step 
+
 ### 2026-12-23
 
 - **23:56** `d0861a0` M4: skirt removal, review fixes (42 files)

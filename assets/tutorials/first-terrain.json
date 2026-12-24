@@ -1,0 +1,144 @@
+{
+  "id": "first-terrain",
+  "version": 1,
+  "title": "First terrain",
+  "minutes": 7,
+  "summary": [
+    "Open a template, look around, change it and build it."
+  ],
+  "steps": [
+    {
+      "id": "open-template",
+      "title": "Open a template",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Mountain Range."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Mountain Range"},
+      "checkpoint": true
+    },
+    {
+      "id": "orbit",
+      "title": "Turn the view",
+      "body": [
+        "Put the pointer on the 3D view.",
+        "Drag to turn the terrain.",
+        "You can also press a number key from 1 to 9 on the 3D view."
+      ],
+      "target": {"pane": "viewport"},
+      "look_for": "The 3D view, in the middle of the window.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "zoom",
+      "title": "Move nearer",
+      "body": [
+        "Turn the mouse wheel on the 3D view.",
+        "Press F to see all of the terrain again."
+      ],
+      "target": {"pane": "viewport"},
+      "look_for": "The 3D view, in the middle of the window.",
+      "done_when": {"kind": "camera_moved", "how": "zoom"}
+    },
+    {
+      "id": "layers",
+      "title": "Turn the color off and on",
+      "body": [
+        "Click Layers in the view header.",
+        "Click Color to turn the color off.",
+        "Click Color again to turn it on."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "layer_is", "layer": "color", "on": false},
+        {"kind": "layer_is", "layer": "color", "on": true}
+      ]}
+    },
+    {
+      "id": "graph",
+      "title": "Your graph",
+      "body": [
+        "The graph shows the nodes and their wires.",
+        "Each node changes the terrain.",
+        "Click the Landform node."
+      ],
+      "target": {"node_type": "landform.landform"},
+      "look_for": "The Landform node, in the graph below the 3D view.",
+      "done_when": {"kind": "node_selected", "type": "landform.landform"}
+    },
+    {
+      "id": "parameter",
+      "title": "Change a value",
+      "body": [
+        "The inspector shows the values of the selected node.",
+        "Drag the Height slider.",
+        "Look at the 3D view."
+      ],
+      "target": {"label": "Height", "role": "slider", "pane": "inspector"},
+      "look_for": "Height, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "landform.landform", "param": "height"}
+    },
+    {
+      "id": "view-node",
+      "title": "View one node",
+      "body": [
+        "Double-click the Landform node.",
+        "The 3D view shows the result of this node only.",
+        "Double-click an Output node to see all of the terrain again."
+      ],
+      "target": {"node_type": "landform.landform"},
+      "look_for": "The Landform node, in the graph.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "node_viewed", "type": "landform.landform"},
+        {"kind": "node_viewed", "type": "basic.output"}
+      ]}
+    },
+    {
+      "id": "find-node",
+      "title": "Find a node",
+      "body": [
+        "Click Nodes in the sidebar.",
+        "Type blur in the search field.",
+        "Press Enter to add the node after the selected node."
+      ],
+      "target": {"label": "Nodes", "role": "tab"},
+      "look_for": "Nodes, at the top of the sidebar.",
+      "done_when": {"kind": "node_added", "type": "basic.blur"}
+    },
+    {
+      "id": "undo",
+      "title": "Undo a change",
+      "body": [
+        "Press Escape to leave the search field.",
+        "Press Ctrl+Z to remove the node again."
+      ],
+      "done_when": {"kind": "action_ran", "id": "edit.undo", "ok": true}
+    },
+    {
+      "id": "build",
+      "title": "Build the terrain",
+      "body": [
+        "The 3D view shows a fast, coarse preview.",
+        "Build writes the files at full resolution.",
+        "Click Build in the toolbar.",
+        "Wait until the build is complete."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    },
+    {
+      "id": "files",
+      "title": "Find your files",
+      "body": [
+        "Open the Build menu in the menu bar.",
+        "Click Open output folder to see the files.",
+        "Click Finish to end the lesson."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}
