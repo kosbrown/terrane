@@ -1,0 +1,328 @@
+{
+  "id": "from-scratch",
+  "version": 1,
+  "title": "Build a terrain from scratch",
+  "minutes": 15,
+  "summary": [
+    "Make a terrain from an empty graph.",
+    "Add nodes, connect them, add erosion, water and color, and build it."
+  ],
+  "steps": [
+    {
+      "id": "new-document",
+      "title": "Start an empty document",
+      "checkpoint": true,
+      "body": [
+        "Open the File menu in the menu bar.",
+        "Click New.",
+        "If the app asks, save or discard your changes.",
+        "The graph is empty now."
+      ],
+      "done_when": {"kind": "action_ran", "id": "file.new", "ok": true}
+    },
+    {
+      "id": "add-landform",
+      "title": "Add a Landform node",
+      "body": [
+        "Put the pointer on the graph.",
+        "Press Tab to find a node.",
+        "Type Landform and press Enter.",
+        "A Landform makes one large shape, such as a peak or a range."
+      ],
+      "target": {"pane": "editor"},
+      "look_for": "The graph, below the 3D view.",
+      "done_when": {"kind": "node_added", "type": "landform.landform"},
+      "skip_if": {"kind": "node_exists", "type": "landform.landform"},
+      "button": {"label": "Do it for me", "action": "graph.insert", "args": {"type_id": "landform.landform"}}
+    },
+    {
+      "id": "view-landform",
+      "title": "View the Landform",
+      "body": [
+        "Double-click the Landform node.",
+        "The 3D view shows the result of the node that you view.",
+        "A new node has its default values."
+      ],
+      "target": {"node_type": "landform.landform"},
+      "look_for": "The Landform node, in the graph.",
+      "done_when": {"kind": "node_viewed", "type": "landform.landform"}
+    },
+    {
+      "id": "landform-kind",
+      "title": "Change the kind",
+      "body": [
+        "Click the Landform node.",
+        "In the inspector, set Kind to Range.",
+        "Look at the 3D view."
+      ],
+      "target": {"label": "Kind", "pane": "inspector"},
+      "look_for": "Kind, at the top of the inspector.",
+      "done_when": {"kind": "param_changed", "type": "landform.landform", "param": "kind"}
+    },
+    {
+      "id": "add-noise",
+      "title": "Add a Noise node",
+      "body": [
+        "Put the pointer on an empty part of the graph.",
+        "Press Tab, type Noise and press Enter.",
+        "Noise makes hills of many sizes."
+      ],
+      "target": {"pane": "editor"},
+      "look_for": "The graph, below the 3D view.",
+      "done_when": {"kind": "node_added", "type": "basic.noise"},
+      "skip_if": {"kind": "node_exists", "type": "basic.noise"},
+      "button": {"label": "Do it for me", "action": "graph.insert", "args": {"type_id": "basic.noise"}}
+    },
+    {
+      "id": "noise-amplitude",
+      "title": "Make the hills lower",
+      "body": [
+        "Click the Noise node.",
+        "Set Amplitude to about 300 m.",
+        "Amplitude is the height from the lowest to the highest point of the noise."
+      ],
+      "target": {"label": "Amplitude", "role": "slider", "pane": "inspector"},
+      "look_for": "Amplitude, in the inspector.",
+      "done_when": {"kind": "param_changed", "type": "basic.noise", "param": "amplitude"}
+    },
+    {
+      "id": "add-field-math",
+      "title": "Add a Field Math node",
+      "body": [
+        "Press Tab on the graph, type Field Math and press Enter.",
+        "Field Math combines two inputs, A and B.",
+        "Its default operation is Add."
+      ],
+      "target": {"pane": "editor"},
+      "look_for": "The graph, below the 3D view.",
+      "done_when": {"kind": "node_added", "type": "basic.field_math"},
+      "skip_if": {"kind": "node_exists", "type": "basic.field_math"},
+      "button": {"label": "Do it for me", "action": "graph.insert", "args": {"type_id": "basic.field_math"}}
+    },
+    {
+      "id": "wire-a",
+      "title": "Connect the Landform",
+      "body": [
+        "Outputs are on the right side of a node, inputs on the left.",
+        "Drag from Height on the right of Landform.",
+        "Release the wire on A on the left of Field Math."
+      ],
+      "target": {"node_type": "landform.landform", "port": "out:height"},
+      "look_for": "Height, on the right side of the Landform node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.field_math", "port": "a"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.field_math", "port": "a"}}}
+    },
+    {
+      "id": "wire-b",
+      "title": "Connect the Noise",
+      "body": [
+        "Drag from Height on the right of Noise.",
+        "Release the wire on B on the left of Field Math.",
+        "B is a Scalar input, and a Height output can connect to it."
+      ],
+      "target": {"node_type": "basic.field_math", "port": "in:b"},
+      "look_for": "B, on the left side of the Field Math node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.field_math", "port": "b"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.field_math", "port": "b"}}}
+    },
+    {
+      "id": "view-sum",
+      "title": "View the sum",
+      "checkpoint": true,
+      "body": [
+        "Double-click the Field Math node.",
+        "The view shows the range with the hills added.",
+        "Data goes along the wires from left to right."
+      ],
+      "target": {"node_type": "basic.field_math"},
+      "look_for": "The Field Math node, in the graph.",
+      "done_when": {"kind": "node_viewed", "type": "basic.field_math"}
+    },
+    {
+      "id": "hydraulic",
+      "title": "Add water erosion",
+      "body": [
+        "Drag from Height on the right of Field Math to an empty place.",
+        "A list of nodes that fit the wire opens.",
+        "Type Hydraulic and press Enter.",
+        "Hydraulic Erosion cuts valleys where water runs."
+      ],
+      "target": {"node_type": "basic.field_math", "port": "out:height"},
+      "look_for": "Height, on the right side of the Field Math node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "add_to": true}}
+    },
+    {
+      "id": "thermal",
+      "title": "Add rock slides",
+      "body": [
+        "Drag from Height of Hydraulic Erosion to an empty place.",
+        "Type Thermal and press Enter.",
+        "Thermal Erosion lets loose rock slide until the slopes are stable.",
+        "Use it after Hydraulic Erosion."
+      ],
+      "target": {"node_type": "erosion.hydraulic_erosion", "port": "out:height"},
+      "look_for": "Height, on the right side of the Hydraulic Erosion node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "erosion.thermal_erosion", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "erosion.thermal_erosion", "port": "height"}, "add_to": true}}
+    },
+    {
+      "id": "water-bodies",
+      "title": "Add water",
+      "checkpoint": true,
+      "body": [
+        "Drag from Height of Thermal Erosion to an empty place.",
+        "Type Water Bodies and press Enter.",
+        "Water Bodies fills hollows with lakes and low ground at the edge with sea."
+      ],
+      "target": {"node_type": "erosion.thermal_erosion", "port": "out:height"},
+      "look_for": "Height, on the right side of the Thermal Erosion node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "erosion.thermal_erosion", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "erosion.thermal_erosion", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}, "add_to": true}}
+    },
+    {
+      "id": "sea-level",
+      "title": "Raise the sea",
+      "body": [
+        "Click the Water Bodies node.",
+        "Below Sea in the inspector, click Custom level.",
+        "Drag the Sea level slider up until low ground is under water."
+      ],
+      "target": {"label": "Custom level", "role": "segment", "pane": "inspector"},
+      "look_for": "Custom level, below Sea in the inspector.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "param_is", "type": "water.water_bodies", "param": "sea", "value": "custom"},
+        {"kind": "param_changed", "type": "water.water_bodies", "param": "sea_level"}
+      ]}
+    },
+    {
+      "id": "palette-map",
+      "title": "Add color",
+      "body": [
+        "Drag from Height of Water Bodies to an empty place.",
+        "Type Palette Map and press Enter.",
+        "Palette Map turns heights into colors."
+      ],
+      "target": {"node_type": "water.water_bodies", "port": "out:height"},
+      "look_for": "Height, on the right side of the Water Bodies node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "add_to": true}}
+    },
+    {
+      "id": "natural-colors",
+      "title": "Use natural colors",
+      "body": [
+        "Drag from Flow of Hydraulic Erosion to Flow of Palette Map.",
+        "Click Palette Map and set Mode to Natural mode.",
+        "Natural mode colors rock, soil, plants, sand and snow."
+      ],
+      "target": {"node_type": "color.palette_map", "port": "in:flow"},
+      "look_for": "Flow, on the left side of the Palette Map node.",
+      "done_when": {"kind": "all", "of": [
+        {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "flow"}, "to": {"type": "color.palette_map", "port": "flow"}},
+        {"kind": "param_is", "type": "color.palette_map", "param": "mode", "value": "natural"}
+      ]}
+    },
+    {
+      "id": "water-tint",
+      "title": "Color the water",
+      "body": [
+        "Drag from Color of Palette Map to an empty place.",
+        "Type Water Tint and press Enter.",
+        "Water Tint colors rivers, lakes and the sea."
+      ],
+      "target": {"node_type": "color.palette_map", "port": "out:color"},
+      "look_for": "Color, on the right side of the Palette Map node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.water_tint", "port": "color"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.water_tint", "port": "color"}, "add_to": true}}
+    },
+    {
+      "id": "water-depth",
+      "title": "Connect the water depth",
+      "body": [
+        "Drag from Water depth of Water Bodies to Water Depth of Water Tint.",
+        "Drag from Water type of Water Bodies to Water Type of Water Tint.",
+        "One output can send data to many inputs."
+      ],
+      "target": {"node_type": "color.water_tint", "port": "in:water_depth"},
+      "look_for": "Water Depth, on the left side of the Water Tint node.",
+      "done_when": {"kind": "all", "of": [
+        {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}},
+        {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_type"}, "to": {"type": "color.water_tint", "port": "water_type"}}
+      ]}
+    },
+    {
+      "id": "height-output",
+      "title": "Mark the height for the build",
+      "checkpoint": true,
+      "body": [
+        "Drag from Height of Water Bodies to an empty place.",
+        "Type Output and press Enter.",
+        "Build writes a file for each Output node."
+      ],
+      "target": {"node_type": "water.water_bodies", "port": "out:height"},
+      "look_for": "Height, on the right side of the Water Bodies node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "add_to": true}}
+    },
+    {
+      "id": "color-output",
+      "title": "Mark the color for the build",
+      "body": [
+        "Drag from Color of Water Tint to an empty place.",
+        "Type Output and press Enter.",
+        "Below Write in the inspector, click Color."
+      ],
+      "target": {"node_type": "color.water_tint", "port": "out:color"},
+      "look_for": "Color, on the right side of the Water Tint node.",
+      "done_when": {"kind": "all", "of": [
+        {"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}},
+        {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}
+      ]}
+    },
+    {
+      "id": "view-output",
+      "title": "View the result",
+      "body": [
+        "Double-click the Output node with the height.",
+        "The view shows the height with the color of the other Output."
+      ],
+      "target": {"node_type": "basic.output"},
+      "look_for": "An Output node, at the right end of the graph.",
+      "done_when": {"kind": "node_viewed", "type": "basic.output"}
+    },
+    {
+      "id": "water-layer",
+      "title": "Show the water",
+      "body": [
+        "Click Layers in the view header.",
+        "Click Water to turn the water layer on.",
+        "You can also press Alt+4 on the 3D view."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "layer_is", "layer": "water", "on": true}
+    },
+    {
+      "id": "save",
+      "title": "Save your terrain",
+      "body": [
+        "Press Ctrl+S.",
+        "Type a name and click Save."
+      ],
+      "done_when": {"kind": "document_saved"}
+    },
+    {
+      "id": "build",
+      "title": "Build the terrain",
+      "body": [
+        "Click Build in the toolbar.",
+        "Wait until the build is complete.",
+        "Click Finish to end the lesson."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

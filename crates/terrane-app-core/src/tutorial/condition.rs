@@ -30,6 +30,15 @@ pub enum CameraMove {
     Zoom,
 }
 
+/// One end of a wire in [`Condition::EdgeAdded`]: a node type and one of its port ids.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeEnd {
+    #[serde(rename = "type")]
+    pub type_id: String,
+    pub port: String,
+}
+
 /// When a step is complete (JSON `{"kind": ...}`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -68,6 +77,18 @@ pub enum Condition {
         type_id: String,
         param: String,
     },
+    /// A node of this type has this parameter value: the plain value (`"custom"`, `200.0`,
+    /// `true`), compared with the `v` of the stored parameter. A parameter that the node does not
+    /// store counts as its default (the facts carry it).
+    ParamIs {
+        #[serde(rename = "type")]
+        type_id: String,
+        param: String,
+        value: Value,
+    },
+    /// More wires from this output to this input than at the baseline; without a baseline
+    /// (resume), one such wire exists.
+    EdgeAdded { from: EdgeEnd, to: EdgeEnd },
     /// The world rectangle or height range changed.
     WorldChanged,
     /// The document is in a file and has no unsaved changes (Save, or Save As, finished).
@@ -116,6 +137,25 @@ pub struct LoggedAction {
     pub ok: bool,
 }
 
+/// One wire of the graph in [`Facts::edges`], by node types and port ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EdgeFact {
+    pub from_type: String,
+    pub from_port: String,
+    pub to_type: String,
+    pub to_port: String,
+}
+
+impl EdgeFact {
+    /// Whether this wire runs from `from` to `to`.
+    pub fn matches(&self, from: &EdgeEnd, to: &EdgeEnd) -> bool {
+        self.from_type == from.type_id
+            && self.from_port == from.port
+            && self.to_type == to.type_id
+            && self.to_port == to.port
+    }
+}
+
 /// The camera of the 3D view.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CameraFacts {
@@ -134,6 +174,8 @@ pub struct Facts {
     pub opened_template: Option<String>,
     /// Every node as (id, type id), in id order.
     pub nodes: Vec<(u64, String)>,
+    /// Every wire, in the order of the graph.
+    pub edges: Vec<EdgeFact>,
     /// Values of the watched parameters ([`Condition::watched_params`]), one per node of the
     /// type in id order, keyed by `"<type>/<param>"`.
     pub params: BTreeMap<String, Vec<Value>>,
@@ -143,7 +185,9 @@ pub struct Facts {
     pub world: [f64; 6],
     /// The document is in a file and has no unsaved changes.
     pub saved: bool,
-    /// The node shown in the 3D view (id, type).
+    /// The node that the user chose to view (double-click, View), as (id, type). `None` while
+    /// the 3D view shows the automatic default (the last sink): that default changes when nodes
+    /// are added, so it would count as "viewed" without the user doing anything.
     pub viewed: Option<(u64, String)>,
     pub camera: Option<CameraFacts>,
     /// Viewport layers by key (`shape`, `color`, ...).
@@ -168,6 +212,11 @@ impl Facts {
     /// Nodes of a type.
     pub fn count(&self, type_id: &str) -> usize {
         self.nodes.iter().filter(|(_, t)| t == type_id).count()
+    }
+
+    /// Wires from `from` to `to`.
+    pub fn count_edges(&self, from: &EdgeEnd, to: &EdgeEnd) -> usize {
+        self.edges.iter().filter(|e| e.matches(from, to)).count()
     }
 
     /// The highest action sequence number seen (0 when none).
@@ -209,6 +258,17 @@ impl Condition {
                 let key = param_key(type_id, param);
                 now.count(type_id) > 0 && now.params.get(&key) != b.params.get(&key)
             }),
+            ParamIs {
+                type_id,
+                param,
+                value,
+            } => now
+                .params
+                .get(&param_key(type_id, param))
+                .is_some_and(|values| values.iter().any(|v| same_value(v.get("v"), value))),
+            EdgeAdded { from, to } => {
+                now.count_edges(from, to) > base.map_or(0, |b| b.count_edges(from, to))
+            }
             WorldChanged => base.is_some_and(|b| b.world != now.world),
             DocumentSaved => now.saved,
             NodeViewed { type_id } => {
@@ -265,7 +325,8 @@ impl Condition {
         self.walk()
             .into_iter()
             .filter_map(|c| match c {
-                Condition::ParamChanged { type_id, param } => {
+                Condition::ParamChanged { type_id, param }
+                | Condition::ParamIs { type_id, param, .. } => {
                     Some((type_id.clone(), param.clone()))
                 }
                 _ => None,
@@ -282,6 +343,14 @@ impl Condition {
                 _ => None,
             })
             .collect()
+    }
+}
+
+/// Whether a stored plain value is `want`; numbers compare by value (`200` is `200.0`).
+fn same_value(stored: Option<&Value>, want: &Value) -> bool {
+    match (stored.and_then(Value::as_f64), want.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() <= f64::EPSILON * a.abs().max(1.0),
+        _ => stored == Some(want),
     }
 }
 
@@ -523,6 +592,92 @@ mod tests {
         };
         assert!(any.holds(&now, None));
         assert!(!Condition::Manual.holds(&now, None));
+    }
+
+    fn end(type_id: &str, port: &str) -> EdgeEnd {
+        EdgeEnd {
+            type_id: type_id.into(),
+            port: port.into(),
+        }
+    }
+
+    fn edge(from: (&str, &str), to: (&str, &str)) -> EdgeFact {
+        EdgeFact {
+            from_type: from.0.into(),
+            from_port: from.1.into(),
+            to_type: to.0.into(),
+            to_port: to.1.into(),
+        }
+    }
+
+    #[test]
+    fn edge_added_counts_matching_wires_against_the_baseline() {
+        let c = parse(json!({"kind": "edge_added",
+            "from": {"type": "landform.landform", "port": "height"},
+            "to": {"type": "basic.field_math", "port": "a"}}))
+        .expect("parses");
+        assert_eq!(
+            c,
+            Condition::EdgeAdded {
+                from: end("landform.landform", "height"),
+                to: end("basic.field_math", "a"),
+            }
+        );
+        let base = facts();
+        let mut now = base.clone();
+        now.edges
+            .push(edge(("basic.noise", "height"), ("basic.field_math", "b")));
+        assert!(!c.holds(&now, Some(&base)), "another input");
+        now.edges.push(edge(
+            ("landform.landform", "height"),
+            ("basic.field_math", "a"),
+        ));
+        assert!(c.holds(&now, Some(&base)));
+        assert!(c.holds(&now, None), "resume: the wire is there");
+        assert!(!c.holds(&now, Some(&now.clone())), "it was there at entry");
+        assert!(!c.holds(&base, None));
+        assert!(
+            parse(
+                json!({"kind": "edge_added", "from": {"type": "a", "port": "b", "x": 1},
+                "to": {"type": "c", "port": "d"}})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn param_is_compares_the_plain_value_of_any_node_of_the_type() {
+        let c = parse(json!({"kind": "param_is", "type": "water.water_bodies",
+            "param": "sea", "value": "custom"}))
+        .expect("parses");
+        assert_eq!(
+            c.watched_params(),
+            [("water.water_bodies".to_string(), "sea".to_string())]
+        );
+        let key = param_key("water.water_bodies", "sea");
+        let mut now = facts();
+        assert!(!c.holds(&now, None), "no node of the type");
+        now.params
+            .insert(key.clone(), vec![json!({"t": "Enum", "v": "world"})]);
+        assert!(!c.holds(&now, None));
+        now.params.insert(
+            key,
+            vec![
+                json!({"t": "Enum", "v": "world"}),
+                json!({"t": "Enum", "v": "custom"}),
+            ],
+        );
+        assert!(c.holds(&now, None), "the second node has it");
+        let num = Condition::ParamIs {
+            type_id: "basic.noise".into(),
+            param: "amplitude".into(),
+            value: json!(300),
+        };
+        now.params.insert(
+            param_key("basic.noise", "amplitude"),
+            vec![json!({"t": "Float", "v": 300.0})],
+        );
+        assert!(num.holds(&now, None), "300 is 300.0");
     }
 
     #[test]

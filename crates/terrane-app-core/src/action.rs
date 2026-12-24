@@ -338,6 +338,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     x("graph.connect", "Connect", "Connect an output to an input."),
     x("graph.disconnect", "Disconnect", "Remove a wire."),
+    x(
+        "graph.connect_types",
+        "Connect node types",
+        "Connect the first nodes of two types (the tutorial's Do it for me).",
+    ),
     x("graph.move", "Move nodes", "Move nodes on the canvas."),
     x("graph.delete_nodes", "Delete nodes", "Delete nodes by id."),
     x(
@@ -466,6 +471,15 @@ pub fn info(id: &str) -> Option<&'static ActionInfo> {
 
 fn de<T: serde::de::DeserializeOwned>(id: &str, v: Value, what: &str) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("action `{id}`: bad `{what}`: {e}"))
+}
+
+/// A port of a node type, `{"type": "basic.noise", "port": "height"}` (`graph.connect_types`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypePort {
+    #[serde(rename = "type")]
+    pub type_id: String,
+    pub port: String,
 }
 
 /// Viewport tools (plan 4).
@@ -760,6 +774,13 @@ pub enum Action {
     },
     EndGesture,
     Connect(Edge),
+    /// Wire `from` to `to` on the first (lowest id) node of each type, in one undo step. With
+    /// `add_to` and no node of the `to` type, add one right of the `from` node first.
+    ConnectTypes {
+        from: TypePort,
+        to: TypePort,
+        add_to: bool,
+    },
     Disconnect(Edge),
     MoveNodes {
         moves: Vec<(NodeId, [f32; 2])>,
@@ -879,6 +900,7 @@ impl Action {
             SetParam { .. } => "graph.set_param",
             EndGesture => "graph.end_gesture",
             Connect(_) => "graph.connect",
+            ConnectTypes { .. } => "graph.connect_types",
             Disconnect(_) => "graph.disconnect",
             MoveNodes { .. } => "graph.move",
             DeleteNodes(_) => "graph.delete_nodes",
@@ -1065,6 +1087,11 @@ impl Action {
             },
             "graph.end_gesture" => EndGesture,
             "graph.connect" => Connect(de(id, parse("edge")?, "edge")?),
+            "graph.connect_types" => ConnectTypes {
+                from: de(id, parse("from")?, "from")?,
+                to: de(id, parse("to")?, "to")?,
+                add_to: args.get("add_to").and_then(Value::as_bool).unwrap_or(false),
+            },
             "graph.disconnect" => Disconnect(de(id, parse("edge")?, "edge")?),
             "graph.move" => MoveNodes {
                 moves: de(id, parse("moves")?, "moves")?,

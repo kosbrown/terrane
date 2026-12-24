@@ -23,7 +23,7 @@ pub use lesson::{Known, Lesson, LessonTarget, Step, validate};
 pub use progress::{Progress, Status};
 
 /// The lessons in the order of the Tutorials window: (file stem, file content).
-pub const LESSON_FILES: [(&str, &str); 3] = [
+pub const LESSON_FILES: [(&str, &str); 5] = [
     (
         "first-terrain",
         include_str!("../../../../assets/tutorials/first-terrain.json"),
@@ -35,6 +35,14 @@ pub const LESSON_FILES: [(&str, &str); 3] = [
     (
         "color-and-render",
         include_str!("../../../../assets/tutorials/color-and-render.json"),
+    ),
+    (
+        "from-scratch",
+        include_str!("../../../../assets/tutorials/from-scratch.json"),
+    ),
+    (
+        "how-nodes-work",
+        include_str!("../../../../assets/tutorials/how-nodes-work.json"),
     ),
 ];
 
@@ -92,10 +100,16 @@ mod tests {
         let ids: Vec<&str> = l.lessons.iter().map(|l| l.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["first-terrain", "import-and-refine", "color-and-render"]
+            [
+                "first-terrain",
+                "import-and-refine",
+                "color-and-render",
+                "from-scratch",
+                "how-nodes-work"
+            ]
         );
         let minutes: u32 = l.lessons.iter().map(|l| l.minutes).sum();
-        assert!((20..=30).contains(&minutes), "about 25 minutes: {minutes}");
+        assert!((40..=55).contains(&minutes), "about 48 minutes: {minutes}");
         assert!(l.get("color-and-render").is_some() && l.get("nope").is_none());
     }
 }

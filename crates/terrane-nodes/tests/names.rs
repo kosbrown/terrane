@@ -502,6 +502,9 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // probe keys and tutorial condition kinds.
     ("Tutorial review fixes (new)", Target::App),
     ("Generate heightmap, review fixes (new)", Target::App),
+    // Guide 2: the lessons "Build a terrain from scratch" and "How nodes work" (step titles,
+    // the "Do it for me" button, condition kinds, the Welcome caption).
+    ("Guide 2 lessons (new)", Target::App),
     // Guide 2: the graph hints (Start here card, port tooltips, Add next chips, Help menu).
     ("Guide 2 graph hints (new)", Target::App),
     // Guide 2: the Node guide window, its page headings and the "?" buttons that open it.
