@@ -26,6 +26,7 @@ fn nodes() -> Vec<(&'static str, Params)> {
     let d = |s: &terrane_core::spec::NodeSpec| Params::defaults(s.params);
     vec![
         ("surface.rock_layers", d(&rock_layers::SPEC)),
+        ("surface.rock_layers", per_block()),
         ("surface.rock_joints", d(&rock_joints::SPEC)),
         (
             "surface.fine_detail",
@@ -42,6 +43,13 @@ fn nodes() -> Vec<(&'static str, Params)> {
         ("surface.step_terraces", d(&step_terraces::SPEC)),
         ("surface.surface_style", d(&surface_style::SPEC)),
     ]
+}
+
+/// Rock Layers in Per block mode (HL27) with blocks that show on the test worlds.
+fn per_block() -> Params {
+    Params::defaults(rock_layers::SPEC.params)
+        .with("per_block", ParamValue::Bool(true))
+        .with("block_size", ParamValue::Float(1500.0))
 }
 
 /// `(mean(out - in), mean |out - in|)` over the whole fields (f64 sums).
@@ -237,10 +245,17 @@ fn outputs_other_than_id_maps_are_resolution_coherent() {
         .with("crack_width", ParamValue::Float(40.0))
         .with("spacing", ParamValue::Float(300.0));
     let layers = Params::defaults(rock_layers::SPEC.params);
+    let blocks = per_block();
     for (node, p, w, ports) in [
         (
             &rock_layers::RockLayers as &dyn Node,
             &layers,
+            &big,
+            &["height", "riser", "hardness"][..],
+        ),
+        (
+            &rock_layers::RockLayers as &dyn Node,
+            &blocks,
             &big,
             &["height", "riser", "hardness"][..],
         ),
@@ -277,23 +292,26 @@ fn outputs_other_than_id_maps_are_resolution_coherent() {
     }
 }
 
-/// The extra outputs of Rock Layers and Rock Joints are in their ranges, and a tile of a
-/// region equals the crop of the whole (bit-exact: Pull nodes on the world grid).
+/// The extra outputs of Rock Layers (in both modes) and Rock Joints are in their ranges, and a
+/// tile of a region equals the crop of the whole (bit-exact: Pull nodes on the world grid).
 #[test]
 fn extra_outputs_are_in_range_and_tile_exact() {
     let e = engine();
     let w = world(2048.0);
     let whole = w.grid_region(128);
     let tile = Region::on_grid(whole.px, 37, 21, 50, 41);
-    for (type_id, ports) in [
+    let d = |s: &terrane_core::spec::NodeSpec| Params::defaults(s.params);
+    let layers = ["layer_id", "riser", "hardness"];
+    for (type_id, p, ports) in [
+        ("surface.rock_layers", d(&rock_layers::SPEC), &layers[..]),
+        ("surface.rock_layers", per_block(), &layers[..]),
         (
-            "surface.rock_layers",
-            &["layer_id", "riser", "hardness"][..],
+            "surface.rock_joints",
+            d(&rock_joints::SPEC),
+            &["cracks", "block_id"][..],
         ),
-        ("surface.rock_joints", &["cracks", "block_id"][..]),
     ] {
-        let s = common::registry().spec(type_id).unwrap();
-        let g = rig(type_id, &Params::defaults(s.params), Terrain::Rolling, None);
+        let g = rig(type_id, &p, Terrain::Rolling, None);
         for port in ports {
             let a = eval(&e, &g.doc, g.node, port, whole, &w);
             let b = eval(&e, &g.doc, g.node, port, tile, &w);
@@ -305,5 +323,43 @@ fn extra_outputs_are_in_range_and_tile_exact() {
                 );
             }
         }
+    }
+}
+
+/// FNV-1a over the bits of every output of `node`, in port order.
+fn bits_hash(
+    e: &terrane_core::eval::engine::Engine,
+    g: &common::Rig,
+    ports: &[&str],
+    r: Region,
+    w: &terrane_core::world::WorldInfo,
+) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for port in ports {
+        for v in eval(e, &g.doc, g.node, port, r, w).data() {
+            for b in v.to_bits().to_le_bytes() {
+                h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+/// HL27: with Per block off (the default) Rock Layers gives the same bits as before HL27, with
+/// and without a mask. The hash was recorded with the code before HL27.
+#[test]
+fn rock_layers_default_keeps_the_old_bits() {
+    let e = engine();
+    let w = world(4096.0);
+    let r = w.grid_region(192);
+    let ports = ["height", "layer_id", "riser", "hardness"];
+    let p = Params::defaults(rock_layers::SPEC.params);
+    for (mask, want) in [
+        (None, 0xbe48_c97c_4df3_c568u64),
+        (Some(MaskShape::Disc), 0xf6d7_f277_4a13_af36),
+    ] {
+        let g = rig("surface.rock_layers", &p, Terrain::Rolling, mask);
+        let got = bits_hash(&e, &g, &ports, r, &w);
+        assert_eq!(got, want, "mask {}: {got:#018x}", mask.is_some());
     }
 }

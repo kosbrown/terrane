@@ -70,6 +70,17 @@ gentle slopes between them.
   the size of the folds (default 3,000 m).
 - **Distortion**: small wiggles of the layer edges (default 6 m).
 - **Seed**.
+- **Per block** (Blocks; off by default): cuts the ground into blocks. Each block moves and
+  tilts its own layers, so the layers jump at the block edges, as at faults. When it is off,
+  the result is the same as before this option was added.
+  - **Block size**: the average width of one block (default 800 m).
+  - **Block offset**: how far each block moves its layers up or down at most (default 60 m).
+  - **Block tilt**: the largest extra tilt of the layers in one block (default 5°).
+
+![Rock Layers, Per block off and on](../dev/m5/hl27-per-block.png)
+
+*Left: Per block off (default). Right: Per block on, blocks of 400 m. The layers break at the
+block edges.*
 
 Outputs: the height; `layer_id` (0..1, a value per layer, nearest-neighbour when scaled);
 `riser` (mask, 1 on the steep edges of hard layers); `hardness` (0.2 soft to 0.8 hard).
@@ -79,6 +90,12 @@ boundaries are at irregular steps of `s`. Inside each layer the height is pulled
 layer's terrace level by a symmetric curve, steep for hard layers and soft for soft layers.
 Where layers are thinner than a few pixels the effect fades out. `hardness` is averaged over
 the layers a pixel spans, so it stays the same at every resolution.
+
+Per block: the blocks are the cells of a Voronoi pattern (cellular noise). Each block adds its
+own offset and its own tilt plane to `s`. Each block gets them from a hash of the block. Where a
+block is smaller than about three pixels, the offsets and tilts fade out. A pixel on a block
+edge takes `hardness` from the two blocks by the part of the pixel each block covers. The
+volume rule keeps the average height, as in the default mode.
 
 ## Rock Joints
 
