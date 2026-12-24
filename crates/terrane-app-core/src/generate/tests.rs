@@ -80,11 +80,11 @@ fn every_kind_builds_a_valid_wired_document() {
             Some(PortRef::new(pm, "color"))
         );
         let wires = chain(&settings(kind, 7)).wires;
-        assert_eq!(
-            wires.len(),
-            ids.chain.len() - 1,
-            "{kind:?}: one wire per link"
-        );
+        let links = wires
+            .iter()
+            .filter(|w| w.0 + 1 == w.2 && w.1 == Chain::HEIGHT_OUT)
+            .count();
+        assert_eq!(links, ids.chain.len() - 1, "{kind:?}: one wire per link");
         for (from, out, to, input) in wires {
             let fed = source(g, ids.chain[to], input);
             assert_eq!(fed, Some(PortRef::new(ids.chain[from], out)), "{kind:?}");
@@ -565,6 +565,27 @@ fn the_thumbnail_is_brighter_where_the_ground_is_higher() {
 }
 
 #[test]
+fn the_thumbnail_shows_the_sea_in_blue_grey_and_the_land_in_grey() {
+    let mut f = Field::new(
+        terrane_core::field::FieldKind::Height,
+        terrane_core::region::Region::on_grid(1.0, 0, 0, 4, 1),
+    );
+    f.data_mut().copy_from_slice(&[10.0, 10.0, 60.0, 60.0]);
+    let rgb = shaded_thumbnail_rgb(&f, (0.0, 100.0), 50.0);
+    assert_eq!(rgb.len(), 12);
+    let pixel = |i: usize| [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]];
+    let [r, g, b] = pixel(1);
+    assert!(b > g && g > r, "sea {:?}", pixel(1));
+    let [r, g, b] = pixel(3);
+    assert!(r == g && g == b, "land {:?}", pixel(3));
+    // without a sea above the lowest point, the picture is the grey thumbnail
+    let grey = shaded_thumbnail(&f, (0.0, 100.0));
+    let plain = shaded_thumbnail_rgb(&f, (0.0, 100.0), 0.0);
+    let as_rgb: Vec<u8> = grey.iter().flat_map(|v| [*v; 3]).collect();
+    assert_eq!(plain, as_rgb);
+}
+
+#[test]
 fn lesson_two_takes_the_generated_path_past_import_settings() {
     use crate::tutorial::condition::LoggedAction;
     let (_, text) = crate::tutorial::LESSON_FILES
@@ -663,4 +684,622 @@ fn old_kinds_are_bit_equal_to_m4() {
         }
     }
     assert!(wrong.is_empty(), "changed: {}", wrong.join(", "));
+}
+
+// ---- the six kinds of the owner's request (docs/dev/gen-kinds/design.md, section 8.2) -------
+
+/// The new kinds, in `GenKind::ALL` order.
+const NEW_KINDS: [GenKind; 6] = [
+    GenKind::Uniform,
+    GenKind::Continent,
+    GenKind::Archipelago,
+    GenKind::Atoll,
+    GenKind::World,
+    GenKind::Equirectangular,
+];
+
+/// The test seeds of the new kinds.
+const TEST_SEEDS: [u64; 3] = [1, 7, 22465];
+
+/// A height map on the CPU: the values row by row, and the size in pixels.
+struct Heights {
+    values: Vec<f32>,
+    w: usize,
+    h: usize,
+}
+
+impl Heights {
+    fn at(&self, x: usize, y: usize) -> f32 {
+        self.values[y * self.w + x]
+    }
+
+    /// True for every pixel above `level`.
+    fn above(&self, level: f32) -> Vec<bool> {
+        self.values.iter().map(|v| *v > level).collect()
+    }
+
+    /// The share of pixels above `level`.
+    fn share_above(&self, level: f32) -> f32 {
+        let n = self.values.iter().filter(|v| **v > level).count();
+        n as f32 / self.values.len() as f32
+    }
+
+    fn mean(values: impl Iterator<Item = f32>) -> f32 {
+        let (sum, n) = values.fold((0.0, 0), |(s, n), v| (s + f64::from(v), n + 1));
+        (sum / f64::from(n.max(1))) as f32
+    }
+
+    /// The mean of the pixels in the box `x0..x1`, `y0..y1`.
+    fn box_mean(&self, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> f32 {
+        Self::mean(
+            y.flat_map(|j| x.clone().map(move |i| (i, j)))
+                .map(|(i, j)| self.at(i, j)),
+        )
+    }
+
+    /// The seam step across the x edges (columns `w - 1` and 0) over the 90th percentile of the
+    /// steps between neighbouring columns inside; with `rows`, the same across the y edges. The
+    /// step of two columns is their mean absolute difference. A join of unrelated columns is
+    /// many times a step inside; one column pair varies by height (steep and flat ground), so
+    /// the seam is compared with the larger steps inside, not with their mean.
+    fn seam_ratio(&self, rows: bool) -> f32 {
+        let (n, m) = if rows {
+            (self.h, self.w)
+        } else {
+            (self.w, self.h)
+        };
+        let get = |line: usize, k: usize| {
+            if rows {
+                self.at(k, line)
+            } else {
+                self.at(line, k)
+            }
+        };
+        let step = |a: usize, b: usize| Self::mean((0..m).map(|k| (get(a, k) - get(b, k)).abs()));
+        let seam = step(n - 1, 0);
+        let mut inside: Vec<f32> = (0..n - 1).map(|line| step(line, line + 1)).collect();
+        inside.sort_by(f32::total_cmp);
+        let p90 = inside[(inside.len() - 1) * 9 / 10];
+        seam / p90.max(f32::EPSILON)
+    }
+}
+
+/// The CPU height of `port` of node `index` of the chain of `s`, at `res` pixels across.
+fn chain_output(
+    s: &GenSettings,
+    reg: &Arc<Registry>,
+    res: u32,
+    index: usize,
+    port: &str,
+) -> Heights {
+    let (project, ids) = starter(s, reg).unwrap();
+    let engine = Engine::new(reg.clone(), Budget::default());
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        bypass_cache: true,
+        ..EvalOpts::default()
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let region = project.world.grid_region(res);
+    let target = PortRef::new(ids.chain[index], port);
+    let data = engine
+        .evaluate(&snap, &target, region, &opts, &CancelToken::new())
+        .unwrap();
+    let f = data.as_field().unwrap();
+    Heights {
+        values: f.data().to_vec(),
+        w: f.w() as usize,
+        h: f.h() as usize,
+    }
+}
+
+/// The CPU end height of `s` at `res` pixels across.
+fn end_height(s: &GenSettings, reg: &Arc<Registry>, res: u32) -> Heights {
+    let last = s.kind.node_types().len() - 1;
+    chain_output(s, reg, res, last, "height")
+}
+
+/// The settings of a new document of `kind` (2:1 for the map kinds).
+fn kind_settings(kind: GenKind, seed: u64) -> GenSettings {
+    GenSettings {
+        seed,
+        ..GenSettings::for_kind(kind)
+    }
+}
+
+/// The sizes of the 8-connected groups of `true` pixels, largest first; with `wrap`, on the
+/// torus (the right edge joins the left one and the top the bottom).
+fn components(land: &[bool], w: usize, h: usize, wrap: bool) -> Vec<usize> {
+    let mut seen = vec![false; land.len()];
+    let mut sizes = Vec::new();
+    for start in 0..land.len() {
+        if !land[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut stack = vec![start];
+        let mut size = 0;
+        while let Some(i) = stack.pop() {
+            size += 1;
+            let (x, y) = ((i % w) as i64, (i / w) as i64);
+            for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+                let (mut nx, mut ny) = (x + dx, y + dy);
+                if wrap {
+                    nx = nx.rem_euclid(w as i64);
+                    ny = ny.rem_euclid(h as i64);
+                } else if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                    continue;
+                }
+                let j = ny as usize * w + nx as usize;
+                if land[j] && !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        sizes.push(size);
+    }
+    sizes.sort_unstable_by(|a, b| b.cmp(a));
+    sizes
+}
+
+/// The share of the border pixels that are not land.
+fn border_sea_share(land: &[bool], w: usize, h: usize) -> f32 {
+    let border: Vec<usize> = (0..w)
+        .flat_map(|x| [x, (h - 1) * w + x])
+        .chain((0..h).flat_map(|y| [y * w, y * w + w - 1]))
+        .collect();
+    let sea = border.iter().filter(|i| !land[**i]).count();
+    sea as f32 / border.len() as f32
+}
+
+#[test]
+fn the_kinds_of_m4_keep_their_places_and_words() {
+    let old = [
+        (GenKind::Hills, "hills", "Hills"),
+        (GenKind::Mountains, "mountains", "Mountains"),
+        (GenKind::RidgedRange, "ridged_range", "Ridged range"),
+        (GenKind::Dunes, "dunes", "Dunes"),
+        (GenKind::Island, "island", "Island"),
+    ];
+    for (i, (kind, id, label)) in old.into_iter().enumerate() {
+        assert_eq!(GenKind::ALL[i], kind);
+        assert_eq!((kind.id(), kind.label()), (id, label));
+    }
+    assert_eq!(GenKind::ALL[5..], NEW_KINDS);
+}
+
+#[test]
+fn new_kind_ids_parse_and_round_trip() {
+    let ids = [
+        "uniform",
+        "continent",
+        "archipelago",
+        "atoll",
+        "world",
+        "equirectangular",
+    ];
+    for (kind, id) in NEW_KINDS.into_iter().zip(ids) {
+        assert_eq!(kind.id(), id);
+        assert_eq!(GenKind::parse(id), Some(kind));
+        let record = Generated {
+            kind,
+            seed: 3,
+            nodes: vec![NodeId(1)],
+        };
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["kind"], id);
+        assert_eq!(serde_json::from_value::<Generated>(value).unwrap(), record);
+        assert_eq!(save_name(&record), format!("{id}-3.png"));
+    }
+    assert_eq!(GenKind::World.label(), "World map");
+}
+
+#[test]
+fn new_kinds_build_valid_chains_at_the_range_corners() {
+    let reg = registry();
+    let edges = [WORLD_EDGE_RANGE_M.0, WORLD_EDGE_RANGE_M.1];
+    for kind in NEW_KINDS {
+        for width in edges {
+            for depth in edges {
+                for high in [HIGH_RANGE_M.0, HIGH_RANGE_M.1] {
+                    let s = GenSettings {
+                        kind,
+                        size_m: [width, depth],
+                        high_m: high,
+                        seed: 5,
+                    };
+                    let (project, _) = starter(&s, &reg).unwrap();
+                    let issues = project.graph.check(&reg);
+                    assert!(
+                        issues.is_empty(),
+                        "{kind:?} {width}x{depth} {high}: {issues:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_sea_kinds_have_a_sea_and_the_map_kinds_want_two_to_one() {
+    for kind in GenKind::ALL {
+        let sea = matches!(
+            kind,
+            GenKind::Island
+                | GenKind::Continent
+                | GenKind::Archipelago
+                | GenKind::Atoll
+                | GenKind::World
+                | GenKind::Equirectangular
+        );
+        assert_eq!(kind.has_sea(), sea, "{kind:?}");
+        let map = matches!(kind, GenKind::World | GenKind::Equirectangular);
+        assert_eq!(kind.preferred_aspect().is_some(), map, "{kind:?}");
+    }
+}
+
+#[test]
+fn equirectangular_new_document_is_two_to_one() {
+    for kind in [GenKind::World, GenKind::Equirectangular] {
+        assert_eq!(GenSettings::for_kind(kind).size_m, [8192.0, 4096.0]);
+    }
+    assert_eq!(
+        GenSettings::for_kind(GenKind::Atoll).size_m,
+        [8192.0, 8192.0]
+    );
+}
+
+#[test]
+fn sea_kinds_set_their_sea_level_in_an_open_document() {
+    let mut world = GenSettings::default().world();
+    world.sea_level = 15.0;
+    for kind in [
+        GenKind::Continent,
+        GenKind::Archipelago,
+        GenKind::Atoll,
+        GenKind::World,
+        GenKind::Equirectangular,
+    ] {
+        let s = GenSettings::for_world(kind, &world, 1);
+        let expected = (s.high_m * sea_share(kind)) as f32;
+        assert_eq!(s.applied_to(&world).sea_level, expected, "{kind:?}");
+    }
+    // Island keeps its rule: a document sea stays
+    let s = GenSettings::for_world(GenKind::Island, &world, 1);
+    assert_eq!(s.applied_to(&world).sea_level, 15.0);
+    // Uniform has no sea of its own: the document's stays
+    let s = GenSettings::for_world(GenKind::Uniform, &world, 1);
+    assert_eq!(s.applied_to(&world).sea_level, 15.0);
+}
+
+#[test]
+fn continent_range_reads_the_continent_mask() {
+    let c = chain(&settings(GenKind::Continent, 1));
+    assert!(c.wires.contains(&(1, "mask", 2, "profile_mask")));
+    assert!(c.wires.contains(&(1, "height", 2, "base")));
+}
+
+#[test]
+fn uniform_has_no_sea_and_no_central_shape() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Uniform, seed);
+        let m = end_height(&s, &reg, 128);
+        let high = s.high_m as f32;
+        let sea = s.world().sea_level;
+        assert!(
+            m.values.iter().all(|v| *v >= sea),
+            "seed {seed}: under the sea"
+        );
+        let (w, h) = (m.w, m.h);
+        let quarters = [
+            m.box_mean(0..w / 2, 0..h / 2),
+            m.box_mean(w / 2..w, 0..h / 2),
+            m.box_mean(0..w / 2, h / 2..h),
+            m.box_mean(w / 2..w, h / 2..h),
+        ];
+        let (lo, hi) = quarters
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+        assert!(hi - lo < 0.1 * high, "seed {seed}: quarters {quarters:?}");
+        let middle = m.box_mean(w / 3..2 * w / 3, h / 3..2 * h / 3);
+        let all = Heights::mean(m.values.iter().copied());
+        assert!(
+            (middle - all).abs() < 0.1 * high,
+            "seed {seed}: {middle} vs {all}"
+        );
+    }
+}
+
+#[test]
+fn uniform_tiles_in_both_axes() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let m = end_height(&kind_settings(GenKind::Uniform, seed), &reg, 128);
+        for rows in [false, true] {
+            let ratio = m.seam_ratio(rows);
+            assert!(
+                ratio < 1.25,
+                "seed {seed}, rows {rows}: seam step ratio {ratio}"
+            );
+        }
+        // the check sees a seam: the same noise without Seamless Tile does not join
+        let plain = chain_output(
+            &kind_settings(GenKind::Uniform, seed),
+            &reg,
+            128,
+            0,
+            "height",
+        );
+        for rows in [false, true] {
+            let ratio = plain.seam_ratio(rows);
+            assert!(ratio > 2.0, "seed {seed}, rows {rows}: plain noise {ratio}");
+        }
+    }
+}
+
+#[test]
+fn continent_is_one_landmass_in_the_sea() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Continent, seed);
+        let m = end_height(&s, &reg, 128);
+        let sea = s.world().sea_level;
+        let land = m.above(sea);
+        let share = m.share_above(sea);
+        assert!((0.2..0.55).contains(&share), "seed {seed}: land {share}");
+        let parts = components(&land, m.w, m.h, false);
+        let total: usize = parts.iter().sum();
+        assert!(
+            parts[0] as f32 >= 0.8 * total as f32,
+            "seed {seed}: largest {} of {total}",
+            parts[0]
+        );
+        let border = border_sea_share(&land, m.w, m.h);
+        assert!(border >= 0.95, "seed {seed}: border sea {border}");
+        let top = m.values.iter().copied().fold(f32::MIN, f32::max);
+        assert!(top > 0.78 * s.high_m as f32, "seed {seed}: top {top}");
+    }
+}
+
+#[test]
+fn archipelago_has_many_islands_of_different_sizes() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Archipelago, seed);
+        let m = end_height(&s, &reg, 128);
+        let sea = s.world().sea_level;
+        let land = m.above(sea);
+        let share = m.share_above(sea);
+        assert!((0.06..0.3).contains(&share), "seed {seed}: land {share}");
+        let parts = components(&land, m.w, m.h, false);
+        let islands: Vec<usize> = parts.iter().copied().filter(|n| *n >= 4).collect();
+        assert!(islands.len() >= 6, "seed {seed}: islands {islands:?}");
+        let total: usize = parts.iter().sum();
+        assert!(
+            (parts[0] as f32) < 0.6 * total as f32,
+            "seed {seed}: {parts:?}"
+        );
+        let median = islands[islands.len() / 2];
+        assert!(islands[0] >= 4 * median, "seed {seed}: {islands:?}");
+        let border = border_sea_share(&land, m.w, m.h);
+        assert!(border >= 0.95, "seed {seed}: border sea {border}");
+        let top = m.values.iter().copied().fold(f32::MIN, f32::max);
+        assert!(top > 0.6 * s.high_m as f32, "seed {seed}: top {top}");
+    }
+}
+
+/// The mean height in rings of normalised radius around the world centre, in the Atoll
+/// footprint's frame (its turn and stretch): bins of 0.1 from 0 to 2.
+fn atoll_radial_means(s: &GenSettings, m: &Heights) -> Vec<f32> {
+    let edge = s.size_m[0].min(s.size_m[1]);
+    let radius = 0.28 * edge;
+    let (sin, cos) = fmath::sin_cos64(fmath::to_radians64(seed_turn_deg(s.seed)));
+    let mut sums = vec![(0.0f64, 0u32); 20];
+    for y in 0..m.h {
+        for x in 0..m.w {
+            let px = ((x as f64 + 0.5) / m.w as f64 - 0.5) * s.size_m[0];
+            let py = ((y as f64 + 0.5) / m.h as f64 - 0.5) * s.size_m[1];
+            // into the footprint frame: turn back, then undo the stretch
+            let along = (cos * px + sin * py) / (radius * ATOLL_STRETCH[0]);
+            let across = (-sin * px + cos * py) / (radius * ATOLL_STRETCH[1]);
+            let bin = ((along * along + across * across).sqrt() * 10.0) as usize;
+            if let Some(b) = sums.get_mut(bin) {
+                b.0 += f64::from(m.at(x, y));
+                b.1 += 1;
+            }
+        }
+    }
+    sums.iter()
+        .map(|(sum, n)| (sum / f64::from((*n).max(1))) as f32)
+        .collect()
+}
+
+#[test]
+fn atoll_is_a_ring_around_a_shallow_lagoon() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Atoll, seed);
+        let m = end_height(&s, &reg, 128);
+        let high = s.high_m as f32;
+        let sea = s.world().sea_level;
+        let rings = atoll_radial_means(&s, &m);
+        let lagoon = Heights::mean(rings[..6].iter().copied());
+        assert!(
+            lagoon < sea && lagoon > sea - 0.15 * high,
+            "seed {seed}: lagoon {lagoon}, sea {sea}, rings {rings:?}"
+        );
+        // the rim (normalised radius 0.6 to 0.9) is the highest ring
+        let ring = rings[6..9].iter().copied().fold(f32::MIN, f32::max);
+        let highest = rings.iter().copied().fold(f32::MIN, f32::max);
+        assert_eq!(ring, highest, "seed {seed}: rings {rings:?}");
+        let outside = Heights::mean(rings[13..].iter().copied());
+        assert!(outside < sea - 0.3 * high, "seed {seed}: outside {outside}");
+        let share = m.share_above(sea);
+        assert!((0.003..0.08).contains(&share), "seed {seed}: land {share}");
+    }
+}
+
+#[test]
+fn atoll_rim_breaks_into_islets_and_the_lagoon_is_sea() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Atoll, seed);
+        let m = end_height(&s, &reg, 128);
+        let land = m.above(s.world().sea_level);
+        let islets = components(&land, m.w, m.h, false);
+        assert!(islets.len() >= 3, "seed {seed}: islets {islets:?}");
+        let types = chain_output(&s, &reg, 128, 2, "water_type");
+        let centre = types.at(types.w / 2, types.h / 2);
+        assert_eq!(
+            centre,
+            terrane_pack_water::bodies::TYPE_SEA,
+            "seed {seed}: the lagoon joins the sea"
+        );
+    }
+}
+
+#[test]
+fn world_map_is_a_third_land_and_wraps() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::World, seed);
+        let m = end_height(&s, &reg, 128);
+        let sea = s.world().sea_level;
+        let share = m.share_above(sea);
+        assert!((0.2..0.4).contains(&share), "seed {seed}: land {share}");
+        let parts = components(&m.above(sea), m.w, m.h, true);
+        let big = parts
+            .iter()
+            .filter(|n| **n as f32 >= 0.01 * m.values.len() as f32)
+            .count();
+        assert!(big >= 2, "seed {seed}: {parts:?}");
+        for rows in [false, true] {
+            let ratio = m.seam_ratio(rows);
+            assert!(
+                ratio < 1.25,
+                "seed {seed}, rows {rows}: seam step ratio {ratio}"
+            );
+        }
+    }
+}
+
+#[test]
+fn equirectangular_is_a_third_land_and_wraps() {
+    let reg = Arc::new(registry());
+    for seed in TEST_SEEDS {
+        let s = kind_settings(GenKind::Equirectangular, seed);
+        let m = end_height(&s, &reg, 128);
+        let share = m.share_above(s.world().sea_level);
+        assert!((0.2..0.4).contains(&share), "seed {seed}: land {share}");
+        let ratio = m.seam_ratio(false);
+        assert!(
+            ratio < 1.25,
+            "seed {seed}: east-west seam step ratio {ratio}"
+        );
+    }
+}
+
+#[test]
+fn equirectangular_poles_are_one_point() {
+    let reg = Arc::new(registry());
+    let deviation = |v: &[f32]| {
+        let mean = Heights::mean(v.iter().copied());
+        Heights::mean(v.iter().map(|x| (x - mean) * (x - mean))).sqrt()
+    };
+    for seed in TEST_SEEDS {
+        let m = end_height(&kind_settings(GenKind::Equirectangular, seed), &reg, 128);
+        let row = |y: usize| &m.values[y * m.w..(y + 1) * m.w];
+        // a row near the equator goes once round the planet; a pole row is a small circle
+        // (half a pixel from the pole), so only the finest detail varies along it
+        let equator = deviation(row(m.h / 2));
+        for y in [0, m.h - 1] {
+            let pole = deviation(row(y));
+            assert!(
+                pole < 0.25 * equator,
+                "seed {seed}, row {y}: {pole} vs {equator}"
+            );
+        }
+    }
+}
+
+/// The CPU output `port` of node `node` of `project` at `res` pixels across.
+fn project_output(
+    project: &Project,
+    reg: &Arc<Registry>,
+    node: NodeId,
+    port: &str,
+    res: u32,
+) -> Heights {
+    let engine = Engine::new(reg.clone(), Budget::default());
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        bypass_cache: true,
+        ..EvalOpts::default()
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let target = PortRef::new(node, port);
+    let region = project.world.grid_region(res);
+    let data = engine
+        .evaluate(&snap, &target, region, &opts, &CancelToken::new())
+        .unwrap();
+    let f = data.as_field().unwrap();
+    Heights {
+        values: f.data().to_vec(),
+        w: f.w() as usize,
+        h: f.h() as usize,
+    }
+}
+
+/// Calibration of the coast constants (design section 7) for seeds 1 to 16: the raw height
+/// share before the Remap that leaves the wanted land share (30 % for World map and
+/// Equirectangular, 15 % for Archipelago), and the land share, islet count and lagoon water of
+/// Atoll for candidate ring heights. Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "prints the calibration of the coast constants"]
+fn calibrate_the_coasts() {
+    let reg = Arc::new(registry());
+    let quantile = |mut v: Vec<f32>, q: f32| {
+        v.sort_by(f32::total_cmp);
+        v[((v.len() - 1) as f32 * q) as usize]
+    };
+    let cases = [
+        (GenKind::World, 1, 1.0, 0.7),
+        (GenKind::Equirectangular, 0, 1.0, 0.7),
+        (GenKind::Archipelago, 1, ARCHIPELAGO_RAW_TOP as f32, 0.85),
+    ];
+    for (kind, raw_index, raw_top, q) in cases {
+        let mut cuts = Vec::new();
+        for seed in 1..=16 {
+            let s = kind_settings(kind, seed);
+            let raw = chain_output(&s, &reg, 128, raw_index, "height");
+            cuts.push(quantile(raw.values, q) / (raw_top * s.high_m as f32));
+        }
+        let median = quantile(cuts.clone(), 0.5);
+        println!("{kind:?}: coast_in by seed {cuts:?}, median {median}");
+    }
+    for share in [0.6, 0.62, 0.64] {
+        let (mut land, mut islets, mut lagoon_sea) = (Vec::new(), Vec::new(), 0);
+        for seed in 1..=16 {
+            let s = kind_settings(GenKind::Atoll, seed);
+            let (mut project, ids) = starter(&s, &reg).unwrap();
+            let ring = project.graph.nodes.get_mut(&ids.chain[1]).unwrap();
+            ring.params
+                .set("height", ParamValue::Float(share * s.high_m));
+            let m = project_output(&project, &reg, ids.chain[2], "height", 128);
+            let sea = s.world().sea_level;
+            land.push(m.share_above(sea));
+            islets.push(components(&m.above(sea), m.w, m.h, false).len() as f32);
+            let types = project_output(&project, &reg, ids.chain[2], "water_type", 128);
+            if types.at(types.w / 2, types.h / 2) == terrane_pack_water::bodies::TYPE_SEA {
+                lagoon_sea += 1;
+            }
+        }
+        println!(
+            "Atoll at {share}: land {land:?} median {}; islets {islets:?} min {}; lagoon is sea in {lagoon_sea} of 16",
+            quantile(land.clone(), 0.5),
+            quantile(islets.clone(), 0.0)
+        );
+    }
 }

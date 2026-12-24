@@ -107,8 +107,12 @@ Points (x = input share, y = output share), with `c = coast_in`, `s = sea_out`:
 | 2 | `0.72 c` | `0.45 s` | foot of the shelf |
 | 3 | `0.94 c` | `0.85 s` | shelf edge |
 | 4 | `c` | `s` | coast (sea level) |
-| 5 | `c + 0.06` | `s + 0.04` | coastal lowland (flat) |
-| 6 | `c + 0.22` | `s + 0.15` | inland lowland |
+| 5 | `c + 0.13 (1 - c)` | `s + 0.04` | coastal lowland (flat) |
+| 6 | `c + 0.48 (1 - c)` | `s + 0.15` | inland lowland |
+
+(Implementation: the two lowland points are placed in shares of the land's raw span `1 - c`,
+so Archipelago's high coast (0.72) keeps room for its mountains; for `c` = 0.54 they are the
+first values `c + 0.06` and `c + 0.22`.)
 | 7 | 1 | 1 | highest summits |
 
 `Remap` params: `in_min = 0`, `in_max = raw top`, `out_min = 0`, `out_max = h`, `clamp = true`.
@@ -167,8 +171,8 @@ calibrated once during implementation (section 7) and then fixed by tests.
 | # | Node | Wiring | Values |
 |---|---|---|---|
 | 0 | Noise | - | `fbm`, period `0.09 E`, amplitude `0.6 h`, base 0, roughness 0.55, octaves 8 |
-| 1 | Landform | 0.height -> base | kind `dome`, size `0.45 E`, height `0.3 h`, mode `add`, placement rotate `turn(seed)`, scale `[1.2, 0.9]`; irregularity 0.5, irregularity scale `0.15 E`; warp amount `0.08 E`, warp scale `0.3 E`; skirt `0.1 E`; roughness 0.3, detail scale `0.1 E` |
-| 2 | Remap `basic.remap` | 1.height -> height | `in 0 .. 0.9 h`, `out 0 .. h`, curve `land_sea_curve(ARCHIPELAGO_COAST_IN, 0.25)`, clamp on |
+| 1 | Landform | 0.height -> base | kind `dome`, size `0.45 E`, height `0.12 h` (was 0.3 h, see below), mode `add`, placement rotate `turn(seed)`, scale `[1.2, 0.9]`; irregularity 0.5, irregularity scale `0.15 E`; warp amount `0.08 E`, warp scale `0.3 E`; skirt `0.1 E`; roughness 0.3, detail scale `0.1 E` |
+| 2 | Remap `basic.remap` | 1.height -> height | `in 0 .. 0.58 h` (was 0.9 h), `out 0 .. h`, curve `land_sea_curve(ARCHIPELAGO_COAST_IN, 0.25)`, clamp on |
 | 3 | Water Bodies | 2.height -> height | defaults |
 
 - Sea share **0.25**. The islands are the high points of a small-period fBm. A low, wide dome
@@ -176,6 +180,13 @@ calibrated once during implementation (section 7) and then fixed by tests.
   (a group, not a uniform scatter), and the edges are sea.
 - Start value `ARCHIPELAGO_COAST_IN = 0.69` (raw coast `0.62 h`): in the middle land where the
   noise share `u > 0.54` (about 40 %), at half radius `u > 0.79` (a few %), at the edges none.
+- **Measured (implementation)**: with the 0.3 h dome the middle islands joined into one land of
+  50 to 90 % of all land (seed 1: 2,025 of 2,400 land pixels in one piece). The dome is now
+  `0.12 h` (about 1.5 standard deviations of the noise): seeds 1 to 16 at 128 px give 25 to 44
+  islands of 4 px or more, the largest 18 to 58 % of the land, 96 to 100 % of the border sea.
+  The land share is 12 % (not 15 %: at 15 % the largest island holds up to 68 %). The highest
+  raw value is 0.54 to 0.59 h, so the Remap's raw top is `0.58 h` and the coast is
+  `ARCHIPELAGO_COAST_IN = 0.72` (seed values 0.714 to 0.733).
 - The Remap curve keeps the coastal lowland flat and only the top raw values steep, so most
   islands are low and the few largest get mountains (up to about 0.86 h).
 - Notes: Noise "The islands: the high points of the noise are above the sea."; Landform "Lifts
@@ -199,7 +210,11 @@ calibrated once during implementation (section 7) and then fixed by tests.
 - Sea share **0.6** (a deep sea: the ocean floor is about 0.56 h below the sea).
 - The rim top is about `0.04 h + 0.58 h = 0.62 h`, only `0.02 h` above the sea; the lagoon
   floor is `0.04 h + 0.58 * 0.87 h = 0.545 h`, about `0.055 h` under the sea (44 m at the
-  default 800 m High). The outer reef slope is steep (0 to 0.96 over 16 % of the radius).
+  default 800 m High).
+- **Measured (implementation)**: at `0.58 h` the land share was too small (about 0.5 % at
+  0.6 h); the Height is `0.62 h` (`ATOLL_HEIGHT_SHARE`): seeds 1 to 16 give 1.5 to 2.1 % land,
+  13 to 29 islets, and the lagoon is sea for every seed (0.64 h closes the ring into 3 to 12
+  pieces). The outer reef slope is steep (0 to 0.96 over 16 % of the radius).
 - The Landform's own detail (Isle: ridged detail, Roughness 0.35, Detail scale `0.03 E`) moves
   the rim up and down by more than its 0.02 h freeboard, so the ring breaks into islets with
   passes between them. The passes join the lagoon to the open sea, so Water Bodies marks the
@@ -218,7 +233,8 @@ calibrated once during implementation (section 7) and then fixed by tests.
 | 2 | Remap | 1.height -> height | `in 0 .. h`, `out 0 .. h`, curve `land_sea_curve(WORLD_COAST_IN, 0.3)`, clamp on |
 | 3 | Water Bodies | 2.height -> height | defaults |
 
-- Sea share **0.3**. Start value `WORLD_COAST_IN = 0.58` (about the 70th percentile of an
+- Sea share **0.3**. Measured value `WORLD_COAST_IN = 0.54` (seeds 1 to 16: 0.527 to 0.565,
+  median 0.543). Start value `WORLD_COAST_IN = 0.58` (about the 70th percentile of an
   8-octave fBm share), so about 30 % of the map is land: several continents (period 0.35 E gives
   about three large features across the shorter edge) and islands from the fine octaves.
 - **Wrap**: Seamless Tile comes before Remap, on the smooth noise, where its join is hardest to
@@ -243,7 +259,8 @@ calibrated once during implementation (section 7) and then fixed by tests.
 - Sea share **0.3**. Sphere Noise gives `base + 0.5 * amplitude * n` with `n` in -1..1, so
   0..h. Its sphere has the world width as circumference: the period is metres at the equator,
   and `0.2 W` gives about five large features around the equator (continents).
-- Start value `EQUIRECT_COAST_IN = 0.58`; calibrated on its own (3D noise on a sphere has
+- Measured value `EQUIRECT_COAST_IN = 0.53` (seeds 1 to 16: 0.510 to 0.555, median 0.525).
+  Start value `EQUIRECT_COAST_IN = 0.58`; calibrated on its own (3D noise on a sphere has
   another spread than 2D fBm).
 - **Wrap and poles are exact by construction**: the longitude is `x.rem_euclid(width)`, the noise
   is read on the sphere (no pinch at the poles; a whole top row maps to one point, so it has one
@@ -403,14 +420,14 @@ seeds 1, 7 and 22465 (the two map kinds on 8,192 x 4,096 m):
 |---|---|---|
 | all six | `new_kinds_build_valid_chains_at_the_range_corners` | world 1,024 / 65,536 m and High 50 / 8,000 m: `check` has no error or out-of-range warning |
 | Uniform | `uniform_has_no_sea_and_no_central_shape` | no pixel below the sea level; the mean height of each quarter is within 0.1 h of the others, and the middle third's mean within 0.1 h of the border's |
-| Uniform | `uniform_tiles_in_both_axes` | seam step: mean abs difference between the first and last column (and row) at most 1.5 times the mean abs difference of neighbouring columns (rows) inside |
+| Uniform | `uniform_tiles_in_both_axes` | seam step: mean abs difference between the first and last column (and row) under 1.25 times the 90th percentile of the steps of neighbouring columns (rows) inside (implementation: one column pair varies with the ground, so the mean of all steps was too tight, World map seed 22465 gave 1.57 times the mean with an exact join); control: the noise before Seamless Tile gives more than 2 |
 | Continent | `continent_is_one_landmass_in_the_sea` | land share 0.2..0.55; the largest 8-connected land component holds at least 80 % of the land; at least 95 % of the border pixels are sea; the top is above the snow line 0.78 h |
 | Archipelago | `archipelago_has_many_islands_of_different_sizes` | land share 0.06..0.3; at least 6 land components of 4 px or more; the largest holds less than 60 % of the land; the largest is at least 4 times the median (different sizes); at least 95 % of the border is sea; the top is above 0.6 h (some mountains) |
 | Atoll | `atoll_is_a_ring_around_a_shallow_lagoon` | radial profile around the world centre in the footprint's frame (the test reads `turn(seed)` and the stretch): mean height of the lagoon (normalised radius < 0.6) is under the sea and above `S - 0.15 h`; the ring band (0.7..0.9) has the highest mean; outside (> 1.3) the mean is under `S - 0.3 h`; land share 0.003..0.08 |
 | Atoll | `atoll_rim_breaks_into_islets_and_the_lagoon_is_sea` | at least 3 land components; the Water Bodies `water_type` at the centre pixel is `TYPE_SEA` (the lagoon joins the open sea) |
 | World map | `world_map_is_a_third_land_and_wraps` | land share 0.2..0.4; at least 2 land components of 1 % of the map or more (several continents, counted on the torus); east-west and north-south seam step as Uniform |
-| Equirectangular | `equirectangular_is_a_third_land_and_wraps` | land share 0.2..0.4; east-west seam step at most 1.5 times the inside step |
-| Equirectangular | `equirectangular_poles_are_one_point` | the standard deviation of the top row and of the bottom row is below 0.1 times the standard deviation of the whole map |
+| Equirectangular | `equirectangular_is_a_third_land_and_wraps` | land share 0.2..0.4; east-west seam step as Uniform |
+| Equirectangular | `equirectangular_poles_are_one_point` | the standard deviation of the top row and of the bottom row is below 0.25 times that of the equator row (implementation: a pixel row is half a pixel from the pole, a small circle, so the finest octaves still vary along it) |
 | Equirectangular | `equirectangular_new_document_is_two_to_one` | `GenSettings::for_kind` gives 8,192 x 4,096 m; `GenerateArgs` without size into a new document gives the same |
 | sea kinds | `sea_kinds_set_their_sea_level_in_an_open_document` | `applied_to` sets `sea_share * h` for the five new sea kinds, also over a document sea; Island keeps its old rule |
 | all six | `new_kind_ids_parse_and_round_trip` | `GenKind::parse(id)`, serde of the record, `save_name` |
