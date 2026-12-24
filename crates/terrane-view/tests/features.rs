@@ -25,6 +25,7 @@ use terrane_view::overlay::DEFAULT_MASK_COLOR;
 use terrane_view::points::{PointLayer, PointZ, SOFTWARE_POINT_LIMIT};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+use terrane_view::water::WaterInput;
 
 use common::{
     FORMAT, GoldenSet, Gpu, SIZE, WORLD_M, diff, gpu, height, iso, light_maps, region, render,
@@ -106,7 +107,7 @@ fn water_golden_and_node_culling() {
     let s = ViewSettings::default();
     let cam = perspective(&r);
     let dry = render(&g, &mut r, &cam, &s);
-    r.set_water(Some(&lake(&h, level)));
+    r.set_water(Some(WaterInput::new(&lake(&h, level), &h)));
     let wet = render(&g, &mut r, &cam, &s);
     let st = r.feature_stats();
     let nodes = r.stats().nodes;
@@ -129,7 +130,7 @@ fn water_golden_and_node_culling() {
     // A small pond only draws the nodes around it.
     let mut pond = Field::new(FieldKind::Scalar, h.region);
     pond.set(40, 40, 0, 5.0);
-    r.set_water(Some(&pond));
+    r.set_water(Some(WaterInput::new(&pond, &h)));
     let _ = render(&g, &mut r, &cam, &s);
     let small = r.feature_stats().water_nodes;
     assert!(
@@ -145,7 +146,7 @@ fn water_golden_and_node_culling() {
         },
         ..s
     };
-    r.set_water(Some(&lake(&h, level)));
+    r.set_water(Some(WaterInput::new(&lake(&h, level), &h)));
     assert_eq!(diff(&render(&g, &mut r, &cam, &off), &dry, 0).1, 0);
     r.set_water(None);
     assert_eq!(diff(&render(&g, &mut r, &cam, &s), &dry, 0).1, 0);
@@ -699,7 +700,7 @@ fn software_frame_times_of_the_features() {
     let s = ViewSettings::default();
     let base = time(&mut r, &s);
     let (lo, hi) = range(&h);
-    r.set_water(Some(&lake(&h, lo + 0.35 * (hi - lo))));
+    r.set_water(Some(WaterInput::new(&lake(&h, lo + 0.35 * (hi - lo)), &h)));
     let water = time(&mut r, &s);
     r.set_water(None);
     let mut layer = PointLayer::new(Arc::new(scatter(250_000, 3)), [255, 220, 60, 255]);

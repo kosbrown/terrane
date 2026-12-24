@@ -59,6 +59,10 @@ const FLAG_TILING: u32 = 16u;
 const FLAG_TILE_BORDERS: u32 = 32u;
 // Topographic: a viewed water depth is tinted in the map's water blue.
 const FLAG_WATER_TINT: u32 = 64u;
+// Test probe: the water pass writes 24 bits of its surface height (water.wgsl `water_probe`):
+// bits 31 ... 8, or bits 23 ... 0 with FLAG_WATER_PROBE_LOW.
+const FLAG_WATER_PROBE: u32 = 128u;
+const FLAG_WATER_PROBE_LOW: u32 = 256u;
 
 const MODE_LIT: u32 = 0u;
 const MODE_ALBEDO: u32 = 1u;

@@ -1,0 +1,292 @@
+//! The water surface of a raised sea is flat (plan 2.7 water): the water pass writes its
+//! surface height with the test probe (`DisplaySettings::water_probe`), and every sea pixel of a
+//! low perspective view with several LOD rings must be at the sea level, at exaggeration 1 and 3.
+//!
+//! Run with `tools/agent-env.sh <id> app -- cargo test -p terrane-view --test water_surface --
+//! --test-threads=1`. `TERRANE_SEA_FLAT_DIR=<dir>` writes each view (`<name>.png`) and a map of
+//! the surface error (`<name>-error.png`) and prints the error statistics.
+
+mod common;
+
+use std::path::PathBuf;
+
+use glam::DVec3;
+use terrane_core::field::{Field, FieldKind};
+use terrane_core::region::Region;
+use terrane_testkit::fixtures::{Terrain, terrain};
+use terrane_testkit::images::encode_png;
+use terrane_view::camera::{Camera, Projection};
+use terrane_view::modes::DisplaySettings;
+use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+use terrane_view::water::{WaterInput, WaterProbe, probe_height};
+
+use common::{Gpu, gpu, light_maps, sun, world};
+
+/// The probe needs a target without sRGB encoding by the hardware.
+const PROBE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Image size of the views.
+const VIEW_SIZE: [u32; 2] = [640, 400];
+/// Pixels of the test terrain per side (16 m each): fine enough for several LOD rings.
+const TERRAIN_PX: u32 = 1024;
+/// Sea level as a fraction of the height range: a raised sea that fills the valleys.
+const SEA_FRACTION: f32 = 0.5;
+/// Largest allowed surface error as a fraction of the height range: a few f32 steps of the
+/// level (the rasteriser interpolates the height of each pixel).
+const FLAT_TOLERANCE: f32 = 1e-6;
+/// Colour of the error map at the largest shown error (metres); larger errors clip.
+const ERROR_MAP_FULL_SCALE_M: f32 = 20.0;
+
+/// The test scene: a renderer with the terrain and its sea.
+struct SeaScene {
+    renderer: ViewRenderer,
+    /// Drawn sea level (metres times the exaggeration).
+    level: f32,
+    /// Drawn height range.
+    range: f32,
+    /// A point of the coast near the world centre (local metres, at the drawn level).
+    coast: DVec3,
+}
+
+/// A Rolling terrain with a sea at [`SEA_FRACTION`] of its range, heights and depths times
+/// `exaggeration`, as the app uploads them.
+fn sea_scene(g: &Gpu, exaggeration: f32) -> SeaScene {
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(256)
+    };
+    let mut r = ViewRenderer::new(&g.device, &g.queue, PROBE_FORMAT, caps);
+    r.set_lighting(terrane_view::lighting::SkyLighting::new(
+        sun(),
+        terrane_light::sky::Atmosphere::default(),
+    ));
+    let region = Region::on_grid(16.0, 0, 0, TERRAIN_PX, TERRAIN_PX);
+    let ground = terrain(Terrain::Rolling, 3, &world(), region);
+    let (lo, hi) = ground.min_max(0).expect("range");
+    let level = lo + SEA_FRACTION * (hi - lo);
+    let scaled = |f: &Field| {
+        let mut o = Field::new(FieldKind::Height, f.region);
+        for (d, s) in o.data_mut().iter_mut().zip(f.data()) {
+            *d = s * exaggeration;
+        }
+        o
+    };
+    let mut depth = Field::new(FieldKind::Height, region);
+    for (d, h) in depth.data_mut().iter_mut().zip(ground.data()) {
+        *d = (level - h).max(0.0);
+    }
+    let drawn_ground = scaled(&ground);
+    r.set_terrain_field(&drawn_ground).expect("terrain");
+    let coarse = common::height(Terrain::Rolling);
+    let (ao, lit) = light_maps(&coarse, sun());
+    r.set_light_maps(Some(&ao), Some(&lit));
+    r.set_water(Some(WaterInput::new(&scaled(&depth), &drawn_ground)));
+    SeaScene {
+        renderer: r,
+        level: level * exaggeration,
+        range: (hi - lo) * exaggeration,
+        coast: coast_near_centre(&ground, level, exaggeration),
+    }
+}
+
+/// The first pixel east of the centre on the centre row where the ground rises above `level`.
+fn coast_near_centre(ground: &Field, level: f32, exaggeration: f32) -> DVec3 {
+    let (w, y) = (ground.region.w, ground.region.h / 2);
+    let wet = |x: u32| ground.data()[(y * w + x) as usize] < level;
+    let x = (w / 2..w - 1)
+        .find(|x| wet(*x) != wet(x + 1))
+        .expect("a coast on the centre row");
+    let p = ground.region.pixel_center(i64::from(x), i64::from(y));
+    DVec3::new(p.x, p.y, f64::from(level * exaggeration))
+}
+
+/// A low perspective view from the south-west: the near shore large, far LOD rings to the
+/// horizon.
+fn low_oblique(r: &ViewRenderer) -> Camera {
+    let mut c = Camera::isometric(r.scene_bounds(), aspect());
+    c.projection = Projection::Perspective;
+    c.azimuth_deg = 35.0;
+    c.elevation_deg = 18.0;
+    c.frame(r.scene_bounds(), aspect());
+    c.distance *= 0.45;
+    c
+}
+
+/// A close view of the coast point `coast`.
+fn coast_close_up(r: &ViewRenderer, coast: DVec3) -> Camera {
+    let mut c = low_oblique(r);
+    c.pivot = coast;
+    c.elevation_deg = 30.0;
+    c.distance = 1500.0;
+    c
+}
+
+fn aspect() -> f64 {
+    f64::from(VIEW_SIZE[0]) / f64::from(VIEW_SIZE[1])
+}
+
+fn render(g: &Gpu, r: &mut ViewRenderer, cam: &Camera, s: &ViewSettings) -> Vec<u8> {
+    let t = OffscreenTarget::new(&g.device, PROBE_FORMAT, VIEW_SIZE);
+    r.render(cam, s, &t.view, t.size);
+    t.read_rgba8(&g.device, &g.queue).expect("readback")
+}
+
+fn settings(water: bool, probe: Option<WaterProbe>) -> ViewSettings {
+    ViewSettings {
+        display: DisplaySettings {
+            water,
+            water_probe: probe,
+            ..DisplaySettings::default()
+        },
+        ..ViewSettings::default()
+    }
+}
+
+/// Surface error statistics over the water pixels of one view.
+#[derive(Debug)]
+struct SurfaceError {
+    pixels: usize,
+    min: f32,
+    max: f32,
+    std: f32,
+    /// Per pixel error (metres; `None` for dry pixels), row 0 at the top.
+    map: Vec<Option<f32>>,
+}
+
+impl SurfaceError {
+    fn largest(&self) -> f32 {
+        self.min.abs().max(self.max.abs())
+    }
+}
+
+/// Renders the view dry and with the two probe renders and measures (surface - level) over the
+/// pixels the water covers. Returns the measure and the lit image with water.
+fn measure(g: &Gpu, r: &mut ViewRenderer, cam: &Camera, level: f32) -> (SurfaceError, Vec<u8>) {
+    let dry = render(g, r, cam, &settings(false, None));
+    let high = render(g, r, cam, &settings(true, Some(WaterProbe::HighBits)));
+    let low = render(g, r, cam, &settings(true, Some(WaterProbe::LowBits)));
+    let lit = render(g, r, cam, &settings(true, None));
+    let pixel = |px: &[u8], i: usize| [px[4 * i], px[4 * i + 1], px[4 * i + 2], px[4 * i + 3]];
+    let map: Vec<Option<f32>> = (0..dry.len() / 4)
+        .map(|i| {
+            let (d, h) = (pixel(&dry, i), pixel(&high, i));
+            if d == h {
+                return None;
+            }
+            let z = probe_height(h, pixel(&low, i)).expect("the probe renders agree");
+            Some(z - level)
+        })
+        .collect();
+    let errors: Vec<f64> = map.iter().flatten().map(|e| f64::from(*e)).collect();
+    let n = errors.len().max(1) as f64;
+    let mean = errors.iter().sum::<f64>() / n;
+    let var = errors.iter().map(|e| (e - mean) * (e - mean)).sum::<f64>() / n;
+    let m = SurfaceError {
+        pixels: errors.len(),
+        min: errors.iter().copied().fold(0.0, f64::min) as f32,
+        max: errors.iter().copied().fold(0.0, f64::max) as f32,
+        std: var.sqrt() as f32,
+        map,
+    };
+    (m, lit)
+}
+
+/// The error as colour: grey land, white exact water, red above, blue below the level.
+fn error_image(lit: &[u8], m: &SurfaceError) -> Vec<u8> {
+    let mut out = Vec::with_capacity(lit.len());
+    for (px, e) in lit.chunks(4).zip(&m.map) {
+        let c = match e {
+            None => {
+                let grey = ((u16::from(px[0]) + u16::from(px[1]) + u16::from(px[2])) / 6) as u8;
+                [grey, grey, grey]
+            }
+            Some(e) => {
+                let t = (e.abs() / ERROR_MAP_FULL_SCALE_M).min(1.0);
+                let fade = (255.0 * (1.0 - t)) as u8;
+                if *e >= 0.0 {
+                    [255, fade, fade]
+                } else {
+                    [fade, fade, 255]
+                }
+            }
+        };
+        out.extend_from_slice(&[c[0], c[1], c[2], 255]);
+    }
+    out
+}
+
+fn dump(name: &str, lit: &[u8], m: &SurfaceError, range: f32) {
+    println!(
+        "{name}: {} water pixels, surface - level: min {:.4} m, max {:.4} m, std {:.4} m (range {range:.0} m)",
+        m.pixels, m.min, m.max, m.std
+    );
+    let Ok(dir) = std::env::var("TERRANE_SEA_FLAT_DIR") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("dump dir");
+    let png = |px: &[u8]| encode_png(VIEW_SIZE[0], VIEW_SIZE[1], 4, px).expect("png");
+    std::fs::write(dir.join(format!("{name}.png")), png(lit)).expect("view");
+    std::fs::write(
+        dir.join(format!("{name}-error.png")),
+        png(&error_image(lit, m)),
+    )
+    .expect("error map");
+    std::fs::write(
+        dir.join(format!("{name}.txt")),
+        format!(
+            "pixels {}\nmin {}\nmax {}\nstd {}\nrange {range}\n",
+            m.pixels, m.min, m.max, m.std
+        ),
+    )
+    .expect("numbers");
+}
+
+fn assert_flat_sea(exaggeration: f32, name: &str) {
+    let g = gpu();
+    let SeaScene {
+        renderer: mut r,
+        level,
+        range,
+        coast,
+    } = sea_scene(&g, exaggeration);
+    let far = low_oblique(&r);
+    let (wide, lit) = measure(&g, &mut r, &far, level);
+    let (finest, coarsest) = r.stats().levels.expect("levels drawn");
+    dump(name, &lit, &wide, range);
+    let near = coast_close_up(&r, coast);
+    let (coast, lit) = measure(&g, &mut r, &near, level);
+    dump(&format!("{name}-coast"), &lit, &coast, range);
+    assert!(
+        coarsest >= finest + 2,
+        "the view shows several LOD rings ({finest} ... {coarsest})"
+    );
+    assert!(
+        wide.pixels > 10_000,
+        "the sea covers the view ({} px)",
+        wide.pixels
+    );
+    assert!(
+        coast.pixels > 1_000,
+        "the coast view shows water ({} px)",
+        coast.pixels
+    );
+    for (view, m) in [("oblique", &wide), ("coast", &coast)] {
+        assert!(
+            m.largest() <= FLAT_TOLERANCE * range,
+            "{name} {view}: the sea is not flat: min {} m, max {} m, std {} m",
+            m.min,
+            m.max,
+            m.std
+        );
+    }
+}
+
+#[test]
+fn raised_sea_is_flat_in_an_oblique_view() {
+    assert_flat_sea(1.0, "sea-x1");
+}
+
+#[test]
+fn raised_sea_is_flat_with_exaggeration_three() {
+    assert_flat_sea(3.0, "sea-x3");
+}

@@ -1,26 +1,51 @@
 // Water pass (plan 2.7): a second CDLOD pass over the nodes that hold water. Owner: V2.
 //
-// Composed after terrain.wgsl and overlay.wgsl (src/modes.rs). The surface is the terrain
-// height plus the water depth (R32Float, bilinear by hand). Shading: Beer-Lambert transmittance
-// through the water column, Schlick Fresnel reflection of the sky, procedural ripples and a sun
-// glint. Output is premultiplied alpha over the terrain: the column's in-scattered light and the
-// reflection are added, the terrain behind is scaled by the mean transmittance.
+// Composed after terrain.wgsl and overlay.wgsl (src/modes.rs). The water image holds the
+// surface height (ground plus depth, drawn units, R32Float, bilinear by hand) with a water flag
+// in the lowest mantissa bit of each texel (src/water.rs `WaterMap`). Vertices take the surface
+// height, so a sea or a lake is flat at every LOD; the fragment's depth is the surface minus the
+// terrain height that the terrain pass samples at the pixel, so the true terrain cuts the coast.
+// Shading: Beer-Lambert transmittance through the water column, Schlick Fresnel reflection of
+// the sky, procedural ripples and a sun glint. Output is premultiplied alpha over the terrain:
+// the column's in-scattered light and the reflection are added, the terrain behind is scaled
+// by the mean transmittance.
 
-fn water_depth(pos: vec2<f32>) -> f32 {
+// The lowest mantissa bit of a texel: water may be drawn there (water.rs `WATER_FLAG`).
+const WATER_FLAG: u32 = 1u;
+
+struct WaterSurface {
+    // Bilinear surface height (drawn units).
+    z: f32,
+    // One of the four texels allows water, and the point is inside the image.
+    open: bool,
+};
+
+fn water_surface(pos: vec2<f32>) -> WaterSurface {
     let size = vec2<i32>(fx.water_size.xy);
-    let t = (pos - fx.water_rect.xy) / max(fx.water_rect.zw, vec2<f32>(1e-6)) * vec2<f32>(size) - vec2<f32>(0.5);
+    let uv = (pos - fx.water_rect.xy) / max(fx.water_rect.zw, vec2<f32>(1e-6));
+    let t = uv * vec2<f32>(size) - vec2<f32>(0.5);
     let i0 = floor(t);
     let f = t - i0;
     let i = vec2<i32>(i0);
     let lim = size - vec2<i32>(1);
-    let a = textureLoad(water_map, clamp(i, vec2<i32>(0), lim), 0).x;
-    let b = textureLoad(water_map, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), lim), 0).x;
-    let c = textureLoad(water_map, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), lim), 0).x;
-    let d = textureLoad(water_map, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), lim), 0).x;
-    let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    // No water outside the image.
-    let uv = (pos - fx.water_rect.xy) / max(fx.water_rect.zw, vec2<f32>(1e-6));
-    return select(0.0, max(v, 0.0), v2_inside(uv));
+    let a = bitcast<u32>(textureLoad(water_map, clamp(i, vec2<i32>(0), lim), 0).x);
+    let b = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), lim), 0).x);
+    let c = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), lim), 0).x);
+    let d = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), lim), 0).x);
+    let open = ((a | b | c | d) & WATER_FLAG) != 0u && v2_inside(uv);
+    let level = vec4<f32>(
+        bitcast<f32>(a & ~WATER_FLAG),
+        bitcast<f32>(b & ~WATER_FLAG),
+        bitcast<f32>(c & ~WATER_FLAG),
+        bitcast<f32>(d & ~WATER_FLAG)
+    );
+    return WaterSurface(mix(mix(level.x, level.y, f.x), mix(level.z, level.w, f.x), f.y), open);
+}
+
+// Water depth above the ground point `ground` (drawn units; 0 where no water is allowed).
+fn water_depth(ground: vec3<f32>) -> f32 {
+    let w = water_surface(ground.xy);
+    return select(0.0, max(w.z - ground.z, 0.0), w.open);
 }
 
 struct WaterOut {
@@ -30,11 +55,11 @@ struct WaterOut {
 
 @vertex
 fn vs_water(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> WaterOut {
-    let s = cdlod_surface(v, node);
-    let z = s.z + water_depth(s.xy);
+    let xy = cdlod_surface(v, node).xy;
+    let z = water_surface(xy).z;
     var out: WaterOut;
-    out.pos = vec3<f32>(s.xy, z);
-    out.clip = g.view_proj * vec4<f32>(s.xy, z, 1.0);
+    out.pos = vec3<f32>(xy, z);
+    out.clip = g.view_proj * vec4<f32>(xy, z, 1.0);
     return out;
 }
 
@@ -59,12 +84,27 @@ fn ripple_slope(p: vec2<f32>, l: f32, t: f32) -> vec2<f32> {
     return s;
 }
 
+// Test probe (FLAG_WATER_PROBE): 24 bits of the f32 height `z` as RGB, opaque, so the
+// premultiplied blend keeps them: bits 31 ... 8, or bits 23 ... 0 with FLAG_WATER_PROBE_LOW
+// (water.rs `probe_height` joins the two renders).
+fn water_probe(z: f32) -> vec4<f32> {
+    let bits = bitcast<u32>(z) << select(0u, 8u, v2_flag(FLAG_WATER_PROBE_LOW));
+    let rgb = vec3<u32>(bits >> 24u, (bits >> 16u) & 255u, (bits >> 8u) & 255u);
+    return vec4<f32>(vec3<f32>(rgb) / 255.0, 1.0);
+}
+
 @fragment
 fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let pos = in.pos;
-    let depth = water_depth(pos.xy);
+    // The terrain height the terrain pass samples here, not the coarse mesh height: the true
+    // terrain cuts the coast.
+    let ground = height_lod(pos.xy, lod_value(pos.xy));
+    let depth = water_depth(vec3<f32>(pos.xy, ground));
     if (depth < fx.water_absorb.w) {
         discard;
+    }
+    if (v2_flag(FLAG_WATER_PROBE)) {
+        return water_probe(pos.z);
     }
     var view: vec3<f32>;
     var dist: f32;
