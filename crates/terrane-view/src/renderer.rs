@@ -29,7 +29,8 @@ use terrane_core::region::Region;
 use thiserror::Error;
 
 use crate::camera::{Aabb, Camera, Projection, ViewParams};
-use crate::cdlod::{self, LodParams, NODE_TRIANGLES, Quadtree};
+use crate::cdlod::{self, LodParams, MeshDomain, NODE_TRIANGLES, Quadtree};
+use crate::globe::{GlobeCamera, GlobeMap, GlobeSettings, PoleRows};
 use crate::lighting::{GROUND_ALBEDO, LIGHT_MAP_CAP, LightMap, SkyLighting};
 use crate::pages::{
     DEFAULT_PAGE_PX, GUTTER, MAX_LEVELS, NodeRanges, PageError, PageId, TerrainLayout,
@@ -240,6 +241,9 @@ pub struct ViewSettings {
     pub lod_tint: bool,
     /// Display mode, overlays, water look and tiling preview (V2, [`crate::modes`]).
     pub display: DisplaySettings,
+    /// The Globe view's settings, read by [`ViewRenderer::render_globe`] (`None`: the flat
+    /// view; [`ViewRenderer::render`] always draws the flat view).
+    pub globe: Option<GlobeSettings>,
 }
 
 impl Default for ViewSettings {
@@ -258,6 +262,7 @@ impl Default for ViewSettings {
             clear: [0.07, 0.075, 0.086, 1.0],
             lod_tint: false,
             display: DisplaySettings::default(),
+            globe: None,
         }
     }
 }
@@ -284,6 +289,21 @@ pub struct FeatureStats {
     pub line_segments: u32,
     /// The mesh proxy has more triangles than the budget and is drawn as its box.
     pub mesh_as_box: bool,
+}
+
+/// Numbers of the last Globe view render.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GlobeStats {
+    /// Sphere radius (m).
+    pub radius_m: f64,
+    /// Relief factor used.
+    pub relief: f64,
+    /// The terrain is a 2:1 planet map.
+    pub planet_map: bool,
+    /// CDLOD nodes drawn.
+    pub nodes: u32,
+    /// CDLOD nodes of the sea shell.
+    pub sea_nodes: u32,
 }
 
 /// A colour texture to render into and show (egui image) or read back.
@@ -473,6 +493,8 @@ struct Globals {
     lit_rect: [f32; 4],
     flags: [u32; 4],
     screen: [f32; 4],
+    globe: [f32; 4],
+    globe_map: [f32; 4],
 }
 
 #[repr(C)]
@@ -541,6 +563,12 @@ pub struct ViewRenderer {
     generation: u64,
     /// Water, points, overlays, lines, mesh proxy, reference image, Flat 2D (bind group 1).
     features: FeaturePasses,
+    /// The pole heights of the Globe view.
+    poles: PoleRows,
+    /// The sea shell of the Globe view.
+    globe_sea: crate::globe_sea::GlobeSeaPass,
+    /// Numbers of the last render if it was a Globe view.
+    globe_stats: Option<GlobeStats>,
 }
 
 /// A sampled texture of the scene's bind groups, seen by both stages; `sample` overrides the
@@ -1024,18 +1052,15 @@ impl ViewRenderer {
         let lighting = SkyLighting::default();
         let sky_table = sky_table_texture(device, queue, &lighting);
         let sky_bg = sky_bind_group(device, &sky_bgl, &sky_ub, &sky_table);
-        let features = FeaturePasses::new(
+        let env = PipelineEnv {
             device,
-            queue,
-            feature_bgl,
-            &PipelineEnv {
-                device,
-                layout: &terrain_pl,
-                module: &terrain_sm,
-                format,
-                msaa: caps.msaa,
-            },
-        );
+            layout: &terrain_pl,
+            module: &terrain_sm,
+            format,
+            msaa: caps.msaa,
+        };
+        let features = FeaturePasses::new(device, queue, feature_bgl, &env);
+        let globe_sea = crate::globe_sea::GlobeSeaPass::new(device, &env);
         ViewRenderer {
             device: device.clone(),
             queue: queue.clone(),
@@ -1070,6 +1095,9 @@ impl ViewRenderer {
             stats: RenderStats::default(),
             generation: 0,
             features,
+            poles: PoleRows::default(),
+            globe_sea,
+            globe_stats: None,
         }
     }
 
@@ -1135,6 +1163,7 @@ impl ViewRenderer {
         self.table = vec![[-1, -1]; (tw * th) as usize];
         self.table_dirty = true;
         self.ranges = Some(NodeRanges::new(&layout));
+        self.poles = PoleRows::default();
         self.layout = Some(layout);
         self.terrain_bg = None;
         self.generation += 1;
@@ -1213,6 +1242,7 @@ impl ViewRenderer {
         if let Some(r) = self.ranges.as_mut() {
             r.update(page, texels);
         }
+        self.poles.update(layout, page, texels);
         let i = self.table_index(layout, page);
         if let Some(e) = self.table.get_mut(i) {
             e[0] = layer as i32;
@@ -1459,11 +1489,64 @@ impl ViewRenderer {
 
     /// The CDLOD selection the renderer would draw for this view (also used by tests).
     pub fn select(&self, view: &ViewParams, s: &ViewSettings) -> cdlod::Selection {
+        self.select_on(view, s, MeshDomain::Flat)
+    }
+
+    /// The CDLOD selection on a mesh domain.
+    pub fn select_on(
+        &self,
+        view: &ViewParams,
+        s: &ViewSettings,
+        domain: MeshDomain,
+    ) -> cdlod::Selection {
         let (Some(layout), Some(ranges)) = (&self.layout, &self.ranges) else {
             return cdlod::Selection::default();
         };
         let lod = self.lod_params(s);
-        Quadtree::new(layout, ranges).select(view, &lod, self.caps.triangle_budget)
+        Quadtree::new(layout, ranges).with_domain(domain).select(
+            view,
+            &lod,
+            self.caps.triangle_budget,
+        )
+    }
+
+    /// The lowest and the highest shown terrain height (0 ... 1 before any page).
+    fn height_span(&self) -> (f64, f64) {
+        self.ranges
+            .as_ref()
+            .and_then(|r| r.total())
+            .map_or((0.0, 1.0), |(a, b)| (f64::from(a), f64::from(b)))
+    }
+
+    /// The globe of the terrain for the settings `s` (relief from `s.globe`, Auto if unset;
+    /// the sea at `s.display.sea_level_m`), `None` without a terrain.
+    pub fn globe_map(&self, s: &ViewSettings) -> Option<GlobeMap> {
+        let layout = self.layout.as_ref()?;
+        let mut map = GlobeMap::of_layout(layout, 1.0, f64::from(s.display.sea_level_m));
+        let manual = s.globe.and_then(|g| g.relief);
+        map.relief = crate::globe::resolve_relief(map.radius(), manual, self.height_span());
+        Some(map)
+    }
+
+    /// The view of a globe camera and the globe it shows, `None` without a terrain.
+    pub fn globe_view(
+        &self,
+        cam: &GlobeCamera,
+        s: &ViewSettings,
+        size: [u32; 2],
+    ) -> Option<(ViewParams, GlobeMap)> {
+        let map = self.globe_map(s)?;
+        let r_max = map
+            .radius_at(self.height_span().1)
+            .max(map.sea_radius())
+            .max(map.radius());
+        let size = [size[0].max(1), size[1].max(1)];
+        Some((cam.view_params(size, &map, r_max), map))
+    }
+
+    /// Numbers of the last render if it was a Globe view.
+    pub fn globe_stats(&self) -> Option<GlobeStats> {
+        self.globe_stats
     }
 
     fn lod_params(&self, s: &ViewSettings) -> LodParams {
@@ -1568,9 +1651,44 @@ impl ViewRenderer {
         size: [u32; 2],
     ) {
         let size = [size[0].max(1), size[1].max(1)];
+        let view = cam.view_params(size, self.scene_bounds());
+        let flat =
+            (s.display.mode == DisplayMode::Flat2d).then(|| FlatView::from_camera(cam, size));
+        self.render_frame(&view, flat, None, s, target, size);
+    }
+
+    /// Renders the Globe view of `cam` into `target` (as [`ViewRenderer::render`]): the terrain
+    /// wrapped onto a sphere (`docs/dev/globe/design.md`). Without a terrain it draws the
+    /// empty flat view.
+    pub fn render_globe(
+        &mut self,
+        cam: &GlobeCamera,
+        s: &ViewSettings,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
+        match self.globe_view(cam, s, size) {
+            Some((view, map)) => {
+                let size = view.size;
+                self.render_frame(&view, None, Some(map), s, target, size);
+            }
+            None => self.render(&Camera::default(), s, target, size),
+        }
+    }
+
+    /// Renders one frame of `view`: the Flat 2D map with `flat`, the Globe view with `globe`,
+    /// else the 3D view.
+    fn render_frame(
+        &mut self,
+        view: &ViewParams,
+        flat: Option<FlatView>,
+        globe: Option<GlobeMap>,
+        s: &ViewSettings,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
         self.ensure_attachments(size);
-        let bounds = self.scene_bounds();
-        let view = cam.view_params(size, bounds);
+        let cam = &view.camera;
         let srgb_in_shader = if self.format.is_srgb() { 0.0 } else { 1.0 };
         let l = &self.lighting;
 
@@ -1624,8 +1742,10 @@ impl ViewRenderer {
         // Terrain.
         let mut instances: Vec<[u32; 4]> = Vec::new();
         let mut stats = RenderStats::default();
+        let mut sea_nodes: Vec<[u32; 4]> = Vec::new();
+        let domain = globe.map_or(MeshDomain::Flat, MeshDomain::Globe);
         if let Some(layout) = self.layout {
-            let sel = self.select(&view, s);
+            let sel = self.select_on(view, s, domain);
             instances = sel
                 .nodes
                 .iter()
@@ -1656,8 +1776,24 @@ impl ViewRenderer {
                 ..self.lod_params(s)
             };
             let origin = DVec3::new(layout.origin.x, layout.origin.y, 0.0);
-            let vp = crate::camera::to_f32_cols(&view.view_proj_relative(origin));
-            let eye = view.eye - origin;
+            // The globe frame has its origin at the globe centre: no terrain offset.
+            let scene_vp = match globe {
+                Some(_) => view.view_proj(),
+                None => view.view_proj_relative(origin),
+            };
+            let vp = crate::camera::to_f32_cols(&scene_vp);
+            let eye = match globe {
+                Some(_) => view.eye,
+                None => view.eye - origin,
+            };
+            let sun = match globe {
+                Some(_) => {
+                    let d = l.sun;
+                    let v = crate::globe::sun_following_view(view, d.azimuth_deg, d.elevation_deg);
+                    [v.x as f32, v.y as f32, v.z as f32]
+                }
+                None => l.sun_dir,
+            };
             let (a, b) = view.pixel_size_coeffs();
             let mut rows = [[0u32; 4]; 4];
             for lv in layout.levels() {
@@ -1702,7 +1838,7 @@ impl ViewRenderer {
                     (1.0 / layout.px).log2() as f32,
                 ],
                 level_rows: rows,
-                sun_dir: [l.sun_dir[0], l.sun_dir[1], l.sun_dir[2], 0.0],
+                sun_dir: [sun[0], sun[1], sun[2], 0.0],
                 sun_irr: [
                     l.sun_irradiance[0],
                     l.sun_irradiance[1],
@@ -1734,17 +1870,31 @@ impl ViewRenderer {
                     atm.mie_height as f32,
                     atm.mie_g as f32,
                 ],
-                fog: [s.fog_density, s.fog_falloff, s.fog_base, s.aerial],
+                // No height fog on the globe: it is a layer over a flat ground.
+                fog: [
+                    if globe.is_some() { 0.0 } else { s.fog_density },
+                    s.fog_falloff,
+                    s.fog_base,
+                    s.aerial,
+                ],
                 output: [s.exposure, srgb_in_shader, s.sky_scale, 0.0],
                 ao_rect: rect(&self.ao),
                 lit_rect: rect(&self.lit),
+                // The baked sun shadow is cast by the flat view's sun: not on the globe.
                 flags: [
                     u32::from(self.ao.present),
-                    u32::from(self.lit.present),
+                    u32::from(self.lit.present && globe.is_none()),
                     u32::from(self.colors.is_some()),
                     u32::from(s.lod_tint),
                 ],
                 screen: [1.0 / size[0] as f32, 1.0 / size[1] as f32, 0.0, 0.0],
+                globe: globe.map_or([0.0; 4], |m| {
+                    [m.radius() as f32, m.relief as f32, m.sea_m as f32, 1.0]
+                }),
+                globe_map: globe.map_or([0.0; 4], |m| {
+                    let [south, north] = self.poles.heights();
+                    [m.width_m as f32, m.height_m as f32, south, north]
+                }),
             };
             self.queue
                 .write_buffer(&self.globals_ub, 0, bytemuck::bytes_of(&gl));
@@ -1757,19 +1907,27 @@ impl ViewRenderer {
                     .write_buffer(&self.instance_vb, 0, bytemuck::cast_slice(&instances));
             }
             self.ensure_terrain_bg();
-            // V2: feature uniform, water nodes, points, lines, mesh proxy.
-            let flat =
-                (s.display.mode == DisplayMode::Flat2d).then(|| FlatView::from_camera(cam, size));
-            let nodes: Vec<([u32; 4], (DVec2, DVec2))> = match &self.ranges {
-                Some(ranges) => {
+            // V2: feature uniform, water nodes, points, lines, mesh proxy. The Globe view has
+            // its own sea (the sea shell below) and no mesh proxy (it is placed on the flat
+            // terrain).
+            let nodes: Vec<([u32; 4], (DVec2, DVec2))> = match (&self.ranges, globe) {
+                (Some(ranges), None) => {
                     let q = Quadtree::new(&layout, ranges);
                     instances
                         .iter()
                         .map(|n| (*n, q.footprint(n[0], n[1], n[2])))
                         .collect()
                 }
-                None => Vec::new(),
+                _ => Vec::new(),
             };
+            if let (Some(ranges), Some(map)) = (&self.ranges, globe) {
+                sea_nodes =
+                    crate::globe_sea::below_sea(ranges, layout.max_level(), &instances, map.sea_m);
+            }
+            let mut display = s.display;
+            if globe.is_some() {
+                display.mesh = false;
+            }
             let heights = self
                 .ranges
                 .as_ref()
@@ -1777,9 +1935,9 @@ impl ViewRenderer {
                 .unwrap_or((0.0, 1.0));
             let clear_lin = s.clear;
             let frame = crate::modes::Frame {
-                settings: &s.display,
+                settings: &display,
                 flat,
-                view_proj: view.view_proj_relative(origin),
+                view_proj: scene_vp,
                 origin: origin.truncate(),
                 extent: DVec2::new(layout.w as f64 * layout.px, layout.h as f64 * layout.px),
                 heights,
@@ -1791,8 +1949,17 @@ impl ViewRenderer {
             };
             self.features.prepare(&self.device, &self.queue, &frame);
         }
+        self.globe_sea
+            .prepare(&self.device, &self.queue, &sea_nodes);
+        self.globe_stats = globe.map(|m| GlobeStats {
+            radius_m: m.radius(),
+            relief: m.relief,
+            planet_map: m.is_planet_map(),
+            nodes: stats.nodes,
+            sea_nodes: sea_nodes.len() as u32,
+        });
         self.stats = stats;
-        let flat_mode = s.display.mode == DisplayMode::Flat2d;
+        let flat_mode = flat.is_some();
 
         let Some(att) = self.attachments.as_ref() else {
             return;
@@ -1837,7 +2004,8 @@ impl ViewRenderer {
                 multiview_mask: None,
             });
             let feature_bg = self.features.bind_group().filter(|_| self.layout.is_some());
-            if s.sky && !flat_mode {
+            // The Globe view shows the globe in space: the clear colour around it.
+            if s.sky && !flat_mode && globe.is_none() {
                 pass.set_pipeline(&self.sky_pipeline);
                 pass.set_bind_group(0, &self.sky_bg, &[]);
                 pass.draw(0..3, 0..1);
@@ -1854,6 +2022,12 @@ impl ViewRenderer {
                     pass.set_index_buffer(self.grid_ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..self.grid_index_count, 0, 0..instances.len() as u32);
                     self.features.water.draw(
+                        &mut pass,
+                        &self.grid_vb,
+                        &self.grid_ib,
+                        self.grid_index_count,
+                    );
+                    self.globe_sea.draw(
                         &mut pass,
                         &self.grid_vb,
                         &self.grid_ib,
@@ -1941,7 +2115,7 @@ mod tests {
     fn uniform_sizes_are_multiples_of_16() {
         assert_eq!(std::mem::size_of::<Globals>() % 16, 0);
         assert_eq!(std::mem::size_of::<SkyUniform>() % 16, 0);
-        assert_eq!(std::mem::size_of::<Globals>(), 416);
+        assert_eq!(std::mem::size_of::<Globals>(), 448);
     }
 
     #[test]

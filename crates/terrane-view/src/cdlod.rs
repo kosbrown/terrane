@@ -36,6 +36,12 @@
 //! footprint). A coarser texel near the node edge also takes in terrain outside the node, so the
 //! blended surface can go below or above the range of the node's own block.
 //!
+//! **Globe.** With [`MeshDomain::Globe`] the same tree covers the planet map: the mesh reaches
+//! the pixel edges (`[0, W] x [0, H]` in local metres, the date line and the poles), node boxes
+//! and LOD values come from the node's patch on the sphere ([`GlobeMap::patch_bounds`]), nodes
+//! behind the globe's horizon are culled, and the west and east edge nodes are neighbours across
+//! the date line (when the node grid meets it), so balance and morph flags hold there too.
+//!
 //! **Budget.** If the selection exceeds the triangle budget, `bias` grows in steps of 0.25 until
 //! it fits (or only the roots are left).
 
@@ -44,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 
 use crate::camera::{Aabb, ViewParams};
+use crate::globe::{GlobeMap, PatchBounds, behind_horizon};
 use crate::pages::{BLOCK_PX, NodeRanges, RangeSpan, TerrainLayout, union_range};
 
 /// Cells per node side.
@@ -124,11 +131,22 @@ pub struct Selection {
     pub triangles: u64,
 }
 
+/// Where the mesh is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum MeshDomain {
+    /// The flat terrain in world metres, between the first and the last pixel centre.
+    #[default]
+    Flat,
+    /// The Globe view: local metres from pixel edge to pixel edge, wrapped onto the sphere.
+    Globe(GlobeMap),
+}
+
 /// The CDLOD tree of a terrain layout.
 #[derive(Clone, Copy, Debug)]
 pub struct Quadtree<'a> {
     pub layout: &'a TerrainLayout,
     pub ranges: &'a NodeRanges,
+    pub domain: MeshDomain,
 }
 
 /// LOD bias added per try when a selection is over the triangle budget, in levels (a quarter
@@ -139,12 +157,32 @@ const MAX_EXTRA_BIAS_LEVELS: f64 = 40.0;
 
 impl<'a> Quadtree<'a> {
     pub fn new(layout: &'a TerrainLayout, ranges: &'a NodeRanges) -> Self {
-        Quadtree { layout, ranges }
+        Quadtree {
+            layout,
+            ranges,
+            domain: MeshDomain::Flat,
+        }
+    }
+
+    /// The same tree on another mesh domain.
+    pub fn with_domain(self, domain: MeshDomain) -> Self {
+        Quadtree { domain, ..self }
+    }
+
+    /// Level-0 cells of the mesh per side: between pixel centres on the flat terrain, between
+    /// pixel edges on the globe.
+    fn mesh_cells(&self) -> [u32; 2] {
+        let (w, h) = (self.layout.w, self.layout.h);
+        match self.domain {
+            MeshDomain::Flat => [w - 1, h - 1],
+            MeshDomain::Globe(_) => [w, h],
+        }
     }
 
     /// The root level: the first level whose one node covers the whole mesh.
     pub fn root_level(&self) -> u32 {
-        let span = (self.layout.w.max(self.layout.h) - 1) as u64;
+        let [cw, ch] = self.mesh_cells();
+        let span = u64::from(cw.max(ch));
         let mut l = 0u32;
         while (GRID as u64) << l < span {
             l += 1;
@@ -159,14 +197,21 @@ impl<'a> Quadtree<'a> {
 
     /// Number of nodes of level `l` per side that touch the mesh.
     pub fn nodes_in_level(&self, l: u32) -> [u32; 2] {
-        let n = |s: u32| ((s - 1) as u64).div_ceil((GRID as u64) << l).max(1) as u32;
-        [n(self.layout.w), n(self.layout.h)]
+        let n = |cells: u32| u64::from(cells).div_ceil((GRID as u64) << l).max(1) as u32;
+        let [cw, ch] = self.mesh_cells();
+        [n(cw), n(ch)]
     }
 
-    /// The world footprint of a node (clamped to the mesh).
+    /// The footprint of a node, clamped to the mesh: world metres on the flat terrain, local
+    /// metres on the globe.
     pub fn footprint(&self, level: u32, x: u32, y: u32) -> (DVec2, DVec2) {
         let l = self.layout;
-        let m = l.mesh_rect();
+        let m = match self.domain {
+            MeshDomain::Flat => l.mesh_rect(),
+            MeshDomain::Globe(g) => {
+                terrane_core::region::DRect::new(DVec2::ZERO, DVec2::new(g.width_m, g.height_m))
+            }
+        };
         let step = (GRID as f64) * l.px * f64::from(1u32 << level.min(31));
         let a = m.min + DVec2::new(x as f64 * step, y as f64 * step);
         let b = a + DVec2::splat(step);
@@ -184,6 +229,9 @@ impl<'a> Quadtree<'a> {
         x: u32,
         y: u32,
     ) -> Option<Aabb> {
+        if let MeshDomain::Globe(map) = self.domain {
+            return self.globe_patch(&map, level, x, y).map(|p| p.aabb);
+        }
         let mut range = Some(self.ranges.span_range(RangeSpan::Subtree, level, x, y)?);
         // The shader blends page levels floor(D) and floor(D) + 1 (clamped to the last level).
         let (_, max_lod) = self.lod_range(view, lod, level, x, y);
@@ -201,8 +249,43 @@ impl<'a> Quadtree<'a> {
         ))
     }
 
-    /// The smallest LOD value on a node's footprint (at a corner).
+    /// The bounds of a node's patch on the globe. Its heights are those of its subtree and of
+    /// every coarser block above it: the shader may blend any coarser page level in, and near
+    /// the date line and the poles it reads heights from the other side of the node.
+    fn globe_patch(&self, map: &GlobeMap, level: u32, x: u32, y: u32) -> Option<PatchBounds> {
+        let mut range = Some(self.ranges.span_range(RangeSpan::Subtree, level, x, y)?);
+        for coarser in level + 1..=self.layout.max_level().max(level) {
+            let up = (coarser - level).min(31);
+            range = union_range(range, self.ranges.range(coarser, x >> up, y >> up));
+        }
+        let (lo, hi) = range?;
+        let (a, b) = self.footprint(level, x, y);
+        Some(map.patch_bounds(a, b, f64::from(lo), f64::from(hi)))
+    }
+
+    /// True if a node cannot be seen: outside the view, or behind the globe's horizon.
+    fn hidden(&self, view: &ViewParams, b: &Aabb, level: u32, x: u32, y: u32) -> bool {
+        if view.culls(b) {
+            return true;
+        }
+        let MeshDomain::Globe(map) = self.domain else {
+            return false;
+        };
+        let lowest = self.ranges.total().map_or(0.0, |(lo, _)| f64::from(lo));
+        self.globe_patch(&map, level, x, y)
+            .is_some_and(|p| behind_horizon(view, map.radius_at(lowest), p.center, p.radius))
+    }
+
+    /// The smallest LOD value on a node's footprint: at a corner on the flat terrain, at the
+    /// nearest point of the patch's bounding sphere on the globe.
     pub fn min_lod(&self, view: &ViewParams, lod: &LodParams, level: u32, x: u32, y: u32) -> f64 {
+        if let MeshDomain::Globe(map) = self.domain {
+            let Some(p) = self.globe_patch(&map, level, x, y) else {
+                return f64::INFINITY;
+            };
+            let depth = (view.depth_of(p.center) - p.radius).max(view.near);
+            return view.pixel_size_at_depth(depth).max(1e-12).log2() + lod.offset(self.layout.px);
+        }
         self.lod_range(view, lod, level, x, y).0
     }
 
@@ -248,7 +331,7 @@ impl<'a> Quadtree<'a> {
             let Some(b) = self.node_box(view, lod, l, x, y) else {
                 continue;
             };
-            if view.culls(&b) {
+            if self.hidden(view, &b, l, x, y) {
                 continue;
             }
             if l <= self.leaf_level() || self.min_lod(view, lod, l, x, y) >= l as f64 {
@@ -326,7 +409,7 @@ impl<'a> Quadtree<'a> {
             if !leaves.contains(&(l, x, y)) {
                 continue;
             }
-            for (nx, ny) in neighbours(x, y) {
+            for (nx, ny) in self.neighbours(l, x, y) {
                 let (Some(nx), Some(ny)) = (nx, ny) else {
                     continue;
                 };
@@ -357,13 +440,8 @@ impl<'a> Quadtree<'a> {
     /// Edge flags of a leaf.
     fn flags(&self, leaves: &HashSet<(u32, u32, u32)>, l: u32, x: u32, y: u32) -> u32 {
         let mut f = 0;
-        let dirs = [
-            (edge::W, x.checked_sub(1), Some(y)),
-            (edge::E, Some(x + 1), Some(y)),
-            (edge::S, Some(x), y.checked_sub(1)),
-            (edge::N, Some(x), Some(y + 1)),
-        ];
-        for (bit, nx, ny) in dirs {
+        let bits = [edge::W, edge::E, edge::S, edge::N];
+        for (bit, (nx, ny)) in bits.into_iter().zip(self.neighbours(l, x, y)) {
             let (Some(nx), Some(ny)) = (nx, ny) else {
                 continue;
             };
@@ -385,6 +463,27 @@ impl<'a> Quadtree<'a> {
             }
         }
         f
+    }
+}
+
+impl Quadtree<'_> {
+    /// The four edge neighbours (W, E, S, N) of node `(l, x, y)`. On the globe the first and
+    /// the last column are neighbours across the date line when the level's node grid ends
+    /// exactly on it.
+    fn neighbours(&self, l: u32, x: u32, y: u32) -> [(Option<u32>, Option<u32>); 4] {
+        let mut n = neighbours(x, y);
+        let wraps = matches!(self.domain, MeshDomain::Globe(_))
+            && u64::from(self.layout.w).is_multiple_of(u64::from(GRID) << l);
+        if wraps {
+            let columns = self.nodes_in_level(l)[0];
+            if x == 0 {
+                n[0].0 = Some(columns - 1);
+            }
+            if x + 1 == columns {
+                n[1].0 = Some(0);
+            }
+        }
+        n
     }
 }
 
@@ -555,6 +654,137 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A 2,048 x 1,024 planet map (pixel 4 m) of rolling hills and its globe (relief 1).
+    fn planet() -> (Fx, GlobeMap) {
+        let layout =
+            TerrainLayout::new(Region::on_grid(4.0, 0, 0, 2048, 1024), 256, 16384).expect("layout");
+        let f = Field::from_fn(FieldKind::Height, layout.region(), |x, y, _| {
+            ((x as f32 * 0.05).sin() + (y as f32 * 0.03).cos()) * 50.0 + 100.0
+        });
+        let lv = TerrainLevels::build(&layout, &f).expect("levels");
+        let mut ranges = NodeRanges::new(&layout);
+        for id in layout.page_ids() {
+            ranges.update(id, &lv.page(id).expect("page"));
+        }
+        let map = GlobeMap::of_layout(&layout, 1.0, 0.0);
+        let fx = Fx {
+            layout,
+            ranges,
+            pages: HashMap::new(),
+        };
+        (fx, map)
+    }
+
+    fn globe_view(map: &GlobeMap, lon_deg: f64, distance_r: f64) -> ViewParams {
+        let cam = crate::globe::GlobeCamera {
+            lon_deg,
+            lat_deg: 10.0,
+            distance_r,
+            projection: Projection::Perspective,
+            ..crate::globe::GlobeCamera::default()
+        };
+        cam.view_params([640, 400], map, map.radius_at(200.0))
+    }
+
+    #[test]
+    fn the_globe_mesh_reaches_the_date_line_and_the_poles() {
+        let (fx, map) = planet();
+        let q = Quadtree::new(&fx.layout, &fx.ranges).with_domain(MeshDomain::Globe(map));
+        let root = q.root_level();
+        assert_eq!(q.nodes_in_level(root), [1, 1]);
+        assert_eq!(
+            q.footprint(root, 0, 0),
+            (DVec2::ZERO, DVec2::new(8192.0, 4096.0))
+        );
+        // The flat tree of the same layout ends at the last pixel centre.
+        let flat = Quadtree::new(&fx.layout, &fx.ranges);
+        assert_eq!(flat.footprint(root, 0, 0).1, DVec2::new(8190.0, 4094.0));
+    }
+
+    #[test]
+    fn the_far_side_of_the_globe_is_not_selected() {
+        let (fx, map) = planet();
+        let q = Quadtree::new(&fx.layout, &fx.ranges).with_domain(MeshDomain::Globe(map));
+        let v = globe_view(&map, 0.0, 3.0);
+        let sel = q.select_with_bias(&v, &lod());
+        assert!(!sel.is_empty());
+        assert_balanced(&sel, &q);
+        for n in &sel {
+            let (a, b) = q.footprint(n.level, n.x, n.y);
+            let (lon_a, lat_a) = map.lon_lat(DVec2::new(a.x, a.y));
+            let (lon_b, lat_b) = map.lon_lat(DVec2::new(b.x.min(map.width_m - 1e-6), b.y));
+            // The view looks at longitude 0: nodes wholly beyond +-100 degrees (away from the
+            // poles, where the patch bounds are loose) are behind the horizon.
+            let far = lon_a.to_degrees() > 100.0 || lon_b.to_degrees() < -100.0;
+            let tropic = lat_a.to_degrees() > -40.0 && lat_b.to_degrees() < 40.0;
+            assert!(!(far && tropic), "{n:?} on the far side");
+        }
+        // Finer nodes are nearer the view centre (longitude 0, latitude 10).
+        let centre = crate::globe::unit_of(0.0, 10f64.to_radians());
+        let hist = level_histogram(&sel);
+        assert!(hist.len() >= 2, "several levels: {hist:?}");
+        let mean_angle = |l: u32| {
+            let a: Vec<f64> = sel
+                .iter()
+                .filter(|n| n.level == l)
+                .map(|n| {
+                    let (a, b) = q.footprint(n.level, n.x, n.y);
+                    map.unit((a + b) * 0.5).angle_between(centre)
+                })
+                .collect();
+            a.iter().sum::<f64>() / a.len() as f64
+        };
+        let (lo, hi) = (hist.keys().min().copied(), hist.keys().max().copied());
+        assert!(mean_angle(lo.expect("levels")) < mean_angle(hi.expect("levels")));
+    }
+
+    #[test]
+    fn nodes_across_the_date_line_are_balanced_and_flagged() {
+        let (fx, map) = planet();
+        let q = Quadtree::new(&fx.layout, &fx.ranges).with_domain(MeshDomain::Globe(map));
+        let mut transitions = 0;
+        // Views 60 to 80 degrees off the date line, where the levels change along it; coarse
+        // cells (24 px) so that the views have several levels.
+        let coarse = LodParams {
+            target_px: 24.0,
+            ..lod()
+        };
+        for (lon, dist) in [(100.0, 1.3), (110.0, 1.6), (-115.0, 1.3)] {
+            let sel = q.select_with_bias(&globe_view(&map, lon, dist), &coarse);
+            let columns = |n: &Node| q.nodes_in_level(n.level)[0];
+            let west: Vec<&Node> = sel.iter().filter(|n| n.x == 0).collect();
+            let east: Vec<&Node> = sel.iter().filter(|n| n.x + 1 == columns(n)).collect();
+            assert!(
+                !west.is_empty() && !east.is_empty(),
+                "lon {lon}: both sides drawn"
+            );
+            for w in &west {
+                for e in &east {
+                    let (w0, w1) = q.footprint(w.level, w.x, w.y);
+                    let (e0, e1) = q.footprint(e.level, e.x, e.y);
+                    if w0.y.max(e0.y) >= w1.y.min(e1.y) {
+                        continue;
+                    }
+                    assert!(w.level.abs_diff(e.level) <= 1, "{w:?} across from {e:?}");
+                    if e.level == w.level + 1 {
+                        assert!(w.flags & edge::W != 0, "{w:?} {e:?}");
+                        assert!(e.flags & (edge::E << edge::FINER_SHIFT) != 0, "{w:?} {e:?}");
+                        transitions += 1;
+                    }
+                    if w.level == e.level + 1 {
+                        assert!(e.flags & edge::E != 0, "{w:?} {e:?}");
+                        assert!(w.flags & (edge::W << edge::FINER_SHIFT) != 0, "{w:?} {e:?}");
+                        transitions += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            transitions > 0,
+            "the views have level changes on the date line"
+        );
     }
 
     #[test]

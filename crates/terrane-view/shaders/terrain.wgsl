@@ -43,6 +43,11 @@ struct Globals {
     flags: vec4<u32>,
     // x, y = 1 / image size; z, w unused
     screen: vec4<f32>,
+    // Globe view (globe.wgsl): x = sphere radius R (m), y = relief k, z = sea height (m),
+    // w = 1 in the Globe view, 0 in the flat view
+    globe: vec4<f32>,
+    // x = map width W (m), y = map height H (m), z = south pole height, w = north pole height
+    globe_map: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -134,11 +139,11 @@ fn height_lod(pos: vec2<f32>, d: f32) -> f32 {
     let l0 = u32(floor(dl));
     let l1 = min(l0 + 1u, u32(g.levels.y));
     let f = dl - floor(dl);
-    let h0 = height_from(l0, pos);
+    let h0 = surface_height(l0, pos);
     if (f <= 0.0 || l1 == l0) {
         return h0;
     }
-    return mix(h0, height_from(l1, pos), f);
+    return mix(h0, surface_height(l1, pos), f);
 }
 
 fn pixel_size(p: vec3<f32>) -> f32 {
@@ -147,10 +152,16 @@ fn pixel_size(p: vec3<f32>) -> f32 {
 }
 
 fn lod_value(xy: vec2<f32>) -> f32 {
+    if (globe_on()) {
+        return globe_lod_value(xy);
+    }
     return log2(max(pixel_size(vec3<f32>(xy, g.lod.w)), 1e-12)) + g.lod.z;
 }
 
 fn mesh_pos(k: vec2<u32>, l: u32) -> vec2<f32> {
+    if (globe_on()) {
+        return globe_mesh_pos(k, l);
+    }
     let px = g.terrain.x;
     let fine = vec2<f32>(k << vec2<u32>(l));
     let hi = vec2<f32>(g.terrain.y - 0.5, g.terrain.z - 0.5) * px;
@@ -208,7 +219,7 @@ fn vs_main(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> VsOut {
     let s = cdlod_surface(v, node);
     var out: VsOut;
     out.pos = s;
-    out.clip = g.view_proj * vec4<f32>(s, 1.0);
+    out.clip = g.view_proj * vec4<f32>(scene_point(s.xy, s.z), 1.0);
     out.level = node.x;
     out.cell = vec2<f32>(v.xy);
     return out;
@@ -244,7 +255,7 @@ struct Aerial {
 fn aerial(cam_alt: f32, view: vec3<f32>, d: f32) -> Aerial {
     let ir = layer_integral(cam_alt, view.z, d, g.atmo_r.w);
     let im = layer_integral(cam_alt, view.z, d, g.atmo_m.z);
-    let mu = dot(view, g.sun_dir.xyz);
+    let mu = dot(view, shade_sun());
     let pr = rayleigh_phase(mu);
     let pm = hg_phase(mu, g.atmo_m.w);
     let tau = g.atmo_r.xyz * ir + vec3<f32>(g.atmo_m.y * im);
@@ -320,16 +331,22 @@ fn albedo_at(l: u32, pos: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32> {
     let pos = in.pos;
-    let ps = pixel_size(pos);
+    // The drawn position: pos in the flat view, the point on the sphere in the Globe view,
+    // which shades in the local frame of the point (globe.wgsl).
+    let world = scene_point(pos.xy, pos.z);
+    let ps = pixel_size(world);
     let pixel_level = log2(max(ps, 1e-12)) + g.levels.w;
     let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
     // Per-pixel normal from the page level matching the projected pixel size.
     let d = level_px(nl);
-    let hx0 = height_from(nl, pos.xy - vec2<f32>(d, 0.0));
-    let hx1 = height_from(nl, pos.xy + vec2<f32>(d, 0.0));
-    let hy0 = height_from(nl, pos.xy - vec2<f32>(0.0, d));
-    let hy1 = height_from(nl, pos.xy + vec2<f32>(0.0, d));
-    let n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
+    let hx0 = surface_height(nl, pos.xy - vec2<f32>(d, 0.0));
+    let hx1 = surface_height(nl, pos.xy + vec2<f32>(d, 0.0));
+    let hy0 = surface_height(nl, pos.xy - vec2<f32>(0.0, d));
+    let hy1 = surface_height(nl, pos.xy + vec2<f32>(0.0, d));
+    var n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
+    if (globe_on()) {
+        n = globe_begin_shading(pos.xy, vec2<f32>(hx1 - hx0, hy1 - hy0) / (2.0 * d));
+    }
 
     var ao = 1.0;
     if (g.flags.x != 0u) {
@@ -358,28 +375,37 @@ fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32
         let t = f32(in.level % 6u) / 6.0;
         albedo = mix(albedo, vec3<f32>(0.5 + 0.5 * cos(6.283 * t), 0.5 + 0.5 * cos(6.283 * (t + 0.33)), 0.5 + 0.5 * cos(6.283 * (t + 0.67))), 0.6);
     }
-    let ndl = max(dot(shade_n, g.sun_dir.xyz), 0.0);
+    let ndl = max(dot(shade_n, shade_sun()), 0.0);
     let direct = g.sun_irr.xyz * ndl * shade_lit;
     let up = 0.5 + 0.5 * shade_n.z;
-    let ambient = (g.sky_irr.xyz * up * g.output.z + g.ground_irr.xyz * (1.0 - up)) * shade_ao;
+    var ambient = (g.sky_irr.xyz * up * g.output.z + g.ground_irr.xyz * (1.0 - up)) * shade_ao;
+    if (globe_on()) {
+        ambient = ambient * globe_night_light();
+    }
     var col = albedo / PI * (direct + ambient);
 
     // Aerial perspective along the view ray (closed form) and exponential height fog.
     var view: vec3<f32>;
     var dist: f32;
     if (g.eye.w > 0.5) {
-        let v = pos - g.eye.xyz;
+        let v = world - g.eye.xyz;
         dist = length(v);
         view = v / max(dist, 1e-6);
     } else {
         // Orthographic: the eye is virtual; the haze grows from the near plane (the front of
         // the scene).
         view = g.forward.xyz;
-        dist = max(dot(pos - g.eye.xyz, view) - g.forward.w, 0.0);
+        dist = max(dot(world - g.eye.xyz, view) - g.forward.w, 0.0);
     }
-    let cam = pos - view * dist;
+    let cam = world - view * dist;
     if (g.fog.w > 0.0) {
-        let a = aerial(cam.z, view, dist * g.fog.w);
+        var cam_alt = cam.z;
+        var air_view = view;
+        if (globe_on()) {
+            cam_alt = globe_altitude(cam);
+            air_view = globe_to_local(view);
+        }
+        let a = aerial(cam_alt, air_view, dist * g.fog.w);
         col = col * a.t + a.inscatter;
     }
     if (g.fog.x > 0.0) {

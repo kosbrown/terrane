@@ -17,7 +17,7 @@ fn vs_line(@location(0) p: vec4<f32>, @location(1) color: vec4<f32>) -> LineOut 
     if (p.w > 0.5) {
         z = height_lod(p.xy, lod_value(p.xy)) + p.z;
     }
-    let w = vec3<f32>(p.xy, z);
+    let w = scene_point(p.xy, z);
     // Depth two pixels closer to the camera: lines on the ground are not cut by it (never in
     // front of the near plane).
     let c0 = fx.view_proj * vec4<f32>(w, 1.0);
@@ -28,6 +28,11 @@ fn vs_line(@location(0) p: vec4<f32>, @location(1) color: vec4<f32>) -> LineOut 
     }
     var out: LineOut;
     out.clip = vec4<f32>(c0.xy, depth * c0.w, c0.w);
+    if (globe_on() && p.w <= 0.5) {
+        // Tool gizmos are placed in flat world metres: not drawn on the globe (outside the
+        // clip volume).
+        out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    }
     out.color = color;
     return out;
 }

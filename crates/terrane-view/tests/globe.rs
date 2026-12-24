@@ -1,0 +1,282 @@
+//! Headless renders of the Globe view (`docs/dev/globe/design.md`) on the machine's Vulkan
+//! adapter. Run with `cargo test -p terrane-view --test globe -- --test-threads=1`.
+//!
+//! The terrain is a 512 x 256 planet map made of smooth waves of longitude and latitude, so it
+//! is continuous across the date line; about half of it is under the sea. Goldens live in
+//! `tests/golden/globe` ([`GoldenSet::Globe`]). `TERRANE_GLOBE_SHOTS=<dir>` writes every render
+//! of this file as a PNG.
+
+mod common;
+
+use std::f64::consts::{PI, TAU};
+use std::time::Instant;
+
+use glam::DVec2;
+use terrane_core::field::{Field, FieldKind};
+use terrane_core::region::Region;
+use terrane_view::camera::Projection;
+use terrane_view::globe::{GlobeCamera, GlobeSettings, pick};
+use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+
+use common::{FORMAT, GoldenSet, Gpu, SIZE, gpu, iso, render, renderer_with};
+
+/// Planet map size in pixels (2:1) and pixel size in metres.
+const MAP_PX: [u32; 2] = [512, 256];
+const PIXEL_M: f64 = 100.0;
+/// Pixels inside this fraction of the globe outline must show the globe, not the background.
+const DISC_FRACTION: f64 = 0.97;
+
+/// The planet: waves of longitude and latitude (continuous across the date line and equal along
+/// each pole row), heights about -900 ... +900 m around a sea at 0 m.
+fn planet() -> Field {
+    let region = Region::on_grid(PIXEL_M, 0, 0, MAP_PX[0], MAP_PX[1]);
+    let mut f = Field::new(FieldKind::Height, region);
+    for y in 0..MAP_PX[1] {
+        for x in 0..MAP_PX[0] {
+            let lon = (f64::from(x) + 0.5) / f64::from(MAP_PX[0]) * TAU - PI;
+            let lat = (f64::from(y) + 0.5) / f64::from(MAP_PX[1]) * PI - PI / 2.0;
+            let h = 600.0 * (3.0 * lon).sin() * lat.cos()
+                + 300.0 * (2.0 * lat).sin() * (lon + 1.0).cos()
+                + 150.0 * (7.0 * lon + 2.0 * lat).sin() * lat.cos();
+            f.set(x, y, 0, h as f32);
+        }
+    }
+    f
+}
+
+fn globe_renderer(g: &Gpu) -> ViewRenderer {
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(128)
+    };
+    let mut r = renderer_with(g, caps);
+    r.set_terrain_field(&planet()).expect("terrain");
+    r
+}
+
+fn settings() -> ViewSettings {
+    ViewSettings {
+        globe: Some(GlobeSettings::default()),
+        ..ViewSettings::default()
+    }
+}
+
+/// A framed camera over `(lon, lat)` in degrees.
+fn camera(projection: Projection, lon_deg: f64, lat_deg: f64) -> GlobeCamera {
+    let mut c = GlobeCamera {
+        projection,
+        lon_deg,
+        lat_deg,
+        ..GlobeCamera::default()
+    };
+    c.frame(1.05, f64::from(SIZE[0]) / f64::from(SIZE[1]));
+    c
+}
+
+fn render_globe(g: &Gpu, r: &mut ViewRenderer, cam: &GlobeCamera, name: &str) -> Vec<u8> {
+    let t = OffscreenTarget::new(&g.device, FORMAT, SIZE);
+    r.render_globe(cam, &settings(), &t.view, t.size);
+    let px = t.read_rgba8(&g.device, &g.queue).expect("readback");
+    if let Ok(dir) = std::env::var("TERRANE_GLOBE_SHOTS") {
+        let _ = std::fs::create_dir_all(&dir);
+        let png = terrane_testkit::images::encode_png(SIZE[0], SIZE[1], 4, &px).expect("png");
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.png")), png);
+    }
+    px
+}
+
+fn pixel(px: &[u8], x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * SIZE[0] + x) * 4) as usize;
+    [px[i], px[i + 1], px[i + 2], px[i + 3]]
+}
+
+/// The clear colour as the target stores it (sRGB bytes of the linear clear colour).
+fn background(px: &[u8]) -> [u8; 4] {
+    pixel(px, 0, 0)
+}
+
+/// The globe outline on screen: centre and radius in pixels of the sea sphere.
+fn outline(r: &ViewRenderer, cam: &GlobeCamera) -> (DVec2, f64) {
+    let (view, map) = r.globe_view(cam, &settings(), SIZE).expect("globe view");
+    let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+    let radius = map.radius().min(map.sea_radius());
+    let d = view.eye.length();
+    let px = match cam.projection {
+        Projection::Orthographic => radius / view.pixel_size_at_depth(d),
+        Projection::Perspective => {
+            let angle = (radius / d).asin();
+            angle.tan() / (0.5 * cam.fov_y_deg.to_radians()).tan() * 0.5 * f64::from(SIZE[1])
+        }
+    };
+    (centre, px)
+}
+
+/// Pixels inside [`DISC_FRACTION`] of the outline that show the background.
+fn holes(px: &[u8], centre: DVec2, radius: f64) -> usize {
+    let bg = background(px);
+    let mut n = 0;
+    for y in 0..SIZE[1] {
+        for x in 0..SIZE[0] {
+            let p = DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            if p.distance(centre) < DISC_FRACTION * radius && pixel(px, x, y) == bg {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn the_globe_has_no_hole_from_any_side() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let sides = [
+        ("lon0", 0.0, 0.0),
+        ("lon90", 90.0, 0.0),
+        ("date_line", 180.0, 0.0),
+        ("lon-90", -90.0, 0.0),
+        ("north_pole", 0.0, 90.0),
+        ("south_pole", 30.0, -90.0),
+    ];
+    for projection in [Projection::Orthographic, Projection::Perspective] {
+        for (name, lon, lat) in sides {
+            let cam = camera(projection, lon, lat);
+            let px = render_globe(&g, &mut r, &cam, &format!("{name}_{projection:?}"));
+            let (centre, radius) = outline(&r, &cam);
+            assert!(radius > 40.0, "{name}: the globe is {radius} px");
+            assert_eq!(holes(&px, centre, radius), 0, "{name} {projection:?}");
+            assert_eq!(
+                background(&px),
+                pixel(&px, SIZE[0] - 1, SIZE[1] - 1),
+                "{name}"
+            );
+            let stats = r.globe_stats().expect("globe stats");
+            assert!(stats.planet_map && stats.nodes > 0, "{stats:?}");
+            assert!(stats.sea_nodes > 0, "{name}: the sea is drawn ({stats:?})");
+        }
+    }
+}
+
+#[test]
+fn the_flat_view_is_the_same_before_and_after_a_globe_render() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let cam = iso(&r);
+    let before = render(&g, &mut r, &cam, &settings());
+    render_globe(
+        &g,
+        &mut r,
+        &camera(Projection::Orthographic, 0.0, 20.0),
+        "between",
+    );
+    let after = render(&g, &mut r, &cam, &ViewSettings::default());
+    assert!(before == after, "the flat render changed");
+    assert!(
+        r.globe_stats().is_none(),
+        "no globe stats after a flat render"
+    );
+}
+
+#[test]
+fn colour_pages_keep_their_place_on_the_globe() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    // West half red, east half blue.
+    let layout = *r.layout().expect("layout");
+    for l in layout.levels() {
+        let reg = layout.level_region(l);
+        let mut rgba = Vec::with_capacity((reg.w * reg.h * 4) as usize);
+        for _ in 0..reg.h {
+            for x in 0..reg.w {
+                let west = x < reg.w / 2;
+                rgba.extend_from_slice(&if west {
+                    [220, 40, 40, 255]
+                } else {
+                    [40, 40, 220, 255]
+                });
+            }
+        }
+        for id in layout.pages_of_level(l) {
+            let page = layout.extract_page(id, &reg, &rgba, 4).expect("page");
+            assert!(r.set_color_page(id, &page).expect("upload"));
+        }
+    }
+    let red_minus_blue = |px: &[u8]| {
+        px.chunks(4)
+            .map(|p| f64::from(p[0]) - f64::from(p[2]))
+            .sum::<f64>()
+    };
+    let west = render_globe(
+        &g,
+        &mut r,
+        &camera(Projection::Orthographic, -90.0, 0.0),
+        "west",
+    );
+    let east = render_globe(
+        &g,
+        &mut r,
+        &camera(Projection::Orthographic, 90.0, 0.0),
+        "east",
+    );
+    assert!(red_minus_blue(&west) > 0.0, "the west hemisphere is red");
+    assert!(red_minus_blue(&east) < 0.0, "the east hemisphere is blue");
+}
+
+#[test]
+fn picking_the_view_centre_finds_the_camera_point() {
+    let g = gpu();
+    let r = globe_renderer(&g);
+    let f = planet();
+    for (lon, lat) in [(0.0, 0.0), (135.0, 40.0), (-170.0, -60.0)] {
+        let cam = camera(Projection::Perspective, lon, lat);
+        let (view, map) = r.globe_view(&cam, &settings(), SIZE).expect("view");
+        let height_at = |xy: DVec2| {
+            let (x, y) = ((xy.x / PIXEL_M) as i64, (xy.y / PIXEL_M) as i64);
+            f64::from(f.get_clamped(x, y, 0))
+        };
+        let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+        let (xy, _) = pick(&view, &map, centre, 0.0, height_at).expect("hit");
+        let (plon, plat) = map.lon_lat(xy);
+        let dlon = (plon.to_degrees() - lon + 540.0).rem_euclid(360.0) - 180.0;
+        assert!(dlon.abs() < 1.0, "lon {lon}: {}", plon.to_degrees());
+        assert!((plat.to_degrees() - lat).abs() < 1.0, "lat {lat}");
+    }
+}
+
+#[test]
+fn globe_goldens() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let shots = [
+        (
+            "ortho_lon30_lat20",
+            camera(Projection::Orthographic, 30.0, 20.0),
+        ),
+        (
+            "persp_date_line",
+            camera(Projection::Perspective, 180.0, 35.0),
+        ),
+    ];
+    for (name, cam) in shots {
+        let px = render_globe(&g, &mut r, &cam, name);
+        common::check_golden(&g, GoldenSet::Globe, name, &px);
+    }
+}
+
+#[test]
+fn a_globe_frame_is_quick() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let cam = camera(Projection::Perspective, 20.0, 30.0);
+    render_globe(&g, &mut r, &cam, "warm_up");
+    let t = Instant::now();
+    const FRAMES: u32 = 3;
+    for _ in 0..FRAMES {
+        render_globe(&g, &mut r, &cam, "timed");
+    }
+    let ms = t.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES);
+    println!("globe frame: {ms:.1} ms, {:?}", r.stats());
+    // A loose bound for the software adapter: the globe draws about as many nodes as the flat
+    // view.
+    assert!(r.stats().triangles <= r.caps().triangle_budget.max(1) * 2);
+}

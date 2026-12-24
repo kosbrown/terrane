@@ -100,7 +100,7 @@ fn topo_land_tint(t: f32) -> vec3<f32> {
 // The Map Sheet's soft hillshade: three lights 60 degrees apart around the sun's azimuth at
 // 45 degrees elevation, weights 1/4, 1/2, 1/4, scaled so flat ground is 1.
 fn topo_hillshade(n: vec3<f32>) -> f32 {
-    let a = normalize(g.sun_dir.xy + vec2<f32>(1e-9, 0.0));
+    let a = normalize(shade_sun().xy + vec2<f32>(1e-9, 0.0));
     let c = TOPO_LIGHT_SPREAD_COS;
     let s = TOPO_LIGHT_SPREAD_SIN;
     let left = vec2<f32>(a.x * c - a.y * s, a.x * s + a.y * c);

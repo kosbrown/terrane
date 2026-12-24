@@ -167,6 +167,8 @@ pub enum GoldenSet {
     /// The feature goldens (`tests/golden/v2`); `TERRANE_V2_SHOTS=<dir>` also writes every
     /// golden render as `<dir>/m2-V2-<name>.png`.
     V2,
+    /// The Globe view goldens (`tests/golden/globe`); not flat renders, so no flat hash.
+    Globe,
 }
 
 impl GoldenSet {
@@ -174,6 +176,7 @@ impl GoldenSet {
         match self {
             GoldenSet::V1 => "tests/golden",
             GoldenSet::V2 => "tests/golden/v2",
+            GoldenSet::Globe => "tests/golden/globe",
         }
     }
 
@@ -244,7 +247,9 @@ pub fn check_golden(g: &Gpu, set: GoldenSet, name: &str, px: &[u8]) -> bool {
         );
     }
     println!("golden {name}: match (max difference {max}/255)");
-    check_flat_hash(set, name, px);
+    if set != GoldenSet::Globe {
+        check_flat_hash(set, name, px);
+    }
     true
 }
 

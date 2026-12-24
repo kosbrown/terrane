@@ -26,7 +26,7 @@ fn vs_point(@builtin(vertex_index) vi: u32, @location(0) p: vec4<f32>, @location
     if (mode.y == 0u) {
         z = height_lod(p.xy, lod_value(p.xy)) + p.z;
     }
-    let w = vec3<f32>(p.xy, z);
+    let w = scene_point(p.xy, z);
     // The disc sits at the point; its depth is taken a radius closer to the camera so the
     // terrain does not cut it (never in front of the near plane).
     let c0 = fx.view_proj * vec4<f32>(w, 1.0);
