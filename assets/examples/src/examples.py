@@ -56,6 +56,8 @@ WORLD_16K = ((0, 0, 16384, 16384), (0, 4096), 0)
 WORLD_COAST = ((0, 0, 8192, 8192), (-500, 1500), 0)
 WORLD_2K = ((0, 0, 2048, 2048), (0, 512), 0)
 WORLD_500 = ((0, 0, 512, 512), (0, 128), 0)
+# The climate world: 400 km, so the climate changes across the map (plan 5.1).
+WORLD_CLIMATE = ((0, 0, 409600, 409600), (-2000, 3000), 0)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -179,6 +181,20 @@ EXAMPLES = {
         [hills(amplitude=60.0, base=200.0), n("dunes", "aeolian.wind_sand", sand_depth=15.0,
                                               iterations=200, seed=2)],
         ["ground.height -> dunes.height"], ("dunes", "height"), world=WORLD_2K),
+
+    # --- climate -------------------------------------------------------------------------
+    "climate.climate": ex(
+        "The Map output (rainfall of the whole year) of a 400 km island: dry sea, wet mountains.",
+        [n("ground", "landform.landform", kind="isle", size=300000.0, height=2600.0,
+           base_level=-400.0, seed=6),
+         n("climate", "climate.climate", latitude=45.0)],
+        ["ground.height -> climate.height"], ("climate", "map"), world=WORLD_CLIMATE),
+    "climate.weather_state": ex(
+        "The Map output (cloud cover) of a 400 km island at two in the afternoon on a summer day.",
+        [n("ground", "landform.landform", kind="isle", size=300000.0, height=2600.0,
+           base_level=-400.0, seed=6),
+         n("weather", "climate.weather_state", latitude=45.0)],
+        ["ground.height -> weather.height"], ("weather", "map"), world=WORLD_CLIMATE),
 
     # --- basic ---------------------------------------------------------------------------
     "basic.band_select": ex(

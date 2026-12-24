@@ -502,6 +502,13 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // probe keys and tutorial condition kinds.
     ("Tutorial review fixes (new)", Target::App),
     ("Generate heightmap, review fixes (new)", Target::App),
+    // The parameter, option and output labels of the climate pack (N21b, M5), and its
+    // template.
+    (
+        "Climate node labels (new)",
+        Target::Nodes(&["climate.climate", "climate.weather_state"], None),
+    ),
+    ("Climate template (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

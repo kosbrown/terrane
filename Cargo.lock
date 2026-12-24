@@ -3973,6 +3973,7 @@ dependencies = [
  "glam",
  "tempfile",
  "terrane-core",
+ "terrane-nodes-climate",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
  "terrane-pack-carto",
@@ -3994,6 +3995,19 @@ dependencies = [
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-pack-weather",
+ "terrane-testkit",
+]
+
+[[package]]
+name = "terrane-nodes-climate"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "terrane-climate",
+ "terrane-color",
+ "terrane-core",
+ "terrane-pack-datamaps",
+ "terrane-pack-landform",
  "terrane-testkit",
 ]
 

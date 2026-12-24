@@ -265,8 +265,20 @@ impl Model {
         if self.geo.southern() { (s + 2) % 4 } else { s }
     }
 
-    /// Sets the clock to step `t` with `hour_offset` hours added.
-    pub(crate) fn set_clock(&mut self, t: u32, hour_offset: f64) {
+    /// Relative humidity near the ground now, % (at most 100), as the season means count it.
+    pub fn relative_humidity_pct(&self) -> Vec<f32> {
+        let f = &self.fields;
+        f.q.iter()
+            .zip(&f.ta)
+            .map(|(&q, &t)| {
+                (f64::from(q) / crate::vapour::saturation(f64::from(t)) * 100.0).min(100.0) as f32
+            })
+            .collect()
+    }
+
+    /// Sets the clock to step `t` with `hour_offset` hours added. Call [`Model::equilibrate`]
+    /// after it, so the state fits the new date.
+    pub fn set_clock(&mut self, t: u32, hour_offset: f64) {
         self.t = t;
         self.hour_offset = hour_offset;
     }

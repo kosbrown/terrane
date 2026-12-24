@@ -1,0 +1,25 @@
+[package]
+name = "terrane-nodes-climate"
+description = "Terrane node pack climate: Climate and Weather State nodes on the climate kernel (N21b)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-climate.workspace = true
+terrane-color.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+terrane-testkit.workspace = true
+# test-only (packs do not depend on each other at run time): the display gradients of the
+# datamaps pack must equal the map colours of this pack
+terrane-pack-datamaps.workspace = true
+# test-only: the island of the engine tests
+terrane-pack-landform.workspace = true
