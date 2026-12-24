@@ -300,15 +300,16 @@ pub struct AddPlan {
 
 /// Add an import of `path` to `graph`: an Import node right of the other nodes, wired to a free
 /// height Output, else to a new Output (port height, name height). Low and High take the
-/// document's height range, so the image spans the world's heights (float files keep their
-/// metres). One transaction, labelled "Import <file name>".
+/// document's height range, so the image spans the world's heights; float files and files
+/// with a world sidecar keep their metres (the sidecar records the heights of the lowest and
+/// highest sample). One transaction, labelled "Import <file name>".
 pub fn add_plan(graph: &GraphDoc, world: &WorldInfo, path: &Path, facts: &FileFacts) -> AddPlan {
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
     let mut d = defaults(facts);
-    if !d.values_are_metres {
+    if !d.values_are_metres && facts.sidecar.is_none() {
         d.low_m = f64::from(world.height_range.0);
         d.high_m = f64::from(world.height_range.1).max(d.low_m + MIN_SPAN_M);
     }
@@ -454,39 +455,76 @@ impl ImportHighlight {
     }
 }
 
-type FactsTicket = IoTicket<Result<FileFacts, String>>;
+/// What a file was when its facts were read: modification time and length (`None`: missing).
+type FileStamp = Option<(std::time::SystemTime, u64)>;
 
-/// Shared through `Extensions`: the facts of imported files by path, read once on an IO thread
+type FactsTicket = IoTicket<(FileStamp, Result<FileFacts, String>)>;
+
+/// Seconds between two checks of a known file's stamp.
+pub const FACTS_RECHECK_S: f64 = 2.0;
+
+/// The stamp of `path` now.
+fn file_stamp(path: &Path) -> FileStamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Facts of one file, with the stamp they were read at and the last check of it.
+struct KnownFacts {
+    result: Result<FileFacts, String>,
+    stamp: FileStamp,
+    checked_at: f64,
+}
+
+/// Shared through `Extensions`: the facts of imported files by path, read on an IO thread
 /// (never on the UI thread). The import controller puts the facts it read; the inspector asks
-/// for the facts of an Import node's file with [`FactsCache::get_or_request`].
+/// for the facts of an Import node's file with [`FactsCache::get_or_request`]. Every
+/// [`FACTS_RECHECK_S`] seconds a known file's modification time and length are checked, and the
+/// facts are read again when they changed: a file that was missing and is back, or a file that
+/// another program wrote again, does not keep old facts (an error included) for the session.
 #[derive(Default)]
 pub struct FactsCache {
-    known: HashMap<PathBuf, Result<FileFacts, String>>,
+    known: HashMap<PathBuf, KnownFacts>,
     pending: Vec<(PathBuf, FactsTicket)>,
 }
 
 impl FactsCache {
-    /// Remember facts read elsewhere.
+    /// Remember facts read elsewhere (just now, from the file as it is).
     pub fn put(&mut self, path: &Path, facts: FileFacts) {
-        self.known.insert(path.to_path_buf(), Ok(facts));
+        let known = KnownFacts {
+            result: Ok(facts),
+            stamp: file_stamp(path),
+            checked_at: f64::NEG_INFINITY,
+        };
+        self.known.insert(path.to_path_buf(), known);
     }
 
-    /// The facts of `path`: `None` while they are read (a read is started the first time).
+    /// The facts of `path`: `None` while they are read (a read is started the first time, and
+    /// again when the file changed).
     pub fn get_or_request(
         &mut self,
         app: &mut AppState,
         path: &Path,
     ) -> Option<&Result<FileFacts, String>> {
         self.poll();
+        let now = app.clock();
+        if let Some(k) = self.known.get_mut(path)
+            && now - k.checked_at >= FACTS_RECHECK_S
+        {
+            k.checked_at = now;
+            if file_stamp(path) != k.stamp {
+                self.known.remove(path);
+            }
+        }
         if !self.known.contains_key(path)
             && !self.pending.iter().any(|(p, _)| p == path)
             && let Some(io) = app.io()
         {
             let owned = path.to_path_buf();
-            let ticket = io.submit(move || probe_file(&owned));
+            let ticket = io.submit(move || (file_stamp(&owned), probe_file(&owned)));
             self.pending.push((path.to_path_buf(), ticket));
         }
-        self.known.get(path)
+        self.known.get(path).map(|k| &k.result)
     }
 
     /// A read is running.
@@ -498,15 +536,20 @@ impl FactsCache {
     pub fn poll(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         for (path, ticket) in pending {
-            match ticket.try_take() {
-                None => self.pending.push((path, ticket)),
-                Some(Ok(r)) => {
-                    self.known.insert(path, r);
+            let (result, stamp) = match ticket.try_take() {
+                None => {
+                    self.pending.push((path, ticket));
+                    continue;
                 }
-                Some(Err(e)) => {
-                    self.known.insert(path, Err(e.to_string()));
-                }
-            }
+                Some(Ok((stamp, r))) => (r, stamp),
+                Some(Err(e)) => (Err(e.to_string()), file_stamp(&path)),
+            };
+            let known = KnownFacts {
+                result,
+                stamp,
+                checked_at: f64::NEG_INFINITY,
+            };
+            self.known.insert(path, known);
         }
     }
 }
@@ -683,6 +726,53 @@ mod tests {
             &facts([8, 8], 8),
         );
         assert_eq!(plan.output, out);
+    }
+
+    #[test]
+    fn adding_a_file_with_a_world_sidecar_keeps_its_metres() {
+        let mut f = facts([16, 16], 16);
+        f.sidecar = Some(SidecarWorld {
+            px_m: Some(5.0),
+            height_range_m: [-40.0, 1200.0],
+        });
+        let plan = add_plan(
+            &GraphDoc::new(),
+            &WorldInfo::default(),
+            Path::new("/h.r16"),
+            &f,
+        );
+        let mut doc = Document::from_project(Project::new("T"), None);
+        plan.tx.apply(&mut doc).unwrap();
+        let n = &doc.project.graph.nodes[&plan.import];
+        assert_eq!(n.params.get("low"), Some(&ParamValue::Float(-40.0)));
+        assert_eq!(n.params.get("high"), Some(&ParamValue::Float(1200.0)));
+    }
+
+    #[test]
+    fn the_facts_cache_reads_a_file_again_when_it_changed() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("m.obj");
+        let mut app = AppState::default();
+        let mut cache = FactsCache::default();
+        let wait = |app: &mut AppState, cache: &mut FactsCache, t: f64| {
+            app.frame_at(t);
+            let t0 = std::time::Instant::now();
+            loop {
+                if let Some(r) = cache.get_or_request(app, &path) {
+                    return r.clone();
+                }
+                assert!(t0.elapsed().as_secs() < 20, "the read finishes");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        assert!(wait(&mut app, &mut cache, 0.0).is_err(), "missing");
+        std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        assert!(
+            wait(&mut app, &mut cache, 0.5).is_err(),
+            "not checked again yet"
+        );
+        let back = wait(&mut app, &mut cache, 0.5 + FACTS_RECHECK_S);
+        assert_eq!(back.map(|f| f.kind), Ok(FileKind::Mesh), "the file is back");
     }
 
     #[test]

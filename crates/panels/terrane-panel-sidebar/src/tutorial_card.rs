@@ -9,6 +9,11 @@
 //! polite live region; the engine never moves the keyboard focus. Escape closes the card only
 //! while one of its controls has the focus.
 //!
+//! Keyboard: the card is a stop of the F6 pane cycle, between the inspector and the sidebar
+//! (F6 from the inspector, Shift+F6 from the sidebar, focus its main button). When Next, Skip
+//! or Back is pressed from the keyboard, the focus stays on the card's main button of the new
+//! step, so the user can go on without Tab.
+//!
 //! The host also owns the Tutorials window (Help > Tutorials...), the first-run offer and the
 //! progress in the prefs, and publishes the probe `/panels/tutorial` for scripts.
 
@@ -22,7 +27,7 @@ use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::AppCtx;
-use terrane_app_core::state::AppState;
+use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::tutorial::lesson::expand_args;
 use terrane_app_core::tutorial::{
     Effect, Engine, Event, Known, Lesson, LessonTarget, Lessons, Progress, load,
@@ -62,6 +67,12 @@ pub const CARD_WIDTH: f32 = 320.0;
 const FIRST_HEIGHT: f32 = 220.0;
 /// Space between the card and the edge of the 3D view.
 const CARD_MARGIN: f32 = 12.0;
+/// Height kept free at the bottom of the 3D view: its tool bar (gesture hints, tool options)
+/// and its caption line ("World ...") sit there.
+pub const BOTTOM_RESERVE: f32 = 74.0;
+/// While a lesson waits for the user, the facts are read again at least this often (seconds),
+/// for changes that come without input (a build that finishes, a file that was read).
+const POLL_S: f32 = 0.5;
 /// Space between a target and its outline.
 const OUTLINE_GAP: f32 = 3.0;
 /// Width of the outline and the arrow.
@@ -76,7 +87,8 @@ const PULSE_TOTAL_S: f64 = 2.0 * PULSE_S;
 /// Where the card goes in `pane` for a card of `size`: the bottom-right corner, else the
 /// bottom-left, else the top-right corner, the first that does not cover `target`.
 pub fn card_rect(pane: Rect, size: Vec2, target: Option<Rect>) -> Rect {
-    let inner = pane.shrink(CARD_MARGIN);
+    let mut inner = pane.shrink(CARD_MARGIN);
+    inner.max.y = (pane.bottom() - BOTTOM_RESERVE).max(inner.top());
     let at = |x: f32, y: f32| Rect::from_min_size(Pos2::new(x, y), size);
     let right = (inner.right() - size.x).max(inner.left());
     let bottom = (inner.bottom() - size.y).max(inner.top());
@@ -179,6 +191,14 @@ pub struct Tutorial {
     card_focus: bool,
     target_found: Option<bool>,
     card_size: Option<Vec2>,
+    /// The template the open document came from (resume needs it, see [`Tutorial::start`]).
+    opened_template: Option<String>,
+    /// Give the card's main button the keyboard focus in the next frame.
+    refocus: bool,
+    /// The card is the focused stop of the F6 cycle.
+    card_stop: bool,
+    /// The focused pane ([`PANES`] index) of the last frame.
+    last_pane: usize,
 }
 
 /// What the card's controls did this frame.
@@ -271,10 +291,10 @@ impl Tutorial {
             let sources = Sources {
                 probes: cx_probes,
                 registry: &HitRegistry::frame(ctx),
-                opened_template: None,
+                opened_template: self.opened_template.clone(),
                 card_focus: false,
             };
-            let facts = self.facts.build(app, &lesson.steps[0], &sources);
+            let facts = self.facts.build(app, &lesson, &lesson.steps[0], &sources);
             self.progress().resume_index(&lesson, &facts)
         };
         self.offer.hide();
@@ -305,9 +325,13 @@ impl Tutorial {
     /// One frame: the facts, the engine, the card, the Tutorials window and the offer.
     pub fn ui(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, opened_template: Option<String>) {
         self.ensure(cx.app);
-        let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
+        self.opened_template = opened_template;
         let reg = HitRegistry::frame(ctx);
-        self.feed_facts(cx.app, &probes, &reg, opened_template);
+        if self.engine.is_some() {
+            let probes = cx.ext.get_or_default::<ScriptProbes>();
+            self.feed_facts(cx.app, probes, &reg);
+        }
+        self.pane_cycle(ctx, cx.app);
         self.card(ctx, cx.app, &reg);
         let progress = self.progress();
         let errors = self.lessons.as_ref().map_or(0, |l| l.errors.len());
@@ -315,6 +339,7 @@ impl Tutorial {
         if let Some(Choice { lesson, from_start }) =
             self.window.ui(ctx, &lessons, &progress, errors)
         {
+            let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
             self.start(cx.app, &lesson, from_start, ctx, &probes);
         }
         let area = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
@@ -322,35 +347,84 @@ impl Tutorial {
         match self.offer.ui(ctx, area, first_minutes) {
             Some(OfferChoice::Start) => {
                 self.set_offer_seen(cx.app);
+                let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
                 self.start_first_open(cx.app, ctx, &probes);
             }
             Some(OfferChoice::NotNow) => self.set_offer_seen(cx.app),
             None => {}
         }
-        if self.engine.is_some() || self.offer.is_shown() {
-            ctx.request_repaint();
-        }
+        self.schedule_repaint(ctx, cx.app);
         let probe = self.probe();
         cx.ext.get_or_default::<ScriptProbes>().set(PANE, probe);
     }
 
-    fn feed_facts(
-        &mut self,
-        app: &mut AppState,
-        probes: &ScriptProbes,
-        reg: &HitRegistry,
-        opened_template: Option<String>,
-    ) {
+    /// Ask for the next frame only when something can change without input: the pulse of the
+    /// outline, the automatic advance of a met step, and a slow poll of the facts while the
+    /// lesson waits. Input repaints by itself.
+    fn schedule_repaint(&self, ctx: &Context, app: &AppState) {
+        let Some(engine) = &self.engine else {
+            return;
+        };
+        let now = app.clock();
+        let reduce = theme::current(ctx).settings.reduce_motion;
+        let pulsing = !reduce && (0.0..PULSE_TOTAL_S).contains(&(now - self.entered_at));
+        if pulsing || self.shown_step.is_none() {
+            ctx.request_repaint();
+        } else if let Some(s) = engine.advance_in(now) {
+            ctx.request_repaint_after_secs((s as f32).min(POLL_S));
+        } else {
+            ctx.request_repaint_after_secs(POLL_S);
+        }
+    }
+
+    /// The card's stop in the F6 cycle, between the last pane and the first: F6 from the last
+    /// pane (or Shift+F6 from the first) focuses the card's main button instead of wrapping;
+    /// the next F6 (Shift+F6) leaves it for the first (last) pane.
+    fn pane_cycle(&mut self, ctx: &Context, app: &mut AppState) {
+        if self.card_stop && !self.card_focus && !self.refocus {
+            // the focus left the card another way (a click)
+            self.card_stop = false;
+        }
+        let n = PANES.len();
+        let pane = app.ui.pane;
+        let last = self.last_pane;
+        if self.engine.is_some() && pane != last {
+            let forward = pane == (last + 1) % n;
+            let wrapped = (last == n - 1 && pane == 0) || (last == 0 && pane == n - 1);
+            if self.card_stop {
+                self.card_stop = false;
+                app.ui.pane = if forward { 0 } else { n - 1 };
+                if self.card_focus {
+                    ctx.memory_mut(|m| {
+                        if let Some(id) = m.focused() {
+                            m.surrender_focus(id);
+                        }
+                    });
+                }
+            } else if wrapped {
+                self.card_stop = true;
+                self.refocus = true;
+                app.ui.pane = last;
+            }
+        } else if self.engine.is_none() {
+            self.card_stop = false;
+        }
+        self.last_pane = app.ui.pane;
+    }
+
+    fn feed_facts(&mut self, app: &mut AppState, probes: &ScriptProbes, reg: &HitRegistry) {
         let Some(engine) = &self.engine else {
             return;
         };
         let sources = Sources {
             probes,
             registry: reg,
-            opened_template,
+            opened_template: self.opened_template.clone(),
             card_focus: self.card_focus,
         };
-        let facts = self.facts.build(app, engine.step(), &sources);
+        let facts = self
+            .facts
+            .build(app, engine.lesson(), engine.step(), &sources);
         self.command(app, Event::Facts(&facts));
     }
 
@@ -410,7 +484,9 @@ impl Tutorial {
         if let Some(target) = target_rect {
             let reduce = theme::current(ctx).settings.reduce_motion;
             let alpha = pulse(app.clock() - self.entered_at, reduce);
-            spotlight(ctx, target, (!sheet_open).then_some(rect), alpha);
+            // the arrow only runs inside the 3D view; elsewhere it would cross other controls
+            let in_view = pane.intersects(target);
+            spotlight(ctx, target, (!sheet_open && in_view).then_some(rect), alpha);
         }
         let keymap = self.keymap.get_or_insert_with(Keymap::new);
         let hint = missing_hint(app, keymap, step.target.as_ref(), target_rect.is_some());
@@ -418,12 +494,16 @@ impl Tutorial {
             engine,
             hint: hint.as_deref(),
             announcement: self.announcement.as_deref(),
+            refocus: std::mem::take(&mut self.refocus),
         };
         let (pivot, anchor) = anchor_of(pane, rect);
         let (input, drawn) = view.show(ctx, pivot, anchor);
         self.card_size = Some(drawn.size());
+        // egui drops the focus when Escape is pressed, before any widget runs: the focus of the
+        // last frame says whether the Escape was meant for the card
+        let had_focus = self.card_focus || input.focus;
+        let escape = had_focus && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         self.card_focus = input.focus;
-        let escape = input.focus && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if input.button
             && let Some(b) = &step.button
         {
@@ -441,6 +521,8 @@ impl Tutorial {
             None
         };
         if let Some(e) = event {
+            // a button pressed from the keyboard keeps the focus on the card
+            self.refocus = had_focus && !matches!(e, Event::Close);
             self.command(app, e);
         }
     }
@@ -477,6 +559,7 @@ impl Tutorial {
             "met": engine.is_some_and(Engine::met),
             "target_found": self.target_found,
             "card_focus": self.card_focus,
+            "card_stop": self.card_stop,
             "announcement": self.announcement,
             "progress": progress.lessons.iter().map(|(id, p)| {
                 (id.clone(), json!({"step": p.step, "done": p.done}))
@@ -550,6 +633,8 @@ struct CardView<'a> {
     engine: &'a Engine,
     hint: Option<&'a str>,
     announcement: Option<&'a str>,
+    /// Give the main button (Next, Finish or Skip step) the keyboard focus.
+    refocus: bool,
 }
 
 impl CardView<'_> {
@@ -684,17 +769,21 @@ impl CardView<'_> {
             input.back |= back.clicked();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let primary = if e.is_last() { FINISH } else { NEXT };
-                if e.met() || e.is_manual() {
+                let r = if e.met() || e.is_manual() {
                     let r = ui.add(Button::primary(primary).dense(true));
-                    note_focus(&r, input);
                     input.next |= r.clicked();
                     let enter = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     input.next |= enter;
+                    r
                 } else {
                     let r = ui.add(Button::new(SKIP).dense(true).kind(ButtonKind::Plain));
-                    note_focus(&r, input);
                     input.skip |= r.clicked();
+                    r
+                };
+                if self.refocus {
+                    r.request_focus();
                 }
+                note_focus(&r, input);
             });
         });
     }
@@ -718,11 +807,13 @@ mod tests {
         let pane = rect(240.0, 76.0, 1060.0, 518.0);
         let size = Vec2::new(320.0, 200.0);
         let bottom_right = card_rect(pane, size, None);
-        assert_eq!(bottom_right, rect(968.0, 382.0, 320.0, 200.0));
-        let under = rect(1100.0, 500.0, 40.0, 24.0);
+        // above the tool bar and the caption line of the 3D view
+        assert_eq!(bottom_right, rect(968.0, 320.0, 320.0, 200.0));
+        assert!(bottom_right.bottom() <= pane.bottom() - BOTTOM_RESERVE);
+        let under = rect(1100.0, 450.0, 40.0, 24.0);
         assert_eq!(
             card_rect(pane, size, Some(under)).min,
-            Pos2::new(252.0, 382.0)
+            Pos2::new(252.0, 320.0)
         );
         let wide = rect(240.0, 400.0, 1060.0, 24.0);
         assert_eq!(

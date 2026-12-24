@@ -2,8 +2,11 @@
 //! script probes of the other panels (viewport camera, layers and display mode; the build state)
 //! and the hit registry of the last frame, plus target resolution for the spotlight.
 //!
-//! The node scan and the watched parameter values are rebuilt only when the document revision
-//! changes; everything else is a few lookups.
+//! The facts carry the parameters that any step of the lesson watches, not only the current
+//! step's: a step that goes on by itself hands its facts to the next step as that step's
+//! baseline, and a "change a value" step needs its parameter in that baseline (a value that is
+//! missing there would count as changed at once). The node scan and the watched parameter values
+//! are rebuilt only when the document revision changes; everything else is a few lookups.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +19,7 @@ use terrane_app_core::state::AppState;
 use terrane_app_core::tutorial::condition::{
     CameraFacts, Condition, Facts, LoggedAction, param_key,
 };
-use terrane_app_core::tutorial::{LessonTarget, Step};
+use terrane_app_core::tutorial::{Lesson, LessonTarget, Step};
 use terrane_ui_kit::hit::HitRegistry;
 
 /// What the cached document part of the facts was built from: document generation, revision
@@ -41,9 +44,16 @@ pub struct Sources<'a> {
 }
 
 impl FactsBuilder {
-    /// The facts of this frame for `step` (its watched params and targets).
-    pub fn build(&mut self, app: &AppState, step: &Step, src: &Sources<'_>) -> Facts {
-        let watched = step_watched_params(step);
+    /// The facts of this frame for `step` of `lesson`: the params every step of the lesson
+    /// watches, the targets of `step`.
+    pub fn build(
+        &mut self,
+        app: &AppState,
+        lesson: &Lesson,
+        step: &Step,
+        src: &Sources<'_>,
+    ) -> Facts {
+        let watched = lesson_watched_params(lesson);
         self.refresh_nodes(app, &watched);
         let world = &app.doc.project.world;
         let graph = &app.doc.project.graph;
@@ -70,6 +80,7 @@ impl FactsBuilder {
                 f64::from(world.height_range.0),
                 f64::from(world.height_range.1),
             ],
+            saved: app.doc.path.is_some() && !app.doc.is_dirty(),
             viewed: app
                 .preview_target()
                 .and_then(|p| Some((p.node.0, type_of(p.node)?))),
@@ -142,11 +153,19 @@ impl FactsBuilder {
     }
 }
 
-/// The params a step's conditions watch (done_when and skip_if).
-fn step_watched_params(step: &Step) -> Vec<(String, String)> {
-    let mut v = step.done_when.watched_params();
-    v.extend(step.skip_if.iter().flat_map(Condition::watched_params));
-    v
+/// The params the conditions of every step of a lesson watch (done_when and skip_if), each
+/// once, in a stable order.
+fn lesson_watched_params(lesson: &Lesson) -> Vec<(String, String)> {
+    let set: BTreeSet<(String, String)> = lesson
+        .steps
+        .iter()
+        .flat_map(|s| {
+            let mut v = s.done_when.watched_params();
+            v.extend(s.skip_if.iter().flat_map(Condition::watched_params));
+            v
+        })
+        .collect();
+    set.into_iter().collect()
 }
 
 /// The targets a step's conditions watch.
@@ -226,6 +245,18 @@ mod tests {
             .expect("step")
     }
 
+    /// A lesson of a "select the node" step, then a "change its height" step.
+    fn lesson() -> Lesson {
+        let v = json!({"id": "t", "version": 1, "title": "T", "minutes": 5, "summary": ["S."],
+            "steps": [
+                {"id": "a", "title": "A", "body": ["B."],
+                 "done_when": {"kind": "node_selected", "type": "landform.landform"}},
+                {"id": "b", "title": "B", "body": ["B."],
+                 "done_when": {"kind": "param_changed", "type": "landform.landform",
+                               "param": "height"}}]});
+        Lesson::parse(&v.to_string()).expect("lesson")
+    }
+
     #[test]
     fn facts_read_the_document_and_the_probes() {
         let mut app = AppState::default();
@@ -255,9 +286,10 @@ mod tests {
             opened_template: Some("Mountain Range".into()),
             card_focus: true,
         };
+        let l = lesson();
         let s =
             step(json!({"kind": "param_changed", "type": "landform.landform", "param": "height"}));
-        let f = FactsBuilder::default().build(&app, &s, &src);
+        let f = FactsBuilder::default().build(&app, &l, &s, &src);
         assert_eq!(f.nodes, [(id.0, "landform.landform".to_string())]);
         assert_eq!(f.selected_type.as_deref(), Some("landform.landform"));
         assert_eq!(
@@ -272,6 +304,40 @@ mod tests {
         assert_eq!(
             (f.builds_started, f.build_ok, f.card_focus),
             (2, true, true)
+        );
+    }
+
+    #[test]
+    fn the_facts_of_any_step_carry_the_params_of_the_later_steps() {
+        let mut app = AppState::default();
+        let id = app
+            .doc
+            .project
+            .graph
+            .add_node(NodeDoc::new("landform.landform"));
+        let probes = ScriptProbes::new();
+        let reg = HitRegistry::default();
+        let src = Sources {
+            probes: &probes,
+            registry: &reg,
+            opened_template: None,
+            card_focus: false,
+        };
+        let l = lesson();
+        let mut b = FactsBuilder::default();
+        let at_select = b.build(&app, &l, &l.steps[0], &src);
+        assert!(
+            at_select
+                .params
+                .contains_key(&param_key("landform.landform", "height")),
+            "the baseline handed to the next step has its parameter"
+        );
+        // selecting the node is no edit: the next step must not count it as a change
+        app.selection.set(vec![id]);
+        let at_change = b.build(&app, &l, &l.steps[1], &src);
+        assert!(
+            !l.steps[1].done_when.holds(&at_change, Some(&at_select)),
+            "no change of the height"
         );
     }
 

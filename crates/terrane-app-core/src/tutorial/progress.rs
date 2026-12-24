@@ -2,7 +2,9 @@
 //! `{"lessons": {"<id>": {"version": 1, "step": "<step id>", "done": false}}, "offer_seen": true}`.
 //!
 //! Steps are stored by id, so a change of the text keeps the place; a step id that is gone
-//! starts the lesson again. Resuming walks back to the nearest checkpoint: when its condition
+//! starts the lesson again, and so does a place saved by another version of the lesson (the
+//! lesson's `version` goes up when its steps change their meaning). A finished lesson stays
+//! done. Resuming walks back to the nearest checkpoint: when its condition
 //! holds now (for example "a document with a Palette Map is open") the lesson goes on at the
 //! saved step, else it starts again at that checkpoint.
 
@@ -89,6 +91,7 @@ impl Progress {
         match self.lessons.get(&lesson.id) {
             None => Status::NotStarted,
             Some(p) if p.done => Status::Done,
+            Some(p) if p.version != lesson.version => Status::NotStarted,
             Some(p) => lesson
                 .step_index(&p.step)
                 .map_or(Status::NotStarted, Status::AtStep),
@@ -201,6 +204,22 @@ mod tests {
             0,
             "done lessons start again"
         );
+    }
+
+    #[test]
+    fn a_place_saved_by_another_version_of_the_lesson_starts_again() {
+        let l = lesson("first");
+        let mut p = Progress::default();
+        p.record(&l, 2, false);
+        p.lessons.get_mut("first").expect("saved").version = 1;
+        assert_eq!(p.status(&l), Status::NotStarted);
+        let with_palette = Facts {
+            nodes: vec![(0, "color.palette_map".into())],
+            ..Facts::default()
+        };
+        assert_eq!(p.resume_index(&l, &with_palette), 0);
+        p.lessons.get_mut("first").expect("saved").done = true;
+        assert_eq!(p.status(&l), Status::Done, "a finished lesson stays done");
     }
 
     #[test]

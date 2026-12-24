@@ -234,6 +234,9 @@ pub struct FileBrowser {
     /// The label of an extra button left of Cancel ("Generate heightmap" in the Import
     /// browser), if any.
     alternative: Option<String>,
+    /// Save mode: the name field got the focus (with the name before the extension selected)
+    /// when the browser opened, so typing replaces the name.
+    name_focused: bool,
 }
 
 impl FileBrowser {
@@ -253,6 +256,7 @@ impl FileBrowser {
             confirm_replace: None,
             confirm_label: None,
             alternative: None,
+            name_focused: false,
         }
     }
 
@@ -731,25 +735,40 @@ impl FileBrowser {
         outcome
     }
 
+    /// The name field (Save), the file type on its own row (a filter label can be long), then
+    /// "Show hidden files" on the left of the button row.
     fn footer(&mut self, ui: &mut Ui) -> Option<BrowserOutcome> {
         let t = tokens(ui.ctx());
         let mut outcome = None;
         if self.mode == BrowserMode::Save {
+            let mut submitted = false;
             ui.horizontal(|ui| {
                 ui.label(TextRole::Label.rich("Name").color(t.text_secondary));
-                text_field(ui, &mut self.name, "File name", "Name");
+                let r = text_field(ui, &mut self.name, "File name", "Name");
+                if !self.name_focused {
+                    self.name_focused = true;
+                    r.request_focus();
+                    select_stem(ui.ctx(), r.id, &self.name);
+                }
+                submitted = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
+            if submitted && valid_file_name(&self.name) {
+                let o = self.confirm();
+                if o != BrowserOutcome::Open {
+                    outcome = Some(o);
+                }
+            }
         }
-        ui.horizontal(|ui| {
+        if self.mode != BrowserMode::Folder {
             let names: Vec<String> = self.filters.iter().map(filter_label).collect();
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
             let mut f = self.filter;
-            if self.mode != BrowserMode::Folder {
-                ui.add(PopupMenu::new("File type", &mut f, &refs));
-            }
+            ui.add(PopupMenu::new("File type", &mut f, &refs));
             if f != self.filter {
                 self.set_filter(f);
             }
+        }
+        ui.horizontal(|ui| {
             let mut hidden = self.show_hidden;
             checkbox(ui, &mut hidden, "Show hidden files");
             self.set_show_hidden(hidden);
@@ -780,6 +799,21 @@ impl FileBrowser {
         });
         outcome
     }
+}
+
+/// Select the name in the text field `id` up to its extension ("terrain" of "terrain.terrane").
+fn select_stem(ctx: &Context, id: egui::Id, name: &str) {
+    let stem = match name.rfind('.') {
+        Some(i) if i > 0 => &name[..i],
+        _ => name,
+    };
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let range = egui::text::CCursorRange::two(
+        egui::text::CCursor::new(0),
+        egui::text::CCursor::new(stem.chars().count()),
+    );
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, id);
 }
 
 fn filter_label(f: &FileFilter) -> String {
@@ -1127,6 +1161,64 @@ mod tests {
         assert_eq!(
             run(&ctx, &mut b, vec![key(Key::Escape)]),
             BrowserOutcome::Cancelled
+        );
+    }
+
+    #[test]
+    fn the_footer_controls_do_not_overlap_with_a_long_filter_and_an_extra_button() {
+        let d = tree();
+        let ctx = Context::default();
+        terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+        let exts = [
+            "png", "tif", "tiff", "exr", "jpg", "jpeg", "webp", "r16", "r32", "raw", "svg",
+        ];
+        let mut b = FileBrowser::open_file(d.path())
+            .with_title("Import heightmap")
+            .with_confirm("Import")
+            .with_filter(FileFilter::new("Height images", &exts))
+            .with_alternative("Generate heightmap");
+        let _ = run(&ctx, &mut b, vec![]);
+        let _ = run(&ctx, &mut b, vec![]);
+        let reg = HitRegistry::frame(&ctx);
+        let rect = |l: &str| reg.by_label(l).unwrap_or_else(|| panic!("{l}")).rect;
+        let controls = [
+            "File type",
+            "Show hidden files",
+            "Generate heightmap",
+            "Cancel",
+            "Import",
+        ];
+        for (i, a) in controls.iter().enumerate() {
+            for c in &controls[i + 1..] {
+                assert!(
+                    !rect(a).intersects(rect(c)),
+                    "{a} {:?} overlaps {c} {:?}",
+                    rect(a),
+                    rect(c)
+                );
+            }
+        }
+        let sheet = rect("Import heightmap");
+        assert!(rect("Import").right() <= sheet.left() + 640.0 + 1.0);
+    }
+
+    #[test]
+    fn save_focuses_the_name_with_the_name_before_the_extension_selected() {
+        let d = tree();
+        let ctx = Context::default();
+        terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+        let mut b = FileBrowser::save_file(d.path(), "heightmap.terrane");
+        let _ = run(&ctx, &mut b, vec![]);
+        let typed = egui::Event::Text("canyon".into());
+        let _ = run(&ctx, &mut b, vec![typed]);
+        assert_eq!(b.name(), "canyon.terrane");
+        let out = run(&ctx, &mut b, vec![key(Key::Enter)]);
+        assert_eq!(
+            out,
+            BrowserOutcome::Chosen(FileChoice {
+                path: d.path().join("canyon.terrane")
+            }),
+            "Enter in the name field saves"
         );
     }
 

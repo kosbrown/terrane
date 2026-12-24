@@ -175,16 +175,11 @@ impl TutorialsWindow {
                     );
                 });
             });
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(
-                        TextRole::Caption
-                            .rich(&lesson.summary.join(" "))
-                            .color(t.text_secondary),
-                    )
-                    .wrap(),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // the button first (right), then the summary wraps in the width that is left
+            let row = egui::Vec2::new(ui.available_width(), metrics::MIN_TARGET);
+            let rtl = egui::Layout::right_to_left(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, rtl, |ui| {
+                {
                     let label = button_label(&status);
                     let r = ui.add(Button::new(label).dense(true));
                     if r.has_focus() {
@@ -197,6 +192,17 @@ impl TutorialsWindow {
                             from_start: !matches!(status, Status::AtStep(_)),
                         });
                     }
+                }
+                let ltr = egui::Layout::left_to_right(egui::Align::Center);
+                ui.with_layout(ltr, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            TextRole::Caption
+                                .rich(&lesson.summary.join(" "))
+                                .color(t.text_secondary),
+                        )
+                        .wrap(),
+                    );
                 });
             });
         }

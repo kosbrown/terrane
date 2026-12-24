@@ -1,6 +1,6 @@
 {
   "id": "import-and-refine",
-  "version": 1,
+  "version": 2,
   "title": "Import a heightmap and refine it",
   "minutes": 9,
   "summary": [
@@ -12,7 +12,7 @@
       "id": "import",
       "title": "Import a height image",
       "body": [
-        "Press Ctrl+Shift+I, or open File and click Import heightmap.",
+        "Press Ctrl+Shift+I to open Import heightmap.",
         "Select your height image.",
         "Click Import.",
         "If you have no image, click Use the sample image."
@@ -41,11 +41,12 @@
       "title": "Set the size",
       "body": [
         "Import settings in the inspector show the size of the terrain.",
-        "Type a new value in Width.",
-        "Press Enter."
+        "Type a new value in Pixel size.",
+        "Press Enter.",
+        "Width and Depth change together, so the terrain keeps its shape."
       ],
-      "target": {"label": "World width", "role": "number_field", "pane": "inspector"},
-      "look_for": "Width, under Import settings in the inspector.",
+      "target": {"label": "Pixel size", "role": "number_field", "pane": "inspector"},
+      "look_for": "Pixel size, under Import settings in the inspector.",
       "done_when": {"kind": "world_changed"}
     },
     {
@@ -64,12 +65,14 @@
       "id": "blur",
       "title": "Smooth the surface",
       "body": [
+        "If Refine is not shown, click the Import node in the graph.",
         "Click Blur in the Refine section.",
         "Blur removes noise and small steps from the image."
       ],
       "target": {"label": "Blur", "role": "button", "pane": "inspector"},
       "look_for": "Blur, under Refine in the inspector.",
-      "done_when": {"kind": "node_added", "type": "basic.blur"}
+      "done_when": {"kind": "node_added", "type": "basic.blur"},
+      "skip_if": {"kind": "node_exists", "type": "basic.blur"}
     },
     {
       "id": "water",
@@ -80,7 +83,8 @@
       ],
       "target": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"},
       "look_for": "Hydraulic Erosion, under Refine in the inspector.",
-      "done_when": {"kind": "node_added", "type": "erosion.hydraulic_erosion"}
+      "done_when": {"kind": "node_added", "type": "erosion.hydraulic_erosion"},
+      "skip_if": {"kind": "node_exists", "type": "erosion.hydraulic_erosion"}
     },
     {
       "id": "rock",
@@ -91,7 +95,8 @@
       ],
       "target": {"label": "Surface Style", "role": "button", "pane": "inspector"},
       "look_for": "Surface Style, under Refine in the inspector.",
-      "done_when": {"kind": "node_added", "type": "surface.surface_style"}
+      "done_when": {"kind": "node_added", "type": "surface.surface_style"},
+      "skip_if": {"kind": "node_exists", "type": "surface.surface_style"}
     },
     {
       "id": "style",
@@ -108,6 +113,7 @@
       "id": "colour",
       "title": "Change the colors",
       "body": [
+        "Press F on the graph to see all of the nodes.",
         "Click the Palette Map node in the graph.",
         "Drag the Snow Line slider in the inspector.",
         "The snow in the 3D view moves up or down."
@@ -138,10 +144,10 @@
       "title": "Save your work",
       "body": [
         "Press Ctrl+S.",
-        "Type a name for the file.",
-        "Click Save."
+        "If the Save window opens, type a name for the file.",
+        "Press Enter to save."
       ],
-      "done_when": {"kind": "action_ran", "id": "file.save_to", "ok": true}
+      "done_when": {"kind": "document_saved"}
     },
     {
       "id": "build",

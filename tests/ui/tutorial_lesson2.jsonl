@@ -1,9 +1,11 @@
 # M4 guide, part C: the lesson "Import a heightmap and refine it" from Help > Tutorials... to its
 # end, through the real UI. The step button "Use the sample image" imports the sample height
-# image of the Imported Heightmap template into a new document; Width and High are typed into the
-# Import settings; the Refine chips add Blur, Hydraulic Erosion and Surface Style; Style and Snow
-# Line are changed on their nodes; the document is saved into the run's own folder (the save
-# step), then built. Runs in tier A and tier B through tests/ui/_harness/run.sh (needs
+# image of the Imported Heightmap template into a new document; Pixel size and High are typed
+# into the Import settings; the three Refine chips are clicked one after the other, ahead of the
+# card, and the lesson follows; Style and Snow Line are changed on their nodes, and each "change a
+# value" step is checked to wait for its change; Ctrl+S opens the Save browser with the name
+# selected, then the document is saved into the run's own folder (the save step) and built.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs
 # TERRANE_CLI for the build).
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"key": "Escape"}
@@ -23,31 +25,35 @@
 {"wait": {"frames": 3}, "comment": "the card measures itself; the hit registry is one frame behind"}
 {"click": {"label": "Use the sample image", "role": "button"}}
 {"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "new"}}, "timeout": 60}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}
 {"caption": "2. Turn the terrain", "seconds": 2}
 {"drag": {"from": {"pane": "viewport", "uv": [0.35, 0.4]}, "to": {"pane": "viewport", "uv": [0.55, 0.35]}, "steps": 8}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 10}
-{"caption": "3. Type a new Width", "seconds": 2}
-{"click": {"label": "World width", "role": "number_field"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 60}
+{"caption": "3. Type a new Pixel size", "seconds": 2}
+{"click": {"label": "Pixel size", "role": "number_field"}}
 {"key": "Ctrl+A"}
-{"type": "6000"}
+{"type": "12"}
 {"key": "Enter"}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 10}
-{"caption": "4. Type a new High", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 60}
+{"caption": "4. Type a new High (nothing changed yet: the step waits)", "seconds": 2}
+{"wait": {"frames": 150}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 4}, {"state": "/panels/tutorial/met", "eq": false}]}}
 {"click": {"label": "Import high height", "role": "number_field"}}
 {"key": "Ctrl+A"}
 {"type": "600"}
 {"key": "Enter"}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 10}
-{"caption": "5-7. The Refine chips", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 60}
+{"caption": "5-7. The Refine chips, all three at once, ahead of the card", "seconds": 2}
 {"click": {"label": "Blur", "role": "button", "pane": "inspector"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 10}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 10}
 {"click": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 10}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 10}
 {"click": {"label": "Surface Style", "role": "button", "pane": "inspector"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 10}
-{"assert": {"state": "/doc/nodes", "eq": 7}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 60, "comment": "the steps of nodes that exist are passed"}
+{"wait": {"frames": 150}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 8}, {"state": "/panels/tutorial/met", "eq": false}]}, "comment": "no Style was chosen yet"}
 {"caption": "8. Select the Surface Style node and pick a Style", "seconds": 2}
 {"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
 {"click": {"node": 6, "uv": [0.5, 0.06]}}
@@ -55,7 +61,7 @@
 {"click": {"label": "Style", "role": "menu_button", "pane": "inspector"}}
 {"wait": {"until": {"label": "Alpine", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Alpine", "role": "menu_item"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
 {"caption": "9. Select the Palette Map node and drag Snow Line", "seconds": 2}
 {"assert": {"all": [{"state": "/panels/tutorial/target_found", "eq": false}, {"state": "/panels/tutorial/step", "eq": 9}]}, "comment": "Palette Map is outside the visible part of the graph"}
 {"click": {"pane": "editor", "uv": [0.05, 0.6]}}
@@ -66,15 +72,21 @@
 {"wait": {"until": {"state": "/panels/inspector/type", "eq": "color.palette_map"}}, "timeout": 5}
 {"wait": {"until": {"label": "Snow Line", "role": "slider", "pane": "inspector"}}, "timeout": 5}
 {"drag": {"from": {"label": "Snow Line", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "to": {"label": "Snow Line", "role": "slider", "pane": "inspector", "uv": [0.3, 0.5]}, "steps": 6}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
 {"caption": "10. All layers on, then turn the terrain", "seconds": 2}
 {"click": {"label": "Layers", "role": "button"}}
 {"wait": {"until": {"label": "Light", "role": "toggle"}}, "timeout": 10}
 {"assert": {"all": [{"target": {"label": "Shape", "role": "toggle"}, "selected": true}, {"target": {"label": "Color", "role": "toggle"}, "selected": true}, {"target": {"label": "Light", "role": "toggle"}, "selected": true}]}}
 {"key": "Escape"}
 {"drag": {"from": {"pane": "viewport", "uv": [0.55, 0.35]}, "to": {"pane": "viewport", "uv": [0.35, 0.45]}, "steps": 8}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 10}
-{"caption": "11. Save into the run's folder", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"caption": "11. Ctrl+S opens Save with the name selected; then save into the run's folder", "seconds": 2}
+{"key": "Ctrl+S"}
+{"wait": {"until": {"target": {"label": "File name", "role": "text_field"}, "focused": true}}, "timeout": 10}
+{"screenshot": "save_browser.png"}
+{"click": {"label": "Cancel", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 11}, {"state": "/panels/tutorial/met", "eq": false}]}, "comment": "opening the browser is no save"}
 {"action": "file.save_to", "args": {"path": "${out}/imported.terrane"}, "comment": "what the Save browser runs on Save"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 30}
 {"assert": {"state": "/title", "contains": "imported"}}

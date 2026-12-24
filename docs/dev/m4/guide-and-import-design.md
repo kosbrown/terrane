@@ -391,6 +391,7 @@ actions `(frame, id, OutcomeKind)`, written in `run_queue`. Conditions on action
 | `document_opened` | `template?` | a different document became the open one since the baseline (and the Welcome probe `opened` names the template, when given) |
 | `node_added` | `type` | more nodes of `type` than at the baseline |
 | `node_exists` | `type` | a node of `type` exists |
+| `document_saved` | | the document is in a file and has no unsaved changes (lesson 2's save step: Save with a path logs `file.save`, the browser logs `file.save_to`) |
 | `node_selected` | `type?` | the primary selection is a node (of `type`) |
 | `param_changed` | `type`, `param` | a node of `type` has a value of `param` other than at the baseline |
 | `world_changed` | | the world rect or height range differs from the baseline |
@@ -537,7 +538,7 @@ file manager can finish; `build.open_folder` is not required.)
 |---|---|---|---|---|---|
 | 1 | import | Import a height image | Open File in the menu bar. Click Import heightmap. Select your height image and click Import. If you have no image, click Use the sample image. | none; step button **Use the sample image** -> `file.import_path {path: <assets>/templates/imported-heightmap.files/heightmap.png, into: "new"}` | `node_added import.import`, checkpoint |
 | 2 | look | Look at your terrain | The 3D view shows the image as a terrain with color. Drag on the view to turn it. | pane viewport | `camera_moved orbit` |
-| 3 | size | Set the size | The Import settings show the size of the terrain. Type a new value in Width. Press Enter. | label Width (Import settings) | `world_changed` |
+| 3 | size | Set the size | The Import settings show the size of the terrain. Type a new value in Pixel size. Press Enter. Width and Depth change together, so the terrain keeps its shape. | label Pixel size (Import settings) | `world_changed` |
 | 4 | height | Set the height | Type a new value in High. Press Enter. The 3D view becomes higher or lower. | label High (Import settings) | `param_changed {import.import, high}` |
 | 5 | blur | Smooth the surface | Click Blur in the Refine section. Blur removes noise and small steps from the image. | Blur (button, Refine) | `node_added basic.blur` |
 | 6 | water | Add water erosion | Click Hydraulic Erosion in the Refine section. The 3D view shows valleys where water runs. | Hydraulic Erosion (button) | `node_added erosion.hydraulic_erosion` |
@@ -546,7 +547,9 @@ file manager can finish; `build.open_folder` is not required.)
 | 9 | colour | Change the colors | Select the Import node again. Click Palette Map in the Refine section. Change the Snow Line value. | Palette Map (button) | `param_changed {color.palette_map, snow_line}` |
 | 10 | view-3d | Look at the colored terrain | Click Layers in the view header. Make sure that Shape, Color and Light are on. Turn the view. | Layers (button) | `all [layer_is {shape,on}, layer_is {color,on}, layer_is {light,on}, camera_moved orbit]` |
 | 11 | build | Build the terrain | Click Build in the toolbar. Wait until the build is complete. | Build (button) | `build_finished` |
-| 12 | save | Save your work | Press Ctrl+S. Type a name and click Save. | none | `action_ran {file.save_to, ok}` |
+| 12 | save | Save your work | Press Ctrl+S. If the Save window opens, type a name for the file. Press Enter to save. | none | `document_saved` |
+
+Review fixes: steps 5 to 7 have `skip_if node_exists` of their node, so a user who clicks the chips ahead of the card is not stuck; the lesson is `version` 2.
 
 Note on the request's order ("add Smooth, Hydraulic Erosion, Surface Style, Palette Map"):
 Smooth is the approved node **Blur**; the starter document already has its Palette Map (the user

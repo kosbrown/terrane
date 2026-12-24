@@ -64,6 +64,8 @@ pub enum Condition {
     },
     /// The world rectangle or height range changed.
     WorldChanged,
+    /// The document is in a file and has no unsaved changes (Save, or Save As, finished).
+    DocumentSaved,
     /// The viewed node changed (to a node of this type).
     NodeViewed {
         #[serde(default, rename = "type")]
@@ -133,6 +135,8 @@ pub struct Facts {
     pub selected_type: Option<String>,
     /// World rectangle (min x, min y, max x, max y) and height range (low, high).
     pub world: [f64; 6],
+    /// The document is in a file and has no unsaved changes.
+    pub saved: bool,
     /// The node shown in the 3D view (id, type).
     pub viewed: Option<(u64, String)>,
     pub camera: Option<CameraFacts>,
@@ -199,6 +203,7 @@ impl Condition {
                 now.count(type_id) > 0 && now.params.get(&key) != b.params.get(&key)
             }),
             WorldChanged => base.is_some_and(|b| b.world != now.world),
+            DocumentSaved => now.saved,
             NodeViewed { type_id } => {
                 let changed = base.is_none_or(|b| b.viewed != now.viewed);
                 let of_type = type_id
@@ -310,6 +315,16 @@ mod tests {
             layers: [("color".to_string(), true)].into(),
             ..Facts::default()
         }
+    }
+
+    #[test]
+    fn document_saved_asks_for_a_file_without_unsaved_changes() {
+        let c = parse(json!({"kind": "document_saved"})).expect("parses");
+        let mut f = facts();
+        assert!(!c.holds(&f, Some(&f)));
+        f.saved = true;
+        assert!(c.holds(&f, Some(&facts())));
+        assert!(c.holds(&f, None), "resume: the work is saved");
     }
 
     #[test]
