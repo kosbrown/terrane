@@ -416,9 +416,9 @@ pub const ACTIONS: &[ActionInfo] = &[
     a("window.view_tab", "View", W, "Inspector: view."),
     a(
         "help.node_reference",
-        "Node reference",
+        "Node guide",
         H,
-        "Every node and parameter.",
+        "What each node does and how to connect it.",
     ),
     a("help.shortcuts", "Keyboard shortcuts", H, "Every key."),
     a(
@@ -794,7 +794,8 @@ pub enum Action {
     SidebarTab(&'static str),
     InspectorTab(&'static str),
     // Help
-    NodeReference,
+    /// Open the Node guide, on the page of this node type when given (argument `type_id`).
+    NodeReference(Option<String>),
     Shortcuts,
     /// Turn the graph hints on or off (pref `ui.graph_hints`).
     GraphHints,
@@ -916,7 +917,7 @@ impl Action {
                 "view" => "window.view_tab",
                 _ => "window.node_tab",
             },
-            NodeReference => "help.node_reference",
+            NodeReference(_) => "help.node_reference",
             Shortcuts => "help.shortcuts",
             GraphHints => "help.graph_hints",
             Welcome => "help.welcome",
@@ -1106,7 +1107,7 @@ impl Action {
             "window.node_tab" => InspectorTab("node"),
             "window.build_tab" => InspectorTab("build"),
             "window.view_tab" => InspectorTab("view"),
-            "help.node_reference" => NodeReference,
+            "help.node_reference" => NodeReference(opt_string("type_id")),
             "help.shortcuts" => Shortcuts,
             "help.graph_hints" => GraphHints,
             "help.welcome" => Welcome,
@@ -1213,6 +1214,7 @@ mod tests {
             ("graph.run_action", json!({"node": 1, "action": "measure"})),
             ("terrain.preview_res", json!({"res": 512})),
             ("help.start_lesson", json!({"lesson": "first-terrain"})),
+            ("help.node_reference", json!({"type_id": "basic.noise"})),
             ("tutorial.next", Value::Null),
             ("tutorial.close", Value::Null),
             (

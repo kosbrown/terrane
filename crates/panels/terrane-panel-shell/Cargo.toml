@@ -17,8 +17,13 @@ terrane-ui-kit.workspace = true
 egui.workspace = true
 terrane-panel-sidebar.workspace = true
 terrane-panel-build.workspace = true
+# the Node guide draws port markers as the graph does (Guide 2)
+terrane-panel-graph.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 terrane-nodes.workspace = true
 tempfile.workspace = true
+# Screenshots of the Node guide through kittest's renderer trait with K1's CPU renderer.
+egui_kittest = { version = "0.38.1", default-features = false, features = ["snapshot"] }
+image.workspace = true

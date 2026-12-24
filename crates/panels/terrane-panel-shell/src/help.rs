@@ -1,24 +1,35 @@
-//! The Help menu's windows (plan 4): **Node reference** (Help > Node reference, and F1 on a
-//! selected node), generated from the node registry: every node by category with its help text,
-//! inputs, outputs and parameters with their help; **About Terrane** (version and the licences
-//! of the bundled fonts and icons). Help > Keyboard shortcuts opens Settings on its Shortcuts
-//! page.
+//! The Help menu's windows (plan 4): the **Node guide** (Help > Node guide, F1 on a selected
+//! node, and the "?" buttons of the inspector and the Nodes tab) and **About Terrane** (version
+//! and the licences of the bundled fonts and icons). Help > Keyboard shortcuts opens Settings on
+//! its Shortcuts page.
+//!
+//! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
+//! every registered node by pack and one page per node: what it does, the nodes it usually
+//! comes after and goes before, the tips of its docs page, its inputs and outputs with their
+//! kinds, its main settings, and a button that opens its example project. The page content comes
+//! from `terrane_app_core::guide::pages`; this module only draws it.
 
 use egui::{Context, Ui};
 use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::guide::pages::{
+    self, ChainStep, GuidePage, NodeDocs, PackGroup, PortLine, SettingLine,
+};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_core::registry::Registry;
-use terrane_core::spec::NodeSpec;
+use terrane_panel_graph::canvas::paint_port;
+use terrane_panel_graph::model::{kind_color, shape};
 use terrane_panel_sidebar::statusbar::SettingsPage;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
-use terrane_ui_kit::theme::controls::{focus_ring, section_header};
+use terrane_ui_kit::theme::controls::{Button, focus_ring, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
+use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::search_field::SearchField;
 
@@ -26,23 +37,35 @@ use crate::frame::DialogWindow;
 
 /// Panel id that receives the Help actions (`dispatch::owner_panel`).
 pub const PANEL_ID: PanelId = PanelId("help");
-/// Title of the node reference window (and its pane name, lower case).
-pub const REFERENCE_TITLE: &str = "Node reference";
+/// Title of the Node guide window. Its pane name stays `node_reference`.
+pub const REFERENCE_TITLE: &str = "Node guide";
 /// Title of the About window.
 pub const ABOUT_TITLE: &str = "About Terrane";
-/// HitRegistry label of the node reference's search field.
-pub const SEARCH_LABEL: &str = "Find in the node reference";
+/// HitRegistry label of the Node guide's search field.
+pub const SEARCH_LABEL: &str = "Find in the node guide";
+/// Label of the button that opens the example project of the shown node.
+pub const OPEN_EXAMPLE: &str = "Open example";
+/// Disclosure of the settings that are not main settings.
+pub const ALL_SETTINGS: &str = "All settings";
+/// The line of a node that is in no common chain.
+pub const NO_CHAIN: &str = "No common chain.";
 
 /// Width of the node list in points.
 const LIST_WIDTH: f32 = 200.0;
-/// Content width of the node reference window in points.
-const REFERENCE_WIDTH: f32 = 640.0;
+/// Content width of the Node guide window in points.
+const REFERENCE_WIDTH: f32 = 720.0;
 /// Largest content height of the windows in points.
-const MAX_HEIGHT: f32 = 480.0;
+const MAX_HEIGHT: f32 = 560.0;
 /// Height of the node list and of the node page in points (each scrolls on its own).
-const COLUMN_HEIGHT: f32 = 420.0;
+const COLUMN_HEIGHT: f32 = 496.0;
 /// Left padding of a list row's text in points.
 const ROW_PADDING: f32 = 8.0;
+/// Radius of a port marker on a page, in points.
+const MARKER_RADIUS: f32 = 5.0;
+/// Width of the marker column of a port row, in points.
+const MARKER_WIDTH: f32 = 16.0;
+/// Space between the blocks of a page, in points (8 pt grid).
+const GAP: f32 = 8.0;
 /// Content width of the About window in points.
 const ABOUT_WIDTH: f32 = 420.0;
 
@@ -62,8 +85,10 @@ pub struct HelpPanel {
     reference_open: bool,
     about_open: bool,
     query: String,
-    /// The node type shown in the reference.
+    /// The node type shown in the guide.
     current: Option<String>,
+    /// The node type whose list row was last scrolled into view.
+    revealed: Option<String>,
 }
 
 impl HelpPanel {
@@ -71,7 +96,7 @@ impl HelpPanel {
         Self::default()
     }
 
-    /// Open the node reference, on `type_id` when given.
+    /// Open the Node guide, on `type_id` when given.
     pub fn open_reference(&mut self, type_id: Option<String>) {
         self.reference_open = true;
         if type_id.is_some() {
@@ -86,7 +111,7 @@ impl HelpPanel {
                 continue;
             };
             match f.action {
-                Action::NodeReference => self.open_reference(None),
+                Action::NodeReference(type_id) => self.open_reference(type_id),
                 Action::NodeHelp => {
                     let selected = selected_type(cx);
                     self.open_reference(selected);
@@ -101,21 +126,23 @@ impl HelpPanel {
         }
     }
 
-    fn reference_window(&mut self, ctx: &Context, reg: &Registry) {
+    /// The Node guide window; returns an action that a page asked for (Open example).
+    fn reference_window(&mut self, ctx: &Context, reg: &Registry) -> Option<Action> {
         let window = DialogWindow {
             title: REFERENCE_TITLE,
             pane: "node_reference",
             width: REFERENCE_WIDTH,
             max_height: MAX_HEIGHT,
         };
+        let mut asked = None;
         let r = window.show(ctx, |ui| {
             ui.add(
                 SearchField::new(&mut self.query, "Find a node")
                     .label(SEARCH_LABEL)
                     .width(LIST_WIDTH),
             );
-            let specs = matching_specs(reg, &self.query);
-            if specs.is_empty() {
+            let groups = pages::search(reg, &self.query);
+            let Some(first) = groups.first().and_then(|g| g.specs.first()).copied() else {
                 EmptyState::new(
                     Icon::Search,
                     "No matching nodes",
@@ -123,28 +150,38 @@ impl HelpPanel {
                 )
                 .show(ui);
                 return;
-            }
+            };
             let shown = self
                 .current
                 .as_deref()
                 .and_then(|id| reg.spec(id))
-                .or_else(|| specs.first().copied());
+                .unwrap_or(first);
+            let page = pages::page(shown, reg, Chains::builtin(), NodeDocs::builtin());
+            let reveal = self.revealed.as_deref() != Some(shown.type_id);
             ui.horizontal_top(|ui| {
                 column(ui, "terrane-reference-list", LIST_WIDTH, |ui| {
-                    node_list(ui, &specs, &mut self.current);
+                    if node_list(ui, &groups, shown.type_id, reveal, &mut self.current) {
+                        self.revealed = Some(shown.type_id.to_string());
+                    }
                 });
                 ui.separator();
                 let rest = ui.available_width();
-                column(ui, "terrane-reference-page", rest, |ui| {
-                    if let Some(spec) = shown {
-                        node_page(ui, spec);
+                // one scroll position per page: a new page starts at its top
+                let page_id = ("terrane-reference-page", shown.type_id);
+                column(ui, page_id, rest, |ui| match node_page(ui, &page) {
+                    Some(PageAsk::Open(type_id)) => {
+                        self.current = Some(type_id);
+                        self.query.clear();
                     }
+                    Some(PageAsk::Example(path)) => asked = Some(Action::Open(path)),
+                    None => {}
                 });
             });
         });
         if r.closed {
             self.reference_open = false;
         }
+        asked
     }
 
     fn about_window(&mut self, ctx: &Context) {
@@ -178,11 +215,17 @@ impl Panel for HelpPanel {
         self.take_actions(cx);
         if self.reference_open {
             let reg = cx.app.registry().clone();
-            self.reference_window(ctx, &reg);
+            if let Some(a) = self.reference_window(ctx, &reg) {
+                cx.app.queue(a);
+            }
         }
         if self.about_open {
             self.about_window(ctx);
         }
+        let example = self
+            .current
+            .as_deref()
+            .is_some_and(|id| pages::example_path(id).is_some());
         cx.ext.get_or_default::<ScriptProbes>().set(
             "help",
             json!({
@@ -190,13 +233,28 @@ impl Panel for HelpPanel {
                 "about": self.about_open,
                 "node": self.current,
                 "query": self.query,
+                "example": example,
             }),
         );
     }
 }
 
+/// What a click on a page asked for.
+#[derive(Clone, Debug, PartialEq)]
+enum PageAsk {
+    /// Show the page of this node type (a chain link).
+    Open(String),
+    /// Open this example project.
+    Example(std::path::PathBuf),
+}
+
 /// A column of `width` that scrolls on its own.
-fn column(ui: &mut Ui, id: &str, width: f32, body: impl FnOnce(&mut Ui)) {
+fn column(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    width: f32,
+    body: impl FnOnce(&mut Ui),
+) {
     ui.vertical(|ui| {
         ui.set_width(width);
         egui::ScrollArea::vertical()
@@ -219,42 +277,42 @@ fn selected_type(cx: &AppCtx<'_>) -> Option<String> {
         .map(|n| n.type_id.clone())
 }
 
-/// Every registered node whose label, category, type id or tags contain `query` (any case),
-/// sorted by category, then label.
-pub fn matching_specs<'a>(reg: &'a Registry, query: &str) -> Vec<&'a NodeSpec> {
-    let q = query.trim().to_lowercase();
-    let mut specs: Vec<&NodeSpec> = reg
-        .iter()
-        .map(|n| n.spec())
-        .filter(|s| q.is_empty() || matches_query(s, &q))
-        .collect();
-    specs.sort_by_key(|s| (s.category.to_lowercase(), s.label));
-    specs
-}
-
-fn matches_query(s: &NodeSpec, q: &str) -> bool {
-    [s.label, s.category, s.type_id]
-        .iter()
-        .chain(s.tags.iter())
-        .any(|t| t.to_lowercase().contains(q))
-}
-
-/// The list of nodes, grouped by category; a click shows the node.
-fn node_list(ui: &mut Ui, specs: &[&NodeSpec], current: &mut Option<String>) {
-    let mut category = "";
-    for s in specs {
-        if s.category != category {
-            category = s.category;
-            section_header(ui, category);
-        }
-        let selected = current.as_deref() == Some(s.type_id);
-        if list_row(ui, s.label, selected).clicked() {
-            *current = Some(s.type_id.to_string());
+/// The list of nodes, grouped by pack; a click shows the node. With `reveal`, the row of the
+/// shown node is scrolled into view (the guide opened on a node, or a chain link was followed).
+/// Returns true when the row of the shown node is in view, so the scrolling can stop: a
+/// window's first frame only measures its size and does not scroll.
+fn node_list(
+    ui: &mut Ui,
+    groups: &[PackGroup],
+    shown: &str,
+    reveal: bool,
+    current: &mut Option<String>,
+) -> bool {
+    let mut in_view = false;
+    for g in groups {
+        section_header(ui, g.pack);
+        for s in &g.specs {
+            let is_shown = s.type_id == shown;
+            let r = list_row(ui, s.label, is_shown);
+            if is_shown {
+                in_view = ui.clip_rect().contains_rect(r.rect);
+                if reveal && !in_view {
+                    // a jump, not an animation: the call repeats until the row is in view
+                    r.scroll_to_me_animation(
+                        Some(egui::Align::Center),
+                        egui::style::ScrollAnimation::none(),
+                    );
+                }
+            }
+            if r.clicked() {
+                *current = Some(s.type_id.to_string());
+            }
         }
     }
+    in_view
 }
 
-/// A left-aligned, full-width list row (24 px) with hover, selection tint and focus ring.
+/// A left-aligned, full-width list row with hover, selection tint and focus ring.
 fn list_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     let t = tokens(ui.ctx());
     let size = egui::vec2(ui.available_width(), metrics::MIN_TARGET);
@@ -275,42 +333,180 @@ fn list_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     );
     ui.painter().galley(at, galley, t.text);
     focus_ring(ui, rect, &r);
-    HitRegistry::register(
-        ui.ctx(),
+    register_visible(
+        ui,
         HitEntry::from_response(label, HitRole::Row, &r).with_selected(selected),
+        &r,
     );
     r
 }
 
-/// The reference page of one node.
-fn node_page(ui: &mut Ui, s: &NodeSpec) {
+/// Register the part of a row that its scroll column shows, so that scripts and tests click
+/// only what is on the screen. A row that is scrolled out of view is not registered.
+fn register_visible(ui: &Ui, entry: HitEntry, r: &egui::Response) {
+    if r.interact_rect.is_positive() {
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry {
+                rect: r.interact_rect,
+                ..entry
+            },
+        );
+    }
+}
+
+/// The guide page of one node; returns what a click asked for. The chain and the tips come
+/// before the ports and the settings: how to connect the node is what most readers look for.
+fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
     let t = tokens(ui.ctx());
-    ui.label(TextRole::Title.rich(s.label).color(t.text));
+    let mut ask = None;
+    ui.label(TextRole::Title.rich(p.label).color(t.text));
     ui.label(
         TextRole::Caption
-            .rich(&format!("{} \u{b7} {}", s.category, s.type_id))
+            .rich(&format!(
+                "{} \u{b7} {} \u{b7} {}",
+                p.pack, p.category, p.type_id
+            ))
             .color(t.text_secondary),
     );
-    body(ui, s.help);
-    if !s.inputs.is_empty() {
-        section_header(ui, "Inputs");
-        for i in s.inputs {
-            let need = if i.required { "required" } else { "optional" };
-            term(ui, i.label, &format!("{:?}, {need}", i.kind));
+    if let Some(path) = pages::example_path(p.type_id) {
+        ui.add_space(GAP);
+        let r = ui
+            .add(Button::new(OPEN_EXAMPLE).icon(Icon::FolderOpen))
+            .on_hover_text("Open a small project that uses this node.");
+        if r.clicked() {
+            ask = Some(PageAsk::Example(path));
+        }
+        if let Some(caption) = &p.example {
+            caption_text(ui, caption);
         }
     }
-    if !s.outputs.is_empty() {
-        section_header(ui, "Outputs");
-        for o in s.outputs {
-            term(ui, o.label, &format!("{:?}", o.kind));
+    block(ui, "What it does");
+    body(ui, p.what);
+    block(ui, "In a chain");
+    if p.after.is_empty() && p.before.is_empty() {
+        caption_text(ui, NO_CHAIN);
+    }
+    for (title, steps) in [("Comes after:", &p.after), ("Goes before:", &p.before)] {
+        if steps.is_empty() {
+            continue;
+        }
+        ui.label(TextRole::Label.rich(title).color(t.text));
+        for step in steps {
+            if chain_row(ui, step).clicked() {
+                ask = Some(PageAsk::Open(step.type_id.clone()));
+            }
         }
     }
-    if !s.params.is_empty() {
-        section_header(ui, "Parameters");
-        for p in s.params {
-            term(ui, p.label, p.help);
+    if !p.tips.is_empty() {
+        block(ui, "Tips");
+        for tip in &p.tips {
+            body(ui, &format!("\u{2022} {tip}"));
         }
     }
+    if !p.inputs.is_empty() {
+        block(ui, "Inputs");
+        for port in &p.inputs {
+            port_row(ui, port, true);
+        }
+    }
+    if !p.outputs.is_empty() {
+        block(ui, "Outputs");
+        for port in &p.outputs {
+            port_row(ui, port, false);
+        }
+    }
+    if !p.main_settings.is_empty() {
+        block(ui, "Main settings");
+        settings(ui, &p.main_settings);
+    }
+    if !p.more_settings.is_empty() {
+        ui.add_space(GAP);
+        Disclosure::new(ALL_SETTINGS)
+            .id_salt(("node-guide-settings", p.type_id))
+            .default_open(false)
+            .show(ui, |ui| settings(ui, &p.more_settings));
+    }
+    ask
+}
+
+/// A section header with the page gap above it.
+fn block(ui: &mut Ui, title: &str) {
+    ui.add_space(GAP);
+    section_header(ui, title);
+}
+
+/// One port: its marker (the shape and colour of the graph), label and summary, then the
+/// sentence of its kind.
+fn port_row(ui: &mut Ui, port: &PortLine, input: bool) {
+    let t = tokens(ui.ctx());
+    ui.horizontal(|ui| {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(MARKER_WIDTH, MARKER_WIDTH), egui::Sense::hover());
+        paint_port(
+            ui.painter(),
+            rect.center(),
+            MARKER_RADIUS,
+            kind_color(&t, port.kind),
+            shape(port.kind),
+            true,
+            t.card,
+        );
+        ui.label(TextRole::Label.rich(port.label).color(t.text));
+        ui.label(
+            TextRole::Caption
+                .rich(&port.summary(input))
+                .color(t.text_secondary),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(MARKER_WIDTH + ui.spacing().item_spacing.x);
+        caption_text(ui, &port.detail(input));
+    });
+}
+
+fn settings(ui: &mut Ui, lines: &[SettingLine]) {
+    for s in lines {
+        term(ui, s.label, s.help);
+    }
+}
+
+/// A link to the page of another node in a chain: a full-width row with the node's label and
+/// the two ports, and the reason under it.
+fn chain_row(ui: &mut Ui, step: &ChainStep) -> egui::Response {
+    let t = tokens(ui.ctx());
+    let ports = format!("{} to {}", step.from_port, step.to_port);
+    let size = egui::vec2(ui.available_width(), metrics::MIN_TARGET);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    let name = format!("{}: {ports}", step.label);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
+    let radius = egui::CornerRadius::same(metrics::RADIUS_CONTROL);
+    if r.hovered() {
+        ui.painter().rect_filled(rect, radius, t.row_hover);
+    }
+    let label = ui
+        .painter()
+        .layout_no_wrap(step.label.clone(), TextRole::Label.font(), t.accent);
+    let y = rect.center().y - label.size().y * 0.5;
+    let left = rect.left() + ROW_PADDING;
+    let label_w = label.size().x;
+    ui.painter().galley(egui::pos2(left, y), label, t.accent);
+    let detail = ui
+        .painter()
+        .layout_no_wrap(ports, TextRole::Caption.font(), t.text_secondary);
+    let dy = rect.center().y - detail.size().y * 0.5;
+    ui.painter().galley(
+        egui::pos2(left + label_w + GAP, dy),
+        detail,
+        t.text_secondary,
+    );
+    focus_ring(ui, rect, &r);
+    register_visible(ui, HitEntry::from_response(&name, HitRole::Button, &r), &r);
+    ui.horizontal(|ui| {
+        ui.add_space(ROW_PADDING);
+        caption_text(ui, &step.why);
+    });
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A term in body text and its description in secondary text.
@@ -318,10 +514,13 @@ fn term(ui: &mut Ui, name: &str, description: &str) {
     let t = tokens(ui.ctx());
     ui.label(TextRole::Label.rich(name).color(t.text));
     if !description.is_empty() {
-        ui.add(
-            egui::Label::new(TextRole::Caption.rich(description).color(t.text_secondary)).wrap(),
-        );
+        caption_text(ui, description);
     }
+}
+
+fn caption_text(ui: &mut Ui, text: &str) {
+    let t = tokens(ui.ctx());
+    ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
 }
 
 fn body(ui: &mut Ui, text: &str) {
@@ -350,21 +549,23 @@ fn about_body(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_core::spec::NodeSpec;
 
     #[test]
-    fn the_search_matches_label_category_type_id_and_tags() {
-        static SPEC: NodeSpec = NodeSpec::new("demo.ridge_noise", "Ridge Noise", "landform");
-        assert!(matches_query(&SPEC, "ridge"));
-        assert!(matches_query(&SPEC, "landform"));
-        assert!(matches_query(&SPEC, "demo."));
-        assert!(!matches_query(&SPEC, "erosion"));
+    fn an_empty_registry_has_no_groups_and_the_licences_are_listed() {
+        let reg = Registry::new();
+        assert!(pages::search(&reg, "").is_empty());
+        assert_eq!(BUNDLED.len(), 3);
     }
 
     #[test]
-    fn an_empty_query_lists_every_node_sorted_by_category() {
-        let reg = Registry::new();
-        assert!(matching_specs(&reg, "").is_empty());
-        assert_eq!(BUNDLED.len(), 3);
+    fn open_reference_shows_the_given_type_and_clears_the_search() {
+        let mut h = HelpPanel::new();
+        h.query = "rock".into();
+        h.open_reference(None);
+        assert!(h.reference_open);
+        assert_eq!(h.query, "rock");
+        h.open_reference(Some("basic.noise".into()));
+        assert_eq!(h.current.as_deref(), Some("basic.noise"));
+        assert!(h.query.is_empty());
     }
 }

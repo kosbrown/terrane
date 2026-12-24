@@ -85,7 +85,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         AddNodeDialog | LibrarySearch => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
-        NodeHelp | NodeReference | Shortcuts | About => "help",
+        NodeHelp | NodeReference(_) | Shortcuts | About => "help",
         Welcome => "welcome",
         Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",

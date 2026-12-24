@@ -64,6 +64,14 @@ Limits: the walls of a rock mass stop half its height below the ground under its
 ground steeper than the wall angle with **Follow slope** near 0, the lower end of a wall can
 show as a small step.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it to put large rocks on the ground.
+- Connect a mask to put rocks in one area only.
+- Use the Rock mask to color the rock.
+<!-- /guide-tips -->
+
 ## Gully Carve
 
 <!-- example: rock.gully_carve -->
@@ -121,6 +129,14 @@ Measured error of the kept average (|mean change| / mean |d| on a compact hill, 
 without a painted disc mask): exact path below 1e-7, coarse path below 5e-3. Bounds of the
 tests: 1e-4 and 1e-2.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on slopes to cut gullies and rills.
+- Min slope stops the gullies on flat ground.
+- The average height is kept.
+<!-- /guide-tips -->
+
 ## Branching Gullies
 
 <!-- example: rock.branching_gullies -->
@@ -173,6 +189,14 @@ depth).
 
 The licence check of the reference shader is in `docs/research/hl7-licence.md`; the node is
 built from the phasor-noise paper only.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it on mountain slopes for a fast eroded look.
+- Use Hydraulic Erosion when you need real valleys.
+- Connect a mask to limit the gullies to one area.
+<!-- /guide-tips -->
 
 ## Rock presets
 

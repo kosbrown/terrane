@@ -3,5 +3,8 @@
 //!
 //! - [`chains`]: the common chains of nodes (`assets/guide/chains.json`), read by the graph
 //!   hints and the node guide.
+//! - [`pages`]: the node guide pages (Help > Node guide), made from the node definitions, the
+//!   common chains and the tips in `docs/nodes/*.md`.
 
 pub mod chains;
+pub mod pages;

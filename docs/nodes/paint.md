@@ -58,6 +58,14 @@ removes them. Use it when a layer has very many strokes. At that resolution the 
 change at all; at other resolutions the raster is sampled smoothly. You can paint more strokes
 on top afterwards. One undo step.
 
+<!-- guide-tips -->
+Tips:
+
+- Select the node, then paint in the 3D view with the Paint tool.
+- Connect Mask to the Area input of a node to limit it.
+- Strokes stay sharp at each resolution.
+<!-- /guide-tips -->
+
 ## Sketch Height
 
 <!-- example: paint.sketch_height -->
@@ -81,3 +89,11 @@ empty to start from a flat base.
 - **Seed**: another naturalize pattern.
 
 Where a Ridge stroke meets ground of about its own height, the two blend smoothly (no crease).
+
+<!-- guide-tips -->
+Tips:
+
+- Select the node, then draw in the 3D view with the Paint tool.
+- Connect a height to Height to draw on it.
+- Increase Naturalize to make the shapes look less drawn.
+<!-- /guide-tips -->

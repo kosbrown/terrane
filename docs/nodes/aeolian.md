@@ -80,6 +80,15 @@ Limits:
 - Crest orientation is perpendicular to the wind within about 15° (measured 3° to 13° on
   random sand); faint streaks along the wind can remain on thin sand.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on flat or gentle ground, such as a desert basin.
+- Wind from sets the direction that the wind comes from.
+- Use Sand depth to color the sand.
+- Connect a mask to Block to keep the sand out of an area.
+<!-- /guide-tips -->
+
 ## Snow Cover
 
 <!-- example: aeolian.snow_cover -->
@@ -133,6 +142,15 @@ Limits:
 
 - Snow does not build cornices and is not moved by wind.
 - The melt is a single season with a fixed temperature; there is no refreezing.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height, after the erosion nodes.
+- Connect Height to Value of Palette Map to show the snow in the colors.
+- Use the Snow mask to limit other nodes to snowy ground.
+- Increase Snow line to keep the snow on the high peaks only.
+<!-- /guide-tips -->
 
 ## Conformance
 
