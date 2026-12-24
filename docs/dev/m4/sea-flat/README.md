@@ -33,7 +33,11 @@ mixed wet and dry texels, so the edge was ragged.
 - Water is only allowed on wet texels and on a ring of 2 texels around them. The flag is the
   lowest mantissa bit of each texel, so the image stays one `R32Float` (the same memory). Ground
   below the level of a lake but outside it (behind a ridge) stays dry.
-- Rivers keep their sloping surface: ground plus depth is smooth along them.
+- Rivers keep their sloping surface. A wet texel whose surface differs from that of a wet
+  neighbour by more than a few f32 steps (`STANDING_TOLERANCE`) is sloping water. It holds its
+  depth, not its surface, and a second flag bit marks it. Its water stands on the terrain: the
+  vertex height is the mesh height plus the depth, and the depth alone decides where it shows,
+  as before the fix. A quad that mixes the two kinds blends them (a river mouth).
 - The app (`crates/terrane-app/src/render_bridge.rs`) gives the ground to the water job: the
   height that the depth came with (the same rung), or else the terrain on screen. The vertical
   exaggeration applies to both.
@@ -56,11 +60,29 @@ height minus sea level (times the exaggeration) over all water pixels.
 After the fix the error is a few f32 steps of the level (the rasteriser interpolates the height
 of each pixel). The test limit is 1e-6 of the height range (2.2 mm and 6.6 mm).
 
+## Rivers far from the camera
+
+The first version of the fix drew all water at the surface height and cut it with the sampled
+terrain. Far from the camera the mesh and the sampled terrain are averages over a valley, so they
+are higher than a narrow river on its floor: the river went below them and did not show. Test:
+`a_narrow_river_in_a_valley_shows_far_from_the_camera` (a river 80 m wide and 1.5 m deep in a V
+valley, looked at up the valley). Water pixels of the views:
+
+| View | Before the sea fix | Sea fix only | Sea fix and sloping water |
+| --- | --- | --- | --- |
+| Mid distance | 1766, no gaps | 1591, 12 rows without river | 1766, no gaps |
+| Far | 186, no gaps | 23, 6 rows without river | 186, no gaps |
+
+The sea and the lakes did not change (`water_surface.rs` gives the same numbers, the goldens did
+not change).
+
 ## Files
 
 - `before-after.png`: the sheet (lit view and error map of each view, before and after).
 - `before-*.png`, `after-*.png`: the single views and their error maps (white: at the level, red:
   above, blue: below, full colour at 20 m).
+- `river-before-after.png`, `river-far-enlarged.png`: the river views before the sea fix, with
+  the sea fix only, and with sloping water.
 - `golden-v2_water_persp.png`, `golden-v2_water_iso.png`: the two re-blessed terrane-view V2
   goldens (old, new, changed pixels in red). Only coast pixels change.
 
@@ -68,6 +90,10 @@ of each pixel). The test limit is 1e-6 of the height range (2.2 mm and 6.6 mm).
 
 - Where two bodies at different levels are very near (a thin ridge between a lake and the sea),
   a coarse triangle that crosses the line between their extended levels is not flat.
+- At a river mouth the sea texels next to the river are sloping water, so the sea is not
+  exactly flat there (about one texel). A lake surface of Flood "Smooth over mask" is sloping
+  water too, so it stands on the mesh as before the fix.
+- The water image of an 8192 px world takes about 3 s on one thread (a job, off the UI thread).
 - At far LOD the terrain mesh can be lower than the sampled terrain height near the coast. There
   a thin band of mesh below the level shows without water.
 - The CPU reference renderer (`terrane-light` camera_render) did not change. It draws the water at

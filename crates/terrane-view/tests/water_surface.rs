@@ -1,6 +1,8 @@
 //! The water surface of a raised sea is flat (plan 2.7 water): the water pass writes its
 //! surface height with the test probe (`DisplaySettings::water_probe`), and every sea pixel of a
-//! low perspective view with several LOD rings must be at the sea level, at exaggeration 1 and 3.
+//! low perspective view with several LOD rings must be at the sea level, at exaggeration 1 and 3,
+//! after the sea level changes and from other cameras. A lake keeps its own level. A narrow
+//! river in a valley stays visible far from the camera.
 //!
 //! Run with `tools/agent-env.sh <id> app -- cargo test -p terrane-view --test water_surface --
 //! --test-threads=1`. `TERRANE_SEA_FLAT_DIR=<dir>` writes each view (`<name>.png`) and a map of
@@ -289,4 +291,166 @@ fn raised_sea_is_flat_in_an_oblique_view() {
 #[test]
 fn raised_sea_is_flat_with_exaggeration_three() {
     assert_flat_sea(3.0, "sea-x3");
+}
+
+/// A renderer with the drawn heights `ground` and their water `depth`.
+fn water_scene(g: &Gpu, ground: &Field, depth: &Field) -> ViewRenderer {
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(256)
+    };
+    let mut r = ViewRenderer::new(&g.device, &g.queue, PROBE_FORMAT, caps);
+    r.set_lighting(terrane_view::lighting::SkyLighting::new(
+        sun(),
+        terrane_light::sky::Atmosphere::default(),
+    ));
+    r.set_terrain_field(ground).expect("terrain");
+    let coarse = common::height(Terrain::Rolling);
+    let (ao, lit) = light_maps(&coarse, sun());
+    r.set_light_maps(Some(&ao), Some(&lit));
+    r.set_water(Some(WaterInput::new(depth, ground)));
+    r
+}
+
+/// The depth of water at `level` over `ground` in the columns where `keep(x)` is true.
+fn depth_below(ground: &Field, level: f32, keep: impl Fn(u32) -> bool) -> Field {
+    let w = ground.region.w as usize;
+    let mut depth = Field::new(FieldKind::Height, ground.region);
+    for (i, (d, h)) in depth.data_mut().iter_mut().zip(ground.data()).enumerate() {
+        if keep((i % w) as u32) {
+            *d = (level - h).max(0.0);
+        }
+    }
+    depth
+}
+
+/// The Rolling test terrain of [`sea_scene`] (exaggeration 1) and its height range.
+fn rolling() -> (Field, f32, f32) {
+    let region = Region::on_grid(16.0, 0, 0, TERRAIN_PX, TERRAIN_PX);
+    let ground = terrain(Terrain::Rolling, 3, &world(), region);
+    let (lo, hi) = ground.min_max(0).expect("range");
+    (ground, lo, hi - lo)
+}
+
+/// [`low_oblique`] at another elevation and `zoom` times its distance.
+fn oblique_at(r: &ViewRenderer, elevation_deg: f64, zoom: f64) -> Camera {
+    let mut c = low_oblique(r);
+    c.elevation_deg = elevation_deg;
+    c.distance *= zoom;
+    c
+}
+
+/// Largest allowed surface error of the moved views (metres): a grazing view has long triangles,
+/// and the interpolation of their height rounds by some more f32 steps of the level.
+const MOVED_TOLERANCE_M: f32 = 0.01;
+
+/// Grazing, steep and far views of the Rolling terrain.
+const MOVED_VIEWS: [(&str, f64, f64); 3] = [
+    ("grazing", 6.0, 0.67),
+    ("steep", 75.0, 1.33),
+    ("far", 12.0, 2.2),
+];
+
+#[test]
+fn the_sea_stays_flat_after_a_level_change_and_camera_moves() {
+    let g = gpu();
+    let (ground, lo, range) = rolling();
+    let mut r = water_scene(
+        &g,
+        &ground,
+        &depth_below(&ground, lo + 0.5 * range, |_| true),
+    );
+    for fraction in [0.5, 0.35, 0.65] {
+        let level = lo + fraction * range;
+        r.set_water(Some(WaterInput::new(
+            &depth_below(&ground, level, |_| true),
+            &ground,
+        )));
+        for (name, elevation, zoom) in MOVED_VIEWS {
+            let cam = oblique_at(&r, elevation, zoom);
+            let (m, _) = measure(&g, &mut r, &cam, level);
+            assert!(m.pixels > 500, "{name} at {fraction}: {} px", m.pixels);
+            assert!(
+                m.largest() <= MOVED_TOLERANCE_M,
+                "{name} at {fraction}: min {} m, max {} m",
+                m.min,
+                m.max
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lake_and_the_sea_keep_their_own_levels() {
+    let g = gpu();
+    let (ground, lo, range) = rolling();
+    let (sea, lake) = (lo + 0.35 * range, lo + 0.6 * range);
+    let mut depth = depth_below(&ground, sea, |x| x < 400);
+    let lake_depth = depth_below(&ground, lake, |x| x >= 600);
+    for (d, l) in depth.data_mut().iter_mut().zip(lake_depth.data()) {
+        *d = d.max(*l);
+    }
+    let mut r = water_scene(&g, &ground, &depth);
+    for (name, elevation, zoom) in [("oblique", 18.0, 1.0), MOVED_VIEWS[0], MOVED_VIEWS[1]] {
+        let cam = oblique_at(&r, elevation, zoom);
+        let (m, _) = measure(&g, &mut r, &cam, sea);
+        let off_level = m
+            .map
+            .iter()
+            .flatten()
+            .filter(|e| e.abs().min((*e - (lake - sea)).abs()) > MOVED_TOLERANCE_M)
+            .count();
+        assert!(m.pixels > 10_000, "{name}: {} px", m.pixels);
+        assert_eq!(off_level, 0, "{name}: water pixels at neither level");
+    }
+}
+
+/// Pixels of the view (row by row, from the top) that the water changes.
+fn water_pixels_per_row(dry: &[u8], wet: &[u8]) -> Vec<usize> {
+    let w = VIEW_SIZE[0] as usize;
+    dry.chunks(4 * w)
+        .zip(wet.chunks(4 * w))
+        .map(|(a, b)| a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count())
+        .collect()
+}
+
+#[test]
+fn a_narrow_river_in_a_valley_shows_far_from_the_camera() {
+    // A river 5 px (80 m) wide and 1.5 m deep on the floor of a V valley that falls to the
+    // south. Far away the mesh and the sampled terrain are averages over the valley, higher
+    // than the river: the river must stand on them, as the terrain is drawn.
+    let g = gpu();
+    let region = Region::on_grid(16.0, 0, 0, TERRAIN_PX, TERRAIN_PX);
+    let mid = TERRAIN_PX as f32 / 2.0;
+    let from_axis = |x: u32| (x as f32 + 0.5 - mid).abs();
+    let ground = Field::from_fn(FieldKind::Height, region, |x, y, _| {
+        1500.0 - 0.8 * y as f32 + 1.6 * from_axis(x)
+    });
+    let depth = Field::from_fn(FieldKind::Height, region, |x, _, _| {
+        if from_axis(x) <= 2.5 { 1.5 } else { 0.0 }
+    });
+    let mut r = water_scene(&g, &ground, &depth);
+    // Up the valley from the south.
+    for (name, elevation, zoom, min_pixels) in [("mid", 20.0, 0.25, 1000), ("far", 12.0, 0.5, 100)]
+    {
+        let mut c = Camera::isometric(r.scene_bounds(), aspect());
+        c.projection = Projection::Perspective;
+        c.azimuth_deg = 0.0;
+        c.elevation_deg = elevation;
+        c.frame(r.scene_bounds(), aspect());
+        c.pivot = DVec3::new(f64::from(mid) * 16.0, 4000.0, 1300.0);
+        c.distance *= zoom;
+        let dry = render(&g, &mut r, &c, &settings(false, None));
+        let wet = render(&g, &mut r, &c, &settings(true, None));
+        let rows = water_pixels_per_row(&dry, &wet);
+        let first = rows.iter().position(|n| *n > 0).expect("the river shows");
+        let last = rows.iter().rposition(|n| *n > 0).expect("the river shows");
+        let gaps = rows[first..=last].iter().filter(|n| **n == 0).count();
+        let total: usize = rows.iter().sum();
+        assert_eq!(
+            gaps, 0,
+            "{name}: rows without river between rows {first} and {last}"
+        );
+        assert!(total >= min_pixels, "{name}: {total} river pixels");
+    }
 }

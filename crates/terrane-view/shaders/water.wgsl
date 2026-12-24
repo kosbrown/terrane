@@ -1,26 +1,41 @@
 // Water pass (plan 2.7): a second CDLOD pass over the nodes that hold water. Owner: V2.
 //
-// Composed after terrain.wgsl and overlay.wgsl (src/modes.rs). The water image holds the
-// surface height (ground plus depth, drawn units, R32Float, bilinear by hand) with a water flag
-// in the lowest mantissa bit of each texel (src/water.rs `WaterMap`). Vertices take the surface
-// height, so a sea or a lake is flat at every LOD; the fragment's depth is the surface minus the
-// terrain height that the terrain pass samples at the pixel, so the true terrain cuts the coast.
+// Composed after terrain.wgsl and overlay.wgsl (src/modes.rs). The water image (R32Float,
+// bilinear by hand, src/water.rs `WaterMap`) holds per texel the surface height of standing
+// water (a sea, a lake) or the depth of sloping water (a river), in drawn units, with two flags
+// in the lowest mantissa bits. Standing water is drawn at its surface height, so a sea or a
+// lake is flat at every LOD; its depth is the surface minus the terrain height that the terrain
+// pass samples at the pixel, so the true terrain cuts the coast. Sloping water stands on the
+// terrain: at the mesh height plus its depth, and its depth alone decides where it shows.
 // Shading: Beer-Lambert transmittance through the water column, Schlick Fresnel reflection of
 // the sky, procedural ripples and a sun glint. Output is premultiplied alpha over the terrain:
 // the column's in-scattered light and the reflection are added, the terrain behind is scaled
 // by the mean transmittance.
 
-// The lowest mantissa bit of a texel: water may be drawn there (water.rs `WATER_FLAG`).
+// Flags in the lowest mantissa bits of a texel (water.rs `WATER_FLAG`, `SLOPE_FLAG`): water may
+// be drawn there; the value is the depth of sloping water.
 const WATER_FLAG: u32 = 1u;
+const SLOPE_FLAG: u32 = 2u;
 
-struct WaterSurface {
-    // Bilinear surface height (drawn units).
-    z: f32,
+// The four texels around a point, blended: the standing water and the sloping water apart.
+struct WaterSample {
+    // Bilinear surface height of the standing water texels (the sloping ones count 0).
+    standing: f32,
+    // Bilinear weight of the standing water texels.
+    standing_w: f32,
+    // Bilinear depth of the sloping water texels (the standing ones count 0).
+    sloping: f32,
+    // One of the four texels is sloping water.
+    any_sloping: bool,
     // One of the four texels allows water, and the point is inside the image.
     open: bool,
 };
 
-fn water_surface(pos: vec2<f32>) -> WaterSurface {
+fn bilerp(q: vec4<f32>, f: vec2<f32>) -> f32 {
+    return mix(mix(q.x, q.y, f.x), mix(q.z, q.w, f.x), f.y);
+}
+
+fn water_sample(pos: vec2<f32>) -> WaterSample {
     let size = vec2<i32>(fx.water_size.xy);
     let uv = (pos - fx.water_rect.xy) / max(fx.water_rect.zw, vec2<f32>(1e-6));
     let t = uv * vec2<f32>(size) - vec2<f32>(0.5);
@@ -28,24 +43,38 @@ fn water_surface(pos: vec2<f32>) -> WaterSurface {
     let f = t - i0;
     let i = vec2<i32>(i0);
     let lim = size - vec2<i32>(1);
-    let a = bitcast<u32>(textureLoad(water_map, clamp(i, vec2<i32>(0), lim), 0).x);
-    let b = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), lim), 0).x);
-    let c = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), lim), 0).x);
-    let d = bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), lim), 0).x);
-    let open = ((a | b | c | d) & WATER_FLAG) != 0u && v2_inside(uv);
-    let level = vec4<f32>(
-        bitcast<f32>(a & ~WATER_FLAG),
-        bitcast<f32>(b & ~WATER_FLAG),
-        bitcast<f32>(c & ~WATER_FLAG),
-        bitcast<f32>(d & ~WATER_FLAG)
+    let bits = vec4<u32>(
+        bitcast<u32>(textureLoad(water_map, clamp(i, vec2<i32>(0), lim), 0).x),
+        bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), lim), 0).x),
+        bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), lim), 0).x),
+        bitcast<u32>(textureLoad(water_map, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), lim), 0).x)
     );
-    return WaterSurface(mix(mix(level.x, level.y, f.x), mix(level.z, level.w, f.x), f.y), open);
+    let v = bitcast<vec4<f32>>(bits & vec4<u32>(~(WATER_FLAG | SLOPE_FLAG)));
+    let slope = (bits & vec4<u32>(SLOPE_FLAG)) != vec4<u32>(0u);
+    let zero = vec4<f32>(0.0);
+    return WaterSample(
+        bilerp(select(v, zero, slope), f),
+        bilerp(select(vec4<f32>(1.0), zero, slope), f),
+        bilerp(select(zero, v, slope), f),
+        any(slope),
+        any((bits & vec4<u32>(WATER_FLAG)) != vec4<u32>(0u)) && v2_inside(uv)
+    );
+}
+
+// Water surface height over a point whose sloping water stands on the height `base`.
+fn water_surface(s: WaterSample, base: f32) -> f32 {
+    // An all-standing quad gives its level exactly (a sea is flat).
+    if (!s.any_sloping) {
+        return s.standing;
+    }
+    return s.standing + s.sloping + (1.0 - s.standing_w) * base;
 }
 
 // Water depth above the ground point `ground` (drawn units; 0 where no water is allowed).
 fn water_depth(ground: vec3<f32>) -> f32 {
-    let w = water_surface(ground.xy);
-    return select(0.0, max(w.z - ground.z, 0.0), w.open);
+    let s = water_sample(ground.xy);
+    let d = s.standing - s.standing_w * ground.z + s.sloping;
+    return select(0.0, max(d, 0.0), s.open);
 }
 
 struct WaterOut {
@@ -55,8 +84,10 @@ struct WaterOut {
 
 @vertex
 fn vs_water(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> WaterOut {
-    let xy = cdlod_surface(v, node).xy;
-    let z = water_surface(xy).z;
+    // Standing water at its level; sloping water on the mesh, as the terrain is drawn.
+    let mesh = cdlod_surface(v, node);
+    let xy = mesh.xy;
+    let z = water_surface(water_sample(xy), mesh.z);
     var out: WaterOut;
     out.pos = vec3<f32>(xy, z);
     out.clip = g.view_proj * vec4<f32>(xy, z, 1.0);
@@ -97,7 +128,7 @@ fn water_probe(z: f32) -> vec4<f32> {
 fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let pos = in.pos;
     // The terrain height the terrain pass samples here, not the coarse mesh height: the true
-    // terrain cuts the coast.
+    // terrain cuts the coast of standing water.
     let ground = height_lod(pos.xy, lod_value(pos.xy));
     let depth = water_depth(vec3<f32>(pos.xy, ground));
     if (depth < fx.water_absorb.w) {
