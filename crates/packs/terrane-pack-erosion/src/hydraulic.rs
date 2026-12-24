@@ -53,14 +53,14 @@
 //!   rounds; [`MAX_RIVER_ROUNDS`] keeps it within the evaluator's halo bound.
 
 use crate::common::{
-    AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
-    clamp_to_floor, crop_vec, field_of, finite_copy, flag, floor_of, flow_mask, input, int,
-    local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth,
-    relax_with_floor, same_px, sim_res_param, soft_mask, tan_deg, up_linear,
+    AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_LOOP, RELAX_RATE, angle, bedrock_on, box_down,
+    channel, clamp_to_floor, crop_vec, field_of, finite_copy, flag, floor_of, flow_mask, input,
+    int, local_levels, mask_on, mask_set, metres, number, onto, onto_linear, onto_smooth,
+    relax_consts, relax_with_floor, same_px, sim_res_param, soft_mask, tan_deg, up_linear,
 };
 use crate::creep::CreepCfg;
 use crate::droplets::{self, DropCfg, FlowSeed, RiverCfg};
-use crate::incise::incise;
+use crate::incise::{INCISE_LOOP, incise, incise_consts};
 use crate::stream::{self, Routing, StreamCfg, StreamExtra, StreamIn, StreamOut, Uplift};
 use crate::talus::Grid;
 use std::sync::Arc;
@@ -69,6 +69,8 @@ use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::eval::request::DEFAULT_HALO_CAP_PX;
 use terrane_core::field::{Field, FieldKind, Unit};
+use terrane_core::maskset::MaskSet;
+use terrane_core::node::offload::{CpuOnly, JacobiJob, TileOffload, on_host, run_jacobi};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::{fmath, hash};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -491,6 +493,8 @@ pub struct HydroState {
     pub kdt: f64,
     /// Volume change of the solve (m^3).
     pub volume_delta: f64,
+    /// The node that made the state (its tile phase differs).
+    pub variant: Variant,
 }
 
 impl SimState for HydroState {
@@ -509,6 +513,16 @@ impl SimState for HydroState {
         .map(|f| f.bytes())
         .sum::<u64>()
             + self.uplift.as_ref().map_or(0, |f| f.bytes())
+    }
+
+    /// The tile phase for the node's GPU kernel (GP7): the incision and relaxation loops go to
+    /// `off`.
+    fn tile_phase(
+        &self,
+        ctx: &mut EvalCtx,
+        off: &mut dyn TileOffload,
+    ) -> Option<Result<(), NodeError>> {
+        Some(eval_with(ctx, self.variant, off))
     }
 }
 
@@ -811,7 +825,7 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     ctx.stat("volume_delta", volume_delta);
     ctx.stat("exported_m3", out.exported);
     ctx.stat("levels", out.levels as f64);
-    hydro_state(out, h_in, &h_out, s.kdt, volume_delta)
+    hydro_state(out, h_in, &h_out, s.kdt, volume_delta, v)
 }
 
 /// The input raised by the uplift (HL4); the input itself without uplift.
@@ -916,6 +930,7 @@ fn hydro_state(
     h_out: &[f32],
     kdt: f64,
     volume_delta: f64,
+    variant: Variant,
 ) -> Result<GlobalState, NodeError> {
     let p = out.region;
     let delta: Vec<f32> = h_out.iter().zip(&h_in).map(|(o, i)| o - i).collect();
@@ -951,14 +966,16 @@ fn hydro_state(
         },
         kdt,
         volume_delta,
+        variant,
     }))
 }
 
 /// The floor `min(bedrock, height)` on `r` for heights `hv` on `r` (HR9), or `None` without a
-/// bedrock. The automatic bedrock reads the slope of `src` (heights on a region around `r`
-/// with at least a one-pixel ring, so every tile gets the same bits).
+/// bedrock. `bedrock` is the node's `bedrock` input. The automatic bedrock reads the slope of
+/// `src` (heights on a region around `r` with at least a one-pixel ring, so every tile gets the
+/// same bits).
 fn floor_on(
-    ctx: &EvalCtx,
+    bedrock: Option<&Field>,
     mode: BedrockMode,
     src: &Field,
     hv: &[f32],
@@ -966,7 +983,7 @@ fn floor_on(
 ) -> Result<Option<Vec<f32>>, NodeError> {
     let bed = match mode {
         BedrockMode::None => return Ok(None),
-        BedrockMode::Input => match ctx.field("bedrock") {
+        BedrockMode::Input => match bedrock {
             Some(b) => bedrock_on(b, r),
             None => return Ok(None),
         },
@@ -986,14 +1003,163 @@ fn floor_on(
 /// Work region, heights and local change of the tile phase.
 type LocalResult = (Region, Vec<f32>, Vec<f32>);
 
+/// The inputs of the tile phase on the work region `w` (read from the context on the
+/// evaluation thread).
+struct WorkInputs<'a> {
+    w: Region,
+    height: &'a Field,
+    hardness: Option<&'a Field>,
+    area: Option<&'a Field>,
+    bedrock: Option<&'a Field>,
+}
+
+/// One level of the local pyramid, made on the host before its Jacobi loops.
+struct Level {
+    wj: Region,
+    /// `input + change` with the deposit detail (the level's start without the carry).
+    base: Vec<f32>,
+    /// The start heights: `base` plus the carried change of the coarser level, on the floor.
+    h: Vec<f32>,
+    floor: Option<Vec<f32>>,
+    area: Vec<f32>,
+    ln_a: Vec<f32>,
+    sqrt_a: Vec<f32>,
+    kdt: Vec<f32>,
+    dirs: Vec<[f32; 2]>,
+}
+
+/// The window values of the input height, hardness, drainage area and bedrock (if any).
+type WindowValues = (Vec<f32>, Vec<f32>, Vec<f32>, Option<Vec<f32>>);
+
+/// The set-up of the level of factor `f` (host work): the state sampled on the level, the
+/// start heights and the inputs of the incision. `prev` is the coarser level's region and local
+/// change.
+#[allow(clippy::too_many_arguments)]
+fn level_setup(
+    st: &HydroState,
+    s: &Settings,
+    v: Variant,
+    inp: &WorkInputs,
+    w_vals: &WindowValues,
+    f: u32,
+    prev: Option<&(Region, Vec<f32>)>,
+    cancel: &Cancel,
+) -> Result<Level, NodeError> {
+    let w = inp.w;
+    let (in_w, hard_w, area_w, bed_w) = w_vals;
+    let (in_j, wj) = box_down(in_w, w, f)?;
+    let (hard_j, _) = box_down(hard_w, w, f)?;
+    let (area_j, _) = box_down(area_w, w, f)?;
+    cancel.check()?;
+    // the B-spline copies are the costly part: banded, with a cancel check per band
+    let delta = onto_smooth(&st.delta, wj, cancel)?;
+    let ins = onto_smooth(&st.in_s, wj, cancel)?;
+    let ln_a = onto_smooth(&st.ln_area, wj, cancel)?;
+    let dir_f = onto_smooth(&st.dir, wj, cancel)?;
+    let up_f = match &st.uplift {
+        Some(u) => Some(onto_smooth(u, wj, cancel)?),
+        None => None,
+    };
+    cancel.check()?;
+    let n = wj.pixel_count() as usize;
+    let mut base = Vec::with_capacity(n);
+    for (i, inj) in in_j.iter().enumerate() {
+        let ch = channel(ln_a.data()[i], s.ln_ac);
+        let d = delta.data()[i];
+        let surface = ins.data()[i] + d;
+        let up = up_f.as_ref().map(|u| u.data()[i]);
+        let rough = detail_level(*inj, surface, d, up, v == Variant::Hydraulic);
+        // channel beds keep no detail
+        base.push(rough + ch * (surface - rough));
+    }
+    let mut h = base.clone();
+    if let Some((pr, pl)) = prev {
+        let up = up_linear(pl, *pr, wj)?;
+        for (a, b) in h.iter_mut().zip(&up) {
+            *a += *b;
+        }
+    }
+    // the floor of this level (HR9): no step below `min(bedrock, input)`
+    let floor: Option<Vec<f32>> = match s.bedrock {
+        BedrockMode::None => None,
+        BedrockMode::Input => match bed_w {
+            Some(b) => Some(floor_of(&box_down(b, w, f)?.0, &in_j)),
+            None => None,
+        },
+        BedrockMode::Auto(a) => Some(floor_of(
+            &a.bedrock(&in_j, wj.w as usize, wj.h as usize, wj.px),
+            &in_j,
+        )),
+    };
+    if let Some(fl) = &floor {
+        clamp_to_floor(&mut h, fl);
+    }
+    let sqrt_a: Vec<f32> = ln_a.data().iter().map(|l| fmath::exp(0.5 * l)).collect();
+    let kdt: Vec<f32> = (0..n)
+        .map(|i| {
+            (st.kdt * s.incision as f64) as f32
+                * (1.0 - HARDNESS_RESISTANCE as f32 * hard_j[i])
+                * area_j[i]
+        })
+        .collect();
+    let dirs: Vec<[f32; 2]> = (0..n)
+        .map(|i| [dir_f.data()[2 * i], dir_f.data()[2 * i + 1]])
+        .collect();
+    Ok(Level {
+        wj,
+        base,
+        h,
+        floor,
+        area: area_j,
+        ln_a: ln_a.data().to_vec(),
+        sqrt_a,
+        kdt,
+        dirs,
+    })
+}
+
+/// The droplet detail of a full-resolution level (host work), on the level's heights `h`.
+fn droplet_detail(
+    s: &Settings,
+    lv: &Level,
+    h: &[f32],
+    lf: f32,
+    cancel: &Cancel,
+) -> Result<Vec<f32>, NodeError> {
+    let d = match s.droplet_flow {
+        DropletFlow::Independent => droplets::run_with(
+            lv.wj,
+            h,
+            None,
+            &drop_cfg(s.droplets, s.seed),
+            cancel,
+            |_| cancel.check(),
+        )?,
+        DropletFlow::Rivers { rounds } => {
+            let discharge: Vec<f32> = lv.ln_a.iter().map(|l| flow_mask(*l, lf)).collect();
+            let seed = FlowSeed {
+                discharge: &discharge,
+                direction: &unit_dirs(&lv.dirs),
+            };
+            let cfg = river_drop_cfg(s.droplets, s.seed, rounds);
+            droplets::run_rivers(lv.wj, h, &cfg, &river_cfg(), seed, cancel, |_| {
+                cancel.check()
+            })?
+        }
+    };
+    Ok(d.h)
+}
+
 /// The heights of the tile phase on the input's padded region: `(work region, height, local
-/// change)`; `None` when the fast path applies.
+/// change)`; `None` when the fast path applies. The Jacobi loops (incision and relaxation) go
+/// through `off`; all other work runs on the host.
 fn local_passes(
     ctx: &EvalCtx,
     st: &HydroState,
     s: &Settings,
     v: Variant,
     hin: &Field,
+    off: &mut dyn TileOffload,
 ) -> Result<Option<LocalResult>, NodeError> {
     let r = ctx.region();
     let px_s = st.delta.region.px;
@@ -1009,136 +1175,114 @@ fn local_passes(
         )));
     }
     let levels = local_levels(r.px, px_s, &LEVELS);
-    let in_w = finite_copy(hin);
-    let hard_w = mask_on(ctx.field("hardness"), w, 0.0);
-    let area_w = mask_on(ctx.field("area"), w, 1.0);
+    let inp = WorkInputs {
+        w,
+        height: hin,
+        hardness: ctx.field("hardness"),
+        area: ctx.field("area"),
+        bedrock: ctx.field("bedrock"),
+    };
     let cancel = Cancel::of(ctx);
     // the flow mask of the solve seeds the river maps of the droplets (HL23)
     let lf = ln_full(ctx.world().rect.size().x);
-    // the user's bedrock on the work region (HR9), box-averaged per level like the input
-    let bed_w = match (s.bedrock, ctx.field("bedrock")) {
-        (BedrockMode::Input, Some(b)) => Some(bedrock_on(b, w)),
-        _ => None,
-    };
+    let w_vals = on_host(off, || {
+        Ok((
+            finite_copy(inp.height),
+            mask_on(inp.hardness, w, 0.0),
+            mask_on(inp.area, w, 1.0),
+            // the user's bedrock on the work region (HR9), box-averaged per level like the input
+            match (s.bedrock, inp.bedrock) {
+                (BedrockMode::Input, Some(b)) => Some(bedrock_on(b, w)),
+                _ => None,
+            },
+        ))
+    })?;
     let mut prev: Option<(Region, Vec<f32>)> = None;
     let mut last = None;
     for (li, &f) in levels.iter().enumerate() {
         ctx.cancelled()?;
-        let (in_j, wj) = box_down(&in_w, w, f)?;
-        let (hard_j, _) = box_down(&hard_w, w, f)?;
-        let (area_j, _) = box_down(&area_w, w, f)?;
+        let (inp, w_vals, p, cancel) = (&inp, &w_vals, prev.as_ref(), &cancel);
+        let lv = on_host(off, || level_setup(st, s, v, inp, w_vals, f, p, cancel))?;
         ctx.cancelled()?;
-        // the B-spline copies are the costly part: banded, with a cancel check per band
-        let delta = onto_smooth(&st.delta, wj, &cancel)?;
-        let ins = onto_smooth(&st.in_s, wj, &cancel)?;
-        let ln_a = onto_smooth(&st.ln_area, wj, &cancel)?;
-        let dir_f = onto_smooth(&st.dir, wj, &cancel)?;
-        let up_f = match &st.uplift {
-            Some(u) => Some(onto_smooth(u, wj, &cancel)?),
-            None => None,
-        };
-        ctx.cancelled()?;
-        let n = wj.pixel_count() as usize;
-        let mut base = Vec::with_capacity(n);
-        for (i, inj) in in_j.iter().enumerate() {
-            let ch = channel(ln_a.data()[i], s.ln_ac);
-            let d = delta.data()[i];
-            let surface = ins.data()[i] + d;
-            let up = up_f.as_ref().map(|u| u.data()[i]);
-            let rough = detail_level(*inj, surface, d, up, v == Variant::Hydraulic);
-            // channel beds keep no detail
-            base.push(rough + ch * (surface - rough));
-        }
-        let mut h = base.clone();
-        if let Some((pr, pl)) = &prev {
-            let up = up_linear(pl, *pr, wj)?;
-            for (a, b) in h.iter_mut().zip(&up) {
-                *a += *b;
-            }
-        }
-        // the floor of this level (HR9): no step below `min(bedrock, input)`
-        let floor: Option<Vec<f32>> = match s.bedrock {
-            BedrockMode::None => None,
-            BedrockMode::Input => match &bed_w {
-                Some(b) => Some(floor_of(&box_down(b, w, f)?.0, &in_j)),
-                None => None,
-            },
-            BedrockMode::Auto(a) => Some(floor_of(
-                &a.bedrock(&in_j, wj.w as usize, wj.h as usize, wj.px),
-                &in_j,
-            )),
-        };
-        if let Some(fl) = &floor {
-            clamp_to_floor(&mut h, fl);
-        }
-        let g = Grid::of(wj);
-        let sqrt_a: Vec<f32> = ln_a.data().iter().map(|l| fmath::exp(0.5 * l)).collect();
-        let kdt: Vec<f32> = (0..n)
-            .map(|i| {
-                (st.kdt * s.incision as f64) as f32
-                    * (1.0 - HARDNESS_RESISTANCE as f32 * hard_j[i])
-                    * area_j[i]
-            })
-            .collect();
-        let dirs: Vec<[f32; 2]> = (0..n)
-            .map(|i| [dir_f.data()[2 * i], dir_f.data()[2 * i + 1]])
-            .collect();
-        ctx.cancelled()?;
+        let g = Grid::of(lv.wj);
+        let mut h = lv.h.clone();
         if s.incision > 0.0 {
-            h = incise(g, &h, &sqrt_a, &kdt, &dirs, INCISION_STEPS, |_| {
-                ctx.cancelled()
+            let consts = incise_consts(g);
+            let dirs = flat_dirs(&lv.dirs);
+            let inputs: [&[f32]; 3] = [&lv.sqrt_a, &lv.kdt, &dirs];
+            let job = jacobi_job(INCISE_LOOP, g, &consts, &inputs, INCISION_STEPS);
+            run_jacobi(off, &job, &mut h, |cur| {
+                incise(
+                    g,
+                    cur,
+                    &lv.sqrt_a,
+                    &lv.kdt,
+                    &lv.dirs,
+                    INCISION_STEPS,
+                    |_| cancel.check(),
+                )
             })?;
-            if let Some(fl) = &floor {
+            if let Some(fl) = &lv.floor {
                 clamp_to_floor(&mut h, fl);
             }
         }
         if f == 1 && v == Variant::Hydraulic && s.droplets > 0.0 {
-            let d = match s.droplet_flow {
-                DropletFlow::Independent => droplets::run_with(
-                    wj,
-                    &h,
-                    None,
-                    &drop_cfg(s.droplets, s.seed),
-                    &cancel,
-                    |_| ctx.cancelled(),
-                )?,
-                DropletFlow::Rivers { rounds } => {
-                    let discharge: Vec<f32> =
-                        ln_a.data().iter().map(|l| flow_mask(*l, lf)).collect();
-                    let seed = FlowSeed {
-                        discharge: &discharge,
-                        direction: &unit_dirs(&dirs),
-                    };
-                    let cfg = river_drop_cfg(s.droplets, s.seed, rounds);
-                    droplets::run_rivers(wj, &h, &cfg, &river_cfg(), seed, &cancel, |_| {
-                        ctx.cancelled()
-                    })?
-                }
-            };
-            h = d.h;
-            if let Some(fl) = &floor {
+            let (lv, cur) = (&lv, &h);
+            h = on_host(off, || droplet_detail(s, lv, cur, lf, cancel))?;
+            if let Some(fl) = &lv.floor {
                 clamp_to_floor(&mut h, fl);
             }
         }
-        h = relax_with_floor(
-            g,
-            &h,
-            s.talus,
-            RELAX_RATE,
-            Some(&area_j),
-            THERMAL_STEPS,
-            floor.as_deref(),
-            None,
-            |_| ctx.cancelled(),
-        )?;
-        let local: Vec<f32> = h.iter().zip(&base).map(|(a, b)| a - b).collect();
+        let consts = relax_consts(g, s.talus, RELAX_RATE, lv.floor.is_some());
+        let mut inputs: Vec<&[f32]> = vec![&lv.area];
+        if let Some(fl) = &lv.floor {
+            inputs.push(fl);
+        }
+        let job = jacobi_job(RELAX_LOOP, g, &consts, &inputs, THERMAL_STEPS);
+        run_jacobi(off, &job, &mut h, |cur| {
+            relax_with_floor(
+                g,
+                cur,
+                s.talus,
+                RELAX_RATE,
+                Some(&lv.area),
+                THERMAL_STEPS,
+                lv.floor.as_deref(),
+                None,
+                |_| cancel.check(),
+            )
+        })?;
+        let local: Vec<f32> = h.iter().zip(&lv.base).map(|(a, b)| a - b).collect();
         if li + 1 == levels.len() {
-            last = Some((wj, h, local));
+            last = Some((lv.wj, h, local));
         } else {
-            prev = Some((wj, local));
+            prev = Some((lv.wj, local));
         }
     }
     Ok(last)
+}
+
+/// The job of loop `id` on grid `g`.
+fn jacobi_job<'a>(
+    id: &'static str,
+    g: Grid,
+    consts: &'a [f32],
+    inputs: &'a [&'a [f32]],
+    steps: u32,
+) -> JacobiJob<'a> {
+    JacobiJob {
+        id,
+        w: g.w,
+        h: g.h,
+        consts,
+        inputs,
+        steps,
+    }
+}
+
+/// Flow directions as interleaved values (x, y per cell).
+fn flat_dirs(dirs: &[[f32; 2]]) -> Vec<f32> {
+    dirs.iter().flat_map(|d| [d[0], d[1]]).collect()
 }
 
 /// The flow directions `dirs` as unit vectors (zero where too short to have a direction).
@@ -1183,6 +1327,36 @@ fn ctx_label(v: Variant) -> &'static str {
 }
 
 fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
+    eval_with(ctx, v, &mut CpuOnly)
+}
+
+/// The output fields of the tile phase (Cut Deepen leaves the Hydraulic Erosion only ones
+/// out).
+struct Outputs {
+    height: Field,
+    flow: Field,
+    wear: Field,
+    masks: MaskSet,
+    hydraulic: Option<HydraulicOutputs>,
+}
+
+/// The outputs only Hydraulic Erosion has.
+struct HydraulicOutputs {
+    flow_dir: Field,
+    deposit: Field,
+    sediment: Field,
+    soil_flow: Field,
+}
+
+/// The tile phase of variant `v`: the CPU `eval` with [`CpuOnly`], the node's GPU kernel with
+/// its own offload (GP7, [`SimState::tile_phase`]). The incision and relaxation loops go
+/// through `off`; every other step runs on the host, so the result differs from the CPU only
+/// by the loops the offload runs.
+pub fn eval_with(
+    ctx: &mut EvalCtx,
+    v: Variant,
+    off: &mut dyn TileOffload,
+) -> Result<(), NodeError> {
     ctx.cancelled()?;
     let r = ctx.region();
     let s = settings(ctx.p(), ctx.seed(), v, ctx.world().sea_level as f64)?;
@@ -1191,8 +1365,43 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
         .ok_or_else(|| NodeError::Contract(format!("{}: no prepare state", ctx_label(v))))?
         .clone();
     let hin = input(ctx, "height")?;
+    let lf = ln_full(ctx.world().rect.size().x);
+    let local = local_passes(ctx, &st, &s, v, hin, off)?;
+    let (bedrock, masks_in) = (ctx.field("bedrock"), ctx.masks("masks"));
+    let out = on_host(off, || {
+        outputs(&st, &s, v, hin, bedrock, masks_in, local, r, lf)
+    })?;
+    ctx.stat("volume_delta", st.volume_delta);
+    ctx.cancelled()?;
+    ctx.set("height", out.height);
+    ctx.set("flow", out.flow);
+    ctx.set("wear", out.wear);
+    ctx.set("masks", out.masks);
+    if let Some(o) = out.hydraulic {
+        ctx.set("flow_dir", o.flow_dir);
+        ctx.set("deposit", o.deposit);
+        ctx.set("sediment", o.sediment);
+        ctx.set("soil_flow", o.soil_flow);
+    }
+    Ok(())
+}
+
+/// The outputs on the request region `r` from the tile phase's `local` result (host work);
+/// `None` is the fast path: `input + change` on the world lattice.
+#[allow(clippy::too_many_arguments)]
+fn outputs(
+    st: &HydroState,
+    s: &Settings,
+    v: Variant,
+    hin: &Field,
+    bedrock: Option<&Field>,
+    masks_in: Option<&MaskSet>,
+    local: Option<LocalResult>,
+    r: Region,
+    lf: f32,
+) -> Result<Outputs, NodeError> {
     let n = r.pixel_count() as usize;
-    let (height, local) = match local_passes(ctx, &st, &s, v, hin)? {
+    let (height, local) = match local {
         Some((w, h, local)) => (crop_vec(&h, w, r)?, crop_vec(&local, w, r)?),
         None => {
             let a = onto(hin, r);
@@ -1203,14 +1412,12 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
                 .zip(d.data())
                 .map(|(x, y)| if x.is_finite() { x + y } else { *y })
                 .collect();
-            if let Some(fl) = floor_on(ctx, s.bedrock, hin, &finite_copy(&a), r)? {
+            if let Some(fl) = floor_on(bedrock, s.bedrock, hin, &finite_copy(&a), r)? {
                 clamp_to_floor(&mut h, &fl);
             }
             (h, vec![0.0; n])
         }
     };
-    let world_w = ctx.world().rect.size().x;
-    let lf = ln_full(world_w);
     // Linear, not the B-spline: the B-spline does not pass through the samples and flattened
     // the one-pixel channel peaks of ln(area), so the flow mask of a request finer than S
     // lost most of the streams.
@@ -1220,12 +1427,10 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
     let wear: Vec<f32> = (0..n)
         .map(|i| fmath::saturate((wear_s.data()[i].max(0.0) + (-local[i]).max(0.0)) / s.mask_depth))
         .collect();
-    ctx.cancelled()?;
     let flow_f = field_of(FieldKind::Mask, r, flow)?;
     let wear_f = field_of(FieldKind::Mask, r, wear)?;
-    let height_f = field_of(FieldKind::Height, r, height)?;
-    ctx.stat("volume_delta", st.volume_delta);
-    match v {
+    let height = field_of(FieldKind::Height, r, height)?;
+    Ok(match v {
         Variant::Hydraulic => {
             let dep_s = onto_linear(&st.deposit, r);
             let dep: Vec<f32> = (0..n)
@@ -1253,7 +1458,7 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
                 .map(|v| soft_mask(*v, s.mask_depth))
                 .collect();
             let masks = mask_set(
-                ctx.masks("masks"),
+                masks_in,
                 r,
                 vec![
                     ("wear", wear_f.clone()),
@@ -1261,30 +1466,34 @@ fn eval_impl(ctx: &mut EvalCtx, v: Variant) -> Result<(), NodeError> {
                     ("flow", flow_f.clone()),
                 ],
             )?;
-            ctx.cancelled()?;
-            ctx.set("height", height_f);
-            ctx.set("flow", flow_f);
-            ctx.set("flow_dir", dir);
-            ctx.set("wear", wear_f);
-            ctx.set("deposit", dep_f);
-            ctx.set("sediment", field_of(FieldKind::Mask, r, sed)?);
-            ctx.set("soil_flow", field_of(FieldKind::Mask, r, soil)?);
-            ctx.set("masks", masks);
+            Outputs {
+                height,
+                flow: flow_f,
+                wear: wear_f,
+                masks,
+                hydraulic: Some(HydraulicOutputs {
+                    flow_dir: dir,
+                    deposit: dep_f,
+                    sediment: field_of(FieldKind::Mask, r, sed)?,
+                    soil_flow: field_of(FieldKind::Mask, r, soil)?,
+                }),
+            }
         }
         Variant::CutDeepen => {
             let masks = mask_set(
-                ctx.masks("masks"),
+                masks_in,
                 r,
                 vec![("wear", wear_f.clone()), ("flow", flow_f.clone())],
             )?;
-            ctx.cancelled()?;
-            ctx.set("height", height_f);
-            ctx.set("wear", wear_f);
-            ctx.set("flow", flow_f);
-            ctx.set("masks", masks);
+            Outputs {
+                height,
+                flow: flow_f,
+                wear: wear_f,
+                masks,
+                hydraulic: None,
+            }
         }
-    }
-    Ok(())
+    })
 }
 
 fn conformance_cfg(spec: &'static NodeSpec) -> ConformanceCfg {

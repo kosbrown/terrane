@@ -3940,6 +3940,7 @@ dependencies = [
 name = "terrane-gpu-kernels"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "terrane-core",
  "terrane-gpu",
  "terrane-light",
