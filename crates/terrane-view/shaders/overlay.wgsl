@@ -148,6 +148,13 @@ fn v2_inside(uv: vec2<f32>) -> bool {
 const CONTOUR_CASING_PX: f32 = 0.9;
 const CONTOUR_CASING_RGB: vec3<f32> = vec3<f32>(0.85, 0.85, 0.82);
 const CONTOUR_CASING_OPACITY: f32 = 0.55;
+// The casing shows only where a pixel is about as small as a terrain pixel or smaller: full at
+// page level -0.5 of the pixel size (0.7 terrain pixel) and below, none at 0.5 (1.4 terrain
+// pixels) and above. On larger pixels the terrain changes from pixel to pixel, the lines break up
+// into short pieces, and a casing around them shows as light specks (zoomed-out views of rough
+// ground and of the coast). This gate reads no height: it costs no texture read.
+const CONTOUR_CASING_LEVEL_FULL: f32 = -0.5;
+const CONTOUR_CASING_LEVEL_NONE: f32 = 0.5;
 
 // Distance (in pixels) to the nearest contour line of `h`, given its screen derivative.
 fn v2_contour_px(h: f32, dh: f32, interval: f32) -> f32 {
@@ -161,24 +168,10 @@ fn v2_line_alpha(d_px: f32, width: f32) -> f32 {
     return 1.0 - smoothstep(width, width + 1.0, d_px);
 }
 
-// Height change across one pixel (`dxy` = fwidth of the ground position) from the terrain two
-// page levels above the pixel's level `pixel_level`, that is over the 4 x 4 pixels around it.
-// Each axis adds the height changes on both sides of the centre, so a small hill or hollow
-// counts as steep ground (a central difference would see it as flat). fwidth of the height
-// changes from one 2 x 2 pixel block to the next on rough ground; this does not.
-fn v2_dh_coarse(xy: vec2<f32>, pixel_level: f32, dxy: vec2<f32>) -> f32 {
-    let l = u32(clamp(floor(pixel_level) + 2.0, g.levels.x, g.levels.y));
-    let d = level_px(l);
-    let h0 = height_from(l, xy);
-    let gx = abs(height_from(l, xy + vec2<f32>(d, 0.0)) - h0) + abs(h0 - height_from(l, xy - vec2<f32>(d, 0.0)));
-    let gy = abs(height_from(l, xy + vec2<f32>(0.0, d)) - h0) + abs(h0 - height_from(l, xy - vec2<f32>(0.0, d)));
-    return length(dxy) * length(vec2<f32>(gx, gy)) / (2.0 * d);
-}
-
 // Overlays on a display-linear colour: draped reference image, mask, contours. `dh` = fwidth of
-// the height, `dxy` = fwidth of the ground position (both computed by the caller in uniform
-// control flow), `pixel_level` = the fractional page level of the pixel's size.
-fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32, dxy: vec2<f32>, pixel_level: f32) -> vec3<f32> {
+// the height (computed by the caller in uniform control flow), `pixel_level` = the fractional
+// page level of the pixel's size.
+fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32, pixel_level: f32) -> vec3<f32> {
     var c = c_in;
     if (v2_flag(FLAG_REFERENCE)) {
         let uv = v2_rect_uv(fx.ref_rect, pos.xy);
@@ -210,14 +203,11 @@ fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32, dxy: vec2<f32>, pixel_l
         fade = fade * smoothstep(0.001, 0.004, dh / interval);
         // A light casing on both sides of the dark line: the line stays readable on a dark
         // colour drape (shaded rock) as on a light one. Only where the lines have room for it
-        // (about 7 pixels apart or more), also by the slope around the pixel: on rough ground
-        // fwidth of the height changes from block to block, and a casing there would show as
-        // light specks.
-        let dh_c = v2_dh_coarse(pos.xy, pixel_level, dxy);
-        let room = interval / max(max(dh, dh_c), 1e-6);
-        let r = dh / max(dh_c, 1e-6);
-        let even = smoothstep(0.4, 0.7, r) * (1.0 - smoothstep(1.5, 2.5, r));
-        let casing = v2_line_alpha(d, width + CONTOUR_CASING_PX) * fade * smoothstep(6.0, 9.0, room) * even;
+        // (about 7 pixels apart or more) and where the view is zoomed in to the terrain's
+        // resolution or more (see CONTOUR_CASING_LEVEL_NONE).
+        let room = smoothstep(6.0, 9.0, interval / max(dh, 1e-6));
+        let zoom = 1.0 - smoothstep(CONTOUR_CASING_LEVEL_FULL, CONTOUR_CASING_LEVEL_NONE, pixel_level);
+        let casing = v2_line_alpha(d, width + CONTOUR_CASING_PX) * fade * room * zoom;
         c = mix(c, CONTOUR_CASING_RGB, casing * CONTOUR_CASING_OPACITY * fx.contour.a);
         c = mix(c, fx.contour.rgb, a * fade * fx.contour.a);
     }
@@ -230,7 +220,6 @@ fn v2_overlays(c_in: vec3<f32>, pos: vec3<f32>, dh: f32, dxy: vec2<f32>, pixel_l
 fn v2_finish(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, albedo: vec3<f32>, ao: f32, lit: f32, col: vec3<f32>, level: u32, cell: vec2<f32>) -> vec4<f32> {
     // Derivatives first, in uniform control flow.
     let dh = fwidth(pos.z);
-    let dxy = fwidth(pos.xy);
     let dcell = fwidth(cell);
     let ndl = max(dot(n, g.sun_dir.xyz), 0.0);
     let relief = 0.55 + 0.45 * ndl;
@@ -274,7 +263,7 @@ fn v2_finish(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, albedo: vec3<f32>, 
         }
         default: {}
     }
-    c = v2_overlays(c, pos, dh, dxy, pixel_level);
+    c = v2_overlays(c, pos, dh, pixel_level);
     return vec4<f32>(v2_encode(c), 1.0);
 }
 
@@ -319,7 +308,6 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
     let hy1 = height_from(nl, xy + vec2<f32>(0.0, d));
     let n = normalize(vec3<f32>(-(hx1 - hx0) / (2.0 * d), -(hy1 - hy0) / (2.0 * d), 1.0));
     let dh = fwidth(h);
-    let dxy = fwidth(xy);
     var ao = 1.0;
     if (g.flags.x != 0u) {
         ao = light_map(ao_map, g.ao_rect, xy);
@@ -338,7 +326,7 @@ fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
     if (fx.mode.x == MODE_TOPOGRAPHIC) {
         c = v2_topographic(vec3<f32>(xy, h), n, pixel_level, ao);
     }
-    c = v2_overlays(c, vec3<f32>(xy, h), dh, dxy, pixel_level);
+    c = v2_overlays(c, vec3<f32>(xy, h), dh, pixel_level);
     if (border) {
         c = mix(c, vec3<f32>(0.9, 0.2, 0.6), 0.7);
     }

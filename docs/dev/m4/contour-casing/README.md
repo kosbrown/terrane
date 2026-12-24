@@ -51,3 +51,61 @@ top zoomed in; dark and light theme). Each row: viewport before | after | diff.
   were dark on dark and almost not visible. There are fewer of them than with the patch.
 - `flat2d_tiling` (named in the handoff) does not change: its contours are too close for the
   casing.
+
+## Review fixes
+
+Two review findings on the change above.
+
+1. Performance (important). `v2_dh_coarse` read the height 5 times for each fragment (5
+   page-table reads and 20 texel loads, more when a page is not resident). The contour pass took
+   about 36 ms in place of about 25 ms.
+2. Speckle (medium). On Island and Coast, zoomed out (default isometric view and top view), the
+   casing made a dotted light rim along the shoreline and on the shelf contours under the sea.
+
+Fix (`overlay.wgsl`, `v2_overlays`):
+
+- `v2_dh_coarse` and the ratio gate (`even`) are removed. The casing reads no more heights than
+  the dark line. `v2_overlays` gets the pixel level again, but not `dxy`.
+- New gate by zoom: the casing shows only where a pixel is about as small as a terrain pixel or
+  smaller. Full casing at page level -0.5 of the pixel size (0.7 terrain pixel), no casing at
+  0.5 (1.4 terrain pixels) (`CONTOUR_CASING_LEVEL_FULL`, `CONTOUR_CASING_LEVEL_NONE`). On larger
+  pixels the terrain changes from pixel to pixel, the lines break up into short pieces, and a
+  casing around them shows as light specks. The room gate (lines about 7 px apart or more, by
+  fwidth of the height) does not change.
+- In perspective views the casing fades out with distance, where the pixels get larger than a
+  terrain pixel.
+
+Timing (`software_frame_times_of_the_features`, 400 x 250, median of 6 frames, 3 runs each,
+machine load 2 to 4, noisy):
+
+| shader | contours (ms) |
+|---|---|
+| no casing (d0861a0) | 26.0, 24.1, 23.7 |
+| 5-tap casing (3808c24) | 34.8, 38.3, 35.6 |
+| review fixes | 28.3, 27.4, 27.7 |
+
+The gate by zoom reads no height. The remaining difference to "no casing" is in the noise of the
+machine (the "terrain" pass, which does not change, moved by 3 to 5 ms between runs).
+
+Goldens (terrane-view tests/golden/v2):
+
+- `contour_overlay_iso`, `slope_mask_contours_persp`: re-blessed. In these small views a pixel is
+  about 1 terrain pixel, so the casing is weaker (iso) or shows only near the camera (persp).
+- New `contour_casing_top_near`: top view zoomed in on the hill (a pixel is about 1/3 of a
+  terrain pixel). The test also asks for more than 200 pixels that are lighter than the drape
+  without contours, so the casing has a check of its own.
+
+Sheets (before = 3808c24, after = the review fixes; tier A UI script, Contour overlay on):
+
+- `fix-app-island.png`: Island and Coast isometric, top, coast, zoomed in. The light rim and the
+  specks on the coast and the shelf are gone. Zoomed in, the casing stays.
+- `fix-app-island_off_on.png`: Island and Coast isometric with the Contour overlay off and on.
+- `fix-app-glacial.png`, `fix-app-glacial_zoom2.png`: Glacial Valley. Zoomed out, no casing (and
+  no specks on the forest and the snow). Zoomed in more, the casing shows.
+- `fix-app-canyon.png`: Canyon. The specks on the rim and at the foot of the wall are gone. In
+  the zoomed-in top view the casing stays, a little weaker.
+- `fix-golden-*.png`: the goldens (3x), before | after | diff, and the new golden.
+
+Changes to "What we saw" above: the known limit (light rims on rough or terraced ground, zoomed
+out) does not apply now: zoomed out there is no casing. The casing now helps only in zoomed-in
+views. Zoomed out, a dark line on a dark drape is as hard to read as before the casing.
