@@ -32,7 +32,7 @@ const SCRIPT: &str = r#"
 {"dump_ui": "welcome.json"}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
-{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render"]}]}}
+{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work"]}]}}
 {"click": {"label": "Start tutorial"}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "first-terrain"}}, "timeout": 5}
 {"wait": {"frames": 3}}

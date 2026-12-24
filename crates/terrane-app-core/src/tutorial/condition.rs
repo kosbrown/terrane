@@ -645,6 +645,40 @@ mod tests {
         );
     }
 
+    /// Lesson 4: the second wire into the one Layers input of Layer Stack counts on its own.
+    #[test]
+    fn edge_added_counts_a_second_wire_into_a_variadic_input() {
+        let into_layers = |from: &str| {
+            parse(
+                json!({"kind": "edge_added", "from": {"type": from, "port": "height"},
+                "to": {"type": "compose.layer_stack", "port": "layers"}}),
+            )
+            .expect("parses")
+        };
+        let (landform, noise) = (into_layers("landform.landform"), into_layers("basic.noise"));
+        let mut base = facts();
+        base.edges.push(edge(
+            ("landform.landform", "height"),
+            ("compose.layer_stack", "layers"),
+        ));
+        let mut now = base.clone();
+        assert!(!noise.holds(&now, Some(&base)));
+        now.edges.push(edge(
+            ("basic.noise", "height"),
+            ("compose.layer_stack", "layers"),
+        ));
+        assert!(noise.holds(&now, Some(&base)), "the first wire stays");
+        assert!(!landform.holds(&now, Some(&base)), "no new Landform wire");
+        now.edges.push(edge(
+            ("landform.landform", "height"),
+            ("compose.layer_stack", "layers"),
+        ));
+        assert!(
+            landform.holds(&now, Some(&base)),
+            "a second wire of the same pair"
+        );
+    }
+
     #[test]
     fn param_is_compares_the_plain_value_of_any_node_of_the_type() {
         let c = parse(json!({"kind": "param_is", "type": "water.water_bodies",

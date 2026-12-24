@@ -346,9 +346,9 @@ the width of that seam in metres (`ops::smooth`). The result can be painted in w
 <!-- guide-tips -->
 Tips:
 
+- Use Field Math to combine exactly two inputs, and Layer Stack to combine more.
 - Connect the main shape to A and the detail to B.
-- Use Add to put hills on a landform.
-- Use Max to keep the higher of the two heights.
+- Use Add to put hills on a landform, or Max to keep the higher height.
 - When B has no wire, the node uses B Value.
 <!-- /guide-tips -->
 

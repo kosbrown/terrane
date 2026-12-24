@@ -58,6 +58,7 @@ The design has six parts:
 | Landform | `landform.landform` | `base` Height?, `silhouette` Path?, `profile_mask` Mask? | `height` Height, `mask` Mask, `distance` Scalar |
 | Noise | `basic.noise` | none | `height` Height |
 | Field Math | `basic.field_math` | `a` Height, `b` Scalar? | `height` Height |
+| Layer Stack | `compose.layer_stack` | `base` Height?, `layers` Height (many), `layer_masks` Mask (many) | `height` Height, `coverage_0..7` Mask |
 | Hydraulic Erosion | `erosion.hydraulic_erosion` | `height` Height, `hardness`, `rain`, `area`, `outlets`, `uplift` Mask?, `loose`, `bedrock` Height?, `masks` Mask set? | `height`, `flow` Mask, `flow_dir` Vector, `wear`, `deposit`, `sediment`, `soil_flow` Mask, `masks` |
 | Thermal Erosion | `erosion.thermal_erosion` | `height` Height, `debris` Height?, `area`, `removal` Mask?, `masks`? | `height`, `debris` Height, `wear`, `soil_flow` Mask, `masks` |
 | Water Bodies | `water.water_bodies` | `height` Height, `dam` Height?, `rain` Mask?, `lake_shapes` Path?, `flood_mask` Mask?, `masks`? | `height`, `water_surface`, `water_depth` Height, `water`, `lakes`, `sea`, `streams`, `fresh_water`, `flow` Mask, `water_type`, `shore_distance`, `lake_id` Scalar, `masks` |
@@ -67,7 +68,8 @@ The design has six parts:
 | Slope | `datamaps.slope` | `height` Height | `mask` Mask, `slope` Scalar |
 
 Parameters used by the lessons: Landform `kind` (Peak, Range, ...), `height`; Noise `amplitude`
-(default 1500 m), `seed`; Field Math `operation` (default Add); Water Bodies `sea` (World sea
+(default 1500 m), `seed`; Layer Stack `layers` (one item per layer; item `mode` "Blend mode",
+default Add); Water Bodies `sea` (World sea
 level, Custom level, No sea), `sea_level`; Palette Map `mode` (Gradient, Natural mode); Output
 `port` ("Write"); Thermal Erosion `iterations`.
 
@@ -76,8 +78,8 @@ level, Custom level, No sea), `sea_level`; Palette Map `mode` (Gradient, Natural
 ### A.1 The chain it builds, and why
 
 ```
-Landform --height--> Field Math (a)        Field Math --height--> Hydraulic Erosion
-Noise ----height--> Field Math (b)         Hydraulic Erosion --height--> Thermal Erosion
+Landform --height--> Layer Stack (layers, slot 0)   Layer Stack --height--> Hydraulic Erosion
+Noise ----height--> Layer Stack (layers, slot 1)   Hydraulic Erosion --height--> Thermal Erosion
                                            Thermal Erosion --height--> Water Bodies
 Water Bodies --height--> Palette Map (value)      Hydraulic Erosion --flow--> Palette Map (flow)
 Palette Map --color--> Water Tint (color)         Water Bodies --water_depth / water_type--> Water Tint
@@ -87,9 +89,13 @@ Water Bodies --height--> Output (Write Height)    Water Tint --color--> Output (
 - **Landform first.** It gives one clear shape (a peak, a range, an isle) at a known place and
   size, and a footprint mask. Noise alone gives the same texture everywhere and no main form.
   The templates also start from a Landform.
-- **Noise second, added with Field Math (Add).** It puts smaller hills on and around the
-  landform. This step shows how two nodes combine. (Landform's own `base` input does the same
-  in the templates; the Node guide names it as the other way.)
+- **Noise second, put on the Landform with Layer Stack.** Both wires go into the one `layers`
+  input: one input can take many wires, and each wire is one more layer (the first wire is the
+  bottom layer). Each layer has its own blend mode; the default is Add, so the result is the
+  landform with the hills added. Layer Stack is the node that takes the outputs of many nodes
+  into one input, so the lesson teaches it in place of Field Math (owner request). Field Math
+  stays the way to combine exactly two inputs (lesson 5 and the Node guide say so; Landform's
+  own `base` input is a third way, used in the templates).
 - **Hydraulic Erosion, then Thermal Erosion.** Water cuts the valleys first; then loose rock
   slides until the slopes are stable. This is the order of the templates, of the Refine chips and
   of `docs/nodes/erosion.md`.
@@ -154,26 +160,32 @@ the graph shows. Each body sentence has at most 20 words.
 6. `noise-amplitude`, "Make the hills lower".
    Body: "Click the Noise node." / "Set Amplitude to about 300 m." / "Amplitude is the height from the lowest to the highest point of the noise."
    T `{"label": "Amplitude", "role": "slider", "pane": "inspector"}`; L "Amplitude, in the inspector."; D `param_changed basic.noise amplitude`.
-7. `add-field-math`, "Add a Field Math node".
-   Body: "Press Tab on the graph, type Field Math and press Enter." / "Field Math combines two inputs, A and B." / "Its default operation is Add."
-   T `{"pane": "editor"}`; L "The graph, below the 3D view."; D `node_added basic.field_math`;
-   S `node_exists basic.field_math`; B "Do it for me" -> `graph.insert {"type_id": "basic.field_math"}`.
-8. `wire-a`, "Connect the Landform".
-   Body: "Outputs are on the right side of a node, inputs on the left." / "Drag from Height on the right of Landform." / "Release the wire on A on the left of Field Math."
+7. `add-layer-stack`, "Add a Layer Stack node".
+   Body: "Press Tab on an empty part of the graph." / "Type Layer Stack and press Enter." / "Layer Stack puts many shapes together, one layer on top of the other."
+   T `{"pane": "editor"}`; L "The graph, below the 3D view."; D `node_added compose.layer_stack`;
+   S `node_exists compose.layer_stack`; B "Do it for me" -> `graph.insert {"type_id": "compose.layer_stack"}`.
+8. `wire-landform`, "Connect the Landform".
+   Body: "Outputs are on the right side of a node, inputs on the left." / "Drag from Height on the right of Landform." / "Release the wire on Layers on the left of Layer Stack." / "The first wire is the bottom layer."
    T `{"node_type": "landform.landform", "port": "out:height"}`; L "Height, on the right side of the Landform node."
-   D `edge_added landform.landform:height -> basic.field_math:a`;
-   B "Do it for me" -> `graph.connect_types {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.field_math", "port": "a"}}`.
-9. `wire-b`, "Connect the Noise".
-   Body: "Drag from Height on the right of Noise." / "Release the wire on B on the left of Field Math." / "B is a Scalar input, and a Height output can connect to it."
-   T `{"node_type": "basic.field_math", "port": "in:b"}`; L "B, on the left side of the Field Math node."
-   D `edge_added basic.noise:height -> basic.field_math:b`; B "Do it for me" (same action, Noise `height` to Field Math `b`).
-10. `view-sum`, "View the sum". C.
-    Body: "Double-click the Field Math node." / "The view shows the range with the hills added." / "Data goes along the wires from left to right."
-    T `{"node_type": "basic.field_math"}`; L "The Field Math node, in the graph."; D `node_viewed basic.field_math`.
+   D `edge_added landform.landform:height -> compose.layer_stack:layers`;
+   B "Do it for me" -> `graph.connect_types {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}`.
+9. `wire-noise`, "Connect the Noise".
+   Body: "Drag from Height on the right of Noise." / "Release the wire on the same Layers input of Layer Stack." / "One input can take many wires." / "Each wire is one more layer."
+   T `{"node_type": "compose.layer_stack", "port": "in:layers"}`; L "Layers, on the left side of the Layer Stack node."
+   D `edge_added basic.noise:height -> compose.layer_stack:layers` (it counts the wires of this pair
+   against the baseline, so the Landform wire already in `layers` does not count, and a second
+   wire into the same input does); B "Do it for me" (same action, Noise `height` to Layer Stack
+   `layers`). Into a variadic input, `graph.connect_types` and a drag on the graph both add the
+   wire in the slot after the last one; the first wire stays.
+10. `view-stack`, "View the layers". C.
+    Body: "Double-click the Layer Stack node." / "The view shows the range with the hills added." / "In the inspector, each layer has a blend mode, and Add is the default." / "Max and Smooth max are other blend modes."
+    T `{"node_type": "compose.layer_stack"}`; L "The Layer Stack node, in the graph."; D `node_viewed compose.layer_stack`.
+    The inspector shows one row per wired layer ("Layer 1", "Layer 2", each with its blend menu),
+    also while the stored layer list is shorter: a missing item uses the item defaults.
 11. `hydraulic`, "Add water erosion".
-    Body: "Drag from Height on the right of Field Math to an empty place." / "A list of nodes that fit the wire opens." / "Type Hydraulic and press Enter." / "Hydraulic Erosion cuts valleys where water runs."
-    T `{"node_type": "basic.field_math", "port": "out:height"}`; L "Height, on the right side of the Field Math node."
-    D `edge_added basic.field_math:height -> erosion.hydraulic_erosion:height`;
+    Body: "Drag from Height on the right of Layer Stack to an empty place." / "A list of nodes that fit the wire opens." / "Type Hydraulic and press Enter." / "Hydraulic Erosion cuts valleys where water runs."
+    T `{"node_type": "compose.layer_stack", "port": "out:height"}`; L "Height, on the right side of the Layer Stack node."
+    D `edge_added compose.layer_stack:height -> erosion.hydraulic_erosion:height`;
     B "Do it for me" -> `graph.connect_types {..., "add_to": true}`.
 12. `thermal`, "Add rock slides".
     Body: "Drag from Height of Hydraulic Erosion to an empty place." / "Type Thermal and press Enter." / "Thermal Erosion lets loose rock slide until the slopes are stable." / "Use it after Hydraulic Erosion."
@@ -236,11 +248,15 @@ erosion, water and color, and build it."
 
 Like `tutorial_lesson1.jsonl`: start the lesson with `help.start_lesson {"lesson": "from-scratch"}`,
 do each step the way its card says (Tab and typing for the add steps, `drag` from
-`{"node": N, "port": "out:height"}` to `{"node": M, "port": "in:a"}` for the wires, a drag to
+`{"node": N, "port": "out:height"}` to `{"node": M, "port": "in:layers"}` for the wires, a drag to
 `{"pane": "editor", "uv": [0.8, 0.6]}` for a drop on empty canvas), and assert
 `/panels/tutorial/step` and `/panels/tutorial/met` after each one. Node ids are known: a new
-document starts at id 0. Two steps use "Do it for me" instead, to test the button. Save into the
-run folder with `file.save_to`. Screenshots at steps 10, 16, 21 and 24, in the dark and the light
+document starts at id 0 (Landform 0, Noise 1, Layer Stack 2). Some steps use "Do it for me"
+instead, to test the button. Steps 8 and 9 drag both wires into the one `in:layers` port of
+Layer Stack and assert two wires; then an undo and `graph.connect_types` add the second wire
+again, and the script asserts two wires once more (the first one stays). Step 10 waits for the
+inspector row "Layer 2 blend". Save into the run folder with `file.save_to`. Screenshots at
+steps 9 and 10 (two wires into one Layers input), 16, 21 and 24, in the dark and the light
 theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
 
 ## B. Lesson 5: "How nodes work" (`assets/tutorials/how-nodes-work.json`)
@@ -262,13 +278,13 @@ theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
    Body: "Double-click the Noise node." / "Then double-click the Landform node." / "The view shows the data at each point of the chain."
    T `{"node_type": "basic.noise"}`; D `sequence [node_viewed basic.noise, node_viewed landform.landform]`.
 5. `many-wires`, "One output, many wires".
-   Body: "Drag from Height of Landform to an empty place." / "Type Slope and press Enter." / "Landform now sends its height to two nodes."
+   Body: "Drag from Height of Landform to an empty place." / "Type Slope and press Enter." / "Landform now sends its height to two nodes." / "Field Math combines exactly two inputs, and Layer Stack combines many."
    T `{"node_type": "landform.landform", "port": "out:height"}`; D `edge_added landform.landform:height -> datamaps.slope:height`; B "Do it for me" (`add_to`).
 6. `mask`, "Read a mask".
    Body: "Double-click the Slope node." / "A mask has a value from 0 to 1 at each point." / "White is 1: here, steep ground." / "Black is 0: here, flat ground."
    T `{"node_type": "datamaps.slope"}`; D `node_viewed datamaps.slope`.
 7. `mask-use`, "Use a mask".
-   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "An input takes one wire, and a new wire replaces the old one."
+   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "Most inputs take one wire, and a new wire replaces the old one." / "Layers of Layer Stack is an input that takes many wires."
    T `{"node_type": "erosion.thermal_erosion", "port": "in:area"}`; D `edge_added datamaps.slope:mask -> erosion.thermal_erosion:area`; B "Do it for me".
 8. `seed`, "Change a seed".
    Body: "Click the Noise node." / "Change Seed in the inspector." / "The same seed always gives the same terrain, on each computer."
@@ -450,7 +466,7 @@ First content (lane GRAPH completes it; every row uses real port ids from 0.1 an
 |---|---|
 | landform.landform:height | erosion.hydraulic_erosion:height; basic.field_math:a; surface.surface_style:height; datamaps.slope:height; compose.layer_stack:layers |
 | landform.landform:mask | basic.mask_blend:mask |
-| basic.noise:height | landform.landform:base; basic.field_math:b; erosion.hydraulic_erosion:height; basic.remap:height |
+| basic.noise:height | landform.landform:base; basic.field_math:b; erosion.hydraulic_erosion:height; basic.remap:height; compose.layer_stack:layers |
 | basic.field_math:height | erosion.hydraulic_erosion:height; basic.blur:height |
 | basic.mask_blend:height | erosion.hydraulic_erosion:height |
 | compose.layer_stack:height | erosion.hydraulic_erosion:height |

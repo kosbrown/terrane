@@ -87,7 +87,8 @@ through a Placement node first if that matters.
 <!-- guide-tips -->
 Tips:
 
-- Connect a base height, then one height for each layer.
+- Connect one wire to Layers for each layer, from the bottom layer up.
+- Use Layer Stack to combine many inputs, and Field Math for exactly two.
 - Connect a mask for each layer to Layer masks to limit where it is used.
 - Use the Coverage outputs to color each layer.
 <!-- /guide-tips -->

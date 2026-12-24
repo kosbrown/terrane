@@ -67,7 +67,8 @@
       "body": [
         "Drag from Height of Landform to an empty place.",
         "Type Slope and press Enter.",
-        "Landform now sends its height to two nodes."
+        "Landform now sends its height to two nodes.",
+        "Field Math combines exactly two inputs, and Layer Stack combines many."
       ],
       "target": {"node_type": "landform.landform", "port": "out:height"},
       "look_for": "Height, on the right side of the Landform node.",
@@ -94,7 +95,8 @@
       "body": [
         "Drag from Mask of Slope to Area of Thermal Erosion.",
         "Thermal Erosion now works only where the mask is white.",
-        "An input takes one wire, and a new wire replaces the old one."
+        "Most inputs take one wire, and a new wire replaces the old one.",
+        "Layers of Layer Stack is an input that takes many wires."
       ],
       "target": {"node_type": "erosion.thermal_erosion", "port": "in:area"},
       "look_for": "Area, on the left side of the Thermal Erosion node.",

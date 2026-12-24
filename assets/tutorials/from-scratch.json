@@ -86,72 +86,74 @@
       "done_when": {"kind": "param_changed", "type": "basic.noise", "param": "amplitude"}
     },
     {
-      "id": "add-field-math",
-      "title": "Add a Field Math node",
+      "id": "add-layer-stack",
+      "title": "Add a Layer Stack node",
       "body": [
         "Press Tab on an empty part of the graph.",
-        "Type Field Math and press Enter.",
-        "Field Math combines two inputs, A and B.",
-        "Its default operation is Add."
+        "Type Layer Stack and press Enter.",
+        "Layer Stack puts many shapes together, one layer on top of the other."
       ],
       "target": {"pane": "editor"},
       "look_for": "The graph, below the 3D view.",
-      "done_when": {"kind": "node_added", "type": "basic.field_math"},
-      "skip_if": {"kind": "node_exists", "type": "basic.field_math"},
-      "button": {"label": "Do it for me", "action": "graph.insert", "args": {"type_id": "basic.field_math"}}
+      "done_when": {"kind": "node_added", "type": "compose.layer_stack"},
+      "skip_if": {"kind": "node_exists", "type": "compose.layer_stack"},
+      "button": {"label": "Do it for me", "action": "graph.insert", "args": {"type_id": "compose.layer_stack"}}
     },
     {
-      "id": "wire-a",
+      "id": "wire-landform",
       "title": "Connect the Landform",
       "body": [
         "Outputs are on the right side of a node, inputs on the left.",
         "Drag from Height on the right of Landform.",
-        "Release the wire on A on the left of Field Math."
+        "Release the wire on Layers on the left of Layer Stack.",
+        "The first wire is the bottom layer."
       ],
       "target": {"node_type": "landform.landform", "port": "out:height"},
       "look_for": "Height, on the right side of the Landform node.",
-      "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.field_math", "port": "a"}},
-      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.field_math", "port": "a"}}}
+      "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
     },
     {
-      "id": "wire-b",
+      "id": "wire-noise",
       "title": "Connect the Noise",
       "body": [
         "Drag from Height on the right of Noise.",
-        "Release the wire on B on the left of Field Math.",
-        "B is a Scalar input, and a Height output can connect to it."
+        "Release the wire on the same Layers input of Layer Stack.",
+        "One input can take many wires.",
+        "Each wire is one more layer."
       ],
-      "target": {"node_type": "basic.field_math", "port": "in:b"},
-      "look_for": "B, on the left side of the Field Math node.",
-      "done_when": {"kind": "edge_added", "from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.field_math", "port": "b"}},
-      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.field_math", "port": "b"}}}
+      "target": {"node_type": "compose.layer_stack", "port": "in:layers"},
+      "look_for": "Layers, on the left side of the Layer Stack node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
     },
     {
-      "id": "view-sum",
-      "title": "View the sum",
+      "id": "view-stack",
+      "title": "View the layers",
       "checkpoint": true,
       "body": [
-        "Double-click the Field Math node.",
+        "Double-click the Layer Stack node.",
         "The view shows the range with the hills added.",
-        "Data goes along the wires from left to right."
+        "In the inspector, each layer has a blend mode, and Add is the default.",
+        "Max and Smooth max are other blend modes."
       ],
-      "target": {"node_type": "basic.field_math"},
-      "look_for": "The Field Math node, in the graph.",
-      "done_when": {"kind": "node_viewed", "type": "basic.field_math"}
+      "target": {"node_type": "compose.layer_stack"},
+      "look_for": "The Layer Stack node, in the graph.",
+      "done_when": {"kind": "node_viewed", "type": "compose.layer_stack"}
     },
     {
       "id": "hydraulic",
       "title": "Add water erosion",
       "body": [
-        "Drag from Height on the right of Field Math to an empty place.",
+        "Drag from Height on the right of Layer Stack to an empty place.",
         "A list of nodes that fit the wire opens.",
         "Type Hydraulic and press Enter.",
         "Hydraulic Erosion cuts valleys where water runs."
       ],
-      "target": {"node_type": "basic.field_math", "port": "out:height"},
-      "look_for": "Height, on the right side of the Field Math node.",
-      "done_when": {"kind": "edge_added", "from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}},
-      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "add_to": true}}
+      "target": {"node_type": "compose.layer_stack", "port": "out:height"},
+      "look_for": "Height, on the right side of the Layer Stack node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "compose.layer_stack", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "compose.layer_stack", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "add_to": true}}
     },
     {
       "id": "thermal",

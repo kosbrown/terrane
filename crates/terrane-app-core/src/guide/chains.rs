@@ -168,10 +168,10 @@ mod tests {
     #[test]
     fn the_lesson_chain_is_in_the_table() {
         let lesson = [
-            ("landform.landform:height", "basic.field_math:a"),
-            ("basic.noise:height", "basic.field_math:b"),
+            ("landform.landform:height", "compose.layer_stack:layers"),
+            ("basic.noise:height", "compose.layer_stack:layers"),
             (
-                "basic.field_math:height",
+                "compose.layer_stack:height",
                 "erosion.hydraulic_erosion:height",
             ),
             (

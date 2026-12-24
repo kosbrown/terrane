@@ -886,15 +886,18 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         }
         None => return Outcome::Refused(format!("There is no {} node.", to_spec.label)),
     };
+    // A variadic input gets the new wire in the slot after its last one, as a drag on the graph.
     let slot = g
         .edges
         .iter()
         .filter(|e| input.variadic && e.to.node == to_id && e.to.port == to.port)
-        .count();
+        .map(|e| e.slot + 1)
+        .max()
+        .unwrap_or(0);
     tx.push(Edit::Connect(Edge {
         from: PortRef::new(from_id, &from.port),
         to: PortRef::new(to_id, &to.port),
-        slot: u32::try_from(slot).unwrap_or(u32::MAX),
+        slot,
     }));
     let added = !state.doc.has_node(to_id);
     let outcome = tx_outcome(state, tx);
@@ -1174,6 +1177,46 @@ mod tests {
                 "{added} at {p:?} is clear of the other cards"
             );
         }
+    }
+
+    /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.
+    #[test]
+    fn connect_types_adds_a_slot_to_a_variadic_input() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let connect = |s: &mut AppState, from: &str| {
+            let args = json!({"from": {"type": from, "port": "height"},
+                "to": {"type": "compose.layer_stack", "port": "layers"}});
+            dispatch(
+                s,
+                Action::from_id("graph.connect_types", &args).expect("parses"),
+            )
+        };
+        let landform = insert(&mut s, "landform.landform");
+        let noise = insert(&mut s, "basic.noise");
+        let stack = insert(&mut s, "compose.layer_stack");
+        let into_layers = |from: NodeId, slot: u32| Edge {
+            slot,
+            ..wire_ports(from, "height", stack, "layers")
+        };
+        assert_eq!(connect(&mut s, "landform.landform"), Outcome::Done);
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(landform, 0), into_layers(noise, 1)],
+            "the second wire is one more layer; the first one stays"
+        );
+        // a gap in the slots: the new wire goes after the last one, not into a used slot
+        let first = into_layers(landform, 0);
+        let tx = Transaction::new("Disconnect").with(Edit::Disconnect(first));
+        s.commit(tx).expect("disconnect");
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(noise, 1), into_layers(noise, 2)]
+        );
     }
 
     fn wire_ports(from: NodeId, out: &str, to: NodeId, input: &str) -> Edge {

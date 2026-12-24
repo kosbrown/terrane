@@ -3,7 +3,7 @@
 # Tab and typing for the first nodes, wires dragged from port to port, wires dropped on empty
 # canvas for the chain (below the card they come from, after Tidy layout and F, so that every card
 # stays in view). Steps 7, 9 and 12 use the card's "Do it for me" button instead. A new
-# document starts at node id 0, so the ids are known: Landform 0, Noise 1, Field Math 2,
+# document starts at node id 0, so the ids are known: Landform 0, Noise 1, Layer Stack 2,
 # Hydraulic Erosion 3, Thermal Erosion 4, Water Bodies 5, Palette Map 6, Water Tint 7, Output 8
 # (height) and Output 9 (color). The document is saved into the run's own folder before the build.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
@@ -60,33 +60,48 @@
 {"wait": {"until": {"label": "Amplitude", "role": "slider", "pane": "inspector"}}, "timeout": 10}
 {"drag": {"from": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "to": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.15, 0.5]}, "steps": 6}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
-{"caption": "7. Field Math with Do it for me", "seconds": 2}
+{"caption": "7. Layer Stack with Do it for me", "seconds": 2}
 {"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
 {"wait": {"frames": 30}}
 {"click": {"label": "Do it for me", "role": "button"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 60}
 {"assert": {"state": "/doc/nodes", "eq": 3}}
-{"caption": "8. Wire Landform Height to Field Math A", "seconds": 2}
+{"caption": "8. Wire Landform Height to Layers of Layer Stack", "seconds": 2}
 {"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
 {"screenshot": "step08_dark.png"}
-{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"node": 2, "port": "in:a"}, "steps": 8}}
+{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"node": 2, "port": "in:layers"}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
-{"caption": "9. Noise Height to Field Math B with Do it for me", "seconds": 2}
+{"assert": {"state": "/doc/edges", "eq": 1}}
+{"caption": "9. Noise Height to the same Layers input, by hand", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
 {"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
-{"wait": {"frames": 30}}
-{"click": {"label": "Do it for me", "role": "button"}}
+{"screenshot": "step09_dark.png"}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 2, "port": "in:layers"}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
 {"assert": {"state": "/doc/edges", "eq": 2}}
-{"caption": "10. View the sum", "seconds": 2}
-{"click": {"node": 2, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"frames": 30}}
+{"screenshot": "step09_done_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step09_done_light.png"}
+{"action": "view.theme"}
+{"caption": "9 again. Undo, then the action of Do it for me adds the second layer", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/doc/edges", "eq": 1}}, "timeout": 10}
+{"action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 2}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/step", "eq": 10}}
+{"caption": "10. View the layers", "seconds": 2}
+{"click": {"node": 2, "uv": [0.5, 0.03]}, "count": 2}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"wait": {"until": {"label": "Layer 2 blend", "pane": "inspector"}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 600}
 {"screenshot": "step10_dark.png"}
 {"action": "view.theme"}
 {"wait": {"seconds": 1}}
 {"screenshot": "step10_light.png"}
 {"action": "view.theme"}
-{"caption": "11. Drop the Field Math wire on the canvas, Hydraulic, Enter", "seconds": 2}
+{"caption": "11. Drop the Layer Stack wire on the canvas, Hydraulic, Enter", "seconds": 2}
 {"drag": {"from": {"node": 2, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.5, 0.5]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Hydraulic"}
