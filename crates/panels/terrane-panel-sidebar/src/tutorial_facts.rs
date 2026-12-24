@@ -22,6 +22,7 @@ use terrane_app_core::tutorial::condition::{
     CameraFacts, Condition, EdgeFact, Facts, LoggedAction, param_key,
 };
 use terrane_app_core::tutorial::{Lesson, LessonTarget, Step};
+use terrane_core::graph::NodeId;
 use terrane_ui_kit::hit::HitRegistry;
 
 /// What the cached document part of the facts was built from: document generation, revision
@@ -199,19 +200,28 @@ fn step_watched_targets(step: &Step) -> Vec<LessonTarget> {
     v
 }
 
+/// The node of a node type target: the node of that type with the lowest id (the one that
+/// [`resolve`] looks for).
+pub fn target_node(app: &AppState, target: &LessonTarget) -> Option<NodeId> {
+    let LessonTarget::NodeType { node_type, .. } = target else {
+        return None;
+    };
+    app.doc
+        .project
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, n)| &n.type_id == node_type)
+        .map(|(id, _)| *id)
+}
+
 /// The screen rect of a lesson target in the last frame, if it is on screen. A node type target
 /// is the card (or the port) of the node of that type with the lowest id, cut to the graph
 /// pane: a card that is panned under another pane is not on screen.
 pub fn resolve(app: &AppState, reg: &HitRegistry, target: &LessonTarget) -> Option<Rect> {
     match target {
-        LessonTarget::NodeType { node_type, port } => {
-            let (id, _) = app
-                .doc
-                .project
-                .graph
-                .nodes
-                .iter()
-                .find(|(_, n)| &n.type_id == node_type)?;
+        LessonTarget::NodeType { port, .. } => {
+            let id = target_node(app, target)?;
             let rect = match port {
                 None => reg.node(id.0)?.rect,
                 Some(port) => reg.port(id.0, port)?.rect,

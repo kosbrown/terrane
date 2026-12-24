@@ -104,11 +104,16 @@ fn the_start_card_and_the_chips_build_a_chain_with_clicks_only() {
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/doc/types/1", "eq": "erosion.hydraulic_erosion"}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}, {"state": "/selection/nodes", "eq": [1]}]}}
 {"assert": {"state": "/panels/graph/hints/chips", "eq": ["erosion.thermal_erosion", "water.coastline_shaper", "water.water_bodies"]}}
 {"key": "Ctrl+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}, {"state": "/history/undo_label", "eq": "Add Landform"}]}}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}]}}
 "#,
     );
     let g = &c.app().doc.project.graph;
-    assert!(g.nodes.len() == 1 && g.edges.is_empty());
+    assert!(
+        g.nodes.len() == 2 && g.edges.len() == 1,
+        "redo adds the node and its wire again"
+    );
 }
 
 #[test]
@@ -244,6 +249,72 @@ fn a_dropped_wire_lists_the_common_chains_first() {
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/doc/types/1", "eq": "erosion.hydraulic_erosion"}]}}
 "#,
     );
+}
+
+#[test]
+fn a_wire_dropped_near_the_edge_pans_the_head_of_the_new_card_into_view() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = hints_core(d.path(), &ctx, &["basic.field_math"]);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.97, 0.95]}, "steps": 8}}
+{"assert": {"state": "/panels/graph/quick_add", "eq": ""}}
+{"key": "Enter"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}]}}
+"#,
+    );
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    let reg = HitRegistry::frame(&ctx);
+    let pane = reg.pane("editor").expect("graph pane").rect;
+    let card = reg.node(1).expect("new card").rect;
+    assert!(
+        pane.contains(card.left_top()) && pane.x_range().contains(card.right()),
+        "the head of the new card {card:?} is in the pane {pane:?}"
+    );
+    let out = reg
+        .entries()
+        .iter()
+        .find(|e| e.node == Some(1) && e.port.as_deref() == Some("out:height"))
+        .expect("the output of the new card");
+    assert!(
+        pane.contains_rect(out.rect),
+        "its Height output {:?} can be reached",
+        out.rect
+    );
+}
+
+#[test]
+fn a_reveal_request_pans_a_card_out_of_view_into_view() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let types = ["basic.noise"; 16];
+    let mut c = hints_core(d.path(), &ctx, &types);
+    let pane = HitRegistry::frame(&ctx)
+        .pane("editor")
+        .expect("graph pane")
+        .rect;
+    let in_view = |c: &mut AppCore, id: u64| {
+        frame(&ctx, c, window());
+        // a card far out of view is not drawn, so it has no entry
+        HitRegistry::frame(&ctx)
+            .node(id)
+            .is_some_and(|e| pane.contains_rect(e.rect))
+    };
+    let far = (0..16)
+        .rev()
+        .find(|&i| !in_view(&mut c, i))
+        .expect("a card out of view");
+    c.app_mut().ui.graph_reveal = Some(terrane_core::graph::NodeId(far));
+    for _ in 0..2 {
+        frame(&ctx, &mut c, window());
+    }
+    assert!(in_view(&mut c, far), "card {far} is in the view");
+    assert_eq!(c.app().ui.graph_reveal, None, "the graph took the request");
 }
 
 #[test]

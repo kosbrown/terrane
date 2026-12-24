@@ -18,6 +18,25 @@ pub const FRAME_MARGIN: f32 = 32.0;
 /// Zoom factor of one keyboard zoom step over the graph (Ctrl + and Ctrl -).
 pub const ZOOM_STEP: f32 = 1.25;
 
+/// Width of the band along the edge of the graph where a dragged wire pans the view, points.
+pub const EDGE_PAN_BAND: f32 = 24.0;
+/// Pan speed of a wire held on (or past) the edge of the graph, points per second.
+pub const EDGE_PAN_SPEED: f32 = 600.0;
+
+/// The screen pan of one frame of `dt` seconds for a wire end held at `p` in the graph `rect`:
+/// near or past an edge the view moves to show more on that side, faster closer to the edge.
+/// Zero away from the edges. The result goes to [`View::pan_by`].
+pub fn edge_pan(rect: Rect, p: Pos2, dt: f32) -> Vec2 {
+    let axis = |p: f32, lo: f32, hi: f32| {
+        let near = |d: f32| ((EDGE_PAN_BAND - d) / EDGE_PAN_BAND).clamp(0.0, 1.0);
+        (near(p - lo) - near(hi - p)) * EDGE_PAN_SPEED * dt
+    };
+    vec2(
+        axis(p.x, rect.left(), rect.right()),
+        axis(p.y, rect.top(), rect.bottom()),
+    )
+}
+
 /// The result of [`View::frame_readable`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Framed {
@@ -237,6 +256,30 @@ mod tests {
         assert_eq!(r.min, rect().min);
         let vis = v.visible(rect());
         assert_eq!(vis, [10.0, -20.0, 1610.0, 780.0]);
+    }
+
+    #[test]
+    fn a_wire_near_an_edge_pans_toward_that_edge() {
+        let dt = 0.1;
+        let full = EDGE_PAN_SPEED * dt;
+        assert_eq!(edge_pan(rect(), rect().center(), dt), Vec2::ZERO);
+        let left = edge_pan(rect(), pos2(100.0, 250.0), dt);
+        assert_eq!(
+            left,
+            vec2(full, 0.0),
+            "on the left edge: shows more on the left"
+        );
+        let right = edge_pan(rect(), pos2(900.0 - EDGE_PAN_BAND / 2.0, 250.0), dt);
+        assert_eq!(
+            right,
+            vec2(-full / 2.0, 0.0),
+            "half way into the band: half speed"
+        );
+        let past = edge_pan(rect(), pos2(500.0, 600.0), dt);
+        assert_eq!(past, vec2(0.0, -full), "past the bottom edge: full speed");
+        let mut v = View::default();
+        v.pan_by(left);
+        assert!(v.pan.x < 0.0, "the view moves to the left of the canvas");
     }
 
     #[test]

@@ -42,7 +42,7 @@ use terrane_ui_kit::widgets::progress::Progress as ProgressBar;
 
 use crate::coach::{Offer, OfferChoice};
 use crate::templates;
-use crate::tutorial_facts::{FactsBuilder, Sources, resolve};
+use crate::tutorial_facts::{FactsBuilder, Sources, resolve, target_node};
 use crate::tutorials_window::{Choice, TutorialsWindow};
 
 /// The card's AccessKit group name and HitRegistry label.
@@ -467,13 +467,21 @@ impl Tutorial {
             return;
         };
         let key = (engine.lesson().id.clone(), engine.index());
-        if self.shown_step.as_ref() != Some(&key) {
+        let entered = self.shown_step.as_ref() != Some(&key);
+        if entered {
             self.shown_step = Some(key);
             self.entered_at = app.clock();
             self.announcement = Some(engine.announcement());
         }
         let step = engine.step().clone();
         let target_rect = step.target.as_ref().and_then(|t| resolve(app, reg, t));
+        // a new step whose node is out of the graph's view: the graph pans to it, once
+        if entered
+            && target_rect.is_none()
+            && let Some(id) = step.target.as_ref().and_then(|t| target_node(app, t))
+        {
+            app.ui.graph_reveal = Some(id);
+        }
         self.target_found = step.target.as_ref().map(|_| target_rect.is_some());
         let pane = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
         let size = self

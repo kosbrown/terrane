@@ -288,13 +288,16 @@ impl GraphPanel {
             self.frame_all_nodes(rect, app);
         }
         let reg = app.registry().clone();
+        if let Some(id) = app.ui.graph_reveal.take() {
+            self.reveal_node(rect, app, &reg, id);
+        }
         self.refresh_issues(app, &reg);
         self.input(ui, rect, &resp, app, &reg);
         self.paint(ui, rect, app, &reg);
         self.hints_ui(ui, rect, app, &reg);
         self.tooltip(rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
-        self.quick_add_ui(ui, app, &reg);
+        self.quick_add_ui(ui, rect, app, &reg);
         self.rename_ui(ui, rect, app);
         self.note_ui(ui, rect, app, &reg);
         self.timer.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -628,6 +631,7 @@ impl GraphPanel {
                 }
             }
             Gesture::Move { .. } | Gesture::Frame { .. } => self.drag_update(rect, resp, app),
+            Gesture::Wire { .. } => self.wire_edge_pan(ui, rect),
             _ => {}
         }
         if resp.drag_stopped() {
@@ -690,6 +694,18 @@ impl GraphPanel {
                 app.selection.select(*n);
             }
             self.menu = Some(h);
+        }
+    }
+
+    /// A wire held near the edge of the graph pans the view, so it can reach a card that is
+    /// out of view.
+    fn wire_edge_pan(&mut self, ui: &Ui, rect: Rect) {
+        let (pointer, dt) = ui.input(|i| (i.pointer.latest_pos(), i.stable_dt.min(0.1)));
+        let Some(p) = pointer else { return };
+        let delta = view::edge_pan(rect, p, dt);
+        if delta != Vec2::ZERO {
+            self.view.pan_by(delta);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -1006,7 +1022,10 @@ impl GraphPanel {
         self.quick_add = Some(QuickAdd::new(pos, at, pending));
     }
 
-    fn quick_add_ui(&mut self, ui: &mut Ui, app: &mut AppState, reg: &Registry) {
+    /// The quick-add list; a picked node is added at the place where the list opened, and the
+    /// view pans so that the head of its card is in view (a wire dropped near the edge of the
+    /// graph puts the card partly outside).
+    fn quick_add_ui(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState, reg: &Registry) {
         let Some(mut qa) = self.quick_add.take() else {
             return;
         };
@@ -1020,7 +1039,9 @@ impl GraphPanel {
             }
             quick_add::Outcome::Pick(type_id) => {
                 let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending);
-                self.apply_add(app, plan, type_id);
+                if self.apply_add(app, plan, type_id) {
+                    self.reveal_head(rect, reg, type_id, model::snap(qa.pos));
+                }
             }
         }
     }
@@ -1161,11 +1182,37 @@ impl GraphPanel {
         let pos = hints::next_pos(g, reg, n);
         let plan = ops::plan_add_to(g, reg, chip.type_id, pos, &chip.from, chip.to_port);
         if self.apply_add(app, plan, chip.type_id) {
-            let size = model::card_size(reg.spec(chip.type_id));
-            let chips_h = hints::TARGET_H / self.view.zoom;
-            let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1] + chips_h];
-            self.view.reveal(rect, card);
+            self.reveal_card(rect, reg, chip.type_id, pos);
         }
+    }
+
+    /// Pan the view so that a new card of `type_id` at `pos` and the row of its own Add next
+    /// chips below it are in view.
+    fn reveal_card(&mut self, rect: Rect, reg: &Registry, type_id: &str, pos: [f32; 2]) {
+        let size = model::card_size(reg.spec(type_id));
+        let chips_h = hints::TARGET_H / self.view.zoom;
+        let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1] + chips_h];
+        self.view.reveal(rect, card);
+    }
+
+    /// Pan the view as little as possible so that the card of node `id` is in view (its top
+    /// when the card is taller than the view).
+    fn reveal_node(&mut self, rect: Rect, app: &AppState, reg: &Registry, id: NodeId) {
+        let Some(n) = app.doc.project.graph.nodes.get(&id) else {
+            return;
+        };
+        let card = self.previews.modes().card_rect(id, n, reg.spec(&n.type_id));
+        self.view.reveal(rect, card);
+    }
+
+    /// Pan the view so that the head of a new card of `type_id` at `pos` is in view: its title
+    /// and the first rows of ports, where the main input and output are. Only the head, so a
+    /// tall card near the bottom does not push the cards above it out of the view.
+    fn reveal_head(&mut self, rect: Rect, reg: &Registry, type_id: &str, pos: [f32; 2]) {
+        let size = model::card_size(reg.spec(type_id));
+        let head = model::HEADER_H + model::PAD + 2.0 * model::ROW_H;
+        let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1].min(head)];
+        self.view.reveal(rect, card);
     }
 
     /// Commit a plan that adds a node, and select the node; false when the plan was refused.
