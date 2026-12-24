@@ -45,6 +45,12 @@
 //!   same bits as before.
 //! - Routing (HL5, Hydraulic Erosion only): Single receiver (default, the result before HL5) or
 //!   Random per iteration ([`crate::stream::Routing`]; Schott et al. 2023, ACM TOG 42(5)).
+//! - Droplet flow (HL23, Hydraulic Erosion only): Independent (default, the result before
+//!   HL23) or Discharge and momentum: the droplet detail runs `river_rounds` rounds with the
+//!   persistent discharge and momentum maps of [`crate::droplets::run_rivers`] (after Nicholas
+//!   McDonald's particle hydrology articles, 2020 and 2023), seeded with the flow mask and the
+//!   flow direction of the solve, so rivers wear wider downstream. The halo grows with the
+//!   rounds; [`MAX_RIVER_ROUNDS`] keeps it within the evaluator's halo bound.
 
 use crate::common::{
     AutoBedrock, Cancel, HARDNESS_RESISTANCE, RELAX_RATE, angle, bedrock_on, box_down, channel,
@@ -53,7 +59,7 @@ use crate::common::{
     relax_with_floor, same_px, sim_res_param, soft_mask, tan_deg, up_linear,
 };
 use crate::creep::CreepCfg;
-use crate::droplets::{self, DropCfg};
+use crate::droplets::{self, DropCfg, FlowSeed, RiverCfg};
 use crate::incise::incise;
 use crate::stream::{self, Routing, StreamCfg, StreamExtra, StreamIn, StreamOut, Uplift};
 use crate::talus::Grid;
@@ -61,6 +67,7 @@ use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
+use terrane_core::eval::request::DEFAULT_HALO_CAP_PX;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::{fmath, hash};
@@ -119,6 +126,35 @@ static ROUTINGS: &[(&str, &str)] = &[
     ("random", "Random per iteration"),
 ];
 
+/// Options of `droplet_flow` (HL23; names in docs/names.md, proposed).
+static DROPLET_FLOWS: &[(&str, &str)] = &[
+    ("independent", "Independent"),
+    ("rivers", "Discharge and momentum"),
+];
+
+/// Most rounds of the river droplets: the largest count whose tile-phase halo stays within the
+/// evaluator's halo bound (`DEFAULT_HALO_CAP_PX`, plan 2.2); a test checks both sides.
+pub const MAX_RIVER_ROUNDS: u32 = 5;
+/// Default rounds of the river droplets.
+pub const DEFAULT_RIVER_ROUNDS: u32 = 4;
+/// Share of a round's own water that enters the river maps (the rest is memory). McDonald
+/// mixes a small share per batch over thousands of batches; with at most five rounds a half
+/// share lets the droplets' own rivers show (own tuning on the HL23 fixture).
+pub const RIVER_MEMORY_RATE: f32 = 0.5;
+/// Own discharge (droplet water per round) at which the droplets' share is one half: about
+/// four droplets passing, against about one on open slopes at a spacing of 3 px (own tuning).
+pub const RIVER_DISCHARGE_HALF: f32 = 4.0;
+/// Push of the mean flow on a droplet that moves the same way (own tuning: higher values let
+/// droplets overshoot bends).
+pub const RIVER_MOMENTUM_TRANSFER: f32 = 0.5;
+/// Capacity gain at full discharge (rivers carry three times the load of sheet flow).
+pub const RIVER_ENTRAINMENT: f32 = 2.0;
+/// Droplet inertia at full discharge (0.3 on open slopes): less friction in rivers.
+pub const RIVER_INERTIA: f32 = 0.7;
+/// Brush radius added at full discharge (pixels): the brush grows from 2.5 to 5 px, so a full
+/// river is about twice as wide as a rill.
+pub const RIVER_WIDEN_PX: f32 = 2.5;
+
 /// Upper end of the Creep slider (m² per year); typed values go up to 100.
 pub const CREEP_SLIDER_MAX: f64 = 0.05;
 
@@ -162,6 +198,33 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     number("droplets", "Droplets", (0.0, 1.0), (0.0, 1.0), 0.5)
         .group("Detail")
         .help("Amount of small rills from droplets above the simulation resolution. 0 is off."),
+    ParamSpec::new(
+        "droplet_flow",
+        "Droplet flow",
+        ParamKind::Enum {
+            options: DROPLET_FLOWS,
+            default: "independent",
+        },
+    )
+    .group("Detail")
+    .help(
+        "How the droplets above the simulation resolution move. Independent: every droplet \
+         finds its own way. Discharge and momentum: droplets leave their water and direction \
+         in maps that later droplets follow, so they gather into rivers that wear wider where \
+         more water flows. Slower; needs Droplets above 0.",
+    ),
+    int(
+        "river_rounds",
+        "River rounds",
+        1,
+        MAX_RIVER_ROUNDS as i64,
+        DEFAULT_RIVER_ROUNDS as i64,
+    )
+    .group("Detail")
+    .help(
+        "Discharge and momentum: rounds of droplets that build up the river maps. More rounds \
+         give clearer rivers but take longer.",
+    ),
     ParamSpec::new(
         "routing",
         "Routing",
@@ -482,6 +545,27 @@ struct Settings {
     uplift_m: f64,
     /// Receiver choice of the solve (HL5).
     routing: Routing,
+    /// How the droplets of the tile phase move (HL23).
+    droplet_flow: DropletFlow,
+}
+
+/// How the droplets of the tile phase move (HL23).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropletFlow {
+    /// Every droplet finds its own way (the result before HL23).
+    Independent,
+    /// River memory: discharge and momentum maps over `rounds` rounds.
+    Rivers { rounds: u32 },
+}
+
+/// The droplet flow of the params (Hydraulic Erosion).
+pub fn droplet_flow(p: &Params) -> Result<DropletFlow, NodeError> {
+    Ok(match p.choice("droplet_flow")? {
+        "rivers" => DropletFlow::Rivers {
+            rounds: p.int("river_rounds")?.clamp(1, MAX_RIVER_ROUNDS as i64) as u32,
+        },
+        _ => DropletFlow::Independent,
+    })
 }
 
 /// The bedrock mode of the params (`sea_level` of the world, m).
@@ -518,6 +602,7 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
         bedrock: BedrockMode::None,
         uplift_m: 0.0,
         routing: Routing::Single,
+        droplet_flow: DropletFlow::Independent,
     };
     Ok(match v {
         Variant::Hydraulic => Settings {
@@ -534,6 +619,7 @@ fn settings(p: &Params, node_seed: u64, v: Variant, sea: f64) -> Result<Settings
                 "random" => Routing::RandomPerIteration,
                 _ => Routing::Single,
             },
+            droplet_flow: droplet_flow(p)?,
             ..common
         },
         Variant::CutDeepen => Settings {
@@ -578,15 +664,48 @@ pub fn drop_cfg(a: f32, seed: u64) -> DropCfg {
     }
 }
 
-/// Halo of the tile phase in pixels.
+/// The settings of the river memory of the droplet detail (HL23).
+pub fn river_cfg() -> RiverCfg {
+    RiverCfg {
+        memory_rate: RIVER_MEMORY_RATE,
+        discharge_half: RIVER_DISCHARGE_HALF,
+        momentum_transfer: RIVER_MOMENTUM_TRANSFER,
+        entrainment: RIVER_ENTRAINMENT,
+        river_inertia: RIVER_INERTIA,
+        widen_px: RIVER_WIDEN_PX,
+    }
+}
+
+/// Droplet settings of the detail step at amount `a` (0..1) with the river memory of `rounds`
+/// rounds (HL23).
+pub fn river_drop_cfg(a: f32, seed: u64, rounds: u32) -> DropCfg {
+    DropCfg {
+        rounds,
+        ..drop_cfg(a, seed)
+    }
+}
+
+/// Halo of the tile phase in pixels (Independent droplets).
 pub fn halo_px(v: Variant) -> u32 {
+    halo_px_with(v, DropletFlow::Independent)
+}
+
+/// Halo of the tile phase in pixels with the droplet flow `flow`: it grows with the rounds of
+/// the river droplets.
+pub fn halo_px_with(v: Variant, flow: DropletFlow) -> u32 {
     let per = INCISION_STEPS + THERMAL_STEPS;
-    let drops = match v {
-        Variant::Hydraulic => droplets::halo_px(&drop_cfg(1.0, 0)),
-        Variant::CutDeepen => 0,
+    let drops = match (v, flow) {
+        (Variant::CutDeepen, _) => 0,
+        (Variant::Hydraulic, DropletFlow::Independent) => droplets::halo_px(&drop_cfg(1.0, 0)),
+        (Variant::Hydraulic, DropletFlow::Rivers { rounds }) => {
+            droplets::halo_px_rivers(&river_drop_cfg(1.0, 0, rounds), &river_cfg())
+        }
     };
     LEVELS[0] * (per + 1) + per + drops + 8
 }
+
+/// The tile-phase halo bound the river rounds are capped to (pixels).
+pub const HALO_BOUND_PX: u32 = DEFAULT_HALO_CAP_PX;
 
 /// The flow mask is full at a drainage area of the world area divided by this: a sixteenth of
 /// the world, the size of a main river's basin.
@@ -894,6 +1013,8 @@ fn local_passes(
     let hard_w = mask_on(ctx.field("hardness"), w, 0.0);
     let area_w = mask_on(ctx.field("area"), w, 1.0);
     let cancel = Cancel::of(ctx);
+    // the flow mask of the solve seeds the river maps of the droplets (HL23)
+    let lf = ln_full(ctx.world().rect.size().x);
     // the user's bedrock on the work region (HR9), box-averaged per level like the input
     let bed_w = match (s.bedrock, ctx.field("bedrock")) {
         (BedrockMode::Input, Some(b)) => Some(bedrock_on(b, w)),
@@ -972,10 +1093,28 @@ fn local_passes(
             }
         }
         if f == 1 && v == Variant::Hydraulic && s.droplets > 0.0 {
-            let d =
-                droplets::run_with(wj, &h, None, &drop_cfg(s.droplets, s.seed), &cancel, |_| {
-                    ctx.cancelled()
-                })?;
+            let d = match s.droplet_flow {
+                DropletFlow::Independent => droplets::run_with(
+                    wj,
+                    &h,
+                    None,
+                    &drop_cfg(s.droplets, s.seed),
+                    &cancel,
+                    |_| ctx.cancelled(),
+                )?,
+                DropletFlow::Rivers { rounds } => {
+                    let discharge: Vec<f32> =
+                        ln_a.data().iter().map(|l| flow_mask(*l, lf)).collect();
+                    let seed = FlowSeed {
+                        discharge: &discharge,
+                        direction: &unit_dirs(&dirs),
+                    };
+                    let cfg = river_drop_cfg(s.droplets, s.seed, rounds);
+                    droplets::run_rivers(wj, &h, &cfg, &river_cfg(), seed, &cancel, |_| {
+                        ctx.cancelled()
+                    })?
+                }
+            };
             h = d.h;
             if let Some(fl) = &floor {
                 clamp_to_floor(&mut h, fl);
@@ -1000,6 +1139,20 @@ fn local_passes(
         }
     }
     Ok(last)
+}
+
+/// The flow directions `dirs` as unit vectors (zero where too short to have a direction).
+fn unit_dirs(dirs: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    dirs.iter()
+        .map(|&[x, y]| {
+            let l = (x * x + y * y).sqrt();
+            if l > MIN_DIR_LEN {
+                [x / l, y / l]
+            } else {
+                [0.0; 2]
+            }
+        })
+        .collect()
 }
 
 /// The fine detail of the input `inj` under the coarse `surface = coarse input + d`. A deposit
@@ -1149,8 +1302,12 @@ impl Node for HydraulicErosion {
     fn spec(&self) -> &'static NodeSpec {
         &HYDRO_SPEC
     }
-    fn halo_m(&self, _p: &Params, px: f64, _input: &str) -> f64 {
-        halo_px(Variant::Hydraulic) as f64 * px
+    fn halo_m(&self, p: &Params, px: f64, _input: &str) -> f64 {
+        // unreadable params give the largest halo, so no request is ever too small
+        let flow = droplet_flow(p).unwrap_or(DropletFlow::Rivers {
+            rounds: MAX_RIVER_ROUNDS,
+        });
+        halo_px_with(Variant::Hydraulic, flow) as f64 * px
     }
     fn align_px(&self, _p: &Params) -> u32 {
         LEVELS[0]
