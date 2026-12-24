@@ -200,7 +200,8 @@ fn step_watched_targets(step: &Step) -> Vec<LessonTarget> {
 }
 
 /// The screen rect of a lesson target in the last frame, if it is on screen. A node type target
-/// is the card (or the port) of the node of that type with the lowest id.
+/// is the card (or the port) of the node of that type with the lowest id, cut to the graph
+/// pane: a card that is panned under another pane is not on screen.
 pub fn resolve(app: &AppState, reg: &HitRegistry, target: &LessonTarget) -> Option<Rect> {
     match target {
         LessonTarget::NodeType { node_type, port } => {
@@ -211,10 +212,14 @@ pub fn resolve(app: &AppState, reg: &HitRegistry, target: &LessonTarget) -> Opti
                 .nodes
                 .iter()
                 .find(|(_, n)| &n.type_id == node_type)?;
-            match port {
-                None => reg.node(id.0).map(|e| e.rect),
-                Some(port) => reg.port(id.0, port).map(|e| e.rect),
-            }
+            let rect = match port {
+                None => reg.node(id.0)?.rect,
+                Some(port) => reg.port(id.0, port)?.rect,
+            };
+            let visible = reg
+                .pane("editor")
+                .map_or(rect, |pane| rect.intersect(pane.rect));
+            (visible.is_positive() && visible.contains(rect.center())).then_some(visible)
         }
         other => {
             let script = other.script_target()?;
@@ -492,5 +497,13 @@ mod tests {
             pane: "viewport".into(),
         };
         assert_eq!(resolve(&app, &reg, &pane), Some(r(0.0)));
+        // a card panned under the inspector: only its part in the graph pane counts
+        let mut entries = reg.entries().to_vec();
+        let graph = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(115.0, 24.0));
+        entries.push(HitEntry::new("editor", HitRole::Pane, graph).with_pane("editor"));
+        let reg = HitRegistry::from_entries(entries);
+        assert_eq!(resolve(&app, &reg, &node), None, "its centre is outside");
+        let cut = Rect::from_min_max(egui::pos2(90.0, 0.0), egui::pos2(115.0, 24.0));
+        assert_eq!(resolve(&app, &reg, &port("in:value")), Some(cut));
     }
 }

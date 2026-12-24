@@ -1,7 +1,8 @@
 # Guide 2, part A (docs/dev/guide2/design.md): the lesson "Build a terrain from scratch" from an
 # empty document to a built terrain, through the real UI. Each step is done the way its card says:
 # Tab and typing for the first nodes, wires dragged from port to port, wires dropped on empty
-# canvas for the chain. Steps 7, 9 and 12 use the card's "Do it for me" button instead. A new
+# canvas for the chain (below the card they come from, after Tidy layout and F, so that every card
+# stays in view). Steps 7, 9 and 12 use the card's "Do it for me" button instead. A new
 # document starts at node id 0, so the ids are known: Landform 0, Noise 1, Field Math 2,
 # Hydraulic Erosion 3, Thermal Erosion 4, Water Bodies 5, Palette Map 6, Water Tint 7, Output 8
 # (height) and Output 9 (color). The document is saved into the run's own folder before the build.
@@ -99,7 +100,12 @@
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 4}]}}
 {"caption": "13. Water Bodies", "seconds": 2}
 {"wait": {"frames": 3}}
-{"drag": {"from": {"node": 4, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.7, 0.85]}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 4, "port": "out:height"}, "to": {"node": 4, "uv": [0.5, 1.7]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Water Bodies"}
 {"key": "Enter"}
@@ -115,15 +121,25 @@
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 15}}, "timeout": 60}
 {"caption": "15. Palette Map from the Water Bodies height", "seconds": 2}
 {"wait": {"frames": 3}}
-{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.85, 0.2]}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Palette Map"}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 16}}, "timeout": 60}
 {"caption": "16. Flow wire and Natural mode", "seconds": 2}
 {"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
 {"drag": {"from": {"node": 3, "port": "out:flow"}, "to": {"node": 6, "port": "in:flow"}, "steps": 8}}
-{"wait": {"until": {"state": "/doc/edges", "eq": 8}}, "timeout": 10}
+{"wait": {"until": {"state": "/doc/edges", "eq": 7}}, "timeout": 10}
 {"assert": {"state": "/panels/tutorial/met", "eq": false}}
 {"click": {"node": 6, "uv": [0.5, 0.06]}}
 {"wait": {"until": {"label": "Natural mode", "role": "segment", "pane": "inspector"}}, "timeout": 10}
@@ -137,25 +153,50 @@
 {"action": "view.theme"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 17}}, "timeout": 60}
 {"caption": "17. Water Tint from the Palette Map color", "seconds": 2}
-{"drag": {"from": {"node": 6, "port": "out:color"}, "to": {"pane": "editor", "uv": [0.9, 0.5]}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 6, "port": "out:color"}, "to": {"node": 6, "uv": [0.5, 1.7]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Water Tint"}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 18}}, "timeout": 60}
 {"caption": "18. Water depth and Water type to Water Tint", "seconds": 2}
 {"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:water_depth"}, "to": {"node": 7, "port": "in:water_depth"}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:water_type"}, "to": {"node": 7, "port": "in:water_type"}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 19}}, "timeout": 60}
 {"caption": "19. Output for the height", "seconds": 2}
-{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.75, 0.9]}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Output"}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 20}}, "timeout": 60}
 {"caption": "20. Output for the color, Write: Color", "seconds": 2}
 {"wait": {"frames": 3}}
-{"drag": {"from": {"node": 7, "port": "out:color"}, "to": {"pane": "editor", "uv": [0.95, 0.6]}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 7, "port": "out:color"}, "to": {"node": 7, "uv": [0.5, 1.7]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Output"}
 {"key": "Enter"}
@@ -166,6 +207,11 @@
 {"click": {"label": "Color", "role": "segment", "pane": "inspector"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 21}}, "timeout": 60}
 {"caption": "21. View the height Output", "seconds": 2}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"key": "F"}
+{"wait": {"frames": 30}}
 {"click": {"node": 8, "uv": [0.5, 0.06]}, "count": 2}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 22}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}

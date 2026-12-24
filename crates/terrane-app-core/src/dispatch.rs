@@ -828,10 +828,15 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     }
 }
 
+/// Where `graph.connect_types` puts a node that it adds: this far right of the `from` node, and
+/// one step further down while another card starts closer than this.
+const ADD_TO_GAP: [f32; 2] = [240.0, 160.0];
+
 /// `graph.connect_types` (the tutorial's "Do it for me" on a wire step): wire the first node of
 /// one type to the first node of another, in one undo step. With `add_to` and no node of the
-/// `to` type, a new one is added 240 px right of the `from` node and selected. A single input
-/// that has a wire gets the new wire in its place, as with `graph.connect`.
+/// `to` type, a new one is added right of the `from` node (below any card already there) and
+/// selected. A single input that has a wire gets the new wire in its place, as with
+/// `graph.connect`.
 fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: bool) -> Outcome {
     let reg = state.registry().clone();
     let (Some(from_spec), Some(to_spec)) = (reg.spec(&from.type_id), reg.spec(&to.type_id)) else {
@@ -868,9 +873,12 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         None if add_to => {
             let id = NodeId(g.next_id);
             let mut node = NodeDoc::new(to_spec.type_id);
-            node.pos = [from_node.pos[0] + 240.0, from_node.pos[1]];
-            while g.nodes.values().any(|n| n.pos == node.pos) {
-                node.pos = [node.pos[0] + PASTE_OFFSET[0], node.pos[1] + PASTE_OFFSET[1]];
+            node.pos = [from_node.pos[0] + ADD_TO_GAP[0], from_node.pos[1]];
+            let taken = |p: [f32; 2], n: &NodeDoc| {
+                (n.pos[0] - p[0]).abs() < ADD_TO_GAP[0] && (n.pos[1] - p[1]).abs() < ADD_TO_GAP[1]
+            };
+            while g.nodes.values().any(|n| taken(node.pos, n)) {
+                node.pos[1] += ADD_TO_GAP[1];
             }
             tx =
                 Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
@@ -1143,6 +1151,29 @@ mod tests {
         assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
         assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
         assert!(!s.doc.has_node(math) && s.doc.project.graph.edges.is_empty());
+        // a second added node goes below the first one, not on top of it
+        let fa = tp("basic.field_math", "a");
+        assert_eq!(connect(&mut s, lh.clone(), fa, true), Outcome::Done);
+        assert_eq!(
+            connect(&mut s, lh, tp("basic.blur", "height"), true),
+            Outcome::Done
+        );
+        let g = &s.doc.project.graph;
+        let pos = |t: &str| g.nodes.values().find(|n| n.type_id == t).expect(t).pos;
+        let (from, blur) = (pos("landform.landform"), pos("basic.blur"));
+        assert_eq!(blur[0], from[0] + 240.0);
+        for added in ["basic.field_math", "basic.blur"] {
+            let p = pos(added);
+            let near = g
+                .nodes
+                .values()
+                .filter(|n| (n.pos[0] - p[0]).abs() < 240.0 && (n.pos[1] - p[1]).abs() < 160.0);
+            assert_eq!(
+                near.count(),
+                1,
+                "{added} at {p:?} is clear of the other cards"
+            );
+        }
     }
 
     fn wire_ports(from: NodeId, out: &str, to: NodeId, input: &str) -> Edge {

@@ -63,8 +63,8 @@
       "id": "add-noise",
       "title": "Add a Noise node",
       "body": [
-        "Put the pointer on an empty part of the graph.",
-        "Press Tab, type Noise and press Enter.",
+        "Press Tab on an empty part of the graph.",
+        "Type Noise and press Enter.",
         "Noise makes hills of many sizes."
       ],
       "target": {"pane": "editor"},
@@ -89,7 +89,8 @@
       "id": "add-field-math",
       "title": "Add a Field Math node",
       "body": [
-        "Press Tab on the graph, type Field Math and press Enter.",
+        "Press Tab on an empty part of the graph.",
+        "Type Field Math and press Enter.",
         "Field Math combines two inputs, A and B.",
         "Its default operation is Add."
       ],
@@ -186,7 +187,8 @@
       "body": [
         "Click the Water Bodies node.",
         "Below Sea in the inspector, click Custom level.",
-        "Drag the Sea level slider up until low ground is under water."
+        "Drag the Sea level slider to about 300 m.",
+        "Low ground at the edge below this level becomes sea."
       ],
       "target": {"label": "Custom level", "role": "segment", "pane": "inspector"},
       "look_for": "Custom level, below Sea in the inspector.",
@@ -201,7 +203,8 @@
       "body": [
         "Drag from Height of Water Bodies to an empty place.",
         "Type Palette Map and press Enter.",
-        "Palette Map turns heights into colors."
+        "Palette Map turns heights into colors.",
+        "If cards cover other cards, press Ctrl+L to tidy the graph."
       ],
       "target": {"node_type": "water.water_bodies", "port": "out:height"},
       "look_for": "Height, on the right side of the Water Bodies node.",
@@ -213,7 +216,8 @@
       "title": "Use natural colors",
       "body": [
         "Drag from Flow of Hydraulic Erosion to Flow of Palette Map.",
-        "Click Palette Map and set Mode to Natural mode.",
+        "Click Palette Map.",
+        "Below Mode in the inspector, click Natural mode.",
         "Natural mode colors rock, soil, plants, sand and snow."
       ],
       "target": {"node_type": "color.palette_map", "port": "in:flow"},
