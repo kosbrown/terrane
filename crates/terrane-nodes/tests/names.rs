@@ -498,6 +498,10 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Import heightmap command (new)", Target::App),
     ("Import settings (new)", Target::App),
     ("Refine chips (new)", Target::App),
+    // The fix rounds of the guided tutorial and of Generate heightmap (M4 guide): app labels,
+    // probe keys and tutorial condition kinds.
+    ("Tutorial review fixes (new)", Target::App),
+    ("Generate heightmap, review fixes (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

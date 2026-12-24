@@ -78,9 +78,10 @@
 <body>
 <div class="page">
 <header class="top"><h1>Terrane M4 report: proof and delivery</h1><p class="dim">Terrane · milestone M4 · final check 2026-12-24 · <a href="m4-report.md">Markdown version</a></p></header>
-<nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m4-contains-per-package">2. What M4 contains, per package</a><a href="#3-measured-numbers-time-memory-disk">3. Measured numbers: time, memory, disk</a><a href="#4-estimate-error-before-and-after-q1b">4. Estimate error before and after Q1b</a><a href="#5-scale-verification-proved-and-not-proved">5. Scale verification: proved and not proved</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-explainer-and-video">7. Templates, examples, explainer and video</a><a href="#8-test-results">8. Test results</a><a href="#9-names">9. Names</a><a href="#10-re-blessed-goldens-viewportpresetsgolden">10. Re-blessed goldens: viewport_presets_golden</a><a href="#11-visual-review-r1">11. Visual review (R1)</a><a href="#12-screenshots">12. Screenshots</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a></nav>
+<nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m4-contains-per-package">2. What M4 contains, per package</a><a href="#3-measured-numbers-time-memory-disk">3. Measured numbers: time, memory, disk</a><a href="#4-estimate-error-before-and-after-q1b">4. Estimate error before and after Q1b</a><a href="#5-scale-verification-proved-and-not-proved">5. Scale verification: proved and not proved</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-explainer-and-video">7. Templates, examples, explainer and video</a><a href="#8-test-results">8. Test results</a><a href="#9-names">9. Names</a><a href="#10-re-blessed-goldens-viewportpresetsgolden">10. Re-blessed goldens: viewport_presets_golden</a><a href="#11-visual-review-r1">11. Visual review (R1)</a><a href="#12-screenshots">12. Screenshots</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a><a href="#16-closing-check-2026-12-24">16. Closing check</a></nav>
 <div class="hero"><blockquote>
-<p><strong>M4 BUILT; READY FOR THE MERGE BY PR after the open points of section 13.</strong> Final check on branch <code>claude/m4-build</code> (2026-12-23/24).
+<p><strong>M4 DONE: merged into <code>main</code> by PRs #9 to #17 (2026-12-23 and 24).</strong> The closing check (section 16, 2026-12-24) is green: <code>cargo xtask ci --all</code> <strong>3523 passed, 0 failed, 46 ignored</strong> on the committed HEAD, and the three 8K UI scripts <strong>pass in tiers A and B (6 of 6 runs)</strong>.</p>
+<p>The lines below are the results of the final check on branch <code>claude/m4-build</code> (2026-12-23/24), before the closing check.
 <code>cargo xtask ci --all</code> (quick tier, every crate, run in two parts): <strong>3489 passed, 9 failed, 46 ignored.</strong> 6 failures are timing bounds under load (rules 5 and 11) and pass alone; 3 came from uncommitted work of other agents. Clippy, the deny-list and the GPU, CLI and examples steps pass. rustfmt found 10 committed files unformatted; fixed (section 8).
 UI scripts, tiers A and B: <strong>96 of 96 runs pass</strong> (48 scripts); the Q3 end-to-end suite passed <strong>twice in a row</strong> in both tiers; <code>viewport_presets_golden</code> passes on its re-blessed goldens. The three 8K scripts did not run: the shared big-evaluation lock was held by a stale process (section 8).
 Package: <code>cargo xtask package</code> and <code>packaging/test-clean.sh</code>: <strong>8 of 8 checks pass</strong> (after a fix of the smoke script). Explainer: offline, light and dark, 0 outside requests.
@@ -310,7 +311,7 @@ and HL25 are Terrane's own design; HL25 follows the OpenUSD specification. The h
 </tr>
 <tr>
 <td>Contour casing</td>
-<td>The contour overlay draws a dark casing under each line, so it reads on the coloured drape.</td>
+<td>The contour overlay draws a light casing on both sides of each dark line, so it reads on the dark colours of the drape.</td>
 <td><code>3808c24</code>, <code>d917b9c</code>, <code>docs/dev/m4/contour-casing/</code></td>
 </tr>
 </tbody>
@@ -884,7 +885,7 @@ previews and builds) must run under <code>/tmp/terrane-bigeval.lock</code>. <str
 check:</strong> an Xvfb process with no parent (its <code>xvfb-run</code> had ended; not started by me) held the
 lock from about 00:57 to the end of the check, so every agent that waited for it was blocked. I
 did not stop another agent's process. Q3 ran these three scripts in tiers A and B under the lock
-before (all six runs passed, <code>docs/dev/handoff/Q3.md</code>). The lead runs them once more with
+before (all six runs passed, <code>docs/dev/handoff/Q3.md</code>). <strong>Closing check:</strong> all six runs pass (section 16). The command is
 <code>TERRANE_CLI=$PWD/target-app/release/terrane flock /tmp/terrane-bigeval.lock tests/ui/_harness/run.sh --tier both tests/ui/viewport_8k.jsonl tests/ui/viewport_edit_cancel.jsonl tests/ui/region_build.jsonl</code>.</p></section>
 <section id="9-names"><h2>9. Names</h2><p>The user approved all new M4 names on 2026-12-23 ("Approve all names",
 <a href="m4/names-approval.md"><code>m4/names-approval.md</code></a>). This check set the status of the last six
@@ -996,7 +997,7 @@ are clear in both themes; no overflow.</p></section>
 </thead>
 <tbody>
 <tr>
-<td>The shared working tree changed during the check: uncommitted work of other agents (tutorial, Generate heightmap fixes, viewport overlay) did not compile or failed clippy and tests for some time. The numbers in section 8 say which run saw which state.</td>
+<td>The shared working tree changed during the check: uncommitted work of other agents (tutorial, Generate heightmap fixes, viewport overlay) did not compile or failed clippy and tests for some time. The numbers in section 8 say which run saw which state. <strong>Resolved:</strong> all of this work is committed; the closing check ran on the committed HEAD (section 16).</td>
 <td>Lead (process)</td>
 </tr>
 <tr>
@@ -1004,8 +1005,8 @@ are clear in both themes; no overflow.</p></section>
 <td>Lead (process), M4 guide</td>
 </tr>
 <tr>
-<td>At the end of the check, uncommitted review fixes of Generate heightmap and the tutorial: the sidebar tests do not compile against a changed signature; a new name row "Generate heightmap, review fixes" is <em>proposed</em> (strict names check fails); <code>tutorial_facts.rs</code> and <code>tutorial/engine.rs</code> are not rustfmt-clean.</td>
-<td>Owners of M4 guide (Generate heightmap, tutorial)</td>
+<td>At the end of the check, uncommitted review fixes of Generate heightmap and the tutorial: the sidebar tests do not compile against a changed signature; a new name row "Generate heightmap, review fixes" is <em>proposed</em> (strict names check fails); <code>tutorial_facts.rs</code> and <code>tutorial/engine.rs</code> are not rustfmt-clean. <strong>Resolved:</strong> committed in <code>a81c05c</code> and <code>c3a33ad</code>; the two name rows got their target and <em>approved</em> status in <code>acbdac2</code>; rustfmt and the strict names check pass (section 16).</td>
+<td>Fixed (M4 guide)</td>
 </tr>
 <tr>
 <td><code>packaging/smoke-app.jsonl</code> and <code>docs/media/scenes/demo.jsonl</code> waited for the old "Skip tips" label. Fixed in <code>3246ad0</code>.</td>
@@ -1016,7 +1017,15 @@ are clear in both themes; no overflow.</p></section>
 <td>Fixed (D3, D1)</td>
 </tr>
 <tr>
-<td>An Xvfb process without a parent held <code>/tmp/terrane-bigeval.lock</code> for more than 40 minutes, so the big UI scripts waited. It is not mine and was not stopped.</td>
+<td>The three 8K UI scripts (<code>viewport_8k</code>, <code>viewport_edit_cancel</code>, <code>region_build</code>) did not run in the final check. <strong>Resolved:</strong> 6 of 6 runs pass in the closing check (section 16).</td>
+<td>Fixed (Q3)</td>
+</tr>
+<tr>
+<td>In the closing check, the <code>region_build</code> screenshot <code>cancelled light</code> shows two identical "Build cancelled" warning toasts, one on top of the other.</td>
+<td>Build panel (A9)</td>
+</tr>
+<tr>
+<td>An Xvfb process without a parent held <code>/tmp/terrane-bigeval.lock</code> for more than 40 minutes, so the big UI scripts waited. It is not mine and was not stopped. <strong>Resolved:</strong> the process is gone; the three 8K scripts ran under the lock in the closing check (section 16). Its file <code>/tmp/.X99-lock</code> stays; <code>xvfb-run -a</code> skips display 99.</td>
 <td>Lead (process)</td>
 </tr>
 <tr>
@@ -1103,11 +1112,10 @@ drag (a wait before the drag), the Build tab output names and memory budget, the
 colour node (colour drape), the GPU speed figure (one user run on real hardware).</p></section>
 <section id="14-what-is-next"><h2>14. What is next</h2><ol>
 <li>The user looks at the screenshots of section 12 and the open points of section 13.</li>
-<li>The owners of the work still in progress (review fixes of Generate heightmap and the
-   tutorial) commit it with rustfmt, clippy, their tests and their name row ("Generate
-   heightmap, review fixes"); the lead runs the full CI and the three 8K UI scripts once more.</li>
-<li>The lead opens the PR <code>claude/m4-build</code> -&gt; <code>main</code> and merges.</li>
-<li>Then M5 starts (plan.json milestone M5).</li>
+<li>Done: the owners committed the review fixes of the tutorial (<code>a81c05c</code>) and of Generate
+   heightmap (<code>c3a33ad</code>). The lead ran the full CI and the three 8K UI scripts once more
+   (section 16). PRs #9 to #17 merged M4 into <code>main</code>.</li>
+<li>Next: M5, the End phase, starts at the user's request (plan.json milestone M5).</li>
 </ol></section>
 <section id="15-commands"><h2>15. Commands</h2><pre><code class="language-sh">cargo xtask ci --all                                          # every crate, quick tier
 tools/ui-golden.sh                                            # e2e suite, tiers A and B, 3 passes
@@ -1120,6 +1128,138 @@ python3 tools/scale/verify.py summary                         # Q2 results
 cd docs/perf/final/scripts &amp;&amp; python3 check_numbers.py        # Q1b numbers against raw runs
 TERRANE_NAMES_STRICT=1 tools/agent-env.sh &lt;you&gt; headless -- cargo test -p terrane-nodes --test names
 </code></pre></section>
+<section id="16-closing-check-2026-12-24"><h2>16. Closing check (2026-12-24)</h2><p>The lead ran this check after the review fixes of the tutorial and of Generate heightmap were
+committed. The working tree had no uncommitted code. The CI run and the 8K scripts ran at the same time (load 1 to 6.6); no other work ran.</p>
+<p><strong><code>cargo xtask ci --all</code></strong> (quick tier, debug profile), HEAD <code>acbdac2</code> (that is <code>c3a33ad</code> plus
+one fix commit): <strong>exit 0, all 16 steps ok</strong>, 9408 s.</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th style="text-align: right;">Test binaries</th>
+<th style="text-align: right;">Passed</th>
+<th style="text-align: right;">Failed</th>
+<th style="text-align: right;">Ignored</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tests, headless crates (38 crates)</td>
+<td style="text-align: right;">179</td>
+<td style="text-align: right;">2988</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">41</td>
+</tr>
+<tr>
+<td>tests, app crates (<code>terrane-app</code>, <code>terrane-view</code>)</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">175</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>tests, GPU crates on lavapipe</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">348</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td>trial GPU kernels (rule 12)</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>CLI binary tests (<code>tests/cli.rs</code>)</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td style="text-align: right;"><strong>211</strong></td>
+<td style="text-align: right;"><strong>3523</strong></td>
+<td style="text-align: right;"><strong>0</strong></td>
+<td style="text-align: right;"><strong>46</strong></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>fmt, the deny-list, the clippy config copies, one wgpu, no wgpu in the headless crates and
+  every clippy step: ok. Examples smoke: 96 nodes rendered at 128 px, 0 failed.</li>
+<li><code>cargo xtask names --strict</code>: ok. No timing-bound failure in this run.</li>
+<li>One fault was found and fixed (<code>acbdac2</code>): the names test
+  <code>proposed_option_rows_have_a_target</code> failed on two <em>proposed</em> rows with no target
+  ("Tutorial review fixes", "Generate heightmap, review fixes"). The fix gives both rows the
+  target App and the status <em>approved</em> (recorded approval, <code>m4/names-approval.md</code>).</li>
+<li>Two earlier runs did not finish: the first stopped because the disk was full (no code
+  failure; old <code>incremental</code> folders were deleted), the second stopped at the 2-hour limit of
+  the tool after it found the names fault.</li>
+</ul>
+<p><strong>The three 8K UI scripts</strong>, under <code>/tmp/terrane-bigeval.lock</code>, debug build of <code>c3a33ad</code>:</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Script</th>
+<th>Tier</th>
+<th>Result</th>
+<th style="text-align: right;">Wall time</th>
+<th style="text-align: right;">Peak memory of the app</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>viewport_8k</code></td>
+<td>A</td>
+<td>pass</td>
+<td style="text-align: right;">43 s</td>
+<td style="text-align: right;">2.58 GB</td>
+</tr>
+<tr>
+<td><code>viewport_8k</code></td>
+<td>B</td>
+<td>pass</td>
+<td style="text-align: right;">63 s</td>
+<td style="text-align: right;">2.61 GB</td>
+</tr>
+<tr>
+<td><code>viewport_edit_cancel</code></td>
+<td>A</td>
+<td>pass</td>
+<td style="text-align: right;">20 s</td>
+<td style="text-align: right;">1.42 GB</td>
+</tr>
+<tr>
+<td><code>viewport_edit_cancel</code></td>
+<td>B</td>
+<td>pass</td>
+<td style="text-align: right;">27 s</td>
+<td style="text-align: right;">1.52 GB</td>
+</tr>
+<tr>
+<td><code>region_build</code></td>
+<td>A</td>
+<td>pass</td>
+<td style="text-align: right;">16 s</td>
+<td style="text-align: right;">0.89 GB</td>
+</tr>
+<tr>
+<td><code>region_build</code></td>
+<td>B</td>
+<td>pass</td>
+<td style="text-align: right;">30 s</td>
+<td style="text-align: right;">0.86 GB</td>
+</tr>
+</tbody>
+</table></div>
+<p>The used memory of the whole machine stayed at 4.48 GB or less (of 15 GB). The logs have no
+panic and no error. The screenshots are correct: the 8K preview fills in 16 tiles and ends at
+8192 px with the status Ready; an edit cancels the 8K preview and shows the new seed at 1024 px;
+the region build completes, cancels at 16 of 64 tiles and resumes. One small issue: two identical
+"Build cancelled" toasts (section 13).</p></section>
 </div>
 </body>
 </html>

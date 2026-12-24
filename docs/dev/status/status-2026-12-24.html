@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrane status report, 2026-12-24 07:50 UTC</title>
+<style>
+  /* Same approach as docs/dev/m4-report.html: tokens in :root, light values by prefers-color-scheme.
+     Colours follow the Apple HIG semantic system colours (dark first, then light). */
+  :root {
+    color-scheme: light dark;
+    --bg: #000000; --bg-grouped: #1c1c1e; --card: #1c1c1e; --card-2: #2c2c2e; --fill: #2c2c2e;
+    --sep: #38383a; --sep-strong: #48484a; --label: #ffffff; --label-2: #ebebf5bf; --label-3: #ebebf599;
+    --blue: #0a84ff; --green: #30d158; --orange: #ff9f0a; --red: #ff453a; --grey: #8e8e93; --indigo: #5e5ce6;
+    --blue-tint: #0a84ff26; --green-tint: #30d15826; --orange-tint: #ff9f0a26; --red-tint: #ff453a26; --grey-tint: #8e8e9333;
+    --on-tint-green: #30d158; --on-tint-orange: #ff9f0a; --on-tint-blue: #64d2ff; --on-tint-red: #ff6961;
+    --nav-bg: #1c1c1ecc;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --r-card: 16px; --r-small: 8px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f2f2f7; --bg-grouped: #f2f2f7; --card: #ffffff; --card-2: #f2f2f7; --fill: #e5e5ea;
+      --sep: #d1d1d6; --sep-strong: #c7c7cc; --label: #000000; --label-2: #3c3c43d9; --label-3: #3c3c4399;
+      --blue: #007aff; --green: #34c759; --orange: #ff9500; --red: #ff3b30; --grey: #8e8e93; --indigo: #5856d6;
+      --blue-tint: #007aff1a; --green-tint: #34c7591f; --orange-tint: #ff95001f; --red-tint: #ff3b301a; --grey-tint: #8e8e9326;
+      --on-tint-green: #1e7b34; --on-tint-orange: #9a5800; --on-tint-blue: #0058b8; --on-tint-red: #b3261e;
+      --nav-bg: #f2f2f7cc;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 72px; }
+  body { margin: 0; background: var(--bg); color: var(--label); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1200px; margin: 0 auto; padding: 0 24px 64px; }
+  header.top { padding: 48px 0 16px; }
+  h1 { font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: 0.01em; margin: 0 0 8px; }
+  h2 { font-size: 22px; line-height: 32px; font-weight: 700; margin: 0 0 16px; }
+  h3 { font-size: 17px; line-height: 24px; font-weight: 600; margin: 24px 0 8px; }
+  p { margin: 0 0 8px; max-width: 96ch; }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .sub { color: var(--label-2); font-size: 17px; }
+  .dim { color: var(--label-2); }
+  .small { font-size: 13px; }
+  code { font-family: var(--mono); font-size: 13px; background: var(--fill); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  nav.sections { position: sticky; top: 0; z-index: 10; background: var(--nav-bg); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--sep); margin: 0 -24px; padding: 8px 24px; display: flex; gap: 8px; overflow-x: auto; white-space: nowrap; }
+  nav.sections a { font-size: 13px; line-height: 24px; padding: 4px 12px; border-radius: 16px; color: var(--label); background: var(--fill); }
+  nav.sections a:hover { background: var(--blue-tint); text-decoration: none; }
+  section { background: var(--card); border-radius: var(--r-card); padding: 24px; margin-top: 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 16px 0 0; }
+  .card { background: var(--card); border-radius: var(--r-card); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card .k { font-size: 13px; color: var(--label-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .v { font-size: 22px; font-weight: 700; line-height: 28px; }
+  .card .n { font-size: 13px; color: var(--label-2); }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; line-height: 24px; padding: 0 8px; border-radius: 12px; white-space: nowrap; }
+  .badge::before { font-weight: 700; }
+  .b-done { background: var(--green-tint); color: var(--on-tint-green); } .b-done::before { content: "\2713"; }
+  .b-run { background: var(--orange-tint); color: var(--on-tint-orange); } .b-run::before { content: "\25D4"; }
+  .b-ready { background: var(--blue-tint); color: var(--on-tint-blue); } .b-ready::before { content: "\25CB"; }
+  .b-fail { background: var(--red-tint); color: var(--on-tint-red); } .b-fail::before { content: "\2715"; }
+  .b-open { background: var(--grey-tint); color: var(--label-2); } .b-open::before { content: "\2022"; }
+  .callout { background: var(--orange-tint); border-radius: var(--r-small); padding: 16px; margin: 16px 0; }
+  .callout.info { background: var(--blue-tint); }
+  .callout p { margin: 0 0 8px; } .callout p:last-child { margin: 0; }
+  .wrap { overflow-x: auto; margin: 8px 0 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-weight: 600; font-size: 13px; color: var(--label-2); padding: 8px; border-bottom: 1px solid var(--sep-strong); }
+  td { padding: 8px; border-bottom: 1px solid var(--sep); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.num { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  td img.thumb { width: 160px; height: 96px; object-fit: cover; object-position: center; border-radius: var(--r-small); display: block; background: var(--card-2); }
+  ul, ol { margin: 8px 0 16px; padding-left: 24px; } li { margin: 4px 0; max-width: 96ch; }
+  .diagram { background: var(--card-2); border-radius: var(--r-small); padding: 16px; margin: 8px 0 16px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: var(--font); fill: var(--label); font-size: 14px; }
+  svg .t2 { fill: var(--label-2); font-size: 12px; }
+  svg .n-done { fill: var(--green-tint); stroke: var(--green); stroke-width: 2; }
+  svg .n-run { fill: var(--orange-tint); stroke: var(--orange); stroke-width: 2; stroke-dasharray: 6 3; }
+  svg .n-ready { fill: var(--blue-tint); stroke: var(--blue); stroke-width: 2; }
+  svg .n-todo { fill: var(--card); stroke: var(--grey); stroke-width: 1.5; stroke-dasharray: 3 3; }
+  svg .edge { stroke: var(--label-3); stroke-width: 1.5; fill: none; }
+  svg .ah { fill: var(--label-3); }
+  svg .rail { stroke: var(--sep-strong); stroke-width: 4; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin: 16px 0; }
+  figure { margin: 0; background: var(--card-2); border-radius: var(--r-small); overflow: hidden; display: flex; flex-direction: column; }
+  figure img, figure video { width: 100%; height: auto; display: block; background: #111; }
+  figure.wide { grid-column: 1 / -1; }
+  figure.wide img { max-height: 900px; object-fit: contain; }
+  figcaption { padding: 8px 16px 16px; font-size: 13px; color: var(--label-2); }
+  figcaption b { color: var(--label); display: block; font-size: 15px; margin-bottom: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  footer { color: var(--label-3); font-size: 13px; margin-top: 32px; }
+</style>
+</head>
+<body>
+<div class="page">
+<header class="top">
+  <h1>Terrane status report</h1>
+  <p class="sub">Status at 2026-12-24, 07:50 UTC. For the project owner.</p>
+  <p class="dim small">Sources: GitHub API of the public repository, the git log of branch <code>claude/m4-build</code> (HEAD <code>6f63989</code>), <code>docs/dev/m4-report.md</code>, the log of the CI run of the M4 closing job, and the UI script outputs. The text uses ASD-STE100 Simplified Technical English where possible.</p>
+</header>
+
+<nav class="sections" aria-label="Sections">
+  <a href="#glance">At a glance</a><a href="#timeline">Timeline</a><a href="#prs">Merged PRs</a><a href="#asks">Your requests</a><a href="#closing">M4 closing job</a><a href="#quality">Quality</a><a href="#gallery">Screenshots</a><a href="#open">Open items</a><a href="#m5">M5 plan</a><a href="#machine">Machine</a><a href="#notverified">Not verified</a>
+</nav>
+
+<!-- 1 -->
+<section id="glance" aria-labelledby="h-glance">
+  <h2 id="h-glance">1. At a glance</h2>
+  <p>M0 to M3 are done and merged. All M4 work is merged to <code>main</code> (PRs #9 to #17; the last merge is <code>312b0a6</code>, PR #17, 04:55 UTC). The M4 closing job runs now. M5 is ready. M5 does not start before the M4 closing PR merges. This follows your instruction "finish M4 before start m5".</p>
+  <div class="cards" role="list">
+    <div class="card" role="listitem"><span class="k">M0 to M3</span><span class="v">Done</span><span class="badge b-done">Done</span><span class="n">M0 #1 #2, M1 #3, M2 #4, M2.5 #5, M3 #7. Plan updates #6 #8.</span></div>
+    <div class="card" role="listitem"><span class="k">M4 features</span><span class="v">All merged</span><span class="badge b-done">Merged</span><span class="n">PRs #9 to #17. Your requests during M4 are in #10 to #17.</span></div>
+    <div class="card" role="listitem"><span class="k">M4 closing job</span><span class="v">Running</span><span class="badge b-run">Running</span><span class="n">8K scripts pass. CI runs. Then names, plan, docs, verify, PR.</span></div>
+    <div class="card" role="listitem"><span class="k">M5</span><span class="v">Ready, not started</span><span class="badge b-ready">Ready</span><span class="n">11 packages. Starts after the M4 closing PR merges.</span></div>
+    <div class="card" role="listitem"><span class="k">CI now</span><span class="v" id="ci-card">Tests running</span><span class="badge b-run">Not finished</span><span class="n" id="ci-card-n">Step "test Headless" runs. 96 test binaries ok, 1 failed (names test). Log read at 07:51 UTC. See section 5.</span></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="timeline" aria-labelledby="h-timeline">
+  <h2 id="h-timeline">2. Milestone timeline and the M4 closing flow</h2>
+  <div class="legend" aria-hidden="true"><span class="badge b-done">Done</span><span class="badge b-run">Running</span><span class="badge b-ready">Ready, not started</span><span class="badge b-open">To do</span></div>
+  <p class="dim small">Each box has a text label for its state. The border style also shows the state: solid green is done, dashed orange is running, solid blue is ready, dotted grey is to do.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 1120 170" role="img" aria-labelledby="tl-t tl-d">
+      <title id="tl-t">Milestone timeline</title>
+      <desc id="tl-d">Seven milestones from left to right. M0 done, merged 2026-12-19. M1 done, merged 2026-12-19. M2 done, merged 2026-12-20. M2.5 done, merged 2026-12-22. M3 done, merged 2026-12-23. M4 features merged, closing job running, 2026-12-23 to 24. M5 ready, not started.</desc>
+      <line class="rail" x1="40" y1="40" x2="1080" y2="40"/>
+      <g transform="translate(20,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M0</text><text x="16" y="48" class="t2">Engine, contract</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#1 #2</text></g>
+      <g transform="translate(176,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M1</text><text x="16" y="48" class="t2">App shell</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#3</text></g>
+      <g transform="translate(332,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M2</text><text x="16" y="48" class="t2">Node packs</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#4</text></g>
+      <g transform="translate(488,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M2.5</text><text x="16" y="48" class="t2">Refinements</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#5</text></g>
+      <g transform="translate(644,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M3</text><text x="16" y="48" class="t2">Build, render</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#7</text></g>
+      <g transform="translate(800,64)"><rect class="n-run" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--orange)"/><text x="16" y="28" font-weight="700">M4</text><text x="16" y="48" class="t2">Merged #9-#17</text><text x="16" y="72" font-weight="600">&#9684; Closing</text></g>
+      <g transform="translate(956,64)"><rect class="n-ready" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="none" stroke="var(--blue)" stroke-width="2"/><text x="16" y="28" font-weight="700">M5</text><text x="16" y="48" class="t2">End phase</text><text x="16" y="72" font-weight="600">&#9675; Ready</text></g>
+    </svg>
+  </div>
+  <h3>M4 closing job</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 1120 120" role="img" aria-labelledby="fl-t fl-d">
+      <title id="fl-t">Flow of the M4 closing job</title>
+      <desc id="fl-d">Seven steps in sequence: 8K scripts, done; CI, running; names, plan and docs, to do; verify, to do; PR, to do; merge, to do; M5 start, to do.</desc>
+      <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>
+      <g transform="translate(8,24)"><rect class="n-done" width="136" height="72" rx="12"/><text x="12" y="30" font-weight="600">8K scripts</text><text x="12" y="54">&#10003; Done</text></g>
+      <path class="edge" d="M146,60 H166" marker-end="url(#arr)"/>
+      <g transform="translate(168,24)"><rect class="n-run" width="136" height="72" rx="12"/><text x="12" y="30" font-weight="600">CI</text><text x="12" y="54">&#9684; Running</text></g>
+      <path class="edge" d="M306,60 H326" marker-end="url(#arr)"/>
+      <g transform="translate(328,24)"><rect class="n-todo" width="152" height="72" rx="12"/><text x="12" y="30" font-weight="600">Names, plan, docs</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <path class="edge" d="M482,60 H502" marker-end="url(#arr)"/>
+      <g transform="translate(504,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Verify</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <path class="edge" d="M626,60 H646" marker-end="url(#arr)"/>
+      <g transform="translate(648,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">PR</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <path class="edge" d="M770,60 H790" marker-end="url(#arr)"/>
+      <g transform="translate(792,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Merge</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <path class="edge" d="M914,60 H934" marker-end="url(#arr)"/>
+      <g transform="translate(936,24)"><rect class="n-ready" width="168" height="72" rx="12"/><text x="12" y="30" font-weight="600">M5 start</text><text x="12" y="54" class="t2">After the merge</text></g>
+    </svg>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="prs" aria-labelledby="h-prs">
+  <h2 id="h-prs">3. Merged pull requests</h2>
+  <p>From the GitHub API (closed PRs of the public repository). All 17 PRs are merged into <code>main</code>. No PR is open now.</p>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">PR</th><th scope="col">Title</th><th scope="col">Merged (UTC)</th><th scope="col">Milestone</th></tr></thead>
+    <tbody>
+      <tr><td class="num">#17</td><td>M4 part 8: Generate heightmap review fixes</td><td class="num">2026-12-24 04:55</td><td>M4</td></tr>
+      <tr><td class="num">#16</td><td>M4 part 7: tutorial and Import heightmap proof sheet and video</td><td class="num">2026-12-24 04:20</td><td>M4</td></tr>
+      <tr><td class="num">#15</td><td>M4 part 6: M4 report, tutorial review fixes</td><td class="num">2026-12-24 03:46</td><td>M4</td></tr>
+      <tr><td class="num">#14</td><td>M4 part 5: contour casing, guided tutorial, M4 final fixes</td><td class="num">2026-12-24 03:11</td><td>M4</td></tr>
+      <tr><td class="num">#13</td><td>M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks</td><td class="num">2026-12-24 00:11</td><td>M4</td></tr>
+      <tr><td class="num">#12</td><td>M4 viewport layers: proof sheet and README</td><td class="num">2026-12-23 21:12</td><td>M4</td></tr>
+      <tr><td class="num">#11</td><td>M4 part 3: neutral grey base mesh, viewport layers review fixes</td><td class="num">2026-12-23 21:11</td><td>M4</td></tr>
+      <tr><td class="num">#10</td><td>M4 part 2: template open fix, colour on the 3D view, verification fixes</td><td class="num">2026-12-23 20:04</td><td>M4</td></tr>
+      <tr><td class="num">#9</td><td>M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)</td><td class="num">2026-12-23 16:16</td><td>M4</td></tr>
+      <tr><td class="num">#8</td><td>Plan update: M3 merged, M4 active</td><td class="num">2026-12-23 09:52</td><td>Plan</td></tr>
+      <tr><td class="num">#7</td><td>M3: Build, render, polish</td><td class="num">2026-12-23 09:47</td><td>M3</td></tr>
+      <tr><td class="num">#6</td><td>Plan: M2.5 is built and merged; M3 is active</td><td class="num">2026-12-22 07:55</td><td>Plan</td></tr>
+      <tr><td class="num">#5</td><td>M2.5 Refinements: review ideas, app fixes, Topographic mode, clean code</td><td class="num">2026-12-22 05:46</td><td>M2.5</td></tr>
+      <tr><td class="num">#4</td><td>M2: node packs (74 nodes in 19 packs), viewport V2/A8, colour library, first GPU kernels</td><td class="num">2026-12-20 04:28</td><td>M2</td></tr>
+      <tr><td class="num">#3</td><td>M1: app shell (UI kit, panels, viewport, light kernels, GPU robustness)</td><td class="num">2026-12-19 05:30</td><td>M1</td></tr>
+      <tr><td class="num">#2</td><td>Close M0: ThreadSanitizer, faster noise, parallel resampling, CLI mask sets</td><td class="num">2026-12-19 05:24</td><td>M0</td></tr>
+      <tr><td class="num">#1</td><td>Terrane plan, M0 foundation and README</td><td class="num">2026-12-18 21:22</td><td>M0</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 4 -->
+<section id="asks" aria-labelledby="h-asks">
+  <h2 id="h-asks">4. What you asked for and where it stands</h2>
+  <p>One row for each of your requests. The PR column gives the PR that merged the work and its main commit. Click a picture to open it at full size.</p>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Your request</th><th scope="col">State</th><th scope="col">PR and commits</th><th scope="col">Screenshot</th></tr></thead>
+    <tbody>
+      <tr><td>A coloured 3D view of a template output</td><td><span class="badge b-done">Done</span><br><span class="small dim">A template opens in colour with no click. The colour Output is draped on the height Output.</span></td><td>#10 (<code>8772ba9</code>), review fixes #11</td><td><a href="../m4/viewport-layers/overview.png"><img class="thumb" src="../m4/viewport-layers/overview.png" alt="Viewport layers sheet: Canyon, Glacial Valley and Dune Field open in colour" loading="lazy"></a></td></tr>
+      <tr><td>Viewport layers that you can switch on and off</td><td><span class="badge b-done">Done</span><br><span class="small dim">Shape, Color, Light, Water, Points and curves, Mask overlay, Contour overlay. Alt+1 to Alt+7, View menu, Layers chip.</span></td><td>#10 (<code>8772ba9</code>), #11, proof sheet #12; contour casing #14 (<code>3808c24</code>)</td><td><a href="../m4/viewport-layers/overview.png"><img class="thumb" style="object-position: 0 100%" src="../m4/viewport-layers/overview.png" alt="The Layers pop-over with seven switches and their shortcuts" loading="lazy"></a></td></tr>
+      <tr><td>A guided tutorial in the app</td><td><span class="badge b-done">Done</span><br><span class="small dim">Help &gt; Tutorials... and the Welcome card. Three lessons with coach marks.</span></td><td>#14 (<code>a575a88</code>), review fixes #15, proof sheet and video #16</td><td><a href="../m4/guide/overview.png"><img class="thumb" src="../m4/guide/overview.png" alt="Tutorial sheet: Help menu, lesson list, Welcome card" loading="lazy"></a></td></tr>
+      <tr><td>Import of a heightmap</td><td><span class="badge b-done">Done</span><br><span class="small dim">File &gt; Import heightmap... (Ctrl+Shift+I), or drag a file onto the window. New document or Add to this document.</span></td><td>#13 (<code>fe3c2c0</code>)</td><td><a href="../m4/guide/overview.png"><img class="thumb" style="object-position: 0 100%" src="../m4/guide/overview.png" alt="Import heightmap dialog with New document and Add to this document" loading="lazy"></a></td></tr>
+      <tr><td>Refine nodes to adjust the imported surface</td><td><span class="badge b-done">Done</span><br><span class="small dim">Refine chips: Blur, Surface Style, Hydraulic Erosion, Thermal Erosion, Palette Map. Each chip adds its node at the correct place.</span></td><td>#13 (<code>fe3c2c0</code>)</td><td><a href="../m4/guide/generate-mountains-dark.png"><img class="thumb" style="object-position: 100% 40%" src="../m4/guide/generate-mountains-dark.png" alt="Inspector with the Refine chips under the generated heightmap" loading="lazy"></a></td></tr>
+      <tr><td>Remove the cross supports under the mesh (skirts)</td><td><span class="badge b-done">Done</span><br><span class="small dim">The 3D preview mesh has no vertical skirt walls at its edges.</span></td><td>#13 (<code>1c1d752</code>, <code>d0861a0</code>)</td><td><a href="../m4/skirts/before-after.png"><img class="thumb" src="../m4/skirts/before-after.png" alt="Canyon before with skirt walls and after with none" loading="lazy"></a></td></tr>
+      <tr><td>A Generate heightmap button when no heightmap is imported</td><td><span class="badge b-done">Done</span><br><span class="small dim">File &gt; Generate heightmap... and a button in the empty Import section. Kinds: Hills, Mountains, Ridged range, Dunes, Island.</span></td><td>#13 (<code>400f795</code>), review fixes #17 (<code>c3a33ad</code>)</td><td><a href="../m4/guide/generate-sheet-light.png"><img class="thumb" src="../m4/guide/generate-sheet-light.png" alt="Generate heightmap sheet, light theme" loading="lazy"></a></td></tr>
+      <tr><td>A grey base mesh</td><td><span class="badge b-done">Done</span><br><span class="small dim">With the Color layer off, the terrain is neutral grey, not tan.</span></td><td>#11 (<code>1651a12</code>, <code>78dcb43</code>)</td><td><a href="../m4/grey-base/before-after.png"><img class="thumb" src="../m4/grey-base/before-after.png" alt="Before tan, after neutral grey" loading="lazy"></a></td></tr>
+      <tr><td>A public repository, and keep the licence</td><td><span class="badge b-done">Done</span><br><span class="small dim">The GitHub API gives visibility "public". The <code>LICENSE</code> file stays as it is ("All rights reserved").</span></td><td><code>LICENSE</code> from #9 (<code>262ed30</code>)</td><td class="dim small">No screenshot. This is not a visual feature.</td></tr>
+      <tr><td>A devlog</td><td><span class="badge b-done">Done</span><br><span class="small dim"><a href="../DEVLOG.html">DEVLOG.html</a> and <a href="../DEVLOG.md">DEVLOG.md</a>. The "Devlog: events" commits add new entries.</span></td><td>#13 (<code>33ccff0</code>), entries up to <code>6f63989</code></td><td class="dim small">No screenshot. Open the devlog page.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 6 (closing job before quality, so the live state is high on the page) -->
+<section id="closing" aria-labelledby="h-closing">
+  <h2 id="h-closing">5. Live M4 closing job</h2>
+  <h3>8K UI scripts: all pass</h3>
+  <p>The M4 report could not run the three big scripts (a stale process held the shared lock). The closing job ran them now. Result: <strong>all 3 scripts pass in tier A and tier B.</strong></p>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Script</th><th scope="col">Tier A (offscreen)</th><th scope="col">Tier B (real window, Xvfb)</th></tr></thead>
+    <tbody>
+      <tr><td><code>viewport_8k</code></td><td><span class="badge b-done">Pass</span> 43 s, peak 2.58 GB, system 3.96 GB</td><td><span class="badge b-done">Pass</span> 63 s, peak 2.61 GB, system 4.48 GB</td></tr>
+      <tr><td><code>viewport_edit_cancel</code></td><td><span class="badge b-done">Pass</span> 20 s, peak 1.42 GB</td><td><span class="badge b-done">Pass</span> 27 s, peak 1.52 GB</td></tr>
+      <tr><td><code>region_build</code></td><td><span class="badge b-done">Pass</span> 16 s, peak 0.89 GB</td><td><span class="badge b-done">Pass</span> 30 s, peak 0.86 GB</td></tr>
+    </tbody>
+  </table></div>
+  <p class="dim small">Machine 15 GB RAM. No memory kills. No panics. The tier B screenshots of <code>viewport_8k</code> are in section 7: first tiles (Tiles 1 of 16), half (Tiles 8 of 16), full 8K (8192 px, Ready).</p>
+
+  <h3>CI run (<code>cargo xtask ci</code>, quick tier, 44 workspace crates)</h3>
+  <div class="callout"><p><strong>The CI run is not finished.</strong> This section shows the state of its log at the time of this report. Do not read it as a final result.</p></div>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Step</th><th scope="col">State</th></tr></thead>
+    <tbody>
+      <tr><td>fmt</td><td><span class="badge b-done">ok</span> 3.7 s</td></tr>
+      <tr><td>names (deny-list)</td><td><span class="badge b-done">ok</span> 2.5 s</td></tr>
+      <tr><td>clippy config copies</td><td><span class="badge b-done">ok</span> 0.0 s</td></tr>
+      <tr><td>one wgpu (wgpu 30.0.2)</td><td><span class="badge b-done">ok</span> 0.5 s</td></tr>
+      <tr><td>no wgpu in core, light, gpu-kernels, color, packs, cli</td><td><span class="badge b-done">ok</span> 4.2 s</td></tr>
+      <tr><td>clippy Headless</td><td><span class="badge b-done">ok</span> 115.2 s</td></tr>
+      <tr><td>test Headless (last step in the log)</td><td><span class="badge b-run">Running</span> <span id="ci-bins">96</span> test binaries with "test result: ok" (<span id="ci-pass">2229</span> tests passed, <span id="ci-ign">39</span> ignored). 1 binary failed. Now in <code>terrane-pack-water</code> (conformance tests ran for more than 60 s). The log has no new line since 07:43 UTC; read again at 07:51 UTC, last test binary still <code>tests/nodes.rs</code> of <code>terrane-pack-water</code>.</td></tr>
+      <tr><td>Later steps (app tests, GPU tests, CLI, examples smoke)</td><td><span class="badge b-open">Not started</span></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Failed test</h3>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Test</th><th scope="col">Message</th><th scope="col">Comment</th></tr></thead>
+    <tbody>
+      <tr><td><code>terrane-nodes</code> <code>tests/names.rs</code> <code>proposed_option_rows_have_a_target</code></td><td>proposed option rows "Generate heightmap, review fixes (new)" and "Tutorial review fixes (new)": add it to <code>OPTION_TARGETS</code></td><td>The working tree has an uncommitted change to <code>crates/terrane-nodes/tests/names.rs</code> that adds these two rows (and a change to <code>docs/names.md</code>). This belongs to the "names, plan, docs" step. The test must pass again after that step.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 7 -->
+<section id="quality" aria-labelledby="h-quality">
+  <h2 id="h-quality">6. Quality numbers at the M4 report</h2>
+  <p>From <code>docs/dev/m4-report.md</code> (check of 2026-12-23/24). I checked each number in that file.</p>
+  <div class="cards" role="list">
+    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">CI, quick tier</span><span class="v">3489 passed</span><span class="n">9 failed, 46 ignored. 6 are timing bounds under load (rules 5 and 11) that pass alone. 3 came from uncommitted work at that time.</span></div>
+    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">UI scripts</span><span class="v">96 / 96</span><span class="n">48 scripts in tiers A and B. The Q3 end-to-end suite passed twice in a row.</span></div>
+    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">Package test</span><span class="v">8 / 8</span><span class="n"><code>cargo xtask package</code> and <code>packaging/test-clean.sh</code>, after a fix of the smoke script.</span></div>
+    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">Nodes</span><span class="v">96 in 20 packs</span><span class="n">M4 adds no node type.</span></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="gallery" aria-labelledby="h-gallery">
+  <h2 id="h-gallery">7. Screenshots</h2>
+  <p>All pictures come from the real app (tier A offscreen or tier B real window under Xvfb, software Vulkan). I looked at each picture before I used it.</p>
+  <div class="gallery">
+    <figure class="wide"><a href="../m4/guide/overview.png"><img src="../m4/guide/overview.png" alt="Nine panels: Help menu, lesson list, Welcome card, tutorial steps 3, 5 and 9, Import heightmap dialog, Refine chips, result of lesson 2" loading="lazy"></a><figcaption><b>Guided tutorial and Import heightmap</b>Help &gt; Tutorials..., the lesson list with three lessons, the Welcome card, three tutorial steps with the accent outline, the Import heightmap dialog, the Refine chips and the result of lesson 2.</figcaption></figure>
+    <figure class="wide"><video controls preload="metadata" src='../m4/guide/lesson2.mp4'></video><figcaption><b>Video: lesson 2, "Import a heightmap and refine it"</b>Screen video of the lesson. File: <a href='../m4/guide/lesson2.mp4'><code>docs/dev/m4/guide/lesson2.mp4</code></a>. The standalone page keeps this as a link to the file next to it.</figcaption></figure>
+    <figure><a href="../m4/guide/generate-sheet-light.png"><img src="../m4/guide/generate-sheet-light.png" alt="Generate heightmap sheet in the light theme with Mountains selected" loading="lazy"></a><figcaption><b>Generate heightmap sheet (light)</b>Kind Mountains, Width and Depth 8192 m, High 800 m, a seed and New seed. A preview of the height is on the left.</figcaption></figure>
+    <figure><a href="../m4/guide/generate-mountains-dark.png"><img src="../m4/guide/generate-mountains-dark.png" alt="Generated mountain range in colour in the 3D view, dark theme" loading="lazy"></a><figcaption><b>Generated: Mountains (dark)</b>A coloured mountain range. The inspector shows "Mountains, seed 22465", New seed, Save as heightmap... and the Refine chips.</figcaption></figure>
+    <figure><a href="img/generate-island-dark-masked.png"><img src="img/generate-island-dark-masked.png" alt="Generated island in its sea, dark theme" loading="lazy"></a><figcaption><b>Generated: Island (dark)</b>An island in its sea. The Water Bodies node gives the sea at the world sea level. The file path in the "Done" toast is hidden in this copy.</figcaption></figure>
+    <figure><a href="img/generate-dunes-dark-masked.png"><img src="img/generate-dunes-dark-masked.png" alt="Generated dune field in sand colours, dark theme" loading="lazy"></a><figcaption><b>Generated: Dunes (dark)</b>A dune field from the Wind Sand node, with sand colours from Palette Map. The file path in the "Done" toast is hidden in this copy.</figcaption></figure>
+    <figure><a href="../m4/viewport-presets-before-after.png"><img src="../m4/viewport-presets-before-after.png" alt="Old and new goldens of viewport_presets_golden with changed pixels in red" loading="lazy"></a><figcaption><b>Re-blessed goldens: viewport_presets_golden</b>Old (main), new, and the pixels that changed (red). The changes are at the mesh edges only.</figcaption></figure>
+    <figure><a href="../m4/contour-casing/fix-app-island_off_on.png"><img src="../m4/contour-casing/fix-app-island_off_on.png" alt="Island and Coast with the contour overlay off and on" loading="lazy"></a><figcaption><b>Contour overlay off and on (Island and Coast)</b>Left off, right on. The lines have a dark casing so that they show on the coloured drape. At this size the lines are thin; open the picture for full size.</figcaption></figure>
+    <figure class="wide"><a href="../m4/viewport-layers/overview.png"><img src="../m4/viewport-layers/overview.png" alt="Viewport layers proof sheet: templates in colour, Canyon with one layer changed in each image, the Layers pop-over" loading="lazy"></a><figcaption><b>Viewport layers</b>A: three templates open in colour with zero clicks. B: Canyon with one layer changed in each image (Shape off, Color off gives the grey base, Light off), Island and Coast with Water off and on. C: the Layers pop-over with Alt+1 to Alt+7.</figcaption></figure>
+    <figure class="wide"><a href="../m4/skirts/before-after.png"><img src="../m4/skirts/before-after.png" alt="Before and after: skirt walls under the mesh, then no skirts" loading="lazy"></a><figcaption><b>No skirt walls under the mesh</b>Left: before, with skirts under every node edge (vertical stripes). Right: after, with no skirts. Canyon and Mountain Range, perspective and orthographic, low at the world edge and below the terrain.</figcaption></figure>
+    <figure class="wide"><a href="../m4/grey-base/before-after.png"><img src="../m4/grey-base/before-after.png" alt="Grey base mesh goldens: before tan, after neutral grey, and the difference" loading="lazy"></a><figcaption><b>Neutral grey base mesh</b>Before: brown-tan. After: neutral grey. Right: the difference, times 15. Maximum change 13 to 20 of 255.</figcaption></figure>
+  </div>
+  <h3 id="shots-8k">8K run of the M4 closing job (tier B)</h3>
+  <p class="dim small">Script <code>viewport_8k</code>, Preview 8192, tier B. The files have the time 03:46 to 03:47 UTC. They are the newest 8K screenshots on the machine. Copies are in <code>docs/dev/status/img/</code>.</p>
+  <div class="gallery">
+    <figure><a href="img/first_tiles.png"><img src="img/first_tiles.png" alt="8K preview computing, Tiles 1 of 16" loading="lazy"></a><figcaption><b>First tiles</b>Header: "Computing...", "Tiles 1 of 16". The 4096 px rung shows while the 8K tiles arrive.</figcaption></figure>
+    <figure><a href="img/half_tiles.png"><img src="img/half_tiles.png" alt="8K preview computing, Tiles 8 of 16" loading="lazy"></a><figcaption><b>Half of the tiles</b>Header: "Tiles 8 of 16". The app stays responsive.</figcaption></figure>
+    <figure><a href="img/full_8k.png"><img src="img/full_8k.png" alt="8K preview complete, 8192 px, status Ready" loading="lazy"></a><figcaption><b>Full 8K</b>Viewport footer: "8192 px". Status bar: "Ready", preview 33.0 s, cache 705 MB.</figcaption></figure>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="open" aria-labelledby="h-open">
+  <h2 id="h-open">8. Open items</h2>
+  <h3>Known issues (from the M4 report, section 13, and the M4 records)</h3>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Source</th></tr></thead>
+    <tbody>
+      <tr><td>The 8K budget check failed: Mountain Range at 8192 px was killed at 11.66 GiB. Accept it as a limit of this machine, or fix the memory of node <code>prepare</code> and workers. (The 8K UI scripts of this job pass; they are a different check.)</td><td>Lead; B2, E4, N11, N12</td><td>m4-report 13</td></tr>
+      <tr><td>All Q1b and Q2 numbers were taken under load 3 to 15. Run <code>docs/perf/final/scripts</code> and the gate baseline again on a quiet machine before a release figure.</td><td>Lead or you</td><td>m4-report 13</td></tr>
+      <tr><td>No complete 256K build. The heavy chains (alpine, Mountain Range) are not proved at 4096 px and above.</td><td>Lead (accept)</td><td>m4-report 13</td></tr>
+      <tr><td>Template cards on the Welcome sheet and the Templates tab show an icon, not the thumbnail PNG.</td><td>Sidebar (A6)</td><td>m4-report 13</td></tr>
+      <tr><td>Layer Stack's inspector lists Coverage 1 to 8 outputs for a stack of three layers.</td><td>N08, inspector</td><td>m4-report 13</td></tr>
+      <tr><td>Route Grade's Assist route puts the result into a new Path node that is not wired.</td><td>N04, app-core</td><td>m4-report 13</td></tr>
+      <tr><td>Glacial Valley preview is +18.3 % slower with the Color layer on (Canyon -2.4 %, Island and Coast +0.5 %).</td><td>Viewport layers</td><td><code>docs/dev/handoff/M4-viewport-layers-engine.md</code>, DEVLOG</td></tr>
+      <tr><td>Dots on the underside of the mesh.</td><td>Viewport</td><td class="dim">Not verified: I found no written record (see section 11).</td></tr>
+      <tr><td>HL24: 11 MB of example pictures in the repository. CI does not re-render them.</td><td>HL24</td><td>m4-report 13</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Actions for you</h3>
+  <ol>
+    <li><strong>Approve the M5 names before the M5 merge.</strong> The M5 job lists every proposed name row in its report.</li>
+    <li><strong>Test the app window on your own GPU machine.</strong> This is still open. The M4 report lists "a test of the tar.gz on a real desktop (Wayland, Fedora, Debian) and with a real GPU" for you (D1).</li>
+    <li><strong>Import a USD scene by hand</strong> into Blender or usdview. The steps are in <code>docs/nodes/basic.md</code>. <code>usdcat</code> is not installed on this machine (HL25).</li>
+  </ol>
+  <p class="dim small">The M4 report also lists for you: a check of the Tempestarium files in Tempestarium itself (X1).</p>
+</section>
+
+<!-- 9 -->
+<section id="m5" aria-labelledby="h-m5">
+  <h2 id="h-m5">9. M5 plan: "End phase: climate pack and GPU second set"</h2>
+  <p>11 packages. The M5 build job starts them in dependency order. It does not start before the M4 closing PR merges. Titles and dependencies from <code>docs/plan.json</code> (<code>dependsOn</code>). The table shows only dependencies on other M5 packages; the other dependencies are packages of earlier milestones.</p>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Package</th><th scope="col">Title</th><th scope="col">Needs first (M5 packages)</th></tr></thead>
+    <tbody>
+      <tr><td class="num">N21a</td><td>Climate kernel (port of the Tempestarium model)</td><td>-</td></tr>
+      <tr><td class="num">N21b</td><td>Pack climate (Climate and Weather State nodes)</td><td>N21a</td></tr>
+      <tr><td class="num">N21c</td><td>Climate: ocean currents and tides (optional)</td><td>N21a</td></tr>
+      <tr><td class="num">HL23</td><td>Droplets with discharge and momentum maps</td><td>-</td></tr>
+      <tr><td class="num">HL26</td><td>Terrain Resynthesis node (quilting)</td><td>-</td></tr>
+      <tr><td class="num">HL27</td><td>Strata per block in Rock Layers</td><td>-</td></tr>
+      <tr><td class="num">HL29</td><td>Road Network node</td><td>-</td></tr>
+      <tr><td class="num">HL30</td><td>Water Flow node (shallow water, virtual pipes)</td><td>-</td></tr>
+      <tr><td class="num">HL31</td><td>Live link to Blender</td><td>-</td></tr>
+      <tr><td class="num">GP8</td><td>GPU light bake and sun shadow</td><td>-</td></tr>
+      <tr><td class="num">GP7</td><td>GPU kernels, second set (erosion tile phase, snow, sand)</td><td>N21b</td></tr>
+    </tbody>
+  </table></div>
+  <div class="diagram">
+    <svg viewBox="0 0 1120 330" role="img" aria-labelledby="m5-t m5-d">
+      <title id="m5-t">M5 package dependencies</title>
+      <desc id="m5-d">All 11 packages are ready, not started. N21b and N21c need N21a. GP7 needs N21b. HL23, HL26, HL27, HL29, HL30, HL31 and GP8 have no M5 dependency.</desc>
+      <defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>
+      <text x="16" y="24" class="t2">Climate and GPU</text>
+      <g transform="translate(16,40)"><rect class="n-ready" width="160" height="56" rx="12"/><text x="12" y="24" font-weight="700">N21a</text><text x="12" y="44" class="t2">Climate kernel</text></g>
+      <g transform="translate(256,40)"><rect class="n-ready" width="160" height="56" rx="12"/><text x="12" y="24" font-weight="700">N21b</text><text x="12" y="44" class="t2">Climate pack</text></g>
+      <g transform="translate(256,150)"><rect class="n-ready" width="160" height="56" rx="12"/><text x="12" y="24" font-weight="700">N21c</text><text x="12" y="44" class="t2">Ocean (optional)</text></g>
+      <g transform="translate(496,40)"><rect class="n-ready" width="160" height="56" rx="12"/><text x="12" y="24" font-weight="700">GP7</text><text x="12" y="44" class="t2">GPU second set</text></g>
+      <path class="edge" d="M176,68 H254" marker-end="url(#arr2)"/>
+      <path class="edge" d="M96,96 C96,160 200,178 254,178" marker-end="url(#arr2)"/>
+      <path class="edge" d="M416,68 H494" marker-end="url(#arr2)"/>
+      <text x="736" y="24" class="t2">No M5 dependency</text>
+      <g transform="translate(736,40)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL23</text><text x="64" y="30" class="t2">Droplet maps</text></g>
+      <g transform="translate(920,40)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">GP8</text><text x="64" y="30" class="t2">GPU light</text></g>
+      <g transform="translate(736,104)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL26</text><text x="64" y="30" class="t2">Resynthesis</text></g>
+      <g transform="translate(920,104)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL27</text><text x="64" y="30" class="t2">Rock strata</text></g>
+      <g transform="translate(736,168)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL29</text><text x="64" y="30" class="t2">Road Network</text></g>
+      <g transform="translate(920,168)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL30</text><text x="64" y="30" class="t2">Water Flow</text></g>
+      <g transform="translate(736,232)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL31</text><text x="64" y="30" class="t2">Blender link</text></g>
+      <text x="16" y="270" class="t2">All boxes: &#9675; Ready, not started.</text>
+      <text x="16" y="290" class="t2">Arrow: the package at the arrow head needs the other first.</text>
+    </svg>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="machine" aria-labelledby="h-machine">
+  <h2 id="h-machine">10. Machine</h2>
+  <div class="wrap"><table>
+    <tbody>
+      <tr><th scope="row">Disk <code>/</code></th><td>252 GB size, 55 GB used, 15 GB free (df shows 80 % use)</td></tr>
+      <tr><th scope="row">Load (1, 5, 15 min)</th><td class="num">0.67, 2.28, 2.15 (up 22 h)</td></tr>
+      <tr><th scope="row">Hardware</th><td>4 cores, 15 GB RAM, no GPU. Software Vulkan (lavapipe, llvmpipe). From the M4 report.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="dim small">Values read at 07:48 UTC with <code>df -h /</code> and <code>uptime</code>. Used plus free is less than the size; the report gives the df values as they are. 15 GB free is a low margin for large builds.</p>
+</section>
+
+<!-- 11 -->
+<section id="notverified" aria-labelledby="h-nv">
+  <h2 id="h-nv">11. What I could not verify</h2>
+  <ul>
+    <li><strong>CI final result.</strong> The run is not finished. The numbers in section 5 are a snapshot of its log.</li>
+    <li><strong>Time of the 8K screenshots.</strong> The newest 8K screenshots on the machine have the time 03:46 to 03:47 UTC (tier B: 03:46:58 to 03:47:25), not 05:00 to 05:30 UTC. I found no newer <code>full_8k.png</code>. The 8K results table comes from the result summary of the closing job, not from my own run.</li>
+    <li><strong>"Underside dots".</strong> I found no record of this issue in the M4 report, the handoff notes or the devlog.</li>
+    <li><strong>Glacial Valley +18 %.</strong> This number is not in section 13 of the M4 report. It is in the viewport layers engine handoff note and the devlog (cost with the Color layer on).</li>
+    <li><strong>PR range.</strong> The M4 work is in PRs #9 to #17. Your requests during M4 are in #10 to #17.</li>
+    <li><strong>Public repository.</strong> The GitHub API gives "public". I did not find the date of the change.</li>
+  </ul>
+</section>
+
+<footer>Terrane status report, 2026-12-24 07:50 UTC. Branch <code>claude/m4-build</code> at <code>6f63989</code>; <code>main</code> at <code>312b0a6</code>. Read-only report: no build, no commit.</footer>
+</div>
+</body>
+</html>

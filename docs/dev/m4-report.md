@@ -1,6 +1,7 @@
 # Terrane M4 report: proof and delivery
 
-> **M4 BUILT; READY FOR THE MERGE BY PR after the open points of section 13.** Final check on branch `claude/m4-build` (2026-12-23/24).
+> **M4 DONE: merged into `main` by PRs #9 to #17 (2026-12-23 and 24).** The closing check (section 16, 2026-12-24) is green: `cargo xtask ci --all` **3523 passed, 0 failed, 46 ignored** on the committed HEAD, and the three 8K UI scripts **pass in tiers A and B (6 of 6 runs)**.
+> The lines below are the results of the final check on branch `claude/m4-build` (2026-12-23/24), before the closing check.
 > `cargo xtask ci --all` (quick tier, every crate, run in two parts): **3489 passed, 9 failed, 46 ignored.** 6 failures are timing bounds under load (rules 5 and 11) and pass alone; 3 came from uncommitted work of other agents. Clippy, the deny-list and the GPU, CLI and examples steps pass. rustfmt found 10 committed files unformatted; fixed (section 8).
 > UI scripts, tiers A and B: **96 of 96 runs pass** (48 scripts); the Q3 end-to-end suite passed **twice in a row** in both tiers; `viewport_presets_golden` passes on its re-blessed goldens. The three 8K scripts did not run: the shared big-evaluation lock was held by a stale process (section 8).
 > Package: `cargo xtask package` and `packaging/test-clean.sh`: **8 of 8 checks pass** (after a fix of the smoke script). Explainer: offline, light and dark, 0 outside requests.
@@ -68,7 +69,7 @@ and HL25 are Terrane's own design; HL25 follows the OpenUSD specification. The h
 | No skirt walls | The terrain mesh in the 3D preview has no vertical skirt walls at its edges. | `1c1d752`, `d0861a0` |
 | Generate heightmap | When no height image is imported, File > Generate heightmap... (and a button in the empty Import section) makes a new document from a seed and a size. | `400f795`, `docs/dev/m4/guide/generate-heightmap.md` |
 | Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | `a575a88`, `tests/ui/tutorial_lesson1..3.jsonl` |
-| Contour casing | The contour overlay draws a dark casing under each line, so it reads on the coloured drape. | `3808c24`, `d917b9c`, `docs/dev/m4/contour-casing/` |
+| Contour casing | The contour overlay draws a light casing on both sides of each dark line, so it reads on the dark colours of the drape. | `3808c24`, `d917b9c`, `docs/dev/m4/contour-casing/` |
 
 The last four rows were committed during this check. The CI run of section 8 started before
 them; the delta run and the UI scripts ran after the tutorial and Generate heightmap commits.
@@ -334,7 +335,7 @@ previews and builds) must run under `/tmp/terrane-bigeval.lock`. **They were not
 check:** an Xvfb process with no parent (its `xvfb-run` had ended; not started by me) held the
 lock from about 00:57 to the end of the check, so every agent that waited for it was blocked. I
 did not stop another agent's process. Q3 ran these three scripts in tiers A and B under the lock
-before (all six runs passed, `docs/dev/handoff/Q3.md`). The lead runs them once more with
+before (all six runs passed, `docs/dev/handoff/Q3.md`). **Closing check:** all six runs pass (section 16). The command is
 `TERRANE_CLI=$PWD/target-app/release/terrane flock /tmp/terrane-bigeval.lock tests/ui/_harness/run.sh --tier both tests/ui/viewport_8k.jsonl tests/ui/viewport_edit_cancel.jsonl tests/ui/region_build.jsonl`.
 
 ## 9. Names
@@ -443,12 +444,14 @@ are clear in both themes; no overflow.
 
 | Issue | Owner |
 |---|---|
-| The shared working tree changed during the check: uncommitted work of other agents (tutorial, Generate heightmap fixes, viewport overlay) did not compile or failed clippy and tests for some time. The numbers in section 8 say which run saw which state. | Lead (process) |
+| The shared working tree changed during the check: uncommitted work of other agents (tutorial, Generate heightmap fixes, viewport overlay) did not compile or failed clippy and tests for some time. The numbers in section 8 say which run saw which state. **Resolved:** all of this work is committed; the closing check ran on the committed HEAD (section 16). | Lead (process) |
 | Committed files were not rustfmt-clean twice (fe3c2c0, 400f795, a575a88). Fixed in `6d61a4f` and `cf25a98`. A pre-commit `cargo fmt --check` would stop this. | Lead (process), M4 guide |
-| At the end of the check, uncommitted review fixes of Generate heightmap and the tutorial: the sidebar tests do not compile against a changed signature; a new name row "Generate heightmap, review fixes" is *proposed* (strict names check fails); `tutorial_facts.rs` and `tutorial/engine.rs` are not rustfmt-clean. | Owners of M4 guide (Generate heightmap, tutorial) |
+| At the end of the check, uncommitted review fixes of Generate heightmap and the tutorial: the sidebar tests do not compile against a changed signature; a new name row "Generate heightmap, review fixes" is *proposed* (strict names check fails); `tutorial_facts.rs` and `tutorial/engine.rs` are not rustfmt-clean. **Resolved:** committed in `a81c05c` and `c3a33ad`; the two name rows got their target and *approved* status in `acbdac2`; rustfmt and the strict names check pass (section 16). | Fixed (M4 guide) |
 | `packaging/smoke-app.jsonl` and `docs/media/scenes/demo.jsonl` waited for the old "Skip tips" label. Fixed in `3246ad0`. | Fixed (D1, D2) |
 | `docs/features.toml` and the README still said the Tempestarium Output preset was not built. Fixed in `bd8a318` and `80ac100`. | Fixed (D3, D1) |
-| An Xvfb process without a parent held `/tmp/terrane-bigeval.lock` for more than 40 minutes, so the big UI scripts waited. It is not mine and was not stopped. | Lead (process) |
+| The three 8K UI scripts (`viewport_8k`, `viewport_edit_cancel`, `region_build`) did not run in the final check. **Resolved:** 6 of 6 runs pass in the closing check (section 16). | Fixed (Q3) |
+| In the closing check, the `region_build` screenshot `cancelled light` shows two identical "Build cancelled" warning toasts, one on top of the other. | Build panel (A9) |
+| An Xvfb process without a parent held `/tmp/terrane-bigeval.lock` for more than 40 minutes, so the big UI scripts waited. It is not mine and was not stopped. **Resolved:** the process is gone; the three 8K scripts ran under the lock in the closing check (section 16). Its file `/tmp/.X99-lock` stays; `xvfb-run -a` skips display 99. | Lead (process) |
 | Another agent's clean-up deleted `.rlib` files that cargo still needed during my test build (link errors); a rerun fixed it. The clean-up rule ("deps not modified for 2 hours") is not safe while a build runs. | Lead (process) |
 
 #### M4 packages
@@ -480,11 +483,10 @@ colour node (colour drape), the GPU speed figure (one user run on real hardware)
 ## 14. What is next
 
 1. The user looks at the screenshots of section 12 and the open points of section 13.
-2. The owners of the work still in progress (review fixes of Generate heightmap and the
-   tutorial) commit it with rustfmt, clippy, their tests and their name row ("Generate
-   heightmap, review fixes"); the lead runs the full CI and the three 8K UI scripts once more.
-3. The lead opens the PR `claude/m4-build` -> `main` and merges.
-4. Then M5 starts (plan.json milestone M5).
+2. Done: the owners committed the review fixes of the tutorial (`a81c05c`) and of Generate
+   heightmap (`c3a33ad`). The lead ran the full CI and the three 8K UI scripts once more
+   (section 16). PRs #9 to #17 merged M4 into `main`.
+3. Next: M5, the End phase, starts at the user's request (plan.json milestone M5).
 
 ## 15. Commands
 
@@ -500,3 +502,49 @@ python3 tools/scale/verify.py summary                         # Q2 results
 cd docs/perf/final/scripts && python3 check_numbers.py        # Q1b numbers against raw runs
 TERRANE_NAMES_STRICT=1 tools/agent-env.sh <you> headless -- cargo test -p terrane-nodes --test names
 ```
+
+## 16. Closing check (2026-12-24)
+
+The lead ran this check after the review fixes of the tutorial and of Generate heightmap were
+committed. The working tree had no uncommitted code. The CI run and the 8K scripts ran at the same time (load 1 to 6.6); no other work ran.
+
+**`cargo xtask ci --all`** (quick tier, debug profile), HEAD `acbdac2` (that is `c3a33ad` plus
+one fix commit): **exit 0, all 16 steps ok**, 9408 s.
+
+| Step | Test binaries | Passed | Failed | Ignored |
+|---|---:|---:|---:|---:|
+| tests, headless crates (38 crates) | 179 | 2988 | 0 | 41 |
+| tests, app crates (`terrane-app`, `terrane-view`) | 8 | 175 | 0 | 0 |
+| tests, GPU crates on lavapipe | 22 | 348 | 0 | 5 |
+| trial GPU kernels (rule 12) | 1 | 2 | 0 | 0 |
+| CLI binary tests (`tests/cli.rs`) | 1 | 10 | 0 | 0 |
+| **Total** | **211** | **3523** | **0** | **46** |
+
+- fmt, the deny-list, the clippy config copies, one wgpu, no wgpu in the headless crates and
+  every clippy step: ok. Examples smoke: 96 nodes rendered at 128 px, 0 failed.
+- `cargo xtask names --strict`: ok. No timing-bound failure in this run.
+- One fault was found and fixed (`acbdac2`): the names test
+  `proposed_option_rows_have_a_target` failed on two *proposed* rows with no target
+  ("Tutorial review fixes", "Generate heightmap, review fixes"). The fix gives both rows the
+  target App and the status *approved* (recorded approval, `m4/names-approval.md`).
+- Two earlier runs did not finish: the first stopped because the disk was full (no code
+  failure; old `incremental` folders were deleted), the second stopped at the 2-hour limit of
+  the tool after it found the names fault.
+
+**The three 8K UI scripts**, under `/tmp/terrane-bigeval.lock`, debug build of `c3a33ad`:
+
+| Script | Tier | Result | Wall time | Peak memory of the app |
+|---|---|---|---:|---:|
+| `viewport_8k` | A | pass | 43 s | 2.58 GB |
+| `viewport_8k` | B | pass | 63 s | 2.61 GB |
+| `viewport_edit_cancel` | A | pass | 20 s | 1.42 GB |
+| `viewport_edit_cancel` | B | pass | 27 s | 1.52 GB |
+| `region_build` | A | pass | 16 s | 0.89 GB |
+| `region_build` | B | pass | 30 s | 0.86 GB |
+
+The used memory of the whole machine stayed at 4.48 GB or less (of 15 GB). The logs have no
+panic and no error. The screenshots are correct: the 8K preview fills in 16 tiles and ends at
+8192 px with the status Ready; an edit cancels the 8K preview and shows the new seed at 1024 px;
+the region build completes, cancels at 16 of 64 tiles and resumes. One small issue: two identical
+"Build cancelled" toasts (section 13).
+
