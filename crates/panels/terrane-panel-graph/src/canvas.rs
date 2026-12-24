@@ -1146,11 +1146,19 @@ impl GraphPanel {
         let Some(node) = g.nodes.get(&n).filter(|_| !chips.is_empty()) else {
             return;
         };
-        let card = self
-            .previews
-            .modes()
-            .card_rect(n, node, reg.spec(&node.type_id));
-        let Some(at) = hints::chip_anchor(rect, self.view.rect_to_screen(rect, card)) else {
+        let modes = self.previews.modes();
+        let screen = |id: NodeId, node: &terrane_core::graph::NodeDoc| {
+            let card = modes.card_rect(id, node, reg.spec(&node.type_id));
+            self.view.rect_to_screen(rect, card)
+        };
+        let others: Vec<Rect> = g
+            .nodes
+            .iter()
+            .filter(|(id, _)| **id != n)
+            .map(|(id, other)| screen(*id, other))
+            .collect();
+        let width = hints::chip_row_width(ui, &chips);
+        let Some(at) = hints::chip_anchor(rect, screen(n, node), width, &others) else {
             return;
         };
         self.hints.chips = chips.iter().map(|c| c.type_id).collect();

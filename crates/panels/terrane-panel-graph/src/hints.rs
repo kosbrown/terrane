@@ -43,6 +43,8 @@ pub const START_LESSON_LABEL: &str = "Start the lesson";
 pub const ADD_NEXT: &str = "Add next:";
 /// The card menu submenu with the same entries as the chips.
 pub const ADD_NEXT_MENU: &str = "Add next";
+/// Width of the caption "Add next:" at the start of the chip row.
+const CAPTION_W: f32 = 64.0;
 /// At most this many suggestions in a tooltip line or a chip row.
 pub const MAX_SUGGESTIONS: usize = 3;
 /// A node added from a chip goes this far right of the selected node (canvas units).
@@ -361,12 +363,15 @@ pub fn start_card(ui: &Ui, canvas: Rect, reg: &Registry) -> Option<StartPick> {
 
 /// Where the chip row of a card at `card` (screen) goes: under the card when the row fits in
 /// `canvas` there, else above it (a tall card near the bottom); `None` when neither fits or the
-/// card's left edge is out of view.
-pub fn chip_anchor(canvas: Rect, card: Rect) -> Option<Pos2> {
+/// card's left edge is out of view. The row is `width` wide; a place where it would cover one
+/// of the `others` cards does not fit, so the chips never hide the ports of another card.
+pub fn chip_anchor(canvas: Rect, card: Rect, width: f32, others: &[Rect]) -> Option<Pos2> {
     let fits = |top: f32| {
+        let row = Rect::from_min_size(Pos2::new(card.left(), top), vec2(width, TARGET_H));
         canvas.x_range().contains(card.left())
             && top >= canvas.top()
             && top + TARGET_H <= canvas.bottom()
+            && !others.iter().any(|o| o.intersects(row))
     };
     let below = card.bottom();
     let above = card.top() - TARGET_H;
@@ -374,6 +379,23 @@ pub fn chip_anchor(canvas: Rect, card: Rect) -> Option<Pos2> {
         .into_iter()
         .find(|y| fits(*y))
         .map(|y| Pos2::new(card.left(), y))
+}
+
+/// The width of the chip row of `chips` as [`chip_row`] draws it.
+pub fn chip_row_width(ui: &Ui, chips: &[NextChip]) -> f32 {
+    let font = TextRole::Button.font();
+    let buttons: f32 = chips
+        .iter()
+        .map(|c| {
+            let w = ui
+                .painter()
+                .layout_no_wrap(c.label.to_string(), font.clone(), Color32::WHITE)
+                .size()
+                .x;
+            GAP + (w + 24.0).max(TARGET_H)
+        })
+        .sum();
+    2.0 * GAP + CAPTION_W + buttons
 }
 
 /// Draw the chip row with its top-left corner at `at`, kept inside `canvas`; returns the index
@@ -403,7 +425,7 @@ fn chips_in_row(ui: &mut Ui, chips: &[NextChip], clicked: &mut Option<usize>) {
     let t = tokens(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-        let (r, _) = ui.allocate_exact_size(vec2(64.0, TARGET_H), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(CAPTION_W, TARGET_H), Sense::hover());
         ui.painter().text(
             r.left_center(),
             Align2::LEFT_CENTER,
@@ -622,18 +644,51 @@ mod tests {
     fn the_chip_row_goes_under_the_card_else_above_it() {
         let canvas = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0));
         let card = |y: f32, h: f32| Rect::from_min_size(Pos2::new(100.0, y), vec2(180.0, h));
+        let w = 300.0;
         assert_eq!(
-            chip_anchor(canvas, card(100.0, 100.0)),
+            chip_anchor(canvas, card(100.0, 100.0), w, &[]),
             Some(Pos2::new(100.0, 200.0))
         );
         assert_eq!(
-            chip_anchor(canvas, card(200.0, 300.0)),
+            chip_anchor(canvas, card(200.0, 300.0), w, &[]),
             Some(Pos2::new(100.0, 200.0 - TARGET_H)),
             "a tall card near the bottom: above it"
         );
-        assert_eq!(chip_anchor(canvas, card(10.0, 380.0)), None, "no room");
+        assert_eq!(
+            chip_anchor(canvas, card(10.0, 380.0), w, &[]),
+            None,
+            "no room"
+        );
         let left = Rect::from_min_size(Pos2::new(-50.0, 100.0), vec2(180.0, 100.0));
-        assert_eq!(chip_anchor(canvas, left), None, "left edge out of view");
+        assert_eq!(
+            chip_anchor(canvas, left, w, &[]),
+            None,
+            "left edge out of view"
+        );
+    }
+
+    #[test]
+    fn the_chip_row_does_not_cover_another_card() {
+        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0));
+        let card = Rect::from_min_size(Pos2::new(100.0, 100.0), vec2(180.0, 100.0));
+        // a card right of the row's place under the selected card, within the row's width
+        let below = Rect::from_min_size(Pos2::new(350.0, 210.0), vec2(180.0, 100.0));
+        assert_eq!(
+            chip_anchor(canvas, card, 300.0, &[below]),
+            Some(Pos2::new(100.0, 100.0 - TARGET_H)),
+            "above the card"
+        );
+        let above = Rect::from_min_size(Pos2::new(120.0, 0.0), vec2(180.0, 80.0));
+        assert_eq!(
+            chip_anchor(canvas, card, 300.0, &[below, above]),
+            None,
+            "no free place: no chips"
+        );
+        assert_eq!(
+            chip_anchor(canvas, card, 200.0, &[below]),
+            Some(Pos2::new(100.0, 200.0)),
+            "a short row ends before the other card"
+        );
     }
 
     #[test]
