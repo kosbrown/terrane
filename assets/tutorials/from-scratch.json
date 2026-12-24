@@ -45,7 +45,8 @@
       ],
       "target": {"node_type": "landform.landform"},
       "look_for": "The Landform node, in the graph.",
-      "done_when": {"kind": "node_viewed", "type": "landform.landform"}
+      "done_when": {"kind": "node_viewed", "type": "landform.landform"},
+      "skip_if": {"kind": "node_viewed", "type": "landform.landform"}
     },
     {
       "id": "landform-kind",
@@ -57,7 +58,8 @@
       ],
       "target": {"label": "Kind", "pane": "inspector"},
       "look_for": "Kind, at the top of the inspector.",
-      "done_when": {"kind": "param_changed", "type": "landform.landform", "param": "kind"}
+      "done_when": {"kind": "param_changed", "type": "landform.landform", "param": "kind"},
+      "skip_if": {"kind": "param_is", "type": "landform.landform", "param": "kind", "value": "range"}
     },
     {
       "id": "add-noise",
@@ -111,6 +113,7 @@
       "target": {"node_type": "landform.landform", "port": "out:height"},
       "look_for": "Height, on the right side of the Landform node.",
       "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
     },
     {
@@ -125,6 +128,7 @@
       "target": {"node_type": "compose.layer_stack", "port": "in:layers"},
       "look_for": "Layers, on the left side of the Layer Stack node.",
       "done_when": {"kind": "edge_added", "from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
     },
     {
@@ -153,6 +157,7 @@
       "target": {"node_type": "compose.layer_stack", "port": "out:height"},
       "look_for": "Height, on the right side of the Layer Stack node.",
       "done_when": {"kind": "edge_added", "from": {"type": "compose.layer_stack", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "compose.layer_stack", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "compose.layer_stack", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "add_to": true}}
     },
     {
@@ -167,6 +172,7 @@
       "target": {"node_type": "erosion.hydraulic_erosion", "port": "out:height"},
       "look_for": "Height, on the right side of the Hydraulic Erosion node.",
       "done_when": {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "erosion.thermal_erosion", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "erosion.thermal_erosion", "port": "height"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "erosion.thermal_erosion", "port": "height"}, "add_to": true}}
     },
     {
@@ -181,6 +187,7 @@
       "target": {"node_type": "erosion.thermal_erosion", "port": "out:height"},
       "look_for": "Height, on the right side of the Thermal Erosion node.",
       "done_when": {"kind": "edge_added", "from": {"type": "erosion.thermal_erosion", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "erosion.thermal_erosion", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "erosion.thermal_erosion", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}, "add_to": true}}
     },
     {
@@ -211,6 +218,7 @@
       "target": {"node_type": "water.water_bodies", "port": "out:height"},
       "look_for": "Height, on the right side of the Water Bodies node.",
       "done_when": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "add_to": true}}
     },
     {
@@ -227,7 +235,8 @@
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "flow"}, "to": {"type": "color.palette_map", "port": "flow"}},
         {"kind": "param_is", "type": "color.palette_map", "param": "mode", "value": "natural"}
-      ]}
+      ]},
+      "skip_if": {"kind": "all", "of": [{"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "flow"}, "to": {"type": "color.palette_map", "port": "flow"}}, {"kind": "param_is", "type": "color.palette_map", "param": "mode", "value": "natural"}]}
     },
     {
       "id": "water-tint",
@@ -240,6 +249,7 @@
       "target": {"node_type": "color.palette_map", "port": "out:color"},
       "look_for": "Color, on the right side of the Palette Map node.",
       "done_when": {"kind": "edge_added", "from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.water_tint", "port": "color"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.water_tint", "port": "color"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.water_tint", "port": "color"}, "add_to": true}}
     },
     {
@@ -255,7 +265,8 @@
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}},
         {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_type"}, "to": {"type": "color.water_tint", "port": "water_type"}}
-      ]}
+      ]},
+      "skip_if": {"kind": "all", "of": [{"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}}, {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_type"}, "to": {"type": "color.water_tint", "port": "water_type"}}]}
     },
     {
       "id": "height-output",
@@ -269,6 +280,7 @@
       "target": {"node_type": "water.water_bodies", "port": "out:height"},
       "look_for": "Height, on the right side of the Water Bodies node.",
       "done_when": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "add_to": true}}
     },
     {
@@ -284,7 +296,8 @@
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}},
         {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}
-      ]}
+      ]},
+      "skip_if": {"kind": "all", "of": [{"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}}, {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}]}
     },
     {
       "id": "view-output",
@@ -295,7 +308,8 @@
       ],
       "target": {"node_type": "basic.output"},
       "look_for": "An Output node, at the right end of the graph.",
-      "done_when": {"kind": "node_viewed", "type": "basic.output"}
+      "done_when": {"kind": "node_viewed", "type": "basic.output"},
+      "skip_if": {"kind": "node_viewed", "type": "basic.output"}
     },
     {
       "id": "water-layer",

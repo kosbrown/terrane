@@ -19,7 +19,12 @@
       "target": {"label": "Templates", "role": "tab"},
       "look_for": "Templates, at the top of the sidebar.",
       "done_when": {"kind": "document_opened", "template": "Mountain Range"},
-      "skip_if": {"kind": "node_exists", "type": "landform.landform"}
+      "skip_if": {"kind": "all", "of": [
+        {"kind": "node_exists", "type": "basic.noise"},
+        {"kind": "node_exists", "type": "landform.landform"},
+        {"kind": "node_exists", "type": "erosion.thermal_erosion"},
+        {"kind": "node_exists", "type": "basic.output"}
+      ]}
     },
     {
       "id": "sides",
@@ -73,6 +78,7 @@
       "target": {"node_type": "landform.landform", "port": "out:height"},
       "look_for": "Height, on the right side of the Landform node.",
       "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}, "add_to": true}}
     },
     {
@@ -101,6 +107,7 @@
       "target": {"node_type": "erosion.thermal_erosion", "port": "in:area"},
       "look_for": "Area, on the left side of the Thermal Erosion node.",
       "done_when": {"kind": "edge_added", "from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}},
       "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}}}
     },
     {
