@@ -8,8 +8,10 @@
 //! and a toast names the first file when it is written. The folder starts as the project's
 //! folder (shown before anything is written) and can be changed with "Choose folder...".
 //!
-//! Without a camera the sheet shows an empty state that says how to add one. Like the other
-//! shell windows it floats over the main window and never blocks it (HIG checklist item 11).
+//! Without a camera the sheet shows an empty state with the button **Add Camera View** (M4
+//! guide): it adds a Camera View wired to the shown height and its colour, with Camera From set
+//! to 3D View, as one undo step. Like the other shell windows it floats over the main window and
+//! never blocks it (HIG checklist item 11).
 
 use std::path::{Path, PathBuf};
 
@@ -18,9 +20,11 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
-use terrane_core::graph::{GraphDoc, NodeId};
+use terrane_app_core::view_pair::pair_for;
+use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
 use terrane_core::params::{ParamKind, ParamValue, Params};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -52,6 +56,10 @@ pub const CAMERA_LABEL: &str = "Camera";
 pub const CHOOSE_FOLDER_LABEL: &str = "Choose folder...";
 /// HitRegistry label of the button that starts the render (the node action's label).
 pub const RENDER_LABEL: &str = "Render";
+/// Label of the empty state's button (and the undo step) that adds a camera.
+pub const ADD_CAMERA_LABEL: &str = "Add Camera View";
+/// Horizontal space between the rightmost node and the added camera (canvas units).
+const CAMERA_GAP_X: f32 = 260.0;
 
 /// The Camera View params the sheet edits: choices of the picture, in the node's order.
 const CHOICE_PARAMS: [&str; 3] = ["samples", "passes", "format"];
@@ -126,6 +134,38 @@ pub fn render_request(camera: NodeId, folder: &Path) -> Action {
         action: RENDER_ACTION.into(),
         out_dir: Some(folder.to_path_buf()),
     }
+}
+
+/// One undo step "Add Camera View": a Camera View node that looks from the 3D view
+/// (`camera_from` = `view`), right of the rightmost node, its Height wired to the shown height
+/// `shown` (the pair's shape) and its Color to that height's colour when there is one. `None`
+/// when nothing is shown or the shown output has no height.
+pub fn add_camera(graph: &GraphDoc, registry: &Registry, shown: &PortRef) -> Option<Transaction> {
+    let pair = pair_for(graph, registry, shown, None);
+    let height = pair.shape?;
+    let id = NodeId(graph.next_id);
+    let right = graph
+        .nodes
+        .values()
+        .map(|n| n.pos[0])
+        .fold(f32::MIN, f32::max);
+    let y = graph.nodes.get(&height.node).map_or(0.0, |n| n.pos[1]);
+    let mut node = NodeDoc::new(CAMERA_TYPE);
+    node.params = Params::new().with("camera_from", ParamValue::Enum("view".into()));
+    node.pos = [right.max(0.0) + CAMERA_GAP_X, y];
+    let mut tx = Transaction::new(ADD_CAMERA_LABEL).with(Edit::AddNode { id, node });
+    let wire = |from: PortRef, port: &str| {
+        Edit::Connect(Edge {
+            from,
+            to: PortRef::new(id, port),
+            slot: 0,
+        })
+    };
+    tx.push(wire(height, "height"));
+    if let Some(color) = pair.color {
+        tx.push(wire(color, "color"));
+    }
+    Some(tx)
 }
 
 /// The node's params with defaults for the ones it does not store.
@@ -234,12 +274,30 @@ impl RenderSheet {
                 "Add a Camera View node (category Render) to the graph to render a picture of the terrain.",
             )
             .show(ui);
+            self.add_camera_button(ui, cx);
             return false;
         };
         self.camera_row(ui, &cams, camera);
         self.picture_rows(ui, cx, camera);
         self.folder_row(ui, cx);
         self.render_row(ui, cx, camera)
+    }
+
+    /// The empty state's Add Camera View: one undo step, then the new camera is the sheet's.
+    fn add_camera_button(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
+        let shown = cx.app.preview_target();
+        let tx = shown
+            .as_ref()
+            .and_then(|s| add_camera(&cx.app.doc.project.graph, cx.app.registry(), s));
+        ui.vertical_centered(|ui| {
+            let r = ui.add_enabled(tx.is_some(), Button::primary(ADD_CAMERA_LABEL));
+            let r = r.on_disabled_hover_text("Open a terrain with a height output first.");
+            if r.clicked()
+                && let Some(tx) = tx
+            {
+                cx.app.queue(Action::Apply(tx));
+            }
+        });
     }
 
     fn camera_row(&mut self, ui: &mut Ui, cams: &[CameraEntry], camera: NodeId) {
@@ -409,6 +467,48 @@ mod tests {
             g.nodes.insert(NodeId(i as u64), n);
         }
         g
+    }
+
+    #[test]
+    fn add_camera_view_wires_the_shown_height_and_its_colour_in_one_step() {
+        use terrane_app_core::state::document::Document;
+        let reg = registry();
+        let mut doc = Document::default();
+        let g = &mut doc.project.graph;
+        for (i, t) in ["basic.noise", "color.palette_map"].iter().enumerate() {
+            let mut n = NodeDoc::new(t);
+            n.pos = [i as f32 * 200.0, 40.0];
+            g.nodes.insert(NodeId(i as u64), n);
+        }
+        g.next_id = 2;
+        g.edges.push(Edge {
+            from: PortRef::new(NodeId(0), "height"),
+            to: PortRef::new(NodeId(1), "value"),
+            slot: 0,
+        });
+        let shown = PortRef::new(NodeId(0), "height");
+        let tx = add_camera(&doc.project.graph, &reg, &shown).expect("a height is shown");
+        assert_eq!(tx.label, ADD_CAMERA_LABEL);
+        tx.apply(&mut doc).expect("applies");
+        let g = &doc.project.graph;
+        let cam = g.nodes.get(&NodeId(2)).expect("the camera");
+        assert_eq!(cam.type_id, CAMERA_TYPE);
+        assert_eq!(cam.pos, [200.0 + CAMERA_GAP_X, 40.0]);
+        assert_eq!(
+            cam.params.get("camera_from"),
+            Some(&ParamValue::Enum("view".into()))
+        );
+        let into = |port: &str| {
+            g.edges
+                .iter()
+                .find(|e| e.to == PortRef::new(NodeId(2), port))
+                .map(|e| e.from.clone())
+        };
+        assert_eq!(into("height"), Some(shown));
+        assert_eq!(into("color"), Some(PortRef::new(NodeId(1), "color")));
+        // nothing shown: no camera
+        let empty = GraphDoc::default();
+        assert!(add_camera(&empty, &reg, &PortRef::new(NodeId(0), "height")).is_none());
     }
 
     #[test]

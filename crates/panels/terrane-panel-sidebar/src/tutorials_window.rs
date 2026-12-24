@@ -1,0 +1,252 @@
+//! Help > Tutorials... (design C.6): a floating window that lists the lessons with their length
+//! and status ("Not started", "Step n of m", "Done" with a check icon) and a button per lesson
+//! (Start, Resume, Start again). It never blocks the main window. Up and Down move the focus
+//! between the lesson buttons; Enter presses the focused one; Escape and Close close it.
+
+use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Stroke, Ui};
+use terrane_app_core::tutorial::{Lesson, Progress, Status};
+use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
+use terrane_ui_kit::icons::{self, Icon};
+use terrane_ui_kit::theme::controls::{Button, IconButton};
+use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::tokens::metrics;
+
+/// Window title (its HitRegistry label).
+pub const TITLE: &str = "Tutorials";
+/// Pane name of the window in the HitRegistry.
+pub const PANE: &str = "tutorials";
+/// Button of a lesson that was never started.
+pub const START: &str = "Start";
+/// Button of a lesson in progress.
+pub const RESUME: &str = "Resume";
+/// Button of a finished lesson.
+pub const START_AGAIN: &str = "Start again";
+/// Status of a lesson that was never started.
+pub const NOT_STARTED: &str = "Not started";
+/// Status of a finished lesson.
+pub const DONE: &str = "Done";
+/// Content width in points.
+const WIDTH: f32 = 440.0;
+/// Where the window first opens (below the menu bar and toolbar).
+const FIRST_POSITION: egui::Pos2 = egui::pos2(260.0, 96.0);
+
+/// What the user chose in the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub lesson: String,
+    /// Start at step 1 (Start, Start again) instead of resuming.
+    pub from_start: bool,
+}
+
+/// "About 7 min".
+pub fn minutes_text(minutes: u32) -> String {
+    format!("About {minutes} min")
+}
+
+/// The status text of a lesson: "Not started", "Step n of m" or "Done".
+pub fn status_text(status: &Status, steps: usize) -> String {
+    match status {
+        Status::NotStarted => NOT_STARTED.into(),
+        Status::AtStep(i) => format!("Step {} of {steps}", i + 1),
+        Status::Done => DONE.into(),
+    }
+}
+
+/// The button of a lesson for its status.
+pub fn button_label(status: &Status) -> &'static str {
+    match status {
+        Status::NotStarted => START,
+        Status::AtStep(_) => RESUME,
+        Status::Done => START_AGAIN,
+    }
+}
+
+/// The Tutorials window's state.
+#[derive(Debug, Default)]
+pub struct TutorialsWindow {
+    open: bool,
+    /// The lesson whose button has the focus (Up and Down move it).
+    focus_row: Option<usize>,
+}
+
+impl TutorialsWindow {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn open(&mut self) {
+        self.open = true;
+        self.focus_row = None;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// Draw the window (when open); returns the user's choice. `errors` names lessons that could
+    /// not be loaded.
+    pub fn ui(
+        &mut self,
+        ctx: &Context,
+        lessons: &[std::sync::Arc<Lesson>],
+        progress: &Progress,
+        errors: usize,
+    ) -> Option<Choice> {
+        if !self.open {
+            return None;
+        }
+        let t = tokens(ctx);
+        let frame = Frame::new()
+            .fill(t.panel)
+            .stroke(Stroke::new(metrics::BORDER, t.control_border))
+            .corner_radius(CornerRadius::same(metrics::RADIUS_DIALOG))
+            .inner_margin(Margin::same(16))
+            .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
+        let mut choice = None;
+        let mut close = false;
+        let shown = egui::Window::new(TITLE)
+            .id(Id::unique("terrane-tutorials-window"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .auto_sized()
+            .default_pos(FIRST_POSITION)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                close = title_row(ui);
+                choice = self.rows(ui, lessons, progress);
+                if errors > 0 {
+                    ui.label(
+                        TextRole::Caption
+                            .rich("Some lessons are not available. See the log for details.")
+                            .color(t.warn),
+                    );
+                }
+            });
+        if let Some(r) = shown {
+            let rect = r.response.rect;
+            HitRegistry::register(ctx, HitEntry::new(TITLE, HitRole::Popover, rect));
+            HitRegistry::register(
+                ctx,
+                HitEntry::new(PANE, HitRole::Pane, rect).with_pane(PANE),
+            );
+        }
+        if close || ctx.input(|i| i.key_pressed(Key::Escape)) || choice.is_some() {
+            self.open = false;
+        }
+        choice
+    }
+
+    fn rows(
+        &mut self,
+        ui: &mut Ui,
+        lessons: &[std::sync::Arc<Lesson>],
+        progress: &Progress,
+    ) -> Option<Choice> {
+        let t = tokens(ui.ctx());
+        let mut choice = None;
+        let mut ids = Vec::with_capacity(lessons.len());
+        for (i, lesson) in lessons.iter().enumerate() {
+            if i > 0 {
+                ui.separator();
+            }
+            let status = progress.status(lesson);
+            ui.horizontal(|ui| {
+                ui.label(TextRole::Label.rich(&lesson.title).color(t.text))
+                    .hit(ui, &lesson.title, HitRole::Label);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let text = status_text(&status, lesson.steps.len());
+                    ui.label(TextRole::Caption.rich(&text).color(t.text_secondary))
+                        .hit(ui, &format!("{} status", lesson.title), HitRole::Label);
+                    if status == Status::Done {
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(metrics::ICON),
+                            egui::Sense::hover(),
+                        );
+                        icons::paint(ui, r, Icon::Success, metrics::ICON, t.ok);
+                    }
+                    ui.label(
+                        TextRole::Caption
+                            .rich(&minutes_text(lesson.minutes))
+                            .color(t.text_secondary),
+                    );
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        TextRole::Caption
+                            .rich(&lesson.summary.join(" "))
+                            .color(t.text_secondary),
+                    )
+                    .wrap(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = button_label(&status);
+                    let r = ui.add(Button::new(label).dense(true));
+                    if r.has_focus() {
+                        self.focus_row = Some(i);
+                    }
+                    ids.push(r.id);
+                    if r.clicked() {
+                        choice = Some(Choice {
+                            lesson: lesson.id.clone(),
+                            from_start: !matches!(status, Status::AtStep(_)),
+                        });
+                    }
+                });
+            });
+        }
+        self.arrow_keys(ui, &ids);
+        choice
+    }
+
+    /// Up and Down move the focus between the lesson buttons.
+    fn arrow_keys(&mut self, ui: &Ui, ids: &[Id]) {
+        let Some(row) = self.focus_row else {
+            return;
+        };
+        let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+        let next = if down && row + 1 < ids.len() {
+            row + 1
+        } else if up && row > 0 {
+            row - 1
+        } else {
+            return;
+        };
+        self.focus_row = Some(next);
+        ui.memory_mut(|m| m.request_focus(ids[next]));
+    }
+}
+
+/// The title and the Close button; true when the button was pressed.
+fn title_row(ui: &mut Ui) -> bool {
+    let t = tokens(ui.ctx());
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.label(TextRole::Title.rich(TITLE).color(t.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.add(IconButton::new(Icon::Close, "Close")).clicked();
+        });
+    });
+    close
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_and_button_follow_the_progress() {
+        assert_eq!(status_text(&Status::NotStarted, 11), "Not started");
+        assert_eq!(status_text(&Status::AtStep(2), 12), "Step 3 of 12");
+        assert_eq!(status_text(&Status::Done, 10), "Done");
+        assert_eq!(button_label(&Status::NotStarted), "Start");
+        assert_eq!(button_label(&Status::AtStep(4)), "Resume");
+        assert_eq!(button_label(&Status::Done), "Start again");
+        assert_eq!(minutes_text(7), "About 7 min");
+    }
+}

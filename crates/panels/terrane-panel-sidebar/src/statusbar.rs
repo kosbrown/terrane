@@ -272,6 +272,27 @@ impl Panel for WelcomeInbox {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 }
 
+/// The panel that receives Help > Tutorials... and the tutorial actions (`help.start_lesson`,
+/// `tutorial.next` and the others; A1 forwards them to the panel id `tutorial`). It draws
+/// nothing; the status bar's overlay host shows the card and the Tutorials window.
+pub struct TutorialInbox;
+
+/// Panel id of the tutorial inbox.
+pub const TUTORIAL_ID: PanelId = PanelId("tutorial");
+
+impl Panel for TutorialInbox {
+    fn id(&self) -> PanelId {
+        TUTORIAL_ID
+    }
+    fn title(&self) -> &str {
+        "Tutorial"
+    }
+    fn slot(&self) -> Slot {
+        Slot::StatusBar
+    }
+    fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
+}
+
 /// "Issues N" as a button (A11): text in the 18 px row, with a click target the bar's full
 /// height so it stays at least the minimum target; opens the Issues popover.
 fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
@@ -375,6 +396,11 @@ mod tests {
             (WELCOME_ID, Slot::StatusBar, "Welcome")
         );
         assert_eq!(SettingsPage::default().0, None);
+        let t = TutorialInbox;
+        assert_eq!(
+            (t.id(), t.slot(), t.title()),
+            (TUTORIAL_ID, Slot::StatusBar, "Tutorial")
+        );
     }
 
     /// M1 verify threads-gpu: the chip says CPU when the setting is CPU only or the session

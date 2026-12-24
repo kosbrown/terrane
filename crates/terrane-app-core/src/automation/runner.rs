@@ -537,7 +537,9 @@ impl ScriptRunner {
             Err(e) => return Begin::Fail(e),
         };
         let app = core.app_mut();
+        let action_id = action.id();
         let outcome = dispatch(app, action);
+        app.action_log.record_one(action_id, &outcome);
         if let Some((s, t)) = outcome.toast() {
             app.toast(s, t);
         }

@@ -7,8 +7,10 @@
 //!   until the colour library registers its tab) and Outline.
 //! - [`ToolbarPanel`]: the toolbar with labels and the overflow menu.
 //! - [`StatusBarPanel`]: the status bar with the compute chip and the keys of the focused pane;
-//!   it hosts the window overlays: the Welcome sheet, coach marks and file drop.
+//!   it hosts the window overlays: the Welcome sheet, the guided tutorial and file drop.
 //! - [`WelcomeInbox`]: the panel id `welcome` that Help > Welcome is forwarded to.
+//! - [`TutorialInbox`]: the panel id `tutorial` of Help > Tutorials... and the tutorial
+//!   actions; the guided tutorial itself is drawn by the overlays ([`tutorial_card`]).
 //! - [`ImportFlowPanel`]: the panel id `import`, the Import heightmap command (file browser,
 //!   new-or-add sheet, starter document).
 //! - [`GenerateFlowPanel`]: the panel id `generate`, Generate heightmap (its sheet, the
@@ -31,6 +33,9 @@ pub mod statusbar;
 pub mod templates;
 pub mod templates_ui;
 pub mod toolbar;
+pub mod tutorial_card;
+pub mod tutorial_facts;
+pub mod tutorials_window;
 pub mod util;
 pub mod welcome;
 
@@ -39,7 +44,7 @@ use terrane_app_core::panel::Panel;
 pub use sidebar::{SidebarPanel, SidebarTab};
 pub use generate_flow::GenerateFlowPanel;
 pub use import_flow::ImportFlowPanel;
-pub use statusbar::{StatusBarPanel, WelcomeInbox};
+pub use statusbar::{StatusBarPanel, TutorialInbox, WelcomeInbox};
 pub use toolbar::ToolbarPanel;
 
 /// The panels of this crate: toolbar, sidebar, status bar, the Welcome inbox, the import
@@ -50,6 +55,7 @@ pub fn panels() -> Vec<Box<dyn Panel>> {
         Box::new(SidebarPanel::new()),
         Box::new(StatusBarPanel::new()),
         Box::new(WelcomeInbox),
+        Box::new(TutorialInbox),
         Box::new(ImportFlowPanel::new()),
         Box::new(GenerateFlowPanel::new()),
     ]
@@ -85,16 +91,21 @@ mod tests {
         let before = ids(&shell);
         let v = with_shell(shell);
         let after = ids(&v);
-        assert_eq!(after.len(), before.len() + 3);
+        assert_eq!(after.len(), before.len() + 4);
         assert_eq!(&after[..before.len()], &before[..]);
         assert_eq!(
             &after[before.len()..],
-            &[PanelId("welcome"), PanelId("import"), PanelId("generate")]
+            &[
+                PanelId("welcome"),
+                PanelId("tutorial"),
+                PanelId("import"),
+                PanelId("generate")
+            ]
         );
         let side = v.iter().find(|p| p.id() == PanelId("sidebar")).unwrap();
         assert_eq!(side.title(), "Library");
-        assert_eq!(ids(&panels()).len(), 6);
+        assert_eq!(ids(&panels()).len(), 7);
         // no shell: everything of this crate is added
-        assert_eq!(ids(&with_shell(Vec::new())).len(), 6);
+        assert_eq!(ids(&with_shell(Vec::new())).len(), 7);
     }
 }

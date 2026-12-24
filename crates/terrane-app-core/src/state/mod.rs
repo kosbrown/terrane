@@ -12,7 +12,7 @@ pub mod history;
 pub mod prefs;
 pub mod selection;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +26,7 @@ use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::toast::Toasts;
 
 use crate::action::{Action, MoveMode, PanelAction, Tool};
+use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
 use crate::engine_bridge::{EngineBridge, default_target, output_of};
 use crate::node_actions::NodeActionJob;
@@ -36,6 +37,54 @@ use document::Document;
 use history::History;
 use prefs::Prefs;
 use selection::Selection;
+
+/// How many dispatched actions [`ActionLog`] keeps.
+pub const ACTION_LOG_LEN: usize = 64;
+
+/// One dispatched action in the [`ActionLog`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionRecord {
+    /// Grows by one per action, from 1.
+    pub seq: u64,
+    pub id: &'static str,
+    /// The outcome was Done or Started (not refused, failed or not available).
+    pub ok: bool,
+}
+
+/// The last [`ACTION_LOG_LEN`] dispatched actions, oldest first (the guided tutorial's "an
+/// action ran" conditions read it).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActionLog {
+    records: VecDeque<ActionRecord>,
+    last_seq: u64,
+}
+
+impl ActionLog {
+    /// Add the outcomes of one run of the queue.
+    pub fn record(&mut self, ran: &[(&'static str, Outcome)]) {
+        for (id, outcome) in ran {
+            self.record_one(id, outcome);
+        }
+    }
+
+    /// Record one action that ran (the script runner dispatches its actions itself).
+    pub fn record_one(&mut self, id: &'static str, outcome: &Outcome) {
+        self.last_seq += 1;
+        if self.records.len() == ACTION_LOG_LEN {
+            self.records.pop_front();
+        }
+        self.records.push_back(ActionRecord {
+            seq: self.last_seq,
+            id,
+            ok: matches!(outcome, Outcome::Done | Outcome::Started),
+        });
+    }
+
+    /// The kept records, oldest first.
+    pub fn records(&self) -> impl Iterator<Item = &ActionRecord> {
+        self.records.iter()
+    }
+}
 
 /// Panes for F6 / Shift+F6, in order.
 pub const PANES: [&str; 4] = ["sidebar", "viewport", "editor", "inspector"];
@@ -148,6 +197,8 @@ pub struct AppState {
     pub action_image: Option<(NodeId, Field)>,
     /// The latest file a node action wrote.
     pub last_written: Option<PathBuf>,
+    /// The recently dispatched actions.
+    pub action_log: ActionLog,
     registry: Arc<Registry>,
     queue: Vec<Action>,
     toasts: Vec<(Status, String)>,
@@ -206,6 +257,7 @@ impl AppState {
             clipboard: None,
             action_image: None,
             last_written: None,
+            action_log: ActionLog::default(),
             registry,
             queue: Vec::new(),
             toasts: Vec::new(),
@@ -431,7 +483,8 @@ impl AppState {
 
     /// After the panels: run the queued actions, then send a pending preview request.
     pub fn end_frame(&mut self) {
-        crate::dispatch::run_queue(self);
+        let ran = crate::dispatch::run_queue(self);
+        self.action_log.record(&ran);
         if let Some(dragging) = self.preview_pending.take() {
             let target = self.preview_target();
             self.bridge.request_preview(&self.doc, target, dragging);
@@ -470,6 +523,39 @@ mod tests {
     use super::*;
     use crate::edits::Edit;
     use terrane_core::graph::NodeDoc;
+
+    #[test]
+    fn the_action_log_keeps_the_last_actions_with_their_outcome() {
+        let mut s = AppState::default();
+        s.queue(Action::Undo);
+        s.queue(Action::NodeHelp);
+        s.end_frame();
+        let log: Vec<_> = s.action_log.records().copied().collect();
+        assert_eq!(
+            log,
+            [
+                ActionRecord {
+                    seq: 1,
+                    id: "edit.undo",
+                    ok: true
+                },
+                ActionRecord {
+                    seq: 2,
+                    id: "graph.help",
+                    ok: false
+                },
+            ],
+            "no help panel: not available"
+        );
+        for _ in 0..ACTION_LOG_LEN {
+            s.queue(Action::Redo);
+        }
+        s.end_frame();
+        let seqs: Vec<u64> = s.action_log.records().map(|r| r.seq).collect();
+        assert_eq!(seqs.len(), ACTION_LOG_LEN);
+        assert_eq!(seqs.first(), Some(&3));
+        assert_eq!(seqs.last(), Some(&(2 + ACTION_LOG_LEN as u64)));
+    }
 
     #[test]
     fn queue_toasts_inbox_and_panes() {

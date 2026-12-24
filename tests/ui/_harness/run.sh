@@ -13,7 +13,7 @@
 # TERRANE_BLESS=1 golden conditions write their goldens instead of comparing.
 # Artefacts: OUT/<script>/<tier>/ (TERRANE_SCRIPT_OUT). Every run starts from fresh prefs,
 # autosaves and recents: its own XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME under
-# OUT/<script>/<tier>/xdg-*, so one script's first-run state (coach marks done, favourites)
+# OUT/<script>/<tier>/xdg-*, so one script's first-run state (tutorial offer seen, favourites)
 # never leaks into the next. Without scripts, every *.jsonl under tests/ui/ is run (this
 # folder's samples included).
 #
@@ -167,7 +167,7 @@ if [ "$self_test" = 1 ]; then
         run_script "$t" "$s" || return 1
         p="$out/fresh_prefs/$t/xdg-config/terrane/prefs.json"
         [ -s "$p" ] || { echo "ui-harness: the run wrote no $p" >&2; return 1; }
-        grep -q '"coach_marks_done": *true' "$p" || { echo "ui-harness: $p: coach marks not done" >&2; return 1; }
+        grep -q '"offer_seen": *true' "$p" || { echo "ui-harness: $p: tutorial offer not answered" >&2; return 1; }
         [ ! -e "$out/xdg-config/terrane/prefs.json" ] || { echo "ui-harness: prefs in the shared folder" >&2; return 1; }
         run_script "$t" "$s"
     }

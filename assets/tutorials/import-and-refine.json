@@ -1,0 +1,159 @@
+{
+  "id": "import-and-refine",
+  "version": 1,
+  "title": "Import a heightmap and refine it",
+  "minutes": 9,
+  "summary": [
+    "Make a terrain from your own height image.",
+    "Add nodes that change its surface."
+  ],
+  "steps": [
+    {
+      "id": "import",
+      "title": "Import a height image",
+      "body": [
+        "Press Ctrl+Shift+I, or open File and click Import heightmap.",
+        "Select your height image.",
+        "Click Import.",
+        "If you have no image, click Use the sample image."
+      ],
+      "button": {
+        "label": "Use the sample image",
+        "action": "file.import_path",
+        "args": {"path": "${templates}/imported-heightmap.files/heightmap.png", "into": "new"}
+      },
+      "done_when": {"kind": "node_added", "type": "import.import"},
+      "checkpoint": true
+    },
+    {
+      "id": "look",
+      "title": "Look at your terrain",
+      "body": [
+        "The 3D view shows the image as a terrain with color.",
+        "Drag on the 3D view to turn the terrain."
+      ],
+      "target": {"pane": "viewport"},
+      "look_for": "The 3D view, in the middle of the window.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "size",
+      "title": "Set the size",
+      "body": [
+        "Import settings in the inspector show the size of the terrain.",
+        "Type a new value in Width.",
+        "Press Enter."
+      ],
+      "target": {"label": "World width", "role": "number_field", "pane": "inspector"},
+      "look_for": "Width, under Import settings in the inspector.",
+      "done_when": {"kind": "world_changed"}
+    },
+    {
+      "id": "height",
+      "title": "Set the height",
+      "body": [
+        "Type a new value in High.",
+        "Press Enter.",
+        "The terrain in the 3D view becomes higher or lower."
+      ],
+      "target": {"label": "Import high height", "role": "number_field", "pane": "inspector"},
+      "look_for": "High, under Import settings in the inspector.",
+      "done_when": {"kind": "param_changed", "type": "import.import", "param": "high"}
+    },
+    {
+      "id": "blur",
+      "title": "Smooth the surface",
+      "body": [
+        "Click Blur in the Refine section.",
+        "Blur removes noise and small steps from the image."
+      ],
+      "target": {"label": "Blur", "role": "button", "pane": "inspector"},
+      "look_for": "Blur, under Refine in the inspector.",
+      "done_when": {"kind": "node_added", "type": "basic.blur"}
+    },
+    {
+      "id": "water",
+      "title": "Add water erosion",
+      "body": [
+        "Click Hydraulic Erosion in the Refine section.",
+        "The 3D view shows valleys where water flows."
+      ],
+      "target": {"label": "Hydraulic Erosion", "role": "button", "pane": "inspector"},
+      "look_for": "Hydraulic Erosion, under Refine in the inspector.",
+      "done_when": {"kind": "node_added", "type": "erosion.hydraulic_erosion"}
+    },
+    {
+      "id": "rock",
+      "title": "Add rock detail",
+      "body": [
+        "Click Surface Style in the Refine section.",
+        "Terrane puts it before the erosion, so the water cuts through the rock."
+      ],
+      "target": {"label": "Surface Style", "role": "button", "pane": "inspector"},
+      "look_for": "Surface Style, under Refine in the inspector.",
+      "done_when": {"kind": "node_added", "type": "surface.surface_style"}
+    },
+    {
+      "id": "style",
+      "title": "Choose a rock style",
+      "body": [
+        "Click the Surface Style node in the graph.",
+        "Select a different Style in the inspector."
+      ],
+      "target": {"node_type": "surface.surface_style"},
+      "look_for": "The Surface Style node, in the graph below the 3D view.",
+      "done_when": {"kind": "param_changed", "type": "surface.surface_style", "param": "style"}
+    },
+    {
+      "id": "colour",
+      "title": "Change the colors",
+      "body": [
+        "Click the Palette Map node in the graph.",
+        "Drag the Snow Line slider in the inspector.",
+        "The snow in the 3D view moves up or down."
+      ],
+      "target": {"node_type": "color.palette_map"},
+      "look_for": "The Palette Map node, in the graph below the 3D view.",
+      "done_when": {"kind": "param_changed", "type": "color.palette_map", "param": "snow_line"}
+    },
+    {
+      "id": "view-3d",
+      "title": "Look at the colored terrain",
+      "body": [
+        "Click Layers in the view header.",
+        "Make sure that Shape, Color and Light are on.",
+        "Drag on the 3D view to turn the terrain."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "all", "of": [
+        {"kind": "layer_is", "layer": "shape", "on": true},
+        {"kind": "layer_is", "layer": "color", "on": true},
+        {"kind": "layer_is", "layer": "light", "on": true},
+        {"kind": "camera_moved", "how": "orbit"}
+      ]}
+    },
+    {
+      "id": "save",
+      "title": "Save your work",
+      "body": [
+        "Press Ctrl+S.",
+        "Type a name for the file.",
+        "Click Save."
+      ],
+      "done_when": {"kind": "action_ran", "id": "file.save_to", "ok": true}
+    },
+    {
+      "id": "build",
+      "title": "Build the terrain",
+      "body": [
+        "Click Build in the toolbar.",
+        "Wait until the build is complete.",
+        "The files go into a folder next to your document."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

@@ -1,149 +1,85 @@
-//! Coach marks (plan 4 "Onboarding: three coach marks"): after the user closes the Welcome sheet
-//! for the first time, three small cards point at the node library, the graph and the Build
-//! button. They never block input; Next/Done steps through them, "Skip tips" and Escape end
-//! them. Once ended they are recorded in the prefs (`coach_marks_done`) and do not return.
+//! The first-run offer of the guided tutorial (design C.1, C.6). It replaces the three coach
+//! marks of M1 ("Find a node", "Your graph", "Build"), whose ideas are now steps of the lesson
+//! "First terrain".
+//!
+//! When the user closes the Welcome sheet for the first time, one small card in the bottom-right
+//! corner of the 3D view offers the tutorial: "Start tutorial" starts the first lesson that is
+//! not done, "Not now" and Escape close it. Any answer is remembered (`offer_seen` in the
+//! tutorial progress; the old `coach_marks_done` counts as seen), and Help > Tutorials stays
+//! available. The card never blocks input. Scripts see it as `/panels/welcome/coach` (0 while it
+//! shows, null after), the probe of the coach marks.
 
-use egui::{Context, CornerRadius, Frame, Margin, Pos2, Rect, Stroke};
-use terrane_app_core::action::Action;
-use terrane_app_core::state::AppState;
+use egui::{Context, CornerRadius, Frame, Margin, Pos2, Rect, Stroke, Vec2};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::controls::{Button, ButtonKind};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
 
-/// Prefs key (`prefs.extra`) set once the coach marks were seen.
-pub const PREF_DONE: &str = "coach_marks_done";
+/// The card's title (its HitRegistry label, role popover).
+pub const TITLE: &str = "New to Terrane?";
+/// The button that starts the tutorial (the default button).
+pub const START: &str = "Start tutorial";
+/// The button that closes the offer.
+pub const NOT_NOW: &str = "Not now";
+/// Width of the card in points.
+const WIDTH: f32 = 300.0;
+/// Space between the card and the edge of the 3D view.
+const MARGIN: f32 = 12.0;
+/// Height of the card used for its first placement (it measures itself after one frame).
+const FIRST_HEIGHT: f32 = 110.0;
 
-/// Where a coach mark points.
+/// The user's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Anchor {
-    /// A HitRegistry entry with this label and role.
-    Label(&'static str, HitRole),
-    /// A pane.
-    Pane(&'static str),
+pub enum OfferChoice {
+    Start,
+    NotNow,
 }
 
-/// One coach mark.
-#[derive(Clone, Copy, Debug)]
-pub struct Mark {
-    pub anchor: Anchor,
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-/// The three coach marks.
-pub const MARKS: [Mark; 3] = [
-    Mark {
-        anchor: Anchor::Label("Nodes", HitRole::Tab),
-        title: "Find a node",
-        text: "Type in the search field and press Enter: the node is added after the selected one and wired to it.",
-    },
-    Mark {
-        anchor: Anchor::Pane("editor"),
-        title: "Your graph",
-        text: "Nodes and wires live here. Ctrl 1 and Ctrl 2 switch between Graph and Stack.",
-    },
-    Mark {
-        anchor: Anchor::Label("Build", HitRole::Button),
-        title: "Build",
-        text: "The preview is fast and coarse. Build writes the full-resolution files of a profile.",
-    },
-];
-
-/// True if the coach marks were already seen.
-pub fn done(app: &AppState) -> bool {
-    app.prefs.extra.get(PREF_DONE).and_then(|v| v.as_bool()) == Some(true)
-}
-
-/// The rect of an anchor in the last frame's registry.
-pub fn anchor_rect(reg: &HitRegistry, a: Anchor) -> Option<Rect> {
-    match a {
-        Anchor::Label(l, role) => reg
-            .all_by_label(l)
-            .into_iter()
-            .find(|e| e.role == role || (role == HitRole::Button && e.role == HitRole::Toggle))
-            .map(|e| e.rect),
-        Anchor::Pane(p) => reg.pane(p).map(|e| e.rect),
-    }
-}
-
-/// Where the card goes for an anchor rect inside `screen`: below the anchor when there is room,
-/// else above it; kept on screen.
-pub fn card_pos(anchor: Rect, size: egui::Vec2, screen: Rect) -> Pos2 {
-    let below = anchor.bottom() + 8.0;
-    let y = if below + size.y <= screen.bottom() - 8.0 {
-        below
-    } else {
-        (anchor.top() - 8.0 - size.y).max(screen.top() + 8.0)
-    };
-    let x = anchor.left().clamp(
-        screen.left() + 8.0,
-        (screen.right() - size.x - 8.0).max(screen.left()),
-    );
-    Pos2::new(x, y)
-}
-
-/// The coach marks' state.
+/// The offer card's state.
 #[derive(Debug, Default)]
-pub struct Coach {
-    step: Option<usize>,
+pub struct Offer {
+    shown: bool,
+    height: Option<f32>,
 }
 
-impl Coach {
-    /// The mark shown (0..3), if any.
+impl Offer {
+    /// 0 while the card shows (the probe of the old coach marks), else `None`.
     pub fn step(&self) -> Option<usize> {
-        self.step
+        self.shown.then_some(0)
     }
 
-    /// Start at the first mark unless they were seen.
-    pub fn start(&mut self, app: &AppState) {
-        if !done(app) {
-            self.step = Some(0);
+    pub fn is_shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Show the card, unless the offer was answered before.
+    pub fn start(&mut self, seen: bool) {
+        if !seen {
+            self.shown = true;
         }
     }
 
-    /// End and remember.
-    pub fn finish(&mut self, app: &mut AppState) {
-        self.step = None;
-        let mut p = app.prefs.clone();
-        p.extra
-            .insert(PREF_DONE.into(), serde_json::Value::Bool(true));
-        app.prefs.extra = p.extra.clone();
-        app.queue(Action::SetPrefs(Box::new(p)));
+    /// Hide the card without an answer (the tutorial started from somewhere else).
+    pub fn hide(&mut self) {
+        self.shown = false;
     }
 
-    /// Next mark (or the end).
-    pub fn next(&mut self, app: &mut AppState) {
-        match self.step {
-            Some(i) if i + 1 < MARKS.len() => self.step = Some(i + 1),
-            Some(_) => self.finish(app),
-            None => {}
+    /// Draw the card in the bottom-right corner of `area` (the 3D view); returns the answer.
+    pub fn ui(&mut self, ctx: &Context, area: Rect, minutes: u32) -> Option<OfferChoice> {
+        if !self.shown {
+            return None;
         }
-    }
-
-    /// Draw the current mark.
-    pub fn ui(&mut self, ctx: &Context, app: &mut AppState) {
-        let Some(i) = self.step else {
-            return;
-        };
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.finish(app);
-            return;
+            self.shown = false;
+            return Some(OfferChoice::NotNow);
         }
-        let mark = MARKS[i];
-        let reg = HitRegistry::frame(ctx);
-        let screen = ctx.content_rect();
-        let anchor = anchor_rect(&reg, mark.anchor)
-            .unwrap_or_else(|| Rect::from_center_size(screen.center(), egui::Vec2::ZERO));
-        let size = egui::vec2(280.0, 120.0);
-        let pos = card_pos(anchor, size, screen);
+        let size = Vec2::new(WIDTH, self.height.unwrap_or(FIRST_HEIGHT));
         let t = tokens(ctx);
-        let mut next = false;
-        let mut skip = false;
-        let area = egui::Area::new(egui::Id::unique("terrane-coach-mark"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(pos)
+        let mut choice = None;
+        let shown = egui::Area::new(egui::Id::unique("terrane-tutorial-offer"))
+            .order(egui::Order::Middle)
+            .fixed_pos(corner(area, size))
             .show(ctx, |ui| {
                 Frame::new()
                     .fill(t.card)
@@ -152,51 +88,49 @@ impl Coach {
                     .inner_margin(Margin::same(12))
                     .shadow(ctx.style_of(ctx.theme()).visuals.popup_shadow)
                     .show(ui, |ui| {
-                        ui.set_width(size.x - 24.0);
-                        ui.label(
-                            TextRole::Caption
-                                .rich(&format!("Tip {} of {}", i + 1, MARKS.len()))
-                                .color(t.text_secondary),
-                        );
-                        ui.label(TextRole::Label.rich(mark.title).color(t.text));
-                        ui.add(
-                            egui::Label::new(TextRole::Caption.rich(mark.text).color(t.text))
-                                .wrap(),
-                        );
+                        ui.set_width(WIDTH - 24.0);
+                        ui.label(TextRole::Label.rich(TITLE).color(t.text));
+                        for line in [
+                            "A short tutorial shows the main steps.".to_string(),
+                            format!("It takes about {minutes} minutes."),
+                        ] {
+                            ui.add(
+                                egui::Label::new(TextRole::Caption.rich(&line).color(t.text))
+                                    .wrap(),
+                            );
+                        }
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            let last = i + 1 == MARKS.len();
-                            if ui
-                                .add(Button::new(if last { "Done" } else { "Next" }).dense(true))
-                                .clicked()
-                            {
-                                next = true;
+                        let row = Vec2::new(ui.available_width(), metrics::MIN_TARGET);
+                        let rtl = egui::Layout::right_to_left(egui::Align::Center);
+                        ui.allocate_ui_with_layout(row, rtl, |ui| {
+                            let start = ui.add(Button::primary(START).dense(true));
+                            if start.clicked() {
+                                choice = Some(OfferChoice::Start);
                             }
-                            if !last
-                                && ui
-                                    .add(
-                                        Button::new("Skip tips")
-                                            .dense(true)
-                                            .kind(ButtonKind::Plain),
-                                    )
-                                    .clicked()
-                            {
-                                skip = true;
+                            let later =
+                                ui.add(Button::new(NOT_NOW).dense(true).kind(ButtonKind::Plain));
+                            if later.clicked() {
+                                choice = Some(OfferChoice::NotNow);
                             }
                         });
                     });
             });
-        HitRegistry::register(
-            ctx,
-            HitEntry::new(mark.title, HitRole::Popover, area.response.rect)
-                .with_value(format!("tip {}", i + 1)),
-        );
-        if skip {
-            self.finish(app);
-        } else if next {
-            self.next(app);
+        let rect = shown.response.rect;
+        self.height = Some(rect.height());
+        HitRegistry::register(ctx, HitEntry::new(TITLE, HitRole::Popover, rect));
+        if choice.is_some() {
+            self.shown = false;
         }
+        choice
     }
+}
+
+/// The top-left corner of a card of `size` in the bottom-right corner of `area`.
+pub fn corner(area: Rect, size: Vec2) -> Pos2 {
+    Pos2::new(
+        (area.right() - MARGIN - size.x).max(area.left()),
+        (area.bottom() - MARGIN - size.y).max(area.top()),
+    )
 }
 
 #[cfg(test)]
@@ -204,39 +138,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn marks_step_and_are_remembered() {
-        let mut app = AppState::default();
-        assert!(!done(&app));
-        let mut c = Coach::default();
-        c.start(&app);
-        assert_eq!(c.step(), Some(0));
-        c.next(&mut app);
-        c.next(&mut app);
-        assert_eq!(c.step(), Some(2));
-        c.next(&mut app);
-        assert_eq!(c.step(), None);
-        assert!(done(&app));
-        assert_eq!(app.queued(), 1, "the prefs are saved");
-        c.next(&mut app);
-        c.start(&app);
-        assert_eq!(c.step(), None, "seen marks do not return");
+    fn the_offer_shows_once_until_answered() {
+        let mut o = Offer::default();
+        assert_eq!(o.step(), None);
+        o.start(true);
+        assert_eq!(o.step(), None, "answered before: not shown");
+        o.start(false);
+        assert_eq!(o.step(), Some(0));
+        o.hide();
+        assert!(!o.is_shown());
     }
 
     #[test]
-    fn cards_stay_on_screen() {
-        let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(1100.0, 700.0));
-        let size = egui::vec2(280.0, 120.0);
-        let a = Rect::from_min_size(Pos2::new(10.0, 80.0), egui::vec2(60.0, 24.0));
-        assert_eq!(card_pos(a, size, screen), Pos2::new(10.0, 112.0));
-        let low = Rect::from_min_size(Pos2::new(1000.0, 650.0), egui::vec2(60.0, 24.0));
-        let p = card_pos(low, size, screen);
-        assert_eq!(p, Pos2::new(812.0, 522.0));
-        let reg = HitRegistry::from_entries(vec![
-            HitEntry::new("Build", HitRole::Toggle, a),
-            HitEntry::new("editor", HitRole::Pane, low).with_pane("editor"),
-        ]);
-        assert_eq!(anchor_rect(&reg, MARKS[2].anchor), Some(a));
-        assert_eq!(anchor_rect(&reg, MARKS[1].anchor), Some(low));
-        assert_eq!(anchor_rect(&reg, MARKS[0].anchor), None);
+    fn the_card_sits_in_the_bottom_right_corner() {
+        let area = Rect::from_min_size(Pos2::new(240.0, 76.0), Vec2::new(1060.0, 518.0));
+        let p = corner(area, Vec2::new(300.0, 110.0));
+        assert_eq!(p, Pos2::new(988.0, 472.0));
+        let tiny = Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 50.0));
+        assert_eq!(corner(tiny, Vec2::new(300.0, 110.0)), Pos2::ZERO);
+    }
+
+    #[test]
+    fn the_offer_draws_its_buttons_and_closes_on_an_answer() {
+        let ctx = Context::default();
+        let mut o = Offer::default();
+        o.start(false);
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            assert_eq!(o.ui(ui.ctx(), area, 7), None);
+        });
+        out.textures_delta.clear();
+        let reg = HitRegistry::frame(&ctx);
+        assert!(reg.by_label(TITLE).is_some());
+        let start = reg.by_label(START).expect("start button");
+        assert!(start.rect.height() >= metrics::MIN_TARGET);
+        assert!(reg.by_label(NOT_NOW).is_some());
+        let esc = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut answer = None;
+        let mut out = ctx.run_ui(esc, |ui| answer = o.ui(ui.ctx(), area, 7));
+        out.textures_delta.clear();
+        assert_eq!(answer, Some(OfferChoice::NotNow));
+        assert!(!o.is_shown());
     }
 }
