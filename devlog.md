@@ -145,6 +145,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-24
 
+- **10:39** `56aea04` M4 finish: names approved, plan and README M4 Done, report and devlog closing (9 files)
+  - Names: every M4 row of docs/names.md is approved (acbdac2 set the last two); cargo xtask names --strict and the strict names test (12 passed) pass. PLAN.md, plan.json (planMarkdown in sync) and plan.html: M4 built and merged by PRs #9 to #17, report docs/dev/m4-report.md, each M4 package done with its state note (partials: Q1b 8K budget check failed, Q2 no complete 256K build, X1 Output preset cam
+- **07:55** `acbdac2` M4 finish: fix proposed name rows without a target (2 files)
+  - The names test proposed_option_rows_have_a_target failed: the rows "Tutorial review fixes (new)" and "Generate heightmap, review fixes (new)" were proposed and had no entry in OPTION_TARGETS. Add both rows as app labels. Set their status to approved: the user's approval of the M4 fix rounds covers them (docs/dev/m4/names-approval.md).
 - **04:51** `c3a33ad` M4 guide: Generate heightmap, review fixes (29 files)
   - High severity first: - Save as heightmap round trip: the PNG gets a world sidecar (<file>.png.json: min, max, px_m) that probe_file reads, so a saved heightmap imports again with the same world, Low and High for any world size and shape (pixel 8 m, doubled until the long edge fits 4096 px; within one pixel when the depth is not whole pixels). - Replace an Import node: only an Import node, only one
 - **04:19** `f2b1b90` M4 guide: final proof sheet, lesson 2 video and README (3 files)
