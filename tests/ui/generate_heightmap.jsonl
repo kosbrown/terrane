@@ -17,9 +17,9 @@
 {"click": {"label": "Generate heightmap", "role": "button"}}
 {"wait": {"until": {"state": "/panels/generate/sheet", "eq": true}}, "timeout": 10}
 {"wait": {"until": {"label": "Generate heightmap", "role": "sheet"}}, "timeout": 10}
-{"assert": {"all": [{"state": "/panels/generate/target", "eq": "new"}, {"state": "/panels/generate/kind", "eq": "hills"}, {"state": "/panels/generate/size/0", "eq": 8192.0}, {"state": "/panels/generate/high", "eq": 800.0}, {"state": "/panels/generate/seed", "eq": 1}, {"label": "Mountains", "role": "segment"}, {"label": "Island", "role": "segment"}, {"label": "Width", "role": "number_field"}, {"label": "Seed", "role": "number_field"}, {"label": "New seed", "role": "button"}, {"label": "Generate", "role": "button"}]}}
+{"assert": {"all": [{"state": "/panels/generate/target", "eq": "new"}, {"state": "/panels/generate/kind", "eq": "hills"}, {"state": "/panels/generate/size/0", "eq": 8192.0}, {"state": "/panels/generate/high", "eq": 800.0}, {"state": "/panels/generate/seed", "eq": 1}, {"label": "Mountains", "role": "thumbnail"}, {"label": "Island", "role": "thumbnail"}, {"label": "Width", "role": "number_field"}, {"label": "Seed", "role": "number_field"}, {"label": "New seed", "role": "button"}, {"label": "Generate", "role": "button"}]}}
 {"caption": "Mountains with a new seed", "seconds": 2}
-{"click": {"label": "Mountains", "role": "segment"}}
+{"click": {"label": "Mountains", "role": "thumbnail"}}
 {"click": {"label": "New seed", "role": "button"}}
 {"wait": {"until": {"all": [{"state": "/panels/generate/kind", "eq": "mountains"}, {"state": "/panels/generate/seed", "eq": 22465}]}}, "timeout": 10}
 {"wait": {"until": {"state": "/panels/generate/thumb", "eq": "ready"}}, "timeout": 300}
