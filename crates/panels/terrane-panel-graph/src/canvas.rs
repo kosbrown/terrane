@@ -7,6 +7,11 @@
 //! and [`crate::note`]). **Card preview** shows a picture of the node's output in its card
 //! (HL19, [`crate::card_preview`]); such a card is taller, everywhere its rectangle is used.
 //!
+//! The graph hints of Guide 2 ([`crate::hints`]; Help > Graph hints) add a Start here card on an
+//! empty graph, "Connect to:" in port tooltips, Add next chips under a selected card (also an
+//! Add next submenu of the card menu) and the common chains first in the quick-add list of a
+//! dropped wire.
+//!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
 //! node (else the selection, else its centre), and the status bar shows a notice (posted as a
@@ -28,6 +33,7 @@ use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::edits::{FrameDoc, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
@@ -38,12 +44,13 @@ use terrane_ui_kit::fonts::{self, TextRole, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
-use terrane_ui_kit::widgets::context_menu::context_menu;
+use terrane_ui_kit::widgets::context_menu::{context_menu, keyboard_requested};
 use terrane_ui_kit::widgets::popup_menu::MenuItem;
 
 use crate::card_preview::{self, CardPreviews, PreviewMode};
 use crate::card_timing::{self, CardTiming};
 use crate::frames;
+use crate::hints::{self, NextChip, StartPick};
 use crate::model::{self, PortShape, Side};
 use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
@@ -179,6 +186,16 @@ pub struct GraphPanel {
     stats: DrawStats,
     message: Option<String>,
     gestures: u64,
+    /// What the graph hints showed in the last frame (probe `/panels/graph/hints`).
+    hints: HintsShown,
+}
+
+/// What the graph hints showed in a frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct HintsShown {
+    start_card: bool,
+    chips: Vec<&'static str>,
+    tooltip: Option<String>,
 }
 
 impl Default for GraphPanel {
@@ -206,6 +223,7 @@ impl GraphPanel {
             stats: DrawStats::default(),
             message: None,
             gestures: 0,
+            hints: HintsShown::default(),
         }
     }
 
@@ -273,6 +291,7 @@ impl GraphPanel {
         self.refresh_issues(app, &reg);
         self.input(ui, rect, &resp, app, &reg);
         self.paint(ui, rect, app, &reg);
+        self.hints_ui(ui, rect, app, &reg);
         self.tooltip(rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
         self.quick_add_ui(ui, app, &reg);
@@ -955,7 +974,15 @@ impl GraphPanel {
                             Side::Out => Pending::FromOutput(anchor),
                             Side::In => Pending::FromInput(anchor),
                         };
+                        let first = if app.prefs.ui.graph_hints {
+                            hints::suggested_types(&g, reg, Chains::builtin(), &pending)
+                        } else {
+                            Vec::new()
+                        };
                         self.open_quick_add(rect, end, pending);
+                        if let Some(qa) = &mut self.quick_add {
+                            qa.first = first;
+                        }
                     }
                 }
                 return;
@@ -992,22 +1019,16 @@ impl GraphPanel {
                 }
             }
             quick_add::Outcome::Pick(type_id) => {
-                match ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending) {
-                    Ok(plan) => {
-                        let sel = plan.select.clone();
-                        app.history.seal();
-                        app.queue(Action::Apply(plan.into_tx()));
-                        app.queue(Action::Select(sel));
-                        app.prefs.push_recent_node(type_id);
-                    }
-                    Err(e) => self.refuse(app, &e),
-                }
+                let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending);
+                self.apply_add(app, plan, type_id);
             }
         }
     }
 
-    /// Tooltips: a port says its kind and direction, a node its status and any problem.
-    fn tooltip(&self, rect: Rect, resp: &egui::Response, app: &AppState) {
+    /// Tooltips: a port says its kind and direction (and, with the graph hints on, the nodes it
+    /// usually connects to), a node its status and any problem.
+    fn tooltip(&mut self, rect: Rect, resp: &egui::Response, app: &AppState) {
+        self.hints.tooltip = None;
         if !matches!(self.gesture, Gesture::None) || self.quick_add.is_some() {
             return;
         }
@@ -1019,15 +1040,14 @@ impl GraphPanel {
                 port,
                 kind,
             } => {
-                let spec = ops::spec_of(&app.doc.project.graph, app.registry(), node);
-                let label = spec
-                    .and_then(|s| model::port(s, side, port))
-                    .map_or(port, |(_, i)| i.label);
-                let dir = match side {
-                    Side::In => "input",
-                    Side::Out => "output",
-                };
-                format!("{label}: {} {dir}", model::kind_word(kind))
+                let reg = app.registry();
+                let tip = ops::spec_of(&app.doc.project.graph, reg, node).and_then(|s| {
+                    let on = app.prefs.ui.graph_hints;
+                    hints::port_tooltip(reg, Chains::builtin(), s, side, port, on)
+                });
+                let text = tip.unwrap_or_else(|| format!("{port}: {}", model::kind_word(kind)));
+                self.hints.tooltip = Some(text.clone());
+                text
             }
             Hit::Node(n) => {
                 let status = app.bridge.node_status(n);
@@ -1067,6 +1087,110 @@ impl GraphPanel {
         let _ = resp.clone().on_hover_text_at_pointer(text);
     }
 
+    // ---- graph hints
+
+    /// The Start here card on an empty graph and the Add next chips under the selected card,
+    /// while the graph hints are on and no gesture, pop-up or field is open.
+    fn hints_ui(&mut self, ui: &Ui, rect: Rect, app: &mut AppState, reg: &Registry) {
+        self.hints.start_card = false;
+        self.hints.chips.clear();
+        let busy = !matches!(self.gesture, Gesture::None)
+            || self.quick_add.is_some()
+            || self.note_editor.is_some()
+            || self.renaming.is_some();
+        if !app.prefs.ui.graph_hints || busy {
+            return;
+        }
+        let g = &app.doc.project.graph;
+        if g.nodes.is_empty() {
+            self.hints.start_card = true;
+            match hints::start_card(ui, rect, reg) {
+                Some(StartPick::Add(type_id)) => self.add_first(app, reg, rect, type_id),
+                Some(StartPick::Lesson) => app.queue(Action::StartLesson {
+                    lesson: hints::START_LESSON.into(),
+                    from_start: false,
+                }),
+                None => {}
+            }
+            return;
+        }
+        let sel = app.selection.nodes();
+        let (1, Some(&n)) = (sel.len(), sel.iter().next()) else {
+            return;
+        };
+        if !self.view.show_text() {
+            return;
+        }
+        let chips = hints::next_chips(g, reg, Chains::builtin(), n);
+        let Some(node) = g.nodes.get(&n).filter(|_| !chips.is_empty()) else {
+            return;
+        };
+        let card = self
+            .previews
+            .modes()
+            .card_rect(n, node, reg.spec(&node.type_id));
+        let Some(at) = hints::chip_anchor(rect, self.view.rect_to_screen(rect, card)) else {
+            return;
+        };
+        self.hints.chips = chips.iter().map(|c| c.type_id).collect();
+        if let Some(i) = hints::chip_row(ui, rect, at, &chips) {
+            self.add_next(app, reg, rect, n, &chips[i]);
+        }
+    }
+
+    /// Add the first node of an empty graph in the middle of the view (one undo step).
+    fn add_first(&mut self, app: &mut AppState, reg: &Registry, rect: Rect, type_id: &str) {
+        let size = model::card_size(reg.spec(type_id));
+        let c = self.view.to_canvas(rect, rect.center());
+        let pos = [c[0] - size[0] / 2.0, c[1] - size[1] / 2.0];
+        let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, pos, &Pending::None);
+        self.apply_add(app, plan, type_id);
+    }
+
+    /// Add the node of an Add next chip right of `n` and wire it (one undo step); pan the view
+    /// so the new card and its own chips are in view.
+    fn add_next(
+        &mut self,
+        app: &mut AppState,
+        reg: &Registry,
+        rect: Rect,
+        n: NodeId,
+        chip: &NextChip,
+    ) {
+        let g = &app.doc.project.graph;
+        let pos = hints::next_pos(g, reg, n);
+        let plan = ops::plan_add_to(g, reg, chip.type_id, pos, &chip.from, chip.to_port);
+        if self.apply_add(app, plan, chip.type_id) {
+            let size = model::card_size(reg.spec(chip.type_id));
+            let chips_h = hints::TARGET_H / self.view.zoom;
+            let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1] + chips_h];
+            self.view.reveal(rect, card);
+        }
+    }
+
+    /// Commit a plan that adds a node, and select the node; false when the plan was refused.
+    fn apply_add(
+        &mut self,
+        app: &mut AppState,
+        plan: Result<ops::Plan, String>,
+        type_id: &str,
+    ) -> bool {
+        match plan {
+            Ok(plan) => {
+                let sel = plan.select.clone();
+                app.history.seal();
+                app.queue(Action::Apply(plan.into_tx()));
+                app.queue(Action::Select(sel));
+                app.prefs.push_recent_node(type_id);
+                true
+            }
+            Err(e) => {
+                self.refuse(app, &e);
+                false
+            }
+        }
+    }
+
     // ---- context menus
 
     fn context_menu(
@@ -1077,10 +1201,17 @@ impl GraphPanel {
         app: &mut AppState,
         reg: &Registry,
     ) {
+        // the Menu key or Shift+F10 opens the card menu of the selected node
+        if keyboard_requested(ui, resp)
+            && let Some(n) = app.selection.primary()
+        {
+            self.menu = Some(Hit::Node(n));
+        }
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
-        let state = self.menu_state(&target, app);
-        let clicked = context_menu(ui, resp, |m| fill_menu(m, &target, &state));
-        let Some(label) = clicked else {
+        let state = self.menu_state(&target, app, reg);
+        let mut sub = None;
+        let clicked = context_menu(ui, resp, |m| fill_menu(m, &target, &state, &mut sub));
+        let Some(label) = clicked.or(sub) else {
             return;
         };
         let at = resp
@@ -1092,7 +1223,7 @@ impl GraphPanel {
     }
 
     /// What the context menu of `target` shows enabled or checked.
-    fn menu_state(&self, target: &Hit, app: &AppState) -> MenuState {
+    fn menu_state(&self, target: &Hit, app: &AppState, reg: &Registry) -> MenuState {
         let node = match target {
             Hit::Node(n) | Hit::Port { node: n, .. } => Some(*n),
             _ => None,
@@ -1105,6 +1236,12 @@ impl GraphPanel {
                 .is_some_and(|d| d.note.is_some()),
             can_paste_params: self.params_clip.is_some(),
             preview_mode: node.and_then(|n| self.previews.modes().get(n)),
+            next: match node {
+                Some(n) if app.prefs.ui.graph_hints => {
+                    hints::next_chips(&app.doc.project.graph, reg, Chains::builtin(), n)
+                }
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -1163,6 +1300,15 @@ impl GraphPanel {
                 if PreviewMode::from_label(l).is_some() =>
             {
                 self.set_card_preview(app, *n, PreviewMode::from_label(l));
+            }
+            (l, Hit::Node(n) | Hit::Port { node: n, .. }) if l.starts_with(hints::ADD_NEXT) => {
+                let g = &app.doc.project.graph;
+                if let Some(c) = hints::next_chips(g, reg, Chains::builtin(), *n)
+                    .into_iter()
+                    .find(|c| c.name() == l)
+                {
+                    self.add_next(app, reg, rect, *n, &c);
+                }
             }
             ("Reset", _) => app.queue(Action::ResetParams),
             ("Help", _) => app.queue(Action::NodeHelp),
@@ -1476,7 +1622,8 @@ impl GraphPanel {
             }
             _ => {}
         }
-        self.paint_overlay(&painter, rect, &t, g.nodes.len());
+        let empty_text = !app.prefs.ui.graph_hints;
+        self.paint_overlay(&painter, rect, &t, g.nodes.len(), empty_text);
         self.stats = stats;
     }
 
@@ -1912,7 +2059,16 @@ impl GraphPanel {
         }
     }
 
-    fn paint_overlay(&self, painter: &egui::Painter, rect: Rect, t: &Tokens, nodes: usize) {
+    /// The node count, the zoom and the port legend; on an empty graph without the Start here
+    /// card (`empty_text`), the line that says how to add a node.
+    fn paint_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        t: &Tokens,
+        nodes: usize,
+        empty_text: bool,
+    ) {
         // top right: count and zoom (plan 4: "7 nodes · Zoom 100 %")
         let s = format!(
             "{nodes} node{} \u{b7} Zoom {} %",
@@ -1958,7 +2114,7 @@ impl GraphPanel {
             painter.galley(pos2(x + 12.0, y - g.size().y / 2.0), g, t.text_secondary);
             x += w + 24.0;
         }
-        if self.quick_add.is_none() && nodes == 0 {
+        if empty_text && self.quick_add.is_none() && nodes == 0 {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -2014,6 +2170,12 @@ impl GraphPanel {
             "notes": notes,
             "selected_params": selected_params,
             "card_previews": self.previews.probe(),
+            "hints": {
+                "on": cx.app.prefs.ui.graph_hints,
+                "start_card": self.hints.start_card,
+                "chips": self.hints.chips,
+                "tooltip": self.hints.tooltip,
+            },
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -2063,16 +2225,20 @@ struct MenuState {
     has_note: bool,
     can_paste_params: bool,
     preview_mode: Option<PreviewMode>,
+    /// The Add next entries of the graph hints for the menu's node.
+    next: Vec<NextChip>,
 }
 
-/// The items of the context menu of `target`.
+/// The items of the context menu of `target`; an item of a submenu that is clicked is put in
+/// `sub`.
 fn fill_menu(
     m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>,
     target: &Hit,
     state: &MenuState,
+    sub: &mut Option<String>,
 ) {
     match target {
-        Hit::Node(_) | Hit::Port { .. } => node_menu(m, state),
+        Hit::Node(_) | Hit::Port { .. } => node_menu(m, state, sub),
         Hit::Wire(_) => {
             m.item("Insert Node", None);
             m.destructive("Delete", Some("Delete"));
@@ -2098,8 +2264,33 @@ fn fill_menu(
     }
 }
 
-/// The items of a node's context menu.
-fn node_menu(m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>, state: &MenuState) {
+/// The items of a node's context menu; a clicked Add next entry is put in `sub`.
+fn node_menu(
+    m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>,
+    state: &MenuState,
+    sub: &mut Option<String>,
+) {
+    if !state.next.is_empty() {
+        let r = m.ui().menu_button(hints::ADD_NEXT_MENU, |ui| {
+            for c in &state.next {
+                let r = ui.add(MenuItem::new(c.label));
+                HitRegistry::register(
+                    ui.ctx(),
+                    HitEntry::from_response(c.name(), HitRole::MenuItem, &r).with_value(c.type_id),
+                );
+                if r.clicked() {
+                    *sub = Some(c.name());
+                    ui.close();
+                }
+            }
+        });
+        let ctx = m.ui().ctx().clone();
+        HitRegistry::register(
+            &ctx,
+            HitEntry::from_response(hints::ADD_NEXT_MENU, HitRole::MenuItem, &r.response),
+        );
+        m.separator();
+    }
     m.item("View", Some("Double-click"));
     m.item("Pin", Some("Ctrl+P"));
     m.item("Bypass", Some("Ctrl+E"));

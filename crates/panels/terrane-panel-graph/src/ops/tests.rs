@@ -312,6 +312,29 @@ fn quick_add_wires_the_new_node_and_selects_it() {
 }
 
 #[test]
+fn add_to_wires_the_named_input_in_one_step() {
+    let r = registry();
+    let mut g = GraphDoc::new();
+    let a = add(&mut g, "t.mask", [0.0, 0.0]);
+    let from = PortRef::new(a, "mask");
+    // the chain names the mask input, not the primary input that plan_add would pick
+    let p = plan_add_to(&g, &r, "t.chain", [240.0, 0.0], &from, "fx.mask").unwrap();
+    assert_eq!(p.label, "Add Chain");
+    apply(&mut g, &p);
+    let n = p.select[0];
+    assert_eq!(g.nodes[&n].pos, [240.0, 0.0]);
+    let inc = g.incoming(n);
+    assert_eq!(inc.len(), 1);
+    assert_eq!(inc[0].to.port, "fx.mask");
+    assert_eq!(inc[0].from, from);
+    // an unknown input, an unknown type and a kind without a Convert node are refused
+    assert!(plan_add_to(&g, &r, "t.chain", [0.0, 0.0], &from, "nope").is_err());
+    assert!(plan_add_to(&g, &r, "nope.none", [0.0, 0.0], &from, "height").is_err());
+    let h = PortRef::new(add(&mut g, "t.source", [0.0, 240.0]), "height");
+    assert!(plan_add_to(&g, &r, "t.color", [0.0, 0.0], &h, "color").is_err());
+}
+
+#[test]
 fn quick_add_from_a_mask_into_a_colour_node_goes_through_convert() {
     let r = registry();
     let mut g = GraphDoc::new();

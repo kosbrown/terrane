@@ -130,6 +130,27 @@ impl View {
         Framed::Larger
     }
 
+    /// Pan as little as possible so the canvas rectangle `r` is in the view of `rect` with
+    /// [`FRAME_MARGIN`]; on an axis where `r` is larger than the view, its start is shown. The
+    /// zoom does not change.
+    pub fn reveal(&mut self, rect: Rect, r: [f32; 4]) {
+        let m = FRAME_MARGIN / self.zoom;
+        let v = self.visible(rect);
+        let mut shift = [0.0f32; 2];
+        for (i, s) in shift.iter_mut().enumerate() {
+            let (lo, hi) = (r[i] - m, r[i + 2] + m);
+            let (vlo, vhi) = (v[i], v[i + 2]);
+            *s = if lo < vlo || hi - lo > vhi - vlo {
+                lo - vlo
+            } else if hi > vhi {
+                hi - vhi
+            } else {
+                0.0
+            };
+        }
+        self.pan += vec2(shift[0], shift[1]);
+    }
+
     /// True if the canvas rectangle `r` is entirely inside the view of `rect`.
     pub fn contains(&self, rect: Rect, r: [f32; 4]) -> bool {
         let v = self.visible(rect);
@@ -216,6 +237,30 @@ mod tests {
         assert_eq!(r.min, rect().min);
         let vis = v.visible(rect());
         assert_eq!(vis, [10.0, -20.0, 1610.0, 780.0]);
+    }
+
+    #[test]
+    fn reveal_pans_as_little_as_possible() {
+        // the view shows canvas [0, 0] .. [800, 400] at 100 %
+        let mut v = View {
+            pan: vec2(0.0, 0.0),
+            zoom: 1.0,
+        };
+        v.reveal(rect(), [100.0, 100.0, 300.0, 200.0]);
+        assert_eq!(v.pan, vec2(0.0, 0.0), "already in view");
+        v.reveal(rect(), [700.0, 300.0, 900.0, 420.0]);
+        assert_eq!(
+            v.pan,
+            vec2(900.0 + FRAME_MARGIN - 800.0, 420.0 + FRAME_MARGIN - 400.0)
+        );
+        assert!(v.contains(rect(), [700.0, 300.0, 900.0, 420.0]));
+        v.reveal(rect(), [-100.0, 0.0, 0.0, 900.0]);
+        assert_eq!(
+            v.pan,
+            vec2(-100.0 - FRAME_MARGIN, -FRAME_MARGIN),
+            "taller than the view: its top is shown"
+        );
+        assert_eq!(v.zoom, 1.0);
     }
 
     #[test]
