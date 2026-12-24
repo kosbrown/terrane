@@ -529,3 +529,30 @@ fn the_same_document_opened_again_is_framed_and_a_rename_keeps_the_view() {
     }
     assert_ne!(state_json(&mut c, false)["panels"]["graph"]["zoom"], zoomed);
 }
+
+#[test]
+fn a_double_click_right_after_one_on_another_card_views_that_card() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        let a = add(g, "t.chain", [0.0, 0.0]);
+        let b = add(g, "t.chain", [260.0, 0.0]);
+        wire(g, a, "height", b, "height");
+    });
+    // the first click on the second card comes soon after the double-click on the first, so
+    // egui counts the second double-click as a triple click
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"node": 0, "uv": [0.5, 0.06]}, "count": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"frames": 3}}
+"#,
+    );
+    assert_eq!(
+        c.app().viewed.as_ref().map(|p| p.node),
+        Some(NodeId(1)),
+        "the second card is viewed"
+    );
+}

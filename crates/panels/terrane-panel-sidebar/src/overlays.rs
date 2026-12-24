@@ -49,7 +49,7 @@ impl Overlays {
         opener.poll(cx.app);
         opener.ui(ctx, cx.app);
         let loading = opener.busy();
-        let opened = opener.opened.clone();
+        let opened = opener.current(cx.app);
         cx.ext.insert(opener);
         // files over the window, files dropped
         let (hovered, dropped): (Vec<PathBuf>, Vec<PathBuf>) = ctx.input(|i| {

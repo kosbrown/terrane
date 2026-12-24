@@ -639,11 +639,14 @@ impl GraphPanel {
                 }
             }
         }
-        if resp.double_clicked()
+        // egui counts a click soon after a double-click as a triple click (a double-click on
+        // one card right after one on another, without the clicks being on the same spot):
+        // it views the card all the same. A double-click near a port is on its card too.
+        if (resp.double_clicked() || resp.triple_clicked())
             && let Some(p) = resp.interact_pointer_pos()
         {
             match self.hit(rect, app, p) {
-                Hit::Node(n) => app.queue(Action::ViewNode(n)),
+                Hit::Node(n) | Hit::Port { node: n, .. } => app.queue(Action::ViewNode(n)),
                 Hit::FrameTitle(id) => {
                     let title = frames::load(&app.doc.project)
                         .into_iter()

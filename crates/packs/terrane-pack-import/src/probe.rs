@@ -4,10 +4,15 @@
 //! document's world size and height range and to show the file line of "Import settings".
 //!
 //! An image is decoded with the same readers the node uses, so the facts never disagree with
-//! what the node will read. A mesh is only checked to exist: its size comes from the world.
+//! what the node will read. A PNG, the usual 16-bit height image, is an exception: its header
+//! gives the size and the bit depth, and integer samples need no range, so the probe does not
+//! decode the whole image a second time next to the node's own decode (a PNG whose header
+//! cannot be read goes through the full reader, for its error message). A mesh is only checked
+//! to exist: its size comes from the world.
 
 use std::path::Path;
 
+use terrane_core::io::common::MAX_IMPORT_PX;
 use terrane_core::io::image_in::{ChannelSel, SampleType, read_image, svg_size};
 use terrane_core::io::raw::{RawFormat, read_raw};
 
@@ -101,7 +106,7 @@ pub fn probe_file(path: &Path) -> Result<FileFacts, String> {
         }),
         FileKind::Svg => probe_svg(path),
         FileKind::Image if is_raw(path) => probe_raw(path),
-        FileKind::Image => probe_image(path),
+        FileKind::Image => probe_png_header(path).map_or_else(|| probe_image(path), Ok),
     }
 }
 
@@ -141,6 +146,40 @@ fn probe_raw(path: &Path) -> Result<FileFacts, String> {
         bits: Some(bits),
         float_range_m,
         sidecar,
+    })
+}
+
+/// The facts of a PNG from its header alone; `None` for another format, a header that cannot be
+/// read or an image larger than the readers take.
+fn probe_png_header(path: &Path) -> Option<FileFacts> {
+    let is_png = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+    if !is_png {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .ok()?;
+    let info = reader.info();
+    let (w, h) = (info.width, info.height);
+    if w == 0 || h == 0 || w > MAX_IMPORT_PX || h > MAX_IMPORT_PX {
+        return None;
+    }
+    // palette and low bit depths are expanded to 8 bits by the reader
+    let bits = if info.bit_depth == png::BitDepth::Sixteen {
+        16
+    } else {
+        8
+    };
+    Some(FileFacts {
+        kind: FileKind::Image,
+        size_px: [w, h],
+        bits: Some(bits),
+        float_range_m: None,
+        sidecar: None,
     })
 }
 
@@ -212,6 +251,15 @@ mod tests {
         let f = probe_file(&sixteen).unwrap();
         assert_eq!((f.size_px, f.bits), ([16, 16], Some(16)));
         assert!(!f.is_eight_bit());
+        // the header probe agrees with the full reader
+        for path in [&eight, &sixteen] {
+            assert_eq!(probe_png_header(path), probe_image(path).ok());
+        }
+        // a PNG cut after its header: the header gives the facts, the node reports the rest
+        let bytes = std::fs::read(&sixteen).unwrap();
+        let cut = d.path().join("cut.png");
+        std::fs::write(&cut, &bytes[..60]).unwrap();
+        assert_eq!(probe_file(&cut).map(|f| f.size_px), Ok([16, 16]));
     }
 
     #[test]

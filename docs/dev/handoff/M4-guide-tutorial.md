@@ -88,3 +88,72 @@ Tutorial lessons, Tutorial entry points, Add Camera View); the user approves the
   step changes must wait a few frames (the card grows with the step).
 - `tests/ui/viewport_underside.jsonl` now clicks "Not now" in place of "Skip tips" (not rerun
   here: it needs the GPU viewport run of its own package).
+
+## 6. Review fixes ("M4 guide: review fixes")
+
+Three reviewers ran the lessons in tier B. What changed:
+
+- **"Change a value" steps passed with no change** (all three lessons). The facts carried only
+  the current step's parameters; a step that moved on by itself handed its facts to the next
+  step as the baseline, so the next step's parameter went from "missing" to a value and counted
+  as a change. `FactsBuilder::build` now takes the lesson and carries the parameters of every
+  step; the engine also takes a new baseline when the facts watch other parameters than the
+  baseline (no missing value is ever a change). Tests: `engine::a_change_step_after_an_
+  automatic_advance_waits_for_a_real_change`, `tutorial_facts::the_facts_of_any_step_carry_the_
+  params_of_the_later_steps`; every lesson script now waits 150 frames on such a step and checks
+  that it is not met.
+- **Double-click on an Output card** (lesson 1 step 7). Cause: egui counts a click within 0.3 s
+  of a double-click on another card as a triple click, so the second double-click never came as
+  one. The graph views the card on a double or triple click, also near a port. Test
+  `graph_panel::a_double_click_right_after_one_on_another_card_views_that_card` (fails without
+  the fix). The lesson 1 script no longer calls `graph.view_node`.
+- **Import browser footer**: the file type has its own row; "Show hidden files" sits left of the
+  buttons. Test `file_browser::the_footer_controls_do_not_overlap_...`. Save focuses the name
+  field with the name before the extension selected, and Enter in it saves.
+- **Resume of "First terrain"**: the card knows the template of the open document
+  (`Opener::current`: the template only while its document is still open) and uses it for the
+  resume facts. The lesson 1 script closes the card at step 5 and resumes at step 5.
+- **Save step**: new condition kind `document_saved` (the document is in a file with no unsaved
+  changes); Save with a path logs `file.save`, so `action_ran file.save_to` was not reached.
+- **Back** goes to the nearest earlier step whose `skip_if` does not hold; with none, Back does
+  nothing (no save, no announcement).
+- **Progress version**: a place saved by another `version` of a lesson starts it again; a done
+  lesson stays done. Lesson 2 is version 2 (its size and save steps changed).
+- **Repaint**: the card asks for frames only for the pulse, the automatic advance
+  (`Engine::advance_in`) and a 0.5 s poll while a lesson waits; the probes are cloned only to
+  start a lesson.
+- **Keyboard**: Escape uses the focus of the last frame (egui drops the focus on Escape before
+  widgets run). The card is a stop of the F6 cycle between the inspector and the sidebar (probe
+  `card_stop`). Next, Skip and Back pressed from the keyboard keep the focus on the card's main
+  button. The offer gives "Start tutorial" the focus when it appears (so Tab stays in it and
+  does not reach the graph's quick add), takes Escape only with that focus, and is an AccessKit
+  group with a polite live region. Test `tutorial_ui::the_offer_and_the_card_work_from_the_
+  keyboard`. The lessons name the keyboard ways that exist (number keys, Alt+2, Alt+3) and say
+  "Without a mouse, select Skip step." where there is none (zoom).
+- **Import flow**: one import at a time (a request while the browser, a sheet or a read is open
+  gets the toast "Finish the open import first."); an add waits until no action is queued before
+  it, so its planned node ids stay free. Adding a file with a world sidecar keeps its metres.
+  The probe reads a PNG's header only. `FactsCache` checks a known file's time and length every
+  2 s and reads it again when they changed (errors included).
+- **Lesson 2**: Pixel size in place of Width (Width alone stretched the terrain); the chip steps
+  pass when their node exists (clicking ahead no longer gets stuck); the blur step says that
+  Refine shows with the Import node selected; the colour step says to press F on the graph.
+- **Lesson 3**: Add Camera View keeps the 3D view on the coloured terrain it showed; the last
+  step is "Find your picture" ("Wait until the render is complete.").
+- **Layout**: the card and the offer keep clear of the 3D view's tool bar and caption line
+  (`BOTTOM_RESERVE`); the arrow is drawn only to targets in the 3D view; the Tutorials window
+  wraps a lesson's summary left of its button.
+- **Scripts**: every wait for the next step has a 60 s timeout (a loaded tier B ran at 6 frames
+  per second, and the 1 s advance takes 60 script frames).
+- **ASD-STE100**: one instruction per sentence, no "look around", no "Well done", quotes around
+  text to type, no vague "Stop at a good angle".
+
+Not done here (other agents' uncommitted work in the same files): the Generate heightmap
+workflow's lesson 2 sentences "Select your height image and click Import." and "Select a kind
+and click Generate, or click Use the sample image." have two instructions each; the ask sheet
+can focus "New document" once its `Sheet::focus_default` is committed (its comment now says
+that Enter on the first focus cancels). Lesson 2 does not show Undo of a chip, Thermal Erosion
+or "Add to this document". The 1 s automatic advance that once stayed at "Done" was not
+reproduced; the card now asks for a frame at the moment of the advance. The grey first view of
+an imported starter (the colour layer arrives a little after the height) is the viewport's
+order of work, not the tutorial's; the starter's Palette Map and colour Output are there.

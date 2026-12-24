@@ -6,6 +6,12 @@
 //! document is not empty). Afterwards the Import node is selected, its "Import settings" are
 //! outlined, and the viewport shows the height Output with the Color layer on, framed.
 //!
+//! One import at a time: a request (the command, a drop, the script action) that comes while the
+//! browser, a sheet or a read is in progress is refused with a message, so it never removes an
+//! open sheet or leaves the browser without its controller. An import added to the open
+//! document plans its node ids against the graph; when other actions are queued before it, the
+//! plan waits for the next frame, so no other edit takes those ids first.
+//!
 //! The controller draws nothing in a slot: its sheets are drawn over the window from
 //! [`Panel::tick`]. Scripts read `/panels/import`: `dialog`, `asking`, `discarding`, `busy`,
 //! `last` (`path`, `into`, `outcome`: new, added, cancelled or failed; `node`, `message`),
@@ -51,6 +57,10 @@ pub const IMAGES_FILTER: &str = "Height images";
 pub const MESHES_FILTER: &str = "Meshes";
 /// Prefs key (`prefs.extra`) of the folder the browser starts in.
 pub const PREF_IMPORT_DIR: &str = "import_dir";
+/// The message when an import request comes while another one is in progress.
+pub const BUSY_MESSAGE: &str = "Finish the open import first.";
+/// Frames an add waits for the action queue to be empty before it is planned all the same.
+const ADD_WAIT_FRAMES: u32 = 30;
 
 /// "Import heightmap" with a hint where it goes (the Welcome sheet's button: a new document).
 #[derive(Debug)]
@@ -100,6 +110,12 @@ enum Stage {
         path: PathBuf,
         facts: FileFacts,
     },
+    /// The import goes into the open document once no other action is queued before it.
+    Adding {
+        path: PathBuf,
+        facts: FileFacts,
+        waited: u32,
+    },
 }
 
 /// The import controller.
@@ -130,19 +146,34 @@ impl ImportFlowPanel {
             let a = a.into_any();
             let a = match a.downcast::<ImportRequest>() {
                 Ok(r) => {
-                    self.open_dialog(cx, r.into);
+                    if self.idle_or_refuse(cx.app) {
+                        self.open_dialog(cx, r.into);
+                    }
                     continue;
                 }
                 Err(a) => a,
             };
             if let Ok(f) = a.downcast::<Forwarded>() {
                 match f.action {
-                    Action::Import => self.open_dialog(cx, ImportInto::Ask),
-                    Action::ImportPath { path, into } => self.read(cx.app, path, into),
+                    Action::Import if self.idle_or_refuse(cx.app) => {
+                        self.open_dialog(cx, ImportInto::Ask)
+                    }
+                    Action::ImportPath { path, into } if self.idle_or_refuse(cx.app) => {
+                        self.read(cx.app, path, into)
+                    }
                     _ => {}
                 }
             }
         }
+    }
+
+    /// True when no import is in progress; else tell the user and refuse the new request.
+    fn idle_or_refuse(&self, app: &mut AppState) -> bool {
+        let idle = matches!(self.stage, Stage::Idle);
+        if !idle {
+            app.toast(Status::Info, BUSY_MESSAGE);
+        }
+        idle
     }
 
     fn open_dialog(&mut self, cx: &mut AppCtx<'_>, into: ImportInto) {
@@ -239,7 +270,33 @@ impl ImportFlowPanel {
         self.finish(display(&path), into, "new", Some(ids.import), None);
     }
 
+    /// Add the import to the open document: now when no action is queued before it, else in a
+    /// later frame (see [`Stage::Adding`]).
     fn add(&mut self, cx: &mut AppCtx<'_>, path: &Path, facts: &FileFacts) {
+        self.stage = Stage::Adding {
+            path: path.to_path_buf(),
+            facts: facts.clone(),
+            waited: 0,
+        };
+        self.poll_add(cx);
+    }
+
+    fn poll_add(&mut self, cx: &mut AppCtx<'_>) {
+        let Stage::Adding { waited, .. } = &mut self.stage else {
+            return;
+        };
+        if cx.app.queued() > 0 && *waited < ADD_WAIT_FRAMES {
+            *waited += 1;
+            return;
+        }
+        let Stage::Adding { path, facts, .. } = std::mem::replace(&mut self.stage, Stage::Idle)
+        else {
+            return;
+        };
+        self.add_now(cx, &path, &facts);
+    }
+
+    fn add_now(&mut self, cx: &mut AppCtx<'_>, path: &Path, facts: &FileFacts) {
         let plan = add_plan(
             &cx.app.doc.project.graph,
             &cx.app.doc.project.world,
@@ -340,7 +397,7 @@ impl ImportFlowPanel {
                 "dialog": matches!(self.stage, Stage::Dialog { .. }),
                 "asking": matches!(self.stage, Stage::Asking { .. }),
                 "discarding": matches!(self.stage, Stage::Discarding { .. }),
-                "busy": matches!(self.stage, Stage::Reading { .. }),
+                "busy": matches!(self.stage, Stage::Reading { .. } | Stage::Adding { .. }),
                 "last": last.unwrap_or(Value::Null),
                 "facts": facts.unwrap_or(Value::Null),
                 "highlight": highlight,
@@ -366,7 +423,8 @@ impl Panel for ImportFlowPanel {
         self.dialog_result(cx);
         self.poll_read(cx);
         self.sheets(ctx, cx);
-        if matches!(self.stage, Stage::Reading { .. }) {
+        self.poll_add(cx);
+        if matches!(self.stage, Stage::Reading { .. } | Stage::Adding { .. }) {
             ctx.request_repaint();
         }
         self.probe(cx);
@@ -442,7 +500,9 @@ enum Answer {
     New,
 }
 
-/// The ask sheet: "New document" is the default button (Enter), Cancel is Escape.
+/// The ask sheet: "New document" is the default button (the primary style); as in every sheet
+/// the focus starts on Cancel, so Enter right away cancels and Escape cancels; Tab reaches the
+/// other buttons and Enter presses the focused one.
 fn ask_sheet(ctx: &egui::Context, path: &Path) -> Answer {
     let name = path
         .file_name()

@@ -145,6 +145,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-24
 
+- **03:45** `802a1dc` M4 final: M4 report (9 files)
+  - docs/dev/m4-report.md, the HTML version (theme tokens, light and dark, inline SVG diagram) and the standalone version, with the final screenshots in docs/dev/m4/final/. CI quick tier, UI scripts in tiers A and B, the package and its clean start test, the explainer, names, R1 and the open items with owners.
+- **03:34** `a81c05c` M4 guide: review fixes (28 files)
+  - Tutorial engine and card: - "Change a value" steps no longer pass by themselves after an automatic advance: the facts carry the params of every step of the lesson, and the engine takes a new baseline when the watched params differ. - Back goes to the nearest earlier step whose skip_if does not hold. - A place saved by another lesson version starts the lesson again. - Resume uses the template of th
 - **03:07** `d917b9c` M4 viewport layers: contour casing, review fixes (14 files)
   - Review finding (important): v2_dh_coarse read the height 5 times for each fragment (5 page-table reads, 20 texel loads, more for pages that are not resident). Review finding (medium): on Island and Coast, zoomed out, the casing made a dotted light rim along the shoreline and on the shelf contours under the sea. overlay.wgsl: v2_dh_coarse and the ratio gate are removed. A new gate by zoom replaces 
 - **02:07** `8291f06` M4 final: approve the M4 tutorial and generate name rows (1 files)

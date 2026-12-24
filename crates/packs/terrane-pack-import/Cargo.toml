@@ -15,13 +15,13 @@ terrane-core.workspace = true
 terrane-color.workspace = true
 libm.workspace = true
 glam.workspace = true
+png.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
-png.workspace = true
 # test-only: the fixture project's heightmap and terrain come from basic.noise
 terrane-pack-basic.workspace = true
 

@@ -296,6 +296,11 @@ impl RenderSheet {
                 && let Some(tx) = tx
             {
                 cx.app.queue(Action::Apply(tx));
+                // keep the 3D view on the terrain it showed: the new camera is a sink of the
+                // graph and would become the default view, a height without its colour
+                if let Some(s) = &shown {
+                    cx.app.queue(Action::ViewNode(s.node));
+                }
             }
         });
     }

@@ -4,7 +4,7 @@
   "title": "First terrain",
   "minutes": 7,
   "summary": [
-    "Open a template, look around, change it and build it."
+    "Open a template, look at it, change it and build it."
   ],
   "steps": [
     {
@@ -36,7 +36,8 @@
       "title": "Move nearer",
       "body": [
         "Turn the mouse wheel on the 3D view.",
-        "Press F to see all of the terrain again."
+        "Press F to see all of the terrain again.",
+        "Without a mouse, select Skip step."
       ],
       "target": {"pane": "viewport"},
       "look_for": "The 3D view, in the middle of the window.",
@@ -48,7 +49,8 @@
       "body": [
         "Click Layers in the view header.",
         "Click Color to turn the color off.",
-        "Click Color again to turn it on."
+        "Click Color again to turn it on.",
+        "You can also press Alt+2 two times on the 3D view."
       ],
       "target": {"label": "Layers", "pane": "viewport"},
       "look_for": "Layers, at the top of the 3D view.",
@@ -101,7 +103,7 @@
       "title": "Find a node",
       "body": [
         "Click Nodes in the sidebar.",
-        "Type blur in the search field.",
+        "Type \"blur\" in the search field.",
         "Press Enter to add the node after the selected node."
       ],
       "target": {"label": "Nodes", "role": "tab"},

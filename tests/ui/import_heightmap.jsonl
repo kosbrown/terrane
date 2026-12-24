@@ -5,7 +5,9 @@
 # coloured 3D view of the height Output. Refine chips insert ready-wired nodes in the fixed chain
 # order (Hydraulic Erosion first, then Blur goes before it); each chip is one undo step. Then an
 # 8-bit PNG and a 16-bit PNG are added to the open document through the ask sheet and with
-# `into: add`, and a raw r16 file with a sidecar becomes a new document after "Discard changes".
+# `into: add`, and a raw r16 file with a sidecar becomes a new document after "Discard changes",
+# then is added to it again, keeping the sidecar's metres. A request that comes while the browser
+# is open is refused with a message and leaves the browser working.
 # Light and dark screenshots. Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Ctrl+Shift+I opens the Import heightmap browser", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
@@ -19,6 +21,9 @@
 {"assert": {"all": [{"state": "/panels/import/dialog", "eq": true}, {"label": "Import", "role": "button"}]}}
 {"wait": {"frames": 10}}
 {"screenshot": "import_browser.png"}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m4/import/terraces8.png", "into": "new"}, "comment": "a drop while the browser is open"}
+{"wait": {"frames": 5}}
+{"assert": {"all": [{"state": "/panels/import/dialog", "eq": true}, {"state": "/toasts", "contains": "Finish the open import first."}, {"state": "/doc/nodes", "eq": 0}]}}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/import/dialog", "eq": false}}, "timeout": 10}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 0}, {"not": {"label": "Import heightmap", "role": "sheet"}}]}}
@@ -97,3 +102,9 @@
 {"screenshot": "raw_r16_light.png"}
 {"action": "view.theme"}
 {"dump_ui": "import_heightmap.json"}
+{"caption": "The same r16 file added to the open document keeps the sidecar's metres", "seconds": 2}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m4/import/island.r16", "into": "add"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "added"}}, "timeout": 60}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/high", "eq": 1200.0}}, "timeout": 30}
+{"assert": {"state": "/panels/inspector/import_settings/low", "eq": -40.0}}

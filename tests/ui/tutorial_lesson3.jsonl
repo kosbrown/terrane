@@ -2,7 +2,9 @@
 # real UI, with a resume in the middle: the card is closed at step 4 and Help > Tutorials...
 # offers Resume, which comes back at step 4 (the document still has its Palette Map). The Render
 # window's empty state adds the camera ("Add Camera View", one undo step); the render uses one
-# sample per pixel and goes into the run's own folder (the document is saved there first).
+# sample per pixel and goes into the run's own folder (the document is saved there first). Back
+# from step 2 stays there (step 1 would be passed at once), "Choose a palette" waits for its
+# change, and the 3D view keeps the coloured terrain after Add Camera View.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"key": "Escape"}
@@ -20,17 +22,23 @@
 {"wait": {"until": {"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
 {"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/title", "eq": "Mountain Range - Terrane"}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 60}
 {"action": "file.save_to", "args": {"path": "${out}/color-and-render.terrane"}, "comment": "the render goes next to the document"}
 {"wait": {"idle": true}, "timeout": 900}
+{"caption": "2. Back does not go to step 1: a Palette Map exists, so step 1 would pass at once", "seconds": 2}
+{"action": "tutorial.back"}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/tutorial/step", "eq": 2}}
 {"caption": "2. Select the Palette Map node", "seconds": 2}
 {"click": {"node": 5, "uv": [0.5, 0.06]}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 10}
-{"caption": "3. Pick a palette", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 60}
+{"caption": "3. Pick a palette (nothing changed yet: the step waits)", "seconds": 2}
+{"wait": {"frames": 150}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 3}, {"state": "/panels/tutorial/met", "eq": false}]}}
 {"click": {"label": "Palette", "role": "menu_button", "pane": "inspector"}}
 {"wait": {"until": {"label": "Highland summer", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Highland summer", "role": "menu_item"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 60}
 {"caption": "Close the card, then resume from Help > Tutorials...", "seconds": 2}
 {"wait": {"frames": 3}}
 {"click": {"label": "Close tutorial", "role": "button"}}
@@ -48,12 +56,12 @@
 {"click": {"label": "Display mode", "role": "menu_button"}}
 {"wait": {"until": {"label": "Topographic", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Topographic", "role": "menu_item"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 60}
 {"caption": "5. Display mode Lit", "seconds": 2}
 {"click": {"label": "Display mode", "role": "menu_button"}}
 {"wait": {"until": {"label": "Lit", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Lit", "role": "menu_item"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 60}
 {"caption": "6. Light off and on", "seconds": 2}
 {"click": {"label": "Layers", "role": "button"}}
 {"wait": {"until": {"label": "Light", "role": "toggle"}}, "timeout": 10}
@@ -62,7 +70,7 @@
 {"click": {"label": "Light", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/viewport/view/layers/light", "eq": true}}, "timeout": 30}
 {"key": "Escape"}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
 {"caption": "7. Terrain > Render..., then Add Camera View", "seconds": 2}
 {"click": {"label": "Terrain", "role": "menu_button"}}
 {"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
@@ -71,11 +79,11 @@
 {"wait": {"until": {"target": {"label": "Add Camera View", "role": "button"}, "enabled": true}}, "timeout": 30}
 {"screenshot": "render_empty.png"}
 {"click": {"label": "Add Camera View", "role": "button"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 10}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Camera View"}, {"state": "/panels/render/cameras", "eq": ["Camera View"]}]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Camera View"}, {"state": "/panels/render/cameras", "eq": ["Camera View"]}, {"state": "/panels/viewport/target/node", "eq": 6}]}, "comment": "the 3D view stays on the height Output, with its colour"}
 {"caption": "8. Aim the camera with the 3D view", "seconds": 2}
 {"drag": {"from": {"pane": "viewport", "uv": [0.2, 0.75]}, "to": {"pane": "viewport", "uv": [0.4, 0.7]}, "steps": 8}, "comment": "below the Render window"}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
 {"caption": "9. One sample per pixel, then Render", "seconds": 2}
 {"click": {"label": "Samples", "pane": "render"}}
 {"click": {"label": "1", "role": "menu_item"}}

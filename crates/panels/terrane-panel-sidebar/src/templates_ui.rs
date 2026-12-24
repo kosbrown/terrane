@@ -26,9 +26,19 @@ pub struct Opener {
     load: Option<TemplateLoad>,
     /// The last template that became the document (for scripts).
     pub opened: Option<String>,
+    /// The document generation ([`AppState::document_generation`]) of that document.
+    opened_generation: u64,
 }
 
 impl Opener {
+    /// The template the open document came from: [`Opener::opened`] while that document is
+    /// still the open one (another file opened since gives `None`).
+    pub fn current(&self, app: &AppState) -> Option<String> {
+        self.opened
+            .clone()
+            .filter(|_| self.opened_generation == app.document_generation())
+    }
+
     /// Open `entry` (asks first when the document has unsaved changes).
     pub fn request(&mut self, app: &mut AppState, entry: &TemplateEntry) {
         if !entry.available() {
@@ -46,6 +56,7 @@ impl Opener {
         if entry.name == BLANK {
             app.replace_document(Document::new("Untitled"));
             self.opened = Some(BLANK.into());
+            self.opened_generation = app.document_generation();
             return;
         }
         match templates::start_load(app, entry) {
@@ -91,6 +102,7 @@ impl Opener {
                 }
                 app.replace_document(templates::into_document(&name, dir.as_deref(), loaded));
                 self.opened = Some(name);
+                self.opened_generation = app.document_generation();
                 true
             }
             Ok(Err(e)) => {
@@ -343,6 +355,7 @@ mod tests {
         assert!(app.doc.path.is_none());
         assert_eq!(app.doc.project.graph.nodes.len(), 1);
         assert_eq!(o.opened.as_deref(), Some("Canyon"));
+        assert_eq!(o.current(&app).as_deref(), Some("Canyon"));
         // unavailable: a toast, nothing else
         let missing = entries.iter().find(|e| e.name == "Dune Field").unwrap();
         o.request(&mut app, missing);
@@ -360,5 +373,8 @@ mod tests {
         assert!(!app.doc.is_dirty());
         assert_eq!(o.opened.as_deref(), Some("Blank"));
         assert!(!o.poll(&mut app));
+        app.replace_document(Document::new("Other"));
+        assert_eq!(o.current(&app), None, "another document is open now");
+        assert_eq!(o.opened.as_deref(), Some("Blank"));
     }
 }

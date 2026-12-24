@@ -68,8 +68,8 @@
       "body": [
         "Click Layers in the view header.",
         "Click Light to turn the light off.",
-        "The terrain shows its flat colors.",
-        "Click Light again to turn it on."
+        "Click Light again to turn it on.",
+        "You can also press Alt+3 two times on the 3D view."
       ],
       "target": {"label": "Layers", "pane": "viewport"},
       "look_for": "Layers, at the top of the 3D view.",
@@ -96,7 +96,8 @@
       "body": [
         "The camera uses the angle of the 3D view.",
         "Drag on the 3D view to turn the terrain.",
-        "Stop at a good angle."
+        "You can also press a number key from 1 to 9 on the 3D view.",
+        "Stop when the 3D view shows the picture that you want."
       ],
       "target": {"pane": "viewport"},
       "look_for": "The 3D view, in the middle of the window.",
@@ -106,9 +107,9 @@
       "id": "render",
       "title": "Make a picture",
       "body": [
-        "Click Render in the Render window.",
-        "If the window is closed, open Terrain and click Render.",
-        "If no folder is shown, click Choose folder and select a folder."
+        "If the Render window is closed, open it from the Terrain menu.",
+        "If the window shows no folder, click Choose folder.",
+        "Click Render in the Render window."
       ],
       "target": {"label": "Render", "role": "button", "pane": "render"},
       "look_for": "Render, at the bottom of the Render window.",
@@ -116,9 +117,10 @@
     },
     {
       "id": "finish",
-      "title": "Well done",
+      "title": "Find your picture",
       "body": [
-        "A message shows the name of the picture file.",
+        "Wait until the render is complete.",
+        "A message then shows the name of the picture file.",
         "You can find more lessons in Help, Tutorials.",
         "Click Finish to end the lesson."
       ],

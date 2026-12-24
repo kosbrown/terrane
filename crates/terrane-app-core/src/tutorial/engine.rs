@@ -8,6 +8,12 @@
 //! on after [`AUTO_ADVANCE_S`], unless a control of the card has keyboard focus: then it waits
 //! for Next, so the focus of a keyboard or screen-reader user never moves under them. The last
 //! step always waits for Finish.
+//!
+//! A baseline must carry the same watched parameters as the facts it is compared with (the
+//! card builds the facts with every parameter of the lesson); when it does not, the engine takes
+//! the facts as a new baseline instead of counting a missing value as a change. Back goes to the
+//! nearest earlier step whose `skip_if` does not hold, so it never lands on a step that would
+//! pass at once.
 
 use std::sync::Arc;
 
@@ -55,6 +61,8 @@ pub struct Engine {
     sequence_done: usize,
     /// When the condition was met (app clock, seconds).
     met_at: Option<f64>,
+    /// The facts of the last frame (Back checks the `skip_if` of earlier steps with them).
+    last: Option<Facts>,
     finished: bool,
 }
 
@@ -68,6 +76,7 @@ impl Engine {
             baseline: None,
             sequence_done: 0,
             met_at: None,
+            last: None,
             finished: false,
         }
     }
@@ -93,6 +102,13 @@ impl Engine {
     /// The condition was met (the card shows "Done").
     pub fn met(&self) -> bool {
         self.met_at.is_some()
+    }
+
+    /// Seconds until a met step goes on by itself (`None` when it does not: not met, the last
+    /// step); the card asks for a repaint then.
+    pub fn advance_in(&self, now: f64) -> Option<f64> {
+        let met_at = self.met_at.filter(|_| !self.is_last())?;
+        Some((met_at + AUTO_ADVANCE_S - now).max(0.0))
     }
 
     /// The step waits for the user to act (not manual, not met yet).
@@ -130,17 +146,37 @@ impl Engine {
             Event::Next if self.met() || self.is_manual() => self.advance(),
             Event::Next => Vec::new(),
             Event::Skip => self.advance(),
-            Event::Back if self.step > 0 => {
-                self.enter(self.step - 1);
-                vec![Effect::SaveProgress, Effect::Announce(self.announcement())]
-            }
-            Event::Back => Vec::new(),
+            Event::Back => match self.back_target() {
+                Some(i) => {
+                    self.enter(i);
+                    vec![Effect::SaveProgress, Effect::Announce(self.announcement())]
+                }
+                None => Vec::new(),
+            },
             Event::Close => vec![Effect::SaveProgress, Effect::Close],
             Event::Facts(facts) => self.on_facts(facts, now),
         }
     }
 
+    /// The step Back goes to: the nearest earlier one whose `skip_if` does not hold with the
+    /// facts of the last frame (a step that would pass at once is not a place to go back to).
+    fn back_target(&self) -> Option<usize> {
+        (0..self.step).rev().find(|&i| {
+            let skip = self.lesson.steps[i].skip_if.as_ref();
+            !skip.is_some_and(|c| self.last.as_ref().is_some_and(|f| c.holds(f, None)))
+        })
+    }
+
     fn on_facts(&mut self, facts: &Facts, now: f64) -> Vec<Effect> {
+        if self.last.as_ref() != Some(facts) {
+            self.last = Some(facts.clone());
+        }
+        let same_params = |b: &Facts| b.params.keys().eq(facts.params.keys());
+        if self.met_at.is_none() && self.baseline.as_ref().is_some_and(|b| !same_params(b)) {
+            // the facts watch other parameters than the baseline: compare from now on
+            self.baseline = Some(facts.clone());
+            return Vec::new();
+        }
         let Some(base) = &self.baseline else {
             self.baseline = Some(facts.clone());
             let skip = self
@@ -337,6 +373,100 @@ mod tests {
         f.viewed = Some((1, "basic.output".into()));
         e.on(Event::Facts(&f), 0.3);
         assert!(e.met());
+    }
+
+    /// Facts that watch the height of the Landform nodes (`None`: the key is missing).
+    fn heights(v: Option<f64>) -> Facts {
+        let mut f = with_nodes(&["landform.landform"]);
+        if let Some(v) = v {
+            f.params.insert(
+                crate::tutorial::condition::param_key("landform.landform", "height"),
+                vec![json!(v)],
+            );
+        }
+        f
+    }
+
+    #[test]
+    fn a_change_step_after_an_automatic_advance_waits_for_a_real_change() {
+        let s = |id: &str, done: serde_json::Value| json!({"id": id, "title": "Step", "body": ["Do it."], "done_when": done});
+        let v = json!({"id": "t", "version": 1, "title": "T", "minutes": 5, "summary": ["S."],
+            "steps": [
+                s("select", json!({"kind": "node_selected", "type": "landform.landform"})),
+                s("change", json!({"kind": "param_changed", "type": "landform.landform", "param": "height"})),
+                s("end", json!({"kind": "manual"}))]});
+        let lesson = Arc::new(Lesson::parse(&v.to_string()).expect("lesson"));
+        let mut e = Engine::new(lesson, 0);
+        // a facts builder that watched only the current step's params: the key is missing
+        let mut f = heights(None);
+        e.on(Event::Facts(&f), 0.0);
+        f.selected_type = Some("landform.landform".into());
+        e.on(Event::Facts(&f), 0.1);
+        assert!(e.met());
+        e.on(Event::Facts(&f), 1.2);
+        assert_eq!(e.index(), 1, "moved on by itself");
+        let mut g = heights(Some(2400.0));
+        g.selected_type = f.selected_type.clone();
+        for t in [1.3, 1.4, 3.0] {
+            e.on(Event::Facts(&g), t);
+        }
+        assert!(
+            !e.met(),
+            "the parameter appeared in the facts, it did not change"
+        );
+        let mut h = heights(Some(1800.0));
+        h.selected_type = g.selected_type.clone();
+        e.on(Event::Facts(&h), 3.1);
+        assert!(e.met(), "a real change counts");
+    }
+
+    #[test]
+    fn back_passes_over_a_step_that_its_skip_if_would_pass() {
+        let mut e = Engine::new(lesson(), 4);
+        let f = with_nodes(&["color.palette_map"]);
+        e.on(Event::Facts(&f), 0.0);
+        let fx = e.on(Event::Back, 0.1);
+        assert_eq!(e.index(), 2, "step 3 is skipped while a Palette Map exists");
+        assert_eq!(fx.len(), 2);
+        e.on(Event::Facts(&f), 0.2);
+        assert_eq!(e.index(), 2, "and stays there");
+        // without the Palette Map, Back goes to step 3 again
+        let mut e = Engine::new(lesson(), 4);
+        let none = with_nodes(&[]);
+        e.on(Event::Facts(&none), 0.0);
+        e.on(Event::Back, 0.1);
+        assert_eq!(e.index(), 3);
+    }
+
+    #[test]
+    fn back_does_nothing_when_every_earlier_step_would_be_skipped() {
+        let s = |id: &str| {
+            json!({"id": id, "title": "Step", "body": ["Do it."], "done_when": {"kind": "manual"},
+                                 "skip_if": {"kind": "node_exists", "type": "color.palette_map"}})
+        };
+        let mut steps = vec![s("a"), s("b")];
+        steps[1].as_object_mut().expect("object").remove("skip_if");
+        let v = json!({"id": "t", "version": 1, "title": "T", "minutes": 5, "summary": ["S."],
+                       "steps": steps});
+        let lesson = Arc::new(Lesson::parse(&v.to_string()).expect("lesson"));
+        let mut e = Engine::new(lesson, 1);
+        let f = with_nodes(&["color.palette_map"]);
+        e.on(Event::Facts(&f), 0.0);
+        assert!(
+            e.on(Event::Back, 0.1).is_empty(),
+            "no announcement, no save"
+        );
+        assert_eq!(e.index(), 1);
+    }
+
+    #[test]
+    fn advance_in_counts_down_to_the_automatic_advance() {
+        let mut e = Engine::new(lesson(), 1);
+        e.on(Event::Facts(&with_nodes(&[])), 0.0);
+        assert_eq!(e.advance_in(0.0), None);
+        e.on(Event::Facts(&with_nodes(&["basic.blur"])), 2.0);
+        assert_eq!(e.advance_in(2.25), Some(0.75));
+        assert_eq!(e.advance_in(9.0), Some(0.0));
     }
 
     #[test]
