@@ -11,9 +11,9 @@
 {"wait": {"seconds": 5}}
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 30}
-{"wait": {"until": {"label": "Skip tips"}}, "timeout": 10}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
 {"wait": {"seconds": 2}}
-{"click": {"label": "Skip tips"}}
+{"click": {"label": "Not now"}}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "graph.view_node", "args": {"node": 3}}
 {"caption": "Dune Field opens. Each step of the template is a node in a frame.", "seconds": 5}
