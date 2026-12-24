@@ -6,23 +6,27 @@
 //! | type_id | Node | Locality |
 //! |---|---|---|
 //! | `route.route_grade` | Route Grade: road profile, cut and fill, masks; action Assist route | Pointwise (context input `height`) |
+//! | `route.road_network` | Road Network: roads that link towns (HL29) | Vector (context input `height`) |
 //!
 //! Modules: [`geom`] (route centre lines, stations, segment grid), [`profile`] (Whittaker
-//! smoother and grade limiter), [`grade`] (the node), [`assist`] (the least-cost path action).
+//! smoother and grade limiter), [`grade`] (the node), [`assist`] (the least-cost path action),
+//! [`network`] (Road Network).
 
 pub mod assist;
 pub mod geom;
 pub mod grade;
+pub mod network;
 pub mod profile;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 1;
+pub const NODE_COUNT: usize = 2;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
     r.add(grade::RouteGrade);
+    r.add(network::RoadNetwork);
 }
 
 #[cfg(test)]
@@ -38,19 +42,20 @@ mod tests {
         register(&mut r);
         assert!(r.problems().is_empty(), "{:?}", r.problems());
         let ids: Vec<&str> = r.iter().map(|n| n.spec().type_id).collect();
-        assert_eq!(ids, vec!["route.route_grade"]);
+        assert_eq!(ids, vec!["route.road_network", "route.route_grade"]);
         assert_eq!(ids.len(), NODE_COUNT);
+        let labels: Vec<&str> = r.iter().map(|n| n.spec().label).collect();
+        assert_eq!(labels, vec!["Road Network", "Route Grade"]);
         for n in r.iter() {
             let s = n.spec();
             assert_eq!(s.category, "route");
-            assert_eq!(s.label, "Route Grade");
             assert!(!s.help.is_empty());
             for p in s.params {
                 assert!(!p.help.is_empty(), "{} {} has no help", s.type_id, p.id);
             }
-            assert_eq!(s.actions.len(), 1);
-            assert_eq!(s.actions[0].label, "Assist route");
         }
+        let grade = r.get("route.route_grade").map(|n| n.spec().actions);
+        assert_eq!(grade.map(|a| a[0].label), Some("Assist route"));
     }
 
     /// Plan 2.3: every node of this pack through the conformance harness (only its own nodes).

@@ -87,6 +87,12 @@ def paths(*curves):
     return {"paths": list(curves)}
 
 
+def towns(*places):
+    """Towns for Road Network: one knot per (x, y, size); the knot width is the town size."""
+    knots = [dict(knot(x, y), width=size) for x, y, size in places]
+    return paths({"closed": False, "kind": "Polyline", "knots": knots})
+
+
 def blob(cx, cy, radius, wobble=0.18, lobes=3, count=24):
     """Points of a closed, gently lobed loop around (cx, cy)."""
     out = []
@@ -614,6 +620,16 @@ EXAMPLES = {
         ["ground.height -> rocks.height"], ("rocks", "height"), world=WORLD_2K),
 
     # --- route ---------------------------------------------------------------------------
+    "route.road_network": ex(
+        "Roads link nine towns over the hills. The big towns are linked first; the roads of "
+        "the small towns join them.",
+        [hills(period=2500.0, amplitude=300.0, base=200.0),
+         n("network", "route.road_network",
+           drawn_towns=towns((1200, 1500, 20.0), (6900, 6600, 20.0), (6600, 1400, 8.0),
+                             (1500, 6800, 8.0), (4100, 4000, 5.0), (2900, 2500, 2.0),
+                             (5200, 5600, 2.0), (2600, 5300, 1.0), (5900, 2900, 1.0)))],
+        ["ground.height -> network.height"], ("network", "roads"),
+        backdrop=("ground", "height")),
     "route.route_grade": ex(
         "A road over the hills: graded, with cuts and fills.",
         [hills(period=1500.0, amplitude=120.0, base=100.0),
