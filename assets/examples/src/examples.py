@@ -465,6 +465,11 @@ EXAMPLES = {
         "Noise on a sphere, unrolled: the map wraps left to right without a seam.",
         [n("sphere", "form3d.sphere_noise", period=3000.0, amplitude=900.0, base=600.0)], [],
         ("sphere", "height"), world=((0, 0, 8192, 4096), (0, 2048), 0)),
+    "form3d.terrain_resynthesis": ex(
+        "Rebuilds the imported heightmap from its own patches: the same landforms, rearranged.",
+        [n("import", "import.import", file=SAMPLE_HEIGHTMAP, high=1200.0),
+         n("resynth", "form3d.terrain_resynthesis", seed=2)],
+        ["import.height -> resynth.height"], ("resynth", "height")),
     "form3d.variant": ex(
         "Moves and reshuffles small pieces of the ridges: same character, new layout.",
         [ridges(), n("variant", "form3d.variant", seed=4, shift=600.0)],

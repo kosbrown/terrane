@@ -9,6 +9,7 @@
 //! | `form3d.pattern` | Pattern | Pointwise | - -> `height`, `pattern`, `joints` |
 //! | `form3d.sphere_noise` | Sphere Noise | Pointwise | - -> `height`, `mask` |
 //! | `form3d.variant` | Variant | Pull | `height` -> `height` |
+//! | `form3d.terrain_resynthesis` | Terrain Resynthesis | Global | `height` -> `height` |
 //!
 //! `core::variation::propose` (the "new variations" action of plan 3.10) lives in terrane-core
 //! (E0b); the params of these nodes declare `mutation` so it can jitter them.
@@ -17,13 +18,14 @@ pub mod common;
 pub mod displace;
 pub mod noise3;
 pub mod pattern;
+pub mod resynthesis;
 pub mod sphere;
 pub mod variant;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 4;
+pub const NODE_COUNT: usize = 5;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -31,6 +33,7 @@ pub fn register(r: &mut Registry) {
     r.add(pattern::PatternNode);
     r.add(sphere::SphereNoise);
     r.add(variant::Variant);
+    r.add(resynthesis::TerrainResynthesis);
 }
 
 #[cfg(test)]
@@ -79,6 +82,7 @@ mod tests {
             ("Pattern", "form3d.pattern"),
             ("Sphere Noise", "form3d.sphere_noise"),
             ("Variant", "form3d.variant"),
+            ("Terrain Resynthesis", "form3d.terrain_resynthesis"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

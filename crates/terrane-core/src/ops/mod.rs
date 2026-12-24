@@ -12,6 +12,7 @@ pub mod laplace;
 // plan 2.9: the one place that calls rayon
 pub mod par;
 pub mod pyramid;
+pub mod quilt;
 pub mod raster;
 pub mod resample;
 pub mod scatter;
