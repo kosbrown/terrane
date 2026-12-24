@@ -46,12 +46,12 @@ User request: "if heightmap not imported, have a button to generate one".
 | Mountains | Noise (ridged foothills, 25 % of High) -> Landform (range, turned 30 degrees, long and narrow) on `base`; the summits reach about High, above the snow line |
 | Island | Noise (sea floor) -> Landform (isle, ragged outline turned by the seed) on `base` -> Water Bodies; sea level at 10 % of High, the Water layer on |
 | Dunes | Noise (low) -> Wind and Sand; Palette Map with the Dune Field template's sand ramp |
-| Uniform | Noise (fbm, period 0.2 of the shorter edge) -> Seamless Tile (Best cut, 20 % border); no sea, no central shape, the four edges join |
+| Uniform | Noise (fbm, period 0.2 of the shorter edge) -> Seamless Tile (Cross-fade, 20 % border); no sea, no central shape, the four edges join |
 | Continent | Noise (sea floor) -> Landform (isle, Plateau profile, ragged coast turned by the seed) -> Landform (range on the continent's Mask as its Profile mask, so it stays on the land, moved to one side) -> Water Bodies; sea level at 12 % of High |
 | Archipelago | Noise (fbm, period 0.09 of the edge) -> Landform (low wide dome, added) -> Remap (land-and-sea curve) -> Water Bodies; sea level at 25 % of High |
 | Atoll | Noise (deep floor) -> Landform (isle, custom ring profile; the rim about 2 % of High above the sea, the lagoon below it, the Isle's detail breaks the rim into islets) -> Water Bodies; sea level at 60 % of High |
-| World map (id `world`) | Noise (fbm with warp) -> Seamless Tile (15 % border) -> Remap (land-and-sea curve) -> Water Bodies; about 30 % land, sea level at 30 % of High |
-| Equirectangular | Sphere Noise (period 0.2 of the width) -> Remap (land-and-sea curve) -> Water Bodies; about 30 % land, sea level at 30 % of High |
+| World map (id `world`) | Noise (fbm with warp, period 0.28 of the shorter edge) -> Seamless Tile (15 % border) -> Remap (land-and-sea curve) -> Water Bodies; about 30 % land, sea level at 30 % of High |
+| Equirectangular | Sphere Noise (period 0.1 of the width) -> Remap (land-and-sea curve) -> Water Bodies; about 30 % land, sea level at 30 % of High |
 
 The design of the last six is `docs/dev/gen-kinds/design.md`. No node and no node option is new.
 

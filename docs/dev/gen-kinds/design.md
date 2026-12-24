@@ -130,13 +130,18 @@ calibrated once during implementation (section 7) and then fixed by tests.
 | # | Node | Wiring | Values |
 |---|---|---|---|
 | 0 | Noise `basic.noise` | - | kind `fbm`, period `0.2 E`, octaves 8, roughness 0.5, amplitude `h`, base 0 |
-| 1 | Seamless Tile `compose.seamless_tile` | 0.height -> height | mode `best_cut`, border 20 (%), feather default (15 %), simulation resolution default |
+| 1 | Seamless Tile `compose.seamless_tile` | 0.height -> height | mode `cross_fade` (was `best_cut`, see look round 1 below), border 20 (%), simulation resolution default |
 
 - Sea share 0 (the sea at the lowest point; no water), like Hills.
 - Seamless Tile makes the output a function of the world pixel index modulo the world size, so
   the result repeats exactly with no seam in x and y. Best cut keeps the contrast of the relief
   in the border band (a cross-fade would flatten it there, which a reader sees as a smooth
   frame). Border 20 % is the node default; the middle 60 % is the plain noise.
+- **Look round 1** (seeds 1 to 3 at 1,024 px): the best cut left short streaks along the rows
+  and smooth smears in the border band (the cut steps from row to row, and on even relief the
+  two copies differ everywhere, so the feather shows). The cross-fade over the whole 20 % band
+  shows no frame and no streaks; it is now `cross_fade` (`UNIFORM_TILE_MODE`). Test
+  `uniform_border_band_has_no_streaks` (streak ratio under 1.25; the best cut gave 1.3 to 2.9).
 - Notes: Noise "Even relief. Period sets the size of the hills, Amplitude their height.";
   Seamless Tile "Joins the edges, so copies of the terrain fit side by side."
 
@@ -228,9 +233,9 @@ calibrated once during implementation (section 7) and then fixed by tests.
 
 | # | Node | Wiring | Values |
 |---|---|---|---|
-| 0 | Noise | - | `fbm`, period `0.35 E`, amplitude `h`, base 0, roughness 0.55, warp `0.06 E`, octaves 8 |
+| 0 | Noise | - | `fbm`, period `0.28 E` (was `0.35 E`), amplitude `h`, base 0, roughness 0.55, warp `0.06 E`, octaves 8 |
 | 1 | Seamless Tile | 0.height -> height | mode `best_cut`, border 15 (%) |
-| 2 | Remap | 1.height -> height | `in 0 .. h`, `out 0 .. h`, curve `land_sea_curve(WORLD_COAST_IN, 0.3)`, clamp on |
+| 2 | Remap | 1.height -> height | `in 0 .. 0.76 h` (`WORLD_RAW_TOP`; was `h`), `out 0 .. h`, curve `land_sea_curve(WORLD_COAST_IN, 0.3)`, clamp on |
 | 3 | Water Bodies | 2.height -> height | defaults |
 
 - Sea share **0.3**. Measured value `WORLD_COAST_IN = 0.54` (seeds 1 to 16: 0.527 to 0.565,
@@ -248,12 +253,21 @@ calibrated once during implementation (section 7) and then fixed by tests.
   from east to west."; Remap "Makes the coasts, the shelf and the mountains from the noise.";
   Water Bodies approved note.
 
+- **Look round 1** (seeds 1 to 3 at 2,048 x 1,024 px): the land had no mountains (summits
+  under 0.45 h: the 2D noise never reaches its full amplitude, so with the Remap's raw top at
+  `h` the steep top of the curve was never used) and the land share was 31 to 40 %. Now the
+  raw top is `WORLD_RAW_TOP = 0.76` (the highest raw value of seeds 1 to 16 is 0.71 to 0.81),
+  the period `0.28 E` (the seed-to-seed spread of the 70th percentile is about half), and
+  `WORLD_COAST_IN = 0.71` (seed values 0.704 to 0.733, median 0.711). Seeds 1 to 8 at 128 px
+  give 28 to 39 % land, mean 32 %. Tests `map_kinds_have_mountains` and
+  `map_kinds_land_share_is_near_a_third_for_every_seed`.
+
 ### 4.6 Equirectangular (3 nodes)
 
 | # | Node | Wiring | Values |
 |---|---|---|---|
-| 0 | Sphere Noise `form3d.sphere_noise` | - | mode `fbm`, period `0.2 W`, octaves 8, gain (Roughness) 0.55, lacunarity 2, warp `0.03 W`, amplitude `h`, base `0.5 h` |
-| 1 | Remap | 0.height -> height | `in 0 .. h`, `out 0 .. h`, curve `land_sea_curve(EQUIRECT_COAST_IN, 0.3)`, clamp on |
+| 0 | Sphere Noise `form3d.sphere_noise` | - | mode `fbm`, period `0.1 W` (was `0.2 W`), octaves 8, gain (Roughness) 0.55, lacunarity 2, warp `0.03 W`, amplitude `h`, base `0.5 h` |
+| 1 | Remap | 0.height -> height | `in 0 .. 0.73 h` (`EQUIRECT_RAW_TOP`; was `h`), `out 0 .. h`, curve `land_sea_curve(EQUIRECT_COAST_IN, 0.3)`, clamp on |
 | 2 | Water Bodies | 1.height -> height | defaults |
 
 - Sea share **0.3**. Sphere Noise gives `base + 0.5 * amplitude * n` with `n` in -1..1, so
@@ -268,6 +282,15 @@ calibrated once during implementation (section 7) and then fixed by tests.
 - Aspect: 2:1 needed for true shapes (section 6.3).
 - Notes: Sphere Noise "Noise on a sphere: the map wraps and the poles are right."; Remap as
   World map; Water Bodies approved note.
+
+- **Look round 1**: as World map, no mountains (summits under 0.4 h), and the land share went
+  from 25 to 49 % for seeds 1 to 3: an equirectangular map stretches the pole rows over many
+  pixels, so with period `0.2 W` a few large polar features weighed much in the pixel share.
+  Now period `0.1 W` (about ten large features round the equator), `EQUIRECT_RAW_TOP = 0.73`
+  (the highest raw value of seeds 1 to 16 is 0.67 to 0.74; 0.71 clamped one polar summit of
+  seed 3 into a large flat white plateau) and `EQUIRECT_COAST_IN = 0.73` (seed values 0.713 to
+  0.751, median 0.730). Seeds 1 to 8 at 128 px give 23 to 37 % land, mean 29 %. The pole rows
+  are stretched east-west, as the projection must; there is no pinch.
 
 ### 4.7 Summary
 
@@ -287,7 +310,7 @@ error "`<Kind>: the node <t> is not installed.`" cover a build without the compo
 All values scale with `E` (or `W`) and `h` only, so every kind fills any world from 1,024 m to
 65,536 m and any High from 50 m to 8,000 m. Clamps: every metre value stays inside the node's
 hard range over the sheet's ranges (largest: Landform size `0.45 * 65,536 = 29,491 m` of
-200,000; irregularity scale `0.15 E` at most 9,830 m of 50,000; Sphere period `0.2 W` at most
+200,000; irregularity scale `0.15 E` at most 9,830 m of 50,000; Sphere period `0.1 W` at most
 13,107 m of 1e8). A unit test checks every chain at the four corners of the size and height
 ranges against `GraphDoc::check` (no out-of-range warning).
 

@@ -628,7 +628,7 @@ fn uniform_steps(edge: f64, h: f64) -> Vec<Step> {
         )),
         Step::fed(
             noted(
-                seamless_tile(UNIFORM_TILE_BORDER_PERCENT),
+                seamless_tile(UNIFORM_TILE_MODE, UNIFORM_TILE_BORDER_PERCENT),
                 "Joins the edges, so copies of the terrain fit side by side.",
             ),
             "height",
@@ -718,7 +718,7 @@ fn atoll_steps(edge: f64, h: f64, seed: u64) -> Vec<Step> {
 /// to see; the curve is pointwise and Water Bodies passes the height through, so the end
 /// height wraps as the tile does.
 fn world_map_steps(edge: f64, h: f64) -> Vec<Step> {
-    let mut continents = noise("fbm", 0.35 * edge, h, 0.0, 0.55);
+    let mut continents = noise("fbm", WORLD_PERIOD_SHARE * edge, h, 0.0, 0.55);
     continents
         .params
         .set("warp", ParamValue::Float(WORLD_WARP_SHARE * edge));
@@ -726,7 +726,7 @@ fn world_map_steps(edge: f64, h: f64) -> Vec<Step> {
         Step::first(noted(continents, "The continents and oceans.")),
         Step::fed(
             noted(
-                seamless_tile(WORLD_TILE_BORDER_PERCENT),
+                seamless_tile("best_cut", WORLD_TILE_BORDER_PERCENT),
                 "Joins the edges, so the map wraps from east to west.",
             ),
             "height",
@@ -734,7 +734,7 @@ fn world_map_steps(edge: f64, h: f64) -> Vec<Step> {
         Step::fed(
             noted(
                 remap(
-                    h,
+                    WORLD_RAW_TOP * h,
                     h,
                     land_sea_curve(WORLD_COAST_IN, sea_share(GenKind::World)),
                 ),
@@ -757,7 +757,7 @@ fn equirectangular_steps(width: f64, h: f64) -> Vec<Step> {
         Step::fed(
             noted(
                 remap(
-                    h,
+                    EQUIRECT_RAW_TOP * h,
                     h,
                     land_sea_curve(EQUIRECT_COAST_IN, sea_share(GenKind::Equirectangular)),
                 ),
@@ -796,11 +796,32 @@ const ISLAND_STRETCH: [f64; 2] = [1.3, 0.8];
 /// Period of Uniform's noise as a share of the shorter edge: smaller, more even features
 /// than Hills (0.35), so no one hill or hollow fills the middle.
 const UNIFORM_PERIOD_SHARE: f64 = 0.2;
+/// Join of Uniform's Seamless Tile. Cross-fade, not Best cut: on even relief with no coast
+/// the best cut steps from row to row and leaves short streaks and smooth smears in the border
+/// band (look round 1, seeds 1 to 3 at 1,024 px); the cross-fade keeps the relief even there.
+const UNIFORM_TILE_MODE: &str = "cross_fade";
 /// Border band of Uniform's Seamless Tile, in per cent of the world side (the node's default).
 const UNIFORM_TILE_BORDER_PERCENT: f64 = 20.0;
 /// Border band of World map's Seamless Tile, in per cent: narrower than Uniform's, so more of
 /// the map is the plain noise.
 const WORLD_TILE_BORDER_PERCENT: f64 = 15.0;
+/// Period of World map's noise as a share of the shorter edge (about seven large features
+/// across the width of a 2:1 map). At 0.35 the land share of a seed was 31 to 40 % for seeds
+/// 1 to 3; at 0.28 the 70th percentile of the noise moves half as much from seed to seed.
+const WORLD_PERIOD_SHARE: f64 = 0.28;
+/// World map's raw top as a share of the height: the highest raw value of seeds 1 to 16 is
+/// 0.71 to 0.81, so the largest continents reach the steep top of the curve (mountains);
+/// with the raw top at the full height the summits stayed under 0.45 of the height.
+const WORLD_RAW_TOP: f64 = 0.76;
+/// Period of Equirectangular's Sphere Noise as a share of the world width (the equator):
+/// about ten large features round the equator. At 0.2 the pole rows, which an equirectangular
+/// map stretches over many pixels, held few large features, and the land share of a seed was
+/// 25 to 49 % for seeds 1 to 3.
+const EQUIRECT_PERIOD_SHARE: f64 = 0.1;
+/// Equirectangular's raw top as a share of the height: the highest raw value of seeds 1 to 16
+/// is 0.67 to 0.74 (see World map's raw top). Not lower: the map stretches the pole rows, so a
+/// summit clamped flat at the top near a pole shows as a large white plateau (0.71 did so).
+const EQUIRECT_RAW_TOP: f64 = 0.73;
 /// Domain warp of World map's noise as a share of the shorter edge: bent, less round coasts.
 const WORLD_WARP_SHARE: f64 = 0.06;
 /// Turn of Continent's range against the continent's long axis, in degrees.
@@ -823,10 +844,10 @@ const ARCHIPELAGO_RAW_TOP: f64 = 0.58;
 /// is land. Archipelago: 12 % land (seed values 0.714 to 0.733, median 0.722; 25 to 44
 /// islands of 4 px or more, the largest 18 to 58 % of the land).
 const ARCHIPELAGO_COAST_IN: f32 = 0.72;
-/// World map: 30 % land (seed values 0.527 to 0.565, median 0.543).
-const WORLD_COAST_IN: f32 = 0.54;
-/// Equirectangular: 30 % land (seed values 0.510 to 0.555, median 0.525).
-const EQUIRECT_COAST_IN: f32 = 0.53;
+/// World map: 30 % land (seed values 0.704 to 0.733 of the raw top, median 0.711).
+const WORLD_COAST_IN: f32 = 0.71;
+/// Equirectangular: 30 % land (seed values 0.713 to 0.751 of the raw top, median 0.730).
+const EQUIRECT_COAST_IN: f32 = 0.73;
 /// The Atoll's side view from the footprint edge (0) to the centre (1), times its Height: a
 /// steep outer reef slope, the rim at 0.2, and a flat lagoon floor a little below the rim.
 const ATOLL_PROFILE: [[f32; 2]; 7] = [
@@ -1585,10 +1606,10 @@ fn atoll(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
     n
 }
 
-/// A Seamless Tile in Best cut mode with a border band of `border_percent` of the world side.
-fn seamless_tile(border_percent: f64) -> NodeDoc {
+/// A Seamless Tile in `mode` with a border band of `border_percent` of the world side.
+fn seamless_tile(mode: &str, border_percent: f64) -> NodeDoc {
     let mut p = Params::new();
-    p.set("mode", ParamValue::Enum("best_cut".into()));
+    p.set("mode", ParamValue::Enum(mode.into()));
     p.set("border", ParamValue::Float(border_percent));
     node(SEAMLESS_TILE_TYPE, p)
 }
@@ -1629,7 +1650,7 @@ fn land_sea_curve(coast_in: f32, sea_out: f64) -> Vec<[f32; 2]> {
 fn sphere_noise(width_m: f64, high_m: f64) -> NodeDoc {
     let mut p = Params::new();
     p.set("mode", ParamValue::Enum("fbm".into()));
-    p.set("period", ParamValue::Float(0.2 * width_m));
+    p.set("period", ParamValue::Float(EQUIRECT_PERIOD_SHARE * width_m));
     p.set("octaves", ParamValue::Int(8));
     p.set("gain", ParamValue::Float(0.55));
     p.set("lacunarity", ParamValue::Float(2.0));

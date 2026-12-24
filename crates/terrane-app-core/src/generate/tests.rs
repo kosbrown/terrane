@@ -1265,8 +1265,8 @@ fn calibrate_the_coasts() {
         v[((v.len() - 1) as f32 * q) as usize]
     };
     let cases = [
-        (GenKind::World, 1, 1.0, 0.7),
-        (GenKind::Equirectangular, 0, 1.0, 0.7),
+        (GenKind::World, 1, WORLD_RAW_TOP as f32, 0.7),
+        (GenKind::Equirectangular, 0, EQUIRECT_RAW_TOP as f32, 0.7),
         (GenKind::Archipelago, 1, ARCHIPELAGO_RAW_TOP as f32, 0.85),
     ];
     for (kind, raw_index, raw_top, q) in cases {
@@ -1301,5 +1301,131 @@ fn calibrate_the_coasts() {
             quantile(land.clone(), 0.5),
             quantile(islets.clone(), 0.0)
         );
+    }
+}
+
+/// Writes the end heights of the six new kinds, seeds 1 to 3, as raw little-endian f32 files
+/// (`<id>-<seed>-<w>x<h>.f32`, plus the sea level and High in `<id>-<seed>.txt`) into the
+/// folder in `TERRANE_GEN_DUMP`, at 1,024 pixels (2,048 for the two map kinds), for a look at
+/// the results. Run with `--ignored`.
+#[test]
+#[ignore = "writes height files for a look at the kinds"]
+fn dump_the_new_kinds() {
+    let Ok(dir) = std::env::var("TERRANE_GEN_DUMP") else {
+        return;
+    };
+    let reg = Arc::new(registry());
+    let only = std::env::var("TERRANE_GEN_KIND").ok();
+    for kind in &GenKind::ALL[5..] {
+        if only.as_deref().is_some_and(|k| k != kind.id()) {
+            continue;
+        }
+        let res = if kind.preferred_aspect().is_some() {
+            2048
+        } else {
+            1024
+        };
+        for seed in 1..=3 {
+            let s = kind_settings(*kind, seed);
+            let (project, ids) = starter(&s, &reg).unwrap();
+            let end = *ids.chain.last().unwrap();
+            let m = project_output(&project, &reg, end, "height", res);
+            let id = kind.id();
+            let bytes: Vec<u8> = m.values.iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(format!("{dir}/{id}-{seed}-{}x{}.f32", m.w, m.h), bytes).unwrap();
+            let info = format!("{} {}\n", s.world().sea_level, s.high_m);
+            std::fs::write(format!("{dir}/{id}-{seed}.txt"), info).unwrap();
+        }
+    }
+}
+
+/// The streak ratio of a height map: the largest mean, over 24 pixels along a row, of the
+/// absolute second difference across the rows, inside the left `band` share of the width,
+/// divided by the same in the middle 40 % (with `rows`, the same turned by 90 degrees: the
+/// bottom band). A join that steps from row to row leaves short streaks along the rows,
+/// which raise it well above 1; plain noise gives about 1.
+fn streak_ratio(m: &Heights, band: f32, rows: bool) -> f32 {
+    let (w, h) = if rows { (m.h, m.w) } else { (m.w, m.h) };
+    let at = |x: usize, y: usize| {
+        if rows { m.at(y, x) } else { m.at(x, y) }
+    };
+    const RUN: usize = 24;
+    let peak = |x0: usize, x1: usize| {
+        let mut best = 0.0f32;
+        for y in 1..h - 1 {
+            let d: Vec<f32> = (x0..x1)
+                .map(|x| (at(x, y + 1) - 2.0 * at(x, y) + at(x, y - 1)).abs())
+                .collect();
+            for run in d.windows(RUN) {
+                best = best.max(run.iter().sum::<f32>() / RUN as f32);
+            }
+        }
+        best
+    };
+    let b = (band * w as f32) as usize;
+    peak(0, b) / peak((0.3 * w as f32) as usize, (0.7 * w as f32) as usize)
+}
+
+/// Look round 1: Uniform's join was a best cut, which on even relief left streaks and smears
+/// in the border band (ratio 1.3 to 2.9 at 1,024 px). The cross-fade keeps it near 1.
+#[test]
+fn uniform_border_band_has_no_streaks() {
+    let reg = Arc::new(registry());
+    for seed in [1, 2, 3] {
+        let m = end_height(&kind_settings(GenKind::Uniform, seed), &reg, 512);
+        for rows in [false, true] {
+            let ratio = streak_ratio(&m, UNIFORM_TILE_BORDER_PERCENT as f32 / 100.0, rows);
+            assert!(
+                ratio < 1.25,
+                "seed {seed}, rows {rows}: streak ratio {ratio}"
+            );
+        }
+    }
+}
+
+/// Look round 1: the two map kinds had no mountains (the Remap's raw top was the full height,
+/// which the noise never reaches, so the summits stayed under 0.45 of the height).
+#[test]
+fn map_kinds_have_mountains() {
+    let reg = Arc::new(registry());
+    for kind in [GenKind::World, GenKind::Equirectangular] {
+        for seed in [1, 2, 3, 7, 22465] {
+            let s = kind_settings(kind, seed);
+            let m = end_height(&s, &reg, 128);
+            let h = s.high_m as f32;
+            let top = m.values.iter().copied().fold(f32::MIN, f32::max);
+            // at 128 px; the finer octaves of a full-size map add about 0.1 of the height
+            assert!(top > 0.6 * h, "{kind:?} seed {seed}: top {top} of {h}");
+            let sea = s.world().sea_level;
+            let land = m.share_above(sea);
+            let high = m.share_above(sea + 0.2 * h);
+            // hills and mountains are a part of the land, not all of it
+            assert!(
+                (0.01..0.3).contains(&(high / land)),
+                "{kind:?} seed {seed}: high land {high} of {land}"
+            );
+        }
+    }
+}
+
+/// Look round 1: the land share of the two map kinds moved too much with the seed (World map
+/// 31 to 40 %, Equirectangular 25 to 49 % for seeds 1 to 3). It stays near 30 % now.
+#[test]
+fn map_kinds_land_share_is_near_a_third_for_every_seed() {
+    let reg = Arc::new(registry());
+    for kind in [GenKind::World, GenKind::Equirectangular] {
+        let mut shares = Vec::new();
+        for seed in 1..=8 {
+            let s = kind_settings(kind, seed);
+            let m = end_height(&s, &reg, 128);
+            let share = m.share_above(s.world().sea_level);
+            assert!(
+                (0.2..0.4).contains(&share),
+                "{kind:?} seed {seed}: land {share}"
+            );
+            shares.push(share);
+        }
+        let mean = Heights::mean(shares.iter().copied());
+        assert!((0.27..0.33).contains(&mean), "{kind:?}: mean land {mean}");
     }
 }
