@@ -212,13 +212,43 @@
         "note": "A mountain island in a 200 km sea. Change Seed for another outline.",
         "override_res": null,
         "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 12000.0
+          },
           "height": {
             "t": "Float",
             "v": 2800.0
           },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.7
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 25000.0
+          },
           "kind": {
             "t": "Enum",
             "v": "isle"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 15.0,
+              "scale": [
+                0.55,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
           },
           "seed": {
             "t": "Seed",
@@ -226,7 +256,15 @@
           },
           "size": {
             "t": "Float",
-            "v": 90000.0
+            "v": 115000.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "warp_scale": {
+            "t": "Float",
+            "v": 30000.0
           }
         },
         "pos": [

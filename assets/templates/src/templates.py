@@ -349,7 +349,10 @@ ISLAND_WITH_CLIMATE = {
                  seed=21, period=50000.0, octaves=6, amplitude=500.0, base=-900.0),
             node("island", "landform.landform",
                  "A mountain island in a 200 km sea. Change Seed for another outline.",
-                 kind="isle", size=90000.0, height=2800.0, seed=6),
+                 kind="isle", size=115000.0, height=2800.0, irregularity=0.7,
+                 irregularity_scale=25000.0, warp_amount=0.6, warp_scale=30000.0,
+                 detail_scale=12000.0, roughness=0.6,
+                 placement=transform(rotate=15.0, scale=(0.55, 1.0)), seed=6),
         ]),
         ("Climate", [
             node("climate", "climate.climate",

@@ -18,8 +18,15 @@ seabed: basic.noise
 
 island: landform.landform
   kind = isle
-  size = 90000.0
+  size = 115000.0
   height = 2800.0
+  irregularity = 0.7
+  irregularity_scale = 25000.0
+  warp_amount = 0.6
+  warp_scale = 30000.0
+  detail_scale = 12000.0
+  roughness = 0.6
+  placement = {"rotate_deg":15.0,"scale":[0.55,1.0],"translate":[0.0,0.0]}
   seed = 6
   at 0 116
   note "A mountain island in a 200 km sea. Change Seed for another outline."
