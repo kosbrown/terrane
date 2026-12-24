@@ -162,30 +162,26 @@ impl WaterMap {
         } else {
             0.0
         };
-        let wet = wet_surface(input, k, [w, h], min_depth);
-        if wet.iter().all(Option::is_none) {
+        let Wet { mut value, depth } = wet_texels(input, k, [w, h], min_depth);
+        if value.iter().all(|v| v.is_nan()) {
             return None;
         }
-        let sloping = sloping_texels(&wet, w, h);
+        let mut sloping = sloping_texels(&value, &depth, w, h);
         // Dry texels take the surface of the nearest standing water, or a zero depth next to
-        // sloping water.
-        let fill: Vec<Option<Texel>> = wet
-            .iter()
-            .zip(&sloping)
-            .map(|(t, s)| {
-                t.map(|t| Texel {
-                    value: if *s { 0.0 } else { t.surface },
-                    sloping: *s,
-                })
-            })
-            .collect();
-        let (mut texels, allowed) = extend_to_dry_texels(&fill, w, h);
-        for ((t, wet), s) in texels.iter_mut().zip(&wet).zip(&sloping) {
-            if let (Some(wet), true) = (wet, *s) {
-                t.value = wet.depth;
+        // sloping water; then sloping water takes its depth.
+        for (v, s) in value.iter_mut().zip(&sloping) {
+            if *s {
+                *v = 0.0;
             }
         }
-        let (cells, cells_w, cells_h) = occupancy(&allowed, w, h);
+        let dist = extend_to_dry_texels(&mut value, &mut sloping, w, h);
+        depth_into_sloping(&mut value, &sloping, &dist, &depth);
+        drop(depth);
+        let allowed = |d: u16| d <= COAST_RING_TEXELS;
+        let (cells, cells_w, cells_h) = occupancy(&dist, allowed, w, h);
+        for ((v, s), d) in value.iter_mut().zip(&sloping).zip(&dist) {
+            *v = with_flags(*v, allowed(*d), *s);
+        }
         let px = r.px * f64::from(k);
         Some(WaterMap {
             rect: DRect::new(
@@ -194,11 +190,7 @@ impl WaterMap {
             ),
             w,
             h,
-            surface: texels
-                .iter()
-                .zip(&allowed)
-                .map(|(t, a)| with_flags(t.value, *a, t.sloping))
-                .collect(),
+            surface: value,
             cells,
             cells_w,
             cells_h,
@@ -261,30 +253,27 @@ fn level_of(texel: f32) -> f32 {
     f32::from_bits(texel.to_bits() & !(WATER_FLAG | SLOPE_FLAG))
 }
 
-/// The mean surface and depth of the wet pixels of one texel (drawn units).
-#[derive(Clone, Copy, Debug)]
+/// The texels of the image (drawn units): the mean surface and the mean depth of the wet pixels
+/// of each texel; NaN for a texel without wet pixels.
 struct Wet {
-    surface: f32,
-    depth: f32,
-}
-
-/// The value of one texel of the image and its kind.
-#[derive(Clone, Copy, Debug)]
-struct Texel {
-    value: f32,
-    sloping: bool,
+    value: Vec<f32>,
+    depth: Vec<f32>,
 }
 
 /// The wet texels of the `size` image (blocks of `k` x `k` depth pixels): the mean ground plus
-/// depth and the mean depth over the block's wet pixels, `None` for a block without wet pixels.
+/// depth and the mean depth over the block's wet pixels.
 /// The sums are in f64, so a sea (depth = level - ground) gives back its level to the f32 step.
-fn wet_surface(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) -> Vec<Option<Wet>> {
+fn wet_texels(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) -> Wet {
     let r = input.depth.region;
     let ch = input.depth.channels.max(1) as usize;
     let depth = input.depth.data();
     let ground = GroundSampler::new(input.ground, r);
     let (depth_scale, ground_scale) = (f64::from(input.depth_scale), f64::from(input.ground_scale));
-    let mut out = Vec::with_capacity(size[0] as usize * size[1] as usize);
+    let n_texels = size[0] as usize * size[1] as usize;
+    let mut out = Wet {
+        value: Vec::with_capacity(n_texels),
+        depth: Vec::with_capacity(n_texels),
+    };
     for y in 0..size[1] {
         for x in 0..size[0] {
             let (mut sum, mut depth_sum, mut n) = (0f64, 0f64, 0u32);
@@ -300,10 +289,15 @@ fn wet_surface(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) -
                     }
                 }
             }
-            out.push((n > 0).then(|| Wet {
-                surface: (sum / f64::from(n)) as f32,
-                depth: (depth_sum / f64::from(n)) as f32,
-            }));
+            let mean = |s: f64| {
+                if n > 0 {
+                    (s / f64::from(n)) as f32
+                } else {
+                    f32::NAN
+                }
+            };
+            out.value.push(mean(sum));
+            out.depth.push(mean(depth_sum));
         }
     }
     out
@@ -345,10 +339,11 @@ impl<'a> GroundSampler<'a> {
 }
 
 /// Whether each wet texel is sloping water: the surface of a wet 8-neighbour differs by more than
-/// [`STANDING_TOLERANCE`]. Dry texels are `false`.
-fn sloping_texels(wet: &[Option<Wet>], w: u32, h: u32) -> Vec<bool> {
+/// [`STANDING_TOLERANCE`] of the largest height in the two sums (surface or depth: a deep sea
+/// below a low level has the f32 step of its depth). Dry texels (NaN) are `false`.
+fn sloping_texels(surface: &[f32], depth: &[f32], w: u32, h: u32) -> Vec<bool> {
     let (w, h) = (w as usize, h as usize);
-    let mut sloping = vec![false; wet.len()];
+    let mut sloping = vec![false; surface.len()];
     // Each pair of neighbours once: east, north-west, north, north-east.
     let pairs = |x: usize, y: usize| {
         [(1, 0), (-1, 1), (0, 1), (1, 1)]
@@ -357,14 +352,19 @@ fn sloping_texels(wet: &[Option<Wet>], w: u32, h: u32) -> Vec<bool> {
             .filter(move |(nx, ny)| (0..w as i64).contains(nx) && *ny < h as i64)
             .map(move |(nx, ny)| ny as usize * w + nx as usize)
     };
+    let scale = |i: usize| surface[i].abs().max(depth[i].abs());
     for y in 0..h {
         for x in 0..w {
             let i = y * w + x;
-            let Some(a) = wet[i] else { continue };
+            if surface[i].is_nan() {
+                continue;
+            }
             for n in pairs(x, y) {
-                let Some(b) = wet[n] else { continue };
-                let tol = STANDING_TOLERANCE * a.surface.abs().max(b.surface.abs()).max(1.0);
-                if (a.surface - b.surface).abs() > tol {
+                if surface[n].is_nan() {
+                    continue;
+                }
+                let tol = STANDING_TOLERANCE * scale(i).max(scale(n)).max(1.0);
+                if (surface[i] - surface[n]).abs() > tol {
                     sloping[i] = true;
                     sloping[n] = true;
                 }
@@ -374,18 +374,13 @@ fn sloping_texels(wet: &[Option<Wet>], w: u32, h: u32) -> Vec<bool> {
     sloping
 }
 
-/// Gives every dry texel the value of the nearest wet texel (chessboard distance, two chamfer
-/// passes) and returns the texels and whether each texel allows water (wet, or at most
-/// [`COAST_RING_TEXELS`] from a wet texel).
-fn extend_to_dry_texels(wet: &[Option<Texel>], w: u32, h: u32) -> (Vec<Texel>, Vec<bool>) {
-    let dry = Texel {
-        value: 0.0,
-        sloping: false,
-    };
-    let mut texels: Vec<Texel> = wet.iter().map(|s| s.unwrap_or(dry)).collect();
-    let mut dist: Vec<u16> = wet
+/// Gives every dry texel (NaN) the value and the kind of the nearest wet texel (chessboard
+/// distance, two chamfer passes); returns the distance of each texel to the nearest wet texel
+/// (0 for a wet texel).
+fn extend_to_dry_texels(value: &mut [f32], sloping: &mut [bool], w: u32, h: u32) -> Vec<u16> {
+    let mut dist: Vec<u16> = value
         .iter()
-        .map(|s| if s.is_some() { 0 } else { u16::MAX })
+        .map(|v| if v.is_nan() { u16::MAX } else { 0 })
         .collect();
     let (w, h) = (w as i64, h as i64);
     let mut relax = |x: i64, y: i64, from: [(i64, i64); 4]| {
@@ -402,7 +397,8 @@ fn extend_to_dry_texels(wet: &[Option<Texel>], w: u32, h: u32) -> (Vec<Texel>, V
             let n = (ny * w + nx) as usize;
             if dist[n].saturating_add(1) < dist[i] {
                 dist[i] = dist[n] + 1;
-                texels[i] = texels[n];
+                value[i] = value[n];
+                sloping[i] = sloping[n];
             }
         }
     };
@@ -417,18 +413,32 @@ fn extend_to_dry_texels(wet: &[Option<Texel>], w: u32, h: u32) -> (Vec<Texel>, V
             relax(x, y, [(1, 0), (1, 1), (0, 1), (-1, 1)]);
         }
     }
-    let allowed = dist.iter().map(|d| *d <= COAST_RING_TEXELS).collect();
-    (texels, allowed)
+    for v in value.iter_mut() {
+        // An image without a path to wet texels keeps no NaN (not reached: one texel is wet).
+        if v.is_nan() {
+            *v = 0.0;
+        }
+    }
+    dist
 }
 
-/// The occupancy grid of the texels that allow water, with a one-texel border for the bilinear
-/// reads: cells and their count per side.
-fn occupancy(allowed: &[bool], w: u32, h: u32) -> (Vec<bool>, u32, u32) {
+/// Gives each wet texel of sloping water its depth: it stands on the terrain with it.
+fn depth_into_sloping(value: &mut [f32], sloping: &[bool], dist: &[u16], depth: &[f32]) {
+    for (((v, s), d), wet_depth) in value.iter_mut().zip(sloping).zip(dist).zip(depth) {
+        if *s && *d == 0 {
+            *v = *wet_depth;
+        }
+    }
+}
+
+/// The occupancy grid of the texels that allow water (`allowed` of their distance to the wet
+/// texels), with a one-texel border for the bilinear reads: cells and their count per side.
+fn occupancy(dist: &[u16], allowed: impl Fn(u16) -> bool, w: u32, h: u32) -> (Vec<bool>, u32, u32) {
     let (cw, chh) = (w.div_ceil(OCCUPANCY_CELL), h.div_ceil(OCCUPANCY_CELL));
     let mut cells = vec![false; cw as usize * chh as usize];
     for y in 0..h {
         for x in 0..w {
-            if !allowed[(y * w + x) as usize] {
+            if !allowed(dist[(y * w + x) as usize]) {
                 continue;
             }
             let (x0, x1) = (x.saturating_sub(1), (x + 1).min(w - 1));
@@ -768,6 +778,32 @@ mod tests {
         assert!(m.is_sloping(40, 28) && m.allows_water(40, 28));
         assert_eq!(m.level(40, 28), 0.0);
         assert!(!m.allows_water(40, 27));
+    }
+
+    #[test]
+    fn a_low_sea_over_deep_ground_is_standing_water() {
+        // A sea at 1.7 m over a floor 200 ... 2000 m deep: the depth (level - ground in f32) is
+        // rounded to its own f32 step, which is larger than a step of the level.
+        let level = 1.7f32;
+        let ground = Field::from_fn(FieldKind::Height, region(), |x, y, _| {
+            -200.0 - 14.0 * x as f32 - 0.37 * y as f32
+        });
+        let mut depth = Field::new(FieldKind::Height, region());
+        for (d, g) in depth.data_mut().iter_mut().zip(ground.data()) {
+            *d = (level - g).max(0.0);
+        }
+        for scale in [1.0, 3.0] {
+            let input = WaterInput {
+                depth_scale: scale,
+                ground_scale: scale,
+                ..WaterInput::new(&depth, &ground)
+            };
+            let m = WaterMap::new(&input, WATER_CAP, 0.05).expect("sea");
+            assert!(
+                (0..m.h).all(|y| (0..m.w).all(|x| !m.is_sloping(x, y))),
+                "exaggeration {scale}: no texel of the sea is sloping water"
+            );
+        }
     }
 
     #[test]

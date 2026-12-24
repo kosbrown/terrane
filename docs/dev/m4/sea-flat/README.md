@@ -34,7 +34,10 @@ mixed wet and dry texels, so the edge was ragged.
   lowest mantissa bit of each texel, so the image stays one `R32Float` (the same memory). Ground
   below the level of a lake but outside it (behind a ridge) stays dry.
 - Rivers keep their sloping surface. A wet texel whose surface differs from that of a wet
-  neighbour by more than a few f32 steps (`STANDING_TOLERANCE`) is sloping water. It holds its
+  neighbour by more than a few f32 steps (`STANDING_TOLERANCE`) is sloping water. The step is
+  that of the larger of the surface and the depth: the depth of a sea (level minus ground, in
+  f32) has the step of the depth, so a low sea over a deep floor is still one level (test
+  `a_low_sea_over_a_deep_floor_is_flat`: a sea 1.3 m above zero over a floor about 1100 m deep). It holds its
   depth, not its surface, and a second flag bit marks it. Its water stands on the terrain: the
   vertex height is the mesh height plus the depth, and the depth alone decides where it shows,
   as before the fix. A quad that mixes the two kinds blends them (a river mouth).
@@ -94,6 +97,8 @@ not change).
   exactly flat there (about one texel). A lake surface of Flood "Smooth over mask" is sloping
   water too, so it stands on the mesh as before the fix.
 - The water image of an 8192 px world takes about 3 s on one thread (a job, off the UI thread).
+  The job keeps four images of the texel size (surface, depth, kind, distance to the water):
+  about 180 MB for a 4096 x 4096 px image, against 67 MB for the image itself.
 - At far LOD the terrain mesh can be lower than the sampled terrain height near the coast. There
   a thin band of mesh below the level shows without water.
 - The CPU reference renderer (`terrane-light` camera_render) did not change. It draws the water at

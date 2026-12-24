@@ -381,6 +381,31 @@ fn the_sea_stays_flat_after_a_level_change_and_camera_moves() {
 }
 
 #[test]
+fn a_low_sea_over_a_deep_floor_is_flat() {
+    // The Rolling terrain moved down: a sea 1.3 m above zero over a floor up to about 1100 m
+    // deep. Its depth (level - ground in f32) has the f32 step of the depth, not of the level.
+    let g = gpu();
+    let (mut ground, lo, range) = rolling();
+    let shift = lo + 0.5 * range;
+    for h in ground.data_mut() {
+        *h -= shift;
+    }
+    let level = 1.3;
+    let mut r = water_scene(&g, &ground, &depth_below(&ground, level, |_| true));
+    for (name, elevation, zoom) in MOVED_VIEWS {
+        let cam = oblique_at(&r, elevation, zoom);
+        let (m, _) = measure(&g, &mut r, &cam, level);
+        assert!(m.pixels > 500, "{name}: {} px", m.pixels);
+        assert!(
+            m.largest() <= MOVED_TOLERANCE_M,
+            "{name}: min {} m, max {} m",
+            m.min,
+            m.max
+        );
+    }
+}
+
+#[test]
 fn a_lake_and_the_sea_keep_their_own_levels() {
     let g = gpu();
     let (ground, lo, range) = rolling();
