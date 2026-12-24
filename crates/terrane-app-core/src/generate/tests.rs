@@ -606,3 +606,61 @@ fn lesson_two_takes_the_generated_path_past_import_settings() {
     let skip = step("size").skip_if.as_ref().unwrap();
     assert!(!skip.holds(&imported, Some(&imported)));
 }
+
+/// 64-bit FNV-1a of `bytes`, continued from `hash`.
+fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01B3)
+    })
+}
+
+/// The hash of the starter document of `s` (graph, world, settings) and of its 48 px CPU
+/// height bits.
+fn starter_hash(s: &GenSettings, reg: &Arc<Registry>) -> u64 {
+    let (project, _) = starter(s, reg).unwrap();
+    let mut hash = 0xCBF2_9CE4_8422_2325;
+    hash = fnv1a(
+        hash,
+        serde_json::to_string(&project.graph).unwrap().as_bytes(),
+    );
+    hash = fnv1a(
+        hash,
+        serde_json::to_string(&project.world).unwrap().as_bytes(),
+    );
+    hash = fnv1a(
+        hash,
+        serde_json::to_string(&project.settings).unwrap().as_bytes(),
+    );
+    for bits in cpu_height(s, reg, 48) {
+        hash = fnv1a(hash, &bits.to_le_bytes());
+    }
+    hash
+}
+
+/// The hashes of the five kinds of M4 (seeds 1 and 22465), recorded on main 995faad before the
+/// six new kinds were added: old documents with a generated chain must re-generate the same.
+const M4_KIND_HASHES: [(GenKind, u64, u64); 10] = [
+    (GenKind::Hills, 1, 0x52E8_880A_833F_F20B),
+    (GenKind::Hills, 22465, 0x6328_7038_F84C_5B78),
+    (GenKind::Mountains, 1, 0xCF34_5183_48E0_95A5),
+    (GenKind::Mountains, 22465, 0x0625_E805_E6E6_7ED2),
+    (GenKind::RidgedRange, 1, 0x856C_EFC7_A19F_1DD9),
+    (GenKind::RidgedRange, 22465, 0x7D3A_FBCE_01DC_7184),
+    (GenKind::Dunes, 1, 0x8C53_4660_106B_4C3E),
+    (GenKind::Dunes, 22465, 0x14E7_EC13_3066_1B50),
+    (GenKind::Island, 1, 0x650B_35EB_ABCC_412E),
+    (GenKind::Island, 22465, 0x09B8_28A6_61BE_EC3D),
+];
+
+#[test]
+fn old_kinds_are_bit_equal_to_m4() {
+    let reg = Arc::new(registry());
+    let mut wrong = Vec::new();
+    for (kind, seed, expected) in M4_KIND_HASHES {
+        let got = starter_hash(&settings(kind, seed), &reg);
+        if got != expected {
+            wrong.push(format!("({kind:?}, {seed}, {got:#018x})"));
+        }
+    }
+    assert!(wrong.is_empty(), "changed: {}", wrong.join(", "));
+}
