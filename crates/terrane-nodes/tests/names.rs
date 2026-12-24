@@ -509,6 +509,13 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         Target::Nodes(&["climate.climate", "climate.weather_state"], None),
     ),
     ("Climate template (new)", Target::App),
+    // The droplet options of Hydraulic Erosion (HL23, M5).
+    (
+        "Hydraulic Erosion droplet options (new)",
+        Target::Nodes(&["erosion.hydraulic_erosion"], Some("droplet_flow")),
+    ),
+    // The File menu item, window, add-on and files of the live link (HL31, M5): app labels.
+    ("Live link to Blender (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
