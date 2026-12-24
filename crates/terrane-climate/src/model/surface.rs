@@ -142,8 +142,9 @@ impl Model {
             + (f64::from(rows.soil_start[y]) - f64::from(f.soil[i])) * 2.4
     }
 
-    /// Sea temperature that a sea cell moves towards (`sstEq` without tidal mixing, N21c).
-    /// `ahead` takes the target ahead by the sea delay.
+    /// Sea temperature that a sea cell moves towards (`sstEq`); where the tide mixes the water
+    /// from top to bottom (with the ocean, N21c), the summer surface stays cooler. `ahead`
+    /// takes the target ahead by the sea delay.
     fn sea_target(&self, i: usize, ahead: bool) -> f64 {
         let rows = &self.rows;
         let y = i / self.geo.n;
@@ -155,8 +156,9 @@ impl Model {
         let annual = f64::from(rows.sst_annual[y]);
         let anomaly = f64::from(target) - annual;
         let shelf = f64::from(self.statics.shelf[i]);
+        let mixing = self.tidal_mixing(i);
         let gain = if anomaly > 0.0 {
-            1.0 + 0.7 * shelf
+            1.0 + 0.7 * shelf * (1.0 - mixing) - 0.25 * shelf * mixing
         } else {
             1.0 + 0.5 * shelf
         };

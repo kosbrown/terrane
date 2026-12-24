@@ -6,10 +6,10 @@
 //! water budget, showers, evaporation, condensation, rain and snow, snow and soil water) and
 //! the cloud kinds of the sky.
 //!
-//! Not ported (package N21c, "Ocean and tides"): ocean currents, the transport of sea-surface
-//! temperature by them, tidal mixing of the shelf sea, tides, storm surge and lakes seiches.
-//! Without them the sea surface follows its ERA5 target with the delay of the source, and the
-//! upwelling term (from the wind) stays.
+//! The ocean (package N21c, [`crate::ocean`]) is an option: with it, each step starts with the
+//! tide and the lakes, and every third step the currents move the sea surface temperature after
+//! the wind. Without it the sea surface follows its ERA5 target with the delay of the source,
+//! and the upwelling term (from the wind) stays.
 
 mod column;
 pub(crate) mod rows;
@@ -163,6 +163,8 @@ pub struct Model {
     /// Precipitation and snowfall of each season so far, mm per cell (`ACC`).
     pub(crate) season_precip: [Vec<f32>; 4],
     pub(crate) season_snowfall: [Vec<f32>; 4],
+    /// Ocean currents, tides, surge and lakes, if the run has them (N21c).
+    pub(crate) ocean: Option<Box<crate::ocean::Ocean>>,
 }
 
 impl Model {
@@ -195,6 +197,7 @@ impl Model {
             last_season: None,
             season_precip: acc(),
             season_snowfall: acc(),
+            ocean: None,
             geo,
             settings,
         })
@@ -331,6 +334,7 @@ impl Model {
 
     /// One step of 30 minutes (`step`).
     pub fn step(&mut self) {
+        self.ocean_before_step();
         let day = self.day();
         let hour = self.hour();
         let season = self.season_of(day);
@@ -345,6 +349,7 @@ impl Model {
         if self.t.is_multiple_of(2) {
             self.update_wind(day);
         }
+        self.ocean_after_wind(day);
         self.update_surfaces(day, hour);
         self.advect();
         self.column_physics(season, day);

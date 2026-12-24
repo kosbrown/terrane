@@ -13,8 +13,9 @@
 //! - The grid size is a parameter, 100 to 400 cells (default 200). Lengths that the source gives
 //!   in cells (blur radii, per-cell gradients) are scaled by `n / 200`, so the default grid has
 //!   the bits of the arithmetic of the source.
-//! - Ocean currents, tides, storm surge and lakes seiches are not here (package N21c). The sea
-//!   surface follows its ERA5 target with the delay of the source.
+//! - Ocean currents, tides, storm surge and lake seiches (package N21c, [`ocean`]) are an option
+//!   of a run ([`Model::new_with_ocean`], [`run_year_with_ocean`]). Without them the sea surface
+//!   follows its ERA5 target with the delay of the source.
 //! - The day cycle is always on (the Tempestarium default); the picture and statistics parts of
 //!   the source (textures, reality check, month statistics) are not ported.
 //!
@@ -34,6 +35,7 @@ mod era5_data;
 pub mod geometry;
 mod grid;
 mod model;
+pub mod ocean;
 mod rng;
 mod seasons;
 mod util;
@@ -42,6 +44,7 @@ pub mod world;
 
 pub use geometry::{DEFAULT_GRID, Geometry, MAX_GRID, MIN_GRID};
 pub use model::Model;
+pub use ocean::{Lake, OceanClimate, OceanSeason, Tides, run_year_with_ocean};
 pub use seasons::{Season, SeasonFields, SeasonMeans, SeasonSummary, SeasonalClimate, run_year};
 pub use world::{Surface, TempestariumGrid, World, grid_from_heights};
 

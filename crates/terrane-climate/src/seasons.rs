@@ -151,7 +151,17 @@ pub fn run_year(
     settings: Settings,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<SeasonalClimate, ClimateError> {
-    let mut model = Model::new(world, geo, settings)?;
+    let model = Model::new(world, geo, settings)?;
+    run_model_year(model, cancelled, &mut |_, _| {}).map(|(climate, _)| climate)
+}
+
+/// Runs one model year on `model` (spin-up, then 1825 steps) and returns the seasonal means and
+/// the model at the end of the year. `sample` gets the model and the season at each sample.
+pub(crate) fn run_model_year(
+    mut model: Model,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    sample: &mut dyn FnMut(&Model, usize),
+) -> Result<(SeasonalClimate, Model), ClimateError> {
     let start = js_round(YEAR_START_DAY / 365.0 * f64::from(STEPS_PER_YEAR)) as u32 - SPIN_UP_STEPS;
     model.set_clock(start, 0.0);
     model.equilibrate();
@@ -174,6 +184,7 @@ pub fn run_year(
         count_storms(&model, &mut seen, &mut acc[season]);
         if done % SAMPLE_EVERY == 0 {
             acc[season].add(&model);
+            sample(&model, season);
         }
     }
     let seasons = Season::ALL
@@ -181,10 +192,11 @@ pub fn run_year(
         .enumerate()
         .map(|(s, &season)| acc[s].finish(&model, s, season))
         .collect();
-    Ok(SeasonalClimate {
+    let climate = SeasonalClimate {
         n: model.geo.n,
         seasons,
-    })
+    };
+    Ok((climate, model))
 }
 
 /// Counts each deep low once, in the season when it first reaches the map.
