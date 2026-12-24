@@ -145,6 +145,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-24
 
+- **04:51** `c3a33ad` M4 guide: Generate heightmap, review fixes (29 files)
+  - High severity first: - Save as heightmap round trip: the PNG gets a world sidecar (<file>.png.json: min, max, px_m) that probe_file reads, so a saved heightmap imports again with the same world, Low and High for any world size and shape (pixel 8 m, doubled until the long edge fits 4096 px; within one pixel when the depth is not whole pixels). - Replace an Import node: only an Import node, only one
 - **04:19** `f2b1b90` M4 guide: final proof sheet, lesson 2 video and README (3 files)
   - overview.png: Help > Tutorials, the Welcome card, three tutorial steps with the spotlight, the Import heightmap sheet, the Refine chips and the result of lesson 2 (real app, 1280 x 800). lesson2.mp4: lesson 2 from Help > Tutorials to the build (65 s, H.264). README.md: start a tutorial, import and refine a heightmap, lessons, names that wait for approval, known limits (ASD-STE100). import_heightma
 - **03:45** `802a1dc` M4 final: M4 report (9 files)
