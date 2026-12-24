@@ -145,6 +145,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-24
 
+- **04:19** `f2b1b90` M4 guide: final proof sheet, lesson 2 video and README (3 files)
+  - overview.png: Help > Tutorials, the Welcome card, three tutorial steps with the spotlight, the Import heightmap sheet, the Refine chips and the result of lesson 2 (real app, 1280 x 800). lesson2.mp4: lesson 2 from Help > Tutorials to the build (65 s, H.264). README.md: start a tutorial, import and refine a heightmap, lessons, names that wait for approval, known limits (ASD-STE100). import_heightma
 - **03:45** `802a1dc` M4 final: M4 report (9 files)
   - docs/dev/m4-report.md, the HTML version (theme tokens, light and dark, inline SVG diagram) and the standalone version, with the final screenshots in docs/dev/m4/final/. CI quick tier, UI scripts in tiers A and B, the package and its clean start test, the explainer, names, R1 and the open items with owners.
 - **03:34** `a81c05c` M4 guide: review fixes (28 files)
