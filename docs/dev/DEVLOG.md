@@ -8,7 +8,7 @@ The file `devlog.md` in the repository root is a different file. A git hook writ
 
 | Milestone | Dates (UTC) | Status | PRs | Report |
 |---|---|---|---|---|
-| [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 21:41 (open) | In progress | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12) | Not written yet |
+| [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 2026-12-24 10:45 | Merged | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12), [#13](https://github.com/kosbrown/terrane/pull/13), [#14](https://github.com/kosbrown/terrane/pull/14), [#15](https://github.com/kosbrown/terrane/pull/15), [#16](https://github.com/kosbrown/terrane/pull/16), [#17](https://github.com/kosbrown/terrane/pull/17) | [docs/dev/m4-report.md](m4-report.md) |
 | [M3: Build, render, polish](#m3-build-render-polish) | 2026-12-22 07:55 to 2026-12-23 09:52 | Merged | [#6](https://github.com/kosbrown/terrane/pull/6), [#7](https://github.com/kosbrown/terrane/pull/7), [#8](https://github.com/kosbrown/terrane/pull/8) | [docs/dev/m3-report.md](m3-report.md) |
 | [M2.5: Refinements](#m2-and-m25-node-packs-and-refinements) | 2026-12-20 12:16 to 2026-12-22 05:46 | Merged | [#5](https://github.com/kosbrown/terrane/pull/5) | [docs/dev/m25-report.md](m25-report.md) |
 | [M2: Node packs](#m2-and-m25-node-packs-and-refinements) | 2026-12-19 05:46 to 2026-12-20 04:28 | Merged | [#4](https://github.com/kosbrown/terrane/pull/4) | [docs/dev/m2-report.md](m2-report.md) |
@@ -63,8 +63,8 @@ This section lists the decisions and requests of the product owner. It does not 
 
 ### Standing rules and open points
 
-- Do not start M5 unless the owner asks (standing rule).
-- M4 completion and its final merge are still open at the last decision.
+- Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.
+- M4 is closed (2026-12-24). The closing commits go to main in the next PR.
 
 ### Problems with the decision process
 
@@ -73,23 +73,57 @@ This section lists the decisions and requests of the product owner. It does not 
 
 ## M4: Proof and delivery
 
-**Status:** In progress. **Dates:** 2026-12-23 09:52 to 2026-12-23 21:41 (work continues) (UTC).
+**Status:** Merged. **Dates:** 2026-12-23 09:52 to 2026-12-24 10:45 (UTC).
 
-M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, Import heightmap with Refine chips and a guided tutorial, a Generate heightmap button and the removal of CDLOD skirts. PRs #10, #11 and #12 merged the first of these. The Import, tutorial, Generate heightmap and skirt work, the last gap rounds and the M4 report are still in progress.
+M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, the removal of CDLOD skirts, a contour casing, Import heightmap with Refine chips, a guided tutorial and a Generate heightmap button. PRs #10 to #17 merged these features, their review fixes and the M4 report. The closing check on 2026-12-24 gave 3523 passed tests, 0 failed, 46 ignored, and the three 8K UI scripts passed in both tiers. M5 starts next, at the user's request.
 
-### Open items
+### Open items at the end of the milestone
 
-- CDLOD skirt removal: work only in the working tree (cdlod.rs, terrain.wgsl, docs/dev/m4/skirts). It must re-bless the viewport goldens from a clean tree when it commits.
-- Generate heightmap button: uncommitted (generate.rs, generate_flow.rs).
-- Guided tutorial: uncommitted (tutorial module, tutorial card, assets/tutorials).
-- Import heightmap and Refine (fe3c2c0, rustfmt fix 6d61a4f), Tempestarium Output layout (ffd53f0) and gap round 2 commits are on claude/m4-build but not merged to main.
-- docs/dev/m4-report.md and the final CI are not written or run yet.
-- Q1b: re-run perf scripts and the gate baseline on a quiet machine; 8K budget check failed (Mountain Range OOM at 11.66 GiB); life.plant_cover cost not applied.
-- Memory above budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).
-- No complete 256K build was run.
-- No GPU build from the Build tab and no viewport check on real GPU yet.
+- The closing commits (names fix acbdac2 and the closing docs) are on claude/m4-build; the next PR merges them.
+- Q1b: the 8K budget check failed (Mountain Range killed at 11.66 GiB); re-run the perf scripts and the gate baseline on a quiet machine; life.plant_cover cost not applied.
+- Memory goes above the budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).
+- No complete 256K build was run; the heavy chains are not proved at 4096 and above.
+- No GPU build from the Build tab and no viewport check on a real GPU yet; the package is not tested on a real desktop.
+- Template cards show an icon, not the thumbnail; two identical "Build cancelled" toasts after a cancel (region_build).
+- Other known issues and their owners: section 13 of the M4 report.
 
 ### Entries
+
+#### 2026-12-24 10:45 — M4 closing: CI green, 8K scripts pass, plan and README say M4 Done
+
+- **What:** The closing check ran on the committed HEAD after the last review fixes. `cargo xtask ci --all` (quick tier, HEAD acbdac2): 3523 passed, 0 failed, 46 ignored; all 16 steps ok; 96 examples rendered, 0 failed. The three 8K UI scripts (viewport_8k, viewport_edit_cancel, region_build) pass in tiers A and B (6 of 6 runs); the peak memory of the app was 2.61 GB or less. One fault was found and fixed: two *proposed* name rows had no target in the names test (acbdac2). Then the docs were closed: every M4 name row is approved, PLAN.md, plan.json and plan.html show M4 as built and merged with each package's state note, the README has the M4 status and a table of the side features, and the M4 report has a closing-check section.
+- **Why:** The M4 report left the full CI rerun and the 8K scripts open, because uncommitted work and a stale Xvfb lock blocked them. M5 starts next, at the user's request.
+- **Refs:** `acbdac2`, [docs/dev/m4-report.md](m4-report.md) section 16, [docs/PLAN.md](../PLAN.md), [README.md](../../README.md)
+
+#### 2026-12-24 04:55 — Merge: Generate heightmap review fixes (PR #17)
+
+- **What:** PR #17 merges the review fixes of Generate heightmap. Save as heightmap writes a sidecar file (`<file>.png.json`: min, max, pixel size), so a re-import keeps the world size and the height range. Replace acts only on an Import node without a usable image, and a toast names the removed Mask or Color wires. Mountains reach the snow line, Island shows its sea and Dunes are sand coloured. Lesson 2 of the tutorial accepts a generated heightmap as its import step.
+- **Why:** The user asked for a button that makes a heightmap when no image is imported. The feature landed in PR #13; the review found these faults.
+- **Refs:** [PR #17](https://github.com/kosbrown/terrane/pull/17), `312b0a6`, `c3a33ad`, [docs/dev/m4/guide/generate-heightmap.md](m4/guide/generate-heightmap.md)
+
+#### 2026-12-24 04:20 — Merge: tutorial and Import heightmap proof (PR #16)
+
+- **What:** PR #16 merges the proof of the guided tutorial, Import heightmap and Refine: a proof sheet (`docs/dev/m4/guide/overview.png`), a 65 s video of lesson 2 (`lesson2.mp4`) and the README text. The UI scripts import_heightmap and tutorial_lesson1 to tutorial_lesson3 pass in tiers A and B (8 of 8 runs).
+- **Why:** The user must be able to see the new features work before the M4 close.
+- **Refs:** [PR #16](https://github.com/kosbrown/terrane/pull/16), `4ec9f01`, `f2b1b90`, [docs/dev/m4/guide/README.md](m4/guide/README.md)
+
+#### 2026-12-24 03:46 — Merge: M4 report and tutorial review fixes (PR #15)
+
+- **What:** PR #15 merges the M4 report (Markdown, HTML and a standalone HTML file) and the review fixes of the tutorial. The final check of the report: CI 3489 passed, 9 failed, 46 ignored (6 timing bounds under load that pass alone, 3 from work in progress); UI scripts 96 of 96 runs in tiers A and B; package checks 8 of 8. The three 8K scripts did not run, because a stale Xvfb process held the big-evaluation lock.
+- **Why:** The report records the proof of M4 and its open items with owners.
+- **Refs:** [PR #15](https://github.com/kosbrown/terrane/pull/15), `ee1a3aa`, `802a1dc`, `a81c05c`, [docs/dev/m4-report.md](m4-report.md)
+
+#### 2026-12-24 03:11 — Merge: contour casing, guided tutorial, final fixes (PR #14)
+
+- **What:** PR #14 merges the contour casing: a light casing on both sides of the dark contour line, so contours read on dark rock, forest and shade. It shows only when the view is zoomed in. The review removed a 5-tap height gate (contour pass about 28 ms against 36 ms on the software renderer) and added the golden `contour_casing_top_near`. Also merged: the guided tutorial (three lessons, `a575a88`), the fixed package smoke script and demo scenes, and the approved tutorial and Generate heightmap name rows.
+- **Why:** A dark contour line was hard to read on the dark colours of the drape (viewport layers review).
+- **Refs:** [PR #14](https://github.com/kosbrown/terrane/pull/14), `8af027c`, `3808c24`, `d917b9c`, `a575a88`, [docs/dev/m4/contour-casing/README.md](m4/contour-casing/README.md)
+
+#### 2026-12-24 00:11 — Merge: no skirt walls, devlog, M4 final checks (PR #13)
+
+- **What:** PR #13 merges the skirt removal: the CDLOD mesh no longer hangs skirt walls under node seams and the world border. The shader keeps the mesh closed (forced morph at the neighbours, bit-equal shared edges). More than 1,000 random GPU views found no crack. The viewport goldens were re-blessed after a before/after review. Also merged: this devlog, the six approved M4 name rows, README and feature-status fixes, Import heightmap with Refine (`fe3c2c0`), Generate heightmap (`400f795`) and the Tempestarium layout of the Output node (`ffd53f0`).
+- **Why:** The user asked to remove the "cross support" under the surface mesh.
+- **Refs:** [PR #13](https://github.com/kosbrown/terrane/pull/13), `4cbf9c4`, `1c1d752`, `d0861a0`, `400f795`, [docs/dev/m4/skirts/](m4/skirts/)
 
 #### 2026-12-23 21:29 — In progress: gap round 2 (names approvals) and uncommitted side features
 

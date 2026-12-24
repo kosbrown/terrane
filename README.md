@@ -8,10 +8,11 @@ You colour it, light it and export it at sizes from 1K up to 256K.
 Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D
 viewport uses wgpu.
 
-> **Status: in development.** Milestones **M0** to **M3** are built and merged: the app opens a
-> project, edits it with undo, shows it in the 3D viewport and builds it to files, with 96 nodes in
-> 20 packs. Milestone **M4 "Proof and delivery"** is being built: measured speeds, scale tests,
-> 12 templates, this package and README, the Tempestarium and USD exports. See [Status](#status).
+> **Status: M0 to M4 are done.** Milestones **M0** to **M4** are built and merged: the app
+> opens a project, edits it with undo, shows it in the 3D viewport and builds it to files, with 96
+> nodes in 20 packs. M4 "Proof and delivery" added measured speeds, scale tests, 12 templates, this
+> package and README, the Tempestarium and USD exports, a guided tutorial, Import heightmap and
+> Generate heightmap. The end phase **M5** comes next. See [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
 · [Sizes and speed](#sizes-and-speed) · [Threads and GPU](#threads-and-gpu)
@@ -302,6 +303,22 @@ says what is reduced. Later (not in v1): world space, more snow tools, the Tempe
 simulation inside Terrane, the second set of GPU kernels, droplets with discharge, resynthesis,
 strata per block, road networks, shallow-water flow, a live link to Blender.
 
+### Added in M4
+
+The project owner asked for these features during M4. They are not rows of the plan's coverage
+matrix. Each one is built, has tests and is merged.
+
+| Feature | Where | State |
+|---|---|---|
+| Viewport layers | The 3D view drapes the colour Output on the height Output. Layer switches Shape, Color, Light, Water, Points and curves, Mask overlay, Contour overlay: View menu, Layers chip, Alt+1 ... Alt+7. A template opens in colour. | Built |
+| Neutral grey base | With the Color layer off, the terrain is a neutral grey. | Built |
+| No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
+| Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
+| Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
+| Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
+| Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
+| Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Five kinds: Hills, Mountains, Ridged range, Dunes, Island. | Built |
+
 ## Troubleshooting
 
 | Problem | What to do |
@@ -326,11 +343,13 @@ strata per block, road networks, shallow-water flow, a live link to Blender.
 | **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** ([report](docs/dev/m2-report.md)) |
 | **M2.5** | Refinements from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md) | **Built and merged** ([report](docs/dev/m25-report.md)) |
 | **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** ([report](docs/dev/m3-report.md)) |
-| M4 | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite | Active |
-| M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Planned |
+| **M4** | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite; also the features in [Added in M4](#added-in-m4) | **Built and merged** ([report](docs/dev/m4-report.md)) |
+| M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Next |
 
-Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); the M4 packages
-list theirs in [`docs/dev/handoff/`](docs/dev/handoff/). The plan with the state of every work
+Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); known issues of
+M4 are in section 13 of the [M4 report](docs/dev/m4-report.md). The last check of M4
+(2026-12-24): 3523 tests passed, 0 failed, 46 ignored; every UI script passes, the three 8K
+scripts included. The plan with the state of every work
 package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
 approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
 papers only (clean room).

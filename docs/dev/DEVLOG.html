@@ -52,7 +52,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em;backgrou
 .callout{background:var(--orange-bg);border-radius:14px;padding:4px 20px 8px;margin:16px 0}
 .callout h3{margin-top:16px}
 ul,ol{padding-left:22px}li{margin:4px 0}
-@media (max-width: 900px){.layout{grid-template-columns:1fr;padding:24px 18px}nav.toc{position:static;max-height:none}}
+@media (max-width: 900px){.layout{grid-template-columns:minmax(0,1fr);padding:24px 18px}nav.toc{position:static;max-height:none}}
 </style>
 </head>
 <body>
@@ -60,7 +60,7 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <nav class="toc" aria-label="Contents"><h2>Contents</h2><ul>
 <li><a href="#glance">At a glance</a></li>
 <li><a href="#decisions">Decisions</a></li>
-<li><a href="#m4">M4: Proof and delivery</a> <span class="pill pill-progress">In progress</span></li>
+<li><a href="#m4">M4: Proof and delivery</a> <span class="pill pill-merged">Merged</span></li>
 <li><a href="#m3">M3: Build, render, polish</a> <span class="pill pill-merged">Merged</span></li>
 <li><a href="#m2">M2 and M2.5: Node packs and refinements</a> <span class="pill pill-merged">Merged</span></li>
 <li><a href="#m1">M1: App shell</a> <span class="pill pill-merged">Merged</span></li>
@@ -74,9 +74,9 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <p>This page is the HTML copy of <a href="DEVLOG.md"><code>docs/dev/DEVLOG.md</code></a>. The file <code>devlog.md</code> in the repository root is a different file: a git hook writes it automatically on each commit.</p>
 </header>
 <figure class="figure">
-<svg class="timeline" viewBox="0 0 940 284" role="img" aria-labelledby="tl-title tl-desc" xmlns="http://www.w3.org/2000/svg">
+<svg class="timeline" viewBox="0 0 980 284" role="img" aria-labelledby="tl-title tl-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="tl-title">Milestone timeline</title>
-<desc id="tl-desc">Bars show M0 to M4 from 17 to 23 December 2026 (UTC). Diamonds mark the merge time of each pull request.</desc>
+<desc id="tl-desc">Bars show M0 to M4 from 17 to 24 December 2026 (UTC). Diamonds mark the merge time of each pull request.</desc>
 <line class="grid" x1="141.6" y1="26" x2="141.6" y2="256"/>
 <text class="axis" x="141.6" y="272" text-anchor="middle">Dec 18</text>
 <line class="grid" x1="268.0" y1="26" x2="268.0" y2="256"/>
@@ -116,21 +116,26 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <text class="prlabel" x="688.9" y="164" text-anchor="middle">#6</text>
 <text class="prlabel" x="825.1" y="164" text-anchor="middle">#7</text>
 <text class="rowlabel" x="98" y="215" text-anchor="end">M4</text>
-<rect class="bar open c5" x="825.6" y="202" width="62.2" height="16" rx="8"><title>M4: 2026-12-23 09:52 to 2026-12-23 21:41 UTC (in progress)</title></rect>
-<line class="openend" x1="887.8" y1="210" x2="903.8" y2="210"/>
+<rect class="bar c5" x="825.6" y="202" width="131.0" height="16" rx="8"><title>M4: 2026-12-23 09:52 to 2026-12-24 10:45 UTC</title></rect>
 <path class="pr" d="M825.6 204 l6 6 l-6 6 l-6 -6 z"><title>PR #8 merged 2026-12-23 09:52 UTC: Plan update: M3 merged, M4 active</title></path>
 <path class="pr" d="M859.3 204 l6 6 l-6 6 l-6 -6 z"><title>PR #9 merged 2026-12-23 16:16 UTC: M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)</title></path>
 <path class="pr" d="M879.3 204 l6 6 l-6 6 l-6 -6 z"><title>PR #10 merged 2026-12-23 20:04 UTC: M4 part 2: template open fix, colour on the 3D view, verification fixes</title></path>
 <path class="pr" d="M885.2 204 l6 6 l-6 6 l-6 -6 z"><title>PR #11 merged 2026-12-23 21:11 UTC: M4 part 3: neutral grey base mesh, viewport layers review fixes</title></path>
 <path class="pr" d="M885.3 204 l6 6 l-6 6 l-6 -6 z"><title>PR #12 merged 2026-12-23 21:12 UTC: M4 viewport layers: proof sheet and README</title></path>
+<path class="pr" d="M901.0 204 l6 6 l-6 6 l-6 -6 z"><title>PR #13 merged 2026-12-24 00:11 UTC: M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks</title></path>
+<path class="pr" d="M916.8 204 l6 6 l-6 6 l-6 -6 z"><title>PR #14 merged 2026-12-24 03:11 UTC: M4 part 5: contour casing, guided tutorial, M4 final fixes</title></path>
+<path class="pr" d="M919.8 204 l6 6 l-6 6 l-6 -6 z"><title>PR #15 merged 2026-12-24 03:46 UTC: M4 part 6: M4 report, tutorial review fixes</title></path>
+<path class="pr" d="M922.8 204 l6 6 l-6 6 l-6 -6 z"><title>PR #16 merged 2026-12-24 04:20 UTC: M4 part 7: tutorial and Import heightmap proof sheet and video</title></path>
+<path class="pr" d="M925.9 204 l6 6 l-6 6 l-6 -6 z"><title>PR #17 merged 2026-12-24 04:55 UTC: M4 part 8: Generate heightmap review fixes</title></path>
 <text class="prlabel" x="825.6" y="198" text-anchor="middle">#8</text>
 <text class="prlabel" x="859.3" y="198" text-anchor="middle">#9</text>
 <text class="prlabel" x="875.3" y="232" text-anchor="start">#10, #11, #12</text>
+<text class="prlabel" x="897.0" y="198" text-anchor="start">#13 to #17</text>
 </svg>
-<figcaption>Milestones M0 to M4 (UTC). A diamond shows the merge time of a pull request. The dashed end on M4 shows that the work continues.</figcaption>
+<figcaption>Milestones M0 to M4 (UTC). A diamond shows the merge time of a pull request.</figcaption>
 </figure>
 <section id="glance"><h2>At a glance</h2><div class="tablewrap"><table><thead><tr><th scope="col">Milestone</th><th scope="col">Dates (UTC)</th><th scope="col">Status</th><th scope="col">PRs</th><th scope="col">Report</th></tr></thead><tbody>
-<tr><td><a href="#m4">M4: Proof and delivery</a></td><td>2026-12-23 09:52 to 21:41 (open)</td><td><span class="pill pill-progress">In progress</span></td><td><a href="https://github.com/kosbrown/terrane/pull/9">#9</a>, <a href="https://github.com/kosbrown/terrane/pull/10">#10</a>, <a href="https://github.com/kosbrown/terrane/pull/11">#11</a>, <a href="https://github.com/kosbrown/terrane/pull/12">#12</a></td><td>Not written yet</td></tr>
+<tr><td><a href="#m4">M4: Proof and delivery</a></td><td>2026-12-23 09:52 to 2026-12-24 10:45</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/9">#9</a>, <a href="https://github.com/kosbrown/terrane/pull/10">#10</a>, <a href="https://github.com/kosbrown/terrane/pull/11">#11</a>, <a href="https://github.com/kosbrown/terrane/pull/12">#12</a>, <a href="https://github.com/kosbrown/terrane/pull/13">#13</a>, <a href="https://github.com/kosbrown/terrane/pull/14">#14</a>, <a href="https://github.com/kosbrown/terrane/pull/15">#15</a>, <a href="https://github.com/kosbrown/terrane/pull/16">#16</a>, <a href="https://github.com/kosbrown/terrane/pull/17">#17</a></td><td><a href="m4-report.md"><code>docs/dev/m4-report.md</code></a></td></tr>
 <tr><td><a href="#m3">M3: Build, render, polish</a></td><td>2026-12-22 07:55 to 2026-12-23 09:52</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/6">#6</a>, <a href="https://github.com/kosbrown/terrane/pull/7">#7</a>, <a href="https://github.com/kosbrown/terrane/pull/8">#8</a></td><td><a href="m3-report.md"><code>docs/dev/m3-report.md</code></a></td></tr>
 <tr><td><a href="#m2">M2.5: Refinements</a></td><td>2026-12-20 12:16 to 2026-12-22 05:46</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/5">#5</a></td><td><a href="m25-report.md"><code>docs/dev/m25-report.md</code></a></td></tr>
 <tr><td><a href="#m2">M2: Node packs</a></td><td>2026-12-19 05:46 to 2026-12-20 04:28</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/4">#4</a></td><td><a href="m2-report.md"><code>docs/dev/m2-report.md</code></a></td></tr>
@@ -176,12 +181,48 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <tr><td class="nowrap">2026-12-18 07:46</td><td><strong>Plan accepted as HTML with diagrams and a Markdown copy.</strong> The owner accepted an HTML plan with diagrams. The owner asked for a PLAN.md copy. The owner asked for a camera that can move to any angle, with a top-down isometric view. Plan recommendations 1 to 15 became the default because the owner gave no other answer. This includes an all-rights-reserved licence.</td><td>The plan became the source for all milestones.<div class="refs"><code>9960f6f</code>, <a href="../PLAN.md"><code>PLAN.md</code></a>, <a href="../plan.json"><code>plan.json</code></a></div></td></tr>
 <tr><td class="nowrap">2026-12-17</td><td><strong>Native Linux app, plan first.</strong> The owner asked for a native desktop app, not a browser app. The owner chose Rust with wgpu and Linux as the platform. The owner set two phases: plan the program first, then build it.</td><td>This set the stack and the order of all later work.<div class="refs"><code>d044896</code></div></td></tr>
 </tbody></table></div>
-<h3>Standing rules and open points</h3><ul><li>Do not start M5 unless the owner asks (standing rule).</li><li>M4 completion and its final merge are still open at the last decision.</li></ul>
+<h3>Standing rules and open points</h3><ul><li>Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.</li><li>M4 is closed (2026-12-24). The closing commits go to main in the next PR.</li></ul>
 <h3>Problems with the decision process</h3><ul><li>The proxy blocked the change of the repository to public. The owner made the change and the team confirmed it.</li><li>The real-GPU folder was not available to the cloud session. The owner ran the GPU tests locally and gave the results, and the team fixed the four findings.</li></ul></section>
-<section id="m4" class="milestone"><h2>M4: Proof and delivery <span class="pill pill-progress">In progress</span></h2>
-<p class="span">2026-12-23 09:52 to 2026-12-23 21:41 (work continues) (UTC)</p><p class="summary">M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, Import heightmap with Refine chips and a guided tutorial, a Generate heightmap button and the removal of CDLOD skirts. PRs #10, #11 and #12 merged the first of these. The Import, tutorial, Generate heightmap and skirt work, the last gap rounds and the M4 report are still in progress.</p>
-<div class="callout"><h3>Open items</h3><ul><li>CDLOD skirt removal: work only in the working tree (cdlod.rs, terrain.wgsl, docs/dev/m4/skirts). It must re-bless the viewport goldens from a clean tree when it commits.</li><li>Generate heightmap button: uncommitted (generate.rs, generate_flow.rs).</li><li>Guided tutorial: uncommitted (tutorial module, tutorial card, assets/tutorials).</li><li>Import heightmap and Refine (fe3c2c0, rustfmt fix 6d61a4f), Tempestarium Output layout (ffd53f0) and gap round 2 commits are on claude/m4-build but not merged to main.</li><li>docs/dev/m4-report.md and the final CI are not written or run yet.</li><li>Q1b: re-run perf scripts and the gate baseline on a quiet machine; 8K budget check failed (Mountain Range OOM at 11.66 GiB); life.plant_cover cost not applied.</li><li>Memory above budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).</li><li>No complete 256K build was run.</li><li>No GPU build from the Build tab and no viewport check on real GPU yet.</li></ul></div>
+<section id="m4" class="milestone"><h2>M4: Proof and delivery <span class="pill pill-merged">Merged</span></h2>
+<p class="span">2026-12-23 09:52 to 2026-12-24 10:45 (UTC)</p><p class="summary">M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, the removal of CDLOD skirts, a contour casing, Import heightmap with Refine chips, a guided tutorial and a Generate heightmap button. PRs #10 to #17 merged these features, their review fixes and the M4 report. The closing check on 2026-12-24 gave 3523 passed tests, 0 failed, 46 ignored, and the three 8K UI scripts passed in both tiers. M5 starts next, at the user's request.</p>
+<div class="callout"><h3>Open items at the end of the milestone</h3><ul><li>The closing commits (names fix acbdac2 and the closing docs) are on claude/m4-build; the next PR merges them.</li><li>Q1b: the 8K budget check failed (Mountain Range killed at 11.66 GiB); re-run the perf scripts and the gate baseline on a quiet machine; life.plant_cover cost not applied.</li><li>Memory goes above the budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).</li><li>No complete 256K build was run; the heavy chains are not proved at 4096 and above.</li><li>No GPU build from the Build tab and no viewport check on a real GPU yet; the package is not tested on a real desktop.</li><li>Template cards show an icon, not the thumbnail; two identical "Build cancelled" toasts after a cancel (region_build).</li><li>Other known issues and their owners: section 13 of the M4 report.</li></ul></div>
 <h3>Entries</h3>
+<article class="entry">
+<h4><time>2026-12-24 10:45</time> <span class="dash">—</span> M4 closing: CI green, 8K scripts pass, plan and README say M4 Done</h4>
+<p><span class="lbl">What</span> The closing check ran on the committed HEAD after the last review fixes. <code>cargo xtask ci --all</code> (quick tier, HEAD acbdac2): 3523 passed, 0 failed, 46 ignored; all 16 steps ok; 96 examples rendered, 0 failed. The three 8K UI scripts (viewport_8k, viewport_edit_cancel, region_build) pass in tiers A and B (6 of 6 runs); the peak memory of the app was 2.61 GB or less. One fault was found and fixed: two <em>proposed</em> name rows had no target in the names test (acbdac2). Then the docs were closed: every M4 name row is approved, PLAN.md, plan.json and plan.html show M4 as built and merged with each package's state note, the README has the M4 status and a table of the side features, and the M4 report has a closing-check section.</p>
+<p><span class="lbl">Why</span> The M4 report left the full CI rerun and the 8K scripts open, because uncommitted work and a stale Xvfb lock blocked them. M5 starts next, at the user's request.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>acbdac2</code>, <a href="m4-report.md"><code>docs/dev/m4-report.md</code></a> section 16, <a href="../PLAN.md"><code>docs/PLAN.md</code></a>, <a href="../../README.md"><code>README.md</code></a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 04:55</time> <span class="dash">—</span> Merge: Generate heightmap review fixes (PR #17)</h4>
+<p><span class="lbl">What</span> PR #17 merges the review fixes of Generate heightmap. Save as heightmap writes a sidecar file (<code>&lt;file&gt;.png.json</code>: min, max, pixel size), so a re-import keeps the world size and the height range. Replace acts only on an Import node without a usable image, and a toast names the removed Mask or Color wires. Mountains reach the snow line, Island shows its sea and Dunes are sand coloured. Lesson 2 of the tutorial accepts a generated heightmap as its import step.</p>
+<p><span class="lbl">Why</span> The user asked for a button that makes a heightmap when no image is imported. The feature landed in PR #13; the review found these faults.</p>
+<p class="refs"><span class="lbl">Refs</span> <a href="https://github.com/kosbrown/terrane/pull/17">PR #17</a>, <code>312b0a6</code>, <code>c3a33ad</code>, <a href="m4/guide/generate-heightmap.md"><code>docs/dev/m4/guide/generate-heightmap.md</code></a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 04:20</time> <span class="dash">—</span> Merge: tutorial and Import heightmap proof (PR #16)</h4>
+<p><span class="lbl">What</span> PR #16 merges the proof of the guided tutorial, Import heightmap and Refine: a proof sheet (<code>docs/dev/m4/guide/overview.png</code>), a 65 s video of lesson 2 (<code>lesson2.mp4</code>) and the README text. The UI scripts import_heightmap and tutorial_lesson1 to tutorial_lesson3 pass in tiers A and B (8 of 8 runs).</p>
+<p><span class="lbl">Why</span> The user must be able to see the new features work before the M4 close.</p>
+<p class="refs"><span class="lbl">Refs</span> <a href="https://github.com/kosbrown/terrane/pull/16">PR #16</a>, <code>4ec9f01</code>, <code>f2b1b90</code>, <a href="m4/guide/README.md"><code>docs/dev/m4/guide/README.md</code></a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 03:46</time> <span class="dash">—</span> Merge: M4 report and tutorial review fixes (PR #15)</h4>
+<p><span class="lbl">What</span> PR #15 merges the M4 report (Markdown, HTML and a standalone HTML file) and the review fixes of the tutorial. The final check of the report: CI 3489 passed, 9 failed, 46 ignored (6 timing bounds under load that pass alone, 3 from work in progress); UI scripts 96 of 96 runs in tiers A and B; package checks 8 of 8. The three 8K scripts did not run, because a stale Xvfb process held the big-evaluation lock.</p>
+<p><span class="lbl">Why</span> The report records the proof of M4 and its open items with owners.</p>
+<p class="refs"><span class="lbl">Refs</span> <a href="https://github.com/kosbrown/terrane/pull/15">PR #15</a>, <code>ee1a3aa</code>, <code>802a1dc</code>, <code>a81c05c</code>, <a href="m4-report.md"><code>docs/dev/m4-report.md</code></a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 03:11</time> <span class="dash">—</span> Merge: contour casing, guided tutorial, final fixes (PR #14)</h4>
+<p><span class="lbl">What</span> PR #14 merges the contour casing: a light casing on both sides of the dark contour line, so contours read on dark rock, forest and shade. It shows only when the view is zoomed in. The review removed a 5-tap height gate (contour pass about 28 ms against 36 ms on the software renderer) and added the golden <code>contour_casing_top_near</code>. Also merged: the guided tutorial (three lessons, <code>a575a88</code>), the fixed package smoke script and demo scenes, and the approved tutorial and Generate heightmap name rows.</p>
+<p><span class="lbl">Why</span> A dark contour line was hard to read on the dark colours of the drape (viewport layers review).</p>
+<p class="refs"><span class="lbl">Refs</span> <a href="https://github.com/kosbrown/terrane/pull/14">PR #14</a>, <code>8af027c</code>, <code>3808c24</code>, <code>d917b9c</code>, <code>a575a88</code>, <a href="m4/contour-casing/README.md"><code>docs/dev/m4/contour-casing/README.md</code></a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 00:11</time> <span class="dash">—</span> Merge: no skirt walls, devlog, M4 final checks (PR #13)</h4>
+<p><span class="lbl">What</span> PR #13 merges the skirt removal: the CDLOD mesh no longer hangs skirt walls under node seams and the world border. The shader keeps the mesh closed (forced morph at the neighbours, bit-equal shared edges). More than 1,000 random GPU views found no crack. The viewport goldens were re-blessed after a before/after review. Also merged: this devlog, the six approved M4 name rows, README and feature-status fixes, Import heightmap with Refine (<code>fe3c2c0</code>), Generate heightmap (<code>400f795</code>) and the Tempestarium layout of the Output node (<code>ffd53f0</code>).</p>
+<p><span class="lbl">Why</span> The user asked to remove the "cross support" under the surface mesh.</p>
+<p class="refs"><span class="lbl">Refs</span> <a href="https://github.com/kosbrown/terrane/pull/13">PR #13</a>, <code>4cbf9c4</code>, <code>1c1d752</code>, <code>d0861a0</code>, <code>400f795</code>, <a href="m4/skirts/"><code>docs/dev/m4/skirts/</code></a></p>
+</article>
 <article class="entry">
 <h4><time>2026-12-23 21:29</time> <span class="dash">—</span> In progress: gap round 2 (names approvals) and uncommitted side features</h4>
 <p><span class="lbl">What</span> Gap round 2 set the M4 names rows to approved (Tempestarium, explainer, USD, Linux package, Examples command) and added tests that check each row. One batch staged a patch against an older HEAD and set the D1 row back to proposed; e151574 restored it. These commits are not yet merged. Still in the working tree only: CDLOD skirt removal (before/after images in docs/dev/m4/skirts, uncommitted), the Generate heightmap button, and the guided tutorial.</p>
