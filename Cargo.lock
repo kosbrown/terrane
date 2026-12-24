@@ -4502,6 +4502,7 @@ dependencies = [
 name = "terrane-view"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "bytemuck",
  "glam",
  "naga",

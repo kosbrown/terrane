@@ -5,6 +5,12 @@
 //! `LP_NUM_THREADS`). A golden whose driver differs from the manifest is skipped (printed), not
 //! failed (plan 2.7). `TERRANE_BLESS=1` writes the goldens and the manifest; on a mismatch the
 //! actual image is written next to the golden as `<name>.actual.png`.
+//!
+//! Flat hashes (Globe view, `docs/dev/globe/design.md` 2.6): the goldens allow a difference of
+//! 2 per channel, but the flat view must stay bit-equal while the Globe view is added. So every
+//! golden render is also compared, byte for byte, with its BLAKE3 hash in
+//! `tests/golden/flat-hashes.txt` (recorded on the commit before the Globe view, on the golden
+//! driver). `TERRANE_BLESS_HASHES=1` records the hash of each render that it checks.
 
 // Each test file uses a part of the harness.
 #![allow(dead_code)]
@@ -238,5 +244,43 @@ pub fn check_golden(g: &Gpu, set: GoldenSet, name: &str, px: &[u8]) -> bool {
         );
     }
     println!("golden {name}: match (max difference {max}/255)");
+    check_flat_hash(set, name, px);
     true
+}
+
+/// The file of the flat render hashes, one line `<set>/<name> <blake3 hex>` a render.
+fn flat_hash_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/flat-hashes.txt")
+}
+
+/// Compares the BLAKE3 hash of a golden render with the recorded flat hash (bit-equality of the
+/// flat view). Called only on the golden driver. `TERRANE_BLESS_HASHES=1` records the hash.
+fn check_flat_hash(set: GoldenSet, name: &str, px: &[u8]) {
+    let key = format!("{}/{name}", set.subdir());
+    let hash = blake3::hash(px).to_hex().to_string();
+    let path = flat_hash_path();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_owned)
+        .collect();
+    let recorded = lines
+        .iter()
+        .find_map(|l| l.strip_prefix(&format!("{key} ")).map(str::to_owned));
+    if std::env::var("TERRANE_BLESS_HASHES").as_deref() == Ok("1") {
+        lines.retain(|l| !l.starts_with(&format!("{key} ")));
+        lines.push(format!("{key} {hash}"));
+        lines.sort();
+        std::fs::write(&path, lines.join("\n") + "\n").expect("flat hashes");
+        println!("recorded the flat hash of {key}");
+        return;
+    }
+    match recorded {
+        Some(r) => assert_eq!(
+            r, hash,
+            "{key}: the flat render is not bit-equal to the recorded flat hash"
+        ),
+        None => println!("no flat hash for {key} (TERRANE_BLESS_HASHES=1 records it)"),
+    }
 }
