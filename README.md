@@ -343,7 +343,7 @@ matrix. Each one is built, has tests and is merged.
 | **M2** | Node packs: landforms, erosion, water, sand, snow, ice, surface, colour and more | **Built and merged** ([report](docs/dev/m2-report.md)) |
 | **M2.5** | Refinements from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md) | **Built and merged** ([report](docs/dev/m25-report.md)) |
 | **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** ([report](docs/dev/m3-report.md)) |
-| **M4** | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite; also the features in [Added in M4](#added-in-m4) | **Built and merged** ([report](docs/dev/m4-report.md)) |
+| **M4** | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite; also the features in [Added in M4](#added-in-m4) | **Built and merged** (PRs #9 to #18, closing PR #18; [report](docs/dev/m4-report.md)) |
 | M5 | End phase: climate pack (Climate and Weather State nodes), more GPU kernels | Next |
 
 Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); known issues of

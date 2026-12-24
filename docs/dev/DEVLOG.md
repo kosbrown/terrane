@@ -8,7 +8,7 @@ The file `devlog.md` in the repository root is a different file. A git hook writ
 
 | Milestone | Dates (UTC) | Status | PRs | Report |
 |---|---|---|---|---|
-| [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 2026-12-24 10:45 | Merged | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12), [#13](https://github.com/kosbrown/terrane/pull/13), [#14](https://github.com/kosbrown/terrane/pull/14), [#15](https://github.com/kosbrown/terrane/pull/15), [#16](https://github.com/kosbrown/terrane/pull/16), [#17](https://github.com/kosbrown/terrane/pull/17) | [docs/dev/m4-report.md](m4-report.md) |
+| [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 2026-12-24 10:45 | Merged | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12), [#13](https://github.com/kosbrown/terrane/pull/13), [#14](https://github.com/kosbrown/terrane/pull/14), [#15](https://github.com/kosbrown/terrane/pull/15), [#16](https://github.com/kosbrown/terrane/pull/16), [#17](https://github.com/kosbrown/terrane/pull/17), [#18](https://github.com/kosbrown/terrane/pull/18) | [docs/dev/m4-report.md](m4-report.md) |
 | [M3: Build, render, polish](#m3-build-render-polish) | 2026-12-22 07:55 to 2026-12-23 09:52 | Merged | [#6](https://github.com/kosbrown/terrane/pull/6), [#7](https://github.com/kosbrown/terrane/pull/7), [#8](https://github.com/kosbrown/terrane/pull/8) | [docs/dev/m3-report.md](m3-report.md) |
 | [M2.5: Refinements](#m2-and-m25-node-packs-and-refinements) | 2026-12-20 12:16 to 2026-12-22 05:46 | Merged | [#5](https://github.com/kosbrown/terrane/pull/5) | [docs/dev/m25-report.md](m25-report.md) |
 | [M2: Node packs](#m2-and-m25-node-packs-and-refinements) | 2026-12-19 05:46 to 2026-12-20 04:28 | Merged | [#4](https://github.com/kosbrown/terrane/pull/4) | [docs/dev/m2-report.md](m2-report.md) |
@@ -64,7 +64,7 @@ This section lists the decisions and requests of the product owner. It does not 
 ### Standing rules and open points
 
 - Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.
-- M4 is closed (2026-12-24). The closing commits go to main in the next PR.
+- M4 is closed (2026-12-24). PR #18 merged the closing commits to main (995faad, 10:43 UTC).
 
 ### Problems with the decision process
 
@@ -75,11 +75,10 @@ This section lists the decisions and requests of the product owner. It does not 
 
 **Status:** Merged. **Dates:** 2026-12-23 09:52 to 2026-12-24 10:45 (UTC).
 
-M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, the removal of CDLOD skirts, a contour casing, Import heightmap with Refine chips, a guided tutorial and a Generate heightmap button. PRs #10 to #17 merged these features, their review fixes and the M4 report. The closing check on 2026-12-24 gave 3523 passed tests, 0 failed, 46 ignored, and the three 8K UI scripts passed in both tiers. M5 starts next, at the user's request.
+M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, the removal of CDLOD skirts, a contour casing, Import heightmap with Refine chips, a guided tutorial and a Generate heightmap button. PRs #10 to #17 merged these features, their review fixes and the M4 report. PR #18 merged the closing check, the names fix and the closing docs. The closing check on 2026-12-24 gave 3523 passed tests, 0 failed, 46 ignored, and the three 8K UI scripts passed in both tiers. M5 starts next, at the user's request.
 
 ### Open items at the end of the milestone
 
-- The closing commits (names fix acbdac2 and the closing docs) are on claude/m4-build; the next PR merges them.
 - Q1b: the 8K budget check failed (Mountain Range killed at 11.66 GiB); re-run the perf scripts and the gate baseline on a quiet machine; life.plant_cover cost not applied.
 - Memory goes above the budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).
 - No complete 256K build was run; the heavy chains are not proved at 4096 and above.
@@ -94,6 +93,12 @@ M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is p
 - **What:** The closing check ran on the committed HEAD after the last review fixes. `cargo xtask ci --all` (quick tier, HEAD acbdac2): 3523 passed, 0 failed, 46 ignored; all 16 steps ok; 96 examples rendered, 0 failed. The three 8K UI scripts (viewport_8k, viewport_edit_cancel, region_build) pass in tiers A and B (6 of 6 runs); the peak memory of the app was 2.61 GB or less. One fault was found and fixed: two *proposed* name rows had no target in the names test (acbdac2). Then the docs were closed: every M4 name row is approved, PLAN.md, plan.json and plan.html show M4 as built and merged with each package's state note, the README has the M4 status and a table of the side features, and the M4 report has a closing-check section.
 - **Why:** The M4 report left the full CI rerun and the 8K scripts open, because uncommitted work and a stale Xvfb lock blocked them. M5 starts next, at the user's request.
 - **Refs:** `acbdac2`, [docs/dev/m4-report.md](m4-report.md) section 16, [docs/PLAN.md](../PLAN.md), [README.md](../../README.md)
+
+#### 2026-12-24 10:43 — Merge: M4 Done, closing checks, names, plan (PR #18)
+
+- **What:** PR #18 ("M4 Done: closing checks, names, plan") merges the M4 closing work into main (merge 995faad, head fe2b2d6). It has four commits: the names test fix (acbdac2: the last two M4 fix rows get an option target and the status approved), the closing docs (56aea04: plan, README, M4 report and devlog say M4 Done), a devlog update (aec483b) and the status report (fe2b2d6). The final CI run on acbdac2 (quick tier, 9408 s) passed all 16 steps: 211 test binaries, 3523 passed, 0 failed, 46 ignored; examples smoke 96 nodes, 0 failed; names --strict ok; fmt clean. A verifier found no defects.
+- **Why:** This PR closes M4. M5 started on claude/m5-build after this merge, at the user's request.
+- **Refs:** [PR #18](https://github.com/kosbrown/terrane/pull/18), `995faad`, `acbdac2`, `56aea04`, [docs/dev/m4-report.md](m4-report.md)
 
 #### 2026-12-24 04:55 — Merge: Generate heightmap review fixes (PR #17)
 
