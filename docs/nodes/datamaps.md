@@ -76,6 +76,14 @@ Shows how steep the ground is.
 Outputs: **Mask** (0..1) and **Slope** (the angle in degrees). The slope uses the 3 x 3 Horn
 method (`ops::gradient`).
 
+<!-- guide-tips -->
+Tips:
+
+- Use the mask to limit a node to steep or flat ground.
+- Connect Mask to Area of Thermal Erosion to erode only steep slopes.
+- Low and High set the slopes that become 0 and 1.
+<!-- /guide-tips -->
+
 ## Curvature
 
 <!-- example: datamaps.curvature -->
@@ -112,6 +120,14 @@ Halo: the blur of the largest scale (3 x Scale x 2^(Scales - 1)) plus the stenci
 scale (one pixel up to 16 pixels of smoothing). Cost: one blur
 and one 3 x 3 pass per scale (about 13, 50 and 80 ns/px for 1, 3 and 4 scales at Scale 50 m).
 
+<!-- guide-tips -->
+Tips:
+
+- Use the mask to find hollows, valleys, crests or ridges.
+- Use Show to select concave ground, convex ground or both.
+- Use the mask to color crests, or to limit a node to valleys.
+<!-- /guide-tips -->
+
 ## Occlusion
 
 <!-- example: datamaps.occlusion -->
@@ -138,6 +154,14 @@ and directions, within 2/255 of the CPU result (on the software Vulkan driver of
 machine it gave the same values). The pyramids are still built on the CPU. When the card
 cannot take the job, the node runs on the CPU and the app shows one notice.
 
+<!-- guide-tips -->
+Tips:
+
+- Use the mask to make valleys and the feet of cliffs darker in a color map.
+- Use it to put moss or soil in hollows.
+- Increase Radius to find larger hollows.
+<!-- /guide-tips -->
+
 ## Sun Shadow
 
 <!-- example: datamaps.sun_shadow -->
@@ -159,6 +183,14 @@ the slope). Shadows from far hills come from the coarse context field, like Occl
 Action **Use viewport sun**: copies the sun of the 3D view into the node (Sun From becomes
 Direction).
 
+<!-- guide-tips -->
+Tips:
+
+- Set Sun From to Direction or Time of Day.
+- Use the Lit mask to make the shadows darker in a color map.
+- Direct Light also makes slopes that face away from the sun darker.
+<!-- /guide-tips -->
+
 ## Sun Exposure
 
 <!-- example: datamaps.sun_exposure -->
@@ -176,6 +208,14 @@ Shows how much direct sun each place gets in one day.
 
 Outputs: **Exposure** (0..1, the share of the day's sun the place gets, 1 for flat open
 ground facing the sun all day) and **Hours** (hours of direct sun).
+
+<!-- guide-tips -->
+Tips:
+
+- Set Latitude and Day of Year for the place and the season.
+- Use the mask to put plants on sunny slopes or snow on shaded slopes.
+- The Hours output gives the hours of direct sun.
+<!-- /guide-tips -->
 
 ## Soil Cover
 
@@ -200,6 +240,14 @@ Inputs: **Height**, and optional **Flow**, **Sediment** and **Soil Flow** masks.
 Sediment or Soil Flow map replaces the estimate (the larger of the two is used); the slope
 limit still applies. Bypassed, the node passes the Sediment input through.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect Sediment of Hydraulic Erosion to Sediment for a better result.
+- Without these wires, the node estimates the soil from the shape of the ground.
+- Use the mask to color soil and plants.
+<!-- /guide-tips -->
+
 ## Direction Hue
 
 <!-- example: datamaps.direction_hue -->
@@ -216,6 +264,14 @@ Shows a direction map as colour. The hue gives the direction, the strength gives
 Inputs: **Direction** (a vector map, for example flow direction) or **Height** (then the colour
 shows which way the ground faces downhill). With no input the node shows grey and a warning.
 The colours have the same lightness in every direction (Oklch), so no direction looks brighter.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect Flow direction of Hydraulic Erosion to Direction to see where water flows.
+- Connect a height to see which way the ground faces.
+- Use it to examine data, not as a final color.
+<!-- /guide-tips -->
 
 ## Coastal Fetch
 
@@ -265,6 +321,14 @@ Limits: rays are straight; the node does not bend waves around headlands (no ref
 diffraction) and does not look at water depth. A one-pixel rock still blocks its rays. Where a
 ray meets land just beyond the full-resolution reach, the coarse coastline decides, which can
 show as faint arcs about 256 pixels from a coast. The node runs on the CPU only.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a height with a sea or a lake.
+- Connect Exposure to Exposure of Coastline Shaper to make wide beaches on open coast.
+- Connect the Water mask of Water Bodies to Water.
+<!-- /guide-tips -->
 
 ## Landform Classes
 
@@ -318,6 +382,14 @@ The class is decided per pixel: class edges move by up to a pixel between resolu
 the pixels of the fixture change class from 256 to 512 px with the defaults; 40 % without
 smoothing). CPU only.
 
+<!-- guide-tips -->
+Tips:
+
+- Use the Masks output to limit nodes to one class, for example ridges.
+- Search Radius sets the size of the landforms that the node finds.
+- Connect Class to Value of Palette Map to see all classes in one map.
+<!-- /guide-tips -->
+
 ## Terrain Metrics
 
 <!-- example: datamaps.terrain_metrics -->
@@ -350,6 +422,14 @@ at a distance alias fine detail into a checker pattern, so for the ruggedness in
 rugosity the ground is first smoothed by a Gaussian of half the radius (a plane stays a plane).
 The disc mean of the position index sums prefix sums of each row (two reads per disc row).
 Halo: the radius (plus the reach of the smoothing). CPU only.
+
+<!-- guide-tips -->
+Tips:
+
+- Set Mode to the measure that you want.
+- Radius sets the size of the area around each point.
+- Connect Metric to Value of Palette Map to see it.
+<!-- /guide-tips -->
 
 ## Drainage Metrics
 
@@ -410,6 +490,14 @@ terrain with large closed basins (ridged noise, for example) the filled basins a
 of high wetness. The width is a step of the search (S pixels, or longer steps beyond 256 steps).
 CPU only.
 
+<!-- guide-tips -->
+Tips:
+
+- Use Wetness index to put plants or soil where water collects.
+- Use Valley width to find wide valley floors.
+- Connect an output to Value of Palette Map to see it.
+<!-- /guide-tips -->
+
 ## Map Clusters
 
 <!-- example: datamaps.map_clusters -->
@@ -443,6 +531,14 @@ Limits: the edges follow the inputs, so a noisy input (a raw slope map) gives sp
 that change with the resolution; smooth such inputs first (Slope's Scale). k-means finds a good
 grouping, not always the best one; a change of S, the seed or the inputs can move the centres.
 CPU only.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect two maps, for example a height to Map A and a slope to Map B.
+- Classes sets how many classes the node makes.
+- Use the Masks output to color or limit each class.
+<!-- /guide-tips -->
 
 ## Feature Select
 
@@ -508,6 +604,14 @@ mask does: keep the Radius at 2 pixels or more, and the Seam band (Tolerance ove
 0.004-0.018). Strong relief saturates Blob and Valley at the default Threshold. Large radii with
 4 scales need a large halo (8 x 3 x Radius): the evaluator then computes the node on a coarser
 level. CPU only.
+
+<!-- guide-tips -->
+Tips:
+
+- Set Mode to the feature that you want, for example Valley or Blob.
+- Connect the mask to an Area input to limit a node to that feature.
+- Facing slope uses the Reference Point.
+<!-- /guide-tips -->
 
 ## Default display gradients
 

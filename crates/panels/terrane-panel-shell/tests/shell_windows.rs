@@ -203,13 +203,9 @@ fn escape_and_close_shut_the_window() {
 fn help_actions_open_their_windows_and_shortcuts_opens_settings() {
     let mut h = Harness::new();
     h.frames(2);
-    h.act(Action::NodeReference);
+    h.act(Action::NodeReference(None));
     assert!(h.registry().pane("node_reference").is_some());
-    assert!(
-        h.registry()
-            .by_label("Find in the node reference")
-            .is_some()
-    );
+    assert!(h.registry().by_label("Find in the node guide").is_some());
     h.act(Action::About);
     assert!(h.registry().pane("about").is_some());
     h.act(Action::Shortcuts);

@@ -16,6 +16,16 @@
 //! Anti-aliasing: when a layer spans less than about three pixels across the ground
 //! (`|grad s| px / thickness` above 0.35) the change fades out, so far views do not alias.
 //!
+//! Per block (HL27, own design; off by default, the result before HL27): the ground is cut into
+//! Voronoi blocks (cellular noise of cell size `block_size`, `noise::cellular`; the block is the
+//! region of the nearest feature point). Block `k` adds `o_k + t_k . (p - c_k)` to `s`, with
+//! `c_k` its feature point, `o_k = block_offset * hash_signed(k)` and `t_k` a vector of length
+//! `tan(block_tilt) sqrt(hash(k))` in a hashed direction. So every block has its own strata
+//! offset and tilt, and the layers jump at the block edges like at faults. The shift fades out
+//! when a block spans less than about three pixels (as the offsets of Rock Joints do). The
+//! sigmoid change keeps no mean bias within a layer in every block, and the volume rule
+//! corrects what is left, as for the default mode.
+//!
 //! Outputs besides `height` (from the input height): `layer_id` (the layer index, nearest
 //! upsampling), `riser` (1 on the steep part of a hard layer), `hardness` (per layer: 0.6..1
 //! hard, 0..0.4 soft; layers too thin to see blend to the mean). The change goes through the
@@ -29,17 +39,19 @@ use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, InputPlan, Node};
+use terrane_core::noise::cellular::cellular2;
 use terrane_core::noise::fbm::{FbmMode, FbmPlan};
-use terrane_core::ops::hash::{hash, hash_unit, to_signed};
+use terrane_core::noise::value::NoiseKey;
+use terrane_core::ops::hash::{fmix, hash, hash_unit, hash_word, to_signed, to_unit};
 use terrane_core::ops::{fmath, par};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use terrane_core::world::WorldInfo;
 
 use crate::common::{
-    COMMON, Cancel, centre, cost, fade, fbm, grad_at, metres, metres_log, noise_field, number,
-    offset_in, seed_of, sigmoid,
+    COMMON, Cancel, centre, cost, fade, fbm, grad_at, lattice, metres, metres_log, noise_field,
+    number, offset_in, seed_of, sigmoid,
 };
 use crate::rule::{self, SurfaceOp};
 
@@ -48,6 +60,18 @@ const SALT_HARD: u32 = 0x5157_0002;
 const SALT_HARDNESS: u32 = 0x5157_0003;
 const SALT_FOLD: u32 = 0x5157_0004;
 const SALT_WARP: u32 = 0x5157_0005;
+const SALT_BLOCK: u32 = 0x5157_0006;
+const SALT_BLOCK_OFFSET: u32 = 0x5157_0007;
+const SALT_BLOCK_TILT: u32 = 0x5157_0008;
+
+/// Jitter of the block feature points (Per block mode).
+const BLOCK_JITTER: f32 = 0.9;
+
+/// The block parameters are visible only in Per block mode.
+const PER_BLOCK: Cond = Cond::Is {
+    param: "per_block",
+    value: CondValue::Bool(true),
+};
 
 static PARAMS: &[ParamSpec] = &[
     metres_log("thickness", "Thickness", (0.5, 2000.0), (5.0, 200.0), 30.0)
@@ -125,6 +149,46 @@ static PARAMS: &[ParamSpec] = &[
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .group("Shape")
         .help("Picks another random layer pattern."),
+    ParamSpec::new("per_block", "Per block", ParamKind::Bool { default: false })
+        .group("Blocks")
+        .help(
+            "Cuts the ground into blocks. Each block moves and tilts its own layers, so the \
+             layers jump at the block edges, as at faults.",
+        ),
+    metres_log(
+        "block_size",
+        "Block size",
+        (10.0, 100_000.0),
+        (100.0, 5000.0),
+        800.0,
+    )
+    .group("Blocks")
+    .mutation(0.3)
+    .visible_when(PER_BLOCK)
+    .help("The average width of one block, in metres."),
+    metres(
+        "block_offset",
+        "Block offset",
+        (0.0, 2000.0),
+        (0.0, 200.0),
+        60.0,
+    )
+    .group("Blocks")
+    .mutation(0.3)
+    .visible_when(PER_BLOCK)
+    .help("How far each block moves its layers up or down at most, in metres."),
+    number(
+        "block_tilt",
+        "Block tilt",
+        (0.0, 60.0),
+        (0.0, 20.0),
+        5.0,
+        Unit::Degrees,
+    )
+    .group("Blocks")
+    .mutation(0.3)
+    .visible_when(PER_BLOCK)
+    .help("The largest extra tilt of the layers in one block, in degrees."),
     COMMON[0],
     COMMON[1],
     COMMON[2],
@@ -165,6 +229,89 @@ pub struct LayersOp {
     pub fold: FbmPlan,
     pub warp: FbmPlan,
     pub seed: u64,
+    /// Per block mode (HL27); `None` keeps the result from before HL27.
+    pub blocks: Option<Blocks>,
+}
+
+/// The Voronoi blocks of Per block mode.
+#[derive(Clone, Copy, Debug)]
+pub struct Blocks {
+    key: NoiseKey,
+    /// Cell size in metres.
+    pub size: f64,
+    /// Largest strata offset of a block, in metres.
+    pub offset: f64,
+    /// tan of the largest extra tilt of a block.
+    pub tilt: f64,
+}
+
+/// The strata shift of one block at one pixel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockShift {
+    /// Metres added to the strata coordinate.
+    pub shift: f64,
+    /// The block's extra strata gradient (east, north).
+    pub tilt: [f64; 2],
+    /// The block's hash.
+    pub id: u32,
+    /// Distance to the edge of the block, in metres.
+    pub edge: f64,
+    /// Unit vector towards the next block across the nearest edge.
+    pub normal: [f64; 2],
+}
+
+impl Blocks {
+    fn new(p: &Params, seed: u64) -> Result<Self, NodeError> {
+        let size = p.float("block_size")?;
+        if !(size.is_finite() && size > 0.0) {
+            return Err(NodeError::bad_param("block_size", "must be positive"));
+        }
+        let t = fmath::to_radians64(p.float("block_tilt")?.clamp(0.0, 89.0));
+        let (ts, tc) = fmath::sin_cos64(t);
+        Ok(Self {
+            key: NoiseKey::new(seed, SALT_BLOCK),
+            size,
+            offset: p.float("block_offset")?.max(0.0),
+            tilt: ts / tc,
+        })
+    }
+
+    /// The shift at world position `(x, y)` for the detail pixel size `detail_px`.
+    pub fn at(&self, x: f64, y: f64, detail_px: f64) -> BlockShift {
+        let c = cellular2(
+            self.key,
+            &lattice(x / self.size, y / self.size),
+            BLOCK_JITTER,
+        );
+        let f = fade((detail_px / self.size) as f32) as f64;
+        let offset = self.offset * to_signed(hash_word(c.id ^ SALT_BLOCK_OFFSET)) as f64;
+        let th = hash_word(c.id ^ SALT_BLOCK_TILT);
+        let mag = self.tilt * (to_unit(th) as f64).sqrt();
+        let (sn, cs) = fmath::sin_cos64(std::f64::consts::TAU * to_unit(fmix(th)) as f64);
+        let tilt = [f * mag * cs, f * mag * sn];
+        // `d1` points away from the feature point: the pixel lies at `c + d1 f1` (lattice units)
+        let rel = [
+            (c.d1[0] * c.f1) as f64 * self.size,
+            (c.d1[1] * c.f1) as f64 * self.size,
+        ];
+        // the edge to the second-nearest point is the bisector of the two points
+        let r2 = [(c.d2[0] * c.f2) as f64, (c.d2[1] * c.f2) as f64];
+        let dv = [rel[0] / self.size - r2[0], rel[1] / self.size - r2[1]];
+        let dl = fmath::hypot64(dv[0], dv[1]);
+        let (edge, normal) = if dl > 1e-9 {
+            let e = ((c.f2 * c.f2 - c.f1 * c.f1) as f64 / (2.0 * dl)).max(0.0);
+            (e * self.size, [dv[0] / dl, dv[1] / dl])
+        } else {
+            (0.0, [1.0, 0.0])
+        };
+        BlockShift {
+            shift: f * offset + tilt[0] * rel[0] + tilt[1] * rel[1],
+            tilt,
+            id: c.id,
+            edge,
+            normal,
+        }
+    }
 }
 
 /// One pixel of the layer model.
@@ -210,6 +357,11 @@ impl LayersOp {
                 0.5,
             )?,
             seed,
+            blocks: if p.bool("per_block")? {
+                Some(Blocks::new(p, seed)?)
+            } else {
+                None
+            },
         })
     }
 
@@ -247,11 +399,17 @@ impl LayersOp {
         n_warp: f32,
         detail_px: f64,
     ) -> LayerSample {
-        let s = h as f64
+        let mut s = h as f64
             + self.tilt[0] * x
             + self.tilt[1] * y
             + (self.fold_amount * n_fold) as f64
             + (self.distortion * n_warp) as f64;
+        let mut tilt = self.tilt;
+        let block = self.blocks.as_ref().map(|b| (b, b.at(x, y, detail_px)));
+        if let Some((_, k)) = &block {
+            s += k.shift;
+            tilt = [tilt[0] + k.tilt[0], tilt[1] + k.tilt[1]];
+        }
         let sp = s / self.thickness;
         let (i, b0, b1) = self.locate(sp);
         let width = (b1 - b0).max(1e-9);
@@ -263,7 +421,7 @@ impl LayersOp {
             1.0 + self.riser
         };
         let (sv, sd) = sigmoid(u, p);
-        let gs = [g[0] as f64 + self.tilt[0], g[1] as f64 + self.tilt[1]];
+        let gs = [g[0] as f64 + tilt[0], g[1] as f64 + tilt[1]];
         let q = (fmath::hypot64(gs[0], gs[1]) * detail_px / (self.thickness * width)) as f32;
         let f = fade(q);
         let height = h + f * (sv - u) * (width * self.thickness) as f32;
@@ -277,12 +435,27 @@ impl LayersOp {
         // the hardness is averaged over the layers one pixel spans (a box filter in strata
         // units), so it does not alias
         let span = fmath::hypot64(gs[0], gs[1]) * detail_px / self.thickness;
+        let mut hardness = self.hardness_over(sp - 0.5 * span, sp + 0.5 * span, i);
+        // near a block edge the pixel also covers the next block: its part of the pixel takes
+        // the hardness of the next block's strata (a box filter across the edge)
+        if let Some((b, k)) = block {
+            let cover = square_cover(k.edge / detail_px, k.normal);
+            if cover > 0.0 {
+                let step = k.edge + 0.5 * detail_px;
+                let (qx, qy) = (x + k.normal[0] * step, y + k.normal[1] * step);
+                let n = b.at(qx, qy, detail_px);
+                let shift = n.shift + n.tilt[0] * (x - qx) + n.tilt[1] * (y - qy);
+                let sn = (s - k.shift + shift) / self.thickness;
+                let other = self.hardness_over(sn - 0.5 * span, sn + 0.5 * span, self.locate(sn).0);
+                hardness = (1.0 - cover as f32) * hardness + cover as f32 * other;
+            }
+        }
         LayerSample {
             height,
             layer: i,
             hard,
             riser,
-            hardness: self.hardness_over(sp - 0.5 * span, sp + 0.5 * span, i),
+            hardness,
         }
     }
 
@@ -407,6 +580,27 @@ impl SurfaceOp for LayersOp {
     }
 }
 
+/// The part of a square pixel (side 1) beyond a straight edge at the distance `d` (pixels) from
+/// its centre, with the unit normal `n` of the edge: 0 when `d` is at least half the pixel's
+/// extent along `n`, 0.5 when the edge runs through the centre.
+fn square_cover(d: f64, n: [f64; 2]) -> f64 {
+    let (a, b) = {
+        let (x, y) = (n[0].abs(), n[1].abs());
+        (x.max(y), x.min(y))
+    };
+    let d = d.max(0.0);
+    if a <= 0.0 || d >= 0.5 * (a + b) {
+        0.0
+    } else if d <= 0.5 * (a - b) {
+        // the edge cuts two opposite sides: a trapezoid
+        0.5 - d / a
+    } else {
+        // the edge cuts off one corner: a triangle
+        let t = 0.5 * (a + b) - d;
+        t * t / (2.0 * a * b)
+    }
+}
+
 /// The Rock Layers node.
 pub struct RockLayers;
 
@@ -503,6 +697,87 @@ mod tests {
             assert_eq!(s.riser, 0.0);
             assert!(s.hardness < 0.4);
         }
+    }
+
+    fn per_block() -> Params {
+        Params::defaults(PARAMS).with("per_block", ParamValue::Bool(true))
+    }
+
+    #[test]
+    fn per_block_is_off_by_default() {
+        assert!(op(Params::defaults(PARAMS)).blocks.is_none());
+        assert!(op(per_block()).blocks.is_some());
+    }
+
+    #[test]
+    fn a_block_shifts_its_strata_by_one_plane() {
+        let b = op(per_block()).blocks.unwrap();
+        // two near points of one block: the shift changes by the block's tilt only
+        let mut checked = 0;
+        for k in 0..200 {
+            let (x, y) = (k as f64 * 37.0, k as f64 * 11.0);
+            let a = b.at(x, y, 1.0);
+            let c = b.at(x + 2.0, y - 1.0, 1.0);
+            if a.id != c.id {
+                continue;
+            }
+            assert_eq!(a.tilt, c.tilt);
+            let want = a.shift + 2.0 * a.tilt[0] - a.tilt[1];
+            assert!((c.shift - want).abs() < 1e-3, "{a:?} {c:?}");
+            assert!(fmath::hypot64(a.tilt[0], a.tilt[1]) <= b.tilt + 1e-12);
+            checked += 1;
+        }
+        assert!(checked > 150, "{checked}");
+    }
+
+    #[test]
+    fn blocks_differ_and_fade_out_when_smaller_than_a_pixel() {
+        let b = op(per_block()).blocks.unwrap();
+        let shifts: Vec<f64> = (0..64)
+            .map(|k| b.at(k as f64 * 1000.0, 500.0, 1.0).shift)
+            .collect();
+        let lo = shifts.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = shifts.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        assert!(hi - lo > 50.0, "{lo} {hi}");
+        let far = b.at(1234.0, 567.0, 1000.0);
+        assert_eq!(far.shift, 0.0);
+        assert_eq!(far.tilt, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn per_block_moves_the_layer_of_a_pixel() {
+        let flat = op(Params::defaults(PARAMS));
+        let blocks = op(per_block());
+        let moved = (0..64)
+            .filter(|k| {
+                let x = *k as f64 * 900.0;
+                let a = flat.sample(300.0, [0.0, 0.0], x, 0.0, 0.0, 0.0, 1.0);
+                let b = blocks.sample(300.0, [0.0, 0.0], x, 0.0, 0.0, 0.0, 1.0);
+                a.layer != b.layer
+            })
+            .count();
+        assert!(moved > 32, "{moved}");
+    }
+
+    #[test]
+    fn square_cover_matches_the_area() {
+        // axis-aligned edge: linear
+        assert_eq!(square_cover(0.0, [1.0, 0.0]), 0.5);
+        assert!((square_cover(0.25, [0.0, 1.0]) - 0.25).abs() < 1e-12);
+        assert_eq!(square_cover(0.5, [1.0, 0.0]), 0.0);
+        // diagonal edge: a corner triangle of legs 2t / sqrt(2)
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        assert!((square_cover(0.0, [h, h]) - 0.5).abs() < 1e-12);
+        let d = 0.5 * h;
+        let leg = 1.0 - 2.0 * d * std::f64::consts::SQRT_2 * 0.5;
+        assert!((square_cover(d, [h, h]) - 0.5 * leg * leg).abs() < 1e-9);
+        assert_eq!(square_cover(h + 1e-9, [h, -h]), 0.0);
+    }
+
+    #[test]
+    fn rejects_bad_block_size() {
+        let p = per_block().with("block_size", ParamValue::Float(0.0));
+        assert!(LayersOp::new(&p, 1).is_err());
     }
 
     #[test]

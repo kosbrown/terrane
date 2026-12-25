@@ -1,0 +1,49 @@
+# HL31 Live link to Blender: on the Canyon template (a height with its colour), File > Live
+# link to Blender... opens the window with labelled controls; "Export to a folder" writes the
+# viewed height and colour to the default watched folder ($XDG_DATA_HOME/terrane/live-link) with
+# the manifest terrane-live.json; "Serve a local socket" on 127.0.0.1 starts a listener on a
+# loopback address only. Screenshots in dark and light; both switches off at the end.
+# Run: tests/ui/_harness/run.sh tests/ui/live_link.jsonl (tiers A and B).
+{"caption": "Open Canyon: a height with its colour", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Welcome to Terrane", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"click": {"label": "Canyon", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Canyon - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
+{"caption": "File > Live link to Blender... opens the window", "seconds": 2}
+{"click": {"label": "File", "role": "menu_button"}}
+{"click": {"label": "Live link to Blender...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/live_link/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/live_link/folder_on", "eq": false}, {"state": "/panels/live_link/socket_on", "eq": false}, {"state": "/panels/live_link/folder", "contains": "terrane/live-link"}, {"label": "Live link to Blender", "role": "popover"}]}}
+{"assert": {"all": [{"label": "Export to a folder", "role": "toggle", "pane": "live_link"}, {"label": "Serve a local socket", "role": "toggle", "pane": "live_link"}, {"label": "Choose folder...", "role": "button", "pane": "live_link"}, {"label": "Unix socket", "role": "segment", "pane": "live_link"}, {"label": "127.0.0.1", "role": "segment", "pane": "live_link"}, {"label": "Close", "role": "button", "pane": "live_link"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "live_link_off_dark.png"}
+{"dump_ui": "live_link_off_dark.json"}
+{"caption": "Export to a folder writes the viewed height", "seconds": 2}
+{"click": {"label": "Export to a folder", "role": "toggle", "pane": "live_link"}}
+{"wait": {"until": {"state": "/panels/live_link/frames", "ge": 1}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/live_link/folder_on", "eq": true}, {"state": "/panels/live_link/with_color", "eq": true}, {"state": "/panels/live_link/manifest", "contains": "terrane-live.json"}, {"state": "/panels/live_link/folder_error", "exists": false}]}}
+{"caption": "Serve a local socket on 127.0.0.1", "seconds": 2}
+{"click": {"label": "127.0.0.1", "role": "segment", "pane": "live_link"}}
+{"click": {"label": "Serve a local socket", "role": "toggle", "pane": "live_link"}}
+{"wait": {"until": {"state": "/panels/live_link/socket_address", "contains": "127.0.0.1:"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/live_link/socket_kind_running", "eq": "tcp"}, {"state": "/panels/live_link/socket_error", "exists": false}, {"label": "Copy token", "role": "button", "pane": "live_link"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "live_link_on_dark.png"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "live_link_on_light.png"}
+{"dump_ui": "live_link_on_light.json"}
+{"action": "view.theme"}
+{"caption": "Both switches off", "seconds": 2}
+{"click": {"label": "Serve a local socket", "role": "toggle", "pane": "live_link"}}
+{"click": {"label": "Export to a folder", "role": "toggle", "pane": "live_link"}}
+{"wait": {"until": {"state": "/panels/live_link/socket_address", "exists": false}}, "timeout": 10}
+{"assert": {"state": "/panels/live_link/folder_on", "eq": false}}
+{"click": {"label": "Close", "role": "button", "pane": "live_link"}}
+{"wait": {"until": {"state": "/panels/live_link/open", "eq": false}}, "timeout": 5}

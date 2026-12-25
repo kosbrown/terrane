@@ -1,0 +1,173 @@
+{
+  "id": "how-nodes-work",
+  "version": 1,
+  "title": "How nodes work",
+  "minutes": 10,
+  "summary": [
+    "Learn how ports, wires, masks and seeds work.",
+    "Learn what the preview and the build do."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open a template",
+      "checkpoint": true,
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Mountain Range."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Mountain Range"},
+      "skip_if": {"kind": "all", "of": [
+        {"kind": "node_exists", "type": "basic.noise"},
+        {"kind": "node_exists", "type": "landform.landform"},
+        {"kind": "node_exists", "type": "erosion.thermal_erosion"},
+        {"kind": "node_exists", "type": "basic.output"}
+      ]}
+    },
+    {
+      "id": "sides",
+      "title": "Inputs and outputs",
+      "body": [
+        "Inputs are on the left side of a node.",
+        "Outputs are on the right side.",
+        "A wire takes data from an output to an input.",
+        "Data goes from left to right."
+      ],
+      "target": {"node_type": "landform.landform", "port": "in:base"},
+      "look_for": "Base, on the left side of the Landform node.",
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "kinds",
+      "title": "Kinds of data",
+      "body": [
+        "The color and shape of a port show its kind of data.",
+        "Put the pointer on a port to see its kind.",
+        "The list at the bottom left of the graph shows the main kinds."
+      ],
+      "target": {"pane": "editor"},
+      "look_for": "The graph, below the 3D view.",
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "flow",
+      "title": "Follow the data",
+      "body": [
+        "Double-click the Noise node.",
+        "Then double-click the Landform node.",
+        "The view shows the data at each point of the chain."
+      ],
+      "target": {"node_type": "basic.noise"},
+      "look_for": "The Noise node, at the left end of the graph.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "node_viewed", "type": "basic.noise"},
+        {"kind": "node_viewed", "type": "landform.landform"}
+      ]}
+    },
+    {
+      "id": "many-wires",
+      "title": "One output, many wires",
+      "body": [
+        "Drag from Height of Landform to an empty place.",
+        "Type Slope and press Enter.",
+        "Landform now sends its height to two nodes.",
+        "Field Math combines exactly two inputs, and Layer Stack combines many."
+      ],
+      "target": {"node_type": "landform.landform", "port": "out:height"},
+      "look_for": "Height, on the right side of the Landform node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "datamaps.slope", "port": "height"}, "add_to": true}}
+    },
+    {
+      "id": "mask",
+      "title": "Read a mask",
+      "checkpoint": true,
+      "body": [
+        "Double-click the Slope node.",
+        "A mask has a value from 0 to 1 at each point.",
+        "White is 1: here, steep ground.",
+        "Black is 0: here, flat ground."
+      ],
+      "target": {"node_type": "datamaps.slope"},
+      "look_for": "The Slope node, in the graph.",
+      "done_when": {"kind": "node_viewed", "type": "datamaps.slope"}
+    },
+    {
+      "id": "mask-use",
+      "title": "Use a mask",
+      "body": [
+        "Drag from Mask of Slope to Area of Thermal Erosion.",
+        "Thermal Erosion now works only where the mask is white.",
+        "Most inputs take one wire, and a new wire replaces the old one.",
+        "Layers of Layer Stack is an input that takes many wires."
+      ],
+      "target": {"node_type": "erosion.thermal_erosion", "port": "in:area"},
+      "look_for": "Area, on the left side of the Thermal Erosion node.",
+      "done_when": {"kind": "edge_added", "from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}},
+      "skip_if": {"kind": "edge_added", "from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}},
+      "button": {"label": "Do it for me", "action": "graph.connect_types", "args": {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "erosion.thermal_erosion", "port": "area"}}}
+    },
+    {
+      "id": "seed",
+      "title": "Change a seed",
+      "body": [
+        "Click the Noise node.",
+        "Change Seed in the inspector.",
+        "The same seed always gives the same terrain, on each computer."
+      ],
+      "target": {"label": "Seed", "pane": "inspector"},
+      "look_for": "Seed, in the inspector.",
+      "done_when": {"kind": "param_changed", "type": "basic.noise", "param": "seed"}
+    },
+    {
+      "id": "output",
+      "title": "Viewed node and Output",
+      "body": [
+        "Double-click the Output node with the height.",
+        "The view shows what the build writes.",
+        "A node that you view is not written by the build."
+      ],
+      "target": {"node_type": "basic.output"},
+      "look_for": "An Output node, at the right end of the graph.",
+      "done_when": {"kind": "node_viewed", "type": "basic.output"}
+    },
+    {
+      "id": "resolution",
+      "title": "Preview and build",
+      "body": [
+        "The 3D view uses a low resolution to stay fast.",
+        "Build uses the full resolution.",
+        "Click Build at the top of the inspector to see the size."
+      ],
+      "target": {"label": "Build", "role": "segment", "pane": "inspector"},
+      "look_for": "Build, at the top of the inspector.",
+      "done_when": {"kind": "tab_is", "pane": "inspector", "tab": "build"}
+    },
+    {
+      "id": "cache",
+      "title": "Only changed nodes run",
+      "body": [
+        "Click Node at the top of the inspector.",
+        "Click Thermal Erosion.",
+        "Click + next to Iterations.",
+        "Only this node and the nodes after it run again."
+      ],
+      "target": {"label": "Iterations", "pane": "inspector"},
+      "look_for": "Iterations, in the inspector.",
+      "done_when": {"kind": "param_changed", "type": "erosion.thermal_erosion", "param": "iterations"}
+    },
+    {
+      "id": "help",
+      "title": "Read the help of a node",
+      "body": [
+        "Select a node and press F1.",
+        "A window shows what the node does and how to connect it.",
+        "Click Finish to end the lesson."
+      ],
+      "done_when": {"kind": "action_ran", "id": "graph.help"}
+    }
+  ]
+}

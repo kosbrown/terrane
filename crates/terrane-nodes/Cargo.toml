@@ -35,10 +35,12 @@ terrane-pack-color.workspace = true
 terrane-pack-weather.workspace = true
 terrane-pack-carto.workspace = true
 terrane-pack-render.workspace = true
+terrane-nodes-climate.workspace = true
 terrane-pack-trial = { workspace = true, optional = true }
 terrane-core.workspace = true
 
 [dev-dependencies]
 terrane-testkit.workspace = true
 glam.workspace = true
+image.workspace = true
 tempfile.workspace = true

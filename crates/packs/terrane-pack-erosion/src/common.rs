@@ -160,6 +160,15 @@ impl Cancel {
     pub fn is_set(&self) -> bool {
         self.0.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
     }
+
+    /// `Err(Cancelled)` once the request is cancelled.
+    pub fn check(&self) -> Result<(), NodeError> {
+        if self.is_set() {
+            Err(NodeError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 /// Like [`onto`] but a cubic B-spline when finer: smooth (no facets of a bilinear, no
@@ -498,6 +507,21 @@ pub const HARDNESS_RESISTANCE: f64 = 0.8;
 /// Rate of the talus relaxation inside the hydraulic nodes (the share of the excess over the
 /// talus slope that moves per step, see [`crate::talus::relax`]).
 pub const RELAX_RATE: f64 = 0.2;
+
+/// Name of the relaxation loop of the tile phase for the offload (GP7,
+/// `terrane_core::node::offload`). Its job: state `h`; inputs the area weights and, with a
+/// floor, the floor; constants [`relax_consts`]; one step of [`relax_with_floor`] per job step.
+pub const RELAX_LOOP: &str = "erosion.relax";
+
+/// Constants of the relaxation loop on grid `g`: 1 with a floor (0 without), then the talus
+/// drops `t[k]` (m) and the weights `wr[k]` of the 8 neighbours in [`D8`] order
+/// ([`crate::talus::relax_weights`]), 17 values. The CPU loop computes in f64.
+pub fn relax_consts(g: crate::talus::Grid, talus: f64, rate: f64, floor: bool) -> Vec<f32> {
+    let (t, wr) = crate::talus::relax_weights(g, talus, rate);
+    let mut c = vec![if floor { 1.0 } else { 0.0 }];
+    c.extend(t.iter().chain(&wr).map(|v| *v as f32));
+    c
+}
 
 /// [`crate::talus::relax`] without a floor, [`relax_floored`] with one.
 #[allow(clippy::too_many_arguments)]

@@ -339,6 +339,69 @@ ISLAND_AND_COAST = {
     "camera": {"view_azimuth": 200.0, "view_elevation": 40.0, "distance": 1.2},
 }
 
+ISLAND_WITH_CLIMATE = {
+    "name": "Island with climate",
+    "world": {"rect": (0, 0, 204800, 204800), "height": (-2000, 3000), "sea": 0},
+    "steps": [
+        ("Shape", [
+            node("seabed", "basic.noise",
+                 "The sea floor around the island.",
+                 seed=21, period=50000.0, octaves=6, amplitude=500.0, base=-900.0),
+            node("island", "landform.landform",
+                 "A mountain island in a 200 km sea. Change Seed for another outline.",
+                 kind="isle", size=115000.0, height=2800.0, irregularity=0.7,
+                 irregularity_scale=25000.0, warp_amount=0.6, warp_scale=30000.0,
+                 detail_scale=12000.0, roughness=0.6,
+                 placement=transform(rotate=15.0, scale=(0.55, 1.0)), seed=6),
+        ]),
+        ("Climate", [
+            node("climate", "climate.climate",
+                 "One year of weather. Latitude and Wind change where the rain falls.",
+                 latitude=45.0),
+        ]),
+        ("Erosion", [
+            node("water", "erosion.hydraulic_erosion",
+                 "The climate's rain mask: rivers cut deeper on the wet side.",
+                 iterations=30, seed=2),
+            node("snow", "aeolian.snow_cover",
+                 "The climate's snowfall mask decides where snow lies.",
+                 snow_line=600.0, transition=600.0),
+        ]),
+        ("Coast and colour", [
+            node("sea", "water.water_bodies",
+                 "The sea at the world's sea level, plus lakes inland."),
+            node("colour", "color.palette_map",
+                 "Natural colours with beaches near the sea level.",
+                 mode="natural", range="world"),
+            node("tint", "color.water_tint",
+                 "Colours the sea and the lakes by their depth."),
+        ]),
+        ("Outputs", colour_outputs() + [
+            output("climate_out", "color", "climate",
+                   "Writes the climate map (Map of the Climate node) when you build."),
+        ]),
+    ],
+    "links": [
+        "seabed.height -> island.base",
+        "island.height -> climate.height",
+        "island.height -> water.height",
+        "climate.rain_mask -> water.rain",
+        "water.height -> snow.height",
+        "climate.snowfall_mask -> snow.snowfall",
+        "snow.height -> sea.height",
+        "sea.height -> colour.value",
+        "water.flow -> colour.flow",
+        "colour.color -> tint.color",
+        "sea.water_depth -> tint.water_depth",
+        "sea.water_type -> tint.water_type",
+        "sea.height -> height_out.height",
+        "tint.color -> colour_out.color",
+        "climate.map -> climate_out.color",
+    ],
+    "render": ("sea.height", "tint.color"),
+    "camera": {"view_azimuth": 200.0, "view_elevation": 40.0, "distance": 1.2},
+}
+
 GLACIAL_VALLEY = {
     "name": "Glacial Valley",
     "world": {"rect": (0, 0, 16384, 16384), "height": (0, 4096), "sea": 0},
@@ -684,7 +747,7 @@ PLANET_MATERIAL_TILE = {
 TEMPLATES_LIST = [
     MOUNTAIN_RANGE, CANYON, DUNE_FIELD, RIVER_VALLEY, ISLAND_AND_COAST, GLACIAL_VALLEY,
     IMPORTED_HEIGHTMAP, ROCK_OUTCROP, CLIFF_FACE, LAYERED_CONSTRUCTION, LAYERED_EROSION,
-    PLANET_MATERIAL_TILE,
+    PLANET_MATERIAL_TILE, ISLAND_WITH_CLIMATE,
 ]
 
 

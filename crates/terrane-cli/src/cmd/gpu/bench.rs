@@ -124,12 +124,22 @@ impl BenchPlan {
     }
 }
 
+/// Threads of the bench's evaluation pool: the thread count of GP2's CPU timing
+/// ([`CalibrateOptions::cpu_threads`], the Auto count of the app and of builds). The kernels run
+/// their CPU parts in this pool (`GpuCtx::cpu`). With more threads here than in the CPU timing,
+/// a kernel with much host work (the droplets of Hydraulic Erosion, the coarse sweep of Light
+/// Bake) looks faster than it is in the app, and "Auto after benchmark" can choose a kernel
+/// that is not fast enough.
+fn bench_threads() -> u32 {
+    CalibrateOptions::default().cpu_threads
+}
+
 /// Runs `terrane gpu bench`; returns the summary for the terminal.
 pub fn run(a: &BenchArgs) -> Result<String, CliError> {
     let started = SystemTime::now();
     let plan = BenchPlan::new(a.quick);
     let nodes = registry();
-    let setup = Setup::cpu(&nodes, available_cores())?;
+    let setup = Setup::cpu(&nodes, bench_threads())?;
     let gpu = open_gpu(&a.flags, &nodes, Some(setup.pool.clone()))?;
     std::fs::create_dir_all(&a.out).map_err(|e| {
         CliError::Failed(format!(
@@ -727,6 +737,17 @@ mod tests {
     use terrane_core::gpu::cost::KernelCost;
     use terrane_core::gpu::types::{AdapterKind, GpuKernelSpec};
     use terrane_gpu::calibrate::{GpuTimer, KernelTiming};
+
+    #[test]
+    fn host_work_and_cpu_timing_use_the_same_thread_count() {
+        let setup = Setup::cpu(&registry(), bench_threads()).unwrap();
+        assert_eq!(setup.threads, CalibrateOptions::default().cpu_threads);
+        assert_eq!(
+            setup.pool.threads(),
+            CalibrateOptions::default().cpu_threads
+        );
+        assert!(bench_threads() >= 1);
+    }
 
     #[test]
     fn the_first_step_with_a_dispatch_sets_the_longest() {

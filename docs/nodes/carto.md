@@ -127,6 +127,14 @@ terrane eval project.terrane --action "<node label>:export_svg" --out DIR
   halves, so the resolution coherence rule does not apply to it.
 - A tile of a build equals the same pixels of the whole map, bit for bit.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height to Height.
+- Connect a color map to Colour and a water mask to Water.
+- Use Export SVG to write the map as vector lines.
+<!-- /guide-tips -->
+
 ## Value Lines
 
 <!-- example: carto.value_lines -->
@@ -188,3 +196,11 @@ Inputs: **Value** (a height or any value), **Mask** (any number of masks). Outpu
 - A tile of a build equals the same pixels of the whole picture, bit for bit.
 - The Old map and Inverse grey map styles use Value Lines for their coastlines, the soft edge
   inside the coast and the ripple lines.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a height to Value for contour lines.
+- Connect a water mask to Mask and set Source to Mask edge for a coastline.
+- Connect Lines to a layer mask of Color Layers.
+<!-- /guide-tips -->

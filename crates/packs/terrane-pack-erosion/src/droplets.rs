@@ -25,6 +25,27 @@
 //! a pixel does not take stays in the droplet, so the mass is kept. The result of a pixel
 //! depends on droplets up to `rounds * 2 * (2 * steps + 4 + 2 * brush) + 2` pixels away
 //! ([`halo_px`]). The droplet speed is capped at twice the start speed.
+//!
+//! **River memory** ([`run_rivers`], HL23, off unless a node asks for it). The method follows
+//! the particle hydrology of Nicholas McDonald's articles (2020, "Simple particle-based
+//! hydrology"; 2023, on meandering rivers), as generally published: droplets leave their
+//! water and their direction in a persistent **discharge map** and **momentum map**, and later
+//! droplets read these maps. Where the discharge is high a droplet keeps more of its direction
+//! (less friction), the mean flow pushes it along when it moves the same way, it carries more
+//! load, and it cuts with a wider brush. So the droplets gather into rivers, rivers wear wider
+//! where more water passes and the momentum carries them round the bends. The implementation
+//! is our own design (the articles were not reachable; soillib was not read):
+//! - the maps are updated once per round, as an exponential mean of the round's own water and
+//!   direction (`memory_rate`); all droplets of a round read the maps of the round before
+//!   (Jacobi), and the round's sums are added in the fixed block order, so the maps are
+//!   deterministic and the same in every tile;
+//! - a tile sees only a short part of a long river, so the maps start from the flow of the
+//!   large-scale solve ([`FlowSeed`]: the share of the full discharge and the flow direction);
+//!   the droplets' own share adds to it, `q = 1 - (1 - q_seed)(1 - q_own)`;
+//! - the brush radius grows with the discharge share to `brush + widen_px` (hydraulic geometry:
+//!   channel width grows with the discharge, Leopold and Maddock 1953), so the halo of a round
+//!   is that of the widest brush ([`halo_px_rivers`]). The halo grows with the rounds; nodes
+//!   cap the rounds so that it stays within the evaluator's halo bound.
 
 use crate::common::Cancel;
 use terrane_core::error::NodeError;
@@ -74,6 +95,54 @@ pub struct DropCfg {
 pub fn halo_px(cfg: &DropCfg) -> u32 {
     // two passes per round: the factors of the second pass depend on droplets one path away
     cfg.rounds * 2 * (2 * cfg.steps + 4 + 2 * brush_r(cfg)) + 2
+}
+
+/// Pixels a result of [`run_rivers`] depends on: the halo of [`halo_px`] with the widest river
+/// brush. It grows linearly with the rounds.
+pub fn halo_px_rivers(cfg: &DropCfg, river: &RiverCfg) -> u32 {
+    let reach = river_brush_max(cfg, river).ceil() as u32;
+    cfg.rounds * 2 * (2 * cfg.steps + 4 + 2 * reach) + 2
+}
+
+/// Settings of the river memory of [`run_rivers`] (HL23).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RiverCfg {
+    /// 0..1: share of a round's own water and direction that enters the maps (the rest is the
+    /// memory of the rounds before).
+    pub memory_rate: f32,
+    /// Own discharge (water units per round) at which the droplets' own share is one half.
+    pub discharge_half: f32,
+    /// How strongly the mean flow pushes a droplet that moves the same way.
+    pub momentum_transfer: f32,
+    /// Capacity gain at full discharge (the capacity is `1 + entrainment` times higher).
+    pub entrainment: f32,
+    /// Inertia at full discharge: rivers lose less of their direction than sheet flow.
+    pub river_inertia: f32,
+    /// Brush radius added at full discharge (pixels).
+    pub widen_px: f32,
+}
+
+/// The flow of the large-scale solve on the work region: the start of the maps of
+/// [`run_rivers`].
+#[derive(Clone, Copy, Debug)]
+pub struct FlowSeed<'a> {
+    /// 0..1: share of the full discharge per pixel.
+    pub discharge: &'a [f32],
+    /// Unit flow direction per pixel (zero where there is none).
+    pub direction: &'a [[f32; 2]],
+}
+
+/// Largest brush radius a river can use (pixels): the limit of [`brush`].
+const MAX_BRUSH_PX: f32 = 8.0;
+
+/// Brush radius of a droplet at the discharge share `q` (0..1).
+fn river_brush(cfg: &DropCfg, river: &RiverCfg, q: f32) -> f32 {
+    (cfg.brush.max(1.0) + river.widen_px.max(0.0) * q).min(MAX_BRUSH_PX)
+}
+
+/// The widest river brush (at full discharge).
+fn river_brush_max(cfg: &DropCfg, river: &RiverCfg) -> f32 {
+    river_brush(cfg, river, 1.0)
 }
 
 /// Whole pixels the brush reaches beyond the droplet's cell (0: bilinear corners).
@@ -153,6 +222,40 @@ struct Surf<'a> {
     /// Per-pixel factors of the deposits and cuts (second pass of a round); `None`: 1.
     dep_s: Option<&'a [f32]>,
     cut_s: Option<&'a [f32]>,
+    /// The river maps of the round (HL23); `None`: plain droplets.
+    river: Option<RiverView<'a>>,
+}
+
+/// The river maps as the droplets of one round read them.
+#[derive(Clone, Copy)]
+struct RiverView<'a> {
+    cfg: &'a RiverCfg,
+    /// 0..1 discharge share per pixel.
+    share: &'a [f32],
+    /// Mean flow per pixel (length at most 1).
+    momentum: &'a [[f32; 2]],
+}
+
+/// The river maps at a point.
+#[derive(Clone, Copy)]
+struct Flow {
+    share: f32,
+    momentum: [f32; 2],
+}
+
+impl RiverView<'_> {
+    /// The maps at the bilinear corners `idx` with the weights `wts`.
+    fn at(&self, idx: &[usize; 4], wts: &[f32; 4]) -> Flow {
+        let mut momentum = [0.0f32; 2];
+        for (&i, &w) in idx.iter().zip(wts) {
+            momentum[0] += self.momentum[i][0] * w;
+            momentum[1] += self.momentum[i][1] * w;
+        }
+        Flow {
+            share: bilinear(self.share, idx, wts),
+            momentum,
+        }
+    }
 }
 
 impl Surf<'_> {
@@ -226,19 +329,19 @@ struct Pos {
     fy: f32,
 }
 
-/// The cells and weights that a deposit or a cut at `at` touches, into `bw`: the brush when
-/// `use_brush`, else the bilinear corners `idx`, `wts`. False when the brush leaves the work
-/// region (in the halo only).
+/// The cells and weights that a deposit or a cut at `at` touches, into `bw`: the brush of
+/// `radius` when `use_brush`, else the bilinear corners `idx`, `wts`. False when the brush
+/// leaves the work region (in the halo only).
 fn footprint(
     s: &Surf,
-    cfg: &DropCfg,
+    radius: f32,
     use_brush: bool,
     at: Pos,
     (idx, wts): (&[usize; 4], &[f32; 4]),
     bw: &mut Vec<(usize, f32)>,
 ) -> bool {
     if use_brush {
-        brush(s, at.cx, at.cy, at.fx, at.fy, cfg.brush, bw)
+        brush(s, at.cx, at.cy, at.fx, at.fy, radius, bw)
     } else {
         corner_list(idx, wts, bw);
         true
@@ -291,14 +394,77 @@ fn erode_step(
     taken
 }
 
+/// The direction of a droplet after one step: the old direction `d` kept with the inertia,
+/// pulled down the gradient `g`. With the river maps (`flow`) the inertia rises with the
+/// discharge, and the mean flow pushes a droplet that moves the same way. `None`: no
+/// direction (flat ground).
+fn steer(
+    d: [f32; 2],
+    g: [f32; 2],
+    cfg: &DropCfg,
+    flow: Option<(Flow, &RiverCfg)>,
+) -> Option<[f32; 2]> {
+    let inertia = match flow {
+        Some((f, river)) => cfg.inertia + (river.river_inertia - cfg.inertia) * f.share,
+        None => cfg.inertia,
+    };
+    let dx = d[0] * inertia - g[0] * (1.0 - inertia);
+    let dy = d[1] * inertia - g[1] * (1.0 - inertia);
+    let mut out = unit([dx, dy])?;
+    if let Some((f, river)) = flow {
+        let along = out[0] * f.momentum[0] + out[1] * f.momentum[1];
+        if along > 0.0 {
+            out = unit([
+                out[0] + river.momentum_transfer * f.momentum[0],
+                out[1] + river.momentum_transfer * f.momentum[1],
+            ])?;
+        }
+    }
+    Some(out)
+}
+
+/// `v` divided by its length; `None` for a zero or NaN length.
+#[inline]
+fn unit(v: [f32; 2]) -> Option<[f32; 2]> {
+    let len = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if len.is_nan() || len <= 1e-9 {
+        return None;
+    }
+    Some([v[0] / len, v[1] / len])
+}
+
+/// Record the water and direction of a droplet at its corners: at the first corner (the
+/// density of the plain droplets) or, with the river maps, spread over the four bilinear
+/// corners (a smooth discharge map).
+fn record_water(
+    out: &mut Contrib,
+    river: bool,
+    (idx, wts): (&[usize; 4], &[f32; 4]),
+    water: f32,
+    d: [f32; 2],
+) {
+    if river {
+        for (&i, &w) in idx.iter().zip(wts) {
+            let wv = water * w;
+            out.dens.push((i as u32, wv, d[0] * wv, d[1] * wv));
+        }
+    } else {
+        out.dens
+            .push((idx[0] as u32, water, d[0] * water, d[1] * water));
+    }
+}
+
 fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
     let mut at = start;
-    let (mut dx, mut dy) = (0.0f32, 0.0f32);
+    let mut d = [0.0f32; 2];
     let mut speed = 1.0f32;
     let mut water = 1.0f32;
     let mut sed = 0.0f32;
     let max_cut = cfg.max_cut * px;
-    let use_brush = brush_r(cfg) > 0;
+    let use_brush = brush_r(cfg) > 0 || s.river.is_some();
+    let mut radius = cfg.brush;
+    // share of the discharge at the droplet (river memory only)
+    let mut share = 0.0f32;
     let mut bw: Vec<(usize, f32)> = Vec::new();
     let mut last: Option<([usize; 4], [f32; 4])> = None;
     for _ in 0..cfg.steps {
@@ -309,19 +475,15 @@ fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
         let h0 = bilinear(s.h, &idx, &wts);
         let gx = ((hh[1] - hh[0]) * (1.0 - ty) + (hh[3] - hh[2]) * ty) / px;
         let gy = ((hh[2] - hh[0]) * (1.0 - tx) + (hh[3] - hh[1]) * tx) / px;
-        dx = dx * cfg.inertia - gx * (1.0 - cfg.inertia);
-        dy = dy * cfg.inertia - gy * (1.0 - cfg.inertia);
-        let len = (dx * dx + dy * dy).sqrt();
-        if len.is_nan() || len <= 1e-9 {
+        let flow = s.river.as_ref().map(|rv| (rv.at(&idx, &wts), rv.cfg));
+        let Some(nd) = steer(d, [gx, gy], cfg, flow) else {
             break;
-        }
-        dx /= len;
-        dy /= len;
-        out.dens
-            .push((idx[0] as u32, water, dx * water, dy * water));
+        };
+        d = nd;
+        record_water(out, flow.is_some(), (&idx, &wts), water, d);
         // move one pixel
-        let nfx = at.fx + dx;
-        let nfy = at.fy + dy;
+        let nfx = at.fx + d[0];
+        let nfy = at.fy + d[1];
         let (sx, sy) = (nfx.floor(), nfy.floor());
         let next = Pos {
             cx: at.cx + sx as i64,
@@ -335,7 +497,13 @@ fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
         let h1 = bilinear(s.h, &nidx, &nwts);
         let dh = h1 - h0;
         let slope = -dh / px;
-        let cap = slope.max(cfg.min_slope) * speed * water * cfg.capacity * px;
+        let mut cap = slope.max(cfg.min_slope) * speed * water * cfg.capacity * px;
+        if let Some((f, river)) = flow {
+            // rivers carry more (McDonald: the equilibrium load rises with the discharge)
+            cap *= 1.0 + river.entrainment * f.share;
+            radius = river_brush(cfg, river, f.share);
+            share = f.share;
+        }
         if sed > cap || dh > 0.0 {
             let amt = if dh > 0.0 {
                 dh.min(sed)
@@ -343,7 +511,7 @@ fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
                 (sed - cap) * cfg.deposit
             };
             if cfg.deposit > 0.0 && amt > 0.0 {
-                if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+                if !footprint(s, radius, use_brush, at, (&idx, &wts), &mut bw) {
                     return;
                 }
                 sed -= deposit_step(s, &bw, amt, out);
@@ -351,7 +519,7 @@ fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
         } else {
             let amt = ((cap - sed) * cfg.erode).min(-dh).min(max_cut);
             if amt > 0.0 {
-                if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+                if !footprint(s, radius, use_brush, at, (&idx, &wts), &mut bw) {
                     return;
                 }
                 sed += erode_step(s, cfg, &mut bw, amt, h1, out);
@@ -365,12 +533,14 @@ fn trace(s: &Surf, cfg: &DropCfg, px: f32, start: Pos, out: &mut Contrib) {
         at = next;
         last = Some((nidx, nwts));
     }
-    // the rest of the load spreads over the footprint (no mound at the end of a path)
+    // the rest of the load spreads over the footprint (no mound at the end of a path); a river
+    // carries its share of it on downstream, beyond the short path
+    let sed = sed * (1.0 - share);
     if cfg.deposit > 0.0
         && sed > 0.0
         && let Some((idx, wts)) = last
     {
-        if !footprint(s, cfg, use_brush, at, (&idx, &wts), &mut bw) {
+        if !footprint(s, radius, use_brush, at, (&idx, &wts), &mut bw) {
             return;
         }
         for &(i, w) in &bw {
@@ -520,102 +690,174 @@ pub fn run_with(
     loose: Option<&[f32]>,
     cfg: &DropCfg,
     stop: &Cancel,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<DropOut, NodeError> {
+    run_rounds(r, h, loose, cfg, None, stop, cancel)
+}
+
+/// [`run_with`] with the river memory (HL23, no loose layer): the discharge and momentum maps
+/// start from the solve's flow `seed` and remember every round. A result depends on pixels up
+/// to [`halo_px_rivers`] away.
+pub fn run_rivers(
+    r: Region,
+    h: &[f32],
+    cfg: &DropCfg,
+    river: &RiverCfg,
+    seed: FlowSeed<'_>,
+    stop: &Cancel,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<DropOut, NodeError> {
+    let n = r.pixel_count() as usize;
+    if seed.discharge.len() != n || seed.direction.len() != n {
+        return Err(NodeError::Contract(
+            "droplets: the flow seed and the work region differ in size".into(),
+        ));
+    }
+    let maps = RiverMaps::new(river, seed);
+    run_rounds(r, h, None, cfg, Some(maps), stop, cancel)
+}
+
+/// The persistent maps of the river memory: the droplets' own water and direction (an
+/// exponential mean over the rounds), combined with the seed into the maps a round reads.
+struct RiverMaps<'a> {
+    cfg: &'a RiverCfg,
+    seed: FlowSeed<'a>,
+    own_water: Vec<f32>,
+    own_dir: Vec<[f32; 2]>,
+    share: Vec<f32>,
+    momentum: Vec<[f32; 2]>,
+}
+
+impl<'a> RiverMaps<'a> {
+    fn new(cfg: &'a RiverCfg, seed: FlowSeed<'a>) -> Self {
+        let n = seed.discharge.len();
+        let mut maps = RiverMaps {
+            cfg,
+            seed,
+            own_water: vec![0.0; n],
+            own_dir: vec![[0.0; 2]; n],
+            share: vec![0.0; n],
+            momentum: vec![[0.0; 2]; n],
+        };
+        maps.combine();
+        maps
+    }
+
+    fn view(&self) -> RiverView<'_> {
+        RiverView {
+            cfg: self.cfg,
+            share: &self.share,
+            momentum: &self.momentum,
+        }
+    }
+
+    /// Mix the water and the water-weighted direction of one round into the memory.
+    fn remember(&mut self, water: &[f32], dir: &[[f32; 2]]) {
+        let rate = self.cfg.memory_rate.clamp(0.0, 1.0);
+        for (own, w) in self.own_water.iter_mut().zip(water) {
+            *own += rate * (w - *own);
+        }
+        for (own, d) in self.own_dir.iter_mut().zip(dir) {
+            for (o, v) in own.iter_mut().zip(d) {
+                *o += rate * (v - *o);
+            }
+        }
+        self.combine();
+    }
+
+    /// The maps the next round reads: the seed's share and the droplets' own share combine as
+    /// independent chances, `q = 1 - (1 - q_seed)(1 - q_own)`; the mean flow is the seed's
+    /// direction times its share plus the own direction, at most 1 long.
+    fn combine(&mut self) {
+        let half = self.cfg.discharge_half.max(1e-6);
+        for i in 0..self.share.len() {
+            let seed_share = finite_share(self.seed.discharge[i]);
+            let own = self.own_water[i].max(0.0);
+            let own_share = own / (own + half);
+            self.share[i] = 1.0 - (1.0 - seed_share) * (1.0 - own_share);
+            let sd = self.seed.direction[i];
+            let mut m = [
+                sd[0] * seed_share + self.own_dir[i][0] / (own + half),
+                sd[1] * seed_share + self.own_dir[i][1] / (own + half),
+            ];
+            let len = (m[0] * m[0] + m[1] * m[1]).sqrt();
+            if !len.is_finite() {
+                m = [0.0; 2];
+            } else if len > 1.0 {
+                m = [m[0] / len, m[1] / len];
+            }
+            self.momentum[i] = m;
+        }
+    }
+}
+
+/// `v` clamped to 0..1 (NaN: 0).
+fn finite_share(v: f32) -> f32 {
+    if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) }
+}
+
+/// Sums of a whole run: the water, direction and the material moved.
+struct Totals {
+    density: Vec<f32>,
+    dir: Vec<[f32; 2]>,
+    eroded: f64,
+    deposited: f64,
+}
+
+/// The water and direction of the droplets of one round (river memory only).
+struct RoundFlow {
+    water: Vec<f32>,
+    dir: Vec<[f32; 2]>,
+}
+
+fn run_rounds(
+    r: Region,
+    h: &[f32],
+    loose: Option<&[f32]>,
+    cfg: &DropCfg,
+    mut river: Option<RiverMaps>,
+    stop: &Cancel,
     mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
 ) -> Result<DropOut, NodeError> {
-    let stopped = |cancel: &mut dyn FnMut(u32) -> Result<(), NodeError>, round: u32| {
-        if stop.is_set() {
-            return Err(NodeError::Cancelled);
-        }
-        cancel(round)
-    };
     let n = r.pixel_count() as usize;
     if h.len() != n || loose.is_some_and(|l| l.len() != n) {
         return Err(NodeError::Contract("droplets: input sizes differ".into()));
     }
-    let px = r.px as f32;
-    let p_spawn = 1.0 / (cfg.spacing.max(1.0) * cfg.spacing.max(1.0));
     let mut cur = h.to_vec();
     let mut cur_loose: Vec<f32> = loose.map(|l| l.to_vec()).unwrap_or_default();
-    let mut density = vec![0.0f32; n];
-    let mut dir = vec![[0.0f32; 2]; n];
-    let (mut eroded, mut deposited) = (0.0f64, 0.0f64);
+    let mut totals = Totals {
+        density: vec![0.0f32; n],
+        dir: vec![[0.0f32; 2]; n],
+        eroded: 0.0,
+        deposited: 0.0,
+    };
+    let loose_only = cfg.loose_only && loose.is_some();
     for round in 0..cfg.rounds {
         cancel(round)?;
-        let lo = if cfg.loose_only && loose.is_some() {
-            Some(cur_loose.as_slice())
-        } else {
-            None
+        let lo = loose_only.then_some(cur_loose.as_slice());
+        let mut round_flow = river.as_ref().map(|_| RoundFlow {
+            water: vec![0.0; n],
+            dir: vec![[0.0; 2]; n],
+        });
+        let surf = Surf {
+            h: &cur,
+            loose: lo,
+            w: r.w as i64,
+            hgt: r.h as i64,
+            dep_s: None,
+            cut_s: None,
+            river: river.as_ref().map(RiverMaps::view),
         };
-        // pass 1: what every pixel would get from all droplets of this round (band by band,
-        // in block order, so only one band's lists are alive at a time)
-        let (mut gain, mut loss) = (vec![0.0f32; n], vec![0.0f32; n]);
-        for band in bands(r) {
-            stopped(&mut cancel, round)?;
-            let first = droplet_pass(
-                r,
-                band,
-                cfg,
-                round,
-                p_spawn,
-                &Surf {
-                    h: &cur,
-                    loose: lo,
-                    w: r.w as i64,
-                    hgt: r.h as i64,
-                    dep_s: None,
-                    cut_s: None,
-                },
-                stop,
-            );
-            for c in &first {
-                for &(i, v) in &c.dh {
-                    if v > 0.0 {
-                        gain[i as usize] += v;
-                    } else {
-                        loss[i as usize] -= v;
-                    }
-                }
-            }
-        }
-        stopped(&mut cancel, round)?;
-        // factors: a pixel fills at most to its lowest neighbour (plus a slack) and is cut at
-        // most half way down to it, whatever the number of droplets of the round
-        let (dep_s, cut_s) = limits(r, &cur, lo, &gain, &loss, px);
-        // pass 2: the same paths (they do not depend on the load) with the factors
-        let mut acc = vec![0.0f32; n];
-        for band in bands(r) {
-            stopped(&mut cancel, round)?;
-            let parts = droplet_pass(
-                r,
-                band,
-                cfg,
-                round,
-                p_spawn,
-                &Surf {
-                    h: &cur,
-                    loose: lo,
-                    w: r.w as i64,
-                    hgt: r.h as i64,
-                    dep_s: Some(&dep_s),
-                    cut_s: Some(&cut_s),
-                },
-                stop,
-            );
-            for c in parts {
-                for (i, v) in c.dh {
-                    acc[i as usize] += v;
-                }
-                for (i, wv, ddx, ddy) in c.dens {
-                    density[i as usize] += wv;
-                    dir[i as usize][0] += ddx;
-                    dir[i as usize][1] += ddy;
-                }
-                eroded += c.eroded;
-                deposited += c.deposited;
-            }
-        }
-        stopped(&mut cancel, round)?;
-        if cfg.loose_only && loose.is_some() {
+        let acc = one_round(
+            r,
+            cfg,
+            round,
+            &surf,
+            (stop, &mut cancel),
+            &mut totals,
+            round_flow.as_mut(),
+        )?;
+        if loose_only {
             for i in 0..n {
                 let l0 = cur_loose[i];
                 let l1 = (l0 + acc[i]).max(0.0);
@@ -627,15 +869,90 @@ pub fn run_with(
                 *a += *d;
             }
         }
+        if let (Some(maps), Some(flow)) = (river.as_mut(), round_flow) {
+            maps.remember(&flow.water, &flow.dir);
+        }
     }
     Ok(DropOut {
         h: cur,
         loose: cur_loose,
-        density,
-        dir,
-        eroded,
-        deposited,
+        density: totals.density,
+        dir: totals.dir,
+        eroded: totals.eroded,
+        deposited: totals.deposited,
     })
+}
+
+/// The two passes of one round on the frozen surface `surf`: the summed height change per
+/// pixel. The water, direction and material of the second pass go to `totals` (and to
+/// `round_flow` with the river memory), in block order.
+fn one_round(
+    r: Region,
+    cfg: &DropCfg,
+    round: u32,
+    surf: &Surf,
+    (stop, cancel): (&Cancel, &mut dyn FnMut(u32) -> Result<(), NodeError>),
+    totals: &mut Totals,
+    mut round_flow: Option<&mut RoundFlow>,
+) -> Result<Vec<f32>, NodeError> {
+    let mut stopped = |round: u32| {
+        if stop.is_set() {
+            return Err(NodeError::Cancelled);
+        }
+        cancel(round)
+    };
+    let n = r.pixel_count() as usize;
+    let px = r.px as f32;
+    let p_spawn = 1.0 / (cfg.spacing.max(1.0) * cfg.spacing.max(1.0));
+    // pass 1: what every pixel would get from all droplets of this round (band by band, in
+    // block order, so only one band's lists are alive at a time)
+    let (mut gain, mut loss) = (vec![0.0f32; n], vec![0.0f32; n]);
+    for band in bands(r) {
+        stopped(round)?;
+        for c in &droplet_pass(r, band, cfg, round, p_spawn, surf, stop) {
+            for &(i, v) in &c.dh {
+                if v > 0.0 {
+                    gain[i as usize] += v;
+                } else {
+                    loss[i as usize] -= v;
+                }
+            }
+        }
+    }
+    stopped(round)?;
+    // factors: a pixel fills at most to its lowest neighbour (plus a slack) and is cut at most
+    // half way down to it, whatever the number of droplets of the round
+    let (dep_s, cut_s) = limits(r, surf.h, surf.loose, &gain, &loss, px);
+    let limited = Surf {
+        dep_s: Some(&dep_s),
+        cut_s: Some(&cut_s),
+        ..*surf
+    };
+    // pass 2: the same paths (they do not depend on the load) with the factors
+    let mut acc = vec![0.0f32; n];
+    for band in bands(r) {
+        stopped(round)?;
+        for c in droplet_pass(r, band, cfg, round, p_spawn, &limited, stop) {
+            for (i, v) in c.dh {
+                acc[i as usize] += v;
+            }
+            for (i, wv, ddx, ddy) in c.dens {
+                let i = i as usize;
+                totals.density[i] += wv;
+                totals.dir[i][0] += ddx;
+                totals.dir[i][1] += ddy;
+                if let Some(f) = round_flow.as_deref_mut() {
+                    f.water[i] += wv;
+                    f.dir[i][0] += ddx;
+                    f.dir[i][1] += ddy;
+                }
+            }
+            totals.eroded += c.eroded;
+            totals.deposited += c.deposited;
+        }
+    }
+    stopped(round)?;
+    Ok(acc)
 }
 
 #[cfg(test)]
@@ -801,5 +1118,179 @@ mod tests {
             b.h.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         );
         assert_eq!(a.density, b.density);
+    }
+
+    /// A valley draining south (to y = 0), with a seed flow along its floor whose discharge
+    /// share grows downstream from 0.1 to 1.
+    struct Valley {
+        r: Region,
+        h: Vec<f32>,
+        discharge: Vec<f32>,
+        direction: Vec<[f32; 2]>,
+    }
+
+    /// Valley floor x (world pixels) and the half width of its seed flow band.
+    const VALLEY_X: f32 = 60.0;
+    const SEED_HALF_WIDTH: f32 = 3.0;
+    /// Fall of the valley floor and of its sides (height per pixel).
+    const VALLEY_FALL: f32 = 0.08;
+    const VALLEY_SIDE: f32 = 0.04;
+
+    fn valley(r: Region) -> Valley {
+        let (w, hgt) = (r.w as i64, r.h as i64);
+        let [ox, oy] = r.world_px();
+        let mut v = Valley {
+            r,
+            h: Vec::new(),
+            discharge: Vec::new(),
+            direction: Vec::new(),
+        };
+        for i in 0..w * hgt {
+            let (x, y) = ((i % w + ox) as f32, (i / w + oy) as f32);
+            let across = (x - VALLEY_X).abs();
+            v.h.push(
+                VALLEY_FALL * y
+                    + VALLEY_SIDE * across
+                    + terrane_core::ops::fmath::sin(x * 0.7 + y * 0.31) * 0.05,
+            );
+            let share = (1.0 - y / 240.0).clamp(0.1, 1.0);
+            let inside = across <= SEED_HALF_WIDTH;
+            v.discharge.push(if inside { share } else { 0.0 });
+            v.direction
+                .push(if inside { [0.0, -1.0] } else { [0.0, 0.0] });
+        }
+        v
+    }
+
+    fn river() -> RiverCfg {
+        crate::hydraulic::river_cfg()
+    }
+
+    fn river_run(v: &Valley, c: &DropCfg) -> DropOut {
+        let seed = FlowSeed {
+            discharge: &v.discharge,
+            direction: &v.direction,
+        };
+        run_rivers(v.r, &v.h, c, &river(), seed, &Cancel::default(), |_| Ok(())).unwrap()
+    }
+
+    fn river_drops() -> DropCfg {
+        crate::hydraulic::river_drop_cfg(1.0, 9, crate::hydraulic::DEFAULT_RIVER_ROUNDS)
+    }
+
+    /// Cut (pixel heights) that counts as river bed, and the reach of a cross-section from
+    /// the valley floor (pixels).
+    const BED_CUT: f32 = 0.05;
+    const FLOOR_REACH: i64 = 12;
+
+    /// Mean width (pixels) of the river bed over the rows `rows`: pixels near the valley floor
+    /// cut at least [`BED_CUT`] below the start.
+    fn bed_width(v: &Valley, out: &[f32], rows: std::ops::Range<i64>) -> f64 {
+        let w = v.r.w as i64;
+        let floor = VALLEY_X as i64 - v.r.world_px()[0];
+        let mut sum = 0usize;
+        for y in rows.clone() {
+            sum += (floor - FLOOR_REACH..=floor + FLOOR_REACH)
+                .filter(|x| {
+                    let i = (y * w + x) as usize;
+                    v.h[i] - out[i] >= BED_CUT
+                })
+                .count();
+        }
+        sum as f64 / rows.count() as f64
+    }
+
+    /// HL23: with the river memory the bed cut into the valley floor is wider downstream, where
+    /// the discharge is higher, and wider than the bed of the plain droplets.
+    #[test]
+    fn river_memory_widens_the_bed_downstream() {
+        let v = valley(Region::on_grid(1.0, 0, 0, 120, 260));
+        let rivers = river_run(&v, &river_drops());
+        let plain = run(v.r, &v.h, None, &river_drops(), |_| Ok(())).unwrap();
+        let (down, up) = (20..80, 160..220);
+        let width = |o: &DropOut, rows| bed_width(&v, &o.h, rows);
+        let (rd, ru) = (width(&rivers, down.clone()), width(&rivers, up.clone()));
+        let (pd, pu) = (width(&plain, down), width(&plain, up));
+        println!(
+            "bed width rivers: up {ru:.1} px, down {rd:.1} px; plain: up {pu:.1}, down {pd:.1}"
+        );
+        assert!(rd > 2.0 * ru.max(1.0), "rivers: {ru} -> {rd}");
+        assert!(rd > 2.0 * pd.max(1.0), "plain {pd}, rivers {rd}");
+    }
+
+    /// HL23: the halo bound holds at the largest number of rounds a node allows: a tile with
+    /// exactly `halo_px_rivers` of margin gives the bits of the whole.
+    #[test]
+    fn river_tiles_agree_with_the_whole_at_the_most_rounds() {
+        let c = crate::hydraulic::river_drop_cfg(1.0, 5, crate::hydraulic::MAX_RIVER_ROUNDS);
+        let halo = halo_px_rivers(&c, &river());
+        let whole = valley(Region::on_grid(1.0, -420, -420, 940, 940));
+        let wo = river_run(&whole, &c);
+        let out = Region::on_grid(1.0, 41, 63, 37, 29);
+        let tile = valley(out.expand_px(halo));
+        let to = river_run(&tile, &c);
+        let a = crate::common::crop_vec(&wo.h, whole.r, out).unwrap();
+        let b = crate::common::crop_vec(&to.h, tile.r, out).unwrap();
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a), bits(&b), "halo {halo} px");
+        let moved = a
+            .iter()
+            .zip(crate::common::crop_vec(&whole.h, whole.r, out).unwrap())
+            .filter(|(x, y)| **x != *y)
+            .count();
+        assert!(moved > 100, "the tile is not eroded: {moved}");
+    }
+
+    /// HL23: the river droplets give the same bits for 1, 2, 4 and 7 threads (plan 2.9).
+    #[test]
+    fn river_same_bits_for_every_thread_count() {
+        let v = valley(Region::on_grid(1.0, 3, -7, 150, 200));
+        let go = || river_run(&v, &river_drops());
+        let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
+        let a = pool(1).install(go);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for t in [2, 4, 7] {
+            let b = pool(t).install(go);
+            assert_eq!(bits(&a.h), bits(&b.h), "{t} threads");
+            assert_eq!(bits(&a.density), bits(&b.density), "{t} threads");
+        }
+    }
+
+    /// HL23: the maps stay in range (share 0..1, mean flow at most 1 long), also with NaN in the
+    /// seed, and a seed of the wrong size is an error.
+    #[test]
+    fn river_maps_stay_in_range() {
+        let rc = river();
+        let discharge = [0.0, 0.5, 1.0, 3.0, f32::NAN];
+        let direction = [[0.0, 1.0]; 5];
+        let mut maps = RiverMaps::new(
+            &rc,
+            FlowSeed {
+                discharge: &discharge,
+                direction: &direction,
+            },
+        );
+        maps.remember(&[0.0, 100.0, 4.0, 1.0, 2.0], &[[50.0, 0.0]; 5]);
+        maps.remember(&[1e6, 0.0, 4.0, 1.0, 2.0], &[[1e6, 1e6]; 5]);
+        for (q, m) in maps.share.iter().zip(&maps.momentum) {
+            assert!((0.0..=1.0).contains(q), "{q}");
+            assert!((m[0] * m[0] + m[1] * m[1]).sqrt() <= 1.0 + 1e-6, "{m:?}");
+        }
+        assert_eq!(maps.share[2], 1.0);
+        let v = valley(Region::on_grid(1.0, 0, 0, 20, 20));
+        let bad = FlowSeed {
+            discharge: &v.discharge[..10],
+            direction: &v.direction,
+        };
+        let e = run_rivers(
+            v.r,
+            &v.h,
+            &river_drops(),
+            &river(),
+            bad,
+            &Cancel::default(),
+            |_| Ok(()),
+        );
+        assert!(matches!(e, Err(NodeError::Contract(_))));
     }
 }

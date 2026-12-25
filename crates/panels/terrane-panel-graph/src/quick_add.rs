@@ -1,5 +1,7 @@
 //! Quick-add (plan 4: Tab, or a wire dropped on empty canvas): a search field over the installed
-//! nodes, filtered to those that fit the wire, keyboard driven (Up/Down, Enter, Escape).
+//! nodes, filtered to those that fit the wire, keyboard driven (Up/Down, Enter, Escape). With
+//! the graph hints on, a dropped wire lists the nodes of its common chains first
+//! ([`QuickAdd::first`], Guide 2 design C.4).
 
 use egui::{Align2, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use terrane_core::graph::GraphDoc;
@@ -33,6 +35,9 @@ pub struct QuickAdd {
     pub index: usize,
     /// The search field had focus once (it is focused when the pop-up opens).
     pub focused: bool,
+    /// Node types listed first, in this order, while the query is empty (the common chains of
+    /// the wire's port).
+    pub first: Vec<&'static str>,
 }
 
 /// What the user did in the pop-up this frame.
@@ -52,6 +57,7 @@ impl QuickAdd {
             pending,
             index: 0,
             focused: false,
+            first: Vec::new(),
         }
     }
 }
@@ -84,17 +90,43 @@ pub fn candidates(
     query: &str,
     pending: &Pending,
 ) -> Vec<&'static NodeSpec> {
-    let mut v: Vec<(u8, &'static NodeSpec)> = ops::addable(reg, g, pending)
+    ranked(reg, g, query, pending, &[])
+}
+
+/// [`candidates`], with the types of `first` at the top in their order while the query is
+/// empty; a typed query ranks as [`candidates`] does.
+pub fn ranked(
+    reg: &Registry,
+    g: &GraphDoc,
+    query: &str,
+    pending: &Pending,
+    first: &[&str],
+) -> Vec<&'static NodeSpec> {
+    let lead = |s: &NodeSpec| {
+        if query.trim().is_empty() {
+            first
+                .iter()
+                .position(|t| *t == s.type_id)
+                .unwrap_or(usize::MAX)
+        } else {
+            usize::MAX
+        }
+    };
+    let mut v: Vec<(usize, u8, &'static NodeSpec)> = ops::addable(reg, g, pending)
         .into_iter()
-        .filter_map(|s| rank(s, query).map(|r| (r, s)))
+        .filter_map(|s| rank(s, query).map(|r| (lead(s), r, s)))
         .collect();
-    v.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.label.cmp(b.1.label)));
-    v.into_iter().map(|(_, s)| s).collect()
+    v.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.label.cmp(b.2.label))
+    });
+    v.into_iter().map(|(_, _, s)| s).collect()
 }
 
 /// Draw the pop-up; returns what happened.
 pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Outcome {
-    let list = candidates(reg, g, &qa.query, &qa.pending);
+    let list = ranked(reg, g, &qa.query, &qa.pending, &qa.first);
     // a pop-up opened from a menu item this frame must not take that click as a click elsewhere
     let was_open = qa.focused;
     let t = tokens(ui.ctx());
@@ -244,6 +276,24 @@ mod tests {
         assert_eq!(m[0].type_id, "t.mask", "label prefix first");
         assert!(m.iter().any(|s| s.type_id == "t.mask_to_color"));
         assert!(candidates(&r, &g, "qqq", &Pending::None).is_empty());
+    }
+
+    #[test]
+    fn the_chain_types_come_first_until_the_user_types() {
+        let r = registry();
+        let mut g = GraphDoc::new();
+        let a = g.add_node(terrane_core::graph::NodeDoc::new("t.source"));
+        let p = Pending::FromOutput(terrane_core::graph::PortRef::new(a, "height"));
+        let first = ["t.var", "t.scalar"];
+        let ids = |v: Vec<&'static NodeSpec>| v.iter().map(|s| s.type_id).collect::<Vec<_>>();
+        let all = ids(ranked(&r, &g, "", &p, &first));
+        assert_eq!(&all[..2], ["t.var", "t.scalar"]);
+        assert_eq!(all.len(), ids(candidates(&r, &g, "", &p)).len());
+        assert_eq!(
+            ids(ranked(&r, &g, "ch", &p, &first)),
+            ids(candidates(&r, &g, "ch", &p)),
+            "a typed query ranks as before"
+        );
     }
 
     #[test]

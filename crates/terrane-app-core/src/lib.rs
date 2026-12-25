@@ -10,6 +10,7 @@ pub mod edits;
 pub mod engine_bridge;
 pub mod file_browser;
 pub mod generate;
+pub mod guide;
 pub mod import;
 pub mod keymap;
 pub mod map_style;

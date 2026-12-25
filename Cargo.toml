@@ -6,6 +6,8 @@ members = [
     "crates/terrane-core",
     "crates/terrane-testkit",
     "crates/terrane-light",
+    "crates/terrane-climate",
+    "crates/terrane-nodes-climate",
     "crates/packs/terrane-pack-basic",
     "crates/packs/terrane-pack-landform",
     "crates/packs/terrane-pack-path",
@@ -70,6 +72,8 @@ terrane-color = { path = "crates/terrane-color" }
 terrane-core = { path = "crates/terrane-core" }
 terrane-testkit = { path = "crates/terrane-testkit" }
 terrane-light = { path = "crates/terrane-light" }
+terrane-climate = { path = "crates/terrane-climate" }
+terrane-nodes-climate = { path = "crates/terrane-nodes-climate" }
 terrane-pack-basic = { path = "crates/packs/terrane-pack-basic" }
 terrane-pack-landform = { path = "crates/packs/terrane-pack-landform" }
 terrane-pack-path = { path = "crates/packs/terrane-pack-path" }
@@ -170,6 +174,12 @@ opt-level = 2
 opt-level = 3
 
 [profile.dev.package.terrane-light]
+opt-level = 3
+
+[profile.dev.package.terrane-climate]
+opt-level = 3
+
+[profile.dev.package.terrane-nodes-climate]
 opt-level = 3
 
 [profile.dev.package.terrane-color]

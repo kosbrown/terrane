@@ -63,6 +63,7 @@ code lives.
 | GPU self-test (app, at start, only when the executor may be used) | `terrane-gpu-selftest` (shows as `terrane-gpu-sel`) | 0 or 1, ends when the probes are done | `terrane-app` `gpu::open_compute`, `terrane_gpu::selftest::spawn_background` |
 | Input histogram of a range node (app, HL12; the evaluation itself runs on the evaluation pool) | `terrane-histogram` (shows as `terrane-histogr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-inspector` `input_histogram::InputHistograms` |
 | Card previews of the graph (app, HL19; evaluates on the 1-thread evaluation pool at nice +5) | `terrane-card-preview` (shows as `terrane-card-pr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-graph` `card_preview::CardPreviews` |
+| Live link to Blender (app, HL31; converts and writes each frame, sends it to the socket's clients) | `terrane-live-link` (shows as `terrane-live-li`), `terrane-live-accept` (shows as `terrane-live-ac`; accepts clients and checks their token) | 0 or 1 each: the first while a folder or a socket is on (it stays until the app ends), the second while the socket is on | `terrane-app` `live_link::worker::Worker`, `live_link::server::Server` |
 
 Evaluation threads have 8 MB stacks. A test (`only_named_threads_exist`) checks that a process
 running pools, a stray `ops::par` call and IO writes has no thread without a `terrane-` name. The

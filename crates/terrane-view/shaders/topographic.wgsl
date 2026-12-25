@@ -67,7 +67,7 @@ fn v2_topographic(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, ao: f32) -> ve
         let depth = clamp((lv.x - h) / lv.w, 0.0, 1.0);
         c = mix(fx.topo.sea_shallow.rgb, fx.topo.sea_deep.rgb, depth);
     }
-    if (v2_flag(FLAG_WATER_TINT) && water_depth(pos.xy) > fx.water_absorb.w) {
+    if (v2_flag(FLAG_WATER_TINT) && water_depth(pos) > fx.water_absorb.w) {
         c = fx.topo.water.rgb;
         land = false;
     }

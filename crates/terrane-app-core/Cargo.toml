@@ -27,6 +27,8 @@ png.workspace = true
 [dev-dependencies]
 terrane-pack-trial.workspace = true
 terrane-pack-surface.workspace = true
+# the Atoll test reads the Water Bodies sea type
+terrane-pack-water.workspace = true
 terrane-nodes.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

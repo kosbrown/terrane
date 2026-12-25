@@ -178,6 +178,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Export color image",
         "Export the color image at once: `path`, optional `size` and `format`.",
     ),
+    a(
+        "file.live_link",
+        "Live link to Blender...",
+        F,
+        "Send the viewed height and colour to Blender on each update.",
+    ),
     x("file.recover", "Recover", "Open an autosave."),
     a("file.close", "Close", F, "Close the document."),
     a("file.quit", "Quit", F, "Quit Terrane."),
@@ -351,6 +357,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     x("graph.connect", "Connect", "Connect an output to an input."),
     x("graph.disconnect", "Disconnect", "Remove a wire."),
+    x(
+        "graph.connect_types",
+        "Connect node types",
+        "Connect the first nodes of two types (the tutorial's Do it for me).",
+    ),
     x("graph.move", "Move nodes", "Move nodes on the canvas."),
     x("graph.delete_nodes", "Delete nodes", "Delete nodes by id."),
     x(
@@ -447,11 +458,17 @@ pub const ACTIONS: &[ActionInfo] = &[
     a("window.view_tab", "View", W, "Inspector: view."),
     a(
         "help.node_reference",
-        "Node reference",
+        "Node guide",
         H,
-        "Every node and parameter.",
+        "What each node does and how to connect it.",
     ),
     a("help.shortcuts", "Keyboard shortcuts", H, "Every key."),
+    a(
+        "help.graph_hints",
+        "Graph hints",
+        H,
+        "Show tips and suggestions on the graph.",
+    ),
     a(
         "help.tutorials",
         "Tutorials...",
@@ -491,6 +508,15 @@ pub fn info(id: &str) -> Option<&'static ActionInfo> {
 
 fn de<T: serde::de::DeserializeOwned>(id: &str, v: Value, what: &str) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("action `{id}`: bad `{what}`: {e}"))
+}
+
+/// A port of a node type, `{"type": "basic.noise", "port": "height"}` (`graph.connect_types`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypePort {
+    #[serde(rename = "type")]
+    pub type_id: String,
+    pub port: String,
 }
 
 /// Viewport tools (plan 4).
@@ -771,6 +797,8 @@ pub enum Action {
     ExportColorImage,
     /// Export the color image at once (scripts, and the sheet's last step).
     ExportColorImageTo(ExportArgs),
+    /// Open the Live link to Blender window (HL31).
+    LiveLink,
     Recover(PathBuf),
     Close,
     Quit,
@@ -831,6 +859,13 @@ pub enum Action {
     },
     EndGesture,
     Connect(Edge),
+    /// Wire `from` to `to` on the first (lowest id) node of each type, in one undo step. With
+    /// `add_to` and no node of the `to` type, add one right of the `from` node first.
+    ConnectTypes {
+        from: TypePort,
+        to: TypePort,
+        add_to: bool,
+    },
     Disconnect(Edge),
     MoveNodes {
         moves: Vec<(NodeId, [f32; 2])>,
@@ -867,8 +902,11 @@ pub enum Action {
     SidebarTab(&'static str),
     InspectorTab(&'static str),
     // Help
-    NodeReference,
+    /// Open the Node guide, on the page of this node type when given (argument `type_id`).
+    NodeReference(Option<String>),
     Shortcuts,
+    /// Turn the graph hints on or off (pref `ui.graph_hints`).
+    GraphHints,
     Welcome,
     /// Open the Tutorials window.
     Tutorials,
@@ -907,6 +945,7 @@ impl Action {
             Export => "file.export",
             ExportColorImage => "file.export_color_image",
             ExportColorImageTo(_) => "file.export_color_image_to",
+            LiveLink => "file.live_link",
             Recover(_) => "file.recover",
             Close => "file.close",
             Quit => "file.quit",
@@ -951,6 +990,7 @@ impl Action {
             SetParam { .. } => "graph.set_param",
             EndGesture => "graph.end_gesture",
             Connect(_) => "graph.connect",
+            ConnectTypes { .. } => "graph.connect_types",
             Disconnect(_) => "graph.disconnect",
             MoveNodes { .. } => "graph.move",
             DeleteNodes(_) => "graph.delete_nodes",
@@ -990,8 +1030,9 @@ impl Action {
                 "view" => "window.view_tab",
                 _ => "window.node_tab",
             },
-            NodeReference => "help.node_reference",
+            NodeReference(_) => "help.node_reference",
             Shortcuts => "help.shortcuts",
+            GraphHints => "help.graph_hints",
             Welcome => "help.welcome",
             Tutorials => "help.tutorials",
             StartLesson { .. } => "help.start_lesson",
@@ -1071,6 +1112,7 @@ impl Action {
             "file.export" => Export,
             "file.export_color_image" => ExportColorImage,
             "file.export_color_image_to" => ExportColorImageTo(ExportArgs::from_json(args)?),
+            "file.live_link" => LiveLink,
             "file.recover" => Recover(string("path")?.into()),
             "file.close" => Close,
             "file.quit" => Quit,
@@ -1139,6 +1181,11 @@ impl Action {
             },
             "graph.end_gesture" => EndGesture,
             "graph.connect" => Connect(de(id, parse("edge")?, "edge")?),
+            "graph.connect_types" => ConnectTypes {
+                from: de(id, parse("from")?, "from")?,
+                to: de(id, parse("to")?, "to")?,
+                add_to: args.get("add_to").and_then(Value::as_bool).unwrap_or(false),
+            },
             "graph.disconnect" => Disconnect(de(id, parse("edge")?, "edge")?),
             "graph.move" => MoveNodes {
                 moves: de(id, parse("moves")?, "moves")?,
@@ -1181,8 +1228,9 @@ impl Action {
             "window.node_tab" => InspectorTab("node"),
             "window.build_tab" => InspectorTab("build"),
             "window.view_tab" => InspectorTab("view"),
-            "help.node_reference" => NodeReference,
+            "help.node_reference" => NodeReference(opt_string("type_id")),
             "help.shortcuts" => Shortcuts,
+            "help.graph_hints" => GraphHints,
             "help.welcome" => Welcome,
             "help.tutorials" => Tutorials,
             "help.start_lesson" => StartLesson {
@@ -1294,6 +1342,7 @@ mod tests {
             ("graph.run_action", json!({"node": 1, "action": "measure"})),
             ("terrain.preview_res", json!({"res": 512})),
             ("help.start_lesson", json!({"lesson": "first-terrain"})),
+            ("help.node_reference", json!({"type_id": "basic.noise"})),
             ("tutorial.next", Value::Null),
             ("tutorial.close", Value::Null),
             (

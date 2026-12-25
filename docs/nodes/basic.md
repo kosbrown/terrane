@@ -303,6 +303,15 @@ gradient basis is at the guideline. The test build is about 3x slower for the gr
 because terrane-core keeps overflow checks there; the node's conformance bound is 250 ns in test
 builds and 100 ns in release builds.
 
+<!-- guide-tips -->
+Tips:
+
+- Use Noise to start a terrain, or add it to a Landform for hills.
+- Change Seed to get a different pattern with the same settings.
+- Period sets the size of the largest hills.
+- Amplitude sets the height from the lowest to the highest point.
+<!-- /guide-tips -->
+
 ## Constant
 
 <!-- example: basic.constant -->
@@ -313,6 +322,13 @@ builds and 100 ns in release builds.
 
 Gives the same value everywhere: a flat height (metres) and a flat mask (0 to 1). Use it as a
 base or as a value for Field Math.
+
+<!-- guide-tips -->
+Tips:
+
+- Use Height as a flat base for Layer Stack or Mask Blend.
+- Connect Mask to a mask input to apply a node with the same strength everywhere.
+<!-- /guide-tips -->
 
 ## Field Math
 
@@ -327,6 +343,15 @@ Average or Difference (the size of A minus B). B accepts a height, a mask or a s
 the node uses B Value. Smooth Max and Smooth Min round the seam where A and B meet; Smoothness is
 the width of that seam in metres (`ops::smooth`). The result can be painted in with the mask.
 
+<!-- guide-tips -->
+Tips:
+
+- Use Field Math to combine exactly two inputs, and Layer Stack to combine more.
+- Connect the main shape to A and the detail to B.
+- Use Add to put hills on a landform, or Max to keep the higher height.
+- When B has no wire, the node uses B Value.
+<!-- /guide-tips -->
+
 ## Mask Blend
 
 <!-- example: basic.mask_blend -->
@@ -337,6 +362,14 @@ the width of that seam in metres (`ops::smooth`). The result can be painted in w
 
 Mixes two heights with a mask: A where the mask is 0, B where it is 1, a smooth mix in between.
 Strength scales the mask; Invert Mask swaps the parts.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect two heights to A and B, and a mask to Mask.
+- Use the Mask output of Landform or a Paint Mask as the mask.
+- Black areas of the mask show A, and white areas show B.
+<!-- /guide-tips -->
 
 ## Remap
 
@@ -350,6 +383,15 @@ Moves the heights from Input Low..Input High to Output Low..Output High, through
 Clamp on, the result stays between Output Low and Output High; with Clamp off, heights outside
 the input range continue along the straight line through the curve's ends.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it to set the lowest and the highest height of a terrain.
+- Set Input Low and Input High to the range that you have.
+- Set Output Low and Output High to the range that you want.
+- Use Curve to change how the heights between the two ends move.
+<!-- /guide-tips -->
+
 ## Clamp
 
 <!-- example: basic.clamp -->
@@ -360,6 +402,14 @@ the input range continue along the straight line through the curve's ends.
 
 Keeps heights between Low and High. Smoothness rounds the edges of the cut (0 is sharp). Use it
 to cut flat tops or to fill deep holes.
+
+<!-- guide-tips -->
+Tips:
+
+- Decrease High to cut the peaks into flat tops.
+- Increase Low to fill deep holes.
+- Increase Smoothness to make the edges of the cut round.
+<!-- /guide-tips -->
 
 ## Invert
 
@@ -372,6 +422,13 @@ to cut flat tops or to fill deep holes.
 Turns heights upside down. Around World height range swaps the lowest and highest height of the
 world; Around Pivot height mirrors the heights at the pivot.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it to make a valley from a ridge, or a basin from a peak.
+- Around sets the height that does not change.
+<!-- /guide-tips -->
+
 ## Band Select
 
 <!-- example: basic.band_select -->
@@ -383,6 +440,14 @@ world; Around Pivot height mirrors the heights at the pivot.
 Makes a mask of the places whose height (metres) or slope (degrees) lies between Low and High:
 1 inside the band, 0 outside, with a soft edge Falloff wide. Invert selects everything outside.
 By slope it reads one pixel around each pixel (Horn gradient).
+
+<!-- guide-tips -->
+Tips:
+
+- Use it to select ground by height, for example the beaches or the peaks.
+- Set Select By to Slope to select steep or flat ground.
+- Connect the mask to Mask Blend, or to the Area input of an erosion node.
+<!-- /guide-tips -->
 
 ## Convert
 
@@ -398,6 +463,14 @@ when you connect two kinds that do not fit. A mask becomes a height across the w
 height or mask becomes a grey colour. When several inputs are connected the first of height,
 mask, scalar, colour is used. Without an input every output is zero and the node says so.
 
+<!-- guide-tips -->
+Tips:
+
+- Usually you do not add this node.
+- The graph adds it when you connect two kinds of data that do not fit.
+- Low and High set which heights become 0 and 1 in a mask.
+<!-- /guide-tips -->
+
 ## Blur
 
 <!-- example: basic.blur -->
@@ -411,6 +484,14 @@ reaches about three times as far. Small radii remove noise; large radii keep onl
 shapes. The cost grows with the radius (about 10 ns per pixel at a radius of 6 pixels, 57 ns at
 48 pixels). When the reach is more than 512 pixels the program blurs a coarser copy and scales it
 up, and says so. The result can be painted in with the mask.
+
+<!-- guide-tips -->
+Tips:
+
+- Use a small radius to remove noise and small steps, for example after Import.
+- Use a large radius to keep only the large shapes.
+- A large radius makes the node slower.
+<!-- /guide-tips -->
 
 ## Frequency Bands
 
@@ -467,6 +548,14 @@ also changes the next finer and the next coarser band a little (in the spectral 
 on one band changes the power two bands away by less than 20 %). Weights far above 1 on the
 finest band make pixel noise sharper too. A Finest Scale below about one pixel leaves band 1
 nearly empty at that preview resolution.
+
+<!-- guide-tips -->
+Tips:
+
+- Increase a coarse band to make the large shapes stronger.
+- Decrease the middle bands to make the terrain smoother.
+- Connect a mask to apply the change in one area only.
+<!-- /guide-tips -->
 
 ## Mask Morphology
 
@@ -534,6 +623,14 @@ four fields of the request grown by the halo.
 (8 of 709 in the test), so the top-hats also pick up one-pixel steps of a jagged edge; a Feather
 of a pixel or two hides them. A radius below half a pixel changes nothing at that resolution.
 CPU only.
+
+<!-- guide-tips -->
+Tips:
+
+- Use Grow to make a mask larger, and Shrink to make it smaller.
+- Use Open to remove small spots, and Close to fill small holes.
+- Increase Feather to make the edge soft.
+<!-- /guide-tips -->
 
 ## Mask Regions
 
@@ -603,6 +700,14 @@ the other way round) are counted as S sees them. The skeleton of a jagged edge s
 side branches, and holes in an area give small loops (thinning keeps the topology); blur the mask
 first for a cleaner centre line. A 2 x 2 block thins away completely (a property of the method).
 
+<!-- guide-tips -->
+Tips:
+
+- Use Remove small areas to clean a mask before you use it.
+- Use Keep largest areas to keep only the main islands or lakes.
+- The node finds the areas on the whole world, so a change can take more time.
+<!-- /guide-tips -->
+
 ## Switch
 
 <!-- example: basic.switch -->
@@ -616,6 +721,14 @@ up pick the wires of More in their order. Only the picked input is computed, so 
 two versions of a graph costs nothing for the version that is not shown. An index whose input has
 no wire is an error that names the input. Bypass passes A on.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect two or more versions of a chain to A, B and More.
+- Change Index to select the version that goes on.
+- Only the selected input runs, so the other versions take no time.
+<!-- /guide-tips -->
+
 ## Wire Point
 
 <!-- example: basic.wire_point -->
@@ -627,6 +740,13 @@ no wire is an error that names the input. Bypass passes A on.
 A dot on a wire with one input and one output. It passes the height on unchanged; use it to
 route long wires around other nodes. Evaluation skips it: it takes neither time nor memory and
 does not change the cached results of the nodes after it.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it to move a long wire around other nodes.
+- It does not change the data and it takes no time.
+<!-- /guide-tips -->
 
 ## Send and Receive
 
@@ -653,6 +773,14 @@ Send reports that. The graph shows the channel on both cards, and a dashed line 
 its Receive nodes while one of them is selected. The Receive card has no input port; a wire into
 it from a script or an older file is reported, and used only while no Send has the channel. These nodes carry heights; connect a mask through
 the Convert node the graph adds.
+
+<!-- guide-tips -->
+Tips:
+
+- Use Send and Receive in place of a long wire across the graph.
+- Give the Send node and its Receive nodes the same Channel.
+- A link that makes a loop is refused.
+<!-- /guide-tips -->
 
 ## Output
 
@@ -832,4 +960,13 @@ Manual import check (not run on the build machine, which has no USD tools and no
    terrain appears at its world position, Z up, in metres; the material shows the colour
    texture. Points import as a point cloud, curves as curves.
 4. With Up Axis = Y up, Maya or Unity's USD importer shows the terrain upright.
+
+<!-- guide-tips -->
+Tips:
+
+- Add one Output for each file that the build must write.
+- Connect the last node of a chain.
+- Set Write to the kind of data, for example Height or Color.
+- Double-click an Output to see what the build writes.
+<!-- /guide-tips -->
 

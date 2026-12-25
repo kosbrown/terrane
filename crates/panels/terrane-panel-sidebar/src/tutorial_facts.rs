@@ -5,8 +5,10 @@
 //! The facts carry the parameters that any step of the lesson watches, not only the current
 //! step's: a step that goes on by itself hands its facts to the next step as that step's
 //! baseline, and a "change a value" step needs its parameter in that baseline (a value that is
-//! missing there would count as changed at once). The node scan and the watched parameter values
-//! are rebuilt only when the document revision changes; everything else is a few lookups.
+//! missing there would count as changed at once). A watched parameter that a node does not store
+//! carries its default from the node spec, so "set Sea to Custom level" sees the value the
+//! inspector shows. The node and wire scan and the watched parameter values are rebuilt only
+//! when the document revision changes; everything else is a few lookups.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,9 +19,10 @@ use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::automation::target::find_entry;
 use terrane_app_core::state::AppState;
 use terrane_app_core::tutorial::condition::{
-    CameraFacts, Condition, Facts, LoggedAction, param_key,
+    CameraFacts, Condition, EdgeFact, Facts, LoggedAction, param_key,
 };
 use terrane_app_core::tutorial::{Lesson, LessonTarget, Step};
+use terrane_core::graph::NodeId;
 use terrane_ui_kit::hit::HitRegistry;
 
 /// What the cached document part of the facts was built from: document generation, revision
@@ -31,6 +34,7 @@ type CacheKey = (u64, u64, Vec<(String, String)>);
 pub struct FactsBuilder {
     key: Option<CacheKey>,
     nodes: Vec<(u64, String)>,
+    edges: Vec<EdgeFact>,
     params: BTreeMap<String, Vec<Value>>,
 }
 
@@ -70,6 +74,7 @@ impl FactsBuilder {
             document: app.document_generation(),
             opened_template: src.opened_template.clone(),
             nodes: self.nodes.clone(),
+            edges: self.edges.clone(),
             params: self.params.clone(),
             selected_type: app.selection.primary().and_then(type_of),
             world: [
@@ -82,7 +87,8 @@ impl FactsBuilder {
             ],
             saved: app.doc.path.is_some() && !app.doc.is_dirty(),
             viewed: app
-                .preview_target()
+                .viewed
+                .as_ref()
                 .and_then(|p| Some((p.node.0, type_of(p.node)?))),
             camera: viewport.and_then(camera_facts),
             layers: viewport.map(layer_facts).unwrap_or_default(),
@@ -132,9 +138,27 @@ impl FactsBuilder {
             .iter()
             .map(|(id, n)| (id.0, n.type_id.clone()))
             .collect();
+        let type_of = |id| graph.nodes.get(&id).map(|n| n.type_id.clone());
+        self.edges = graph
+            .edges
+            .iter()
+            .filter_map(|e| {
+                Some(EdgeFact {
+                    from_type: type_of(e.from.node)?,
+                    from_port: e.from.port.clone(),
+                    to_type: type_of(e.to.node)?,
+                    to_port: e.to.port.clone(),
+                })
+            })
+            .collect();
+        let registry = app.registry();
         self.params = watched
             .iter()
             .map(|(type_id, param)| {
+                let default = registry
+                    .spec(type_id)
+                    .and_then(|s| s.param(param))
+                    .map(|p| p.default_value());
                 let values = graph
                     .nodes
                     .values()
@@ -142,6 +166,7 @@ impl FactsBuilder {
                     .map(|n| {
                         n.params
                             .get(param)
+                            .or(default.as_ref())
                             .and_then(|v| serde_json::to_value(v).ok())
                             .unwrap_or(Value::Null)
                     })
@@ -175,18 +200,36 @@ fn step_watched_targets(step: &Step) -> Vec<LessonTarget> {
     v
 }
 
-/// The screen rect of a lesson target in the last frame, if it is on screen.
+/// The node of a node type target: the node of that type with the lowest id (the one that
+/// [`resolve`] looks for).
+pub fn target_node(app: &AppState, target: &LessonTarget) -> Option<NodeId> {
+    let LessonTarget::NodeType { node_type, .. } = target else {
+        return None;
+    };
+    app.doc
+        .project
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, n)| &n.type_id == node_type)
+        .map(|(id, _)| *id)
+}
+
+/// The screen rect of a lesson target in the last frame, if it is on screen. A node type target
+/// is the card (or the port) of the node of that type with the lowest id, cut to the graph
+/// pane: a card that is panned under another pane is not on screen.
 pub fn resolve(app: &AppState, reg: &HitRegistry, target: &LessonTarget) -> Option<Rect> {
     match target {
-        LessonTarget::NodeType { node_type } => {
-            let (id, _) = app
-                .doc
-                .project
-                .graph
-                .nodes
-                .iter()
-                .find(|(_, n)| &n.type_id == node_type)?;
-            reg.node(id.0).map(|e| e.rect)
+        LessonTarget::NodeType { port, .. } => {
+            let id = target_node(app, target)?;
+            let rect = match port {
+                None => reg.node(id.0)?.rect,
+                Some(port) => reg.port(id.0, port)?.rect,
+            };
+            let visible = reg
+                .pane("editor")
+                .map_or(rect, |pane| rect.intersect(pane.rect));
+            (visible.is_positive() && visible.contains(rect.center())).then_some(visible)
         }
         other => {
             let script = other.script_target()?;
@@ -308,6 +351,86 @@ mod tests {
     }
 
     #[test]
+    fn only_a_node_that_the_user_views_counts_as_viewed() {
+        let mut app = AppState::default();
+        let id = app
+            .doc
+            .project
+            .graph
+            .add_node(NodeDoc::new("landform.landform"));
+        let probes = ScriptProbes::new();
+        let hits = HitRegistry::default();
+        let src = Sources {
+            probes: &probes,
+            registry: &hits,
+            opened_template: None,
+            card_focus: false,
+        };
+        let l = lesson();
+        let s = step(json!({"kind": "node_viewed", "type": "landform.landform"}));
+        let f = FactsBuilder::default().build(&app, &l, &s, &src);
+        assert_eq!(f.viewed, None, "the automatic default is not a choice");
+        app.viewed = Some(terrane_core::graph::PortRef::new(id, "height"));
+        let f = FactsBuilder::default().build(&app, &l, &s, &src);
+        assert_eq!(f.viewed, Some((id.0, "landform.landform".to_string())));
+        app.doc.project.graph.nodes.clear();
+        let f = FactsBuilder::default().build(&app, &l, &s, &src);
+        assert_eq!(f.viewed, None, "a deleted node");
+    }
+
+    #[test]
+    fn facts_carry_the_wires_and_the_defaults_of_unstored_params() {
+        let mut reg = terrane_core::registry::Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let mut app = AppState::new(std::sync::Arc::new(reg));
+        let g = &mut app.doc.project.graph;
+        let water = g.add_node(NodeDoc::new("water.water_bodies"));
+        let mut n = NodeDoc::new("color.palette_map");
+        n.params = n.params.with(
+            "mode",
+            terrane_core::params::ParamValue::Enum("natural".into()),
+        );
+        let palette = g.add_node(n);
+        g.edges.push(terrane_core::graph::Edge {
+            from: terrane_core::graph::PortRef::new(water, "height"),
+            to: terrane_core::graph::PortRef::new(palette, "value"),
+            slot: 0,
+        });
+        let l: Lesson = serde_json::from_value(json!({"id": "t", "version": 1, "title": "T",
+            "minutes": 5, "summary": ["S."], "steps": [
+                {"id": "a", "title": "A", "body": ["B."], "done_when": {"kind": "all", "of": [
+                    {"kind": "param_is", "type": "water.water_bodies", "param": "sea",
+                     "value": "world"},
+                    {"kind": "param_is", "type": "color.palette_map", "param": "mode",
+                     "value": "natural"}]}}]}))
+        .expect("lesson");
+        let probes = ScriptProbes::new();
+        let hits = HitRegistry::default();
+        let src = Sources {
+            probes: &probes,
+            registry: &hits,
+            opened_template: None,
+            card_focus: false,
+        };
+        let f = FactsBuilder::default().build(&app, &l, &l.steps[0], &src);
+        assert_eq!(
+            f.edges,
+            [EdgeFact {
+                from_type: "water.water_bodies".into(),
+                from_port: "height".into(),
+                to_type: "color.palette_map".into(),
+                to_port: "value".into(),
+            }]
+        );
+        assert_eq!(
+            f.params[&param_key("water.water_bodies", "sea")],
+            [json!({"t": "Enum", "v": "world"})],
+            "the default of the spec"
+        );
+        assert!(l.steps[0].done_when.holds(&f, None));
+    }
+
+    #[test]
     fn the_facts_of_any_step_carry_the_params_of_the_later_steps() {
         let mut app = AppState::default();
         let id = app
@@ -354,6 +477,9 @@ mod tests {
             HitEntry::new("viewport", HitRole::Pane, r(0.0)).with_pane("viewport"),
             HitEntry::new("Layers", HitRole::Button, r(10.0)),
             HitEntry::new("Palette Map", HitRole::Node, r(100.0)).with_node(id.0),
+            HitEntry::new("Value", HitRole::Port, r(90.0))
+                .with_node(id.0)
+                .with_port("in:value"),
         ]);
         let layers = LessonTarget::Label {
             label: "Layers".into(),
@@ -363,15 +489,31 @@ mod tests {
         assert_eq!(resolve(&app, &reg, &layers), Some(r(10.0)));
         let node = LessonTarget::NodeType {
             node_type: "color.palette_map".into(),
+            port: None,
         };
         assert_eq!(resolve(&app, &reg, &node), Some(r(100.0)));
         let missing = LessonTarget::NodeType {
             node_type: "basic.blur".into(),
+            port: None,
         };
         assert_eq!(resolve(&app, &reg, &missing), None);
+        let port = |p: &str| LessonTarget::NodeType {
+            node_type: "color.palette_map".into(),
+            port: Some(p.into()),
+        };
+        assert_eq!(resolve(&app, &reg, &port("in:value")), Some(r(90.0)));
+        assert_eq!(resolve(&app, &reg, &port("in:flow")), None, "not drawn");
         let pane = LessonTarget::Pane {
             pane: "viewport".into(),
         };
         assert_eq!(resolve(&app, &reg, &pane), Some(r(0.0)));
+        // a card panned under the inspector: only its part in the graph pane counts
+        let mut entries = reg.entries().to_vec();
+        let graph = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(115.0, 24.0));
+        entries.push(HitEntry::new("editor", HitRole::Pane, graph).with_pane("editor"));
+        let reg = HitRegistry::from_entries(entries);
+        assert_eq!(resolve(&app, &reg, &node), None, "its centre is outside");
+        let cut = Rect::from_min_max(egui::pos2(90.0, 0.0), egui::pos2(115.0, 24.0));
+        assert_eq!(resolve(&app, &reg, &port("in:value")), Some(cut));
     }
 }

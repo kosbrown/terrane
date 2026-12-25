@@ -14,6 +14,7 @@ use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::edits::Transaction;
 use terrane_app_core::engine_bridge::NodeStatusInfo;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
+use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::import::ImportHighlight;
 use terrane_app_core::panel::AppCtx;
 use terrane_core::data::{Data, ResourceId};
@@ -266,7 +267,10 @@ impl InspectorPanel {
             .collect();
         let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
 
-        header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe);
+        if header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe) {
+            cx.app
+                .queue(Action::NodeReference(Some(nd.type_id.clone())));
+        }
         if let Some(s) = &status {
             timing_ui(ui, s, &mut probe);
         }
@@ -462,6 +466,12 @@ impl InspectorPanel {
         let mut outs = Vec::new();
         let mut view: Option<PortRef> = None;
         let mut pin: Option<PortRef> = None;
+        // one width for every cell of the node: wide enough for its longest caption word
+        let cell_w = spec
+            .outputs
+            .iter()
+            .map(|o| Thumbnail::widest_word(ui, o.label).ceil() + OUTPUT_CELL_PAD)
+            .fold(OUTPUT_CELL_W, f32::max);
         ui.horizontal_wrapped(|ui| {
             for o in spec.outputs {
                 let port = PortRef::new(id, o.id);
@@ -484,9 +494,9 @@ impl InspectorPanel {
                 let is_viewed = viewed.as_ref() == Some(&port);
                 // a child `vertical` does not wrap by itself: start a new row by hand when the
                 // cell no longer fits (Layer Stack and Plant Cover have 9 and 14 outputs)
-                wrap_cell(ui);
+                wrap_cell(ui, cell_w);
                 ui.vertical(|ui| {
-                    ui.set_width(OUTPUT_CELL_W);
+                    ui.set_width(cell_w);
                     let r = ui.add(
                         Thumbnail::new(tex, o.label)
                             .size(vec2(56.0, 56.0))
@@ -517,9 +527,9 @@ impl InspectorPanel {
                 let tex = self.thumbs.get(ui.ctx(), &key, version, move || {
                     Some(thumb_image(&f2, THUMB_PX))
                 });
-                wrap_cell(ui);
+                wrap_cell(ui, cell_w);
                 ui.vertical(|ui| {
-                    ui.set_width(OUTPUT_CELL_W);
+                    ui.set_width(cell_w);
                     ui.add(Thumbnail::new(tex, "Action image").size(vec2(56.0, 56.0)));
                 });
                 outs.push(
@@ -670,7 +680,8 @@ pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The header of the Node tab: the name and status tag, then the kind and the backend tag.
+/// The header of the Node tab: the name, the Node guide button ("?") and the status tag, then
+/// the kind and the backend tag. Returns true when the Node guide button was clicked.
 fn header_ui(
     ui: &mut Ui,
     cx: &AppCtx<'_>,
@@ -678,7 +689,7 @@ fn header_ui(
     spec: Option<&NodeSpec>,
     status: Option<&NodeStatusInfo>,
     probe: &mut Value,
-) {
+) -> bool {
     let t = tokens(ui.ctx());
     let title = nd
         .label
@@ -687,6 +698,7 @@ fn header_ui(
     let (word, st) = status
         .map(|s| state_tag(&s.state))
         .unwrap_or_else(|| ("Idle".to_string(), None));
+    let mut guide = false;
     ui.horizontal(|ui| {
         controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
             ui,
@@ -694,6 +706,11 @@ fn header_ui(
             HitRole::Label,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(s) = spec {
+                guide = ui
+                    .add(IconButton::new(Icon::Help, guide_label(s.label)))
+                    .clicked();
+            }
             controls::tag(ui, &word, st);
         });
     });
@@ -728,6 +745,7 @@ fn header_ui(
         }
     });
     ui.add_space(6.0);
+    guide
 }
 
 /// What the timing row says (HL11): the time ("42 ms") and a detail line that names the preview
@@ -964,15 +982,18 @@ fn values_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
     Value::Object(m)
 }
 
-/// Width of one output cell (thumbnail and eye button) in the outputs row.
+/// Width of one output cell (thumbnail and eye button) in the outputs row, at least.
 const OUTPUT_CELL_W: f32 = 60.0;
 
-/// In a `horizontal_wrapped` row: end the row when one more output cell does not fit.
-fn wrap_cell(ui: &mut Ui) {
+/// Space right of the widest caption word in a cell (the 56 px image has 4 px in a 60 px cell).
+const OUTPUT_CELL_PAD: f32 = 4.0;
+
+/// In a `horizontal_wrapped` row: end the row when one more output cell of `cell_w` does not fit.
+fn wrap_cell(ui: &mut Ui, cell_w: f32) {
     // `available_width` is the whole row in a wrapping layout; the space left in this row is
     // the rect before the wrap, less the gap egui puts before the next item
     let left = ui.available_rect_before_wrap().width() - ui.spacing().item_spacing.x;
-    if left < OUTPUT_CELL_W && ui.cursor().min.x > ui.min_rect().min.x + 0.5 {
+    if left < cell_w && ui.cursor().min.x > ui.min_rect().min.x + 0.5 {
         ui.end_row();
     }
 }

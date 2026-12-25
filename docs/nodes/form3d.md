@@ -1,9 +1,10 @@
 # Pack form3d (N10)
 
 Shapes that come from 3D thinking: a surface pushed around in 3D with overhangs, tileable
-material patterns, noise wrapped around a planet, and variants of a fixed height field.
+material patterns, noise wrapped around a planet, and variants of a fixed height field, also
+rebuilt from its own patches.
 
-**Where it runs.** All four nodes run on the CPU. Results do not depend on the thread count or
+**Where it runs.** All five nodes run on the CPU. Results do not depend on the thread count or
 on the tiling. Every random choice is tied to world positions, so a tile of a region gives the
 same result as the same part of the whole region.
 
@@ -13,6 +14,7 @@ same result as the same part of the whole region.
 | Pattern | `form3d.pattern` | Pointwise | - | height, pattern, joints |
 | Sphere Noise | `form3d.sphere_noise` | Pointwise | - | height, mask |
 | Variant | `form3d.variant` | Pull | height | height |
+| Terrain Resynthesis | `form3d.terrain_resynthesis` | Global | height | height |
 
 ## Volume Displace
 
@@ -61,6 +63,14 @@ at the pixel scale.
 Speed: about 1.2 µs per pixel and core with the 3D noise, about 4 µs with a pattern (three
 pattern reads per point). The halo is the amplitude plus three times the normal smoothing.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on cliffs and steep slopes to add bulges and hollows.
+- Steep slopes move to the side, and flat ground moves up and down.
+- Use the Overhang mask to see where the surface folds.
+<!-- /guide-tips -->
+
 ## Pattern
 
 <!-- example: form3d.pattern -->
@@ -105,6 +115,14 @@ alias, and a coarse preview differs from the full-resolution result near the joi
 Speed: about 200-400 ns per pixel and core (Masonry, Stripes and Studs are the cheapest; Cells
 and Hex tiles search neighbouring cells).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it for materials such as walls, floors and paving.
+- Set Pattern first, then set Tile size and Count.
+- The pattern repeats with no seam.
+<!-- /guide-tips -->
+
 ## Sphere Noise
 
 <!-- example: form3d.sphere_noise -->
@@ -140,6 +158,14 @@ Outputs: **height** and **mask** (the noise from 0 to 1).
 Speed: about 1 µs per pixel and core with 7 octaves, about 2.5 times that with warp (rule 11
 guideline set to 3 µs).
 
+<!-- guide-tips -->
+Tips:
+
+- Use a world that is two times as wide as it is tall.
+- The left and right edges join, so the map can go around a globe.
+- Connect the height to the erosion and color nodes, as with Noise.
+<!-- /guide-tips -->
+
 ## Variant
 
 <!-- example: form3d.variant -->
@@ -172,6 +198,74 @@ copied from a very different place (a ridge into a valley) can show a faint chan
 at the cross-fade. A layout size above 48 pixels uses a coarse copy of the input for the blur.
 
 Speed: about 1.1 µs per pixel and core with the defaults at 4 m pixels.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a fixed height, for example from Import.
+- Change Seed to get a different variant.
+- Set Layout warp and Detail shift to 0 to get the input again.
+<!-- /guide-tips -->
+
+## Terrain Resynthesis
+
+<!-- example: form3d.terrain_resynthesis -->
+![Terrain Resynthesis example](examples/form3d.terrain_resynthesis.png)
+
+*Example (`assets/examples/form3d.terrain_resynthesis.terrane`): Rebuilds the imported heightmap from its own patches: the same landforms, rearranged.*
+<!-- /example -->
+
+Builds a new terrain from patches of the input terrain, for example a real DEM (image
+quilting: Efros and Freeman 2001; for terrain, Guerin et al. 2016). With the whole input as the
+source the terrain is reshuffled. With a smaller **Source Size** that part is expanded over the
+world.
+
+How it works:
+
+1. The world is covered by a grid of square patches (**Patch Size**) that overlap their
+   neighbours (**Overlap**).
+2. In a fixed order (rows from south to north, west to east in a row) each patch takes the
+   place of the source whose overlap fits the patches already placed best. About
+   **Candidates** places are tried, the best are refined, and a hashed pick among those within
+   **Variety** of the best gives variety. A place that only continues the neighbour's source
+   is not used, so the result is a new arrangement, not the input in large moved pieces.
+   **Height Matching** moves the patch up or down by a part of the mean difference.
+3. The patch joins the old ones along the path through the overlap where they differ least
+   (minimum-error cut), softened by **Feather**.
+4. **Smooth Joins** (on by default) bends each patch smoothly so that it meets the terrain
+   already placed, and joins its large shapes across the whole overlap. No step remains along
+   the cut.
+
+The patches are chosen once at the simulation resolution S. Every view and tile then copies
+the chosen source patches at its own resolution, so the fine detail of the input comes
+through. A different **Seed** gives another arrangement.
+
+Settings: Patch Size (12.5 % of the world width), Overlap (25 % of the patch), Feather (20 % of
+the overlap), Variety (0.1), Height Matching (0.5), Smooth Joins (on), Candidates (1,024),
+Source Size (100 %), Source Centre X and Y (50 %), Seed, Simulation resolution.
+
+Limits: the patches are not turned or mirrored. The source is read in full for each request,
+at most 4,096 pixels across; finer views interpolate it. Outside the world the output repeats
+the nearest world edge. With Height Matching above 0 or Smooth Joins on, heights can leave the
+input's range by a small amount. A source with few distinct landforms gives repeated shapes.
+Views finer than S choose the patches from a supersampled copy of the input (the rule for all
+Global nodes), so where two sources fit a patch almost equally well, the patch can take the
+other one, and the patches after it can follow: views coarser and finer than S can show partly
+different arrangements. A join is at least one S pixel wide in a view finer
+than S, also with Feather 0.
+
+Speed: with the defaults, about 10 to 16 s to choose and join the patches at S = 1,024 (2 to
+4 s with Smooth Joins off), once per change of the input or the settings; then about 0.18 µs
+per pixel and core for each view. At S = 4,096 a run takes most of a minute and about 1.5 GB.
+At one layout, a half-resolution view is the full one box-filtered.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a real heightmap, for example from Import.
+- Change Seed to get another arrangement of the same landforms.
+- Set Source Size below 100 % to spread one part over the world.
+<!-- /guide-tips -->
 
 ## New variations
 

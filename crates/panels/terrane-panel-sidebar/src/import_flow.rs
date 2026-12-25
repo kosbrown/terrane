@@ -98,6 +98,8 @@ enum Stage {
     Reading {
         path: PathBuf,
         into: ImportInto,
+        /// The document generation (`AppState::document_generation`) when the read started.
+        document: u64,
         ticket: IoTicket<Result<FileFacts, String>>,
     },
     /// The sheet asks: new document or add to this one.
@@ -215,7 +217,13 @@ impl ImportFlowPanel {
         };
         let owned = path.clone();
         let ticket = io.submit(move || probe_file(&owned));
-        self.stage = Stage::Reading { path, into, ticket };
+        let document = app.document_generation();
+        self.stage = Stage::Reading {
+            path,
+            into,
+            document,
+            ticket,
+        };
     }
 
     /// The facts arrived: decide where the import goes.
@@ -226,9 +234,21 @@ impl ImportFlowPanel {
         let Some(result) = ticket.try_take() else {
             return;
         };
-        let Stage::Reading { path, into, .. } = std::mem::replace(&mut self.stage, Stage::Idle)
+        let Stage::Reading {
+            path,
+            into,
+            document,
+            ..
+        } = std::mem::replace(&mut self.stage, Stage::Idle)
         else {
             return;
+        };
+        // "Add to this document" was for the document open then: when another one was opened
+        // while the file was read, ask again instead of adding to it.
+        let into = if into == ImportInto::Add && document != cx.app.document_generation() {
+            ImportInto::Ask
+        } else {
+            into
         };
         let facts = match result {
             Ok(Ok(f)) => f,

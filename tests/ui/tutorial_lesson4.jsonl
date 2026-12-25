@@ -1,0 +1,269 @@
+# Guide 2, part A (docs/dev/guide2/design.md): the lesson "Build a terrain from scratch" from an
+# empty document to a built terrain, through the real UI. Each step is done the way its card says:
+# Tab and typing for the first nodes, wires dragged from port to port, wires dropped on empty
+# canvas for the chain (below the card they come from, after Tidy layout and F, so that every card
+# stays in view). Steps 7, 9 and 12 use the card's "Do it for me" button instead. A new
+# document starts at node id 0, so the ids are known: Landform 0, Noise 1, Layer Stack 2,
+# Hydraulic Erosion 3, Thermal Erosion 4, Water Bodies 5, Palette Map 6, Water Tint 7, Output 8
+# (height) and Output 9 (color). The document is saved into the run's own folder before the build.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
+{"caption": "Start the lesson from Help > Tutorials", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"label": "Not now", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Not now", "role": "button"}}
+{"action": "help.tutorials"}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/errors", "eq": []}, {"state": "/panels/tutorial/available/3", "eq": "from-scratch"}]}}
+{"screenshot": "tutorials_window.png"}
+{"key": "Escape"}
+{"action": "help.start_lesson", "args": {"lesson": "from-scratch"}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "from-scratch"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 24}]}}
+{"caption": "1. File > New", "seconds": 2}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "New", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "New", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 0}, {"state": "/panels/tutorial/target_found", "eq": true}]}}
+{"screenshot": "step02_dark.png"}
+{"caption": "2. Tab on the graph, Landform, Enter", "seconds": 2}
+{"click": {"pane": "editor", "uv": [0.12, 0.25]}}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Landform"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"target": {"node": 0}}]}}
+{"caption": "3. View the Landform", "seconds": 2}
+{"wait": {"frames": 30}}
+{"screenshot": "step03_dark.png"}
+{"click": {"node": 0, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 60}
+{"caption": "4. Kind: Range", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"screenshot": "step04_dark.png"}
+{"click": {"label": "Kind", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Range", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Range", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 60}
+{"caption": "5. Tab on an empty place, Noise, Enter", "seconds": 2}
+{"click": {"pane": "editor", "uv": [0.12, 0.7]}}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Noise"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 60}
+{"caption": "6. Amplitude lower", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Amplitude", "role": "slider", "pane": "inspector"}}, "timeout": 10}
+{"drag": {"from": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "to": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.15, 0.5]}, "steps": 6}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
+{"caption": "7. Layer Stack with Do it for me", "seconds": 2}
+{"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
+{"wait": {"frames": 30}}
+{"click": {"label": "Do it for me", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 60}
+{"assert": {"state": "/doc/nodes", "eq": 3}}
+{"caption": "8. Wire Landform Height to Layers of Layer Stack", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"screenshot": "step08_dark.png"}
+{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"node": 2, "port": "in:layers"}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
+{"assert": {"state": "/doc/edges", "eq": 1}}
+{"caption": "9. Noise Height to the same Layers input, by hand", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
+{"screenshot": "step09_dark.png"}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 2, "port": "in:layers"}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
+{"assert": {"state": "/doc/edges", "eq": 2}}
+{"wait": {"frames": 30}}
+{"screenshot": "step09_done_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step09_done_light.png"}
+{"action": "view.theme"}
+{"caption": "9 again. Undo, then the action of Do it for me adds the second layer", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/doc/edges", "eq": 1}}, "timeout": 10}
+{"action": "graph.connect_types", "args": {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 2}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/step", "eq": 10}}
+{"caption": "10. View the layers", "seconds": 2}
+{"click": {"node": 2, "uv": [0.5, 0.03]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"wait": {"until": {"label": "Layer 2 blend", "pane": "inspector"}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 600}
+{"screenshot": "step10_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step10_light.png"}
+{"action": "view.theme"}
+{"caption": "11. Drop the Layer Stack wire on the canvas, Hydraulic, Enter", "seconds": 2}
+{"drag": {"from": {"node": 2, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.5, 0.5]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Hydraulic"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 60}
+{"caption": "12. Thermal Erosion with Do it for me", "seconds": 2}
+{"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
+{"wait": {"frames": 30}}
+{"click": {"label": "Do it for me", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 13}}, "timeout": 60}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 4}]}}
+{"caption": "13. Water Bodies", "seconds": 2}
+{"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 4, "port": "out:height"}, "to": {"node": 4, "uv": [0.5, 1.7]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Water Bodies"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 14}}, "timeout": 60}
+{"caption": "14. Sea: Custom level, then the Sea level slider", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"screenshot": "step14_dark.png"}
+{"dump_ui": "step14.json"}
+{"click": {"label": "Custom level", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"label": "Sea level", "role": "slider", "pane": "inspector"}}, "timeout": 10}
+{"drag": {"from": {"label": "Sea level", "role": "slider", "pane": "inspector", "uv": [0.2, 0.5]}, "to": {"label": "Sea level", "role": "slider", "pane": "inspector", "uv": [0.4, 0.5]}, "steps": 6}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 15}}, "timeout": 60}
+{"caption": "15. Palette Map from the Water Bodies height", "seconds": 2}
+{"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Palette Map"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 16}}, "timeout": 60}
+{"caption": "16. Flow wire and Natural mode", "seconds": 2}
+{"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 3, "port": "out:flow"}, "to": {"node": 6, "port": "in:flow"}, "steps": 8}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 7}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/met", "eq": false}}
+{"click": {"node": 6, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Natural mode", "role": "segment", "pane": "inspector"}}, "timeout": 10}
+{"click": {"label": "Natural mode", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/met", "eq": true}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 600}
+{"screenshot": "step16_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step16_light.png"}
+{"action": "view.theme"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 17}}, "timeout": 60}
+{"caption": "17. Water Tint from the Palette Map color", "seconds": 2}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 6, "port": "out:color"}, "to": {"node": 6, "uv": [0.5, 1.7]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Water Tint"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 18}}, "timeout": 60}
+{"caption": "18. Water depth and Water type to Water Tint", "seconds": 2}
+{"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:water_depth"}, "to": {"node": 7, "port": "in:water_depth"}, "steps": 8}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:water_type"}, "to": {"node": 7, "port": "in:water_type"}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 19}}, "timeout": 60}
+{"caption": "19. Output for the height", "seconds": 2}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Output"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 20}}, "timeout": 60}
+{"caption": "20. Output for the color, Write: Color", "seconds": 2}
+{"wait": {"frames": 3}}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"drag": {"from": {"node": 7, "port": "out:color"}, "to": {"node": 7, "uv": [0.5, 1.7]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Output"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 10}
+{"click": {"node": 9, "uv": [0.5, 0.06]}}
+{"dump_ui": "step20.json"}
+{"wait": {"until": {"label": "Color", "role": "segment", "pane": "inspector"}}, "timeout": 10}
+{"click": {"label": "Color", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 21}}, "timeout": 60}
+{"caption": "21. View the height Output", "seconds": 2}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
+{"key": "F"}
+{"wait": {"frames": 30}}
+{"click": {"node": 8, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 22}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "step21_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step21_light.png"}
+{"action": "view.theme"}
+{"caption": "22. Layers > Water", "seconds": 2}
+{"click": {"label": "Layers", "role": "button"}}
+{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Water", "role": "toggle"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 23}}, "timeout": 60}
+{"caption": "23. Save (into this run's folder)", "seconds": 2}
+{"action": "file.save_to", "args": {"path": "${out}/from-scratch.terrane"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 24}}, "timeout": 30}
+{"caption": "24. Build", "seconds": 2}
+{"click": {"label": "Build", "role": "button", "pane": "toolbar"}}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "finished"}}, "timeout": 1800}
+{"wait": {"until": {"state": "/panels/tutorial/met", "eq": true}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/tutorial/waiting", "eq": false}, {"label": "Finish", "role": "button"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "step24_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step24_light.png"}
+{"action": "view.theme"}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/tutorial/progress/from-scratch/done", "eq": true}}

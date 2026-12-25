@@ -26,6 +26,8 @@
 //!   node spans more than [`MAX_FOOTPRINT_ROWS`] tile rows, the node feeding that input is
 //!   evaluated once as a world field at `min(8192, request resolution)` and sampled from there
 //!   (exact crop on the same grid, by the output's `Upsample` rule otherwise), with a notice.
+//!   The world field is grown to every footprint that reaches past the world edge, so the
+//!   tiles read there what the direct request reads.
 //! - **Scheduling** (2.9). Units are ordered depth-first from the target tiles in row-major
 //!   order (a materialised tile is made just before its first reader). They run in windows of
 //!   at most `window` units (default: the request's thread count) through
@@ -52,7 +54,7 @@ use crate::eval::resample_adapter::adapt_data;
 use crate::field::{Field, FieldKind, Unit};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::maskset::MaskSet;
-use crate::region::Region;
+use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, Upsample};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -822,6 +824,19 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
     into.cache_hits += from.cache_hits;
 }
 
+/// The smallest region on the grid of `grid` that covers the area of `r` (any pixel size).
+fn cover_on(grid: &Region, r: &Region) -> Region {
+    // Float noise is ignored, as in `WorldInfo::grid_region`.
+    const EPS: f64 = PX_RATIO_EPS;
+    let rect = r.rect();
+    let px = grid.px;
+    let x0 = (rect.min.x / px + EPS).floor() as i64;
+    let y0 = (rect.min.y / px + EPS).floor() as i64;
+    let x1 = (rect.max.x / px - EPS).ceil() as i64;
+    let y1 = (rect.max.y / px - EPS).ceil() as i64;
+    Region::on_grid(px, x0, y0, (x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32)
+}
+
 fn notice(report: &mut EvalReport, text: String) {
     if !report.notices.contains(&text) {
         report.notices.push(text);
@@ -950,7 +965,7 @@ impl Request<'_> {
         let refs = reference_counts(&units);
         record_backends(&units, stats);
         // 5. World fields.
-        let fields = self.evaluate_world_fields(&world, report, stats)?;
+        let fields = self.evaluate_world_fields(&world, &units, report, stats)?;
         // 6. Order: depth first from the target tiles in row-major order.
         let seq = unit_order(&units, grid.len());
         stats.units = seq.len();
@@ -1138,11 +1153,13 @@ impl Request<'_> {
         Ok(())
     }
 
-    /// Step 5: evaluate each world-field node's ports on the world grid. Returns the fields by
-    /// (node, port).
+    /// Step 5: evaluate each world-field node's ports on the world grid, grown to every region
+    /// its substituted steps read (a footprint at the world edge reaches past the world, and
+    /// the direct request evaluates the node there too). Returns the fields by (node, port).
     fn evaluate_world_fields(
         &self,
         world: &BTreeMap<NodeId, BTreeSet<String>>,
+        units: &[UnitPlan],
         report: &mut EvalReport,
         stats: &mut TiledStats,
     ) -> Result<BTreeMap<(NodeId, String), Data>, EvalError> {
@@ -1159,6 +1176,11 @@ impl Request<'_> {
             ..self.topts.clone()
         };
         for (n, ports) in world {
+            let reach = units
+                .iter()
+                .flat_map(|u| &u.subs)
+                .filter(|s| s.world && s.node == *n)
+                .fold(wr, |acc, s| acc.union(&cover_on(&wr, &s.region)));
             notice(
                 report,
                 format!(
@@ -1172,7 +1194,7 @@ impl Request<'_> {
                     self.exec,
                     self.g,
                     &PortRef::new(*n, port),
-                    wr,
+                    reach,
                     self.opts,
                     &sub_opts,
                     self.cancel,
@@ -2576,6 +2598,67 @@ mod tests {
         let (got, out) = tiled(&ex, &g2, &t2, r, &o, &forced(256));
         assert!(out.stats.world_fields.is_empty());
         assert!(got.bits_eq(&direct(&exec(2 * GB), &g2, &t2, r, &o)));
+    }
+
+    /// A wide Pull footprint at the north edge of the world reaches past the world: the world
+    /// field is grown to it, so the tiled result has the bits of the direct one (M5 verify:
+    /// before, the world field held the world only and the band past the edge was clamped).
+    #[test]
+    fn wide_pull_footprint_past_the_world_edge_matches_direct() {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(2.0))]));
+        let d = unary(
+            &mut g,
+            "t.drop",
+            c,
+            "height",
+            &[("dy", ParamValue::Int(1500))],
+        );
+        let t = PortRef::new(d, "height");
+        let o = opts(4);
+        // World 16384 m at 4 m: 4096 px; the band north of the region ends 1500 px past it.
+        let r = Region::on_grid(4.0, 0, 4096 - 1024, 1024, 1024);
+        let ex = exec(2 * GB);
+        let (got, out) = tiled(&ex, &g, &t, r, &o, &forced(256));
+        assert_eq!(out.stats.world_fields, vec![c]);
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
+    }
+
+    /// A Halo node that reads a context (Global) node gets the same values past the world edge
+    /// in a tiled request as in one tile, so the results are bit-equal up to the world border.
+    /// The Global node's tiles past the edge read a Pull input whose source is a world field
+    /// (map styles verify: before the world field covered footprints past the world edge, a
+    /// Grow on Water Bodies and a Slope on its height differed in a band at the world border).
+    #[test]
+    fn halo_node_after_a_context_node_matches_direct_at_the_world_border() {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(2.0))]));
+        let d = unary(
+            &mut g,
+            "t.drop",
+            c,
+            "height",
+            &[("dy", ParamValue::Int(1500))],
+        );
+        let s = unary(&mut g, "t.sim", d, "height", &[]);
+        let b = unary(
+            &mut g,
+            "t.blur",
+            s,
+            "height",
+            &[("r", ParamValue::Float(40.0))],
+        );
+        let t = PortRef::new(b, "height");
+        let o = EvalOpts {
+            context_res: 1024,
+            ..opts(4)
+        };
+        // The whole world at 16 m: the blur reads 3 px past every world edge.
+        let r = o.world.grid_region(1024);
+        let (got, out) = tiled(&exec(2 * GB), &g, &t, r, &o, &forced(256));
+        assert_eq!(out.stats.world_fields, vec![c]);
+        assert!(out.stats.materialised.contains(&s));
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
     }
 
     #[test]

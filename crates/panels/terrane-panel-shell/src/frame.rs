@@ -1,4 +1,4 @@
-//! The floating window of the shell's dialogs (Settings, Node reference, About): a panel on top
+//! The floating window of the shell's dialogs (Settings, Node guide, About): a panel on top
 //! of the main window that does not block it (HIG checklist item 11: sheets only for decisions
 //! that block). It has the dialog frame of the kit (panel fill, 1 px border, 8 px radius,
 //! shadow), a title row with a Close button, closes on Escape, and registers itself in the

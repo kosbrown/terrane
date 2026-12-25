@@ -3833,6 +3833,7 @@ dependencies = [
  "terrane-pack-import",
  "terrane-pack-surface",
  "terrane-pack-trial",
+ "terrane-pack-water",
  "terrane-ui-kit",
  "thiserror 2.0.21",
 ]
@@ -3856,6 +3857,17 @@ dependencies = [
  "terrane-nodes",
  "terrane-pack-trial",
  "terrane-testkit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "terrane-climate"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "png",
+ "serde_json",
+ "terrane-core",
  "thiserror 2.0.21",
 ]
 
@@ -3929,6 +3941,7 @@ dependencies = [
 name = "terrane-gpu-kernels"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "terrane-core",
  "terrane-gpu",
  "terrane-light",
@@ -3960,8 +3973,10 @@ name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "image",
  "tempfile",
  "terrane-core",
+ "terrane-nodes-climate",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
  "terrane-pack-carto",
@@ -3983,6 +3998,19 @@ dependencies = [
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-pack-weather",
+ "terrane-testkit",
+]
+
+[[package]]
+name = "terrane-nodes-climate"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "terrane-climate",
+ "terrane-color",
+ "terrane-core",
+ "terrane-pack-datamaps",
+ "terrane-pack-landform",
  "terrane-testkit",
 ]
 
@@ -4374,12 +4402,15 @@ name = "terrane-panel-shell"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
+ "image",
  "serde_json",
  "tempfile",
  "terrane-app-core",
  "terrane-core",
  "terrane-nodes",
  "terrane-panel-build",
+ "terrane-panel-graph",
  "terrane-panel-sidebar",
  "terrane-ui-kit",
 ]

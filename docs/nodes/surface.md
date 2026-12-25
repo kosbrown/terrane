@@ -70,6 +70,17 @@ gentle slopes between them.
   the size of the folds (default 3,000 m).
 - **Distortion**: small wiggles of the layer edges (default 6 m).
 - **Seed**.
+- **Per block** (Blocks; off by default): cuts the ground into blocks. Each block moves and
+  tilts its own layers, so the layers jump at the block edges, as at faults. When it is off,
+  the result is the same as before this option was added.
+  - **Block size**: the average width of one block (default 800 m).
+  - **Block offset**: how far each block moves its layers up or down at most (default 60 m).
+  - **Block tilt**: the largest extra tilt of the layers in one block (default 5°).
+
+![Rock Layers, Per block off and on](../dev/m5/hl27-per-block.png)
+
+*Left: Per block off (default). Right: Per block on, blocks of 400 m. The layers break at the
+block edges.*
 
 Outputs: the height; `layer_id` (0..1, a value per layer, nearest-neighbour when scaled);
 `riser` (mask, 1 on the steep edges of hard layers); `hardness` (0.2 soft to 0.8 hard).
@@ -79,6 +90,20 @@ boundaries are at irregular steps of `s`. Inside each layer the height is pulled
 layer's terrace level by a symmetric curve, steep for hard layers and soft for soft layers.
 Where layers are thinner than a few pixels the effect fades out. `hardness` is averaged over
 the layers a pixel spans, so it stays the same at every resolution.
+
+Per block: the blocks are the cells of a Voronoi pattern (cellular noise). Each block adds its
+own offset and its own tilt plane to `s`. Each block gets them from a hash of the block. Where a
+block is smaller than about three pixels, the offsets and tilts fade out. A pixel on a block
+edge takes `hardness` from the two blocks by the part of the pixel each block covers. The
+volume rule keeps the average height, as in the default mode.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it to make benches and cliffs of layered rock.
+- Connect Hardness to Hardness of Hydraulic Erosion, so that hard layers erode less.
+- Tilt and Fold amount bend the layers.
+<!-- /guide-tips -->
 
 ## Rock Joints
 
@@ -112,6 +137,14 @@ so the mean depth is the same at every resolution. When widened cracks would mer
 crack depth turns into its mean over the area. Block offsets and tilts fade when the spacing
 is below a few pixels.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on rock to make blocks and cracks.
+- Spacing sets the distance between the joints.
+- Use the Cracks mask to color the cracks.
+<!-- /guide-tips -->
+
 ## Fine Detail
 
 <!-- example: surface.fine_detail -->
@@ -132,6 +165,14 @@ Small bumps or sharp little crests on the ground.
 
 Detail smaller than 2 pixels is left out. When Scale is below 2 pixels the node changes
 nothing.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it near the end of the height chain.
+- Increase Slope scale to put more detail on steep ground.
+- The average height is kept.
+<!-- /guide-tips -->
 
 ## Deposit Smooth
 
@@ -154,6 +195,14 @@ the total stays the same (to float rounding). Large radii use a box pyramid: the
 levels diffuse first and the change is added back level by level with a conservative
 upsampling. Every pyramid level is aligned to the world grid, so tiles agree.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it after erosion to fill small hollows on gentle ground.
+- Slope limit sets the slope above which the ground does not change.
+- The volume stays the same.
+<!-- /guide-tips -->
+
 ## Step Terraces
 
 <!-- example: surface.step_terraces -->
@@ -174,6 +223,14 @@ sediment.
 - **Seed**.
 
 Where steps are closer than a few pixels the effect fades out.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it on slopes to make flat steps.
+- Step height sets the height of each step.
+- Connect a mask to make terraces in one area only.
+<!-- /guide-tips -->
 
 ## Surface Style
 
@@ -203,6 +260,14 @@ Scale and `a` = Age:
 
 **Expand** (action): replaces the node with its chain of separate nodes. The result is the
 same, to the bit. Use it to change one stage of a style.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it after the large shapes and before Hydraulic Erosion.
+- Set Style to the rock that you want.
+- Use Expand to see the nodes that it stands for.
+<!-- /guide-tips -->
 
 ## Speeds
 

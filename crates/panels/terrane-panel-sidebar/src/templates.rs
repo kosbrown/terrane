@@ -198,6 +198,9 @@ pub struct TemplateLoad {
     pub name: String,
     /// The folder of the template document (relative file paths are resolved there).
     pub dir: Option<PathBuf>,
+    /// The document generation (`AppState::document_generation`) when the read started: the
+    /// template replaces only that document, not one opened while it was read.
+    pub document: u64,
     pub ticket: IoTicket<Result<Loaded, ProjectError>>,
 }
 
@@ -209,12 +212,14 @@ pub fn start_load(
     let Some(path) = entry.path.clone() else {
         return Ok(None);
     };
+    let document = state.document_generation();
     let io = state
         .io()
         .ok_or_else(|| "File threads are not running.".to_string())?;
     Ok(Some(TemplateLoad {
         name: entry.name.clone(),
         dir: path.parent().map(Path::to_path_buf),
+        document,
         ticket: Project::load_on(io, path),
     }))
 }

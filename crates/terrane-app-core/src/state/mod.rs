@@ -112,6 +112,9 @@ pub struct UiState {
     pub confirm: Option<Confirm>,
     /// A file dialog the core should open.
     pub file_request: Option<FileRequest>,
+    /// The graph should pan so that this node is in view; the graph panel takes it. The
+    /// tutorial asks for it when the node of a step is not on screen.
+    pub graph_reveal: Option<NodeId>,
 }
 
 impl Default for UiState {
@@ -129,6 +132,7 @@ impl Default for UiState {
             quit: false,
             confirm: None,
             file_request: None,
+            graph_reveal: None,
         }
     }
 }
@@ -170,9 +174,23 @@ pub enum ConfirmThen {
 }
 
 /// A file read or write in flight on the IO threads.
+///
+/// `document` is the [`AppState::document_generation`] when the job started. A job that reads
+/// or writes the document applies its result only while that document is still the open one:
+/// another document can replace it before the job finishes.
 pub(crate) enum IoJob {
-    Open(PathBuf, IoTicket<Result<Loaded, ProjectError>>),
-    Save(PathBuf, u64, IoTicket<Result<SaveReport, ProjectError>>),
+    Open {
+        path: PathBuf,
+        document: u64,
+        ticket: IoTicket<Result<Loaded, ProjectError>>,
+    },
+    Save {
+        path: PathBuf,
+        /// The document revision that was written.
+        revision: u64,
+        document: u64,
+        ticket: IoTicket<Result<SaveReport, ProjectError>>,
+    },
     Prefs(IoTicket<std::io::Result<PathBuf>>),
 }
 
@@ -441,7 +459,8 @@ impl AppState {
     }
 
     /// Changes whenever [`AppState::replace_document`] puts another document in place, also one
-    /// from the same file with the same name (panels that keep per-document view state watch it).
+    /// from the same file with the same name (panels that keep per-document view state watch it;
+    /// file jobs apply their result only to the document they started for).
     pub fn document_generation(&self) -> u64 {
         self.documents_replaced
     }

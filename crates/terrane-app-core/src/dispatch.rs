@@ -11,11 +11,12 @@ use std::any::Any;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId};
-use terrane_core::project::format::Project;
+use terrane_core::data::Connect;
+use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
+use terrane_core::project::format::{Loaded, Project};
 use terrane_ui_kit::tokens::Status;
 
-use crate::action::{Action, PanelAction, Tool};
+use crate::action::{Action, PanelAction, Tool, TypePort};
 use crate::core::NOT_AVAILABLE;
 use crate::edits::{Edit, Transaction};
 use crate::node_actions::{self, ActionRequest, Applied};
@@ -85,7 +86,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         AddNodeDialog | LibrarySearch => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
-        NodeHelp | NodeReference | Shortcuts | About => "help",
+        NodeHelp | NodeReference(_) | Shortcuts | About => "help",
         Welcome => "welcome",
         Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
@@ -93,6 +94,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Export | ExportColorImage | ExportColorImageTo(_) => {
             crate::map_style::export::EXPORT_PANEL.0
         }
+        LiveLink => "live_link",
         Tool(t) if *t != self::Tool::Navigate => "viewport",
         MoveMode(_) => "viewport",
         _ => return None,
@@ -246,8 +248,15 @@ fn file_action(state: &mut AppState, action: Action) -> Routed {
             let Some(io) = state.io() else {
                 return Routed::Handled(Outcome::Failed("File threads are not running.".into()));
             };
-            let t = Project::load_on(io, path.clone());
-            state.io_jobs.push(IoJob::Open(path, t));
+            let ticket = Project::load_on(io, path.clone());
+            // The last Open asked for wins: an earlier one still reading is dropped.
+            state.io_jobs.retain(|j| !matches!(j, IoJob::Open { .. }));
+            let document = state.document_generation();
+            state.io_jobs.push(IoJob::Open {
+                path,
+                document,
+                ticket,
+            });
             Outcome::Started
         }
         OpenRecent(i) => match state.prefs.recents.get(i).cloned() {
@@ -403,6 +412,10 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             };
             save_prefs(state);
         }
+        GraphHints => {
+            state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
+            save_prefs(state);
+        }
         NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
         PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
         not_mine => return Routed::NotMine(not_mine),
@@ -415,6 +428,7 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     Routed::Handled(match action {
         InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
+        ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
                 node: id,
@@ -609,14 +623,20 @@ fn save_to(state: &mut AppState, path: PathBuf) -> Outcome {
     let old_name = std::mem::replace(&mut state.doc.project.name, doc_name);
     let job = state.doc.project.save_job(path.clone());
     state.doc.project.name = old_name;
-    let rev = state.doc.revision();
+    let revision = state.doc.revision();
+    let document = state.document_generation();
     let Some(io) = state.io() else {
         return Outcome::Failed("File threads are not running.".into());
     };
     match job {
         Ok(j) => {
-            let t = io.submit(move || j.run());
-            state.io_jobs.push(IoJob::Save(path, rev, t));
+            let ticket = io.submit(move || j.run());
+            state.io_jobs.push(IoJob::Save {
+                path,
+                revision,
+                document,
+                ticket,
+            });
             Outcome::Started
         }
         Err(e) => Outcome::Failed(format!("The document could not be saved: {e}")),
@@ -653,59 +673,35 @@ pub fn poll_jobs(state: &mut AppState) {
     let jobs = std::mem::take(&mut state.io_jobs);
     for j in jobs {
         match j {
-            IoJob::Open(path, t) => match t.try_take() {
-                None => state.io_jobs.push(IoJob::Open(path, t)),
-                Some(Ok(Ok(loaded))) => {
-                    for w in &loaded.report.warnings {
-                        state.toast(Status::Warning, w.clone());
-                    }
-                    if !loaded.report.resource_problems.is_empty() {
-                        state.toast(
-                            Status::Warning,
-                            format!(
-                                "{} resource file(s) are missing or damaged.",
-                                loaded.report.resource_problems.len()
-                            ),
-                        );
-                    }
-                    let placeholders = loaded.project.placeholders(state.registry());
-                    if !placeholders.is_empty() {
-                        state.toast(
-                            Status::Warning,
-                            format!(
-                                "{} node(s) of unknown types are kept as placeholders.",
-                                placeholders.len()
-                            ),
-                        );
-                    }
-                    state.prefs.push_recent(&path);
-                    save_prefs(state);
-                    let mut project = loaded.project;
-                    if let Some(dir) = path.parent() {
-                        // Files kept next to the project, whatever the working folder.
-                        project.resolve_files_next_to(dir);
-                    }
-                    state.replace_document(Document::from_project(project, Some(path)));
-                }
+            IoJob::Open {
+                path,
+                document,
+                ticket,
+            } => match ticket.try_take() {
+                None => state.io_jobs.push(IoJob::Open {
+                    path,
+                    document,
+                    ticket,
+                }),
+                // Another document was opened or made while the file was read: it stays.
+                Some(_) if document != state.document_generation() => {}
+                Some(Ok(Ok(loaded))) => open_loaded(state, path, loaded),
                 Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot open: {e}")),
                 Some(Err(e)) => state.toast(Status::Error, format!("Cannot open: {e}")),
             },
-            IoJob::Save(path, rev, t) => match t.try_take() {
-                None => state.io_jobs.push(IoJob::Save(path, rev, t)),
-                Some(Ok(Ok(_))) => {
-                    let name = name_for_path(&path, state.doc.name());
-                    if name != state.doc.project.name {
-                        state.doc.project.name = name;
-                    }
-                    if state.doc.revision() == rev {
-                        state.doc.mark_saved(Some(&path));
-                    } else {
-                        state.doc.path = Some(path.clone());
-                    }
-                    state.autosave.discard(&state.doc);
-                    state.prefs.push_recent(&path);
-                    save_prefs(state);
-                }
+            IoJob::Save {
+                path,
+                revision,
+                document,
+                ticket,
+            } => match ticket.try_take() {
+                None => state.io_jobs.push(IoJob::Save {
+                    path,
+                    revision,
+                    document,
+                    ticket,
+                }),
+                Some(Ok(Ok(_))) => saved(state, path, revision, document),
                 Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot save: {e}")),
                 Some(Err(e)) => state.toast(Status::Error, format!("Cannot save: {e}")),
             },
@@ -721,6 +717,61 @@ pub fn poll_jobs(state: &mut AppState) {
             },
         }
     }
+}
+
+/// A file was read: it becomes the document (its warnings become toasts).
+fn open_loaded(state: &mut AppState, path: PathBuf, loaded: Loaded) {
+    for w in &loaded.report.warnings {
+        state.toast(Status::Warning, w.clone());
+    }
+    if !loaded.report.resource_problems.is_empty() {
+        state.toast(
+            Status::Warning,
+            format!(
+                "{} resource file(s) are missing or damaged.",
+                loaded.report.resource_problems.len()
+            ),
+        );
+    }
+    let placeholders = loaded.project.placeholders(state.registry());
+    if !placeholders.is_empty() {
+        state.toast(
+            Status::Warning,
+            format!(
+                "{} node(s) of unknown types are kept as placeholders.",
+                placeholders.len()
+            ),
+        );
+    }
+    state.prefs.push_recent(&path);
+    save_prefs(state);
+    let mut project = loaded.project;
+    if let Some(dir) = path.parent() {
+        // Files kept next to the project, whatever the working folder.
+        project.resolve_files_next_to(dir);
+    }
+    state.replace_document(Document::from_project(project, Some(path)));
+}
+
+/// Revision `revision` of the document of generation `document` was written to `path`. The
+/// file goes to the recent files in all cases; the open document takes the file's name and path
+/// only when it is still that document (another one opened since keeps its own name, path and
+/// unsaved changes, so a later Save cannot write it over this file).
+fn saved(state: &mut AppState, path: PathBuf, revision: u64, document: u64) {
+    if document == state.document_generation() {
+        let name = name_for_path(&path, state.doc.name());
+        if name != state.doc.project.name {
+            state.doc.project.name = name;
+        }
+        if state.doc.revision() == revision {
+            state.doc.mark_saved(Some(&path));
+        } else {
+            state.doc.path = Some(path.clone());
+        }
+        state.autosave.discard(&state.doc);
+    }
+    state.prefs.push_recent(&path);
+    save_prefs(state);
 }
 
 /// Apply a node action result as one undo step (or keep the file or image).
@@ -829,6 +880,85 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
         }
         Err(e) => Outcome::Refused(e.to_string()),
     }
+}
+
+/// Where `graph.connect_types` puts a node that it adds: this far right of the `from` node, and
+/// one step further down while another card starts closer than this.
+const ADD_TO_GAP: [f32; 2] = [240.0, 160.0];
+
+/// `graph.connect_types` (the tutorial's "Do it for me" on a wire step): wire the first node of
+/// one type to the first node of another, in one undo step. With `add_to` and no node of the
+/// `to` type, a new one is added right of the `from` node (below any card already there) and
+/// selected. A single input that has a wire gets the new wire in its place, as with
+/// `graph.connect`.
+fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: bool) -> Outcome {
+    let reg = state.registry().clone();
+    let (Some(from_spec), Some(to_spec)) = (reg.spec(&from.type_id), reg.spec(&to.type_id)) else {
+        return Outcome::Refused("The node type is not installed.".into());
+    };
+    let (Some(out), Some(input)) = (from_spec.output(&from.port), to_spec.input(&to.port)) else {
+        return Outcome::Refused("The node type has no such port.".into());
+    };
+    if out.kind.connect_to(input.kind) == Connect::NeedsConvert {
+        return Outcome::Refused("These ports need a Convert node.".into());
+    }
+    let g = &state.doc.project.graph;
+    let first = |t: &str| g.nodes.iter().find(|(_, n)| n.type_id == t);
+    let Some((&from_id, from_node)) = first(&from.type_id) else {
+        return Outcome::Refused(format!("There is no {} node.", from_spec.label));
+    };
+    let mut tx = Transaction::new("Connect");
+    let to_id = match first(&to.type_id) {
+        Some((&id, _)) => {
+            if g.would_create_cycle(from_id, id) {
+                return Outcome::Refused("This wire makes a loop.".into());
+            }
+            if !input.variadic {
+                for old in g
+                    .edges
+                    .iter()
+                    .filter(|e| e.to.node == id && e.to.port == to.port)
+                {
+                    tx.push(Edit::Disconnect(old.clone()));
+                }
+            }
+            id
+        }
+        None if add_to => {
+            let id = NodeId(g.next_id);
+            let mut node = NodeDoc::new(to_spec.type_id);
+            node.pos = [from_node.pos[0] + ADD_TO_GAP[0], from_node.pos[1]];
+            let taken = |p: [f32; 2], n: &NodeDoc| {
+                (n.pos[0] - p[0]).abs() < ADD_TO_GAP[0] && (n.pos[1] - p[1]).abs() < ADD_TO_GAP[1]
+            };
+            while g.nodes.values().any(|n| taken(node.pos, n)) {
+                node.pos[1] += ADD_TO_GAP[1];
+            }
+            tx =
+                Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
+            id
+        }
+        None => return Outcome::Refused(format!("There is no {} node.", to_spec.label)),
+    };
+    // A variadic input gets the new wire in the slot after its last one, as a drag on the graph.
+    let slot = g
+        .edges
+        .iter()
+        .filter(|e| input.variadic && e.to.node == to_id && e.to.port == to.port)
+        .map(|e| e.slot + 1)
+        .max()
+        .unwrap_or(0);
+    tx.push(Edit::Connect(Edge {
+        from: PortRef::new(from_id, &from.port),
+        to: PortRef::new(to_id, &to.port),
+        slot,
+    }));
+    let added = !state.doc.has_node(to_id);
+    let outcome = tx_outcome(state, tx);
+    if added && outcome == Outcome::Done {
+        state.selection.select(to_id);
+    }
+    outcome
 }
 
 fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
@@ -946,7 +1076,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use terrane_core::data::ResourceId;
-    use terrane_core::graph::PortRef;
     use terrane_core::paint::PaintLayer;
     use terrane_core::params::ParamValue;
     use terrane_core::registry::Registry;
@@ -989,6 +1118,180 @@ mod tests {
             to: PortRef::new(to, "height"),
             slot: 0,
         }
+    }
+
+    #[test]
+    fn connect_types_wires_the_first_nodes_and_can_add_the_target() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let tp = |t: &str, p: &str| TypePort {
+            type_id: t.into(),
+            port: p.into(),
+        };
+        let connect = |s: &mut AppState, from: TypePort, to: TypePort, add_to: bool| {
+            let args = json!({"from": {"type": from.type_id, "port": from.port},
+                "to": {"type": to.type_id, "port": to.port}, "add_to": add_to});
+            let a = Action::from_id("graph.connect_types", &args).expect("parses");
+            dispatch(s, a)
+        };
+        let landform = insert(&mut s, "landform.landform");
+        let noise = insert(&mut s, "basic.noise");
+        let (lh, fa) = (
+            tp("landform.landform", "height"),
+            tp("basic.field_math", "a"),
+        );
+        assert_eq!(
+            connect(&mut s, lh.clone(), fa.clone(), false),
+            Outcome::Refused("There is no Field Math node.".into())
+        );
+        assert_eq!(connect(&mut s, lh.clone(), fa.clone(), true), Outcome::Done);
+        let math = NodeId(2);
+        assert_eq!(
+            s.selection.primary(),
+            Some(math),
+            "the new node is selected"
+        );
+        assert_eq!(s.history.undo_label(), Some("Add Field Math"));
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [wire_ports(landform, "height", math, "a")]
+        );
+        // a second wire into the single input A replaces the first one
+        assert_eq!(
+            connect(&mut s, tp("basic.noise", "height"), fa, false),
+            Outcome::Done
+        );
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [wire_ports(noise, "height", math, "a")]
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("basic.field_math", "height"),
+                tp("basic.noise", "height"),
+                false
+            ),
+            Outcome::Refused("The node type has no such port.".into())
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("color.palette_map", "color"),
+                tp("basic.field_math", "a"),
+                true
+            ),
+            Outcome::Refused("These ports need a Convert node.".into())
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("basic.field_math", "height"),
+                tp("landform.landform", "base"),
+                false
+            ),
+            Outcome::Done
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("landform.landform", "height"),
+                tp("basic.field_math", "b"),
+                false
+            ),
+            Outcome::Refused("This wire makes a loop.".into())
+        );
+        // one undo step removes the added node and its wire together
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert!(!s.doc.has_node(math) && s.doc.project.graph.edges.is_empty());
+        // a second added node goes below the first one, not on top of it
+        let fa = tp("basic.field_math", "a");
+        assert_eq!(connect(&mut s, lh.clone(), fa, true), Outcome::Done);
+        assert_eq!(
+            connect(&mut s, lh, tp("basic.blur", "height"), true),
+            Outcome::Done
+        );
+        let g = &s.doc.project.graph;
+        let pos = |t: &str| g.nodes.values().find(|n| n.type_id == t).expect(t).pos;
+        let (from, blur) = (pos("landform.landform"), pos("basic.blur"));
+        assert_eq!(blur[0], from[0] + 240.0);
+        for added in ["basic.field_math", "basic.blur"] {
+            let p = pos(added);
+            let near = g
+                .nodes
+                .values()
+                .filter(|n| (n.pos[0] - p[0]).abs() < 240.0 && (n.pos[1] - p[1]).abs() < 160.0);
+            assert_eq!(
+                near.count(),
+                1,
+                "{added} at {p:?} is clear of the other cards"
+            );
+        }
+    }
+
+    /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.
+    #[test]
+    fn connect_types_adds_a_slot_to_a_variadic_input() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let connect = |s: &mut AppState, from: &str| {
+            let args = json!({"from": {"type": from, "port": "height"},
+                "to": {"type": "compose.layer_stack", "port": "layers"}});
+            dispatch(
+                s,
+                Action::from_id("graph.connect_types", &args).expect("parses"),
+            )
+        };
+        let landform = insert(&mut s, "landform.landform");
+        let noise = insert(&mut s, "basic.noise");
+        let stack = insert(&mut s, "compose.layer_stack");
+        let into_layers = |from: NodeId, slot: u32| Edge {
+            slot,
+            ..wire_ports(from, "height", stack, "layers")
+        };
+        assert_eq!(connect(&mut s, "landform.landform"), Outcome::Done);
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(landform, 0), into_layers(noise, 1)],
+            "the second wire is one more layer; the first one stays"
+        );
+        // a gap in the slots: the new wire goes after the last one, not into a used slot
+        let first = into_layers(landform, 0);
+        let tx = Transaction::new("Disconnect").with(Edit::Disconnect(first));
+        s.commit(tx).expect("disconnect");
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(noise, 1), into_layers(noise, 2)]
+        );
+    }
+
+    fn wire_ports(from: NodeId, out: &str, to: NodeId, input: &str) -> Edge {
+        Edge {
+            from: PortRef::new(from, out),
+            to: PortRef::new(to, input),
+            slot: 0,
+        }
+    }
+
+    #[test]
+    fn graph_hints_toggle_the_pref_and_save_it() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        assert!(s.prefs.ui.graph_hints);
+        let a = Action::from_id("help.graph_hints", &serde_json::Value::Null).expect("known id");
+        assert_eq!(a.id(), "help.graph_hints");
+        assert_eq!(dispatch(&mut s, a), Outcome::Done);
+        assert!(!s.prefs.ui.graph_hints);
+        assert_eq!(dispatch(&mut s, Action::GraphHints), Outcome::Done);
+        assert!(s.prefs.ui.graph_hints);
     }
 
     #[test]
@@ -1262,6 +1565,98 @@ mod tests {
         assert!(s.run_until_idle(WAIT));
         assert_eq!(s.doc.fingerprint(), fp);
         assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    /// A fixture file at `path` with one noise node, named after the file.
+    fn fixture(path: &std::path::Path) {
+        let mut project = Project::new("fixture");
+        project.graph.add_node(NodeDoc::new("trial.noise"));
+        project.save(path).expect("save");
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_an_open_leaves_the_opened_document_alone() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let other = dir.path().join("other.terrane");
+        fixture(&other);
+        // a fresh, not dirty document: its revision is the one a fresh opened file has too
+        let saved_path = dir.path().join("saved.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(saved_path.clone())),
+            Outcome::Started
+        );
+        // the Open of another file finishes first (the IO threads give no order)
+        let loaded = Project::load(&other).expect("load");
+        s.replace_document(Document::from_project(loaded.project, Some(other.clone())));
+        assert!(s.run_until_idle(WAIT));
+        assert!(saved_path.is_file(), "the save itself is done");
+        assert_eq!(s.doc.path.as_deref(), Some(other.as_path()));
+        assert_eq!(s.doc.name(), "fixture");
+        assert!(!s.doc.is_dirty());
+        assert!(s.prefs.recents.contains(&saved_path));
+        // Save writes the opened document to its own file, not over the saved one
+        let before = std::fs::read_to_string(&saved_path).expect("saved");
+        s.queue(Action::Save);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(std::fs::read_to_string(&saved_path).expect("saved"), before);
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_new_keeps_the_new_document_untitled_and_dirty() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        let path = dir.path().join("valley.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(path.clone())),
+            Outcome::Started
+        );
+        // the user discards the changes and makes a new document, then edits it
+        s.discard_ok = true;
+        assert_eq!(dispatch(&mut s, Action::New), Outcome::Done);
+        insert(&mut s, "trial.noise");
+        assert!(s.run_until_idle(WAIT));
+        assert!(path.is_file());
+        assert_eq!(s.doc.name(), "Untitled");
+        assert_eq!(s.doc.path, None);
+        assert!(s.doc.is_dirty());
+        assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    #[test]
+    fn a_save_of_the_open_document_marks_it_saved() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        let path = dir.path().join("ridge.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(path.clone())),
+            Outcome::Started
+        );
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.name(), "ridge");
+        assert_eq!(s.doc.path.as_deref(), Some(path.as_path()));
+        assert!(!s.doc.is_dirty());
+    }
+
+    #[test]
+    fn the_last_open_wins_and_new_after_open_stays() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let (a, b) = (dir.path().join("a.terrane"), dir.path().join("b.terrane"));
+        fixture(&a);
+        fixture(&b);
+        assert_eq!(dispatch(&mut s, Action::Open(a.clone())), Outcome::Started);
+        assert_eq!(dispatch(&mut s, Action::Open(b.clone())), Outcome::Started);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.path.as_deref(), Some(b.as_path()));
+        // an Open still reading when New makes another document does not replace it
+        assert_eq!(dispatch(&mut s, Action::Open(a.clone())), Outcome::Started);
+        assert_eq!(dispatch(&mut s, Action::New), Outcome::Done);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.path, None);
+        assert_eq!(s.doc.name(), "Untitled");
     }
 
     #[test]
