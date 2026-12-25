@@ -1429,3 +1429,262 @@ fn map_kinds_land_share_is_near_a_third_for_every_seed() {
         assert!((0.27..0.33).contains(&mean), "{kind:?}: mean land {mean}");
     }
 }
+
+// ---- verification of the six kinds (the verify step of docs/dev/gen-kinds) ---------------
+
+/// The largest absolute height in `m` that is not finite or is outside `range` widened by
+/// `slack`, if any.
+fn out_of_range(m: &Heights, range: (f32, f32), slack: f32) -> Option<f32> {
+    m.values
+        .iter()
+        .copied()
+        .find(|v| !v.is_finite() || *v < range.0 - slack || *v > range.1 + slack)
+}
+
+/// Each new kind takes the place of an Import node without a file, takes every Refine chip
+/// after its chain and gets a new seed: the graph stays valid and the height Output evaluates.
+#[test]
+fn new_kinds_replace_an_import_take_the_refine_chips_and_a_new_seed() {
+    use crate::refine::{RefineCtx, RefineKind, RefinePlan, frames_of};
+    let reg = Arc::new(registry());
+    for kind in NEW_KINDS {
+        let (mut doc, import, blur, pm, height_out) = empty_import_doc();
+        let s = GenSettings::for_world(kind, &doc.project.world, 3);
+        let plan = replace_plan(&doc.project, &reg, import, &s).unwrap();
+        plan.tx.apply(&mut doc).unwrap();
+        let end = *plan.chain.last().unwrap();
+        let g = &doc.project.graph;
+        assert!(g.check(&reg).is_empty(), "{kind:?}: {:?}", g.check(&reg));
+        assert_eq!(source(g, blur, "height"), Some(PortRef::new(end, "height")));
+        assert_eq!(source(g, pm, "value"), Some(PortRef::new(end, "height")));
+        assert_eq!(generated(&doc.project).unwrap().kind, kind);
+        for chip in RefineKind::ALL {
+            let frames = frames_of(&doc.project.settings);
+            let ctx = RefineCtx { pixel_m: None };
+            match crate::refine::plan(&doc.project.graph, &reg, end, chip, ctx, &frames) {
+                Ok(RefinePlan::Insert { tx, .. }) => {
+                    tx.apply(&mut doc).unwrap();
+                }
+                Ok(RefinePlan::Existing(_)) => {}
+                Err(e) => panic!("{kind:?} {chip:?}: {e}"),
+            }
+            let g = &doc.project.graph;
+            assert!(
+                g.check(&reg).is_empty(),
+                "{kind:?} {chip:?}: {:?}",
+                g.check(&reg)
+            );
+        }
+        // the Refine chips sit after the chain: each is found from its last node
+        for chip in [RefineKind::Blur, RefineKind::ThermalErosion] {
+            let found = crate::refine::existing(&doc.project.graph, &reg, end, chip);
+            assert!(found.is_some(), "{kind:?} {chip:?}");
+        }
+        let fed = source(&doc.project.graph, height_out, "height").unwrap();
+        let m = project_output(&doc.project, &reg, fed.node, &fed.port, 64);
+        assert_eq!(out_of_range(&m, (-1.0e4, 1.0e4), 0.0), None, "{kind:?}");
+        // New seed
+        let record = generated(&doc.project).unwrap();
+        let seed = next_seed(record.seed);
+        reseed(&doc.project, &record, seed).apply(&mut doc).unwrap();
+        assert_eq!(generated(&doc.project).unwrap().seed, seed);
+        let again = project_output(&doc.project, &reg, end, "height", 64);
+        let before = {
+            let mut d = doc.project.clone();
+            for (i, n) in record.nodes.iter().enumerate() {
+                d.graph
+                    .nodes
+                    .get_mut(n)
+                    .unwrap()
+                    .params
+                    .set("seed", ParamValue::Seed(node_seed(record.seed, i)));
+            }
+            project_output(&d, &reg, end, "height", 64)
+        };
+        assert_ne!(
+            again.values, before.values,
+            "{kind:?}: New seed changed nothing"
+        );
+    }
+}
+
+/// The new kinds scale with the world and the height: on a world twice as large and twice as
+/// high, the land share stays near the same and the top follows the height.
+#[test]
+fn new_kinds_scale_with_the_world_size_and_height() {
+    let reg = Arc::new(registry());
+    for kind in NEW_KINDS {
+        let small = kind_settings(kind, 2);
+        let large = GenSettings {
+            size_m: [2.0 * small.size_m[0], 2.0 * small.size_m[1]],
+            high_m: 2.0 * small.high_m,
+            ..small
+        };
+        let stats = |s: &GenSettings| {
+            let m = end_height(s, &reg, 128);
+            let world = s.world();
+            assert_eq!(
+                out_of_range(&m, world.height_range, 0.05 * s.high_m as f32),
+                None,
+                "{kind:?} {s:?}"
+            );
+            let top = m.values.iter().copied().fold(f32::MIN, f32::max) / s.high_m as f32;
+            let land = if kind.has_sea() {
+                m.share_above(world.sea_level)
+            } else {
+                1.0
+            };
+            (top, land)
+        };
+        let (top_a, land_a) = stats(&small);
+        let (top_b, land_b) = stats(&large);
+        assert!(
+            (top_a - top_b).abs() < 0.15,
+            "{kind:?}: top share {top_a} vs {top_b}"
+        );
+        assert!(
+            (land_a - land_b).abs() < 0.1,
+            "{kind:?}: land share {land_a} vs {land_b}"
+        );
+    }
+}
+
+/// The joins hold at a finer grid and on another world size: World map and Equirectangular
+/// east to west (World map also north to south), Uniform both ways; Equirectangular's pole rows
+/// are nearly one height.
+#[test]
+fn the_joins_hold_at_512_px_and_on_a_larger_world() {
+    let reg = Arc::new(registry());
+    for kind in [GenKind::Uniform, GenKind::World, GenKind::Equirectangular] {
+        let base = kind_settings(kind, 5);
+        let larger = GenSettings {
+            size_m: [2.0 * base.size_m[0], 2.0 * base.size_m[1]],
+            ..base
+        };
+        for s in [base, larger] {
+            let m = end_height(&s, &reg, 512);
+            let both = kind != GenKind::Equirectangular;
+            for rows in [false, true] {
+                if rows && !both {
+                    continue;
+                }
+                let ratio = m.seam_ratio(rows);
+                assert!(ratio < 1.25, "{kind:?} {:?} rows {rows}: {ratio}", s.size_m);
+            }
+            if kind == GenKind::Equirectangular {
+                let dev = |y: usize| {
+                    let row = &m.values[y * m.w..(y + 1) * m.w];
+                    let mean = Heights::mean(row.iter().copied());
+                    Heights::mean(row.iter().map(|x| (x - mean) * (x - mean))).sqrt()
+                };
+                let equator = dev(m.h / 2);
+                for y in [0, m.h - 1] {
+                    // a pole row is a circle of about 50 m: only the finest octaves vary on it
+                    assert!(dev(y) < 0.2 * equator, "row {y}: {} vs {equator}", dev(y));
+                }
+            }
+        }
+    }
+}
+
+/// The new kinds evaluate on the CPU at 256 and 1,024 px (and 4,096 px with `--ignored`), with
+/// finite heights in the world's range.
+fn evaluate_at(res: u32) {
+    let reg = Arc::new(registry());
+    for kind in NEW_KINDS {
+        let s = kind_settings(kind, 1);
+        let m = end_height(&s, &reg, res);
+        assert_eq!(m.w as u32, res, "{kind:?}");
+        let range = s.world().height_range;
+        assert_eq!(
+            out_of_range(&m, range, 0.05 * s.high_m as f32),
+            None,
+            "{kind:?} at {res}"
+        );
+    }
+}
+
+#[test]
+fn new_kinds_evaluate_at_256_and_1024_px() {
+    evaluate_at(256);
+    evaluate_at(1024);
+}
+
+#[test]
+#[ignore = "slow: every new kind at 4,096 px on the CPU"]
+fn new_kinds_evaluate_at_4096_px() {
+    evaluate_at(4096);
+}
+
+/// New seed on a new kind gives the terrain the sheet makes for the new seed (it was the old
+/// seed's turn with new noise); a turn the user has set stays; Island keeps New seed of M4.
+#[test]
+fn new_seed_gives_the_terrain_of_the_new_seed() {
+    let reg = Arc::new(registry());
+    // Island: only the node seeds move, as on main
+    let (project, _) = starter(&kind_settings(GenKind::Island, 1), &reg).unwrap();
+    let record = generated(&project).unwrap();
+    let tx = reseed(&project, &record, 22465);
+    let params = tx
+        .edits
+        .iter()
+        .filter(|e| matches!(e, crate::edits::Edit::SetParam { .. }))
+        .count();
+    assert_eq!(params, record.nodes.len());
+    for kind in NEW_KINDS {
+        let (project, ids) = starter(&kind_settings(kind, 1), &reg).unwrap();
+        let mut doc = Document::from_project(project, None);
+        let record = generated(&doc.project).unwrap();
+        reseed(&doc.project, &record, 22465)
+            .apply(&mut doc)
+            .unwrap();
+        let (fresh, fresh_ids) = starter(&kind_settings(kind, 22465), &reg).unwrap();
+        for (n, f) in ids.chain.iter().zip(&fresh_ids.chain) {
+            let (got, want) = (&doc.project.graph.nodes[n], &fresh.graph.nodes[f]);
+            assert_eq!(got.params, want.params, "{kind:?} node {n:?}");
+        }
+    }
+    // a placement the user changed is kept
+    let (project, ids) = starter(&kind_settings(GenKind::Continent, 1), &reg).unwrap();
+    let mut doc = Document::from_project(project, None);
+    let mine = ParamValue::Transform2D(Transform2D {
+        rotate_deg: 12.0,
+        ..Transform2D::default()
+    });
+    doc.project
+        .graph
+        .nodes
+        .get_mut(&ids.chain[1])
+        .unwrap()
+        .params
+        .set("placement", mine.clone());
+    let record = generated(&doc.project).unwrap();
+    reseed(&doc.project, &record, 22465)
+        .apply(&mut doc)
+        .unwrap();
+    assert_eq!(
+        doc.project.graph.nodes[&ids.chain[1]]
+            .params
+            .get("placement"),
+        Some(&mine)
+    );
+}
+
+/// Save as heightmap writes each new kind (on the smallest world, 128 px) as a 16-bit PNG that
+/// File > Import heightmap reads with the same size. Slow and memory-hungry at the Final
+/// quality of a save (World map's Seamless Tile), so run alone with `--ignored`.
+#[test]
+#[ignore = "slow: a Final-quality save of every new kind"]
+fn new_kinds_save_as_heightmap() {
+    for kind in NEW_KINDS {
+        let mut s = kind_settings(kind, 3);
+        s.size_m = [
+            WORLD_EDGE_RANGE_M.0 * s.size_m[0] / s.size_m[1],
+            WORLD_EDGE_RANGE_M.0,
+        ];
+        let (saved, d) = save_and_probe(&s, s.world());
+        assert_eq!(saved.size_px[1], 128, "{kind:?}");
+        assert_eq!(d.world_size_m, [s.size_m[0], s.size_m[1]], "{kind:?}");
+        assert_eq!(saved.range_m, [0.0, s.high_m as f32], "{kind:?}");
+    }
+}

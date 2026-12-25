@@ -260,6 +260,8 @@ impl GenKind {
     }
 }
 
+/// The number of kinds of M4 at the start of [`GenKind::ALL`].
+const M4_KINDS: usize = 5;
 /// Type id of the Noise node.
 pub const NOISE_TYPE: &str = "basic.noise";
 /// Type id of the Landform node.
@@ -1073,15 +1075,48 @@ pub fn replace_plan(
 
 /// A new seed for the generated chain `record` of `project`: the seed of every chain node and
 /// the record, one undo step ([`RESEED_LABEL`]). The other chains keep theirs.
+///
+/// The new kinds also take values other than the node seeds from the seed (the turn of
+/// Continent's, Archipelago's and Atoll's outline, the side of Continent's range). Such a value
+/// moves to the new seed's value too, unless the user has changed it, so that "<Kind>, seed
+/// <n>" is the terrain the sheet makes for that seed on this world. The kinds of M4 keep their
+/// New seed of M4 (only the node seeds; Island keeps its turn).
 pub fn reseed(project: &Project, record: &Generated, seed: u64) -> Transaction {
     let seed = seed % SEED_LIMIT;
     let mut tx = Transaction::new(RESEED_LABEL);
+    let made = GenSettings::for_world(record.kind, &project.world, record.seed);
+    let old = chain(&made);
+    let new = chain(&GenSettings { seed, ..made });
+    let follows_seed = !GenKind::ALL[..M4_KINDS].contains(&record.kind);
     for (i, n) in record.nodes.iter().enumerate() {
         tx.push(Edit::SetParam {
             node: *n,
             param: "seed".into(),
             value: Some(ParamValue::Seed(node_seed(seed, i))),
         });
+        if !follows_seed {
+            continue;
+        }
+        let (Some(doc), Some(old), Some(new)) = (
+            project.graph.nodes.get(n),
+            old.nodes.get(i),
+            new.nodes.get(i),
+        ) else {
+            continue;
+        };
+        if doc.type_id != old.type_id {
+            continue;
+        }
+        for (id, value) in new.params.iter() {
+            let before = old.params.get(id);
+            if id != "seed" && before != Some(value) && doc.params.get(id) == before {
+                tx.push(Edit::SetParam {
+                    node: *n,
+                    param: id.to_string(),
+                    value: Some(value.clone()),
+                });
+            }
+        }
     }
     let record = Generated {
         seed,

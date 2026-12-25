@@ -65,6 +65,10 @@ Appended after Island; the old five keep their positions 0..4.
   without a seed parameter: normalisation drops it there, as for Island's Water Bodies today).
 - `turn(seed)` = `(next_seed(seed) % ISLAND_TURNS) * 30` degrees: the Island rule, reused so
   New seed gives a new orientation. Continent's range uses `turn(seed) + RANGE_TURN_DEG`.
+  New seed (`reseed`) on a new kind also moves these seed values (the turn, the side of
+  Continent's range) to the new seed's values, unless the user has changed them, so "<Kind>,
+  seed <n>" is the terrain the sheet makes for that seed (verify step; before, the turn of
+  the first seed stayed). Island keeps New seed of M4 (only the node seeds).
 - New constants, each with a doc comment (unit and reason), as in the existing file.
 
 ### 3.1 Chain builder: one extra wire
