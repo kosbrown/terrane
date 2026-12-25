@@ -143,8 +143,19 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-25
+
+- **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
+  - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
+- **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)
+  - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
+- **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
+  - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
+
 ### 2026-12-24
 
+- **22:22** `7ef0a81` Gen kinds look 1: Uniform cross-fade join, mountains and steady land share on the map kinds (4 files)
+  - Uniform's Best cut left streaks and smears in the border band; it is now a cross-fade. World map and Equirectangular had no mountains (Remap raw top at the full height) and a land share that moved with the seed (Equirectangular 25 to 49 %); they now have a raw top, a smaller period and recalibrated coasts. New tests for each defect and an ignored dump test for the look rounds.
 - **21:10** `17f9b5f` Gen kinds: names, guide, README and UI scripts (6 files)
   - docs/names.md: new row "Generate heightmap kinds (new)", proposed (owner approval): the six labels and ids (World map has the id world; the label is not World, which the app uses for the world settings), their captions, the node notes, the aspect note and the probe keys tiles and aspect_note; and the change of the approved Kind control to a grid of tiles. names.rs lists the row as app labels (no n
 - **20:56** `3221b3b` Gen kinds: kind grid in the Generate heightmap sheet (2 files)
