@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
+  - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
   - A file job now applies its result only to the document it started for (the document generation of AppState::replace_document). - Save: when another document was opened or made before the write finished, that document keeps its own name, path and dirty state, and the autosave is not discarded for it. The file still goes to the recent files; errors are still reported. Before, the next Save wrote the
 - **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
