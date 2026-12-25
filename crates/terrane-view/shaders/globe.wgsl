@@ -96,10 +96,15 @@ fn globe_lod_value(xy: vec2<f32>) -> f32 {
 }
 
 // The height of a map row across the date line: within half a level pixel of the line, a
-// blend of the last and the first column (the same value at x = 0 and at x = W).
-fn globe_row_height(l: u32, x: f32, y: f32) -> f32 {
+// blend of the last and the first column (the same value at x = 0 and at x = W). An x past
+// the date line (the normal reads one level pixel to each side) wraps round to the other side.
+fn globe_row_height(l: u32, x_in: f32, y: f32) -> f32 {
     let half = 0.5 * level_px(l);
     let w = g.globe_map.x;
+    var x = x_in;
+    if (x < 0.0 || x > w) {
+        x = x - w * floor(x / w);
+    }
     if (x >= half && x <= w - half) {
         return height_from(l, vec2<f32>(x, y));
     }
@@ -109,6 +114,31 @@ fn globe_row_height(l: u32, x: f32, y: f32) -> f32 {
     }
     let f = clamp(d / (2.0 * half), 0.0, 1.0);
     return mix(height_from(l, vec2<f32>(w - half, y)), height_from(l, vec2<f32>(half, y)), f);
+}
+
+// The colour of the Globe view at map point xy: across the date line, within half a level
+// pixel of it, a blend of the last and the first column, as globe_row_height does for the
+// height. The colour pages clamp at the map edge, so without the blend the colour steps there.
+fn globe_albedo_at(l: u32, xy: vec2<f32>) -> vec3<f32> {
+    let half = 0.5 * level_px(l);
+    let w = g.globe_map.x;
+    if (xy.x >= half && xy.x <= w - half) {
+        return albedo_at(l, xy);
+    }
+    var d = xy.x - (w - half);
+    if (xy.x < half) {
+        d = xy.x + half;
+    }
+    let f = clamp(d / (2.0 * half), 0.0, 1.0);
+    return mix(albedo_at(l, vec2<f32>(w - half, xy.y)), albedo_at(l, vec2<f32>(half, xy.y)), f);
+}
+
+// The colour the surface shades with: wrapped on the globe, plain in the flat view.
+fn surface_albedo(l: u32, xy: vec2<f32>) -> vec3<f32> {
+    if (globe_on()) {
+        return globe_albedo_at(l, xy);
+    }
+    return albedo_at(l, xy);
 }
 
 // height_from of the Globe view: wrapped at the date line, blended to the pole heights.

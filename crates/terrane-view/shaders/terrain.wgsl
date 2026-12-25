@@ -370,7 +370,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32
         shade_ao = 1.0;
         shade_lit = 1.0;
     }
-    var albedo = albedo_at(nl, pos.xy);
+    var albedo = surface_albedo(nl, pos.xy);
     if (g.flags.w != 0u) {
         // Debug tint per CDLOD level.
         let t = f32(in.level % 6u) / 6.0;

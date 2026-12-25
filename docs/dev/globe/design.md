@@ -185,6 +185,9 @@ functions only:
 - `globe_height_from(l, xy)`: `height_from` with the seam blend (for `x` past the last pixel
   centre of level `l` or before the first: mix of the last and the first column by the fraction
   across the gap) and the pole blend (towards `globe_map.z` / `.w`),
+  an `x` outside `[0, W]` (the normal reads one level pixel to each side) wraps round first,
+- `globe_albedo_at(l, xy)`: `albedo_at` with the same seam blend (the colour pages clamp at
+  the map edge), read through `surface_albedo` in `fs_main`,
 - `globe_lod_value(xy)`: `log2(pixel_size(globe_point(xy, g.lod.w))) + g.lod.z`.
 
 `terrain.wgsl` changes only at four leaf points, each an `if (globe_on()) { ... } else

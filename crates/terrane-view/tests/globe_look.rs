@@ -260,6 +260,26 @@ fn globe_look_sheet() {
         ds.clear = [1.0, 0.0, 1.0, 1.0];
         out.save("diag_r4_magenta", big, &globe(&g, &mut r, &c, &ds, big));
         r.set_water(Some(WaterInput::new(&depth, &height)));
+        // The date line close and dry: the colour alone (no relief), and the relief alone
+        // (a renderer without colour pages), to tell a colour step from a shading step.
+        let mut c = cam(Projection::Orthographic, 180.0, 25.0, 1.6);
+        c.ortho_height_r = 0.15;
+        let mut ds = s;
+        ds.display.water = false;
+        ds.globe = Some(GlobeSettings { relief: Some(0.0) });
+        out.save(
+            "diag_date_line_colour",
+            big,
+            &globe(&g, &mut r, &c, &ds, big),
+        );
+        ds.globe = auto4;
+        let mut grey = renderer_with(&g, caps);
+        grey.set_terrain_field(&height).expect("terrain");
+        out.save(
+            "diag_date_line_relief",
+            big,
+            &globe(&g, &mut grey, &c, &ds, big),
+        );
     }
     // The highest range (near 180 E, 25 N) on the upper limb, with Auto and 4x relief, and
     // close views without water (the land surface alone shows cracks and pinch best).

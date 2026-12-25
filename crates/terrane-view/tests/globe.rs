@@ -187,11 +187,9 @@ fn the_flat_view_is_the_same_before_and_after_a_globe_render() {
     );
 }
 
-#[test]
-fn colour_pages_keep_their_place_on_the_globe() {
-    let g = gpu();
-    let mut r = globe_renderer(&g);
-    // West half red, east half blue.
+/// Colour pages of every level: the west half of the map red, the east half blue. The colour
+/// steps at longitude 0 (inside the pages) and at the date line (the map edge).
+fn upload_red_west_blue_east(r: &mut ViewRenderer) {
     let layout = *r.layout().expect("layout");
     for l in layout.levels() {
         let reg = layout.level_region(l);
@@ -211,6 +209,13 @@ fn colour_pages_keep_their_place_on_the_globe() {
             assert!(r.set_color_page(id, &page).expect("upload"));
         }
     }
+}
+
+#[test]
+fn colour_pages_keep_their_place_on_the_globe() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    upload_red_west_blue_east(&mut r);
     let red_minus_blue = |px: &[u8]| {
         px.chunks(4)
             .map(|p| f64::from(p[0]) - f64::from(p[2]))
@@ -230,6 +235,123 @@ fn colour_pages_keep_their_place_on_the_globe() {
     );
     assert!(red_minus_blue(&west) > 0.0, "the west hemisphere is red");
     assert!(red_minus_blue(&east) < 0.0, "the east hemisphere is blue");
+}
+
+/// Pixels of the middle row with a colour between the red and the blue (a blend).
+fn blended_pixels(px: &[u8]) -> usize {
+    let y = SIZE[1] / 2;
+    (0..SIZE[0])
+        .filter(|&x| {
+            let p = pixel(px, x, y);
+            let (red, blue) = (f64::from(p[0]), f64::from(p[2]));
+            let t = red / (red + blue).max(1.0);
+            (0.3..0.7).contains(&t)
+        })
+        .count()
+}
+
+#[test]
+fn colour_blends_across_the_date_line_as_inside_the_map() {
+    // Look round 3: the colour pages clamp at the map edge, so the colour stepped in one pixel
+    // at the date line where it blends over one map pixel everywhere else.
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    upload_red_west_blue_east(&mut r);
+    let mut s = settings();
+    s.display.water = false;
+    let close = |lon: f64| {
+        let mut c = camera(Projection::Orthographic, lon, 0.0);
+        c.ortho_height_r = 0.04;
+        c
+    };
+    let inside = blended_pixels(&render_globe_with(
+        &g,
+        &mut r,
+        &close(0.0),
+        &s,
+        "colour_lon_0",
+    ));
+    let seam = blended_pixels(&render_globe_with(
+        &g,
+        &mut r,
+        &close(180.0),
+        &s,
+        "colour_date_line",
+    ));
+    assert!(
+        inside >= 8,
+        "the test sees the blend at longitude 0 ({inside} pixels)"
+    );
+    assert!(
+        seam * 2 >= inside,
+        "the colour blends across the date line: {seam} pixels, {inside} at longitude 0"
+    );
+}
+
+/// The largest mean step between two adjacent columns, against the median step.
+fn column_steps(px: &[u8]) -> (f64, f64) {
+    let mut steps: Vec<f64> = (0..SIZE[0] - 1)
+        .map(|x| {
+            (0..SIZE[1])
+                .map(|y| {
+                    let (a, b) = (pixel(px, x, y), pixel(px, x + 1, y));
+                    (0..3)
+                        .map(|k| (f64::from(a[k]) - f64::from(b[k])).abs())
+                        .sum::<f64>()
+                })
+                .sum::<f64>()
+                / f64::from(SIZE[1])
+        })
+        .collect();
+    steps.sort_by(f64::total_cmp);
+    (steps[steps.len() - 1], steps[steps.len() / 2])
+}
+
+#[test]
+fn shading_has_no_step_at_the_date_line() {
+    // Look round 3: the normal reads the height one level pixel to each side; past the date
+    // line it read the clamped edge height, not the other side, so the shading stepped there.
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let mut s = settings();
+    s.display.water = false;
+    render_globe_with(
+        &g,
+        &mut r,
+        &camera(Projection::Orthographic, 0.0, 0.0),
+        &s,
+        "auto",
+    );
+    let auto = r.globe_stats().expect("stats").relief;
+    s.globe = Some(GlobeSettings {
+        relief: Some(8.0 * auto),
+    });
+    let close = |lon: f64| {
+        let mut c = camera(Projection::Orthographic, lon, 20.0);
+        c.ortho_height_r = 0.1;
+        c
+    };
+    let (seam_max, seam_median) = column_steps(&render_globe_with(
+        &g,
+        &mut r,
+        &close(180.0),
+        &s,
+        "shading_date_line",
+    ));
+    let (inside_max, _) = column_steps(&render_globe_with(
+        &g,
+        &mut r,
+        &close(170.0),
+        &s,
+        "shading_lon_170",
+    ));
+    eprintln!(
+        "date line: max {seam_max:.2}, median {seam_median:.2}; lon 170: max {inside_max:.2}"
+    );
+    assert!(
+        seam_max <= 2.0 * inside_max + 0.1,
+        "no shading step at the date line: largest column step {seam_max:.2}, {inside_max:.2} at 170 E"
+    );
 }
 
 #[test]
