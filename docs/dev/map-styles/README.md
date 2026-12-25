@@ -9,7 +9,7 @@ The owner asked for three things (2026-12-24):
 2. A quick button for an old map style.
 3. A quick button for an inverse grey style: dark land, light water.
 
-This page tells what was added, how to use it, which names are proposed, and the test results.
+This page tells what was added, how to use it, which names it adds (approved by the owner on 2026-12-25), and the test results.
 The design is in [`design.md`](design.md). The numbers of the reference pictures are in
 [`reference-analysis.md`](reference-analysis.md). The reference pictures are the owner's. They
 are not in the repository.
@@ -41,10 +41,10 @@ are not in the repository.
 From the command line, `terrane build <file>` writes the colour Output with the other Outputs.
 `terrane eval <file> --node <colour Output> --res <size> --out map.png` writes one PNG.
 
-## Proposed names
+## Names
 
-All of these names are in [`docs/names.md`](../../names.md) with the status "proposed". They need
-the approval of the owner.
+All of these names are in [`docs/names.md`](../../names.md). The owner approved them on
+2026-12-25 ("Approve both"); their status there is "approved".
 
 - Nodes: **Relief Shade**, **Value Lines**.
 - Relief Shade settings and ports: Light From, Elevation, Lights (One, Three), Exaggeration,

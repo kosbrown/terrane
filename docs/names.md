@@ -214,7 +214,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Label | Type id | Status |
 |---|---|---|
 | Map Sheet | `carto.map_sheet` | approved |
-| Value Lines | `carto.value_lines` | proposed 2026-12-24 (map styles, lane STYLES), awaiting approval |
+| Value Lines | `carto.value_lines` | approved |
 
 ### render (N20)
 
@@ -222,7 +222,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Light Bake | `render.light_bake` | approved |
 | Camera View | `render.camera_view` | approved |
-| Relief Shade | `render.relief_shade` | proposed 2026-12-24 (map styles, lane NATURAL), awaiting approval |
+| Relief Shade | `render.relief_shade` | approved |
 
 ### climate (N21b (end phase M5))
 
@@ -373,9 +373,9 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | approved |
 | Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | approved |
 | Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | approved |
-| Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | proposed 2026-12-24, awaiting approval |
-| Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | proposed 2026-12-24, awaiting approval |
-| Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | proposed 2026-12-24, awaiting approval |
+| Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | approved |
+| Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | approved |
+| Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | approved |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
 
@@ -386,30 +386,33 @@ Owner's request of 2026-12-24: a natural colour map, an old map style and an inv
 machine-checked rows (node labels, option labels) are also in the tables above, where the names
 test reads them.
 
+**Approved by the user on 2026-12-25** (all rows of this section, no changes; the user's reply
+was "Approve both", for the map styles names and the globe view names).
+
 ### Lane NATURAL
 
 | Name | Where | Status |
 |---|---|---|
-| Relief Shade | node `render.relief_shade` (row in "render (N20)") | proposed 2026-12-24, awaiting approval |
-| Light From, Elevation, Lights, Exaggeration, Strength, Ambient, Highlight, Occlusion, Shadow Color; Color, Shade | settings and output ports of Relief Shade (Elevation, Strength, Occlusion and Color are reused labels) | proposed 2026-12-24, awaiting approval |
-| One, Three | options of Lights (row "Relief Shade lights (new)") | proposed 2026-12-24, awaiting approval |
-| Night Sea, Bright Lake | Water Tint presets (row "Water Tint presets (new)") | proposed 2026-12-24, awaiting approval |
-| Natural map land | curated palette `cur.natural-map-land` | proposed 2026-12-24, awaiting approval |
-| Example: map styles, natural archipelago | demo project `assets/examples/map-styles/archipelago.terrane` | proposed 2026-12-24, awaiting approval |
+| Relief Shade | node `render.relief_shade` (row in "render (N20)") | approved |
+| Light From, Elevation, Lights, Exaggeration, Strength, Ambient, Highlight, Occlusion, Shadow Color; Color, Shade | settings and output ports of Relief Shade (Elevation, Strength, Occlusion and Color are reused labels) | approved |
+| One, Three | options of Lights (row "Relief Shade lights (new)") | approved |
+| Night Sea, Bright Lake | Water Tint presets (row "Water Tint presets (new)") | approved |
+| Natural map land | curated palette `cur.natural-map-land` | approved |
+| Example: map styles, natural archipelago | demo project `assets/examples/map-styles/archipelago.terrane` | approved |
 
 ### Lane STYLES
 
 | Name | Where | Status |
 |---|---|---|
-| Value Lines | node `carto.value_lines` (row in "carto (N19)") | proposed 2026-12-24, awaiting approval |
-| Source, Side, Interval, First, Count, Width, Softness, Edge Level, Fade; Value, Mask; Lines | settings, input ports and output port of Value Lines (Interval, Count, Width, Fade, Value and Mask are reused labels) | proposed 2026-12-24, awaiting approval |
-| Value, Mask edge; Both, Outside, Inside | options of Source and of Side (row "Value Lines options (new)") | proposed 2026-12-24, awaiting approval |
-| Example: carto.value_lines | example project `assets/examples/carto.value_lines.terrane` | proposed 2026-12-24, awaiting approval |
+| Value Lines | node `carto.value_lines` (row in "carto (N19)") | approved |
+| Source, Side, Interval, First, Count, Width, Softness, Edge Level, Fade; Value, Mask; Lines | settings, input ports and output port of Value Lines (Interval, Count, Width, Fade, Value and Mask are reused labels) | approved |
+| Value, Mask edge; Both, Outside, Inside | options of Source and of Side (row "Value Lines options (new)") | approved |
+| Example: carto.value_lines | example project `assets/examples/carto.value_lines.terrane` | approved |
 
 ### UI
 
 | Name | Where | Status |
 |---|---|---|
-| Map style; Natural, Old map, Inverse grey; Applied; "Color the whole map in one step. Undo brings back your colors."; "Add a height output first."; "Green land with relief shade, a dark sea and bright lakes.", "Sepia land on old paper, with ink lines along the coast.", "Dark grey land and light grey water, with a coast line."; Apply map style; "Map style: <style>", Earlier colors; "The sea, lakes and rivers for the map colours."; `map.style` | inspector section (under Refine, on a colour Output and on the nodes of the applied style); its chips; the chip value; its line; caption and disabled hover text; the chips' hover texts; undo step; graph frames; note of the Water Bodies node a style adds; document setting | proposed 2026-12-24, awaiting approval |
-| Natural map style, Old map style, Inverse grey map style; `terrain.map_style_natural`, `terrain.map_style_old_map`, `terrain.map_style_inverse_grey` | Terrain menu and command palette; their action ids | proposed 2026-12-24, awaiting approval |
-| Export color image..., Export color image; "Save the color output as one image, seen from the top."; Size (1024 px, 2048 px, 4096 px, 8192 px), Format (PNG, WebP, EXR); "<w> x <h> pixels."; Export..., Export, "<format> images"; "Making the image..."; "Saved <file>.", "Cannot export the image: <reason>", "There is no color output to export. Apply a map style first."; "Save the color output as one image file, seen from the top.", "There is no color output yet. Apply a map style first."; `<document>-color.png`; `file.export_color_image`, `file.export_color_image_to` (`path`, `size`, `format`); `export_color` | File menu item and button of the Map style section (File > Export... opens the same sheet); title of its sheet and save browser; its line; its segmented controls; its caption; the sheet's button, the browser's confirm button and filter; progress sheet (with Cancel); toasts; hover texts of the button; default file name; action ids and arguments; panel id | proposed 2026-12-24, awaiting approval |
+| Map style; Natural, Old map, Inverse grey; Applied; "Color the whole map in one step. Undo brings back your colors."; "Add a height output first."; "Green land with relief shade, a dark sea and bright lakes.", "Sepia land on old paper, with ink lines along the coast.", "Dark grey land and light grey water, with a coast line."; Apply map style; "Map style: <style>", Earlier colors; "The sea, lakes and rivers for the map colours."; `map.style` | inspector section (under Refine, on a colour Output and on the nodes of the applied style); its chips; the chip value; its line; caption and disabled hover text; the chips' hover texts; undo step; graph frames; note of the Water Bodies node a style adds; document setting | approved |
+| Natural map style, Old map style, Inverse grey map style; `terrain.map_style_natural`, `terrain.map_style_old_map`, `terrain.map_style_inverse_grey` | Terrain menu and command palette; their action ids | approved |
+| Export color image..., Export color image; "Save the color output as one image, seen from the top."; Size (1024 px, 2048 px, 4096 px, 8192 px), Format (PNG, WebP, EXR); "<w> x <h> pixels."; Export..., Export, "<format> images"; "Making the image..."; "Saved <file>.", "Cannot export the image: <reason>", "There is no color output to export. Apply a map style first."; "Save the color output as one image file, seen from the top.", "There is no color output yet. Apply a map style first."; `<document>-color.png`; `file.export_color_image`, `file.export_color_image_to` (`path`, `size`, `format`); `export_color` | File menu item and button of the Map style section (File > Export... opens the same sheet); title of its sheet and save browser; its line; its segmented controls; its caption; the sheet's button, the browser's confirm button and filter; progress sheet (with Cancel); toasts; hover texts of the button; default file name; action ids and arguments; panel id | approved |
