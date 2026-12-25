@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **21:11** `2bbba82` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
+  - In a narrow viewport the viewed node ("Viewing: ...") is cut with an ellipsis. Sighted users could not read the rest of it: the item had no hover text. An item whose text is cut now shows its whole label as its hover text, as icon-only items do. A test hovers the cut item in a 480 pt strip and finds the hover text.
 - **21:09** `bb2e9bd` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
   - Spec section 3 says the gizmo is always dark, and the approved light mock-up shows a dark gizmo. The gizmo took the theme tokens, so it was light in the light theme. It now takes the dark set with the accent preset and Increase contrast of the theme. The direction letters use #C9CCD3 (spec section 3: 9.45:1 or more over any sky). A test checks the tokens for both themes, every accent and Increase 
 - **20:53** `8664cda` Layout L4: re-bless the viewport pane goldens (54 files)
