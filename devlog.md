@@ -145,6 +145,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
 - **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
   - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
