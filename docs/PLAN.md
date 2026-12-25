@@ -384,7 +384,7 @@ impl ViewRenderer {
   pub fn new(device:&wgpu::Device, queue:&wgpu::Queue, fmt:wgpu::TextureFormat, caps:Caps)->Self;
   pub fn set_terrain_page(&mut self, page:PageId, height:&Field);  pub fn set_color_page(&mut self, page:PageId, rgba8:&[u8]);
   pub fn set_light_maps(&mut self, ao:Option<&Field>, lit:Option<&Field>);
-  pub fn set_water(&mut self, depth:Option<&Field>);   pub fn set_overlay_mask(&mut self, m:Option<(&Field,[f32;4])>);
+  pub fn set_water(&mut self, water:Option<WaterInput>);   pub fn set_overlay_mask(&mut self, m:Option<(&Field,[f32;4])>);
   pub fn set_points(&mut self, layers:&[PointLayer]);  pub fn set_reference(&mut self, r:Option<ReferenceImage>);
   pub fn set_mesh_proxy(&mut self, m:Option<MeshProxy>);
   pub fn draw_lines(&mut self, lines:&[LineVertex]);
@@ -397,7 +397,7 @@ impl ViewRenderer {
 - **One portable texture path, no optional wgpu features.** Height is `R32Float`, read with `textureLoad` and bilinear interpolation written in the shader (R32Float is not filterable by default). Pages are layers of one 2D array texture: 2048 px + a 2-texel gutter on each side, 16 layers at 8K. Height mips are built on the CPU from the world pyramid so all pages agree. Colour is an `Rgba8UnormSrgb` array with the same gutters. `R16Unorm` is used only if the adapter reports the feature. A V1 test renders across a page boundary and compares with a single-page render.
 - **Software mode** (adapter type Cpu or `TERRANE_SOFTWARE=1`): viewport textures capped at 4096, render scale 0.5, no MSAA, baked light maps only, repaint on change, 30 fps cap. So on this machine the 8K preview is computed and can be exported, but the viewport shades from 4K textures.
 - **Lighting**: sun + hemisphere; `lit` and `ao` light maps computed asynchronously on the CPU (as jobs of the evaluation pool), capped at 2K. Using the GPU horizon kernel for the `ao` map is later (2.10). Analytic aerial perspective and height fog.
-- **Water**: second CDLOD pass, Beer-Lambert tint, Schlick Fresnel, procedural ripples. **Points**: instanced discs with stable decimation; 2M on hardware, 200k on software. **Display modes**: Lit, Albedo, Height ramp, Topographic (a topographic map draped on the terrain: soft height tints, brown contours with darker major lines, soft hillshade, the sea in pale blue; added in M2.5 at the user's request), Slope, AO, Shadow, Normal, Mask overlay, Contour overlay, LOD wireframe, Flat 2D with tiling preview and an optional map look (the Topographic shading).
+- **Water**: second CDLOD pass at the water surface height (ground plus depth, computed on the CPU; a sea or a lake is one level, flat at every LOD; the true terrain cuts the coast; sloping water such as a river keeps its depth on the mesh), Beer-Lambert tint, Schlick Fresnel, procedural ripples. **Points**: instanced discs with stable decimation; 2M on hardware, 200k on software. **Display modes**: Lit, Albedo, Height ramp, Topographic (a topographic map draped on the terrain: soft height tints, brown contours with darker major lines, soft hillshade, the sea in pale blue; added in M2.5 at the user's request), Slope, AO, Shadow, Normal, Mask overlay, Contour overlay, LOD wireframe, Flat 2D with tiling preview and an optional map look (the Topographic shading).
 - Golden images: `LP_NUM_THREADS` is pinned and the Mesa version is written into the golden manifest; viewport goldens are skipped (not failed) when the version differs.
 
 ### 2.8 App structure

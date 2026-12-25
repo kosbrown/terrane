@@ -27,7 +27,8 @@
 //!   sea level as sea.
 //! - **V2 overlays** ([`overlay_of`]): a viewed output that is not a terrain is drawn on the
 //!   height terrain on screen instead of replacing it: points as discs, paths as draped lines,
-//!   a water depth (`water_depth`, with View > Water) as the water surface, a mask (in the Mask
+//!   a water depth (`water_depth`, with View > Water) as the water surface (the height it came
+//!   with plus the depth, so a sea or a lake is drawn at one level), a mask (in the Mask
 //!   overlay mode) as the overlay mask. Water and the mask stay while the document does not
 //!   change; points and paths go when another output is shown. View > Grid drapes grid lines,
 //!   View > Reference overlay drapes A8's reference image in the renderer.
@@ -81,7 +82,7 @@ use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
 use terrane_view::points::{PointLayer, PreparedPoints};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
-use terrane_view::water::{WATER_CAP, WaterMap};
+use terrane_view::water::{WATER_CAP, WaterInput, WaterMap};
 
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
 /// textures as gamma data, see A0's `Scene`).
@@ -327,20 +328,44 @@ pub fn path_lines(paths: &PathSet, extent: f64) -> Vec<LineVertex> {
         .collect()
 }
 
-/// A water depth with the vertical exaggeration applied, prepared for the renderer.
-pub fn water_map(depth: &Field, exaggeration: f64, caps: &Caps) -> Option<WaterMap> {
+/// The ground a viewed water depth stands on: the water surface is the ground plus the depth.
+#[derive(Clone)]
+pub enum WaterGround {
+    /// The height the depth came with (the same rung, HA1), in metres.
+    Height(Arc<Field>),
+    /// The terrain on screen: the finest level of its scene (with the scene's exaggeration).
+    Scene(Arc<Scene>),
+}
+
+/// The water surface of a depth on its ground with the vertical exaggeration applied, prepared
+/// for the renderer. `None` without water (or without a level in the scene).
+pub fn water_map(
+    depth: &Field,
+    ground: &WaterGround,
+    exaggeration: f64,
+    caps: &Caps,
+) -> Option<WaterMap> {
     let cap = WATER_CAP.min(caps.max_texture_px);
     let min = ViewSettings::default().display.water_style.min_depth_m;
-    let k = exaggeration as f32;
-    if k == 1.0 {
-        return WaterMap::from_field(depth, cap, min);
-    }
-    let mut d = Field::new(FieldKind::Height, depth.region);
-    let ch = depth.channels.max(1) as usize;
-    for (o, i) in d.data_mut().iter_mut().zip(depth.data().chunks(ch)) {
-        *o = i[0] * k;
-    }
-    WaterMap::from_field(&d, cap, min)
+    let (ground, ground_scale) = match ground {
+        WaterGround::Height(h) => (&**h, exaggeration),
+        WaterGround::Scene(s) => {
+            // The scene has its own exaggeration (it may be one of an older look).
+            let rescale = if s.exaggeration > 0.0 {
+                exaggeration / s.exaggeration
+            } else {
+                1.0
+            };
+            (s.levels.level(s.layout.min_level)?, rescale)
+        }
+    };
+    let input = WaterInput {
+        depth,
+        ground,
+        depth_scale: exaggeration as f32,
+        ground_scale: ground_scale as f32,
+    };
+    WaterMap::new(&input, cap, min)
 }
 
 /// Read a reference image file as sRGB RGBA8 rows (top row north), its longer side at most
@@ -608,6 +633,8 @@ pub struct Scene {
     /// Height range of the displayed heights.
     pub range: (f32, f32),
     pub picker: Option<Picker>,
+    /// The vertical exaggeration applied to the heights.
+    pub exaggeration: f64,
 }
 
 impl Scene {
@@ -759,6 +786,7 @@ pub fn prepare_scene_draped(
         output_region,
         range,
         picker,
+        exaggeration,
     })
 }
 
@@ -1039,6 +1067,9 @@ pub struct RenderBridge {
     overlay_serial: [u64; 4],
     /// The water depth on screen.
     water_src: Option<Arc<Field>>,
+    /// The height that the water depth on screen came with (metres); `None`: the depth stands
+    /// on the terrain on screen.
+    water_height: Option<Arc<Field>>,
     /// The rung whose further outputs (the water next to the viewed height, HA1) were applied.
     also_key: Option<RungKey>,
     mask_on: bool,
@@ -1128,6 +1159,7 @@ impl RenderBridge {
             overlay_revision: 0,
             overlay_serial: [0; 4],
             water_src: None,
+            water_height: None,
             also_key: None,
             mask_on: false,
             points_on: false,
@@ -1392,17 +1424,9 @@ impl RenderBridge {
     /// of the output).
     fn set_overlay(&mut self, o: Overlay, revision: u64) {
         let caps = self.caps;
-        let k = self.view.shown_exaggeration();
         type Job = Box<dyn FnOnce() -> OverlayReady + Send>;
         let (kind, job): (OverlayKind, Job) = match o {
-            Overlay::Water(f) => {
-                self.overlay_revision = revision;
-                self.water_src = Some(f.clone());
-                (
-                    OverlayKind::Water,
-                    Box::new(move || OverlayReady::Water(water_map(&f, k, &caps))),
-                )
-            }
+            Overlay::Water(f) => return self.set_water(f, None, revision),
             Overlay::Mask(f) => {
                 self.overlay_revision = revision;
                 self.mask_on = true;
@@ -1443,6 +1467,27 @@ impl RenderBridge {
         });
     }
 
+    /// Prepare the water surface of `depth` in a job: on `height` (the height it came with, in
+    /// metres), else on the terrain on screen.
+    fn set_water(&mut self, depth: Arc<Field>, height: Option<Arc<Field>>, revision: u64) {
+        let ground = match (&height, &self.scene) {
+            (Some(h), _) => WaterGround::Height(h.clone()),
+            (None, Some(s)) => WaterGround::Scene(s.clone()),
+            (None, None) => return self.clear_water(),
+        };
+        self.overlay_revision = revision;
+        self.water_src = Some(depth.clone());
+        self.water_height = height;
+        let (caps, k) = (self.caps, self.view.shown_exaggeration());
+        self.overlay_serial[OverlayKind::Water as usize] += 1;
+        let serial = self.overlay_serial[OverlayKind::Water as usize];
+        self.spawn(move || Done::Overlay {
+            kind: OverlayKind::Water,
+            serial,
+            ready: OverlayReady::Water(water_map(&depth, &ground, k, &caps)),
+        });
+    }
+
     /// The longer side of the terrain on screen in metres.
     fn terrain_extent(&self) -> f64 {
         self.renderer.as_ref().map_or(1.0, |rd| {
@@ -1470,11 +1515,8 @@ impl RenderBridge {
 
     /// Remove the water and the overlay mask.
     fn clear_surface_overlays(&mut self) {
-        if self.water_src.take().is_some() {
-            self.overlay_serial[OverlayKind::Water as usize] += 1;
-            if let Some(rd) = self.renderer.as_mut() {
-                rd.set_water_map(None);
-            }
+        if self.water_src.is_some() {
+            self.clear_water();
         }
         if self.mask_on {
             self.mask_on = false;
@@ -1740,15 +1782,16 @@ impl RenderBridge {
             return;
         }
         self.also_key = Some(key);
-        match water_of(also, &self.view) {
-            Some(f) => self.set_overlay(Overlay::Water(f), revision),
-            None => self.clear_water(),
+        match (water_of(also, &self.view), data) {
+            (Some(depth), Data::Field(h)) => self.set_water(depth, Some(h.clone()), revision),
+            _ => self.clear_water(),
         }
     }
 
     /// Remove the water.
     fn clear_water(&mut self) {
         self.overlay_serial[OverlayKind::Water as usize] += 1;
+        self.water_height = None;
         if self.water_src.take().is_some()
             && let Some(rd) = self.renderer.as_mut()
         {
@@ -1870,15 +1913,11 @@ impl RenderBridge {
         }
         if !view.water && self.water_src.is_some() {
             self.overlay_key = None;
-            self.overlay_serial[OverlayKind::Water as usize] += 1;
-            self.water_src = None;
-            if let Some(rd) = self.renderer.as_mut() {
-                rd.set_water_map(None);
-            }
+            self.clear_water();
         } else if k_changed && let Some(f) = self.water_src.clone() {
             // the water surface follows the exaggerated terrain
             let rev = self.overlay_revision;
-            self.set_overlay(Overlay::Water(f), rev);
+            self.set_water(f, self.water_height.clone(), rev);
         }
         if points_changed {
             self.push_lines();
@@ -3250,13 +3289,24 @@ mod tests {
             Some(DVec2::new(10.0, 40.0))
         );
         assert_eq!(flat_ground(DVec2::NAN, &b, true), None);
-        // the water depth follows the exaggeration
+        // the water surface follows the exaggeration
         let caps = Caps::software(None);
         let d = lake(&f);
-        let a = water_map(&d, 1.0, &caps).expect("water");
-        let b2 = water_map(&d, 2.0, &caps).expect("water");
+        let rung = WaterGround::Height(Arc::new(f.clone()));
+        let a = water_map(&d, &rung, 1.0, &caps).expect("water");
+        let b2 = water_map(&d, &rung, 2.0, &caps).expect("water");
         assert_ne!(a, b2);
-        assert!(water_map(&Field::new(FieldKind::Height, f.region), 1.0, &caps).is_none());
+        let dry = Field::new(FieldKind::Height, f.region);
+        assert!(water_map(&dry, &rung, 1.0, &caps).is_none());
+        // on the terrain on screen: the same surface, whatever exaggeration the scene has
+        let scene = prepare_scene(&Shown::Height(Arc::new(f.clone())), &caps, 3.0).unwrap();
+        let on_screen = WaterGround::Scene(Arc::new(scene));
+        let c = water_map(&d, &on_screen, 2.0, &caps).expect("water");
+        assert_eq!((c.w, c.h, c.rect), (b2.w, b2.h, b2.rect));
+        for (y, x) in (0..c.h).flat_map(|y| (0..c.w).map(move |x| (y, x))) {
+            assert!((c.level(x, y) - b2.level(x, y)).abs() < 1e-3);
+            assert_eq!(c.allows_water(x, y), b2.allows_water(x, y));
+        }
     }
 
     #[test]

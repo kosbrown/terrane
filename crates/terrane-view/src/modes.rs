@@ -18,7 +18,7 @@ use glam::{DMat4, DVec2, DVec4};
 
 use crate::camera::{Camera, Projection};
 use crate::topographic::{TopographicLook, TopographicUniform};
-use crate::water::WaterStyle;
+use crate::water::{WaterProbe, WaterStyle};
 
 /// The terrain shader with every V2 shader: one module, one set of page look-ups.
 pub const SCENE_WGSL: &str = concat!(
@@ -172,7 +172,7 @@ pub struct DisplaySettings {
     pub mask_always: bool,
     /// Show the reference image when one is set.
     pub reference: bool,
-    /// Draw the water surface when a water depth is set.
+    /// Draw the water surface when water is set.
     pub water: bool,
     pub water_style: WaterStyle,
     /// Draw the points.
@@ -185,6 +185,9 @@ pub struct DisplaySettings {
     /// World sea level (metres, with the vertical exaggeration of the shown heights): the
     /// Topographic mode draws the ground below it as sea.
     pub sea_level_m: f32,
+    /// Test probe: the water pass writes 24 bits of the height of its surface instead of its
+    /// colour (see [`crate::water::probe_height`]). Needs an `Rgba8Unorm` target without MSAA.
+    pub water_probe: Option<WaterProbe>,
 }
 
 impl Default for DisplaySettings {
@@ -203,6 +206,7 @@ impl Default for DisplaySettings {
             tiling: TilingPreview::default(),
             map_look: false,
             sea_level_m: 0.0,
+            water_probe: None,
         }
     }
 }
@@ -371,10 +375,12 @@ pub(crate) mod flag {
     pub const TILING: u32 = 16;
     pub const TILE_BORDERS: u32 = 32;
     pub const WATER_TINT: u32 = 64;
+    pub const WATER_PROBE: u32 = 128;
+    pub const WATER_PROBE_LOW: u32 = 256;
 }
 
 /// The layout of bind group 1: the feature uniform, the mask (R8Unorm, filtered), the reference
-/// image (RGBA8 sRGB, filtered) and the water depth (R32Float, read with `textureLoad`).
+/// image (RGBA8 sRGB, filtered) and the water surface (R32Float, read with `textureLoad`).
 pub(crate) fn feature_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     use crate::renderer::{tex_entry, uniform_entry};
     use wgpu::TextureViewDimension::D2;
@@ -620,6 +626,11 @@ impl FeaturePasses {
         }
         if s.shading() == DisplayMode::Topographic && s.water && self.water.present() {
             flags |= flag::WATER_TINT;
+        }
+        match s.water_probe {
+            Some(WaterProbe::HighBits) => flags |= flag::WATER_PROBE,
+            Some(WaterProbe::LowBits) => flags |= flag::WATER_PROBE | flag::WATER_PROBE_LOW,
+            None => {}
         }
         (flags, water)
     }
