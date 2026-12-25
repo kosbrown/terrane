@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **18:39** `9f670dd` Tiled world edge: test that a Halo node after a context node matches one tile at the world border (1 files)
+  - The map styles verify found tiled builds that differed from one-tile builds in a band of up to 6 px along the world edge (Inverse grey colour: 67 px; Value Lines on the Water Bodies water type: 31 and 46 px; Grow 40 m on Water Bodies sea: 56 px; Slope on the Water Bodies height: 3,227 px). That CLI was built from a branch without a84d53b. With a84d53b (the Pull world field is grown to every footpr
+- **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
+  - M5: End phase, climate pack and GPU second set
 - **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
   - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
 - **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
