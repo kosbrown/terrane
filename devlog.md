@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **19:21** `a9eda72` Workspace layout G1 review: menu bar takes the window colour (1 files)
+  - Spec section 3 gives the window token to the menu bar and the status bar, and the panel token to the toolbar. The menu bar used the panel colour, so it did not match the approved renders. A test checks the bar colours in both themes.
 - **18:57** `20b259d` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
   - The viewport is now 1024 x 544 pt, the graph 1024 x 360 pt and the node library 256 pt wide at 1600 x 1000, so the pane goldens of card_preview, new_template, water_view, viewport_presets and viewport_topographic (tiers A and B) change size; the content is the same. The new script checks the default sizes, the rail, hide and show, maximize and restore, an edge drag and Reset layout through the /ui
 - **18:41** `fe782bf` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
