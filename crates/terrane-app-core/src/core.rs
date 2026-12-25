@@ -50,6 +50,8 @@ pub const APP_NAME: &str = "Terrane";
 
 /// The answer shown for a control whose behaviour has not landed yet.
 pub const NOT_AVAILABLE: &str = "Not available yet.";
+/// Height of the graph header (the Graph / Stack tab strip with the graph's own items).
+pub const EDITOR_HEADER_H: f32 = 36.0;
 
 /// Writes an emergency copy of the open document (used after a device loss; A1 plugs in the
 /// real document and the 60 s timer).
@@ -719,20 +721,32 @@ impl AppCore {
         let mut current = self.tabs.get(&slot).copied();
         if tabs && ids.len() > 1 {
             let t = tokens(ui.ctx());
-            Frame::new()
-                .fill(if slot == Slot::Editor {
+            let editor = slot == Slot::Editor;
+            let header = Frame::new()
+                .fill(if editor {
                     t.panel
                 } else {
                     Color32::TRANSPARENT
                 })
-                .inner_margin(if slot == Slot::Editor {
+                .inner_margin(if editor {
                     Margin::symmetric(8, 4)
                 } else {
                     Margin::ZERO
                 })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    // one row: the editor header is 36 pt with its margin
+                    let row_h = if editor {
+                        EDITOR_HEADER_H - 8.0
+                    } else {
+                        ui.spacing().interact_size.y
+                    };
+                    let row = egui::vec2(ui.available_width(), row_h);
+                    let centred = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(row, centred, |ui| {
+                        if editor {
+                            ui.set_min_height(row_h);
+                        }
                         ui.spacing_mut().item_spacing.x = 4.0;
                         for &i in &ids {
                             let p = &self.panels[i];
@@ -747,8 +761,40 @@ impl AppCore {
                                 current = Some(p.id());
                             }
                         }
+                        // the selected panel's own header items, at the right end
+                        let shown = ids
+                            .iter()
+                            .copied()
+                            .find(|&i| Some(self.panels[i].id()) == current)
+                            .or_else(|| ids.first().copied());
+                        if let Some(i) = shown {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut cx = AppCtx {
+                                        gpu,
+                                        host: &self.host,
+                                        requests: &mut self.requests,
+                                        toasts: &mut self.toasts,
+                                        ext: &mut self.ext,
+                                        files: &mut self.files,
+                                        app: &mut self.app,
+                                    };
+                                    self.panels[i].header_ui(ui, &mut cx);
+                                },
+                            );
+                        }
                     });
                 });
+            if editor {
+                // the line under the graph header
+                let r = header.response.rect;
+                ui.painter().hline(
+                    r.x_range(),
+                    r.bottom(),
+                    Stroke::new(metrics::BORDER, t.separator),
+                );
+            }
             if let Some(c) = current {
                 self.tabs.insert(slot, c);
             }

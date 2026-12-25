@@ -6,9 +6,12 @@
 //! are a document setting ([`SETTING`], a JSON object from node id to mode id), so they save
 //! with the document and undo like frames, and the preview does not run again for them.
 //!
-//! A card with a preview is [`PREVIEW_SIDE`] + [`PREVIEW_GAP`] taller ([`PreviewModes::card_rect`]):
-//! the picture sits between the port rows and the info line, so ports keep their places. It is
-//! drawn only from the zoom where titles are drawn ([`crate::view::TEXT_MIN_ZOOM`]).
+//! A card with a preview is [`crate::model::PREVIEW_H`] taller: the picture (156 x 92) sits under the
+//! header, the ports below it ([`crate::model::Layout::preview_rect`]). The 128 px thumbnail fills the
+//! picture: it is cut at the top and the bottom and never scaled up by more than 1.25. A tag at
+//! the bottom right names the mode; a colour output shows its own colours and has no tag. The
+//! picture is drawn only from the zoom where titles are drawn ([`crate::view::TEXT_MIN_ZOOM`]).
+//! New nodes get a preview when they are added ([`terrane_app_core::new_node_previews`]).
 //!
 //! **Where the pictures come from.** [`CardPreviews::update`] runs on the UI thread every frame
 //! and never evaluates: after an edit it cancels the running job at once, and when the preview
@@ -41,11 +44,10 @@ use terrane_core::eval::backend::JobSize;
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::preview::{LADDER, ladder};
 use terrane_core::eval::request::{CancelToken, DIRECT_MAX_PX, EvalOpts};
-use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
+use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
-use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::tokens::{Tokens, metrics};
@@ -53,7 +55,6 @@ use terrane_ui_kit::tokens::{Tokens, metrics};
 pub use render::{PreviewMode, THUMB_PX, Thumbnail};
 
 use crate::canvas::PANE;
-use crate::model;
 
 /// The document setting holding the modes.
 pub const SETTING: &str = "graph.card_previews";
@@ -64,10 +65,13 @@ pub const HIT_LABEL: &str = "Node preview";
 /// Resolution the previews are evaluated at: the first rung of the preview ladder, so nodes on
 /// the viewed path come from the cache.
 pub const PREVIEW_RES: u32 = LADDER[0];
-/// Side of the picture on the card, canvas units (1:1 with [`THUMB_PX`] at 100 % zoom).
-pub const PREVIEW_SIDE: f32 = THUMB_PX as f32;
-/// Space between the picture and the info line, canvas units.
-pub const PREVIEW_GAP: f32 = 6.0;
+/// The largest scale of a thumbnail in the picture (the crop fills the width).
+pub const MAX_UPSCALE: f32 = 1.25;
+/// Inset of the mode tag from the picture's corner, canvas units.
+const TAG_INSET: f32 = 4.0;
+/// Opacity of the black plate under the mode tag (white text on it stays readable over a white
+/// picture: 5.74:1).
+const TAG_PLATE_ALPHA: u8 = 153;
 /// Name of the background thread of a preview job (threads.md: every thread is `terrane-`).
 pub const THREAD_NAME: &str = "terrane-card-preview";
 /// Evaluation threads of a preview job: one, so the job never competes with the viewed preview
@@ -142,33 +146,10 @@ impl PreviewModes {
             value: (!map.is_empty()).then_some(Value::Object(map)),
         }
     }
-
-    /// The extra height of node `id`'s card, canvas units.
-    pub fn extra_height(&self, id: NodeId) -> f32 {
-        if self.0.contains_key(&id) {
-            PREVIEW_SIDE + PREVIEW_GAP
-        } else {
-            0.0
-        }
-    }
-
-    /// The card rectangle of node `id` with room for its preview ([`model::card_rect`] else).
-    pub fn card_rect(&self, id: NodeId, n: &NodeDoc, spec: Option<&NodeSpec>) -> [f32; 4] {
-        let mut r = model::card_rect(n, spec);
-        r[3] += self.extra_height(id);
-        r
-    }
 }
 
-/// Where the picture of a card with a preview goes, canvas units: centred, between the port rows
-/// and the info line.
-pub fn preview_rect(card: [f32; 4]) -> [f32; 4] {
-    let bottom = card[3] - model::INFO_H - PREVIEW_GAP;
-    let left = (card[0] + card[2] - PREVIEW_SIDE) * 0.5;
-    [left, bottom - PREVIEW_SIDE, left + PREVIEW_SIDE, bottom]
-}
-
-/// The mode a card preview starts in: Hillshade for a height output, Grey for anything else.
+/// The mode a card preview starts in: Hillshade for a height output, Grey for anything else
+/// (new nodes start in the same mode: [`terrane_app_core::new_node_previews::start_mode`]).
 pub fn default_mode(g: &GraphDoc, reg: &Registry, id: NodeId) -> PreviewMode {
     let kind = g
         .nodes
@@ -197,6 +178,8 @@ pub struct PreviewKey {
 pub struct Picture {
     pub texture: TextureHandle,
     pub plot: bool,
+    /// The colours of a colour output (no mode tag).
+    pub colour: bool,
     pub curve: Vec<[f32; 2]>,
     pub summary: String,
 }
@@ -211,7 +194,8 @@ pub struct Shown {
 struct Finished {
     node: NodeId,
     key: PreviewKey,
-    result: Result<Thumbnail, String>,
+    /// The thumbnail and whether it shows the colours of a colour output.
+    result: Result<(Thumbnail, bool), String>,
 }
 
 /// One output a job previews.
@@ -316,7 +300,7 @@ impl CardPreviews {
         loop {
             match job.results.try_recv() {
                 Ok(done) => {
-                    let picture = done.result.map(|t| upload(ctx, done.node, t));
+                    let picture = done.result.map(|(t, c)| upload(ctx, done.node, t, c));
                     let shown = Shown {
                         key: done.key,
                         picture,
@@ -427,7 +411,10 @@ impl JobWork {
                 &self.opts,
                 token,
             ) {
-                Ok(data) => render::render(&data, item.mode),
+                Ok(data) => {
+                    let colour = render::is_colour(&data);
+                    render::render(&data, item.mode).map(|t| (t, colour))
+                }
                 Err(e) if e.is_cancelled() => return,
                 Err(e) => Err(e.to_string()),
             };
@@ -474,7 +461,7 @@ fn combine(a: u64, b: u64) -> u64 {
 }
 
 /// Upload a thumbnail as the texture of node `id`'s card.
-fn upload(ctx: &Context, id: NodeId, t: Thumbnail) -> Picture {
+fn upload(ctx: &Context, id: NodeId, t: Thumbnail, colour: bool) -> Picture {
     let texture = ctx.load_texture(
         format!("terrane-card-preview-{}", id.0),
         t.image,
@@ -483,12 +470,13 @@ fn upload(ctx: &Context, id: NodeId, t: Thumbnail) -> Picture {
     Picture {
         texture,
         plot: t.plot,
+        colour,
         curve: t.curve,
         summary: t.summary,
     }
 }
 
-/// Draw the preview of node `id` in the square `area` (screen) of its card at zoom `z`, and
+/// Draw the preview of node `id` in the picture `area` (screen) of its card at zoom `z`, and
 /// register it in the HitRegistry. `shown` is the node's shown preview (`None` while it waits).
 pub fn paint(
     ui: &Ui,
@@ -501,12 +489,15 @@ pub fn paint(
 ) {
     let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
     painter.rect_filled(area, radius, tokens.field);
-    let value = match shown.map(|s| &s.picture) {
-        Some(Ok(p)) => {
+    let value = match shown.map(|s| (&s.picture, s.key.mode)) {
+        Some((Ok(p), mode)) => {
             paint_picture(painter, tokens, area, z, p);
+            if !p.colour {
+                paint_tag(painter, area, z, mode.label());
+            }
             p.summary.clone()
         }
-        Some(Err(reason)) => {
+        Some((Err(reason), _)) => {
             paint_caption(painter, tokens, area, z, reason);
             reason.clone()
         }
@@ -533,24 +524,41 @@ pub fn paint(
     }
 }
 
-/// The picture fitted into `area` with its aspect kept and the well's rounded corners; a plot
-/// is tinted, inset by [`PLOT_INSET`] and gets its curve.
+/// The part of a `w` x `h` texture that fills `frame`: the texture is scaled to the width of the
+/// frame (at most [`MAX_UPSCALE`] times the texture's own size at zoom `z`) and cut at the top
+/// and bottom. Returns the screen rect and the texture's uv rect.
+pub fn cover(frame: Rect, [w, h]: [usize; 2], z: f32) -> (Rect, Rect) {
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let fill = (frame.width() / w).max(frame.height() / h);
+    let scale = fill.min(MAX_UPSCALE * z);
+    let size = vec2(w, h) * scale;
+    let shown = vec2(size.x.min(frame.width()), size.y.min(frame.height()));
+    let rect = Rect::from_center_size(frame.center(), shown);
+    let cut = vec2(shown.x / size.x, shown.y / size.y);
+    let uv = Rect::from_center_size(pos2(0.5, 0.5), cut);
+    (rect, uv)
+}
+
+/// The picture filling `area` (cut to fit, [`cover`]); a plot is fitted whole into the inset
+/// area, tinted, and gets its curve.
 fn paint_picture(painter: &Painter, tokens: &Tokens, area: Rect, z: f32, p: &Picture) {
-    let (frame, tint) = if p.plot {
-        let tint = if p.curve.is_empty() {
-            tokens.accent
-        } else {
-            tokens.text
-        };
-        (area.shrink(PLOT_INSET * z), tint)
+    let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
+    if !p.plot {
+        let (rect, uv) = cover(area, p.texture.resolution(), z);
+        painter
+            .add(RectShape::filled(rect, radius, Color32::WHITE).with_texture(p.texture.id(), uv));
+        return;
+    }
+    let tint = if p.curve.is_empty() {
+        tokens.accent
     } else {
-        (area, Color32::WHITE)
+        tokens.text
     };
+    let frame = area.shrink(PLOT_INSET * z);
     let [w, h] = p.texture.resolution();
-    let scale = frame.width() / w.max(h).max(1) as f32;
+    let scale = (frame.width() / w.max(1) as f32).min(frame.height() / h.max(1) as f32);
     let rect = Rect::from_center_size(frame.center(), vec2(w as f32, h as f32) * scale);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
     painter.add(RectShape::filled(rect, radius, tint).with_texture(p.texture.id(), uv));
     if p.curve.len() > 1 {
         let to_screen = |[x, y]: &[f32; 2]| {
@@ -565,6 +573,24 @@ fn paint_picture(painter: &Painter, tokens: &Tokens, area: Rect, z: f32, p: &Pic
             Stroke::new(CURVE_WIDTH * z, tokens.accent),
         ));
     }
+}
+
+/// The mode tag at the bottom right of a picture: white text on a black plate at 60 %.
+fn paint_tag(painter: &Painter, area: Rect, z: f32, text: &str) {
+    let font = FontId::new(9.0 * z, fonts::family(Weight::SemiBold));
+    let galley = painter.layout_no_wrap(text.to_string(), font, Color32::WHITE);
+    let pad = vec2(4.0, 1.5) * z;
+    let size = galley.size() + pad * 2.0;
+    let plate = Rect::from_min_size(
+        area.right_bottom() - vec2(TAG_INSET, TAG_INSET) * z - size,
+        size,
+    );
+    painter.rect_filled(
+        plate,
+        CornerRadius::same(3),
+        Color32::from_black_alpha(TAG_PLATE_ALPHA),
+    );
+    painter.galley(plate.min + pad, galley, Color32::WHITE);
 }
 
 /// A short caption in the middle of an empty preview ("Updating...", or why there is none).
