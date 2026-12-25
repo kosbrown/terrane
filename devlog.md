@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **21:09** `bb2e9bd` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
+  - Spec section 3 says the gizmo is always dark, and the approved light mock-up shows a dark gizmo. The gizmo took the theme tokens, so it was light in the light theme. It now takes the dark set with the accent preset and Increase contrast of the theme. The direction letters use #C9CCD3 (spec section 3: 9.45:1 or more over any sky). A test checks the tokens for both themes, every accent and Increase 
 - **20:53** `8664cda` Layout L4: re-bless the viewport pane goldens (54 files)
   - The viewport pane goldens now show the toolbar strip and the round camera gizmo in place of the chips and the 3 x 4 compass. A pixel comparison with the old goldens shows no change outside the strip and the gizmo: the terrain images are the same. Goldens: viewport_presets (24 per tier), viewport_topographic (2 per tier), water_view (2 per tier) and new_template viewport_top, tiers A and B.
 - **20:33** `9145dac` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
