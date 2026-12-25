@@ -1,6 +1,6 @@
 # Terrane M5 report: end phase, climate pack and GPU second set
 
-**Status: M5 is merged into `main` by PR #22 (2026-12-25).** All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on; the GPU test `stream_mask_gpu` fails (section 13).
+**Status: M5 is merged into `main` by PR #22 (2026-12-25).** All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on. The GPU test `stream_mask_gpu` failed at the merge; it is fixed after M5 (section 13).
 
 Date: 2026-12-24 and 25. Branch `claude/m5-build` (starts from `main` after the M4 merge,
 `9d4b754`; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
@@ -35,7 +35,7 @@ Island with climate. The six GPU kernels pass rule 12 on lavapipe in the quick a
 their speed on a real GPU is not known yet (no GPU here). Four new node behaviours (Water Flow,
 Terrain Resynthesis, Road Network, river droplets) and the Rock Layers block mode pass the
 conformance harness and give the same bits at 1, 2, 4 and 7 threads and in tiles. A verify round
-found and fixed twelve faults (section 2, "Verify fixes"). The final CI check gives **3787 passed, 1 failed, 55 ignored** (section 8). The one failure is a real finding of this check and is open: the GPU test `stream_mask_gpu` (section 13). Clippy, rustfmt, the deny-list, the examples smoke (101 of 101), the release package and the clean-environment test (8 of 8) pass. The UI suite passes in tiers A and B (49 scripts; one timing-bound run passed alone).
+found and fixed twelve faults (section 2, "Verify fixes"). The final CI check gives **3787 passed, 1 failed, 55 ignored** (section 8). The one failure was a real finding of this check: the GPU test `stream_mask_gpu` (section 13; fixed after M5). Clippy, rustfmt, the deny-list, the examples smoke (101 of 101), the release package and the clean-environment test (8 of 8) pass. The UI suite passes in tiers A and B (49 scripts; one timing-bound run passed alone).
 
 ## 2. What M5 contains, per package
 
@@ -386,7 +386,7 @@ the app.
 | UI script `card_preview` failed in both tiers: the golden of the graph editor is 1056 px wide, the editor is now 1053 px. The inspector of Palette Map is 3 px wider (307 against 304 px) after the M5 inspector width fixes (`d8e7a25` or `8675ef7`). The pixels of the editor are the same (0.29 % differ, rule 1 %). | Goldens `editor_{dark,light}` blessed again in both tiers (`f625415`; section 10). | Done; the inspector owner can say which row is 3 px wider |
 | UI script `render_sheet` failed in the full suite: tier A was killed by the out-of-memory killer (another agent's process used 7.5 GB), tier B timed out (600 s) at a load of 17. | Run again alone: passes in tiers A and B. | Machine load |
 | Test `noise::tests::octave_fade_passes_conformance` (terrane-pack-basic) failed rule 11 (speed guideline: 839 ns per pixel against 250) at a load of 12 to 18. | Failed again in the rerun of its set at a load of 4 to 7 (333 ns per pixel). Run alone (load about 4.5): **passes** (14 s). Known since M2.5 (M4 report, section 13); not an M5 change (the noise code did not change in M5). | Machine load |
-| **Open, real:** GPU test `terrane-cli --test stream_mask_gpu` fails: "the noise did not run on the GPU" (`gpu_jobs` 0). At 256 px (below the erosion's S 1024) nothing of the HR8 graph runs on the GPU now. Since GP7 (`b64c1ad`) Hydraulic Erosion has a GPU kernel; the same happens with Thermal Erosion (M4 kernel) or Cut Deepen in place of Hydraulic Erosion, so it is an engine behaviour that GP7 makes visible: when a Global node with a GPU kernel is requested below its S, its upstream nodes do not run on the GPU. In M4 the erosion had no kernel, the noise ran on the GPU and the test passed. The property that the test protects holds: at 2048 px (3 GPU jobs) the `flow` EXR of the CPU and of the GPU run are byte-equal (checked by hand). | Not fixed in the final check: the owners decide whether the engine must send these upstream nodes to the GPU or the test must request 2048 px. | GP7 with E1 (engine) |
+| **Fixed after M5 (2026-12-25):** GPU test `terrane-cli --test stream_mask_gpu` failed: "the noise did not run on the GPU" (`gpu_jobs` 0). The cause was not the engine's GPU routing. The interim kernel self-test of the CLI (`selftest_kernels`) evaluates the upstream of every node with a kernel at 128 px, and since GP7 Hydraulic Erosion has a kernel, so the erosion is self-tested too. Below the S of a Global node the levels run at S whatever the request size, so the self-test's plan at 128 px and the request's plan at 256 px have the same steps. The self-test put them in the cache (GPU-tagged, from the strict GPU run), and the request took every step from the cache: its result came from the GPU, but it ran no GPU job, so `gpu_jobs` was 0. In M4 the erosion had no kernel, the request computed its own noise on the GPU and the test passed. The engine follows rule 30 as designed: the inputs of `prepare` run on the CPU, the tile-phase inputs on the GPU. | Fixed: `selftest_kernels` clears the engine cache when it tested a kernel, so a request computes and counts its own steps. New check in `gpu_software_strict_png_within_tolerance`: a request at the self-test size runs GPU jobs (it ran none before the fix). The test `stream_mask_gpu` passes unchanged. | GP7 with E1 (engine) |
 | `terrane-ui-kit --test range_histogram` failed: the snapshots were older than the verify fix `d8e7a25`. | Re-blessed after a look (`7a6b543`; section 10). | Done |
 | A disk clean-up deleted `target/debug/deps` during the full CI run, and a machine restart stopped the final check (section 8). Commit `b8f4c9e` (live-link add-on checks) came from a verifier after the restart. | All cut parts run again (section 8). | Lead (disk clean-up rules) |
 | The debug app (`target-app/debug`) was deleted two times by another process while the UI suite ran (exit 127 for 82 of 98 runs). | The suite was run again after a new build. | Lead (disk clean-up rules) |
@@ -399,7 +399,6 @@ the app.
 | Item | Who | Package |
 |---|---|---|
 | Decide the licence of the Blender add-on (section 9). The four name rows were approved on 2026-12-25. | User | HL31 |
-| Fix or decide the GPU test `stream_mask_gpu` (section 13): it fails since GP7. | GP7, E1 | GP7 |
 | Run the GPU benchmark on the real cards (section 5) and send the report. | User | GP7, GP8 |
 | Run the manual Blender check with a desktop Blender (`tools/blender-addon/README.md`, "Manual check"). | User | HL31 |
 | Make the Water Flow figures and numbers again after the friction fix (`hl30-resolutions.png`, `hl30-rain-outputs.png`, the example picture `docs/nodes/examples/water.water_flow.png`, the speed table). The example picture is done (`fdc8fe9`); the two figures and the speed table are still old. | HL30 owner | HL30 |
@@ -439,8 +438,8 @@ icon, two "Build cancelled" toasts).
    approved on 2026-12-25.
 2. The user runs `terrane gpu bench` on the two real cards (section 5) and the manual Blender
    check; the team reads the report and keeps or tunes the six kernels.
-3. GP7 and the engine owner fix the GPU test `stream_mask_gpu` (upstream nodes of a GPU Global node
-   below its S stay on the CPU) or change the test; then `cargo xtask ci --all` is green.
+3. Done after M5: the GPU test `stream_mask_gpu` passes again (the CLI self-test no longer leaves its
+   steps in the cache; section 13).
 4. The HL30 owner makes the Water Flow figures again after the friction fix.
 5. M5 is merged into `main` by PR #22 (2026-12-25), after the owner approved the names.
 6. Later (proposals, not planned packages): the ocean option of the Climate node; a cheap

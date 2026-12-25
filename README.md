@@ -372,8 +372,8 @@ Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); 
 M4 are in section 13 of the [M4 report](docs/dev/m4-report.md). The last check of M4
 (2026-12-24): 3523 tests passed, 0 failed, 46 ignored; every UI script passes, the three 8K
 scripts included. Open items and known issues of M5 are in section 13 of the
-[M5 report](docs/dev/m5-report.md): the GPU test `stream_mask_gpu` fails, and the owner decides
-the licence of the Blender add-on. The plan with the state of every work
+[M5 report](docs/dev/m5-report.md): the owner decides the licence of the Blender add-on (the GPU
+test `stream_mask_gpu`, open at the M5 merge, passes again). The plan with the state of every work
 package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
 approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
 papers only (clean room).

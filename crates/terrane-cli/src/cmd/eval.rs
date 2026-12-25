@@ -332,6 +332,8 @@ pub enum SelftestOutcome {
 /// CPU and on the GPU (strict, a fresh GPU session) and compared with each output's `GpuTol`.
 /// The result is stored through `setup.selftest`; one line per kernel goes to stderr. Does
 /// nothing without a GPU setup, a store or a usable adapter. Returns the outcomes by type id.
+/// When a kernel was tested, the engine cache is cleared afterwards, so the request computes
+/// (and counts) its own steps instead of taking the self-test's from the cache.
 pub fn selftest_kernels(
     project: &Project,
     setup: &Setup,
@@ -371,6 +373,13 @@ pub fn selftest_kernels(
         let outcome = compare_kernel_outputs(project, setup, id, ks.outputs, &cpu_opts, &gpu_opts);
         record(store, ks.type_id, ks.kernel_version, &outcome);
         done.push((ks.type_id.to_string(), outcome));
+    }
+    if !done.is_empty() {
+        // The self-test's steps are test runs, not the request's. Below the S of a Global node
+        // its plan is the request's plan (the levels run at S whatever the request size), so
+        // without this the request took every GPU step from the cache, ran no GPU job and
+        // reported `gpu_jobs: 0` although its result came from the GPU.
+        setup.exec.engine().cache().clear();
     }
     done
 }
@@ -1776,6 +1785,15 @@ mod tests {
             );
         }
         assert!(selftest_kernels(&p, &setup, stack).is_empty());
+        // The self-test leaves nothing in the cache: a request at the self-test size runs its
+        // own GPU jobs (it used to take every GPU step from the self-test and run none).
+        let (noise, _) = find_node(&p.graph, "Noise").unwrap();
+        let jobs_before = setup.gpu_jobs_run();
+        evaluate(&p, &setup, &PortRef::new(noise, "height"), SELFTEST_RES).unwrap();
+        assert!(
+            setup.gpu_jobs_run() > jobs_before,
+            "the request at the self-test size ran no GPU job"
+        );
         // Noise and Blur have kernels; Stack has none (its inputs may run on the GPU)
         for (sel, has_kernel) in [("Noise", true), ("Blur", true), ("Stack", false)] {
             let (id, _) = find_node(&p.graph, sel).unwrap();
