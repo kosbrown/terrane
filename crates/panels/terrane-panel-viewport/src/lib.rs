@@ -1197,7 +1197,9 @@ impl ViewportPanel {
             view: self.view,
         };
         cx.ext.insert(shared);
-        cx.ext.insert(layers_info(cx.app, &self.view));
+        let mut info = layers_info(cx.app, &self.view);
+        info.globe_relief = self.status.globe.map(|g| g.relief);
+        cx.ext.insert(info);
         self.shared = Some(shared);
         let mut probe = self.probes(cx.app);
         let (tool_probe, variations_probe) = self.tools.probe(cx.app);

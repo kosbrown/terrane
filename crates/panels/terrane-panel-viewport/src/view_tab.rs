@@ -389,6 +389,9 @@ pub struct LayersInfo {
     pub shape_note: Option<String>,
     /// The caption under Water: "Water from <node>".
     pub water_note: Option<String>,
+    /// The relief the Globe view draws with now (the Auto value while Auto is on). The Relief
+    /// slider shows it, and starts from it when Auto is switched off.
+    pub globe_relief: Option<f64>,
 }
 
 /// The caption (and header chip) when the Color layer is on but no colour belongs to the shown
@@ -541,7 +544,7 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
             .on_disabled_hover_text("Map look: only in the Flat 2D display mode.");
     });
     ui.add_space(8.0);
-    globe_ui(ui, v);
+    globe_ui(ui, v, info.globe_relief);
     *v = v.clamped();
     *v != before
 }
@@ -550,8 +553,8 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
 const RELIEF_SLIDER_WIDTH: f32 = 150.0;
 
 /// The Globe section of the View tab: the Globe switch, Auto and the Relief slider
-/// (logarithmic; disabled with Auto on, and then it shows nothing to set).
-fn globe_ui(ui: &mut Ui, v: &mut ViewOptions) {
+/// (logarithmic; disabled with Auto on, and then it shows the relief in use, `shown_relief`).
+fn globe_ui(ui: &mut Ui, v: &mut ViewOptions, shown_relief: Option<f64>) {
     controls::section_header(ui, "Globe");
     let reason = v.globe_disabled_reason();
     ui.add_enabled_ui(reason.is_none(), |ui| {
@@ -564,7 +567,12 @@ fn globe_ui(ui: &mut Ui, v: &mut ViewOptions) {
     let mut auto = v.globe_relief.is_none();
     controls::checkbox(ui, &mut auto, "Auto")
         .on_hover_text("Sets the relief so the heights take 3 % of the globe radius.");
-    let mut relief = v.globe_relief.unwrap_or(1.0);
+    // Switching Auto off keeps the relief on screen, so the globe does not jump.
+    let mut relief = v
+        .globe_relief
+        .or(shown_relief)
+        .unwrap_or(1.0)
+        .clamp(GLOBE_RELIEF_RANGE.0, GLOBE_RELIEF_RANGE.1);
     ui.add_enabled_ui(!auto, |ui| {
         ui.horizontal(|ui| {
             let label = controls::label(ui, "Relief");
@@ -1133,6 +1141,45 @@ mod tests {
     }
 
     #[test]
+    fn auto_off_keeps_the_relief_on_screen() {
+        use egui::{Event, PointerButton, RawInput};
+        const AUTO_RELIEF: f64 = 0.05;
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions {
+            globe: true,
+            ..ViewOptions::default()
+        };
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            globe_ui(ui, &mut v, Some(AUTO_RELIEF));
+        });
+        let at = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+            .by_label("Auto")
+            .expect("Auto")
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                globe_ui(ui, &mut v, Some(AUTO_RELIEF));
+            });
+        }
+        assert_eq!(v.globe_relief, Some(AUTO_RELIEF));
+    }
+
+    #[test]
     fn the_globe_section_draws_in_both_themes() {
         for theme in [
             terrane_ui_kit::theme::Theme::dark(),
@@ -1146,7 +1193,7 @@ mod tests {
                 ..ViewOptions::default()
             };
             crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
-                globe_ui(ui, &mut v);
+                globe_ui(ui, &mut v, Some(0.05));
             });
             let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
             assert_eq!(reg.by_label("Globe").and_then(|e| e.selected), Some(true));
