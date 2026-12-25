@@ -167,13 +167,16 @@ def local_tcp_address(address):
     """(host, port) of ``address``; LinkError unless the host is a loopback address."""
     if not isinstance(address, str) or ":" not in address:
         raise LinkError("bad address %r" % (address,))
-    host, _, port = address.rpartition(":")
+    host, _, port_text = address.rpartition(":")
     host = host.strip("[]")
     try:
         ip = ipaddress.ip_address(host)
-        port = int(port)
     except ValueError:
         raise LinkError("bad address %r" % address)
+    # only digits, and in range: socket.connect raises OverflowError (not OSError) otherwise
+    if not port_text.isdigit() or not 0 < int(port_text) < 65536:
+        raise LinkError("bad port in address %r" % address)
+    port = int(port_text)
     if not ip.is_loopback:
         raise LinkError("%s is not a local address; the live link connects only on this computer"
                         % address)

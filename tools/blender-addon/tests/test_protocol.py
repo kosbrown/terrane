@@ -98,7 +98,9 @@ class AddressTests(unittest.TestCase):
     def test_only_loopback_addresses_are_accepted(self):
         self.assertEqual(protocol.local_tcp_address("127.0.0.1:4000"), ("127.0.0.1", 4000))
         self.assertEqual(protocol.local_tcp_address("[::1]:4000"), ("::1", 4000))
-        for bad in ("0.0.0.0:4000", "192.168.1.2:4000", "example.com:80", "8.8.8.8:53", "nonsense"):
+        for bad in ("0.0.0.0:4000", "192.168.1.2:4000", "example.com:80", "8.8.8.8:53", "nonsense",
+                    "[::]:4000", "[::ffff:10.0.0.1]:4000", "[fe80::1%lo]:4000", "localhost:4000",
+                    "127.0.0.1:0", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1: 80"):
             with self.assertRaises(protocol.LinkError, msg=bad):
                 protocol.local_tcp_address(bad)
 
