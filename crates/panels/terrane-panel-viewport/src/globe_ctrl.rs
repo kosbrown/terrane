@@ -209,6 +209,18 @@ impl GlobeCameraState {
         .clamped()
     }
 
+    /// The caption of the camera (bottom left of the viewport), e.g.
+    /// "Camera: globe, longitude 30° E, latitude 20.0° N".
+    pub fn caption(&self) -> String {
+        let ew = if self.lon_deg < 0.0 { "W" } else { "E" };
+        let ns = if self.lat_deg < 0.0 { "S" } else { "N" };
+        format!(
+            "Camera: globe, longitude {:.0}\u{b0} {ew}, latitude {:.1}\u{b0} {ns}",
+            self.lon_deg.abs(),
+            self.lat_deg.abs()
+        )
+    }
+
     /// The camera as JSON (project settings).
     pub fn to_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
@@ -380,6 +392,19 @@ mod tests {
         assert!(ctrl.tick(0.1));
         assert!(!ctrl.tick(0.3));
         assert_eq!(ctrl.camera, to);
+    }
+
+    #[test]
+    fn the_caption_names_the_point_under_the_view_centre() {
+        let c = GlobeCameraState {
+            lon_deg: -30.0,
+            lat_deg: 20.0,
+            ..GlobeCameraState::default()
+        };
+        assert_eq!(
+            c.caption(),
+            "Camera: globe, longitude 30\u{b0} W, latitude 20.0\u{b0} N"
+        );
     }
 
     #[test]

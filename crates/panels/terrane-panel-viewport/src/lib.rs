@@ -703,7 +703,12 @@ impl Panel for ViewportPanel {
 
         self.header_chips_ui(ui, cx.app, &f);
         self.compass_ui(ui, cx.app, &f);
-        overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
+        let camera_caption = if self.view.globe_shown() {
+            self.globe.camera.caption()
+        } else {
+            overlay::camera_caption(&self.ctrl.camera)
+        };
+        overlay::caption(ui, rect, &camera_caption, false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
         self.context_menu_ui(ui, &response, cx.app, &f);
@@ -1050,7 +1055,13 @@ impl ViewportPanel {
 
     /// The compass: a face picks a preset, the projection button toggles the projection.
     fn compass_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
-        match overlay::compass(ui, f.rect, &self.ctrl.camera) {
+        // On the globe no flat preset is current and north is up.
+        let compass = if self.view.globe_shown() {
+            overlay::compass_with(ui, f.rect, None, vec2(0.0, -1.0), self.projection())
+        } else {
+            overlay::compass(ui, f.rect, &self.ctrl.camera)
+        };
+        match compass {
             Some(CompassAction::Preset(p)) => {
                 self.act(&Action::CameraPreset(p.number()), f, app);
             }
@@ -1085,7 +1096,11 @@ impl ViewportPanel {
             rect,
             tool,
             self.tools.options(tool),
-            response.hovered() && !self.interacting && tool == Tool::Navigate,
+            (response.hovered() && !self.interacting).then_some(if self.view.globe_shown() {
+                options_bar::GLOBE_HINTS
+            } else {
+                options_bar::NAVIGATE_HINTS
+            }),
         );
         self.tools.after_bar(app);
         if bar.done {

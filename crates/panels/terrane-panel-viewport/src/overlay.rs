@@ -160,6 +160,24 @@ pub fn compass_rect(rect: Rect) -> Rect {
 /// with a north needle in the Top cell's corner, and an Ortho / Persp row. The current preset is
 /// selected.
 pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassAction> {
+    compass_with(
+        ui,
+        rect,
+        Preset::matching(cam),
+        north_on_screen(cam),
+        cam.projection,
+    )
+}
+
+/// The compass with the `current` preset selected, the north needle along `north` (unit,
+/// screen) and the `projection` selected in the Ortho / Persp row.
+pub fn compass_with(
+    ui: &mut Ui,
+    rect: Rect,
+    current: Option<Preset>,
+    north: egui::Vec2,
+    projection: Projection,
+) -> Option<CompassAction> {
     let t = tokens(ui.ctx());
     let area = compass_rect(rect);
     ui.painter().rect(
@@ -169,7 +187,6 @@ pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassActi
         Stroke::new(metrics::BORDER, t.separator),
         StrokeKind::Inside,
     );
-    let current = Preset::matching(cam);
     let mut action = None;
     let cell = |i: usize, j: usize| {
         Rect::from_min_size(
@@ -193,10 +210,8 @@ pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassActi
         .painter()
         .layout_no_wrap("Top".into(), TextRole::Caption.font(), t.text)
         .size();
-    ui.painter().line_segment(
-        needle(top, label, north_on_screen(cam)),
-        Stroke::new(2.0, t.error),
-    );
+    ui.painter()
+        .line_segment(needle(top, label, north), Stroke::new(2.0, t.error));
     // Projection row.
     let row = Rect::from_min_size(cell(3, 0).min, vec2(COMPASS_CELL * 3.0 + 8.0, COMPASS_CELL));
     let half = Rect::from_min_size(row.min, vec2(row.width() * 0.5 - 2.0, row.height()));
@@ -204,20 +219,10 @@ pub fn compass(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<CompassActi
         Pos2::new(half.max.x + 4.0, row.min.y),
         vec2(row.width() * 0.5 - 2.0, row.height()),
     );
-    if cell_button(
-        ui,
-        half,
-        "Ortho",
-        cam.projection == Projection::Orthographic,
-    ) {
+    if cell_button(ui, half, "Ortho", projection == Projection::Orthographic) {
         action = Some(CompassAction::Projection(Projection::Orthographic));
     }
-    if cell_button(
-        ui,
-        half2,
-        "Persp",
-        cam.projection == Projection::Perspective,
-    ) {
+    if cell_button(ui, half2, "Persp", projection == Projection::Perspective) {
         action = Some(CompassAction::Projection(Projection::Perspective));
     }
     action
