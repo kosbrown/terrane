@@ -23,6 +23,11 @@ pub const WATER_GREY: u8 = 210;
 pub const COAST_GREY: u8 = 130;
 /// Grey of the soft edge inside the coastline, sRGB.
 pub const GLOW_GREY: u8 = 96;
+/// Width and softness of the soft edge, px of a 1,024 px map (the reference land is back to
+/// its own grey 5 to 6 px inside the coastline at 2,000 px).
+pub const GLOW_WIDTH_PX: f64 = 0.4;
+/// Softness of the soft edge, px of a 1,024 px map.
+pub const GLOW_SOFTNESS_PX: f64 = 0.6;
 /// Grey of the rivers, sRGB.
 pub const RIVER_GREY: u8 = 142;
 
@@ -30,18 +35,23 @@ pub const RIVER_GREY: u8 = 142;
 pub const LAND_STOPS: [(f32, u8); 5] = [(0.0, 16), (0.3, 33), (0.5, 49), (0.7, 66), (1.0, 100)];
 /// Stops of the water clouds (position, sRGB grey).
 pub const WATER_STOPS: [(f32, u8); 5] =
-    [(0.0, 165), (0.3, 196), (0.5, 210), (0.7, 220), (1.0, 234)];
+    [(0.0, 150), (0.3, 192), (0.5, 210), (0.7, 221), (1.0, 236)];
 
 /// Period of the land mottle, as a share of the world width. With [`LAND_OCTAVES`] octaves of
 /// roughness [`LAND_ROUGHNESS`] the mottle has blotches at every size down to a pixel or two of
 /// a 2,000 px map (reference autocorrelation 0.66 at 2 px, 0.37 at 8 px, 0.17 at 32 px).
-pub const LAND_PERIOD: f64 = 0.075;
+pub const LAND_PERIOD: f64 = 0.1;
 /// Octaves of the land mottle.
 pub const LAND_OCTAVES: i64 = 8;
 /// Roughness of the land mottle.
 pub const LAND_ROUGHNESS: f64 = 0.85;
 /// Period of the water clouds, as a share of the world width.
-pub const WATER_PERIOD: f64 = 0.05;
+pub const WATER_PERIOD: f64 = 0.07;
+/// Octaves of the water clouds: the soft clouds with a fine grain of paper in them, as in
+/// the reference (with 4 octaves the water was smooth at the scale of a few pixels).
+pub const WATER_OCTAVES: i64 = 7;
+/// Roughness of the water clouds.
+pub const WATER_ROUGHNESS: f64 = 0.75;
 
 fn grey_ramp(stops: &[(f32, u8)]) -> terrane_core::graph::NodeDoc {
     let s: Vec<(f32, [u8; 3])> = stops.iter().map(|&(p, g)| (p, [g, g, g])).collect();
@@ -62,7 +72,7 @@ pub fn inverse_grey(i: &StyleInputs) -> StyleChain {
     let stone = c.add(grey_ramp(&LAND_STOPS), 1, 0, "Dark greys of the land.");
     c.wire(stone_noise, "height", stone, "value");
     let cloud_noise = c.add(
-        noise(WATER_PERIOD * world_w, 4, 0.45, 22),
+        noise(WATER_PERIOD * world_w, WATER_OCTAVES, WATER_ROUGHNESS, 22),
         0,
         1,
         "Soft noise for the clouds of the water.",
@@ -78,7 +88,16 @@ pub fn inverse_grey(i: &StyleInputs) -> StyleChain {
     );
     c.wire_port(i.water.port("water_type"), coast, "value");
     let glow = c.add(
-        edge_lines("outside", 2.2, 1.0, 1, 1.4, 1.6, 0.0, STANDING_WATER_LEVEL),
+        edge_lines(
+            "outside",
+            2.2,
+            1.0,
+            1,
+            GLOW_WIDTH_PX,
+            GLOW_SOFTNESS_PX,
+            0.0,
+            STANDING_WATER_LEVEL,
+        ),
         1,
         2,
         "A soft lighter edge on the land side of the coastline.",

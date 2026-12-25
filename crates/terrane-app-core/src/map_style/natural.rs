@@ -12,10 +12,13 @@
 //!    fine grey fBm in Soft Light for the grain.
 //! 3. Relief Shade with the Occlusion of the height: the strong relief shade, valleys darker.
 //! 4. Color Layers: one dark blue under the sea (Water Bodies `sea`), so the sea floor is
-//!    not shaded and has no land colour.
+//!    not shaded and has no land colour. The blue is darker in a band along the coast (Value
+//!    Lines, Mask edge on the sea side), so the shelf further out is the lightest sea.
 //! 5. Water Tint, presets Night Sea, Bright Lake and Clear: the depth-graded sea, the lakes
 //!    and the rivers in one pass.
-//! 6. Color Layers: the rivers (Water Bodies `streams`) as blue-green lines.
+//! 6. Color Layers: large soft dark patches on the open sea only (a large noise times a Band
+//!    Select on the water depth), as in the far sea of the reference.
+//! 7. Color Layers: the rivers (Water Bodies `streams`) as blue-green lines.
 //!
 //! The numbers come from the analysis of the owner's first reference picture
 //! (`docs/dev/map-styles/reference-analysis.md`, section 1) and were tuned on the demo
@@ -27,7 +30,9 @@ use terrane_core::graph::NodeDoc;
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::world::WorldInfo;
 
-use super::old_map::{BAND_SELECT_TYPE, RELIEF_SHADE_TYPE, color_layers, flat, layer, noise, ramp};
+use super::old_map::{
+    BAND_SELECT_TYPE, RELIEF_SHADE_TYPE, color_layers, edge_lines, flat, layer, noise, ramp,
+};
 use super::{StyleChain, StyleInputs};
 use crate::import::palette_map_node;
 
@@ -49,7 +54,7 @@ pub const SHADE_EXAGGERATION: f64 = 0.85;
 /// Strength of the relief shade (reference: shadow faces reach L* 7 to 13).
 pub const SHADE_STRENGTH: f64 = 0.97;
 /// Light of the faces turned away from the light: near black, as in the reference.
-pub const SHADE_AMBIENT: f64 = 0.02;
+pub const SHADE_AMBIENT: f64 = 0.035;
 /// How much lit faces get lighter (the bright yellow-green faces of the reference).
 pub const SHADE_HIGHLIGHT: f64 = 1.0;
 /// How much the occlusion darkens the valley floors.
@@ -57,8 +62,11 @@ pub const OCCLUSION_STRENGTH: f64 = 0.1;
 /// Occlusion radius as a share of the world width.
 pub const OCCLUSION_RADIUS_SHARE: f64 = 0.0244;
 
-/// Rock on slopes above this angle, degrees.
-pub const ROCK_SLOPE_DEG: f64 = 52.0;
+/// Rock on slopes above this angle, degrees (the scree and the dark woods follow it, 14 and
+/// 10 degrees lower: at 52 the gullies of eroded hills became rock with dark outlines).
+pub const ROCK_SLOPE_DEG: f64 = 53.0;
+/// Softness of the land classes: soft steps from grass to woods, scree and rock.
+pub const LAND_SOFTNESS: f64 = 0.55;
 /// Plants up to this share of the height range.
 pub const TREE_LINE: f64 = 0.85;
 /// The sand ends this share of the height range below the sea level.
@@ -67,11 +75,11 @@ pub const BEACH_BELOW_SEA: f64 = 0.01;
 /// Period of the dry ground patches, share of the world width.
 pub const DRY_PERIOD_SHARE: f64 = 0.0305;
 /// Dry ground where the patch noise (0 ... 1) is above this value.
-pub const DRY_THRESHOLD: f64 = 0.64;
+pub const DRY_THRESHOLD: f64 = 0.6;
 /// Dry ground colour, sRGB, and its opacity.
 pub const DRY_COLOR: [u8; 3] = [190, 174, 122];
 /// Opacity of the dry ground.
-pub const DRY_OPACITY: f64 = 0.5;
+pub const DRY_OPACITY: f64 = 0.45;
 
 /// Size of one tree cell, share of the world width (about 3 px at 2,000 px: the reference
 /// has a fine speckle of trees, not dots that one can count).
@@ -97,7 +105,7 @@ pub const GRAIN_OPACITY: f64 = 0.6;
 pub const GRAIN_GREYS: [u8; 2] = [137, 225];
 
 /// Colour of the sea floor, sRGB: the water makes it darker where it is deep.
-pub const SEA_FLOOR: [u8; 3] = [1, 33, 68];
+pub const SEA_FLOOR: [u8; 3] = [1, 40, 76];
 /// Water Tint clarity (1 / 1.4: the sea reaches its deep colour a little sooner than the
 /// preset alone).
 pub const SEA_CLARITY: f64 = 0.714;
@@ -105,12 +113,35 @@ pub const SEA_CLARITY: f64 = 0.714;
 pub const RIVER_COLOR: [u8; 3] = [82, 119, 120];
 /// Opacity of the rivers.
 pub const RIVER_OPACITY: f64 = 0.8;
+/// Width of the dark edge of the sea along the coast, px of a 1,024 px map (about 24 px at
+/// 2,000 px). The reference sea is darker in the first 16 px off the coast than over the
+/// shelf further out (L* 9.3 against 11.4).
+pub const COAST_DARK_PX: f64 = 12.0;
+/// Opacity of the dark edge of the sea at the coast (it fades to 0 at [`COAST_DARK_PX`]).
+pub const COAST_DARK_OPACITY: f64 = 0.6;
+/// Colour of the dark edge of the sea: the deep colour of Water Tint's Night Sea, sRGB.
+pub const COAST_DARK: [u8; 3] = [0, 14, 42];
+/// Period of the dark patches of the open sea, share of the world width (the reference sea
+/// has patches some hundreds of px wide at 2,000 px: autocorrelation 0.42 at 256 px, and its
+/// open sea is darker than the sea floor alone gives on a shallow world).
+pub const SEA_PATCH_PERIOD_SHARE: f64 = 0.25;
+/// Dark patches where their noise (0 ... 1) is above this value.
+pub const SEA_PATCH_THRESHOLD: f64 = 0.4;
+/// Opacity of the dark patches of the sea (in the colour of [`COAST_DARK`]).
+pub const SEA_PATCH_OPACITY: f64 = 0.6;
+/// The patches start at this water depth, as a share of the depth from the sea level to the
+/// bottom of the height range, and are at full strength [`SEA_PATCH_FALLOFF`] deeper: so the
+/// shelf keeps its light blue and only the open sea gets dark patches.
+pub const SEA_PATCH_DEPTH: f64 = 0.3;
+/// Depth over which the patches fade in, the same share.
+pub const SEA_PATCH_FALLOFF: f64 = 0.06;
 
 /// Seeds of the noises.
 const DRY_SEED: u64 = 7;
 const TREE_SEED: u64 = 13;
 const WOOD_SEED: u64 = 17;
 const GRAIN_SEED: u64 = 3;
+const SEA_PATCH_SEED: u64 = 29;
 
 /// The Natural recipe.
 pub fn natural(i: &StyleInputs) -> StyleChain {
@@ -231,6 +262,41 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
 
     let floor = c.add(flat(SEA_FLOOR), 5, 1, "One dark blue for the sea floor.");
     c.wire_port(i.height.clone(), floor, "value");
+    // The sea is darker along the coast than over the shelf. The dark edge goes on the floor
+    // colour before the Sea floor layer, so it stays off the land; the Water Tint mixes to
+    // the same colour, so darker floor here gives the same result as a darker sea after it.
+    let coast_edge = c.add(
+        edge_lines(
+            "inside",
+            0.0,
+            1.0,
+            1,
+            COAST_DARK_PX,
+            COAST_DARK_PX,
+            0.0,
+            0.5,
+        ),
+        5,
+        2,
+        "A band along the coast on the sea side, dark at the coast and fading out.",
+    );
+    c.wire_port(i.water.port("sea"), coast_edge, "mask");
+    let coast_dark = c.add(
+        flat(COAST_DARK),
+        5,
+        3,
+        "The dark blue of the sea at the coast.",
+    );
+    c.wire_port(i.height.clone(), coast_dark, "value");
+    let dark_floor = c.add(
+        color_layers(vec![layer("normal", COAST_DARK_OPACITY, true)]),
+        6,
+        1,
+        "Makes the sea floor darker near the coast.",
+    );
+    c.wire(floor, "color", dark_floor, "base");
+    c.wire_slot(coast_dark, "color", dark_floor, "layers", 0);
+    c.wire_slot(coast_edge, "lines", dark_floor, "layer_masks", 0);
     let sea_floor = c.add(
         color_layers(vec![layer("normal", 1.0, true)]),
         6,
@@ -238,7 +304,7 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
         "Puts the dark blue under the sea.",
     );
     c.wire(shade, "color", sea_floor, "base");
-    c.wire_slot(floor, "color", sea_floor, "layers", 0);
+    c.wire_slot(dark_floor, "color", sea_floor, "layers", 0);
     c.wire_port_slot(i.water.port("sea"), sea_floor, "layer_masks", 0);
 
     let wet = c.add(
@@ -251,6 +317,57 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
     c.wire_port(i.water.port("water_depth"), wet, "water_depth");
     c.wire_port(i.water.port("water_type"), wet, "water_type");
 
+    // Large soft patches of darker water in the open sea (not on the shelf).
+    let sea_depth = sea_depth_m(&i.world);
+    let patch_noise = c.add(
+        unit_noise(noise(
+            SEA_PATCH_PERIOD_SHARE * width,
+            4,
+            0.5,
+            SEA_PATCH_SEED,
+        )),
+        6,
+        3,
+        "Large noise for the dark patches of the open sea.",
+    );
+    let open_sea = c.add(
+        band(
+            SEA_PATCH_DEPTH * sea_depth,
+            1.0e9,
+            SEA_PATCH_FALLOFF * sea_depth,
+        ),
+        7,
+        4,
+        "The open sea: deep water only.",
+    );
+    c.wire_port(i.water.port("water_depth"), open_sea, "height");
+    let open_noise = c.add(
+        field_math("multiply"),
+        7,
+        3,
+        "The noise in the open sea only.",
+    );
+    c.wire(patch_noise, "height", open_noise, "a");
+    c.wire(open_sea, "mask", open_noise, "b");
+    let patches = c.add(
+        band(SEA_PATCH_THRESHOLD, 50.0, 0.3),
+        8,
+        3,
+        "Dark patches in the open sea.",
+    );
+    c.wire(open_noise, "height", patches, "height");
+    let patch_colour = c.add(flat(COAST_DARK), 8, 4, "The dark blue of the patches.");
+    c.wire_port(i.height.clone(), patch_colour, "value");
+    let patched = c.add(
+        color_layers(vec![layer("normal", SEA_PATCH_OPACITY, true)]),
+        8,
+        1,
+        "Lays the dark patches on the open sea.",
+    );
+    c.wire(wet, "color", patched, "base");
+    c.wire_slot(patch_colour, "color", patched, "layers", 0);
+    c.wire_slot(patches, "mask", patched, "layer_masks", 0);
+
     let river = c.add(flat(RIVER_COLOR), 7, 1, "The colour of the rivers.");
     c.wire_port(i.height.clone(), river, "value");
     let rivers = c.add(
@@ -259,7 +376,7 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
         0,
         "Draws the rivers as quiet blue-green lines.",
     );
-    c.wire(wet, "color", rivers, "base");
+    c.wire(patched, "color", rivers, "base");
     c.wire_slot(river, "color", rivers, "layers", 0);
     c.wire_port_slot(i.water.port("streams"), rivers, "layer_masks", 0);
     c.set_out(rivers, "color");
@@ -334,6 +451,11 @@ pub fn beach_share(world: &WorldInfo) -> f64 {
     ((world.sea_level as f64 - lo) / (hi - lo) - BEACH_BELOW_SEA).clamp(0.0, 1.0)
 }
 
+/// Depth from the sea level to the bottom of the world's height range, metres (at least 1).
+pub fn sea_depth_m(world: &WorldInfo) -> f64 {
+    (world.sea_level as f64 - world.height_range.0 as f64).max(1.0)
+}
+
 /// Palette Map in Natural mode with the land palette over the world's height range.
 fn land_colours(beach: f64) -> NodeDoc {
     let mut n = palette_map_node();
@@ -346,7 +468,7 @@ fn land_colours(beach: f64) -> NodeDoc {
     p.set("tree_line", ParamValue::Float(TREE_LINE));
     p.set("snow_line", ParamValue::Float(0.99));
     p.set("beach", ParamValue::Float(beach));
-    p.set("softness", ParamValue::Float(0.3));
+    p.set("softness", ParamValue::Float(LAND_SOFTNESS));
     n
 }
 
@@ -385,7 +507,7 @@ fn water_tint() -> NodeDoc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map_style::{StyleFrom, WaterPorts};
+    use crate::map_style::{StyleFrom, StyleWire, WaterPorts};
     use glam::DVec2;
     use terrane_core::graph::{NodeId, PortRef};
     use terrane_core::region::DRect;
@@ -460,8 +582,8 @@ mod tests {
                 }
             }
         }
-        // Dry patches, tree cells, woods, grain and occlusion.
-        assert_eq!(sized, 5);
+        // Dry patches, tree cells, woods, grain, occlusion and the patches of the sea.
+        assert_eq!(sized, 6);
     }
 
     #[test]
@@ -504,6 +626,111 @@ mod tests {
             tint.params.get("lake"),
             Some(&ParamValue::Enum("bright_lake".into()))
         );
+    }
+
+    /// The dark patches of the open sea: a Band Select on the water depth that starts at
+    /// [`SEA_PATCH_DEPTH`] of the sea depth of the world (the shelf keeps its light blue),
+    /// times a large noise, laid after the Water Tint and before the rivers.
+    #[test]
+    fn the_sea_patches_are_only_in_deep_water() {
+        let mut i = inputs(8192.0);
+        i.world.height_range = (-800.0, 1600.0);
+        i.world.sea_level = 0.0;
+        let c = natural(&i);
+        let (deep, n) = c
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(k, _)| {
+                c.wires.iter().any(|w| {
+                    w.to == *k
+                        && matches!(&w.from, StyleFrom::Port(r) if r.port == "water_depth")
+                        && c.nodes[*k].type_id == BAND_SELECT_TYPE
+                })
+            })
+            .expect("band on the water depth");
+        assert!((float(n, "low") - SEA_PATCH_DEPTH * 800.0).abs() < 1e-9);
+        assert!((float(n, "falloff") - SEA_PATCH_FALLOFF * 800.0).abs() < 1e-9);
+        assert_eq!(sea_depth_m(&i.world), 800.0);
+        // deep -> multiply -> band -> mask of a layer on the tinted colour.
+        let next = |from: usize| -> Vec<&StyleWire> {
+            c.wires
+                .iter()
+                .filter(|w| matches!(w.from, StyleFrom::Node(f, _) if f == from))
+                .collect()
+        };
+        let mul = next(deep)[0].to;
+        assert_eq!(c.nodes[mul].type_id, FIELD_MATH_TYPE);
+        let area = next(mul)[0].to;
+        let layer_wire = next(area)[0];
+        assert_eq!(layer_wire.input, "layer_masks");
+        let patched = layer_wire.to;
+        let tint = c
+            .nodes
+            .iter()
+            .position(|n| n.type_id == WATER_TINT_TYPE)
+            .expect("water tint");
+        assert!(c.wires.iter().any(|w| w.to == patched
+            && w.input == "base"
+            && matches!(w.from, StyleFrom::Node(f, _) if f == tint)));
+        assert!(
+            next(patched)
+                .iter()
+                .any(|w| w.to == c.out.0 && w.input == "base")
+        );
+    }
+
+    /// The dark band of the sea along the coast: Value Lines on the sea side of the `sea`
+    /// mask, fading out at [`COAST_DARK_PX`], laid on the floor colour only (not on the
+    /// shaded land), which then goes under the sea.
+    #[test]
+    fn the_coast_band_darkens_only_the_sea_floor() {
+        let c = natural(&inputs(8192.0));
+        let (k, edge) = c
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(_, n)| n.type_id == super::super::old_map::VALUE_LINES_TYPE)
+            .expect("value lines");
+        assert_eq!(
+            edge.params.get("side"),
+            Some(&ParamValue::Enum("inside".into()))
+        );
+        assert_eq!(float(edge, "first"), 0.0);
+        // Width = softness: the band fades in a straight line from the coast to its end.
+        assert_eq!(float(edge, "width"), COAST_DARK_PX);
+        assert_eq!(float(edge, "softness"), COAST_DARK_PX);
+        assert!(c.wires.iter().any(|w| w.to == k
+            && w.input == "mask"
+            && matches!(&w.from, StyleFrom::Port(r) if r.port == "sea")));
+        let into = |from: usize| -> Vec<&StyleWire> {
+            c.wires
+                .iter()
+                .filter(|w| matches!(w.from, StyleFrom::Node(f, _) if f == from))
+                .collect()
+        };
+        let users = into(k);
+        assert_eq!(users.len(), 1);
+        let dark_floor = users[0].to;
+        assert_eq!(users[0].input, "layer_masks");
+        // Its base is the flat floor colour, and its result is a layer under the sea mask.
+        let base = c
+            .wires
+            .iter()
+            .find(|w| w.to == dark_floor && w.input == "base")
+            .expect("base");
+        let StyleFrom::Node(floor, _) = base.from else {
+            panic!("the base is a node of the recipe")
+        };
+        assert_ne!(c.nodes[floor].type_id, RELIEF_SHADE_TYPE);
+        let next = into(dark_floor);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].input, "layers");
+        assert!(c.wires.iter().any(|w| w.to == next[0].to
+            && w.input == "layer_masks"
+            && matches!(&w.from, StyleFrom::Port(r) if r.port == "sea")));
+        // A part of the floor colour stays: the band darkens, it does not paint.
+        const { assert!(COAST_DARK_OPACITY > 0.0 && COAST_DARK_OPACITY < 1.0) };
     }
 
     /// Writes the Natural style applied to a generated Island document (the one-click
