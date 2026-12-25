@@ -140,26 +140,115 @@ What was built and when. This file is generated from the git history by `tools/d
 | HL24 | Example graph per node, rendered into the docs | Built | 2026-12-23 13:24 |
 | HL25 | USD scene export | Built | 2026-12-23 11:35 |
 
+## Milestone M5: end phase
+
+11 of 11 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| N21a | Climate kernel (port of the Tempestarium model) | Built | 2026-12-24 11:19 |
+| N21b | Pack climate (Climate and Weather State nodes) | Built | 2026-12-24 13:16 |
+| N21c | Climate: ocean currents and tides (optional) | Built | 2026-12-24 14:25 |
+| GP7 | GPU kernels, second set (erosion tile phase, snow, sand) | Built | 2026-12-24 23:34 |
+| GP8 | GPU light bake and sun shadow | Built | 2026-12-24 19:52 |
+| HL23 | Droplets with discharge and momentum maps | Built | 2026-12-24 17:25 |
+| HL26 | Terrain Resynthesis node (quilting) | Built | 2026-12-24 20:17 |
+| HL27 | Strata per block in Rock Layers | Built | 2026-12-24 11:29 |
+| HL29 | Road Network node | Built | 2026-12-24 12:00 |
+| HL30 | Water Flow node (shallow water, virtual pipes) | Built | 2026-12-24 14:02 |
+| HL31 | Live link to Blender | Built | 2026-12-24 21:28 |
+
 ## Log
 
 
 ### 2026-12-25
 
+- **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
+  - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
+- **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
+  - The merge kept the PLAN.md text of PR #19 (flat water at one level, set_water with WaterInput) but planMarkdown in plan.json still had the old text. planMarkdown is now identical to PLAN.md again.
+- **14:52** `5da3a56` M5: rustfmt of the explainer status count (1 files)
+- **14:52** `9f783fe` M5 merge: Node guide pages for the climate pack and the M5 nodes (5 files)
+  - The Node guide of main (PR #21) reads the tips of each node from docs/nodes/<pack>.md and checks that every registered node has a section with good tips and an example. The M5 nodes had no tips and the climate page was not in the list. Add climate.md to the guide pages (21 pages, 21 packs in the search) and tips for Climate, Weather State, Terrain Resynthesis, Road Network and Water Flow.
+- **14:30** `a6a9d27` Merge origin/main (PRs #19 to #21) into the M5 branch (15 files)
+  - Main adds the sea fix (#19), the Generate heightmap kinds (#20) and the guide lessons 4 and 5 with graph hints and the Node guide (#21). Conflicts resolved by keeping both sides: crates/terrane-nodes/tests/names.rs (the M5 OPTION_TARGETS and the Guide 2 and Generate heightmap kinds targets), docs/names.md (the four approved M5 rows and the approved Guide 2 node guide row), docs/nodes/form3d.md, ro
+- **14:28** `70590a2` M5: the owner approved the names (11 files)
+  - The owner approved the four M5 name rows on 2026-12-25 ("approved"): Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender. docs/names.md: the rows read approved. README, PLAN.md, plan.json (planMarkdown in sync; milestone M5 done, PR #22; M5 packages done), features.toml (the eight M5 rows are proved), the M5 report (Markdown, HTML, standalone HTML) and DE
+- **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
+  - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
+  - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
+  - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
+- **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
+  - Guide: build a terrain from scratch, Node Guide, suggestions
+- **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
+- **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
+  - Generate heightmap: six new kinds
+- **08:30** `f625415` M5 final: fix card_preview goldens for the 3 px wider inspector (4 files)
+  - The inspector of Palette Map is 3 px wider after the M5 inspector width fixes (d8e7a25, 8675ef7), so the graph editor is 1053 px, not 1056 px, and the size check of the four editor goldens failed in tiers A and B. The pixels of the editor are the same (0.27 to 0.31 % differ, rule 1 %). Blessed again; the script passes in both tiers.
 - **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
+- **07:56** `622ffb9` Merge remote-tracking branch 'origin/main' into claude/gen-kinds (0 files)
+- **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
+- **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
+  - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
+- **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
+  - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
+- **02:35** `ac05a06` M5 verify app: new_template goldens list the fourteenth template (5 files)
+  - Island with climate (N21b) adds a tile to the Templates tab ('14 of 14 available'), so templates_light failed in tiers A and B (2.4 % of pixels). The Templates-tab goldens are re-blessed after looking at them (the editor and viewport goldens are unchanged), the caption says fourteen, and the script asserts the Island with climate tile.
+- **01:48** `8675ef7` M5 verify app: output captions do not break a word in the middle (2 files)
+  - Climate's 'Temperature' and Weather State's 'Precipitation' are wider than the 56 px thumbnail, so their captions read 'Temperatu re'. A caption is now at least as wide as its widest word, and the inspector gives every output cell of a node the width of its longest caption word (nodes with short labels keep 60 px cells).
+- **01:48** `d8e7a25` M5 verify app: slider value fields with ' mm' or ' %' no longer widen the inspector (1 files)
+  - The value field width was measured all in the monospace font, but the drag value draws its unit in the button font and adds about 1.3 points. Climate (Full rain 2000 mm) and Terrain Resynthesis (100.0 %) made the inspector grow every frame past the window edge (real_packs test: pane ends at x 1606 and 1601). The estimate now takes the wider of both measures plus 2 points; the unit test uses the ap
+- **01:44** `aac1460` M5 verify determinism: 1, 2, 4 and 7 threads and tiled builds of the M5 nodes (5 files)
+  - New test crates/terrane-nodes/tests/m5_determinism.rs: Hydraulic Erosion with Discharge and momentum at the most river rounds, Rock Layers per block (all outputs), Terrain Resynthesis with and without Smooth Joins, and Water Flow give the same bits at 1, 2, 4 and 7 threads, and 3 x 3 tiles (aligned and offset regions) give the bits of the whole. The ignored test tiled_builds_at_2048 makes 2048 px 
+- **01:44** `a84d53b` M5 verify determinism: world field covers footprints past the world edge (2 files)
+  - In tiled mode a wide Pull footprint reads its input from a world field. The field held only the world, so a footprint that reached past the world edge got clamped values, while the direct request evaluates the input there. Rock Layers (keep scale on the LOD path) at a forced-tiled 2048 build differed from direct at 2.4M pixels, up to 0.61 m, in a band along the world edges (docs/dev/m5/verify-det-
+- **01:44** `2a234ef` M5 verify app: Water Flow solves at S 256 by default (2 files)
+  - The documented default S of 256 was never used: the engine takes S from the build or preview setting when sim_res is 0, so the example ran at S 512 in the app preview and did not finish in 20 minutes (S 1024 in a Draft 1K build). Water Flow's own sim_res param now defaults to 256; 0 still follows the build setting. A test checks S 256 in a preview and in builds at 1024 and 4096.
 - **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
   - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
 - **01:43** `aacbeac` Guide 2 review: lesson spotlights on the port to drag from, the kinds list text (4 files)
   - Lesson 4 steps natural-colors and water-depth pointed at the input of the new node (Flow of Palette Map, Water depth of Water Tint), but the card says "Drag from Flow of Hydraulic Erosion": in a long chain the source was out of view and the spotlight did not show where to start. The target and Look for are now the output to drag from. Lesson 5 step kinds: the legend shows the main kinds only, so "
+- **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
+  - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
+- **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)
+  - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
+- **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
+  - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
+- **01:34** `11776a0` M5 verify conformance: Climate rule 6 passes with the file-write check (1 files)
+- **01:21** `0822d9f` M5 verify security: live-link hello deadline and connection-file link check (2 files)
+  - The hello line now has one deadline for the whole line, so a client that sends one byte at a time cannot hold the accept thread. The connection file's temporary file is created new and never follows a prepared symbolic link. New tests for oversize and binary hellos, mapped and link-local addresses and the computer's own network address.
+- **01:15** `1f5e78f` M5 verify app: Road Network shows no second width column (1 files)
+  - Drawn towns declared a per-knot attribute 'width' that the node never reads (the town size is the knot's own Width). The inspector showed it as an extra, always-zero 'width' column next to Width. A test checks the param has no per-knot attribute.
+- **01:05** `b0e57e1` M5 verify climate: 200 km model width for small worlds, ERA5 attribution in help and docs (6 files)
+  - On worlds much smaller than 200 km the slope terms of the Tempestarium port ran away on steep terrain (yearly means of 23.6 degC on the default 16.4 km world, 33.6 degC at 2 km). The nodes now run the model at a map width of at least 200 km, the Tempestarium minimum; larger worlds keep their bits. Regression test a_small_rough_world_keeps_a_plausible_climate. The ERA5 attribution is now in the nod
+- **00:56** `9df7b6f` M5 verify conformance: Water Flow docs name the implicit friction (2 files)
+  - Handoff note: the measured numbers and figures before the friction fix are stale.
+- **00:55** `b460f5a` M5 verify conformance: xtask checks the climate crates (1 files)
+  - terrane-climate and terrane-nodes-climate were missing from must_be_wgpu_free and from the clippy.toml copy check (reported by N21a, N21b and N21c).
+- **00:55** `13b2a6d` M5 verify conformance: rule-6 child timeout can be raised by TERRANE_RULE6_TIMEOUT_S (3 files)
+  - The Climate node's rule-6 child replays about 33 model years (about 6 min), longer than the fixed CHILD_TIMEOUT of 300 s, so the file-write part of rule 6 could not finish (N21b unmet item). The default stays 300 s.
+- **00:54** `fe858d1` M5 verify conformance: Water Flow friction is implicit, with a structural rule-4 test (1 files)
+  - The friction step divided by 1 + dt g n^2 |u*| / h^(4/3) with the predicted velocity u*, which already holds dt g S. So the friction grew with the time step: on a coarse grid (steps of about 20 s) thin sheet flow was up to 27 times slower than Manning's velocity, and the deepest stream at S 64 was 0.06 m against 0.28 m at S 128. The step now solves v (1 + a |v|) = u* (Manning's velocity in the ste
+- **00:37** `5086359` M5 verify gpu: bench host work and CPU timing use the same thread count (2 files)
+  - terrane gpu bench gave the GPU kernels' host work (GpuCtx::cpu) a pool of all cores, while GP2's calibration timed the CPU node with the app's Auto count (cores - 1). For the GP7 and GP8 kernels most of the job is host work (droplets, level set-up, coarse sweep), so a kernel looked up to cores/(cores-1) faster than in the app and Auto after benchmark could choose it. The bench pool now uses Calibr
+- **00:36** `d98aecc` M5 verify security: live-link add-on refuses a bad port in the connection file (2 files)
+  - A port out of range or not all digits made socket.connect raise OverflowError, which escaped LinkError and broke the add-on's timer. local_tcp_address now checks the port; the tests add mapped, unspecified, link-local and bad-port addresses.
 - **00:06** `e5d7f3a` Guide 2 review: the Output warning says which Write to click (1 files)
   - Desert walk-through: Noise, Wind Sand, Palette Map, then the chip Add next: Output on Palette Map. The chip wires Color into the new Output, but Write stays Height, so the inspector shows "Output writes Height but nothing is connected there." and a beginner does not know the fix. When another input of the Output has a wire, the warning now ends "Below Write in the inspector, click Color." (the wor
 
 ### 2026-12-24
 
+- **23:50** `8228330` M5 verify conformance: name rows of HL23 and HL31 get their targets (1 files)
+  - The names test proposed_option_rows_have_a_target failed: the proposed rows 'Hydraulic Erosion droplet options (new)' and 'Live link to Blender (new)' had no OPTION_TARGETS entry.
 - **23:47** `b3a1d6d` Guide 2 review: the Node guide list uses the headings of the Nodes tab (1 files)
   - The Node guide grouped its list by pack id (AEOLIAN, BASIC, DATAMAPS, FORM3D) and its page caption read "basic · basic · basic.noise". A new user sees other words than in the Nodes tab, where the same nodes are under Landform, Erosion, Water, Wind and snow and so on. The list now groups the found nodes with the sidebar's library::groups (same headings, same order), and the caption is "<heading> · 
 - **23:43** `cb511f2` Guide 2 review: the Add next chips never cover another card (2 files)
   - In lesson 5 step 7 (Use a mask) the Slope card dropped below the Landform had its chip row over the Thermal Erosion card, on the spotlighted Area input: a drag to Area would have hit the chip Add next: Thermal Erosion and added a second Thermal Erosion. chip_anchor now takes the width of the row (chip_row_width) and the screen rects of the other cards: a place under or above the card where the row
+- **23:34** `b64c1ad` M5 GP7: GPU kernels of the erosion tile phase, snow and sand (23 files)
+  - Hydraulic Erosion and Cut Deepen run their Jacobi loops (incision, relaxation) on the GPU through a new additive tile-phase offload hook (node contract row 17); droplets stay on the CPU. Snow Cover and Wind Sand mirror the tile phase (B-spline copy, layered relaxation, slip faces, ripples). Rule 12 passes on lavapipe (quick and full tier); drainage outputs bit-equal; stream overlap 0.995+; volume 
 - **23:33** `0ac9cbd` Guide 2 verify: wire and view steps pass when the work is already done (3 files)
   - A step that waits for a wire (edge_added) or a view (node_viewed) needs a change after the step starts. A user who makes the next wire early (both Layer Stack wires in step 8), or views a node before the step asks, then waits on a step that can never pass, and Do it for me only adds a second wire. Every wire step of lessons 4 and 5 now has a skip_if with the same wires (and values), and so do View
 - **23:28** `60720e7` Guide 2 review: Wind Sand in the common chains (1 files)
@@ -168,37 +257,74 @@ What was built and when. This file is generated from the git history by `tools/d
   - From the beginner walk through lesson 4 in the app (tier B). A wire dropped to the right of a card put the new card half under the inspector, with its Height output out of reach; the next step's drag then hit the inspector instead. Quick-add now pans the view so the head of the new card (title and first port rows) is in view; only the head, so a tall card near the bottom does not push the cards ab
 - **22:36** `96d63c8` Guide 2 lessons: lesson 4 uses Layer Stack (many wires into one input) (16 files)
   - Lesson 4 (from-scratch) now combines Landform and Noise with a Layer Stack instead of Field Math: step 7 adds a Layer Stack, steps 8 and 9 drag both Height outputs into the one Layers input (one input can take many wires; each wire is one more layer), step 10 views the stack and names the blend mode of each layer (Add is the default). Later steps take Height from the Layer Stack. Still 24 steps, 1
-- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
-  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
-- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
-  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
-- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
-  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
-- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
-  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
-- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
-  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
-- **12:11** `cd0c786` Guide 2: design (1 files)
-- **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
-  - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
-- **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)
-  - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
-- **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
-  - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
-
-### 2026-12-24
-
 - **22:22** `7ef0a81` Gen kinds look 1: Uniform cross-fade join, mountains and steady land share on the map kinds (4 files)
   - Uniform's Best cut left streaks and smears in the border band; it is now a cross-fade. World map and Equirectangular had no mountains (Remap raw top at the full height) and a land share that moved with the seed (Equirectangular 25 to 49 %); they now have a raw top, a smaller period and recalibrated coasts. New tests for each defect and an ignored dump test for the look rounds.
+- **21:28** `e492054` M5 HL31: Live link to Blender (25 files)
+  - Watched-folder export (temp file and rename, manifest last), a local socket on 127.0.0.1 or a Unix socket with a per-session token (non-local addresses and wrong tokens refused), File > Live link to Blender..., and the Blender add-on in tools/blender-addon with its manual check.
 - **21:10** `17f9b5f` Gen kinds: names, guide, README and UI scripts (6 files)
   - docs/names.md: new row "Generate heightmap kinds (new)", proposed (owner approval): the six labels and ids (World map has the id world; the label is not World, which the app uses for the world settings), their captions, the node notes, the aspect note and the probe keys tiles and aspect_note; and the change of the approved Kind control to a grid of tiles. names.rs lists the row as app labels (no n
 - **20:56** `3221b3b` Gen kinds: kind grid in the Generate heightmap sheet (2 files)
   - Eleven kinds do not fit a segmented control: the Kind row is a grid of kit Thumbnails in four columns, in GenKind::ALL order (Tab reaches each tile, Space or a click picks it, the selected one has the accent border, the description is the hover text and stays the caption under the grid). The tile pictures are each kind's chain on its default world, made once per app session on a worker, one at a t
 - **20:56** `6a10a97` Gen kinds: six new kinds in the generator core (5 files)
   - Owner request: "add to the heightmap generator the next types: uniform, continent, archipelago, atoll, world, equirectangular" (design docs/dev/gen-kinds/design.md). GenKind gets Uniform, Continent, Archipelago, Atoll, World (label World map) and Equirectangular after Island; the five M4 kinds keep their places, ids, chains and values (old_kinds_are_bit_equal_to_m4 passes). Every chain uses existi
+- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
+  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
+- **20:17** `d1292ea` M5 HL26: Terrain Resynthesis node (quilting) (13 files)
+  - New shared kernel terrane_core::ops::quilt (Efros and Freeman 2001 image quilting with minimum-error cut; Smooth Joins: per-band harmonic membranes per patch and per strip, two-band joins) and the Global node form3d.terrain_resynthesis (Guerin et al. 2016): layout at S, copy of the fine source at every level and tile. Stable hashed pick, no continuation of a neighbour's source, correction pyramid 
+- **19:52** `cd27935` M5 GP8: GPU light bake and sun shadow (9 files)
+  - Sun Shadow as a per-sample march toward the sun over the max pyramid with the coarse seed; Light Bake (sky with bent normal on the GP5 horizon kernel, sun march, one or two bounces) with combined the exact sum of the passes. Rule 12 (full tier) and rule 3b pass on lavapipe within 4/255; wall shadow within 1 px.
+- **19:51** `807fa85` M5 N21c: handoff note re-check (1 files)
+  - Tests, clippy and rustfmt re-run at the current head; all pass.
+- **20:24** `929d842` Merge: Viewport: flat sea and lake surfaces (#19) (0 files)
+  - Viewport: flat sea and lake surfaces
+- **19:21** `f061f6d` M5 N21b: Climate conformance in four groups of rules (2 files)
+  - The Climate conformance (about 500 model years) runs as four ignored tests, one per group of rules, so each fits in one process and they can run side by side. All rules pass except the file part of rule 6, which needs longer than the fixed 300 s child timeout of the harness (handoff note). Handoff note: results, template, known issues.
+- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
+  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
+- **18:47** `56eaa38` M5 HL23: handoff note test results (1 files)
+  - Conformance results at the most river rounds and for the default node.
+- **17:25** `8a4bf40` M5 HL23: Droplets with discharge and momentum maps (13 files)
+  - Hydraulic Erosion option Droplet flow (Independent default, old bits kept; Discharge and momentum): persistent discharge and momentum maps over batched Jacobi rounds, seeded by the solve's flow; river rounds capped at 5 by the 512 px halo bound; fixture, golden with measured bed width, docs, handoff.
+- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
+  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
+- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
+  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
+- **16:59** `9a4a69e` M5 N21b: Island with climate, a mountain island with a ragged coast (5 files)
+  - The landform of the template gets irregularity, warp and detail at the scale of a 200 km world (the old round isle read as a flat disc). New thumbnail; full render in docs/dev/m5.
+- **16:38** `708711d` Viewport water verify: a low sea over a deep floor is one level, less job memory (3 files)
+  - The test for sloping water compared the surfaces of two wet neighbours to a few f32 steps of the surface. The depth of a sea (level minus ground, in f32) has the f32 step of the depth, so a sea a few metres above zero over a floor some hundred metres deep had texels of sloping water, drawn at the mesh height plus the depth: the old bumps. The step is now that of the larger of the surface and the d
+- **14:25** `42dfdab` M5 N21c: ocean currents, sea temperature and tides (18 files)
+  - Port of the ocean part of the Tempestarium model as an option of the climate kernel: tide solver (M2, K1; S2, N2, O1 by ratios), tidal range, form factor, tidal mixing, deep currents, wind drift on an open-ocean ring, longshore current, storm surge, lakes (set-up, seiche), sea temperature transport, seasonal ocean means. Without the ocean the N21a bits stay. Agrees with the JS model on four cases 
+- **14:22** `b5bfb87` Viewport water verify: rivers stand on the terrain again far from the camera (7 files)
+  - The flat-water fix drew all water at its surface height and cut it with the sampled terrain. Far from the camera the mesh and the sampled terrain are averages over a valley, higher than a narrow river on its floor, so the river did not show (far view: 23 water pixels instead of 186). A wet texel whose surface differs from a wet neighbour is now sloping water: it holds its depth, a second flag bit 
+- **14:04** `3aa7ac5` M5 HL30: handoff note test counts (1 files)
+- **14:02** `68dd181` M5 HL30: Water Flow node (virtual pipes) (10 files)
+  - New node water.water_flow: time-stepped shallow water at S with virtual pipes on a staggered grid (Mei et al. 2007, Bates et al. 2010 face depth, Stelling and Duinmeijer 2003 advection, Manning friction), rain, infiltration, sea and open edges. Volume kept to 1e-16 relative, dam break against Ritter, same bits at 1-7 threads, conformance quick and full tier pass. Docs, example, handoff note and fi
+- **13:26** `cdbf09b` M5 N21b: handoff note, conformance status (1 files)
+  - Record that the Climate conformance run did not finish.
+- **13:16** `2f3d4ca` Docs: sea-flat proof (before and after sheet, numbers) (20 files)
+  - docs/dev/m4/sea-flat/: before-after.png (oblique views at exaggeration 1 and 3, coast close-ups, error maps, measured surface error), the single images, the golden comparisons and a README with the cause, the fix and the numbers.
+- **13:16** `4cc33af` Viewport goldens: re-bless water_persp and water_iso (flat water) (2 files)
+  - Only coast pixels change (728 and 778 pixels): the coast is now cut by the true terrain. Compared before and after in docs/dev/m4/sea-flat/golden-v2_water_*.png.
+- **13:16** `9b5768b` Viewport: draw flat water bodies at one level (sea and lakes) (10 files)
+  - The water image holds the surface height (ground plus depth, computed on the CPU at the depth's pixels) instead of the depth. Vertices take the surface height, so a sea or a flooded lake is flat at every LOD. A downsampled texel takes the mean surface of its wet pixels; dry texels take the surface of the nearest wet texel. The fragment depth is the surface minus the sampled terrain height, so the 
+- **13:16** `8efd566` M5 N21b: Climate and Weather State nodes (31 files)
+  - New pack climate (crate terrane-nodes-climate): Climate (one model year of the N21a kernel, seasonal or yearly rain, snow, temperature, wind, humidity, clouds, rain and snowfall masks, a colour map) and Weather State (one moment after two model days). Global with a fixed climate grid sampled by a cubic B-spline per world pixel, seam-free and thread-free. Height pass-through, 200 km notice, docs pa
+- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
+  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
+- **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)
+  - New node route.road_network (Vector, context height): grows roads between towns in gravity order, skips links within the detour limit, A* with road reuse (Molinero and Hernando 2020; Galin et al. 2010, 2011). Example graph, docs, images, handoff.
+- **11:29** `9a2b55b` M5 HL27: Strata per block in Rock Layers (5 files)
+  - Rock Layers gets the option Per block: Voronoi blocks with their own hashed strata offset and tilt, hardness blended across block edges. Default bit-equal (hash test); volume and rule 4 tests in both modes; docs and image.
+- **11:19** `56ddb48` M5 N21a: climate kernel, port of the Tempestarium model (37 files)
+  - New crate terrane-climate: headless Rust port of the Tempestarium weather model (grid 100-400, 30-min steps, ERA5 tables by latitude, one-year run with four seasonal means). Seasonal means match the JS model within 2.8e-4 on 4 cases; same bits for 1, 2, 4 and 7 threads.
+- **10:49** `9d4b754` Docs: status report verify fixes (2 files)
+- **10:46** `c6860ad` Docs: status report, M4 closed (2 files)
+- **10:45** `2081c84` Docs: M4 closing PR #18 in plan, README and devlog (6 files)
 - **11:43** `995faad` Merge M4 Done: closing checks, names, plan (#18) (0 files)
   - M4 Done: closing checks, names, plan
 - **10:42** `fe2b2d6` Docs: status report 2026-12-24 (7 files)

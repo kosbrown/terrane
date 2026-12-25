@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+glam.workspace = true
 terrane-core.workspace = true
 terrane-light.workspace = true
 

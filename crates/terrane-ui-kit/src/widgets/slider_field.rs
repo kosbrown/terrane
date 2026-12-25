@@ -123,20 +123,43 @@ pub fn value_field_width(ui: &Ui, v: f64, decimals: usize, suffix: &str) -> f32 
     if !v.is_finite() {
         return VALUE_WIDTH;
     }
-    text_field_width(ui, &format!("{v:.decimals$}{suffix}"))
+    field_width(ui, &format!("{v:.decimals$}"), suffix)
 }
 
-/// Width of a value field showing `text`: at least [`VALUE_WIDTH`].
+/// Width of a value field showing `text` (a start text: the whole text is the value).
 fn text_field_width(ui: &Ui, text: &str) -> f32 {
-    let style = ui.style().drag_value_text_style.clone();
-    let text_w = egui::WidgetText::from(text)
-        .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
-        .size()
-        .x;
-    (text_w + 2.0 * ui.spacing().button_padding.x + 1.0)
+    field_width(ui, text, "")
+}
+
+/// Width of a value field whose number reads `number` and whose unit reads `suffix`: at least
+/// [`VALUE_WIDTH`]. The drag value draws the number in its monospace style and the unit in the
+/// button font (" mm" is wider there than in the monospace font, " %" narrower) and adds about
+/// 1.3 points to the text and its padding; the wider of the two estimates (all monospace, or each
+/// part in its own font) plus [`FIELD_SLACK`] holds for every unit.
+fn field_width(ui: &Ui, number: &str, suffix: &str) -> f32 {
+    let width = |text: &str, style: egui::TextStyle| {
+        egui::WidgetText::from(text)
+            .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
+            .size()
+            .x
+    };
+    let mono = ui.style().drag_value_text_style.clone();
+    let all_mono = width(&format!("{number}{suffix}"), mono.clone());
+    let split = width(number, mono)
+        + if suffix.is_empty() {
+            0.0
+        } else {
+            width(suffix, egui::TextStyle::Button)
+        };
+    (all_mono.max(split) + 2.0 * ui.spacing().button_padding.x + FIELD_SLACK)
         .ceil()
         .max(VALUE_WIDTH)
 }
+
+/// Points added to the measured text of a value field: the drag value is about 1.3 points wider
+/// than its text and padding, and a field that is even a fraction too narrow makes a side panel
+/// grow every frame.
+const FIELD_SLACK: f32 = 2.0;
 
 /// Gap in points between the track and the value field.
 const TRACK_GAP: f32 = 8.0;
@@ -333,12 +356,18 @@ mod tests {
     #[test]
     fn a_long_value_with_a_unit_stays_inside_its_column() {
         let ctx = egui::Context::default();
+        // the app's fonts: the unit is drawn in the button font, the number in JetBrains Mono
+        crate::fonts::install(&ctx);
         crate::theme::Theme::dark().apply(&ctx);
         let column = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(300.0, 200.0));
-        for (v, hi, suffix) in [
-            (200.0, 1000.0, " m"),
-            (0.5, 1.0, ""),
-            (16384.0, 16384.0, " m"),
+        for (v, hi, suffix, dec) in [
+            (200.0, 1000.0, " m", 2),
+            (0.5, 1.0, "", 2),
+            (16384.0, 16384.0, " m", 2),
+            (2000.0, 10000.0, " mm", 0),
+            (100.0, 100.0, " %", 1),
+            (50.0, 100.0, " %", 1),
+            (12.5, 50.0, " %", 1),
         ] {
             let mut right = f32::NAN;
             let mut field_w = 0.0;
@@ -346,15 +375,20 @@ mod tests {
                 let mut out = ctx.run_ui(egui::RawInput::default(), |root| {
                     let mut ui = root.new_child(egui::UiBuilder::new().max_rect(column));
                     let mut x = v;
-                    let r = ui.add(SliderField::new("Radius", &mut x, 0.0..=hi).suffix(suffix));
+                    let r = ui.add(
+                        SliderField::new("Radius", &mut x, 0.0..=hi)
+                            .suffix(suffix)
+                            .decimals(dec),
+                    );
                     right = r.rect.right().max(ui.min_rect().right());
-                    field_w = value_field_width(&ui, v, 2, suffix);
+                    field_w = value_field_width(&ui, v, dec, suffix);
                 });
                 out.textures_delta.clear();
             }
             assert!(field_w >= VALUE_WIDTH);
             assert!(
-                right <= column.right() + 0.5,
+                // even a fraction of a point too wide makes a side panel grow every frame
+                right <= column.right() + 0.01,
                 "{v}{suffix}: row ends at {right}, column at {}",
                 column.right()
             );

@@ -165,6 +165,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Save the generated height as a 16-bit PNG at a path.",
     ),
     a("file.export", "Export...", F, "Export the viewed output."),
+    a(
+        "file.live_link",
+        "Live link to Blender...",
+        F,
+        "Send the viewed height and colour to Blender on each update.",
+    ),
     x("file.recover", "Recover", "Open an autosave."),
     a("file.close", "Close", F, "Close the document."),
     a("file.quit", "Quit", F, "Quit Terrane."),
@@ -714,6 +720,8 @@ pub enum Action {
     /// Save the generated height as a 16-bit PNG at a path.
     SaveHeightmapTo(PathBuf),
     Export,
+    /// Open the Live link to Blender window (HL31).
+    LiveLink,
     Recover(PathBuf),
     Close,
     Quit,
@@ -856,6 +864,7 @@ impl Action {
             SaveHeightmap => "file.save_heightmap",
             SaveHeightmapTo(_) => "file.save_heightmap_to",
             Export => "file.export",
+            LiveLink => "file.live_link",
             Recover(_) => "file.recover",
             Close => "file.close",
             Quit => "file.quit",
@@ -1019,6 +1028,7 @@ impl Action {
             "file.save_heightmap" => SaveHeightmap,
             "file.save_heightmap_to" => SaveHeightmapTo(string("path")?.into()),
             "file.export" => Export,
+            "file.live_link" => LiveLink,
             "file.recover" => Recover(string("path")?.into()),
             "file.close" => Close,
             "file.quit" => Quit,

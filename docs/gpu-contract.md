@@ -341,3 +341,11 @@ of each for tests.
   default (`None`), implemented by `CostTable` as `t_gpu` of `times`; the build planner reads the
   GPU time of a tile through it (plan 2.5 "Build time"). Additive: every existing `CostModel` keeps
   compiling and deciding as before.
+- 2026-12-24 GP7: the kernels of the erosion tile phase (`erosion.hydraulic_erosion`,
+  `erosion.cut_deepen`), Snow Cover and Wind Sand run with part B as it is: no change to
+  `GpuKernel`, `GpuCtx`, `GpuKernelSpec` or the shared WGSL. Additive, outside part B: the
+  tile-phase offload of the node contract (row 17: `node::offload`, `SimState::tile_phase`,
+  `EvalCtx::global_state`). With it a kernel runs the node's own tile phase and takes only the
+  Jacobi loops (guided incision, thermal relaxation) onto the GPU; the droplet step stays on
+  the CPU (plan 2.10). Targets of plan 2.10 for Jacobi iterations confirmed on lavapipe (see
+  `docs/dev/handoff/GP7.md`).

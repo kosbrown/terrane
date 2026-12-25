@@ -92,6 +92,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Import | ImportPath { .. } => "import",
         Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",
         Export => "files",
+        LiveLink => "live_link",
         Tool(t) if *t != self::Tool::Navigate => "viewport",
         MoveMode(_) => "viewport",
         _ => return None,

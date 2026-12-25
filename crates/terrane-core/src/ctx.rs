@@ -255,6 +255,13 @@ impl<'a> EvalCtx<'a> {
         self.backend.global_state().and_then(|g| g.field(id))
     }
 
+    /// The `prepare` result itself (a shared handle), for code that cannot name its type and
+    /// calls the state while it uses the context ([`SimState::tile_phase`], GP7). Additive
+    /// (node contract change log, row 17).
+    pub fn global_state(&self) -> Option<GlobalState> {
+        self.backend.global_state().cloned()
+    }
+
     /// Global nodes: this node's output one refine level below, upsampled onto the region (at most
     /// 4x).
     pub fn parent(&self, output: &str) -> Option<&Field> {
@@ -1039,6 +1046,8 @@ mod tests {
         assert!(ctx.parent("height").is_some());
         assert_eq!(ctx.global::<St>().map(|s| s.0), Some(9));
         assert!(ctx.global_field("delta").is_none());
+        let g = ctx.global_state().unwrap();
+        assert_eq!(g.get::<St>().map(|s| s.0), Some(9));
         assert!(ctx.resource(ResourceId(1)).is_some());
         assert!(ctx.resource(ResourceId(2)).is_none());
         assert_eq!(ctx.level().ratio_to_parent, 4);

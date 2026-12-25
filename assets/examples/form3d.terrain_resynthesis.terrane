@@ -1,0 +1,88 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 2,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "file": {
+            "t": "FilePath",
+            "v": "../templates/imported-heightmap.files/heightmap.png"
+          },
+          "high": {
+            "t": "Float",
+            "v": 1200.0
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "import.import"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Rebuilds the imported heightmap from its own patches: the same landforms, rearranged.",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "form3d.terrain_resynthesis"
+      }
+    ]
+  },
+  "name": "Example: form3d.terrain_resynthesis",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 1,
+      "port": "height"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -15,6 +15,8 @@ use crate::world::WorldInfo;
 use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+pub mod offload;
 pub use terrane_color::Palette;
 
 /// A node type. Implementations hold no mutable state: `eval` and `prepare` may run for several
@@ -125,6 +127,19 @@ pub trait SimState: Any + Send + Sync {
     /// kernel of the node lives in another crate and uploads it (plan 2.10, GPU contract B2).
     /// Default: none. Additive (node contract change log, row 12).
     fn field(&self, _id: &str) -> Option<&Field> {
+        None
+    }
+
+    /// The node's tile phase with its Jacobi loops offered to `off`, for the node's GPU kernel
+    /// (plan 2.10, GP7): the kernel cannot call the pack's CPU steps, so the state runs the tile
+    /// phase and the kernel runs the loops it knows ([`offload::TileOffload`]). `ctx` is the
+    /// node's evaluation context. Default: `None` (the state offers no tile phase). Additive
+    /// (node contract change log, row 17).
+    fn tile_phase(
+        &self,
+        _ctx: &mut EvalCtx,
+        _off: &mut dyn offload::TileOffload,
+    ) -> Option<Result<(), NodeError>> {
         None
     }
 }
@@ -396,6 +411,15 @@ mod tests {
         let f = GlobalState::new(F(Field::filled(crate::field::FieldKind::Height, r, 3.0)));
         assert_eq!(f.field("delta").map(|f| f.data()[0]), Some(3.0));
         assert!(f.field("other").is_none());
+    }
+
+    #[test]
+    fn tile_phase_is_none_by_default() {
+        let g = GlobalState::new(S(1));
+        let mut b = crate::ctx::MemBackend::new(&SPEC, Region::on_grid(1.0, 0, 0, 2, 2));
+        let mut ctx = crate::ctx::EvalCtx::new(&mut b);
+        let mut off = offload::CpuOnly;
+        assert!(g.0.tile_phase(&mut ctx, &mut off).is_none());
     }
 
     #[test]

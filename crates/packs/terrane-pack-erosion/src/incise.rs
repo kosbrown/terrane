@@ -12,6 +12,32 @@ use crate::talus::Grid;
 use terrane_core::error::NodeError;
 use terrane_core::ops::par;
 
+/// Name of the incision loop for the tile-phase offload (GP7, `terrane_core::node::offload`).
+/// Its job: state `h`; inputs `sqrt_a`, `kdt` and `dir` (two values per cell, interleaved);
+/// constants [`incise_consts`]; one step of [`incise`] per job step.
+pub const INCISE_LOOP: &str = "erosion.incise";
+
+/// Constants of the incision loop on grid `g`: the edge lengths in metres of the 8 neighbours
+/// in [`D8`] order (`(px * D8_LEN[k]) as f32`), then their unit vectors (x, y), 24 values. The
+/// CPU loop uses the same values.
+pub fn incise_consts(g: Grid) -> Vec<f32> {
+    let mut c: Vec<f32> = (0..8).map(|k| (g.px * D8_LEN[k]) as f32).collect();
+    c.extend(unit_vectors().iter().flatten());
+    c
+}
+
+/// Unit vectors (x, y) of the 8 neighbours in [`D8`] order.
+fn unit_vectors() -> [[f32; 2]; 8] {
+    let mut unit = [[0.0f32; 2]; 8];
+    for (k, u) in unit.iter_mut().enumerate() {
+        *u = [
+            (D8[k].0 as f64 / D8_LEN[k]) as f32,
+            (D8[k].1 as f64 / D8_LEN[k]) as f32,
+        ];
+    }
+    unit
+}
+
 /// `iterations` steps of guided incision of `h`. `sqrt_a` is the square root of the drainage
 /// area (m), `kdt` the erodibility per cell, `dir` the flow direction (unit, east-north).
 /// Returns the new heights.
@@ -29,13 +55,7 @@ pub fn incise(
         return Err(NodeError::Contract("incise: input sizes differ".into()));
     }
     let w = g.w;
-    let mut unit = [[0.0f32; 2]; 8];
-    for k in 0..8 {
-        unit[k] = [
-            (D8[k].0 as f64 / D8_LEN[k]) as f32,
-            (D8[k].1 as f64 / D8_LEN[k]) as f32,
-        ];
-    }
+    let unit = unit_vectors();
     let mut cur = h.to_vec();
     for it in 0..iterations {
         cancel(it)?;
@@ -111,5 +131,19 @@ mod tests {
         // the lowest column does not move
         assert_eq!(o[12 * n + n - 1], h[12 * n + n - 1]);
         assert!(incise(g, &h[..3], &sa, &kdt, &dir, 1, |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn consts_are_lengths_then_unit_vectors() {
+        let c = incise_consts(Grid {
+            w: 1,
+            h: 1,
+            px: 2.0,
+        });
+        assert_eq!(c.len(), 24);
+        assert_eq!(&c[..4], &[2.0; 4]);
+        assert_eq!(c[4], (2.0 * std::f64::consts::SQRT_2) as f32);
+        assert_eq!(&c[8..10], &[1.0, 0.0]);
+        assert_eq!(c[16], (1.0 / std::f64::consts::SQRT_2) as f32);
     }
 }

@@ -38,6 +38,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "file.import",
             "file.generate",
             "file.export",
+            "file.live_link",
             "-",
             "file.close",
             "file.quit",

@@ -32,10 +32,11 @@ pub const MAIN_SETTINGS: usize = 6;
 
 /// The docs pages of the node packs: (pack, file content). The pack is the part of a type id
 /// before the dot.
-pub const DOCS: [(&str, &str); 20] = [
+pub const DOCS: [(&str, &str); 21] = [
     ("aeolian", include_str!("../../../../docs/nodes/aeolian.md")),
     ("basic", include_str!("../../../../docs/nodes/basic.md")),
     ("carto", include_str!("../../../../docs/nodes/carto.md")),
+    ("climate", include_str!("../../../../docs/nodes/climate.md")),
     ("color", include_str!("../../../../docs/nodes/color.md")),
     ("compose", include_str!("../../../../docs/nodes/compose.md")),
     (
@@ -581,7 +582,7 @@ Text.
             }
         }
         assert!(errors.is_empty(), "{}", errors.join("\n"));
-        assert_eq!(DOCS.len(), 20);
+        assert_eq!(DOCS.len(), 21);
     }
 
     #[test]
@@ -690,7 +691,7 @@ Text.
     fn the_search_groups_by_pack_and_matches_label_category_type_id_and_tags() {
         let reg = registry();
         let all = search(&reg, "");
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 21);
         assert_eq!(all.iter().map(|g| g.specs.len()).sum::<usize>(), reg.len());
         let packs: Vec<&str> = all.iter().map(|g| g.pack).collect();
         let mut sorted = packs.clone();

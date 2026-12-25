@@ -29,8 +29,8 @@ use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
 /// The template files (`assets/templates/<stem>.terrane`), one per approved template name
-/// except Blank, which needs no file (docs/names.md "Templates").
-const TEMPLATES: [&str; 12] = [
+/// except Blank, which needs no file (docs/names.md "Templates"), and the proposed ones.
+const TEMPLATES: [&str; 13] = [
     "mountain-range",
     "canyon",
     "dune-field",
@@ -43,6 +43,8 @@ const TEMPLATES: [&str; 12] = [
     "layered-construction",
     "layered-erosion",
     "planet-material-tile",
+    // proposed name (N21b, M5), not yet approved
+    "island-with-climate",
 ];
 
 /// Type id of the Output node.

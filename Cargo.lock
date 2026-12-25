@@ -3861,6 +3861,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrane-climate"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "png",
+ "serde_json",
+ "terrane-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "terrane-color"
 version = "0.1.0"
 dependencies = [
@@ -3930,6 +3941,7 @@ dependencies = [
 name = "terrane-gpu-kernels"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "terrane-core",
  "terrane-gpu",
  "terrane-light",
@@ -3961,8 +3973,10 @@ name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "image",
  "tempfile",
  "terrane-core",
+ "terrane-nodes-climate",
  "terrane-pack-aeolian",
  "terrane-pack-basic",
  "terrane-pack-carto",
@@ -3984,6 +3998,19 @@ dependencies = [
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-pack-weather",
+ "terrane-testkit",
+]
+
+[[package]]
+name = "terrane-nodes-climate"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "terrane-climate",
+ "terrane-color",
+ "terrane-core",
+ "terrane-pack-datamaps",
+ "terrane-pack-landform",
  "terrane-testkit",
 ]
 

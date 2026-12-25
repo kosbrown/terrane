@@ -1,0 +1,99 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Island with climate"
+world rect 0 0 204800 204800
+world height -2000 3000
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Climate","rect":[280.0,-52.0,512.0,300.0],"nodes":[2]},{"id":3,"title":"Erosion","rect":[584.0,-52.0,816.0,476.0],"nodes":[3,4]},{"id":4,"title":"Coast and colour","rect":[888.0,-52.0,1120.0,652.0],"nodes":[5,6,7]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,632.0],"nodes":[8,9,10]}]}
+
+seabed: basic.noise
+  seed = 21
+  period = 50000.0
+  octaves = 6
+  amplitude = 500.0
+  base = -900.0
+  at 0 0
+  note "The sea floor around the island."
+
+island: landform.landform
+  kind = isle
+  size = 115000.0
+  height = 2800.0
+  irregularity = 0.7
+  irregularity_scale = 25000.0
+  warp_amount = 0.6
+  warp_scale = 30000.0
+  detail_scale = 12000.0
+  roughness = 0.6
+  placement = {"rotate_deg":15.0,"scale":[0.55,1.0],"translate":[0.0,0.0]}
+  seed = 6
+  at 0 116
+  note "A mountain island in a 200 km sea. Change Seed for another outline."
+
+climate: climate.climate
+  latitude = 45.0
+  at 304 0
+  note "One year of weather. Latitude and Wind change where the rain falls."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 2
+  at 608 0
+  note "The climate's rain mask: rivers cut deeper on the wet side."
+
+snow: aeolian.snow_cover
+  snow_line = 600.0
+  transition = 600.0
+  at 608 276
+  note "The climate's snowfall mask decides where snow lies."
+
+sea: water.water_bodies
+  at 912 0
+  note "The sea at the world's sea level, plus lakes inland."
+
+colour: color.palette_map
+  mode = natural
+  range = world
+  at 912 356
+  note "Natural colours with beaches near the sea level."
+
+tint: color.water_tint
+  at 912 492
+  note "Colours the sea and the lakes by their depth."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1216 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1216 216
+  note "Writes the colour map when you build."
+
+climate_out: basic.output
+  port = color
+  name = climate
+  depth = u8
+  at 1216 432
+  note "Writes the climate map (Map of the Climate node) when you build."
+
+seabed.height -> island.base
+island.height -> climate.height
+island.height -> water.height
+climate.rain_mask -> water.rain
+water.height -> snow.height
+climate.snowfall_mask -> snow.snowfall
+snow.height -> sea.height
+sea.height -> colour.value
+water.flow -> colour.flow
+colour.color -> tint.color
+sea.water_depth -> tint.water_depth
+sea.water_type -> tint.water_type
+sea.height -> height_out.height
+tint.color -> colour_out.color
+climate.map -> climate_out.color

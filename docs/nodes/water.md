@@ -3,7 +3,7 @@
 Rivers and standing water: a meandering river cut into the terrain, and lakes, sea, dam
 reservoirs and streams filled into it.
 
-**Where it runs.** All nodes run on the CPU only. River Channel and Water Bodies are Global: `prepare` runs once at the simulation
+**Where it runs.** All nodes run on the CPU only. River Channel, Water Bodies and Water Flow are Global: `prepare` runs once at the simulation
 resolution S (`sim_res`) over the world plus a 5 % margin; the tile phase runs per tile at the
 request resolution. Results do not depend on the thread count or on the tiling.
 
@@ -12,6 +12,7 @@ request resolution. Results do not depend on the thread count or on the tiling.
 | River Channel | `water.river_channel` | Global {512, 1024, 8192} | height, water_depth, water, direction, floodplain, oxbows, wear, deposit, path, masks |
 | Water Bodies | `water.water_bodies` | Global {512, 1024, 8192} | height, water_surface, water_depth, water, lakes, sea, streams, fresh_water, water_type, flow, shore_distance, lake_id, masks |
 | Coastline Shaper | `water.coastline_shaper` | Halo (the profile's reach, at most 256 px) | height, shoreline, beach |
+| Water Flow | `water.water_flow` | Global {128, 256, 4096} | water_surface, water_depth, velocity, water, wetted, masks |
 
 ## River Channel
 
@@ -330,3 +331,97 @@ Tips:
 - Connect Exposure of Coastal Fetch to make wide beaches on open coast.
 - Set Mode to Smooth shore to smooth only the ground near the waterline.
 <!-- /guide-tips -->
+
+## Water Flow
+
+<!-- example: water.water_flow -->
+![Water Flow example](examples/water.water_flow.png)
+
+*Example (`assets/examples/water.water_flow.terrane`): An hour of heavy rain: the water runs into streams and fills the hollows.*
+<!-- /example -->
+
+Lets water flow over the terrain for a set time (HL30, M5). Rain and the starting water run
+downhill, fill hollows, join into streams, and leave the map at open edges or run into the
+sea. The node gives the water depth and velocity at the end of the run and a mask of every
+place the water reached. Water Bodies finds where water rests; Water Flow shows water on its
+way, for example sheet flow on slopes, flash floods and a dam break.
+
+Inputs:
+
+- **Height**: the terrain.
+- **Rain** (optional mask): scales the rain rate per pixel (for example rain only on the
+  mountains).
+- **Water** (optional mask): where the water starts. The start depth is Initial depth times
+  the mask. Without it, the start depth is Initial depth everywhere.
+
+Outputs:
+
+- **Water surface**: the terrain plus the water depth (with Bypass, the terrain).
+- **Water depth**: in metres, at the end of the run.
+- **Velocity**: east and north speed of the water in m/s at the end of the run.
+- **Water**: the water depth as a mask: 1 at Wet depth and deeper.
+- **Wetted**: the highest depth of the whole run as a mask: every place the water reached,
+  also where it has drained away again (flood marks, wet sand, debris lines).
+- **Masks**: the mask set with `water` and `water_depth`.
+
+Settings:
+
+- **Duration**: simulated time in seconds (default 1800 s). Longer runs let the water travel
+  further and settle in the hollows.
+- **Rain rate**: rain in millimetres per hour (default 50, a cloudburst).
+- **Initial depth**: water depth at the start in metres (default 0).
+- **Infiltration**: water that soaks into the ground, in millimetres per hour.
+- **Roughness**: Manning's roughness `n` of the ground (default 0.035, a natural stream bed;
+  0.01 smooth rock, 0.1 dense brush). Rough ground slows the water.
+- **Open edges**: on (default), water leaves the map at its edges; off, the edges are walls.
+- **Sea at sea level**: on (default), the ground below the world sea level is sea; the sea
+  keeps its level and takes the water that reaches it.
+- **Wet depth**: the depth that gives a full Water and Wetted mask (default 0.05 m).
+- **Simulation resolution** (`sim_res`): pixels across the world of the solve (default 256).
+  0 uses the build or preview setting, which is often S 1024 or more: such a run takes most of
+  an hour or longer (see Speed below).
+
+Method: the virtual pipe model (O'Brien and Hodgins 1995; Mei, Decaudin and Hu 2007; Stava et
+al. 2008) on a staggered grid. Every cell holds a water depth; each pair of side-by-side cells
+is joined by a pipe whose velocity the water-level difference accelerates, with the pipe's
+cross-section equal to the water depth at the face (the local inertial form of Bates, Horritt
+and Fewtrell 2010). The node adds the momentum-conservative upwind advection of Stelling and
+Duinmeijer (2003), so a flood front on dry ground moves at the right speed, and Manning
+friction (implicit at the new velocity, so the steady flow has Manning's velocity for every
+time step). A pipe carries the upwind water above its sill;
+when the outflows of a cell are more than its water, they are scaled down together (Mei et al.
+2007), so depths never go below zero. The time step follows the Courant condition (Courant
+number 0.4, at most 30 s); no water is faster than 30 m/s. The state is kept in double
+precision: without rain, infiltration, sea and open edges the volume of water stays the same
+to about 1e-15 relative. Every cell and pipe is computed from the state at the start of a pass,
+in fixed chunks of rows, so the result has the same bits for every thread count. The tile
+phase samples the result at S (bilinear when finer, area average when coarser), so tiles equal
+the whole result.
+
+Checks (unit tests, `crates/packs/terrane-pack-water/src/pipes.rs`): volume kept within 1e-6
+relative (measured 2e-16 after 5000 steps on a bumpy terrain); the budget of rain,
+infiltration, sea and edges explains the change of volume; a still lake stays still; a dam
+break on a dry bed matches the solution of Ritter (1892): the depth at the dam is 4/9 of the
+start depth, and the depth contours at 1 % and 0.1 % of the start depth move at the Ritter
+speed within 10 % (measured -1.4 % and -8.2 %); same bits at 1, 2, 4 and 7 threads.
+
+Speed (CLI release build, 4 cores shared with other builds, hills of the example on an 8 km
+world, 50 mm/h, result at 512 px): S 128, 1800 s: 0.7 s; S 256, 1800 s: 4.0 s; S 512, 1800 s:
+118 s (the hollows fill to 4 m, so the steps are short). The solver itself: about 210 ns per
+cell and step on one thread, 80 ns on four (water everywhere). Memory: about 16 values of 8
+bytes per cell of S (S 512: 87 MB peak for the whole CLI run).
+
+Limits: the result is the state after the duration, not a steady state; short runs leave
+water on the slopes. Fine detail below the simulation resolution is not simulated: at a finer
+request the depth is interpolated, so shores are as soft as one cell of S. The run time grows
+with the cube of S (more cells and shorter steps); keep S low for long durations. Deep water
+makes the time step short (the wave speed is `sqrt(g h)`).
+
+<!-- guide-tips -->
+Tips:
+
+- Use it after the erosion nodes.
+- Duration sets how far the water travels.
+- Keep Simulation resolution low, because the run time grows fast with it.
+<!-- /guide-tips -->
+

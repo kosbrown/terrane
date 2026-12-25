@@ -68,6 +68,18 @@ pub const DISPLAY_OUTPUTS: &[&str] = &[
     "exposure",
     "soil",
     "class",
+    // Climate pack (N21b): the same stops as `terrane_nodes_climate::maps::stops`.
+    "rainfall",
+    "rain_mask",
+    "precipitation",
+    "snowfall",
+    "snowfall_mask",
+    "snow_water",
+    "temperature",
+    "wind_speed",
+    "humidity",
+    "cloud_cover",
+    "pressure",
 ];
 
 /// sRGB hex stops `(pos, "#rrggbb")` of each gradient.
@@ -101,6 +113,38 @@ fn stops(output: &str) -> Option<&'static [(f32, &'static str)]> {
         "exposure" => &[(0.0, "#1d1f3a"), (0.5, "#b0563c"), (1.0, "#ffe9a8")],
         // Soil cover: bare rock grey to soil brown.
         "soil" => &[(0.0, "#8d8c89"), (1.0, "#5a3f26")],
+        // Climate pack (N21b; kept equal to `terrane_nodes_climate::maps::stops` by a test of
+        // that crate). Rain: dry brown, grass green, wet blue, very wet deep blue.
+        "rainfall" | "rain_mask" | "precipitation" => &[
+            (0.0, "#5c4630"),
+            (0.25, "#c9b26b"),
+            (0.5, "#6aa84f"),
+            (0.75, "#2f7fb8"),
+            (1.0, "#1f2f7a"),
+        ],
+        // Snowfall: dark blue-grey to white.
+        "snowfall" | "snowfall_mask" | "snow_water" => {
+            &[(0.0, "#2b313a"), (0.5, "#8fb3d1"), (1.0, "#f7fbff")]
+        }
+        // Temperature: deep blue, light blue, pale, orange, red.
+        "temperature" => &[
+            (0.0, "#2c3e9e"),
+            (0.3, "#7fb3d5"),
+            (0.43, "#eeeeea"),
+            (0.7, "#f2b35b"),
+            (1.0, "#b8322a"),
+        ],
+        // Wind speed: still dark to sea green to pale yellow.
+        "wind_speed" => &[
+            (0.0, "#1d2330"),
+            (0.4, "#4f7a8c"),
+            (0.7, "#a8d5c2"),
+            (1.0, "#f4f1d0"),
+        ],
+        // Humidity: dry tan to blue; cloud cover: sky blue to white; pressure: violet to amber.
+        "humidity" => &[(0.0, "#8a6a3a"), (0.5, "#d8cfa8"), (1.0, "#1f5f8a")],
+        "cloud_cover" => &[(0.0, "#2a5b8c"), (0.5, "#9fb3c4"), (1.0, "#f2f2f2")],
+        "pressure" => &[(0.0, "#4b2a7a"), (0.5, "#d8d8d8"), (1.0, "#c9822b")],
         _ => return None,
     })
 }
