@@ -142,10 +142,19 @@ def default_connection_file():
     return os.path.join(base, "terrane", CONNECTION_FILE)
 
 
+# Longest token accepted, in characters (Terrane's token has 64).
+MAX_TOKEN_CHARS = 256
+
+
 def read_connection_file(path):
-    """The connection info (dict with kind, address, token); refuses non-local addresses."""
+    """The connection info (dict with kind, address, token); refuses non-local addresses.
+
+    The file must belong to this user and other users must not be able to change it:
+    otherwise another user could send the add-on to a server of theirs.
+    """
     try:
         with open(path, "rb") as f:
+            _check_private(path, os.fstat(f.fileno()))
             info = json.loads(f.read().decode("utf-8"))
     except FileNotFoundError:
         raise LinkError("%s does not exist: switch on the socket in Terrane "
@@ -156,11 +165,27 @@ def read_connection_file(path):
         raise LinkError("%s is not a live-link file of protocol %d" % (path, PROTOCOL_VERSION))
     if info.get("kind") == "tcp":
         local_tcp_address(info.get("address"))
-    elif info.get("kind") != "unix":
+    elif info.get("kind") == "unix":
+        address = info.get("address")
+        if not isinstance(address, str) or not address or "\0" in address:
+            raise LinkError("bad socket path %r" % (address,))
+    else:
         raise LinkError("unknown socket kind %r" % info.get("kind"))
-    if not isinstance(info.get("token"), str) or not info["token"]:
+    token = info.get("token")
+    if not isinstance(token, str) or not token:
         raise LinkError("the connection file has no token")
+    # printable ASCII without spaces: the hello line is ASCII and ends at the newline
+    if len(token) > MAX_TOKEN_CHARS or not all("!" <= c <= "~" for c in token):
+        raise LinkError("the token in the connection file is not valid")
     return info
+
+
+def _check_private(path, st):
+    """LinkError unless the file ``st`` describes is this user's and only this user can change it."""
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise LinkError("%s belongs to another user; the add-on does not use it" % path)
+    if st.st_mode & 0o022:
+        raise LinkError("other users can change %s; the add-on does not use it" % path)
 
 
 def local_tcp_address(address):
@@ -174,7 +199,7 @@ def local_tcp_address(address):
     except ValueError:
         raise LinkError("bad address %r" % address)
     # only digits, and in range: socket.connect raises OverflowError (not OSError) otherwise
-    if not port_text.isdigit() or not 0 < int(port_text) < 65536:
+    if not (port_text.isascii() and port_text.isdigit()) or not 0 < int(port_text) < 65536:
         raise LinkError("bad port in address %r" % address)
     port = int(port_text)
     if not ip.is_loopback:

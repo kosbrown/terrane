@@ -100,7 +100,8 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(protocol.local_tcp_address("[::1]:4000"), ("::1", 4000))
         for bad in ("0.0.0.0:4000", "192.168.1.2:4000", "example.com:80", "8.8.8.8:53", "nonsense",
                     "[::]:4000", "[::ffff:10.0.0.1]:4000", "[fe80::1%lo]:4000", "localhost:4000",
-                    "127.0.0.1:0", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1: 80"):
+                    "127.0.0.1:0", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1: 80",
+                    "127.0.0.1:\uff18\uff10", "127.0.0.1:\u0665"):
             with self.assertRaises(protocol.LinkError, msg=bad):
                 protocol.local_tcp_address(bad)
 
@@ -111,6 +112,48 @@ class AddressTests(unittest.TestCase):
                 json.dump({"protocol": 1, "kind": "tcp", "address": "10.0.0.5:9", "token": "t"}, f)
             with self.assertRaises(protocol.LinkError):
                 protocol.read_connection_file(path)
+
+
+    def write_info(self, d, info, mode=0o600):
+        path = os.path.join(d, "live-link.json")
+        with open(path, "w") as f:
+            json.dump(info, f)
+        os.chmod(path, mode)
+        return path
+
+    def test_a_connection_file_that_others_can_change_is_refused(self):
+        info = {"protocol": 1, "kind": "tcp", "address": "127.0.0.1:9", "token": "t"}
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(protocol.read_connection_file(self.write_info(d, info))["token"], "t")
+            for mode in (0o666, 0o620, 0o602):
+                with self.assertRaises(protocol.LinkError, msg=oct(mode)) as e:
+                    protocol.read_connection_file(self.write_info(d, info, mode))
+                self.assertIn("other users", str(e.exception))
+
+    def test_a_connection_file_of_another_user_is_refused(self):
+        st = os.stat_result((0o100600, 0, 0, 1, os.getuid() + 1, 0, 0, 0, 0, 0))
+        with self.assertRaises(protocol.LinkError) as e:
+            protocol._check_private("live-link.json", st)
+        self.assertIn("another user", str(e.exception))
+
+    def test_a_bad_unix_path_or_token_is_a_link_error(self):
+        # each of these made StreamClient raise TypeError or UnicodeEncodeError, which
+        # escaped the add-on's timer
+        bad = [
+            {"kind": "unix", "address": 5, "token": "t"},
+            {"kind": "unix", "address": "", "token": "t"},
+            {"kind": "unix", "address": "/tmp/a\0b", "token": "t"},
+            {"kind": "tcp", "address": "127.0.0.1:9", "token": "caf\u00e9"},
+            {"kind": "tcp", "address": "127.0.0.1:9", "token": "a b"},
+            {"kind": "tcp", "address": "127.0.0.1:9", "token": "a\nGET / HTTP/1.0"},
+            {"kind": "tcp", "address": "127.0.0.1:9", "token": "a" * 257},
+            {"kind": "tcp", "address": "127.0.0.1:9", "token": ["t"]},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            for info in bad:
+                info["protocol"] = 1
+                with self.assertRaises(protocol.LinkError, msg=repr(info)):
+                    protocol.read_connection_file(self.write_info(d, info))
 
 
 class HandshakeTests(unittest.TestCase):
