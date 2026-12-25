@@ -61,6 +61,14 @@ at the pixel scale.
 Speed: about 1.2 µs per pixel and core with the 3D noise, about 4 µs with a pattern (three
 pattern reads per point). The halo is the amplitude plus three times the normal smoothing.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on cliffs and steep slopes to add bulges and hollows.
+- Steep slopes move to the side, and flat ground moves up and down.
+- Use the Overhang mask to see where the surface folds.
+<!-- /guide-tips -->
+
 ## Pattern
 
 <!-- example: form3d.pattern -->
@@ -105,6 +113,14 @@ alias, and a coarse preview differs from the full-resolution result near the joi
 Speed: about 200-400 ns per pixel and core (Masonry, Stripes and Studs are the cheapest; Cells
 and Hex tiles search neighbouring cells).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it for materials such as walls, floors and paving.
+- Set Pattern first, then set Tile size and Count.
+- The pattern repeats with no seam.
+<!-- /guide-tips -->
+
 ## Sphere Noise
 
 <!-- example: form3d.sphere_noise -->
@@ -140,6 +156,14 @@ Outputs: **height** and **mask** (the noise from 0 to 1).
 Speed: about 1 µs per pixel and core with 7 octaves, about 2.5 times that with warp (rule 11
 guideline set to 3 µs).
 
+<!-- guide-tips -->
+Tips:
+
+- Use a world that is two times as wide as it is tall.
+- The left and right edges join, so the map can go around a globe.
+- Connect the height to the erosion and color nodes, as with Noise.
+<!-- /guide-tips -->
+
 ## Variant
 
 <!-- example: form3d.variant -->
@@ -172,6 +196,14 @@ copied from a very different place (a ridge into a valley) can show a faint chan
 at the cross-fade. A layout size above 48 pixels uses a coarse copy of the input for the blur.
 
 Speed: about 1.1 µs per pixel and core with the defaults at 4 m pixels.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a fixed height, for example from Import.
+- Change Seed to get a different variant.
+- Set Layout warp and Detail shift to 0 to get the input again.
+<!-- /guide-tips -->
 
 ## New variations
 

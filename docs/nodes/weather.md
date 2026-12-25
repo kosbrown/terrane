@@ -76,6 +76,14 @@ How it is computed (plan 3.18):
 6. Every request: `a` and `Cd` are upsampled to the request, then `out = C (1 - k a) + k a Cd`
    (`k` = Strength). The input colour keeps all its own detail.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect a color map and the height.
+- Connect Wear and Deposit of Hydraulic Erosion for a better result.
+- Use it after Palette Map.
+<!-- /guide-tips -->
+
 ## Mineral Staining
 
 <!-- example: weather.mineral_staining -->
@@ -132,6 +140,14 @@ How it is computed (plan 3.18):
    ring they fade to their mean (no moiré). Flats and the floor below the last ring get crust.
    The colour is the input colour tinted by the stain colour (`Amount * stain`), then by the
    salt colour (`salt`).
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the height, and a color map to Color.
+- Mineral sets the color of the stains.
+- Use it after Palette Map.
+<!-- /guide-tips -->
 
 ## Speed
 

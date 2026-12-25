@@ -156,6 +156,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "help.node_reference",
             "help.shortcuts",
             "help.tutorials",
+            "help.graph_hints",
             "-",
             "help.welcome",
             "help.about",
@@ -202,6 +203,7 @@ pub fn checked(state: &AppState, id: &str) -> Option<bool> {
         "window.build_tab" => u.inspector_tab == "build",
         "window.view_tab" => u.inspector_tab == "view",
         "view.globe" => globe_on(state),
+        "help.graph_hints" => state.prefs.ui.graph_hints,
         id => return ViewLayer::from_action_id(id).map(|l| layer_on(state, l)),
     })
 }
@@ -446,6 +448,12 @@ mod tests {
         assert!(!undo.enabled);
         assert_eq!(undo.shortcut.as_deref(), Some("Ctrl+Z"));
         assert_eq!(find(&m, "view.sidebar").checked, Some(true));
+        assert_eq!(find(&m, "help.graph_hints").checked, Some(true));
+        st.prefs.ui.graph_hints = false;
+        assert_eq!(
+            find(&menu_model(&st, &k), "help.graph_hints").checked,
+            Some(false)
+        );
         assert!(
             m[0].1
                 .contains(&MenuEntry::Recent(vec![(0, "Valley.terrane".into())]))

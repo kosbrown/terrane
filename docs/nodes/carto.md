@@ -124,3 +124,11 @@ terrane eval project.terrane --action "<node label>:export_svg" --out DIR
 - Map Sheet is a "detail" node: thin lines and text do not average away when the resolution
   halves, so the resolution coherence rule does not apply to it.
 - A tile of a build equals the same pixels of the whole map, bit for bit.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height to Height.
+- Connect a color map to Colour and a water mask to Water.
+- Use Export SVG to write the map as vector lines.
+<!-- /guide-tips -->

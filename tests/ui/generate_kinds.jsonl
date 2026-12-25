@@ -1,0 +1,70 @@
+# Generate heightmap kinds (owner request "add to the heightmap generator the next types: uniform,
+# continent, archipelago, atoll, world, equirectangular"; docs/dev/gen-kinds/design.md). The
+# Welcome sheet opens Generate heightmap: its Kind grid has eleven tiles whose pictures arrive
+# once. Atoll from the grid makes a reef ring in a deep sea (the Water layer on). Equirectangular
+# from the script action makes a 2:1 planet map (8192 m x 4096 m without a size), in 3D and seen
+# from above (orthographic). Last, a Continent with New seed. Light and dark screenshots.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Generate heightmap has a grid of kinds", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"click": {"label": "Generate heightmap", "role": "button"}}
+{"wait": {"until": {"state": "/panels/generate/sheet", "eq": true}}, "timeout": 10}
+{"assert": {"all": [{"label": "Hills", "role": "thumbnail"}, {"label": "Island", "role": "thumbnail"}, {"label": "Uniform", "role": "thumbnail"}, {"label": "Continent", "role": "thumbnail"}, {"label": "Archipelago", "role": "thumbnail"}, {"label": "Atoll", "role": "thumbnail"}, {"label": "World map", "role": "thumbnail"}, {"label": "Equirectangular", "role": "thumbnail"}]}}
+{"wait": {"until": {"state": "/panels/generate/tiles", "eq": 11}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/generate/thumb", "eq": "ready"}}, "timeout": 300}
+{"wait": {"frames": 10}}
+{"screenshot": "kinds_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "kinds_light.png"}
+{"action": "view.theme"}
+{"caption": "An atoll: a reef ring around a lagoon", "seconds": 2}
+{"click": {"label": "Atoll", "role": "thumbnail"}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/kind", "eq": "atoll"}, {"state": "/panels/generate/thumb", "eq": "ready"}]}}, "timeout": 300}
+{"wait": {"frames": 5}}
+{"screenshot": "sheet_atoll_dark.png"}
+{"click": {"label": "Generate", "role": "button"}}
+{"wait": {"until": {"state": "/panels/generate/last/outcome", "eq": "new"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/generated/kind", "eq": "atoll"}}, "timeout": 30}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/doc/nodes", "eq": 6}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "atoll_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "atoll_light.png"}
+{"action": "view.theme"}
+{"caption": "Equirectangular: a planet map twice as wide as it is deep", "seconds": 2}
+{"action": "file.generate_heightmap", "args": {"kind": "equirectangular", "seed": 3}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "equirectangular"}]}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/doc/nodes", "eq": 6}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "equirectangular_3d_dark.png"}
+{"action": "view.top"}
+{"action": "view.projection"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"screenshot": "equirectangular_top_dark.png"}
+{"caption": "A continent, then a new seed", "seconds": 2}
+{"action": "file.generate_heightmap", "args": {"kind": "continent", "seed": 1}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "continent"}]}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/inspector/generated/kind", "eq": "continent"}}, "timeout": 30}
+{"click": {"label": "New seed", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/inspector/generated/seed", "eq": 22465}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/doc/nodes", "eq": 7}, {"state": "/history/undo_label", "eq": "New seed"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "continent_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "continent_light.png"}
+{"action": "view.theme"}
+{"dump_ui": "generate_kinds.json"}

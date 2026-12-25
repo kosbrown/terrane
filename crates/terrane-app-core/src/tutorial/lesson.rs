@@ -10,16 +10,18 @@
 
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+use terrane_core::data::Connect;
+use terrane_core::params::ParamKind;
 use terrane_core::registry::Registry;
 
-use super::condition::Condition;
+use super::condition::{Condition, EdgeEnd};
 use crate::action::{ACTIONS, ViewLayer, info};
 use crate::automation::script::{Target, parse_target};
 
 /// Fewest and most steps of a lesson.
-pub const STEPS: std::ops::RangeInclusive<usize> = 6..=12;
+pub const STEPS: std::ops::RangeInclusive<usize> = 6..=24;
 /// Fewest and most minutes a lesson may announce.
-pub const MINUTES: std::ops::RangeInclusive<u32> = 5..=10;
+pub const MINUTES: std::ops::RangeInclusive<u32> = 5..=15;
 /// Fewest and most body sentences of a step.
 pub const SENTENCES: std::ops::RangeInclusive<usize> = 1..=4;
 /// Most words of a body sentence (ASD-STE100 rule 5.1 for procedures).
@@ -28,7 +30,7 @@ pub const MAX_SENTENCE_WORDS: usize = 20;
 pub const MAX_TITLE_WORDS: usize = 6;
 
 /// What a step points at: a control by its label (as in UI scripts), a pane, or the first node
-/// card of a type.
+/// card of a type (or one port of that card).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LessonTarget {
     /// A HitRegistry entry by label, narrowed by role and pane.
@@ -39,20 +41,33 @@ pub enum LessonTarget {
     },
     /// A pane (`viewport`, `editor`, `inspector`, `sidebar`).
     Pane { pane: String },
-    /// The card of the first node of this type in the graph.
-    NodeType { node_type: String },
+    /// The card of the first node of this type in the graph, or with `port` one of its ports
+    /// by its HitRegistry name (`in:a`, `out:height`).
+    NodeType {
+        node_type: String,
+        port: Option<String>,
+    },
 }
 
 impl LessonTarget {
-    /// Parse the script target syntax (`label`, `role`, `pane`) or `{"node_type": ..}`.
+    /// Parse the script target syntax (`label`, `role`, `pane`) or
+    /// `{"node_type": .., "port": ..}` (`port` optional).
     pub fn parse(v: &Value) -> Result<Self, String> {
         if let Some(t) = v.get("node_type") {
-            let only_key = v.as_object().is_some_and(|o| o.len() == 1);
-            return match (t.as_str(), only_key) {
-                (Some(t), true) => Ok(LessonTarget::NodeType {
+            let port = v.get("port");
+            let keys = 1 + usize::from(port.is_some());
+            let only_keys = v.as_object().is_some_and(|o| o.len() == keys);
+            let port = port.map(|p| p.as_str().ok_or(()));
+            return match (t.as_str(), only_keys, port) {
+                (Some(t), true, None) => Ok(LessonTarget::NodeType {
                     node_type: t.to_string(),
+                    port: None,
                 }),
-                _ => Err("target: `node_type` must be the only key and text".into()),
+                (Some(t), true, Some(Ok(p))) => Ok(LessonTarget::NodeType {
+                    node_type: t.to_string(),
+                    port: Some(p.to_string()),
+                }),
+                _ => Err("target: `node_type` takes only `port`, both text".into()),
             };
         }
         match parse_target(v)? {
@@ -96,7 +111,14 @@ impl LessonTarget {
                 pane.as_deref().unwrap_or("")
             ),
             LessonTarget::Pane { pane } => format!("pane:{pane}"),
-            LessonTarget::NodeType { node_type } => format!("node_type:{node_type}"),
+            LessonTarget::NodeType {
+                node_type,
+                port: None,
+            } => format!("node_type:{node_type}"),
+            LessonTarget::NodeType {
+                node_type,
+                port: Some(port),
+            } => format!("node_type:{node_type}|{port}"),
         }
     }
 }
@@ -204,7 +226,12 @@ pub fn validate(lesson: &Lesson, stem: &str, known: &Known<'_>) -> Vec<String> {
         ));
     }
     if !MINUTES.contains(&lesson.minutes) {
-        errors.push(format!("{} minutes is outside 5 to 10", lesson.minutes));
+        errors.push(format!(
+            "{} minutes is outside {} to {}",
+            lesson.minutes,
+            MINUTES.start(),
+            MINUTES.end()
+        ));
     }
     check_title(&lesson.title, "the lesson title", &mut errors);
     check_sentences(&lesson.summary, "the summary", &mut errors);
@@ -288,6 +315,12 @@ fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<
             }
             Some(_) => {}
         },
+        Condition::ParamIs {
+            type_id,
+            param,
+            value,
+        } => check_param_is(type_id, param, value, at, known, errors),
+        Condition::EdgeAdded { from, to } => check_edge(from, to, at, known, errors),
         Condition::DocumentOpened {
             template: Some(name),
         } => {
@@ -328,12 +361,86 @@ fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<
     }
 }
 
-fn check_target(target: &LessonTarget, at: &str, known: &Known<'_>, errors: &mut Vec<String>) {
-    if let LessonTarget::NodeType { node_type } = target
-        && known.registry.spec(node_type).is_none()
+/// A `param_is`: the type and the parameter exist, and an Enum value is one of its option ids.
+fn check_param_is(
+    type_id: &str,
+    param: &str,
+    value: &Value,
+    at: &str,
+    known: &Known<'_>,
+    errors: &mut Vec<String>,
+) {
+    let Some(spec) = known.registry.spec(type_id) else {
+        errors.push(format!("{at}: unknown node type {type_id:?}"));
+        return;
+    };
+    let Some(p) = spec.param(param) else {
+        errors.push(format!("{at}: {type_id} has no parameter {param:?}"));
+        return;
+    };
+    if let ParamKind::Enum { options, .. } = &p.kind
+        && !options.iter().any(|(id, _)| Some(*id) == value.as_str())
     {
         errors.push(format!(
+            "{at}: {value} is not an option of {type_id} {param}"
+        ));
+    }
+}
+
+/// An `edge_added`: both types exist, `from` names an output and `to` an input, and the kinds
+/// connect with no Convert node (a wire through one would not count).
+fn check_edge(from: &EdgeEnd, to: &EdgeEnd, at: &str, known: &Known<'_>, errors: &mut Vec<String>) {
+    let mut spec = |t: &str| {
+        let s = known.registry.spec(t);
+        if s.is_none() {
+            errors.push(format!("{at}: unknown node type {t:?}"));
+        }
+        s
+    };
+    let (Some(a), Some(b)) = (spec(&from.type_id), spec(&to.type_id)) else {
+        return;
+    };
+    let out = a.output(&from.port).map(|o| o.kind);
+    let inp = b.input(&to.port).map(|i| i.kind);
+    if out.is_none() {
+        errors.push(format!(
+            "{at}: {} has no output {:?}",
+            from.type_id, from.port
+        ));
+    }
+    if inp.is_none() {
+        errors.push(format!("{at}: {} has no input {:?}", to.type_id, to.port));
+    }
+    if let (Some(o), Some(i)) = (out, inp)
+        && o.connect_to(i) == Connect::NeedsConvert
+    {
+        errors.push(format!(
+            "{at}: {}:{} to {}:{} needs a Convert node",
+            from.type_id, from.port, to.type_id, to.port
+        ));
+    }
+}
+
+fn check_target(target: &LessonTarget, at: &str, known: &Known<'_>, errors: &mut Vec<String>) {
+    let LessonTarget::NodeType { node_type, port } = target else {
+        return;
+    };
+    let Some(spec) = known.registry.spec(node_type) else {
+        errors.push(format!(
             "{at}: unknown node type {node_type:?} in the target"
+        ));
+        return;
+    };
+    let found = match port.as_deref().map(|p| p.split_once(':')) {
+        None => true,
+        Some(Some(("in", id))) => spec.input(id).is_some(),
+        Some(Some(("out", id))) => spec.output(id).is_some(),
+        Some(_) => false,
+    };
+    if !found {
+        errors.push(format!(
+            "{at}: {node_type} has no port {:?} (in:<id> or out:<id>)",
+            port.as_deref().unwrap_or_default()
         ));
     }
 }
@@ -499,15 +606,66 @@ mod tests {
         );
         let n = LessonTarget::parse(&json!({"node_type": "basic.blur"})).expect("node type");
         assert!(n.script_target().is_none());
+        let port = LessonTarget::parse(&json!({"node_type": "basic.blur", "port": "out:height"}))
+            .expect("port");
+        assert_eq!(port.key(), "node_type:basic.blur|out:height");
+        assert_ne!(port.key(), n.key());
         for bad in [
             json!({"node": 3}),
             json!({"pos": [1, 2]}),
             json!({"label": "A", "index": 1}),
             json!({"node_type": "a", "role": "node"}),
+            json!({"node_type": "a", "port": 3}),
+            json!({"node_type": "a", "port": "in:x", "pane": "editor"}),
             json!({"label": "A", "role": "wizard"}),
         ] {
             assert!(LessonTarget::parse(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn wires_values_and_ports_are_checked_against_the_registry() {
+        let mut steps = six();
+        steps[0]["done_when"] = json!({"kind": "edge_added",
+            "from": {"type": "landform.landform", "port": "height"},
+            "to": {"type": "basic.field_math", "port": "a"}});
+        steps[1]["done_when"] = json!({"kind": "edge_added",
+            "from": {"type": "landform.landform", "port": "a"},
+            "to": {"type": "basic.field_math", "port": "height"}});
+        steps[2]["done_when"] = json!({"kind": "edge_added",
+            "from": {"type": "color.palette_map", "port": "color"},
+            "to": {"type": "basic.field_math", "port": "a"}});
+        steps[3]["done_when"] = json!({"kind": "param_is", "type": "water.water_bodies",
+            "param": "sea", "value": "custom"});
+        steps[4]["done_when"] = json!({"kind": "param_is", "type": "water.water_bodies",
+            "param": "sea", "value": "ocean"});
+        steps[5]["target"] = json!({"node_type": "basic.field_math", "port": "in:c"});
+        steps[5]["look_for"] = json!("C, on the left side of the node.");
+        let e = errors_of(lesson(steps.clone()));
+        let has = |s: &str| e.iter().any(|m| m.contains(s));
+        assert!(
+            has("step 2 (s1): landform.landform has no output \"a\""),
+            "{e:?}"
+        );
+        assert!(
+            has("step 2 (s1): basic.field_math has no input \"height\""),
+            "{e:?}"
+        );
+        assert!(
+            has("step 3 (s2): color.palette_map:color to basic.field_math:a needs a Convert node"),
+            "{e:?}"
+        );
+        assert!(has("step 5 (s4): \"ocean\" is not an option"), "{e:?}");
+        assert!(
+            has("step 6 (s5): basic.field_math has no port \"in:c\""),
+            "{e:?}"
+        );
+        assert_eq!(e.len(), 5, "{e:?}");
+        steps[5]["target"] = json!({"node_type": "basic.field_math", "port": "in:b"});
+        steps[1] = step("s1");
+        steps[2] = step("s2");
+        steps[4] = step("s4");
+        assert_eq!(errors_of(lesson(steps)), Vec::<String>::new());
     }
 
     #[test]

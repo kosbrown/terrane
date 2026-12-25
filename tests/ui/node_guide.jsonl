@@ -1,0 +1,53 @@
+# Guide 2 node guide (design docs/dev/guide2/design.md part D): Help > Node guide opens on a node
+# with its ports, settings, chain and tips; a chain link opens the page of the other node; the
+# search finds nodes; F1 on a selected node opens its page. Shown in the dark and light themes.
+# Run: tests/ui/_harness/run.sh tests/ui/node_guide.jsonl (tiers A and B).
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 60}
+{"caption": "The Node guide on Hydraulic Erosion", "seconds": 2}
+{"action": "help.node_reference", "args": {"type_id": "erosion.hydraulic_erosion"}}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/help/node", "eq": "erosion.hydraulic_erosion"}, {"state": "/panels/help/example", "eq": true}]}}
+{"assert": {"all": [{"label": "Find in the node guide", "role": "search"}, {"label": "Open example", "role": "button", "pane": "node_reference"}, {"label": "Field Math: Height to Height", "role": "button", "pane": "node_reference"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "node_guide_hydraulic_dark.png"}
+{"caption": "Scroll down to the nodes that come next", "seconds": 2}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"scroll": {"at": {"pane": "node_reference", "uv": [0.8, 0.6]}, "delta": [0, -120]}}
+{"wait": {"frames": 2}}
+{"assert": {"label": "Palette Map: Flow to Flow", "role": "button", "pane": "node_reference"}}
+{"screenshot": "node_guide_hydraulic_chain_dark.png"}
+{"caption": "A chain link opens the next node", "seconds": 2}
+{"click": {"label": "Palette Map: Flow to Flow", "role": "button", "pane": "node_reference"}}
+{"wait": {"until": {"state": "/panels/help/node", "eq": "color.palette_map"}}, "timeout": 5}
+{"assert": {"label": "Hydraulic Erosion: Flow to Flow", "role": "button", "pane": "node_reference"}}
+{"wait": {"frames": 3}}
+{"screenshot": "node_guide_palette_dark.png"}
+{"caption": "The light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "node_guide_palette_light.png"}
+{"action": "view.theme"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}
+{"caption": "F1 on a selected node", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"key": "F1"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/help/node", "eq": "trial.noise"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}

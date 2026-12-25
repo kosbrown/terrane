@@ -87,6 +87,14 @@ Limits:
 Speed (CLI, development build, 4 cores, fixture project): 2.1 s at 1024 px and 13.5 s at
 4096 px including the noise terrain; `prepare` (S 512, 1400 meander steps) takes about 1.4 s.
 
+<!-- guide-tips -->
+Tips:
+
+- Draw a guide curve with a Path node and connect it to Guide.
+- With no guide, the river follows the main valley.
+- Connect Water depth to Water Tint to color the river.
+<!-- /guide-tips -->
+
 ## Water Bodies
 
 <!-- example: water.water_bodies -->
@@ -240,6 +248,15 @@ of Smooth over mask runs once at S, over the mask cells: with S 1024 the whole n
 at 1024 px (Fill basins 1.5 s). It needs about 3 extra layers at S (values, a scratch copy and
 the right-hand side, plus a quarter for the coarser levels).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it after the erosion nodes.
+- Set Sea to Custom level, then set Sea level to make a sea.
+- Connect Water depth and Water type to Water Tint.
+- Turn on the Water layer of the 3D view to see the water.
+<!-- /guide-tips -->
+
 ## Coastline Shaper
 
 <!-- example: water.coastline_shaper -->
@@ -305,3 +322,11 @@ pixels so the halo holds; on finer grids all widths shrink in proportion and the
 nothing (the depth law stays). The profile is measured from the world sea level, also with a
 water mask (a lake's shore at another level gets the sea's profile). The distance is to the
 nearest water pixel, so narrow inlets and small islands get overlapping profiles.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it after the erosion and before Water Bodies.
+- Connect Exposure of Coastal Fetch to make wide beaches on open coast.
+- Set Mode to Smooth shore to smooth only the ground near the waterline.
+<!-- /guide-tips -->

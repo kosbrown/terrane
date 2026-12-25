@@ -11,11 +11,12 @@ use std::any::Any;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId};
+use terrane_core::data::Connect;
+use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_ui_kit::tokens::Status;
 
-use crate::action::{Action, PanelAction, Tool};
+use crate::action::{Action, PanelAction, Tool, TypePort};
 use crate::core::NOT_AVAILABLE;
 use crate::edits::{Edit, Transaction};
 use crate::node_actions::{self, ActionRequest, Applied};
@@ -85,7 +86,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         AddNodeDialog | LibrarySearch => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
-        NodeHelp | NodeReference | Shortcuts | About => "help",
+        NodeHelp | NodeReference(_) | Shortcuts | About => "help",
         Welcome => "welcome",
         Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
@@ -404,6 +405,10 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             };
             save_prefs(state);
         }
+        GraphHints => {
+            state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
+            save_prefs(state);
+        }
         NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
         PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
         not_mine => return Routed::NotMine(not_mine),
@@ -416,6 +421,7 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     Routed::Handled(match action {
         InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
+        ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
                 node: id,
@@ -831,6 +837,85 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     }
 }
 
+/// Where `graph.connect_types` puts a node that it adds: this far right of the `from` node, and
+/// one step further down while another card starts closer than this.
+const ADD_TO_GAP: [f32; 2] = [240.0, 160.0];
+
+/// `graph.connect_types` (the tutorial's "Do it for me" on a wire step): wire the first node of
+/// one type to the first node of another, in one undo step. With `add_to` and no node of the
+/// `to` type, a new one is added right of the `from` node (below any card already there) and
+/// selected. A single input that has a wire gets the new wire in its place, as with
+/// `graph.connect`.
+fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: bool) -> Outcome {
+    let reg = state.registry().clone();
+    let (Some(from_spec), Some(to_spec)) = (reg.spec(&from.type_id), reg.spec(&to.type_id)) else {
+        return Outcome::Refused("The node type is not installed.".into());
+    };
+    let (Some(out), Some(input)) = (from_spec.output(&from.port), to_spec.input(&to.port)) else {
+        return Outcome::Refused("The node type has no such port.".into());
+    };
+    if out.kind.connect_to(input.kind) == Connect::NeedsConvert {
+        return Outcome::Refused("These ports need a Convert node.".into());
+    }
+    let g = &state.doc.project.graph;
+    let first = |t: &str| g.nodes.iter().find(|(_, n)| n.type_id == t);
+    let Some((&from_id, from_node)) = first(&from.type_id) else {
+        return Outcome::Refused(format!("There is no {} node.", from_spec.label));
+    };
+    let mut tx = Transaction::new("Connect");
+    let to_id = match first(&to.type_id) {
+        Some((&id, _)) => {
+            if g.would_create_cycle(from_id, id) {
+                return Outcome::Refused("This wire makes a loop.".into());
+            }
+            if !input.variadic {
+                for old in g
+                    .edges
+                    .iter()
+                    .filter(|e| e.to.node == id && e.to.port == to.port)
+                {
+                    tx.push(Edit::Disconnect(old.clone()));
+                }
+            }
+            id
+        }
+        None if add_to => {
+            let id = NodeId(g.next_id);
+            let mut node = NodeDoc::new(to_spec.type_id);
+            node.pos = [from_node.pos[0] + ADD_TO_GAP[0], from_node.pos[1]];
+            let taken = |p: [f32; 2], n: &NodeDoc| {
+                (n.pos[0] - p[0]).abs() < ADD_TO_GAP[0] && (n.pos[1] - p[1]).abs() < ADD_TO_GAP[1]
+            };
+            while g.nodes.values().any(|n| taken(node.pos, n)) {
+                node.pos[1] += ADD_TO_GAP[1];
+            }
+            tx =
+                Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
+            id
+        }
+        None => return Outcome::Refused(format!("There is no {} node.", to_spec.label)),
+    };
+    // A variadic input gets the new wire in the slot after its last one, as a drag on the graph.
+    let slot = g
+        .edges
+        .iter()
+        .filter(|e| input.variadic && e.to.node == to_id && e.to.port == to.port)
+        .map(|e| e.slot + 1)
+        .max()
+        .unwrap_or(0);
+    tx.push(Edit::Connect(Edge {
+        from: PortRef::new(from_id, &from.port),
+        to: PortRef::new(to_id, &to.port),
+        slot,
+    }));
+    let added = !state.doc.has_node(to_id);
+    let outcome = tx_outcome(state, tx);
+    if added && outcome == Outcome::Done {
+        state.selection.select(to_id);
+    }
+    outcome
+}
+
 fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
     let mut tx = Transaction::new(label);
     for id in ids {
@@ -946,7 +1031,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use terrane_core::data::ResourceId;
-    use terrane_core::graph::PortRef;
     use terrane_core::paint::PaintLayer;
     use terrane_core::params::ParamValue;
     use terrane_core::registry::Registry;
@@ -989,6 +1073,180 @@ mod tests {
             to: PortRef::new(to, "height"),
             slot: 0,
         }
+    }
+
+    #[test]
+    fn connect_types_wires_the_first_nodes_and_can_add_the_target() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let tp = |t: &str, p: &str| TypePort {
+            type_id: t.into(),
+            port: p.into(),
+        };
+        let connect = |s: &mut AppState, from: TypePort, to: TypePort, add_to: bool| {
+            let args = json!({"from": {"type": from.type_id, "port": from.port},
+                "to": {"type": to.type_id, "port": to.port}, "add_to": add_to});
+            let a = Action::from_id("graph.connect_types", &args).expect("parses");
+            dispatch(s, a)
+        };
+        let landform = insert(&mut s, "landform.landform");
+        let noise = insert(&mut s, "basic.noise");
+        let (lh, fa) = (
+            tp("landform.landform", "height"),
+            tp("basic.field_math", "a"),
+        );
+        assert_eq!(
+            connect(&mut s, lh.clone(), fa.clone(), false),
+            Outcome::Refused("There is no Field Math node.".into())
+        );
+        assert_eq!(connect(&mut s, lh.clone(), fa.clone(), true), Outcome::Done);
+        let math = NodeId(2);
+        assert_eq!(
+            s.selection.primary(),
+            Some(math),
+            "the new node is selected"
+        );
+        assert_eq!(s.history.undo_label(), Some("Add Field Math"));
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [wire_ports(landform, "height", math, "a")]
+        );
+        // a second wire into the single input A replaces the first one
+        assert_eq!(
+            connect(&mut s, tp("basic.noise", "height"), fa, false),
+            Outcome::Done
+        );
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [wire_ports(noise, "height", math, "a")]
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("basic.field_math", "height"),
+                tp("basic.noise", "height"),
+                false
+            ),
+            Outcome::Refused("The node type has no such port.".into())
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("color.palette_map", "color"),
+                tp("basic.field_math", "a"),
+                true
+            ),
+            Outcome::Refused("These ports need a Convert node.".into())
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("basic.field_math", "height"),
+                tp("landform.landform", "base"),
+                false
+            ),
+            Outcome::Done
+        );
+        assert_eq!(
+            connect(
+                &mut s,
+                tp("landform.landform", "height"),
+                tp("basic.field_math", "b"),
+                false
+            ),
+            Outcome::Refused("This wire makes a loop.".into())
+        );
+        // one undo step removes the added node and its wire together
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert!(!s.doc.has_node(math) && s.doc.project.graph.edges.is_empty());
+        // a second added node goes below the first one, not on top of it
+        let fa = tp("basic.field_math", "a");
+        assert_eq!(connect(&mut s, lh.clone(), fa, true), Outcome::Done);
+        assert_eq!(
+            connect(&mut s, lh, tp("basic.blur", "height"), true),
+            Outcome::Done
+        );
+        let g = &s.doc.project.graph;
+        let pos = |t: &str| g.nodes.values().find(|n| n.type_id == t).expect(t).pos;
+        let (from, blur) = (pos("landform.landform"), pos("basic.blur"));
+        assert_eq!(blur[0], from[0] + 240.0);
+        for added in ["basic.field_math", "basic.blur"] {
+            let p = pos(added);
+            let near = g
+                .nodes
+                .values()
+                .filter(|n| (n.pos[0] - p[0]).abs() < 240.0 && (n.pos[1] - p[1]).abs() < 160.0);
+            assert_eq!(
+                near.count(),
+                1,
+                "{added} at {p:?} is clear of the other cards"
+            );
+        }
+    }
+
+    /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.
+    #[test]
+    fn connect_types_adds_a_slot_to_a_variadic_input() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let connect = |s: &mut AppState, from: &str| {
+            let args = json!({"from": {"type": from, "port": "height"},
+                "to": {"type": "compose.layer_stack", "port": "layers"}});
+            dispatch(
+                s,
+                Action::from_id("graph.connect_types", &args).expect("parses"),
+            )
+        };
+        let landform = insert(&mut s, "landform.landform");
+        let noise = insert(&mut s, "basic.noise");
+        let stack = insert(&mut s, "compose.layer_stack");
+        let into_layers = |from: NodeId, slot: u32| Edge {
+            slot,
+            ..wire_ports(from, "height", stack, "layers")
+        };
+        assert_eq!(connect(&mut s, "landform.landform"), Outcome::Done);
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(landform, 0), into_layers(noise, 1)],
+            "the second wire is one more layer; the first one stays"
+        );
+        // a gap in the slots: the new wire goes after the last one, not into a used slot
+        let first = into_layers(landform, 0);
+        let tx = Transaction::new("Disconnect").with(Edit::Disconnect(first));
+        s.commit(tx).expect("disconnect");
+        assert_eq!(connect(&mut s, "basic.noise"), Outcome::Done);
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [into_layers(noise, 1), into_layers(noise, 2)]
+        );
+    }
+
+    fn wire_ports(from: NodeId, out: &str, to: NodeId, input: &str) -> Edge {
+        Edge {
+            from: PortRef::new(from, out),
+            to: PortRef::new(to, input),
+            slot: 0,
+        }
+    }
+
+    #[test]
+    fn graph_hints_toggle_the_pref_and_save_it() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        assert!(s.prefs.ui.graph_hints);
+        let a = Action::from_id("help.graph_hints", &serde_json::Value::Null).expect("known id");
+        assert_eq!(a.id(), "help.graph_hints");
+        assert_eq!(dispatch(&mut s, a), Outcome::Done);
+        assert!(!s.prefs.ui.graph_hints);
+        assert_eq!(dispatch(&mut s, Action::GraphHints), Outcome::Done);
+        assert!(s.prefs.ui.graph_hints);
     }
 
     #[test]

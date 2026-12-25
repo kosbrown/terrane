@@ -1,0 +1,92 @@
+# Guide 2, part B (docs/dev/guide2/design.md): the lesson "How nodes work" on the template
+# Mountain Range, through the real UI. Node ids of the template: Noise 0, Landform 1, Hydraulic
+# Erosion 2, Thermal Erosion 3, Snow Cover 4, Palette Map 5, Output 6 (height), Output 7 (color);
+# the Slope node of step 5 gets id 8. Step 7 uses the card's "Do it for me" button (a wire
+# without a pointer). The port tooltips of the graph hints are tested by graph_hints.jsonl.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Start the lesson", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"label": "Not now", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Not now", "role": "button"}}
+{"action": "help.start_lesson", "args": {"lesson": "how-nodes-work"}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "how-nodes-work"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 12}]}}
+{"caption": "1. Open Mountain Range from the Templates tab", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"click": {"label": "Mountain Range", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Mountain Range - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "2. Inputs and outputs: the spotlight is on Base of the Landform", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/waiting", "eq": false}}
+{"screenshot": "step02_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step02_light.png"}
+{"action": "view.theme"}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 10}
+{"caption": "3. Kinds of data", "seconds": 2}
+{"screenshot": "step03_dark.png"}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 10}
+{"caption": "4. View the Noise, then the Landform", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 0}}, "timeout": 10}
+{"assert": {"state": "/panels/tutorial/met", "eq": false}}
+{"wait": {"seconds": 1}}
+{"click": {"node": 1, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 60}
+{"caption": "5. Drop the Landform height on the canvas, Slope, Enter", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"screenshot": "step05_dark.png"}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.18, 0.72]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Slope"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 60}
+{"assert": {"state": "/doc/nodes", "eq": 9}}
+{"caption": "6. Read a mask", "seconds": 2}
+{"click": {"node": 8, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "step07_dark.png"}
+{"caption": "7. Slope mask to Thermal Erosion area with Do it for me", "seconds": 2}
+{"wait": {"until": {"label": "Do it for me", "role": "button"}}, "timeout": 10}
+{"wait": {"frames": 30}}
+{"click": {"label": "Do it for me", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 60}
+{"assert": {"state": "/doc/edges", "eq": 10}}
+{"caption": "8. Change the seed of the Noise", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Dice", "role": "button", "pane": "inspector"}}, "timeout": 10}
+{"click": {"label": "Dice", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
+{"caption": "9. View the height Output", "seconds": 2}
+{"click": {"node": 6, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
+{"caption": "10. The Build tab of the inspector", "seconds": 2}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"click": {"label": "Build", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"caption": "11. Iterations of Thermal Erosion", "seconds": 2}
+{"click": {"label": "Node", "role": "segment", "pane": "inspector"}}
+{"click": {"node": 3, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Increase Iterations", "pane": "inspector"}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}
+{"screenshot": "step11_dark.png"}
+{"click": {"label": "Increase Iterations", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 60}
+{"caption": "12. F1 on a node opens its help", "seconds": 2}
+{"click": {"node": 3, "uv": [0.5, 0.06]}}
+{"key": "F1"}
+{"wait": {"until": {"state": "/panels/tutorial/met", "eq": true}}, "timeout": 30}
+{"wait": {"frames": 5}}
+{"screenshot": "step12_dark.png"}
+{"assert": {"all": [{"state": "/panels/tutorial/waiting", "eq": false}, {"label": "Finish", "role": "button"}]}}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/tutorial/progress/how-nodes-work/done", "eq": true}}

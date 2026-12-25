@@ -14,6 +14,14 @@ this node with the file set.
 *Example (`assets/examples/import.import.terrane`): Reads a 16-bit heightmap and maps it to 0 .. 1200 m.*
 <!-- /example -->
 
+<!-- guide-tips -->
+Tips:
+
+- Drop a height image on the window to add this node.
+- Set Low and High to the heights of the darkest and the lightest pixels.
+- Use the Refine section of the inspector to add Blur, erosion and color.
+<!-- /guide-tips -->
+
 ## Files
 
 - **Images**: PNG (8 and 16 bit), TIFF (8, 16 bit, 32-bit float), EXR, JPEG, WebP (lossless and

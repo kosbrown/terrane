@@ -445,6 +445,33 @@ pub fn plan_add(
     Ok(plan)
 }
 
+/// Add a node of `type_id` at `pos` (snapped) and wire `from` (an output) to its input
+/// `to_port`, as a common chain says (the "Add next" chips of the graph hints). One undo step;
+/// the new node is selected.
+pub fn plan_add_to(
+    g: &GraphDoc,
+    reg: &Registry,
+    type_id: &str,
+    pos: [f32; 2],
+    from: &PortRef,
+    to_port: &str,
+) -> Result<Plan, String> {
+    let mut plan = plan_add(g, reg, type_id, pos, &Pending::None)?;
+    let id = plan.select[0];
+    let mut after = g.clone();
+    for op in &plan.ops {
+        if let GraphOp::AddNode { id, node } = op {
+            after
+                .insert_node(*id, node.clone())
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    let wire = plan_connect(&after, reg, from, &PortRef::new(id, to_port))?;
+    plan.ops.extend(wire.ops);
+    plan.converted = wire.converted;
+    Ok(plan)
+}
+
 /// The node types quick-add offers for `pending`: every installed node for [`Pending::None`],
 /// every other type for [`Pending::Replace`], else those with a port that fits the wire without
 /// a Convert node. Sorted by label.
