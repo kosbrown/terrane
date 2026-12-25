@@ -1,5 +1,5 @@
 //! A picture of the canvas on the landscape fixture, drawn with K1's CPU renderer (no GPU), and
-//! pixel checks against the tokens: canvas #121316, card #26282D, the dark theme.
+//! pixel checks against the tokens: canvas #0F1115, card #1B1E23, the dark theme.
 //!
 //! Set `TERRANE_GRAPH_SHOT=<file.png>` to keep the picture.
 

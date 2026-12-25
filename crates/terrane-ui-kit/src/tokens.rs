@@ -1,7 +1,8 @@
 //! Theme tokens (K1, plan section 4 "Theme"; reference `docs/mockup/theme.css`).
 //!
-//! Two token sets with the same structure: [`Tokens::dark`] (the designed theme and the
-//! default, values exactly as in the approved mockup) and [`Tokens::light`] (first cut).
+//! Two token sets with the same structure: [`Tokens::dark`] (the work theme and the default:
+//! deep neutrals with a small blue shift, values exactly as in `docs/mockup/theme.css`) and
+//! [`Tokens::light`] (first cut).
 //! Sizes, radii and the type scale are in [`metrics`]. Six accent presets ([`AccentPreset`])
 //! replace the accent group of either set. [`contrast_ratio`] and [`Tokens::text_pairs`] back the
 //! 4.5:1 contrast test.
@@ -131,24 +132,29 @@ pub struct Tokens {
     pub dot_grid: Color32,
     /// Modal backdrop (`--scrim`, premultiplied).
     pub scrim: Color32,
+    /// Fill of the bars that float over the 3D view: the viewport toolbar strip and the camera
+    /// gizmo (`--viewport-bar`, translucent; egui has no backdrop blur).
+    pub viewport_bar: Color32,
 }
 
 impl Tokens {
-    /// The dark set: exactly the values of `docs/mockup/theme.css`.
+    /// The dark work theme: exactly the values of `docs/mockup/theme.css`. The neutrals are deep
+    /// and have a small blue shift (hue 215, the hue of the accent), so the chrome is quiet and
+    /// the terrain colours stand out; text keeps high contrast.
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            window: hex(0x17181B),
-            panel: hex(0x1F2024),
-            card: hex(0x26282D),
-            row_hover: hex(0x2B2D33),
-            field: hex(0x141518),
-            canvas: hex(0x121316),
-            separator: hex(0x2E3036),
-            control_border: hex(0x3D4048),
-            control_border_hover: hex(0x4A4E58),
-            text: hex(0xE7E8EB),
-            text_secondary: hex(0x9A9EA7),
+            window: hex(0x0D0F12),
+            panel: hex(0x14161A),
+            card: hex(0x1B1E23),
+            row_hover: hex(0x22262C),
+            field: hex(0x0A0B0E),
+            canvas: hex(0x0F1115),
+            separator: hex(0x23272E),
+            control_border: hex(0x343A43),
+            control_border_hover: hex(0x454C57),
+            text: hex(0xE8EAEE),
+            text_secondary: hex(0xA0A6B0),
             accent: hex(0x3D8BFD),
             accent_fill: hex(0x2F6FD0),
             accent_fill_hover: hex(0x2A62B8),
@@ -158,9 +164,11 @@ impl Tokens {
             ok: hex(0x58C27D),
             warn: hex(0xE5A73B),
             error: hex(0xF0685F),
-            dot_grid: hex(0x2A2C32),
+            dot_grid: hex(0x1E2127),
             // #0000008c: black at 55 %, premultiplied.
             scrim: Color32::from_rgba_premultiplied(0, 0, 0, 0x8C),
+            // #0d0f12e0: the window colour at 88 %.
+            viewport_bar: Color32::from_rgba_unmultiplied_const(0x0D, 0x0F, 0x12, 0xE0),
         }
     }
 
@@ -190,6 +198,8 @@ impl Tokens {
             error: hex(0xA8201A),
             dot_grid: hex(0xC4C4C9),
             scrim: Color32::from_rgba_premultiplied(0, 0, 0, 0x59),
+            // #f6f6f7eb: the card colour at 92 %.
+            viewport_bar: Color32::from_rgba_unmultiplied_const(0xF6, 0xF6, 0xF7, 0xEB),
         }
     }
 
@@ -759,6 +769,79 @@ mod tests {
         // The tint is accent at 15 % (#3d8bfd26: 0x26 = 38 = 15 % of 255).
         let tint = parse_hex("#3d8bfd26").map(|c| c.a());
         assert_eq!(tint, Some((metrics::TINT_ALPHA * 255.0).round() as u8));
+        // The bar over the 3D view is the window colour at 88 % (0xe0 = 224 = 88 % of 255).
+        assert_eq!(var("--viewport-bar"), t.viewport_bar);
+        assert_eq!(t.viewport_bar.a(), (0.88_f32 * 255.0).round() as u8);
+    }
+
+    /// The work theme: the values of the approved layout (deep neutrals, hue 215).
+    #[test]
+    fn dark_work_theme_values() {
+        let t = Tokens::dark();
+        for (got, want) in [
+            (t.window, "#0d0f12"),
+            (t.panel, "#14161a"),
+            (t.card, "#1b1e23"),
+            (t.row_hover, "#22262c"),
+            (t.field, "#0a0b0e"),
+            (t.canvas, "#0f1115"),
+            (t.separator, "#23272e"),
+            (t.control_border, "#343a43"),
+            (t.control_border_hover, "#454c57"),
+            (t.text, "#e8eaee"),
+            (t.text_secondary, "#a0a6b0"),
+            (t.accent, "#3d8bfd"),
+            (t.accent_fill, "#2f6fd0"),
+            (t.accent_fill_hover, "#2a62b8"),
+            (t.accent_text, "#8ab8ff"),
+            (t.dot_grid, "#1e2127"),
+        ] {
+            assert_eq!(to_hex(got), want);
+        }
+        // the neutrals lean to blue: blue is the largest channel of each surface
+        for c in [t.window, t.panel, t.card, t.row_hover, t.field, t.canvas] {
+            assert!(c.b() > c.r() && c.b() >= c.g(), "{}", to_hex(c));
+        }
+    }
+
+    /// Secondary text on the bar over the 3D view keeps 4.5:1 over the darkest and the lightest
+    /// sky of the view (#2a3d51, #c8d0d8), in both sets, every accent preset, with and without
+    /// Increase contrast.
+    #[test]
+    fn viewport_bar_text_contrast_over_the_sky() {
+        // a premultiplied fill over an opaque colour
+        let over = |top: Color32, base: Color32| -> Color32 {
+            let k = 1.0 - top.a() as f32 / 255.0;
+            let ch = |t: u8, b: u8| (t as f32 + b as f32 * k).round().min(255.0) as u8;
+            Color32::from_rgb(
+                ch(top.r(), base.r()),
+                ch(top.g(), base.g()),
+                ch(top.b(), base.b()),
+            )
+        };
+        for base in [Tokens::dark(), Tokens::light()] {
+            for preset in AccentPreset::ALL {
+                for hc in [false, true] {
+                    let mut t = base.with_accent(preset);
+                    if hc {
+                        t = t.with_increased_contrast();
+                    }
+                    for sky in [hex(0x2A3D51), hex(0xC8D0D8)] {
+                        let bg = over(t.viewport_bar, sky);
+                        for (name, fg) in [("text", t.text), ("text_secondary", t.text_secondary)]
+                        {
+                            let r = contrast_ratio(fg, bg);
+                            assert!(
+                                r >= 4.5,
+                                "dark={} {preset:?} hc={hc}: {name} on the bar over {} = {r:.2}",
+                                t.dark,
+                                to_hex(sky)
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -837,7 +920,7 @@ mod tests {
         assert_eq!(mix(Color32::BLACK, Color32::WHITE, 0.0), Color32::BLACK);
         assert_eq!(mix(Color32::BLACK, Color32::WHITE, 1.0), Color32::WHITE);
         assert_eq!(mix(Color32::BLACK, Color32::WHITE, 2.0), Color32::WHITE);
-        assert_eq!(to_hex(t.tint_over(t.panel)), "#243045");
+        assert_eq!(to_hex(t.tint_over(t.panel)), "#1a283c");
         assert_eq!(t.selection_tint().a(), 38);
         let banner = t.status_tint_over(Status::Error, t.panel);
         assert_ne!(banner, t.panel);
