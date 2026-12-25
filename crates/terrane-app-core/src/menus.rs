@@ -78,6 +78,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "view.frame",
             "view.top",
             "view.projection",
+            "view.globe",
             "-",
             "view.layer_shape",
             "view.layer_color",
@@ -200,6 +201,7 @@ pub fn checked(state: &AppState, id: &str) -> Option<bool> {
         "window.node_tab" => u.inspector_tab == "node",
         "window.build_tab" => u.inspector_tab == "build",
         "window.view_tab" => u.inspector_tab == "view",
+        "view.globe" => globe_on(state),
         id => return ViewLayer::from_action_id(id).map(|l| layer_on(state, l)),
     })
 }
@@ -215,6 +217,24 @@ fn layer_on(state: &AppState, layer: ViewLayer) -> bool {
     value
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(layer.on_by_default())
+}
+
+/// Whether the viewport's Globe view is on: the value the viewport saved in the document
+/// (`viewport.view.globe`), else off.
+fn globe_on(state: &AppState) -> bool {
+    stored_view(state, "globe")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// A field of the view options the viewport saved in the document (`viewport.view`).
+pub fn stored_view<'a>(state: &'a AppState, field: &str) -> Option<&'a serde_json::Value> {
+    state
+        .doc
+        .project
+        .settings
+        .get(VIEWPORT_VIEW_KEY)?
+        .get(field)
 }
 
 /// The menus with their items for the current state.
@@ -431,5 +451,34 @@ mod tests {
         let undo = find(&m, "edit.undo");
         assert!(undo.enabled);
         assert_eq!(undo.label, "Undo rename document");
+    }
+
+    #[test]
+    fn the_globe_item_follows_the_stored_view() {
+        let mut st = AppState::default();
+        let k = Keymap::new();
+        let globe = |st: &AppState| -> MenuItem {
+            menu_model(st, &k)
+                .iter()
+                .flat_map(|(_, e)| e.iter())
+                .find_map(|e| match e {
+                    MenuEntry::Item(i) if i.id == "view.globe" => Some(i.clone()),
+                    _ => None,
+                })
+                .expect("view.globe")
+        };
+        let item = globe(&st);
+        assert_eq!((item.checked, item.enabled), (Some(false), true));
+        assert_eq!(item.shortcut.as_deref(), Some("Alt+G"));
+        st.doc.project.settings.insert(
+            VIEWPORT_VIEW_KEY.into(),
+            serde_json::json!({"globe": true, "mode": "lit"}),
+        );
+        assert_eq!(globe(&st).checked, Some(true));
+        st.doc.project.settings.insert(
+            VIEWPORT_VIEW_KEY.into(),
+            serde_json::json!({"globe": true, "mode": "flat2d"}),
+        );
+        assert!(!globe(&st).enabled, "no globe in Flat 2D");
     }
 }

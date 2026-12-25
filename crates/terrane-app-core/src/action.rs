@@ -231,6 +231,7 @@ pub const ACTIONS: &[ActionInfo] = &[
         V,
         "Switch between isometric and perspective.",
     ),
+    a("view.globe", "Globe", V, "Wrap the terrain onto a globe."),
     x(
         "view.camera_preset",
         "Camera preset",
@@ -723,6 +724,8 @@ pub enum Action {
     Frame,
     TopView,
     ToggleProjection,
+    /// Switch the viewport's Globe view on or off.
+    ToggleGlobe,
     CameraPreset(u8),
     /// Switch a viewport layer on or off.
     ToggleLayer(ViewLayer),
@@ -852,6 +855,7 @@ impl Action {
             Frame => "view.frame",
             TopView => "view.top",
             ToggleProjection => "view.projection",
+            ToggleGlobe => "view.globe",
             CameraPreset(_) => "view.camera_preset",
             ToggleLayer(l) => l.action_id(),
             NextPane => "view.next_pane",
@@ -1012,6 +1016,7 @@ impl Action {
             "view.frame" => Frame,
             "view.top" => TopView,
             "view.projection" => ToggleProjection,
+            "view.globe" => ToggleGlobe,
             "view.camera_preset" => CameraPreset(
                 need("preset")?
                     .as_u64()

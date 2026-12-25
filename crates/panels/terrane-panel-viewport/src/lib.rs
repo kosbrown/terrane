@@ -15,6 +15,7 @@
 
 pub mod backend;
 pub mod camera_ctrl;
+pub mod globe_ctrl;
 pub mod options_bar;
 pub mod overlay;
 pub mod picking;
@@ -47,6 +48,7 @@ use terrane_ui_kit::widgets::popover::popover;
 
 use crate::backend::{BackendSlot, BackendStatus, FrameRequest, LightMapState, ViewportImage};
 use crate::camera_ctrl::{Bounds, CameraCtrl, CameraState, PRESET_ANIM_S, Preset, Projection};
+use crate::globe_ctrl::{GlobeCameraState, GlobeCtrl};
 use crate::overlay::{Chip, CompassAction};
 use crate::view_tab::{DisplayMode, LayersInfo, NO_COLOR_NOTE, ViewOptions};
 
@@ -66,6 +68,8 @@ pub struct ViewState {
 /// The viewport panel.
 pub struct ViewportPanel {
     ctrl: CameraCtrl,
+    /// The camera of the Globe view (the flat camera is kept while the globe is on).
+    globe: GlobeCtrl,
     view: ViewOptions,
     /// What this panel last wrote into the shared [`ViewState`].
     shared: Option<ViewState>,
@@ -94,6 +98,7 @@ impl ViewportPanel {
     pub fn new() -> Self {
         Self {
             ctrl: CameraCtrl::default(),
+            globe: GlobeCtrl::default(),
             view: ViewOptions::default(),
             shared: None,
             doc_key: None,
@@ -162,6 +167,13 @@ impl ViewportPanel {
                 self.ctrl.framed = false;
             }
         }
+        self.globe = GlobeCtrl {
+            camera: s
+                .get(globe_ctrl::SETTINGS_KEY)
+                .and_then(GlobeCameraState::from_json)
+                .unwrap_or_default(),
+            ..GlobeCtrl::default()
+        };
         let stored = s
             .get(VIEW_SETTINGS_KEY)
             .and_then(|v| serde_json::from_value::<ViewOptions>(v.clone()).ok());
@@ -183,6 +195,10 @@ impl ViewportPanel {
         if self.ctrl.unsaved && self.ctrl.anim.is_none() && !self.interacting {
             settings.insert(camera_ctrl::SETTINGS_KEY.into(), self.ctrl.camera.to_json());
             self.ctrl.unsaved = false;
+        }
+        if self.globe.unsaved && self.globe.anim.is_none() && !self.interacting {
+            settings.insert(globe_ctrl::SETTINGS_KEY.into(), self.globe.camera.to_json());
+            self.globe.unsaved = false;
         }
         if self.saved_view != Some(self.view) {
             settings.insert(
@@ -209,6 +225,13 @@ impl ViewportPanel {
         dur: f64,
         app: &mut AppState,
     ) {
+        if let Action::ToggleGlobe = a {
+            self.toggle_globe(app);
+            return;
+        }
+        if self.view.globe_shown() && self.globe_action(a, aspect, now, dur) {
+            return;
+        }
         match a {
             Action::Frame => {
                 let mut to = self.ctrl.target();
@@ -235,6 +258,54 @@ impl ViewportPanel {
             ),
         }
         self.ctrl.framed = true;
+    }
+
+    /// Switch the Globe view (the action, Alt+G, the header chip); in Flat 2D a toast says why.
+    /// Only Navigate works on the globe, so another tool ends.
+    fn toggle_globe(&mut self, app: &mut AppState) {
+        if let Some(reason) = self.view.globe_disabled_reason() {
+            app.toast(Status::Info, reason);
+            return;
+        }
+        self.view.globe = !self.view.globe;
+        if self.view.globe && app.ui.tool != Tool::Navigate {
+            app.ui.tool = Tool::Navigate;
+        }
+    }
+
+    /// The camera actions of the Globe view (Frame, Top view, the projection, presets); false
+    /// for an action it does not take.
+    fn globe_action(&mut self, a: &Action, aspect: f64, now: f64, dur: f64) -> bool {
+        let from = self.globe.target();
+        let to = match a {
+            Action::Frame => {
+                let mut c = from;
+                c.frame(aspect);
+                Some(c)
+            }
+            Action::TopView => from.preset(5, aspect),
+            Action::ToggleProjection => {
+                let mut c = from;
+                c.toggle_projection();
+                self.globe.go_to(c, now, 0.0);
+                return true;
+            }
+            Action::CameraPreset(n) => from.preset(*n, aspect),
+            _ => return false,
+        };
+        if let Some(to) = to {
+            self.globe.go_to(to, now, dur);
+        }
+        true
+    }
+
+    /// The projection of the camera in use (the globe camera while the globe is shown).
+    fn projection(&self) -> Projection {
+        if self.view.globe_shown() {
+            self.globe.camera.projection
+        } else {
+            self.ctrl.camera.projection
+        }
     }
 
     /// Switch `layer` (the action, Alt+digit); a layer the display mode does not use keeps its
@@ -281,7 +352,21 @@ impl ViewportPanel {
                 value: None,
             });
         }
-        v.push(Chip::button(self.ctrl.camera.projection.label()));
+        v.push(Chip::button(self.projection().label()));
+        v.push(Chip {
+            accent: self.view.globe_shown(),
+            value: Some(if self.view.globe_shown() { "On" } else { "Off" }.into()),
+            ..Chip::button(GLOBE_CHIP)
+        });
+        if self.view.globe_shown() && self.status.globe.is_some_and(|g| !g.planet_map) {
+            v.push(Chip {
+                text: GLOBE_HINT.into(),
+                accent: false,
+                warn: false,
+                button: false,
+                value: None,
+            });
+        }
         if let Some(text) = computing_text(app) {
             v.push(Chip {
                 text,
@@ -331,10 +416,39 @@ impl ViewportPanel {
             "height_range": self.bounds.map(|b| [b.min[2], b.max[2]]),
             "backend": serde_json::to_value(s).unwrap_or(Value::Null),
             "pair": pair_probe(app),
-            "busy": s.busy() || self.ctrl.anim.is_some(),
+            "busy": s.busy() || self.ctrl.anim.is_some() || self.globe.anim.is_some(),
+            "globe": self.globe_probe(),
+        })
+    }
+
+    /// The Globe view for scripts (`/panels/viewport/globe`).
+    fn globe_probe(&self) -> Value {
+        let c = &self.globe.camera;
+        let g = self.status.globe;
+        json!({
+            "on": self.view.globe_shown(),
+            "relief": g.map(|g| g.relief),
+            "relief_auto": self.view.globe_relief.is_none(),
+            "radius_m": g.map(|g| g.radius_m),
+            "planet_map": g.map(|g| g.planet_map),
+            "nodes": g.map_or(0, |g| g.nodes),
+            "hint": self.view.globe_shown() && g.is_some_and(|g| !g.planet_map),
+            "camera": {
+                "lon": c.lon_deg,
+                "lat": c.lat_deg,
+                "distance_r": c.distance_r,
+                "ortho_height_r": c.ortho_height_r,
+                "projection": c.projection.label(),
+                "animating": self.globe.anim.is_some(),
+            },
         })
     }
 }
+
+/// Label of the header chip that switches the Globe view.
+pub const GLOBE_CHIP: &str = "Globe";
+/// The hint chip of the Globe view when the terrain is not a 2:1 planet map.
+pub const GLOBE_HINT: &str = "Best with a 2:1 planet map";
 
 /// Label of the header chip that opens the layer switches.
 pub const LAYERS_CHIP: &str = "Layers";
@@ -710,9 +824,18 @@ impl ViewportPanel {
     /// Forwarded actions (Frame, Top view, Perspective, presets; tools of A8).
     fn handle_forwarded(&mut self, app: &mut AppState, f: &FrameInfo) {
         for a in app.take_panel_actions(PANEL_ID) {
-            if let Ok(fw) = a.into_any().downcast::<Forwarded>()
-                && !self.tools.handle_action(&fw.action, app)
+            let Ok(fw) = a.into_any().downcast::<Forwarded>() else {
+                continue;
+            };
+            if self.view.globe_shown() && matches!(fw.action, Action::Tool(_) | Action::MoveMode(_))
             {
+                app.toast(
+                    Status::Info,
+                    format!("{}: not in the Globe view.", fw.action.label()),
+                );
+                continue;
+            }
+            if !self.tools.handle_action(&fw.action, app) {
                 self.act(&fw.action, f, app);
             }
         }
@@ -757,6 +880,10 @@ impl ViewportPanel {
         slot: Option<&BackendSlot>,
         f: &FrameInfo,
     ) {
+        if self.view.globe_shown() {
+            self.navigate_globe(ui, response, cx, slot, f);
+            return;
+        }
         let mut cam = self.ctrl.camera;
         let nav = if self.tools.claims_primary(cx.app, ui) {
             tools::transform::navigate_secondary(ui, response, &mut cam)
@@ -783,6 +910,38 @@ impl ViewportPanel {
         }
     }
 
+    /// The gestures of the Globe view; a double click turns the picked point to the view
+    /// centre and comes closer.
+    fn navigate_globe(
+        &mut self,
+        ui: &mut Ui,
+        response: &egui::Response,
+        cx: &mut AppCtx<'_>,
+        slot: Option<&BackendSlot>,
+        f: &FrameInfo,
+    ) {
+        let mut cam = self.globe.camera;
+        let nav = tools::navigate::navigate_globe(ui, response, &mut cam);
+        if nav.changed {
+            self.globe.anim = None;
+            self.globe.camera = cam;
+            self.globe.unsaved = true;
+        }
+        self.interacting = nav.interacting;
+        if let (Some(p), Some(b)) = (nav.pivot_at, slot)
+            && let Some(px) = picking::to_pixel(f.rect, p, f.ppp)
+            && let Some([lon, lat, _]) = b.0.pick_globe(&self.globe.camera, &self.view, f.size, px)
+        {
+            let mut to = self.globe.camera;
+            to.focus(lon, lat);
+            self.globe.go_to(to, f.now, f.dur);
+        }
+        if self.globe.tick(f.now) {
+            ui.ctx().request_repaint();
+            cx.requests.repaint = true;
+        }
+    }
+
     /// Render the image and paint it; without one, an empty state says why. A backend message
     /// is drawn over it.
     fn render_image(
@@ -799,6 +958,7 @@ impl ViewportPanel {
             b.0.render(&FrameRequest {
                 size: f.size,
                 camera: self.ctrl.camera,
+                globe: self.view.globe_shown().then_some(self.globe.camera),
                 view: self.view,
                 interacting: self.interacting,
             })
@@ -852,7 +1012,17 @@ impl ViewportPanel {
             &chips,
         );
         for (c, r) in chips.iter().zip(rs.iter()) {
-            if c.accent && r.clicked() {
+            if c.text == GLOBE_CHIP {
+                let r = r.clone();
+                if let Some(reason) = self.view.globe_disabled_reason() {
+                    r.on_hover_text(reason);
+                } else if r
+                    .on_hover_text("Wraps the terrain onto a globe (Alt+G).")
+                    .clicked()
+                {
+                    self.act(&Action::ToggleGlobe, f, app);
+                }
+            } else if c.accent && r.clicked() {
                 app.pinned = None;
                 app.schedule_preview(false);
             } else if c.text == self.view.mode.label() {
@@ -872,7 +1042,7 @@ impl ViewportPanel {
                         self.view = v;
                     }
                 });
-            } else if c.button && r.clicked() && c.text == self.ctrl.camera.projection.label() {
+            } else if c.button && r.clicked() && c.text == self.projection().label() {
                 self.act(&Action::ToggleProjection, f, app);
             }
         }
@@ -884,7 +1054,7 @@ impl ViewportPanel {
             Some(CompassAction::Preset(p)) => {
                 self.act(&Action::CameraPreset(p.number()), f, app);
             }
-            Some(CompassAction::Projection(p)) if p != self.ctrl.camera.projection => {
+            Some(CompassAction::Projection(p)) if p != self.projection() => {
                 self.act(&Action::ToggleProjection, f, app);
             }
             Some(CompassAction::Projection(_)) => {}
@@ -945,7 +1115,7 @@ impl ViewportPanel {
             m.item("Top view", Some("5"));
             m.item("Isometric", Some("1"));
             m.item(
-                if self.ctrl.camera.projection == Projection::Orthographic {
+                if self.projection() == Projection::Orthographic {
                     "Perspective"
                 } else {
                     "Orthographic"
@@ -998,7 +1168,11 @@ impl ViewportPanel {
                 .with_value(self.view.mode.label())
                 .with_pane("viewport"),
         );
-        if self.status.busy() || self.ctrl.anim.is_some() || computing_text(cx.app).is_some() {
+        if self.status.busy()
+            || self.ctrl.anim.is_some()
+            || self.globe.anim.is_some()
+            || computing_text(cx.app).is_some()
+        {
             ui.ctx().request_repaint();
             cx.requests.repaint = true;
         }
@@ -1245,6 +1419,61 @@ mod tests {
             run(&ctx, &mut core, vec![]);
         }
         assert_eq!(probe(&mut core)["camera"]["projection"], "Orthographic");
+    }
+
+    /// Runs the frames an action needs: it is taken at the end of one frame and handled by the
+    /// panel in the next.
+    fn act(ctx: &Context, core: &mut AppCore, a: Action) {
+        core.app_mut().queue(a);
+        for _ in 0..3 {
+            run(ctx, core, vec![]);
+        }
+    }
+
+    #[test]
+    fn the_globe_action_switches_the_frames_to_the_globe_and_back() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 0.0], [4096.0, 2048.0, 100.0]);
+        let (mut core, frames) = core_with(Some(b));
+        run(&ctx, &mut core, vec![]);
+        assert!(frames.borrow().last().is_some_and(|f| f.globe.is_none()));
+        act(&ctx, &mut core, Action::ToggleGlobe);
+        assert_eq!(probe(&mut core)["globe"]["on"], true);
+        let globe = frames.borrow().last().and_then(|f| f.globe);
+        assert_eq!(globe, Some(GlobeCameraState::default()));
+        // The globe takes the camera actions: Top View looks down at the north pole.
+        act(&ctx, &mut core, Action::TopView);
+        core.set_virtual_clock(Some(core.app().clock() + 1.0));
+        run(&ctx, &mut core, vec![]);
+        core.set_virtual_clock(None);
+        assert_eq!(probe(&mut core)["globe"]["camera"]["lat"], 90.0);
+        act(&ctx, &mut core, Action::ToggleGlobe);
+        assert_eq!(probe(&mut core)["globe"]["on"], false);
+        assert!(frames.borrow().last().is_some_and(|f| f.globe.is_none()));
+    }
+
+    #[test]
+    fn the_globe_camera_is_kept_in_the_project() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 0.0], [4096.0, 2048.0, 100.0]);
+        let (mut core, _) = core_with(Some(b));
+        run(&ctx, &mut core, vec![]);
+        act(&ctx, &mut core, Action::ToggleGlobe);
+        act(&ctx, &mut core, Action::CameraPreset(6));
+        core.set_virtual_clock(Some(core.app().clock() + 1.0));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        core.set_virtual_clock(None);
+        let saved = core
+            .app()
+            .doc
+            .project
+            .settings
+            .get(globe_ctrl::SETTINGS_KEY)
+            .and_then(GlobeCameraState::from_json)
+            .expect("saved globe camera");
+        assert_eq!((saved.lon_deg, saved.lat_deg), (0.0, 0.0));
     }
 
     fn key(k: Key) -> Vec<Event> {

@@ -185,6 +185,10 @@ pub struct ViewOptions {
     pub tiling: bool,
     /// Flat 2D draws the Topographic look instead of the lit terrain (a map, V2).
     pub map_look: bool,
+    /// The Globe view: the terrain wrapped onto a sphere (not in Flat 2D).
+    pub globe: bool,
+    /// Relief of the Globe view, `None`: Auto (the height range takes 3 % of the radius).
+    pub globe_relief: Option<f64>,
 }
 
 impl Default for ViewOptions {
@@ -205,6 +209,8 @@ impl Default for ViewOptions {
             reference: false,
             tiling: false,
             map_look: false,
+            globe: false,
+            globe_relief: None,
         }
     }
 }
@@ -213,6 +219,12 @@ impl Default for ViewOptions {
 pub const EXAGGERATION_RANGE: (f64, f64) = (0.25, 4.0);
 /// Range of the softness slider (degrees).
 pub const SOFTNESS_RANGE: (f64, f64) = (0.1, 5.0);
+/// Range of the globe Relief slider (logarithmic; the renderer's `RELIEF_RANGE`).
+pub const GLOBE_RELIEF_RANGE: (f64, f64) = (0.01, 1000.0);
+/// Disabled text of the Globe controls in the Flat 2D display mode.
+pub const GLOBE_FLAT_2D_REASON: &str = "Globe: not in the Flat 2D display mode.";
+/// Caption under Shadows while the Globe view is on (the shadow map is baked for the flat map).
+pub const SHADOWS_GLOBE_NOTE: &str = "Not in the Globe view.";
 
 impl ViewOptions {
     /// Values clamped to their ranges (non-finite values take the default).
@@ -237,6 +249,10 @@ impl ViewOptions {
             EXAGGERATION_RANGE.1,
             d.exaggeration,
         );
+        self.globe_relief = self
+            .globe_relief
+            .filter(|k| k.is_finite())
+            .map(|k| k.clamp(GLOBE_RELIEF_RANGE.0, GLOBE_RELIEF_RANGE.1));
         // the three modes that became layer combinations (design 2.2)
         match self.mode {
             DisplayMode::Albedo => self.layers.light = false,
@@ -256,6 +272,16 @@ impl ViewOptions {
             || self.sun_elevation_deg != other.sun_elevation_deg
             || self.softness_deg != other.softness_deg
             || self.shown_exaggeration() != other.shown_exaggeration()
+    }
+
+    /// Whether the Globe view is shown: switched on, and not in Flat 2D.
+    pub fn globe_shown(&self) -> bool {
+        self.globe && self.mode != DisplayMode::Flat2d
+    }
+
+    /// Why the Globe switch does nothing now (its disabled text), `None` when it works.
+    pub fn globe_disabled_reason(&self) -> Option<&'static str> {
+        (self.mode == DisplayMode::Flat2d).then_some(GLOBE_FLAT_2D_REASON)
     }
 
     /// The switch value of `layer` (whether or not the display mode uses it).
@@ -484,6 +510,9 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
         .suffix("\u{b0}"),
     );
     controls::checkbox(ui, &mut v.shadows, "Shadows");
+    if v.globe_shown() {
+        caption(ui, SHADOWS_GLOBE_NOTE);
+    }
     controls::checkbox(ui, &mut v.ao, "AO");
     ui.add_space(8.0);
     controls::section_header(ui, "Scene");
@@ -509,8 +538,45 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
             .on_hover_text("Draws the map as in the Topographic display mode.")
             .on_disabled_hover_text("Map look: only in the Flat 2D display mode.");
     });
+    ui.add_space(8.0);
+    globe_ui(ui, v);
     *v = v.clamped();
     *v != before
+}
+
+/// Width of the Relief slider (points).
+const RELIEF_SLIDER_WIDTH: f32 = 150.0;
+
+/// The Globe section of the View tab: the Globe switch, Auto and the Relief slider
+/// (logarithmic; disabled with Auto on, and then it shows nothing to set).
+fn globe_ui(ui: &mut Ui, v: &mut ViewOptions) {
+    controls::section_header(ui, "Globe");
+    let reason = v.globe_disabled_reason();
+    ui.add_enabled_ui(reason.is_none(), |ui| {
+        let r = controls::checkbox(ui, &mut v.globe, "Globe")
+            .on_hover_text("Wraps the terrain onto a globe.");
+        if let Some(text) = reason {
+            r.on_disabled_hover_text(text);
+        }
+    });
+    let mut auto = v.globe_relief.is_none();
+    controls::checkbox(ui, &mut auto, "Auto")
+        .on_hover_text("Sets the relief so the heights take 3 % of the globe radius.");
+    let mut relief = v.globe_relief.unwrap_or(1.0);
+    ui.add_enabled_ui(!auto, |ui| {
+        ui.horizontal(|ui| {
+            controls::label(ui, "Relief");
+            let r = ui.add_sized(
+                [RELIEF_SLIDER_WIDTH, 20.0],
+                egui::Slider::new(&mut relief, GLOBE_RELIEF_RANGE.0..=GLOBE_RELIEF_RANGE.1)
+                    .logarithmic(true)
+                    .max_decimals(2)
+                    .prefix("\u{d7}"),
+            );
+            r.on_disabled_hover_text("Relief: set by Auto.");
+        });
+    });
+    v.globe_relief = (!auto).then_some(relief);
 }
 
 /// A secondary caption under a layer switch.

@@ -160,6 +160,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Alt+5", "view.layer_points"),
     ("Alt+6", "view.layer_mask"),
     ("Alt+7", "view.layer_contours"),
+    ("Alt+G", "view.globe"),
 ];
 
 /// The keymap.
