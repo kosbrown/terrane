@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **22:48** `291d2a8` Cards: preview on for new nodes, off above 40 nodes (5 files)
+  - A node added by quick add, Add next, the Start here card, graph.insert or a connect step gets its card preview in the same undo step (hillshade for a height output, grey for a mask or a value; none for Convert adapters and path or points nodes). Above 40 nodes the preview stays off and the graph shows a status notice. The tutorial card names the port of its step, so a folded card can show it.
 - **21:12** `e90b6f7` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
   - The view header with its loose chips is gone: Layers is now in the viewport toolbar. Four lessons still said "Click Layers in the view header." They now say "Click Layers in the viewport toolbar." (the approved word of spec section 11). The lesson tests pass.
 - **21:11** `2bbba82` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
