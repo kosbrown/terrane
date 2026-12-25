@@ -8517,7 +8517,7 @@
      "name": "low vegetation"
     },
     {
-     "color": "#8c923e",
+     "color": "#8c9042",
      "role": "dense_vegetation",
      "name": "dense vegetation"
     },
@@ -8557,7 +8557,7 @@
      },
      {
       "pos": 0.571429,
-      "color": "#8c923e"
+      "color": "#8c9042"
      },
      {
       "pos": 0.714286,

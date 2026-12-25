@@ -18,7 +18,11 @@
 //!    and the rivers in one pass.
 //! 6. Color Layers: large soft dark patches on the open sea only (a large noise times a Band
 //!    Select on the water depth), as in the far sea of the reference.
-//! 7. Color Layers: the rivers (Water Bodies `streams`) as blue-green lines.
+//! 7. Color Layers: the rivers (Water Bodies `streams`) as blue-green lines, and the lakes in
+//!    one blue with a thin bright edge along the shore (Value Lines, Mask edge inside).
+//!
+//! The larger rivers from the water flow (Convert and Band Select, as in Old map) go on in
+//! step 4, before the sea, so the sea hides their ends.
 //!
 //! The numbers come from the analysis of the owner's first reference picture
 //! (`docs/dev/map-styles/reference-analysis.md`, section 1) and were tuned on the demo
@@ -31,7 +35,8 @@ use terrane_core::params::{ParamValue, Params};
 use terrane_core::world::WorldInfo;
 
 use super::old_map::{
-    BAND_SELECT_TYPE, RELIEF_SHADE_TYPE, color_layers, edge_lines, flat, layer, noise, ramp,
+    BAND_SELECT_TYPE, RELIEF_SHADE_TYPE, color_layers, edge_lines, flat, flow_rivers_from, layer,
+    noise, ramp,
 };
 use super::{StyleChain, StyleInputs};
 use crate::import::palette_map_node;
@@ -81,21 +86,32 @@ pub const DRY_COLOR: [u8; 3] = [190, 174, 122];
 /// Opacity of the dry ground.
 pub const DRY_OPACITY: f64 = 0.45;
 
-/// Size of one tree cell, share of the world width (about 3 px at 2,000 px: the reference
-/// has a fine speckle of trees, not dots that one can count).
-pub const TREE_CELL_SHARE: f64 = 0.001465;
+/// Size of one tree cell, share of the world width (about 4 px at 2,000 px: the reference
+/// has a fine texture of small tree bumps, not dots that one can count).
+pub const TREE_CELL_SHARE: f64 = 0.0022;
 /// Period of the woods (where the tree clumps are dense), share of the world width.
-pub const WOOD_PERIOD_SHARE: f64 = 0.061;
+pub const WOOD_PERIOD_SHARE: f64 = 0.015;
 /// Weight of the woods noise against the cell distance.
-pub const WOOD_WEIGHT: f64 = 1.2;
+pub const WOOD_WEIGHT: f64 = 2.4;
 /// A tree where `cell distance - weight * woods` is below this value.
-pub const TREE_THRESHOLD: f64 = -0.35;
+pub const TREE_THRESHOLD: f64 = -0.9;
 /// No trees on slopes steeper than this, degrees.
 pub const TREE_MAX_SLOPE_DEG: f64 = 30.0;
 /// Tree colour, sRGB, and its opacity.
 pub const TREE_COLOR: [u8; 3] = [41, 56, 18];
 /// Opacity of the trees.
 pub const TREE_OPACITY: f64 = 0.8;
+/// Largest tree, as a cell distance (the cells are about 1 across): trees in dense woods are
+/// separate bumps with dark gaps between them, as in the reference.
+pub const TREE_MAX_SIZE: f64 = 0.45;
+/// The crown of a tree is lighter than its dark edge: the part of the tree dot this much
+/// further inside (in the cell distance), so each tree reads as a small lit bump as in the
+/// reference, not as a dark speck.
+pub const CROWN_INSET: f64 = 0.15;
+/// Crown colour, sRGB.
+pub const CROWN_COLOR: [u8; 3] = [125, 140, 50];
+/// Opacity of the crowns.
+pub const CROWN_OPACITY: f64 = 0.85;
 
 /// Period of the fine grain, share of the world width (about 3 px at 2,000 px).
 pub const GRAIN_PERIOD_SHARE: f64 = 0.00146;
@@ -113,6 +129,16 @@ pub const SEA_CLARITY: f64 = 0.714;
 pub const RIVER_COLOR: [u8; 3] = [82, 119, 120];
 /// Opacity of the rivers.
 pub const RIVER_OPACITY: f64 = 0.8;
+/// Water flow (0 .. 1) of the larger rivers drawn from the flow at full strength: higher than
+/// in Old map, as the reference shows only a few long rivers.
+pub const RIVER_FLOW_FULL: f64 = 0.2;
+/// Colour of the open water of the lakes, sRGB (reference lakes: about (18, 98, 150) away
+/// from the shore, with a thin bright edge).
+pub const LAKE_COLOR: [u8; 3] = [18, 98, 150];
+/// Colour of the bright edge of the lakes, sRGB (the deep colour of Bright Lake).
+pub const LAKE_EDGE: [u8; 3] = [42, 146, 232];
+/// Width of the bright edge of the lakes, px of a 1,024 px map (about 3 px at 2,000 px).
+pub const LAKE_EDGE_PX: f64 = 1.5;
 /// Width of the dark edge of the sea along the coast, px of a 1,024 px map (about 24 px at
 /// 2,000 px). The reference sea is darker in the first 16 px off the coast than over the
 /// shelf further out (L* 9.3 against 11.4).
@@ -193,10 +219,25 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
     );
     c.wire(cells, "height", clumps, "a");
     c.wire(woods, "height", clumps, "b");
+    // The same cells lowered so that they reach the tree threshold at the largest tree size:
+    // the max of the two keeps each tree a separate dot, also in dense woods.
+    let mut capped_cells = tree_cells(TREE_CELL_SHARE * width);
+    capped_cells
+        .params
+        .set("base", ParamValue::Float(TREE_THRESHOLD - TREE_MAX_SIZE));
+    let cap_cells = c.add(capped_cells, 0, 6, "The cells, for the largest tree size.");
+    let capped = c.add(
+        field_math("max"),
+        1,
+        6,
+        "Even in dense woods each tree stays a separate dot.",
+    );
+    c.wire(clumps, "height", capped, "a");
+    c.wire(cap_cells, "height", capped, "b");
     let steep = c.add(steep_slopes(), 1, 4, "Steep slopes, where no trees grow.");
     c.wire_port(i.height.clone(), steep, "height");
     let no_steep = c.add(field_math("add"), 2, 3, "No trees on steep slopes.");
-    c.wire(clumps, "height", no_steep, "a");
+    c.wire(capped, "height", no_steep, "a");
     c.wire(steep, "mask", no_steep, "b");
     let trees = c.add(
         band(-10.0, TREE_THRESHOLD, 0.04),
@@ -207,6 +248,15 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
     c.wire(no_steep, "height", trees, "height");
     let tree_colour = c.add(flat(TREE_COLOR), 3, 4, "The colour of the trees.");
     c.wire_port(i.height.clone(), tree_colour, "value");
+    let crowns = c.add(
+        band(-10.0, TREE_THRESHOLD - CROWN_INSET, 0.04),
+        2,
+        4,
+        "The lit crowns of the trees, inside their dark edges.",
+    );
+    c.wire(no_steep, "height", crowns, "height");
+    let crown_colour = c.add(flat(CROWN_COLOR), 2, 5, "The colour of the tree crowns.");
+    c.wire_port(i.height.clone(), crown_colour, "value");
 
     // Fine grain.
     let grain_noise = c.add(
@@ -230,18 +280,21 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
         color_layers(vec![
             layer("normal", DRY_OPACITY, true),
             layer("normal", TREE_OPACITY, true),
+            layer("normal", CROWN_OPACITY, true),
             layer("soft_light", GRAIN_OPACITY, true),
         ]),
         4,
         0,
-        "Lays dry ground, trees and grain over the land colours.",
+        "Lays dry ground, trees with lit crowns and grain over the land colours.",
     );
     c.wire(land, "color", speckled, "base");
     c.wire_slot(dry, "color", speckled, "layers", 0);
     c.wire_slot(dry_area, "mask", speckled, "layer_masks", 0);
     c.wire_slot(tree_colour, "color", speckled, "layers", 1);
     c.wire_slot(trees, "mask", speckled, "layer_masks", 1);
-    c.wire_slot(grain, "color", speckled, "layers", 2);
+    c.wire_slot(crown_colour, "color", speckled, "layers", 2);
+    c.wire_slot(crowns, "mask", speckled, "layer_masks", 2);
+    c.wire_slot(grain, "color", speckled, "layers", 3);
 
     let occlusion = c.add(
         occlusion_node(OCCLUSION_RADIUS_SHARE * width),
@@ -297,15 +350,25 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
     c.wire(floor, "color", dark_floor, "base");
     c.wire_slot(coast_dark, "color", dark_floor, "layers", 0);
     c.wire_slot(coast_edge, "lines", dark_floor, "layer_masks", 0);
+    // The larger rivers from the water flow go on before the sea, so the sea covers their
+    // ends; the lakes cover them later.
+    let river = c.add(flat(RIVER_COLOR), 5, 4, "The colour of the rivers.");
+    c.wire_port(i.height.clone(), river, "value");
+    let flow_lines = flow_rivers_from(&mut c, i, RIVER_FLOW_FULL, 4, 2);
     let sea_floor = c.add(
-        color_layers(vec![layer("normal", 1.0, true)]),
+        color_layers(vec![
+            layer("normal", RIVER_OPACITY, true),
+            layer("normal", 1.0, true),
+        ]),
         6,
         0,
-        "Puts the dark blue under the sea.",
+        "Draws the larger rivers and puts the dark blue under the sea.",
     );
     c.wire(shade, "color", sea_floor, "base");
-    c.wire_slot(dark_floor, "color", sea_floor, "layers", 0);
-    c.wire_port_slot(i.water.port("sea"), sea_floor, "layer_masks", 0);
+    c.wire_slot(river, "color", sea_floor, "layers", 0);
+    c.wire_slot(flow_lines, "mask", sea_floor, "layer_masks", 0);
+    c.wire_slot(dark_floor, "color", sea_floor, "layers", 1);
+    c.wire_port_slot(i.water.port("sea"), sea_floor, "layer_masks", 1);
 
     let wet = c.add(
         water_tint(),
@@ -368,17 +431,40 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
     c.wire_slot(patch_colour, "color", patched, "layers", 0);
     c.wire_slot(patches, "mask", patched, "layer_masks", 0);
 
-    let river = c.add(flat(RIVER_COLOR), 7, 1, "The colour of the rivers.");
-    c.wire_port(i.height.clone(), river, "value");
+    // The lakes: open water in one blue with a thin bright edge along the shore.
+    let lake = c.add(
+        flat(LAKE_COLOR),
+        7,
+        1,
+        "The blue of the open water of the lakes.",
+    );
+    c.wire_port(i.height.clone(), lake, "value");
+    let lake_edge = c.add(flat(LAKE_EDGE), 7, 2, "The bright blue of the lake shores.");
+    c.wire_port(i.height.clone(), lake_edge, "value");
+    let lake_band = c.add(
+        edge_lines("inside", 0.0, 1.0, 1, LAKE_EDGE_PX, 0.5, 0.0, 0.5),
+        6,
+        2,
+        "A thin band inside the lakes along the shore.",
+    );
+    c.wire_port(i.water.port("lakes"), lake_band, "mask");
     let rivers = c.add(
-        color_layers(vec![layer("normal", RIVER_OPACITY, true)]),
+        color_layers(vec![
+            layer("normal", RIVER_OPACITY, true),
+            layer("normal", 1.0, true),
+            layer("normal", 1.0, true),
+        ]),
         8,
         0,
-        "Draws the rivers as quiet blue-green lines.",
+        "Draws the rivers as quiet blue-green lines and the lakes with a bright shore.",
     );
     c.wire(patched, "color", rivers, "base");
     c.wire_slot(river, "color", rivers, "layers", 0);
     c.wire_port_slot(i.water.port("streams"), rivers, "layer_masks", 0);
+    c.wire_slot(lake, "color", rivers, "layers", 1);
+    c.wire_port_slot(i.water.port("lakes"), rivers, "layer_masks", 1);
+    c.wire_slot(lake_edge, "color", rivers, "layers", 2);
+    c.wire_slot(lake_band, "lines", rivers, "layer_masks", 2);
     c.set_out(rivers, "color");
     c
 }
@@ -583,7 +669,7 @@ mod tests {
             }
         }
         // Dry patches, tree cells, woods, grain, occlusion and the patches of the sea.
-        assert_eq!(sized, 6);
+        assert_eq!(sized, 7);
     }
 
     #[test]
@@ -626,6 +712,81 @@ mod tests {
             tint.params.get("lake"),
             Some(&ParamValue::Enum("bright_lake".into()))
         );
+    }
+
+    /// The lakes: the last Color Layers lays one blue on the `lakes` mask and then a thin
+    /// bright band (Value Lines inside the `lakes` mask) along their shores.
+    #[test]
+    fn the_lakes_get_one_blue_and_a_bright_shore() {
+        let c = natural(&inputs(8192.0));
+        let out = c.out.0;
+        let into_out = |slot: u32| {
+            c.wires
+                .iter()
+                .find(|w| w.to == out && w.input == "layer_masks" && w.slot == slot)
+                .expect("mask wire")
+        };
+        assert!(matches!(&into_out(1).from, StyleFrom::Port(r) if r.port == "lakes"));
+        let &StyleFrom::Node(band, _) = &into_out(2).from else {
+            panic!("the shore band is a node")
+        };
+        let n = &c.nodes[band];
+        assert_eq!(n.type_id, super::super::old_map::VALUE_LINES_TYPE);
+        assert_eq!(float(n, "width"), LAKE_EDGE_PX);
+        assert!(c.wires.iter().any(|w| w.to == band
+            && matches!(&w.from, StyleFrom::Port(r) if r.port == "lakes")));
+    }
+
+    /// The larger rivers from the flow go on before the sea floor (slot 0 of that layer
+    /// stack), so the sea hides their ends, and they start at [`RIVER_FLOW_FULL`].
+    #[test]
+    fn the_flow_rivers_lie_under_the_sea() {
+        let c = natural(&inputs(8192.0));
+        let sea_mask = c
+            .wires
+            .iter()
+            .find(|w| {
+                w.input == "layer_masks" && matches!(&w.from, StyleFrom::Port(r) if r.port == "sea")
+            })
+            .expect("sea floor layer");
+        assert_eq!(sea_mask.slot, 1);
+        let rivers = c
+            .wires
+            .iter()
+            .find(|w| w.to == sea_mask.to && w.input == "layer_masks" && w.slot == 0)
+            .expect("river layer");
+        let &StyleFrom::Node(band, _) = &rivers.from else {
+            panic!("the rivers are a node")
+        };
+        assert_eq!(c.nodes[band].type_id, BAND_SELECT_TYPE);
+        assert!((float(&c.nodes[band], "low") - RIVER_FLOW_FULL * 1000.0).abs() < 1e-9);
+    }
+
+    /// Trees: a Max of the clump value and the cells lowered by the largest tree size, so a
+    /// tree is never wider than [`TREE_MAX_SIZE`] of a cell.
+    #[test]
+    fn trees_stay_separate_dots() {
+        let c = natural(&inputs(8192.0));
+        let max = c
+            .nodes
+            .iter()
+            .position(|n| {
+                n.type_id == FIELD_MATH_TYPE
+                    && n.params.get("operation") == Some(&ParamValue::Enum("max".into()))
+            })
+            .expect("max");
+        let lowered = c
+            .wires
+            .iter()
+            .filter(|w| w.to == max)
+            .filter_map(|w| match w.from {
+                StyleFrom::Node(f, _) => Some(&c.nodes[f]),
+                _ => None,
+            })
+            .find(|n| n.params.get("kind") == Some(&ParamValue::Enum("cellular".into())))
+            .expect("lowered cells");
+        assert!((float(lowered, "base") - (TREE_THRESHOLD - TREE_MAX_SIZE)).abs() < 1e-12);
+        const { assert!(CROWN_INSET > 0.0 && CROWN_INSET < TREE_MAX_SIZE) };
     }
 
     /// The dark patches of the open sea: a Band Select on the water depth that starts at

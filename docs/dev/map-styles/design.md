@@ -85,6 +85,14 @@ Rivers in the reference are a little more visible than Water Tint's thin streams
 build may be. If the Match phase finds them too faint, the planner adds one Color Layers layer:
 a flat blue-green (82,119,120) masked by `WB.streams` at opacity 0.7 (no new node).
 
+Match round 3 result: the recipe draws the streams and, before the sea floor (so the sea hides
+their ends), the larger rivers from `WB.flow` (Band Select from flow 0.2, as in Old map with a
+higher limit). Lakes get one blue, sRGB (18,98,150), and a thin bright shore band
+(37 - 42,140 - 146,224 - 232) from Value Lines inside `WB.lakes`, as the reference lakes are
+darker away from the shore. Trees are separate small bumps in clumps: cellular dots capped at
+a largest size (Field Math Max with the cells lowered by that size), a dark edge and a lighter
+crown, the woods noise at a period of 1.5 % of the width.
+
 ### A.2 New data (additive, no existing result changes)
 
 | Item | Where | Values (sRGB, from the analysis) |

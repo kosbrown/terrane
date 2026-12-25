@@ -147,6 +147,18 @@ pub const STANDING_WATER_LEVEL: f64 = 1.5;
 /// 1,000 m) then Band Select from [`RIVER_FLOW`] up. Adds the two nodes at `column`, rows `row`
 /// and `row + 1`; returns the index of the Band Select (output `mask`).
 pub fn flow_rivers(c: &mut StyleChain, i: &StyleInputs, column: u32, row: u32) -> usize {
+    flow_rivers_from(c, i, RIVER_FLOW, column, row)
+}
+
+/// [`flow_rivers`] with full strength from the flow `full` (0 .. 1) on: a larger value draws
+/// only the larger rivers.
+pub fn flow_rivers_from(
+    c: &mut StyleChain,
+    i: &StyleInputs,
+    full: f64,
+    column: u32,
+    row: u32,
+) -> usize {
     let conv = {
         let mut n = NodeDoc::new(CONVERT_TYPE);
         n.params.set("range", ParamValue::Enum("custom".into()));
@@ -163,11 +175,10 @@ pub fn flow_rivers(c: &mut StyleChain, i: &StyleInputs, column: u32, row: u32) -
     let band = {
         let mut n = NodeDoc::new(BAND_SELECT_TYPE);
         n.params.set("by", ParamValue::Enum("height".into()));
-        n.params
-            .set("low", ParamValue::Float(RIVER_FLOW * FLOW_SPAN_M));
+        n.params.set("low", ParamValue::Float(full * FLOW_SPAN_M));
         n.params.set("high", ParamValue::Float(2.0 * FLOW_SPAN_M));
         n.params
-            .set("falloff", ParamValue::Float(0.6 * RIVER_FLOW * FLOW_SPAN_M));
+            .set("falloff", ParamValue::Float(0.6 * full * FLOW_SPAN_M));
         c.add(n, column, row + 1, "The rivers: where much water flows.")
     };
     c.wire(conv, "height", band, "height");
