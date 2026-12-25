@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **19:21** `a4b07c8` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
+  - The properties panel grew each frame while its content did not fit, and asked for a new frame each time. Content wider than 440 pt, or a window where the narrow-window rules keep the panel small, made the app repaint without end. The growth now stops at the largest width and when a wider panel cannot show. A test checks both cases.
 - **19:21** `a9eda72` Workspace layout G1 review: menu bar takes the window colour (1 files)
   - Spec section 3 gives the window token to the menu bar and the status bar, and the panel token to the toolbar. The menu bar used the panel colour, so it did not match the approved renders. A test checks the bar colours in both themes.
 - **18:57** `20b259d` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
