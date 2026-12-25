@@ -89,6 +89,14 @@ Limits:
 - The structure of the ice comes from S (at most 512 pixels across the world). Small
   glaciers narrower than a few S cells are coarse.
 
+<!-- guide-tips -->
+Tips:
+
+- Set Equilibrium line below the peaks to grow glaciers.
+- Use the Ice mask and Ice depth to color the ice.
+- The Crevasses mask shows where the ice breaks open.
+<!-- /guide-tips -->
+
 ## Ice Carve
 
 <!-- example: ice.ice_carve -->
@@ -164,6 +172,14 @@ Limits:
 - Ridges overrun by the ice are cut too; small benches can form at the old ridge line.
 - New valleys come only from the solve at S (at most 512 pixels across the world).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on mountains to make wide valleys with a U shape.
+- Epochs sets how many times the glaciers grow and melt.
+- The result is the land after the ice is gone.
+<!-- /guide-tips -->
+
 ## Pack Ice
 
 <!-- example: ice.pack_ice -->
@@ -208,6 +224,14 @@ Limits:
   the shore. A steep coast with deep water close in has large plates right at the shore.
 - No drift, no pressure ridges, no rafting; plates do not follow the coastline.
 - Plates in the band between two size levels can be cut by the zone border.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a height with a sea or a lake.
+- Turn on Use sea level to use the sea level of the world.
+- Land does not change.
+<!-- /guide-tips -->
 
 ## Speed
 

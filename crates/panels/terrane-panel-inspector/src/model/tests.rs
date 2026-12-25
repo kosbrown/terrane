@@ -459,6 +459,30 @@ fn remap_slots_disconnects_then_connects() {
 }
 
 #[test]
+fn wired_items_counts_up_to_the_highest_slot() {
+    let mut g = GraphDoc::new();
+    let s = g.add_node(NodeDoc::new("trial.noise"));
+    let n = g.add_node(NodeDoc::new("trial.stack"));
+    let inputs = ["layers", "layer_masks"];
+    assert_eq!(wired_items(&g, n, &inputs), 0);
+    for (port, slot) in [("layers", 0), ("layers", 1), ("layer_masks", 3)] {
+        g.connect(Edge {
+            from: PortRef::new(s, "height"),
+            to: PortRef::new(n, port),
+            slot,
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        wired_items(&g, n, &inputs),
+        4,
+        "a mask in slot 3 needs four items"
+    );
+    assert_eq!(wired_items(&g, n, &["layers"]), 2);
+    assert_eq!(wired_items(&g, s, &inputs), 0, "wires into another node");
+}
+
+#[test]
 fn tables_map_to_cells_and_back() {
     static COLS: &[ParamSpec] = &[
         ParamSpec::new("name", "Name", ParamKind::Text),

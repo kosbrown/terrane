@@ -17,7 +17,7 @@
 {"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Tutorials...", "role": "menu_item"}}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
-{"assert": {"all": [{"label": "Tutorials", "role": "popover"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render"]}, {"state": "/panels/tutorial/errors", "eq": []}]}}
+{"assert": {"all": [{"label": "Tutorials", "role": "popover"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work"]}, {"state": "/panels/tutorial/errors", "eq": []}]}}
 {"click": {"label": "Start", "role": "button", "index": 1}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "import-and-refine"}}, "timeout": 5}
 {"assert": {"all": [{"state": "/panels/tutorial/window", "eq": false}, {"state": "/panels/tutorial/step", "eq": 1}, {"label": "Use the sample image", "role": "button"}]}}

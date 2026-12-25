@@ -55,6 +55,14 @@ Quality: Draft and Preview compute the sky visibility and the bounce at half res
 depth-aware upsampling; Final at full resolution. The parameter and output ids are stable (GP8
 may attach a GPU kernel later); `impl_version` rises on any change of the result.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height, and a color map to Color.
+- Use Combined as a lit texture.
+- Use Shadow and Occlusion as masks.
+<!-- /guide-tips -->
+
 ## Camera View (`render.camera_view`)
 
 <!-- example: render.camera_view -->
@@ -115,6 +123,14 @@ and, with points connected, `points`. The EXR keeps the values (linear light `R 
 | depth | distance / largest terrain distance; sky white |
 
 For a terrain hit without water, `beauty = (direct + sky + bounce) x transmittance + fog`.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height and the final color.
+- Connect Water depth of Water Bodies to Water depth to show the water.
+- Use the Render command to write the pictures.
+<!-- /guide-tips -->
 
 ## Command line
 

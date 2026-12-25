@@ -70,6 +70,9 @@ pub struct UiPrefs {
     /// Accent preset by its label (`Blue`, `Purple` ...); `None` keeps the host's accent. Added
     /// by A11 (Settings > Appearance > Accent).
     pub accent: Option<String>,
+    /// The graph hints (Help > Graph hints): the Start here card, "Connect to" in port
+    /// tooltips and the Add next chips. On by default; a prefs file without the key reads as on.
+    pub graph_hints: bool,
 }
 
 impl Default for UiPrefs {
@@ -80,6 +83,7 @@ impl Default for UiPrefs {
             reduce_motion: false,
             increase_contrast: false,
             accent: None,
+            graph_hints: true,
         }
     }
 }
@@ -325,6 +329,7 @@ mod tests {
             reduce_motion: true,
             increase_contrast: true,
             accent: None,
+            ..UiPrefs::default()
         };
         let base = ThemeSettings {
             ui_scale: 1.7,
@@ -340,6 +345,15 @@ mod tests {
             ..UiPrefs::default()
         };
         assert_eq!(wild.apply_to(base).ui_scale, 1.0);
+    }
+
+    #[test]
+    fn graph_hints_are_on_by_default_and_in_an_old_prefs_file() {
+        assert!(UiPrefs::default().graph_hints);
+        let old: UiPrefs = serde_json::from_str(r#"{"theme": "light"}"#).expect("parses");
+        assert!(old.graph_hints, "a missing key reads as on");
+        let off: UiPrefs = serde_json::from_str(r#"{"graph_hints": false}"#).expect("parses");
+        assert!(!off.graph_hints);
     }
 
     #[test]

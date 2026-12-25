@@ -81,6 +81,14 @@ Limits:
 - Speed: about 0.3-1 µs per pixel with single fragments (more with many small fragments), plus
   the points of the whole world (see Points above).
 
+<!-- guide-tips -->
+Tips:
+
+- Connect a mask to Density to put fragments in one area only.
+- Type sets the shape of the fragments.
+- Connect Points to an Output to export the fragment positions.
+<!-- /guide-tips -->
+
 ## Rock Scatter
 
 <!-- example: life.rock_scatter -->
@@ -98,6 +106,14 @@ A ready-made setting of Fragment Scatter with fewer controls.
   **Embed** (0.25), **Colour dark**, **Colour light**, **Seed**: as in Fragment Scatter.
 
 Outputs and limits as Fragment Scatter.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it on talus slopes and in stream beds.
+- Connect a mask to Density to put rocks in one area only.
+- Use Fragment Scatter when you need more settings.
+<!-- /guide-tips -->
 
 ## Plant Cover
 
@@ -162,6 +178,15 @@ Limits: the climate model is simple and local (no rain shadow, no sun exposure).
 crowns read coarse copies of the inputs. Speed: about 0.5 µs per pixel plus the crowns and the
 points.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height.
+- Connect Fresh water of Water Bodies to Fresh water.
+- Set Biome to the climate that you want.
+- Connect Points to an Output to export the plants.
+<!-- /guide-tips -->
+
 ## Habitat Layers
 
 <!-- example: life.habitat_layers -->
@@ -187,6 +212,14 @@ Outputs: **layer_0** ... **layer_3** (the cover of each layer), **points**, **de
 **masks** (the input masks plus `vegetation`, `trees`, `user.layer.<k>` for each used layer
 and `user.species.<name>`).
 
+<!-- guide-tips -->
+Tips:
+
+- Fill the Species table with your own plants.
+- Connect the Snow, Sand and Fresh water masks to remove plants there.
+- Connect Points to an Output to export the plants.
+<!-- /guide-tips -->
+
 ## Mask Collector
 
 <!-- example: life.mask_collector -->
@@ -198,6 +231,13 @@ and `user.species.<name>`).
 Merges up to six mask sets into one. For each key, masks take the largest value and depths
 (keys that end in `_depth`, or open keys whose last part is `depth`) are added. The order of
 the inputs does not matter. No settings.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the Masks outputs of several nodes.
+- Connect the result to Mask Split, or to the Masks input of the next node.
+<!-- /guide-tips -->
 
 ## Mask Split
 
@@ -212,3 +252,11 @@ water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_
 vegetation, wear, deposit, flow), **depth** (the sum of all depths in the set), and
 **selected** (the key named in **Key**, for example `user.species.oak`). A key that is not in
 the set gives 0.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a Masks output, for example of Water Bodies.
+- Use each output as a usual mask.
+- Set Key to take out one more mask by its name.
+<!-- /guide-tips -->

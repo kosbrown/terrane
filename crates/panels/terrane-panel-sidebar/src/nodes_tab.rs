@@ -10,6 +10,7 @@
 
 use egui::{Color32, CornerRadius, Frame, Key, Margin, Modifiers, Stroke, Ui};
 use terrane_app_core::action::Action;
+use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_core::registry::Registry;
@@ -284,7 +285,10 @@ impl SidebarTab for NodesTab {
             insert_preset(cx.app, p, None);
         }
         self.drag_row_to_graph(ui, cx.app, &reg);
-        self.footer_ui(ui, &flat, &presets, &reg);
+        if let Some(type_id) = self.footer_ui(ui, &flat, &presets, &reg) {
+            cx.app
+                .queue(Action::NodeReference(Some(type_id.to_string())));
+        }
     }
 }
 
@@ -558,17 +562,25 @@ impl NodesTab {
     }
 
     /// The footer under the list: the help card of the row under the cursor (or the preset
-    /// card) and a hint. Its height is measured for the next frame's list height.
-    fn footer_ui(&mut self, ui: &mut Ui, flat: &[Item], presets: &[NodePreset], reg: &Registry) {
+    /// card) and a hint. Its height is measured for the next frame's list height. Returns the
+    /// type id of the node whose Node guide button was clicked.
+    fn footer_ui(
+        &mut self,
+        ui: &mut Ui,
+        flat: &[Item],
+        presets: &[NodePreset],
+        reg: &Registry,
+    ) -> Option<&'static str> {
         let t = tokens(ui.ctx());
         let top = ui.cursor().top();
         ui.add_space(6.0);
-        match flat.get(self.cursor) {
+        let guide = match flat.get(self.cursor) {
             Some(Item::Preset(i)) if presets.get(*i).is_some() => {
                 preset_card(ui, &t, reg, &presets[*i]);
+                None
             }
             _ => help_card(ui, &t, self.current.as_deref().and_then(|id| reg.spec(id))),
-        }
+        };
         note(ui, "Drag a node to the graph, or press Enter");
         // the list leaves room for the footer and the panel's bottom margin; measured from the
         // cursor, not `min_rect`: a side panel's ui fills its height, so `min_rect` would count
@@ -578,11 +590,18 @@ impl NodesTab {
             self.footer_h = h;
             ui.ctx().request_repaint();
         }
+        guide
     }
 }
 
-/// The help card of the highlighted node: name, group, help text and ports.
-fn help_card(ui: &mut Ui, t: &Tokens, spec: Option<&'static terrane_core::spec::NodeSpec>) {
+/// The help card of the highlighted node: name, group, Node guide button ("?"), help text and
+/// ports. Returns the node's type id when its Node guide button was clicked.
+fn help_card(
+    ui: &mut Ui,
+    t: &Tokens,
+    spec: Option<&'static terrane_core::spec::NodeSpec>,
+) -> Option<&'static str> {
+    let mut guide = None;
     Frame::new()
         .fill(t.card)
         .stroke(Stroke::new(metrics::BORDER, t.separator))
@@ -608,6 +627,12 @@ fn help_card(ui: &mut Ui, t: &Tokens, spec: Option<&'static terrane_core::spec::
                         .rich(&library::group_label(s.category))
                         .color(t.text_secondary),
                 );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = guide_label(s.label);
+                    if ui.add(IconButton::new(Icon::Help, label)).clicked() {
+                        guide = Some(s.type_id);
+                    }
+                });
             });
             let help = if s.help.is_empty() {
                 "No help text yet."
@@ -617,6 +642,7 @@ fn help_card(ui: &mut Ui, t: &Tokens, spec: Option<&'static terrane_core::spec::
             ui.add(egui::Label::new(TextRole::Caption.rich(help).color(t.text)).wrap());
             note(ui, &ports_line(s));
         });
+    guide
 }
 
 /// The help card of a highlighted preset: name, "Preset", help text and the nodes it adds.

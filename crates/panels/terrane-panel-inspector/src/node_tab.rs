@@ -14,6 +14,7 @@ use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::edits::Transaction;
 use terrane_app_core::engine_bridge::NodeStatusInfo;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
+use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::import::ImportHighlight;
 use terrane_app_core::panel::AppCtx;
 use terrane_core::data::{Data, ResourceId};
@@ -266,7 +267,10 @@ impl InspectorPanel {
             .collect();
         let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
 
-        header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe);
+        if header_ui(ui, cx, &nd, spec, status.as_ref(), &mut probe) {
+            cx.app
+                .queue(Action::NodeReference(Some(nd.type_id.clone())));
+        }
         if let Some(s) = &status {
             timing_ui(ui, s, &mut probe);
         }
@@ -662,7 +666,8 @@ pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The header of the Node tab: the name and status tag, then the kind and the backend tag.
+/// The header of the Node tab: the name, the Node guide button ("?") and the status tag, then
+/// the kind and the backend tag. Returns true when the Node guide button was clicked.
 fn header_ui(
     ui: &mut Ui,
     cx: &AppCtx<'_>,
@@ -670,7 +675,7 @@ fn header_ui(
     spec: Option<&NodeSpec>,
     status: Option<&NodeStatusInfo>,
     probe: &mut Value,
-) {
+) -> bool {
     let t = tokens(ui.ctx());
     let title = nd
         .label
@@ -679,6 +684,7 @@ fn header_ui(
     let (word, st) = status
         .map(|s| state_tag(&s.state))
         .unwrap_or_else(|| ("Idle".to_string(), None));
+    let mut guide = false;
     ui.horizontal(|ui| {
         controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
             ui,
@@ -686,6 +692,11 @@ fn header_ui(
             HitRole::Label,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(s) = spec {
+                guide = ui
+                    .add(IconButton::new(Icon::Help, guide_label(s.label)))
+                    .clicked();
+            }
             controls::tag(ui, &word, st);
         });
     });
@@ -720,6 +731,7 @@ fn header_ui(
         }
     });
     ui.add_space(6.0);
+    guide
 }
 
 /// What the timing row says (HL11): the time ("42 ms") and a detail line that names the preview

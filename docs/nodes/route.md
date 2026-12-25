@@ -105,6 +105,14 @@ cheap; ground steeper than Max grade is very costly; water (below sea level) is 
 turns cost extra. The path is then simplified to a few knots with smooth handles. The search
 window is the box around the two knots grown by half their distance.
 
+<!-- guide-tips -->
+Tips:
+
+- Draw the road with a Path node and connect it to Route.
+- Max grade sets the steepest slope of the road.
+- Use the Surface mask to color the road.
+<!-- /guide-tips -->
+
 ## Road Network
 
 <!-- example: route.road_network -->

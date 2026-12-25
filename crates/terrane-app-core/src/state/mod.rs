@@ -112,6 +112,9 @@ pub struct UiState {
     pub confirm: Option<Confirm>,
     /// A file dialog the core should open.
     pub file_request: Option<FileRequest>,
+    /// The graph should pan so that this node is in view; the graph panel takes it. The
+    /// tutorial asks for it when the node of a step is not on screen.
+    pub graph_reveal: Option<NodeId>,
 }
 
 impl Default for UiState {
@@ -129,6 +132,7 @@ impl Default for UiState {
             quit: false,
             confirm: None,
             file_request: None,
+            graph_reveal: None,
         }
     }
 }

@@ -336,6 +336,15 @@ stay straight. It is not Debris Settle: there the flux falls on steep ground, th
   mountain sides, because every slope above `Sc` creeps at the capped (fast) rate. Raise the
   critical slope there, or keep the creep for hills.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it after the large landforms and before surface detail.
+- Connect Height to Thermal Erosion next.
+- Connect Flow to Flow of Palette Map to color the stream beds.
+- More Iterations give deeper valleys, but the node takes more time.
+<!-- /guide-tips -->
+
 ## Thermal Erosion
 
 <!-- example: erosion.thermal_erosion -->
@@ -369,6 +378,14 @@ masks. Outputs: height, debris (depth), wear mask, soil_flow, and the mask set w
 and `debris_depth`. The parameter ids are stable; `impl_version` rises with any change of the
 result (GP4b).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it after Hydraulic Erosion.
+- Talus angle sets the steepest slope that loose rock can stay on.
+- Connect a mask to Area to erode one area only, for example steep ground from Slope.
+<!-- /guide-tips -->
+
 ## Talus Apron
 
 <!-- example: erosion.talus_apron -->
@@ -384,6 +401,14 @@ them. Gentler rock does not change.
   **Mask depth**, **Simulation resolution** as for Thermal Erosion.
 
 Inputs: height, optional area and masks. Outputs: height, debris, masks.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it after a node that makes cliffs, such as Cliff Boost or Rock Layers.
+- Cliff angle sets which slopes shed debris.
+- Use the Debris output to color the scree.
+<!-- /guide-tips -->
 
 ## Debris Settle
 
@@ -406,6 +431,14 @@ load, which happens only in the halo).
 Inputs: height, optional loose (height: loose depth, for example Thermal Erosion's debris).
 Outputs: height, debris (loose depth after), soil_flow.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect Debris of Thermal Erosion to Loose.
+- Water moves only the loose material, and the rock below does not change.
+- Use Soil flow to color the paths of the loose material.
+<!-- /guide-tips -->
+
 ## Cut Deepen
 
 <!-- example: erosion.cut_deepen -->
@@ -422,6 +455,14 @@ canyons and gullies.
 
 Inputs: height, optional hardness, rain, area, masks. Outputs: height, wear, flow, masks.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it to make canyons and gorges.
+- Use it after the large shapes.
+- Wall angle sets the steepest angle of the canyon walls.
+<!-- /guide-tips -->
+
 ## Rill Lines
 
 <!-- example: erosion.rill_lines -->
@@ -435,6 +476,14 @@ Water droplets cut thin rills down the slopes. Nothing is deposited.
 - **Strength**, **Spacing**, **Steps** (4..32), **Rounds** (1..3), **Inertia**, **Seed**.
 
 Outputs: height, `mask` (droplet path density), `flow_dir`.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it on smooth slopes to add thin rills.
+- Use it after Hydraulic Erosion for fine detail.
+- Use the Rill mask to color the rills.
+<!-- /guide-tips -->
 
 ## Droplets
 
