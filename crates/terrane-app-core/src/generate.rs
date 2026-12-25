@@ -12,6 +12,17 @@
 //! | Ridged range | Noise (Ridged) |
 //! | Dunes | Noise (desert floor) -> Wind Sand |
 //! | Island | Noise (sea floor) -> Landform (Isle) -> Water Bodies (the sea) |
+//! | Uniform | Noise (fBm) -> Seamless Tile (the edges join) |
+//! | Continent | Noise (sea floor) -> Landform (Isle, the continent) -> Landform (Range, on the continent's mask) -> Water Bodies |
+//! | Archipelago | Noise (the islands) -> Landform (Dome, groups them) -> Remap (land and sea) -> Water Bodies |
+//! | Atoll | Noise (deep floor) -> Landform (Isle, ring profile) -> Water Bodies |
+//! | World map | Noise (continents) -> Seamless Tile -> Remap (land and sea) -> Water Bodies |
+//! | Equirectangular | Sphere Noise (a planet) -> Remap (land and sea) -> Water Bodies |
+//!
+//! The design of the last six is `docs/dev/gen-kinds/design.md`: each is a chain of existing
+//! nodes with existing parameters. The kinds with a sea set the world's sea level
+//! ([`GenSettings::world`], [`GenSettings::applied_to`]); World map and Equirectangular want a
+//! world twice as wide as it is deep ([`GenKind::preferred_aspect`]).
 //!
 //! The values scale with the world size and the height the user picks, so every kind fills the
 //! world and the height range. One seed sets the seeds of every node of the chain
@@ -38,6 +49,7 @@ use terrane_core::field::Field;
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::io::common::Norm;
 use terrane_core::io::image_out::{FieldEncoding, encode_field};
+use terrane_core::ops::fmath;
 use terrane_core::params::{GradientStop, GradientValue, ParamValue, Params, Transform2D};
 use terrane_core::project::format::Project;
 use terrane_core::project::resources::write_atomic;
@@ -119,16 +131,29 @@ pub enum GenKind {
     RidgedRange,
     Dunes,
     Island,
+    Uniform,
+    Continent,
+    Archipelago,
+    Atoll,
+    World,
+    Equirectangular,
 }
 
 impl GenKind {
     /// Every kind, in the order the sheet shows them.
-    pub const ALL: [GenKind; 5] = [
+    /// The five kinds of M4 keep their places; new kinds come after them.
+    pub const ALL: [GenKind; 11] = [
         GenKind::Hills,
         GenKind::Mountains,
         GenKind::RidgedRange,
         GenKind::Dunes,
         GenKind::Island,
+        GenKind::Uniform,
+        GenKind::Continent,
+        GenKind::Archipelago,
+        GenKind::Atoll,
+        GenKind::World,
+        GenKind::Equirectangular,
     ];
 
     /// Stable id for scripts and the document setting.
@@ -139,6 +164,12 @@ impl GenKind {
             GenKind::RidgedRange => "ridged_range",
             GenKind::Dunes => "dunes",
             GenKind::Island => "island",
+            GenKind::Uniform => "uniform",
+            GenKind::Continent => "continent",
+            GenKind::Archipelago => "archipelago",
+            GenKind::Atoll => "atoll",
+            GenKind::World => "world",
+            GenKind::Equirectangular => "equirectangular",
         }
     }
 
@@ -150,6 +181,13 @@ impl GenKind {
             GenKind::RidgedRange => "Ridged range",
             GenKind::Dunes => "Dunes",
             GenKind::Island => "Island",
+            GenKind::Uniform => "Uniform",
+            GenKind::Continent => "Continent",
+            GenKind::Archipelago => "Archipelago",
+            GenKind::Atoll => "Atoll",
+            // not "World": the app uses that word for the world settings
+            GenKind::World => "World map",
+            GenKind::Equirectangular => "Equirectangular",
         }
     }
 
@@ -161,6 +199,18 @@ impl GenKind {
             GenKind::RidgedRange => "Sharp crests and narrow valleys.",
             GenKind::Dunes => "Sand dunes made by the wind on a flat floor.",
             GenKind::Island => "An island in the sea, with a beach.",
+            GenKind::Uniform => {
+                "Even relief over all of the world, with edges that join with no seam."
+            }
+            GenKind::Continent => "A large land with mountains and lowlands, in the sea.",
+            GenKind::Archipelago => "Many islands of different sizes in the sea.",
+            GenKind::Atoll => "A ring of low islands around a shallow lagoon, in a deep sea.",
+            GenKind::World => {
+                "Continents and islands in oceans, with east and west edges that join."
+            }
+            GenKind::Equirectangular => {
+                "A planet map in longitude and latitude, with east and west edges that join."
+            }
         }
     }
 
@@ -176,6 +226,31 @@ impl GenKind {
             GenKind::Mountains => &[NOISE_TYPE, LANDFORM_TYPE],
             GenKind::Island => &[NOISE_TYPE, LANDFORM_TYPE, WATER_BODIES_TYPE],
             GenKind::Dunes => &[NOISE_TYPE, WIND_SAND_TYPE],
+            GenKind::Uniform => &[NOISE_TYPE, SEAMLESS_TILE_TYPE],
+            GenKind::Continent => &[NOISE_TYPE, LANDFORM_TYPE, LANDFORM_TYPE, WATER_BODIES_TYPE],
+            GenKind::Archipelago => &[NOISE_TYPE, LANDFORM_TYPE, REMAP_TYPE, WATER_BODIES_TYPE],
+            GenKind::Atoll => &[NOISE_TYPE, LANDFORM_TYPE, WATER_BODIES_TYPE],
+            GenKind::World => &[
+                NOISE_TYPE,
+                SEAMLESS_TILE_TYPE,
+                REMAP_TYPE,
+                WATER_BODIES_TYPE,
+            ],
+            GenKind::Equirectangular => &[SPHERE_NOISE_TYPE, REMAP_TYPE, WATER_BODIES_TYPE],
+        }
+    }
+
+    /// True when the kind makes a sea (its world gets a sea level above the lowest point).
+    pub fn has_sea(self) -> bool {
+        sea_share(self) > 0.0
+    }
+
+    /// The width over the depth of the world the kind is made for, if it needs one: the two
+    /// map kinds want 2:1 (Equirectangular for true shapes; World map as world maps are).
+    pub fn preferred_aspect(self) -> Option<f64> {
+        match self {
+            GenKind::World | GenKind::Equirectangular => Some(MAP_ASPECT),
+            _ => None,
         }
     }
 
@@ -185,6 +260,8 @@ impl GenKind {
     }
 }
 
+/// The number of kinds of M4 at the start of [`GenKind::ALL`].
+const M4_KINDS: usize = 5;
 /// Type id of the Noise node.
 pub const NOISE_TYPE: &str = "basic.noise";
 /// Type id of the Landform node.
@@ -193,6 +270,15 @@ pub const LANDFORM_TYPE: &str = "landform.landform";
 pub const WIND_SAND_TYPE: &str = "aeolian.wind_sand";
 /// Type id of the Water Bodies node.
 pub const WATER_BODIES_TYPE: &str = "water.water_bodies";
+/// Type id of the Seamless Tile node.
+pub const SEAMLESS_TILE_TYPE: &str = "compose.seamless_tile";
+/// Type id of the Remap node.
+pub const REMAP_TYPE: &str = "basic.remap";
+/// Type id of the Sphere Noise node.
+pub const SPHERE_NOISE_TYPE: &str = "form3d.sphere_noise";
+/// Width over depth of a map world (World map, Equirectangular): longitude spans twice the
+/// latitude.
+pub const MAP_ASPECT: f64 = 2.0;
 
 /// What the sheet asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -219,6 +305,19 @@ impl Default for GenSettings {
 }
 
 impl GenSettings {
+    /// The default settings of `kind` for a new document: the default world, with the kind's
+    /// aspect when it has one (8,192 x 4,096 m for the map kinds).
+    pub fn for_kind(kind: GenKind) -> Self {
+        let mut s = Self {
+            kind,
+            ..Self::default()
+        };
+        if let Some(aspect) = kind.preferred_aspect() {
+            s.size_m[1] = s.size_m[0] / aspect;
+        }
+        s
+    }
+
     /// The settings of a world: its size and top height (for a generation into an open
     /// document, where the world is shared).
     pub fn for_world(kind: GenKind, world: &WorldInfo, seed: u64) -> Self {
@@ -270,14 +369,19 @@ impl GenSettings {
 
     /// The size and height of this generation applied to the world of an open document, which
     /// the other nodes share: origin and seed are kept, and so are a Low below 0 m and the sea
-    /// level. Only an Island in a document without a sea (sea level at or below 0 m, its sea
-    /// floor) gets the Island's sea level.
+    /// level. An Island in a document without a sea (sea level at or below 0 m, its sea floor)
+    /// gets the Island's sea level. The other kinds with a sea always set theirs: their shape is
+    /// built around it (an atoll's rim stands just above it).
     pub fn applied_to(&self, world: &WorldInfo) -> WorldInfo {
         let mut w = world.clone();
         w.rect.max = w.rect.min + glam::DVec2::new(self.size_m[0], self.size_m[1]);
         let high = self.high_m as f32;
         w.height_range = (world.height_range.0.min(0.0), high);
-        if self.kind == GenKind::Island && w.sea_level <= 0.0 {
+        let sets_sea = match self.kind {
+            GenKind::Island => w.sea_level <= 0.0,
+            kind => kind.has_sea(),
+        };
+        if sets_sea {
             w.sea_level = (self.high_m * sea_share(self.kind)) as f32;
         }
         w.sea_level = w.sea_level.min(high);
@@ -390,94 +494,281 @@ impl Chain {
 }
 
 /// The chain of a kind with values scaled to the world and the height. Each node feeds its
-/// height into the next one.
+/// height into the next one; a few take more wires from earlier nodes ([`Step::extra`]).
 pub fn chain(s: &GenSettings) -> Chain {
     let s = s.clamped();
-    let edge = s.size_m[0].min(s.size_m[1]);
-    let h = s.high_m;
-    // (node, the input of this node that takes the height of the node before it)
-    let steps: Vec<(NodeDoc, Option<&'static str>)> = match s.kind {
-        GenKind::Hills => vec![(
-            noted(
-                noise("fbm", 0.35 * edge, h, 0.0, 0.45),
-                "Rolling hills. Period sets their size, Amplitude their height.",
-            ),
-            None,
-        )],
-        GenKind::RidgedRange => vec![(
-            noted(
-                noise("ridged", 0.45 * edge, h, 0.0, 0.5),
-                "Sharp crests from ridged noise. Roughness adds small ridges.",
-            ),
-            None,
-        )],
-        GenKind::Mountains => vec![
-            (
-                noted(
-                    noise("ridged", 0.25 * edge, 0.25 * h, 0.0, 0.55),
-                    "Ridged foothills under the range.",
-                ),
-                None,
-            ),
-            (
-                noted(
-                    mountain_range(edge, h),
-                    "The mountain range. Turn it with Placement; Height sets the summits.",
-                ),
-                Some("base"),
-            ),
-        ],
-        GenKind::Island => vec![
-            (
-                noted(
-                    noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
-                    "The sea floor around the island.",
-                ),
-                None,
-            ),
-            (
-                noted(
-                    island(edge, h, s.seed),
-                    "The island. Size and Height shape it; Seed gives another outline.",
-                ),
-                Some("base"),
-            ),
-            (
-                noted(
-                    NodeDoc::new(WATER_BODIES_TYPE),
-                    "The sea at the world's sea level, plus lakes inland.",
-                ),
-                Some("height"),
-            ),
-        ],
-        GenKind::Dunes => vec![
-            (
-                noted(
-                    noise("fbm", 0.5 * edge, 0.15 * h, 0.1 * h, 0.4),
-                    "The desert floor under the sand.",
-                ),
-                None,
-            ),
-            (
-                noted(
-                    wind_sand((DUNE_SAND_SHARE * h).clamp(DUNE_SAND_M.0, DUNE_SAND_M.1)),
-                    "Wind builds dunes. Wind from sets the direction; Sand depth the size.",
-                ),
-                Some("height"),
-            ),
-        ],
-    };
-    let mut nodes = Vec::with_capacity(steps.len());
+    let mut nodes = Vec::new();
     let mut wires = Vec::new();
-    for (i, (mut n, input)) in steps.into_iter().enumerate() {
+    for (i, step) in steps(&s).into_iter().enumerate() {
+        let mut n = step.node;
         n.params.set("seed", ParamValue::Seed(node_seed(s.seed, i)));
         n.pos = [i as f32 * NODE_STEP_X, 0.0];
-        if let Some(input) = input {
+        if let Some(input) = step.input {
             wires.push((i - 1, Chain::HEIGHT_OUT, i, input));
+        }
+        for (from, output, input) in step.extra {
+            wires.push((from, output, i, input));
         }
         nodes.push(n);
     }
     Chain { nodes, wires }
+}
+
+/// One node of a chain and its wires.
+struct Step {
+    node: NodeDoc,
+    /// The input of this node that takes the height of the node before it.
+    input: Option<&'static str>,
+    /// More wires into this node: (from index, output, input).
+    extra: Vec<(usize, &'static str, &'static str)>,
+}
+
+impl Step {
+    /// The first node of a chain (no input).
+    fn first(node: NodeDoc) -> Self {
+        Self {
+            node,
+            input: None,
+            extra: Vec::new(),
+        }
+    }
+
+    /// A node whose `input` takes the height of the node before it.
+    fn fed(node: NodeDoc, input: &'static str) -> Self {
+        Self {
+            input: Some(input),
+            ..Self::first(node)
+        }
+    }
+
+    /// The same step with one more wire: `output` of node `from` into `input`.
+    fn with_wire(mut self, from: usize, output: &'static str, input: &'static str) -> Self {
+        self.extra.push((from, output, input));
+        self
+    }
+}
+
+/// The steps of `s`'s kind (settings already clamped).
+fn steps(s: &GenSettings) -> Vec<Step> {
+    let edge = s.size_m[0].min(s.size_m[1]);
+    let h = s.high_m;
+    match s.kind {
+        GenKind::Hills => vec![Step::first(noted(
+            noise("fbm", 0.35 * edge, h, 0.0, 0.45),
+            "Rolling hills. Period sets their size, Amplitude their height.",
+        ))],
+        GenKind::RidgedRange => vec![Step::first(noted(
+            noise("ridged", 0.45 * edge, h, 0.0, 0.5),
+            "Sharp crests from ridged noise. Roughness adds small ridges.",
+        ))],
+        GenKind::Mountains => vec![
+            Step::first(noted(
+                noise("ridged", 0.25 * edge, 0.25 * h, 0.0, 0.55),
+                "Ridged foothills under the range.",
+            )),
+            Step::fed(
+                noted(
+                    mountain_range(edge, h),
+                    "The mountain range. Turn it with Placement; Height sets the summits.",
+                ),
+                "base",
+            ),
+        ],
+        GenKind::Island => vec![
+            Step::first(noted(
+                noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
+                "The sea floor around the island.",
+            )),
+            Step::fed(
+                noted(
+                    island(edge, h, s.seed),
+                    "The island. Size and Height shape it; Seed gives another outline.",
+                ),
+                "base",
+            ),
+            sea_step(),
+        ],
+        GenKind::Dunes => vec![
+            Step::first(noted(
+                noise("fbm", 0.5 * edge, 0.15 * h, 0.1 * h, 0.4),
+                "The desert floor under the sand.",
+            )),
+            Step::fed(
+                noted(
+                    wind_sand((DUNE_SAND_SHARE * h).clamp(DUNE_SAND_M.0, DUNE_SAND_M.1)),
+                    "Wind builds dunes. Wind from sets the direction; Sand depth the size.",
+                ),
+                "height",
+            ),
+        ],
+        GenKind::Uniform => uniform_steps(edge, h),
+        GenKind::Continent => continent_steps(edge, h, s.seed),
+        GenKind::Archipelago => archipelago_steps(edge, h, s.seed),
+        GenKind::Atoll => atoll_steps(edge, h, s.seed),
+        GenKind::World => world_map_steps(edge, h),
+        GenKind::Equirectangular => equirectangular_steps(s.size_m[0], h),
+    }
+}
+
+/// Water Bodies with its defaults: the sea at the world's sea level, and lakes inland.
+fn sea_step() -> Step {
+    Step::fed(
+        noted(
+            NodeDoc::new(WATER_BODIES_TYPE),
+            "The sea at the world's sea level, plus lakes inland.",
+        ),
+        "height",
+    )
+}
+
+/// Uniform: even fBm relief, made to tile by Seamless Tile.
+fn uniform_steps(edge: f64, h: f64) -> Vec<Step> {
+    vec![
+        Step::first(noted(
+            noise("fbm", UNIFORM_PERIOD_SHARE * edge, h, 0.0, 0.5),
+            "Even relief. Period sets the size of the hills, Amplitude their height.",
+        )),
+        Step::fed(
+            noted(
+                seamless_tile(UNIFORM_TILE_MODE, UNIFORM_TILE_BORDER_PERCENT),
+                "Joins the edges, so copies of the terrain fit side by side.",
+            ),
+            "height",
+        ),
+    ]
+}
+
+/// Continent: a sea floor, the continent (an Isle with a plateau profile), a mountain range
+/// whose profile mask is the continent's footprint (so it stays on the land), and the sea.
+fn continent_steps(edge: f64, h: f64, seed: u64) -> Vec<Step> {
+    vec![
+        Step::first(noted(
+            noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
+            "The sea floor around the continent.",
+        )),
+        Step::fed(
+            noted(
+                continent(edge, h, seed),
+                "The continent. Size and Height shape it; Seed gives another coast.",
+            ),
+            "base",
+        ),
+        Step::fed(
+            noted(
+                continent_range(edge, h, seed),
+                "The mountains of the continent. They stay on the land.",
+            ),
+            "base",
+        )
+        .with_wire(1, "mask", "profile_mask"),
+        sea_step(),
+    ]
+}
+
+/// Archipelago: small-period noise whose high points are islands, a low wide dome that
+/// gathers them near the middle, and a land-and-sea curve that keeps most islands low.
+fn archipelago_steps(edge: f64, h: f64, seed: u64) -> Vec<Step> {
+    vec![
+        Step::first(noted(
+            noise("fbm", 0.09 * edge, 0.6 * h, 0.0, 0.55),
+            "The islands: the high points of the noise are above the sea.",
+        )),
+        Step::fed(
+            noted(
+                archipelago_dome(edge, h, seed),
+                "Lifts the middle, so the islands come together there.",
+            ),
+            "base",
+        ),
+        Step::fed(
+            noted(
+                remap(
+                    ARCHIPELAGO_RAW_TOP * h,
+                    h,
+                    land_sea_curve(ARCHIPELAGO_COAST_IN, sea_share(GenKind::Archipelago)),
+                ),
+                "Keeps most islands low and makes the high ones into mountains.",
+            ),
+            "height",
+        ),
+        sea_step(),
+    ]
+}
+
+/// Atoll: a deep floor and a reef ring (an Isle with a ring profile) whose rim stands just
+/// above the sea; the Isle's own detail breaks the rim into islets.
+fn atoll_steps(edge: f64, h: f64, seed: u64) -> Vec<Step> {
+    vec![
+        Step::first(noted(
+            noise("fbm", 0.3 * edge, 0.08 * h, 0.0, 0.5),
+            "The deep sea floor.",
+        )),
+        Step::fed(
+            noted(
+                atoll(edge, h, seed),
+                "The reef ring. The curve makes the rim and the lagoon; Height puts the rim near \
+                 the sea.",
+            ),
+            "base",
+        ),
+        sea_step(),
+    ]
+}
+
+/// World map: warped fBm continents, made to wrap by Seamless Tile, then the land-and-sea
+/// curve. Seamless Tile comes before the curve, on the smooth noise, where a join is hardest
+/// to see; the curve is pointwise and Water Bodies passes the height through, so the end
+/// height wraps as the tile does.
+fn world_map_steps(edge: f64, h: f64) -> Vec<Step> {
+    let mut continents = noise("fbm", WORLD_PERIOD_SHARE * edge, h, 0.0, 0.55);
+    continents
+        .params
+        .set("warp", ParamValue::Float(WORLD_WARP_SHARE * edge));
+    vec![
+        Step::first(noted(continents, "The continents and oceans.")),
+        Step::fed(
+            noted(
+                seamless_tile("best_cut", WORLD_TILE_BORDER_PERCENT),
+                "Joins the edges, so the map wraps from east to west.",
+            ),
+            "height",
+        ),
+        Step::fed(
+            noted(
+                remap(
+                    WORLD_RAW_TOP * h,
+                    h,
+                    land_sea_curve(WORLD_COAST_IN, sea_share(GenKind::World)),
+                ),
+                "Makes the coasts, the shelf and the mountains from the noise.",
+            ),
+            "height",
+        ),
+        sea_step(),
+    ]
+}
+
+/// Equirectangular: noise on a sphere whose circumference is the world width (so the map
+/// wraps and the poles are right), then the land-and-sea curve.
+fn equirectangular_steps(width: f64, h: f64) -> Vec<Step> {
+    vec![
+        Step::first(noted(
+            sphere_noise(width, h),
+            "Noise on a sphere: the map wraps and the poles are right.",
+        )),
+        Step::fed(
+            noted(
+                remap(
+                    EQUIRECT_RAW_TOP * h,
+                    h,
+                    land_sea_curve(EQUIRECT_COAST_IN, sea_share(GenKind::Equirectangular)),
+                ),
+                "Makes the coasts, the shelf and the mountains from the noise.",
+            ),
+            "height",
+        ),
+        sea_step(),
+    ]
 }
 
 /// Sand depth of Dunes as a share of the height (the Dune Field template: 15 m on 1 km).
@@ -504,13 +795,96 @@ const ISLAND_TURNS: u64 = 6;
 /// Scale of the Island footprint along and across its long axis.
 const ISLAND_STRETCH: [f64; 2] = [1.3, 0.8];
 
+/// Period of Uniform's noise as a share of the shorter edge: smaller, more even features
+/// than Hills (0.35), so no one hill or hollow fills the middle.
+const UNIFORM_PERIOD_SHARE: f64 = 0.2;
+/// Join of Uniform's Seamless Tile. Cross-fade, not Best cut: on even relief with no coast
+/// the best cut steps from row to row and leaves short streaks and smooth smears in the border
+/// band (look round 1, seeds 1 to 3 at 1,024 px); the cross-fade keeps the relief even there.
+const UNIFORM_TILE_MODE: &str = "cross_fade";
+/// Border band of Uniform's Seamless Tile, in per cent of the world side (the node's default).
+const UNIFORM_TILE_BORDER_PERCENT: f64 = 20.0;
+/// Border band of World map's Seamless Tile, in per cent: narrower than Uniform's, so more of
+/// the map is the plain noise.
+const WORLD_TILE_BORDER_PERCENT: f64 = 15.0;
+/// Period of World map's noise as a share of the shorter edge (about seven large features
+/// across the width of a 2:1 map). At 0.35 the land share of a seed was 31 to 40 % for seeds
+/// 1 to 3; at 0.28 the 70th percentile of the noise moves half as much from seed to seed.
+const WORLD_PERIOD_SHARE: f64 = 0.28;
+/// World map's raw top as a share of the height: the highest raw value of seeds 1 to 16 is
+/// 0.71 to 0.81, so the largest continents reach the steep top of the curve (mountains);
+/// with the raw top at the full height the summits stayed under 0.45 of the height.
+const WORLD_RAW_TOP: f64 = 0.76;
+/// Period of Equirectangular's Sphere Noise as a share of the world width (the equator):
+/// about ten large features round the equator. At 0.2 the pole rows, which an equirectangular
+/// map stretches over many pixels, held few large features, and the land share of a seed was
+/// 25 to 49 % for seeds 1 to 3.
+const EQUIRECT_PERIOD_SHARE: f64 = 0.1;
+/// Equirectangular's raw top as a share of the height: the highest raw value of seeds 1 to 16
+/// is 0.67 to 0.74 (see World map's raw top). Not lower: the map stretches the pole rows, so a
+/// summit clamped flat at the top near a pole shows as a large white plateau (0.71 did so).
+const EQUIRECT_RAW_TOP: f64 = 0.73;
+/// Domain warp of World map's noise as a share of the shorter edge: bent, less round coasts.
+const WORLD_WARP_SHARE: f64 = 0.06;
+/// Turn of Continent's range against the continent's long axis, in degrees.
+const RANGE_TURN_DEG: f64 = 20.0;
+/// How far Continent's range moves off the continent's long axis, as a share of the shorter
+/// edge: a coastal range on one side, wide lowlands on the other.
+const RANGE_OFFSET_SHARE: f64 = 0.08;
+/// Scale of the Continent footprint along and across its long axis.
+const CONTINENT_STRETCH: [f64; 2] = [1.3, 0.85];
+/// Height of Archipelago's dome as a share of the height. About 1.5 standard deviations of the
+/// noise: the middle is about 30 % land in many islands, the edges nearly none. A higher dome
+/// (0.2) joins the middle islands into one land of 50 to 90 % of the land (seeds 1 to 16).
+const ARCHIPELAGO_DOME_SHARE: f64 = 0.12;
+/// Archipelago's raw top as a share of the height: the highest raw value of seeds 1 to 16 is
+/// 0.54 to 0.59 (the noise reaches only a part of its amplitude 0.6, plus the dome 0.12), so
+/// the largest islands reach the steep top of the curve; higher values are clamped.
+const ARCHIPELAGO_RAW_TOP: f64 = 0.58;
+/// The coast of the land-and-sea curves, as a share of each kind's raw top (calibrated, design
+/// section 7, seeds 1 to 16 on the default world at 128 px): the raw height above which a pixel
+/// is land. Archipelago: 12 % land (seed values 0.714 to 0.733, median 0.722; 25 to 44
+/// islands of 4 px or more, the largest 18 to 58 % of the land).
+const ARCHIPELAGO_COAST_IN: f32 = 0.72;
+/// World map: 30 % land (seed values 0.704 to 0.733 of the raw top, median 0.711).
+const WORLD_COAST_IN: f32 = 0.71;
+/// Equirectangular: 30 % land (seed values 0.713 to 0.751 of the raw top, median 0.730).
+const EQUIRECT_COAST_IN: f32 = 0.73;
+/// The Atoll's side view from the footprint edge (0) to the centre (1), times its Height: a
+/// steep outer reef slope, the rim at 0.2, and a flat lagoon floor a little below the rim.
+const ATOLL_PROFILE: [[f32; 2]; 7] = [
+    [0.0, 0.0],
+    [0.08, 0.45],
+    [0.16, 0.96],
+    [0.2, 1.0],
+    [0.26, 0.93],
+    [0.34, 0.87],
+    [1.0, 0.87],
+];
+/// Height of the Atoll's ring as a share of the height: with the floor under it, the rim
+/// stands about 0.02 of the height above the sea (Atoll's sea share is 0.6). Calibrated on
+/// seeds 1 to 16 at 128 px: land 1.5 to 2.1 % (0.6 gives 0.5 %, too little), 13 to 29 islets,
+/// and the lagoon is sea for every seed (0.64 closes the ring into 3 to 12 pieces).
+const ATOLL_HEIGHT_SHARE: f64 = 0.62;
+/// Scale of the Atoll footprint along and across its long axis.
+const ATOLL_STRETCH: [f64; 2] = [1.15, 0.9];
+
 /// Sea level of a kind as a share of the height: Island has a sea a little above its sea
-/// floor (the floor stays under water, the beach is near this level); the other kinds keep
-/// the sea at the lowest point (no water until the user asks for it).
+/// floor (the floor stays under water, the beach is near this level); Continent, Archipelago,
+/// Atoll and the two map kinds have the sea their shapes are built around; the other kinds
+/// keep the sea at the lowest point (no water until the user asks for it).
 fn sea_share(kind: GenKind) -> f64 {
     match kind {
         GenKind::Island => 0.1,
-        _ => 0.0,
+        GenKind::Continent => 0.12,
+        GenKind::Archipelago => 0.25,
+        GenKind::Atoll => 0.6,
+        GenKind::World | GenKind::Equirectangular => 0.3,
+        GenKind::Hills
+        | GenKind::Mountains
+        | GenKind::RidgedRange
+        | GenKind::Dunes
+        | GenKind::Uniform => 0.0,
     }
 }
 
@@ -701,15 +1075,48 @@ pub fn replace_plan(
 
 /// A new seed for the generated chain `record` of `project`: the seed of every chain node and
 /// the record, one undo step ([`RESEED_LABEL`]). The other chains keep theirs.
+///
+/// The new kinds also take values other than the node seeds from the seed (the turn of
+/// Continent's, Archipelago's and Atoll's outline, the side of Continent's range). Such a value
+/// moves to the new seed's value too, unless the user has changed it, so that "<Kind>, seed
+/// <n>" is the terrain the sheet makes for that seed on this world. The kinds of M4 keep their
+/// New seed of M4 (only the node seeds; Island keeps its turn).
 pub fn reseed(project: &Project, record: &Generated, seed: u64) -> Transaction {
     let seed = seed % SEED_LIMIT;
     let mut tx = Transaction::new(RESEED_LABEL);
+    let made = GenSettings::for_world(record.kind, &project.world, record.seed);
+    let old = chain(&made);
+    let new = chain(&GenSettings { seed, ..made });
+    let follows_seed = !GenKind::ALL[..M4_KINDS].contains(&record.kind);
     for (i, n) in record.nodes.iter().enumerate() {
         tx.push(Edit::SetParam {
             node: *n,
             param: "seed".into(),
             value: Some(ParamValue::Seed(node_seed(seed, i))),
         });
+        if !follows_seed {
+            continue;
+        }
+        let (Some(doc), Some(old), Some(new)) = (
+            project.graph.nodes.get(n),
+            old.nodes.get(i),
+            new.nodes.get(i),
+        ) else {
+            continue;
+        };
+        if doc.type_id != old.type_id {
+            continue;
+        }
+        for (id, value) in new.params.iter() {
+            let before = old.params.get(id);
+            if id != "seed" && before != Some(value) && doc.params.get(id) == before {
+                tx.push(Edit::SetParam {
+                    node: *n,
+                    param: id.to_string(),
+                    value: Some(value.clone()),
+                });
+            }
+        }
     }
     let record = Generated {
         seed,
@@ -894,6 +1301,39 @@ pub fn preview_graph(s: &GenSettings, reg: &Registry) -> Result<(Project, PortRe
 /// Grey values of a thumbnail: each height mapped to 0..255 within `range`, lit from the
 /// north-west so the shape reads as relief (row-major, `f.w() * f.h()` bytes).
 pub fn shaded_thumbnail(f: &Field, range: (f32, f32)) -> Vec<u8> {
+    relief_grey(f, range)
+        .into_iter()
+        .map(|grey| (grey * 255.0).round() as u8)
+        .collect()
+}
+
+/// RGB values of a thumbnail (row-major, 3 bytes a pixel): the land as the grey relief of
+/// [`shaded_thumbnail`], the ground below `sea_level` in a blue-grey that gets darker with
+/// depth and keeps the same relief shading, so a sea kind's coast reads at a glance.
+pub fn shaded_thumbnail_rgb(f: &Field, range: (f32, f32), sea_level: f32) -> Vec<u8> {
+    let span = (range.1 - range.0).max(f32::EPSILON);
+    let data = f.data();
+    let ch = usize::from(f.channels.max(1));
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut out = Vec::with_capacity(data.len() / ch * 3);
+    for (i, grey) in relief_grey(f, range).into_iter().enumerate() {
+        let v = data[i * ch];
+        if v >= sea_level {
+            out.extend([byte(grey); 3]);
+            continue;
+        }
+        let deep = ((sea_level - v) / span / THUMB_SEA_DEPTH_SHARE).clamp(0.0, 1.0);
+        let light = 0.7 + 0.6 * grey;
+        for k in 0..3 {
+            let colour = THUMB_SHALLOW_RGB[k] + (THUMB_DEEP_RGB[k] - THUMB_SHALLOW_RGB[k]) * deep;
+            out.push(byte(colour * light));
+        }
+    }
+    out
+}
+
+/// Grey of every pixel (0..1): the height within `range` plus the slope towards the light.
+fn relief_grey(f: &Field, range: (f32, f32)) -> Vec<f32> {
     let (w, h) = (f.w() as usize, f.h() as usize);
     let data = f.data();
     let ch = usize::from(f.channels.max(1));
@@ -908,13 +1348,18 @@ pub fn shaded_thumbnail(f: &Field, range: (f32, f32)) -> Vec<u8> {
             // the height span per pixel (a steep face facing the light is brighter)
             let nw = at(x.saturating_sub(1), y.saturating_sub(1));
             let relief = ((v - nw) / span * THUMB_RELIEF).clamp(-0.5, 0.5);
-            let grey = (0.25 + 0.6 * level + relief).clamp(0.0, 1.0);
-            out.push((grey * 255.0).round() as u8);
+            out.push((0.25 + 0.6 * level + relief).clamp(0.0, 1.0));
         }
     }
     out
 }
 
+/// Thumbnail sea colours (linear 0..1 RGB) near the coast and in deep water: a muted
+/// blue-grey that sits with the grey land in light and dark themes.
+const THUMB_SHALLOW_RGB: [f32; 3] = [0.36, 0.5, 0.6];
+const THUMB_DEEP_RGB: [f32; 3] = [0.12, 0.2, 0.3];
+/// Depth below the sea, as a share of the height span, at which a thumbnail's sea is darkest.
+const THUMB_SEA_DEPTH_SHARE: f32 = 0.25;
 /// Strength of the relief shading of a thumbnail (height span per pixel to grey).
 const THUMB_RELIEF: f32 = 12.0;
 
@@ -1051,7 +1496,7 @@ fn island(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
     n.params.set(
         "placement",
         ParamValue::Transform2D(Transform2D {
-            rotate_deg: (next_seed(seed) % ISLAND_TURNS) as f64 * (180.0 / ISLAND_TURNS as f64),
+            rotate_deg: seed_turn_deg(seed),
             scale: ISLAND_STRETCH,
             ..Transform2D::default()
         }),
@@ -1063,6 +1508,191 @@ fn island(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
         .set("warp_amount", ParamValue::Float(0.06 * edge_m));
     n.params.set("warp_scale", ParamValue::Float(0.25 * edge_m));
     n
+}
+
+/// The turn of a seed's outline, in degrees: one of [`ISLAND_TURNS`] steps over half a turn,
+/// so New seed also gives another orientation.
+fn seed_turn_deg(seed: u64) -> f64 {
+    (next_seed(seed) % ISLAND_TURNS) as f64 * (180.0 / ISLAND_TURNS as f64)
+}
+
+/// Set float parameters of `n` by id.
+fn set_floats(n: &mut NodeDoc, values: &[(&str, f64)]) {
+    for (id, v) in values {
+        n.params.set(*id, ParamValue::Float(*v));
+    }
+}
+
+/// The Landform of Continent: a large Isle with a plateau profile (a steep coast, then flat
+/// lowlands inside), a ragged, warped coast and the seed's turn.
+fn continent(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
+    let mut n = landform("isle", 0.33 * edge_m, 0.22 * high_m);
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            rotate_deg: seed_turn_deg(seed),
+            scale: CONTINENT_STRETCH,
+            ..Transform2D::default()
+        }),
+    );
+    n.params.set("profile", ParamValue::Enum("plateau".into()));
+    n.params.set("warp_octaves", ParamValue::Int(3));
+    set_floats(
+        &mut n,
+        &[
+            ("irregularity", 0.75),
+            ("irregularity_scale", 0.1 * edge_m),
+            ("warp_amount", 0.1 * edge_m),
+            ("warp_scale", 0.3 * edge_m),
+            ("roughness", 0.45),
+            ("detail_scale", 0.08 * edge_m),
+        ],
+    );
+    n
+}
+
+/// The Landform of Continent's mountains: a Range turned a little off the continent's long
+/// axis and moved to one side of it (which side follows the seed).
+fn continent_range(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
+    let mut n = landform("range", 0.17 * edge_m, high_m);
+    let axis_deg = seed_turn_deg(seed);
+    let side = if next_seed(next_seed(seed)).is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
+    // across the continent's long axis: the axis direction turned by a quarter turn
+    let (sin, cos) = fmath::sin_cos64(fmath::to_radians64(axis_deg));
+    let offset = side * RANGE_OFFSET_SHARE * edge_m;
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            translate: [-sin * offset, cos * offset],
+            rotate_deg: axis_deg + RANGE_TURN_DEG,
+            scale: [1.0, 1.0],
+        }),
+    );
+    set_floats(
+        &mut n,
+        &[
+            ("ridge_sharpness", 0.7),
+            ("roughness", 0.65),
+            ("detail_scale", 0.1 * edge_m),
+        ],
+    );
+    n
+}
+
+/// The Landform of Archipelago: a low, wide Dome added on the noise, ragged and warped, so
+/// the islands are many in the middle and few towards the edges.
+fn archipelago_dome(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
+    let mut n = landform("dome", 0.45 * edge_m, ARCHIPELAGO_DOME_SHARE * high_m);
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            rotate_deg: seed_turn_deg(seed),
+            scale: [1.2, 0.9],
+            ..Transform2D::default()
+        }),
+    );
+    n.params.set("mode", ParamValue::Enum("add".into()));
+    set_floats(
+        &mut n,
+        &[
+            ("irregularity", 0.5),
+            ("irregularity_scale", 0.15 * edge_m),
+            ("warp_amount", 0.08 * edge_m),
+            ("warp_scale", 0.3 * edge_m),
+            ("skirt", 0.1 * edge_m),
+            ("roughness", 0.3),
+            ("detail_scale", 0.1 * edge_m),
+        ],
+    );
+    n
+}
+
+/// The Landform of Atoll: an Isle with the ring profile [`ATOLL_PROFILE`]; its ridged detail
+/// breaks the low rim into islets.
+fn atoll(edge_m: f64, high_m: f64, seed: u64) -> NodeDoc {
+    let mut n = landform("isle", 0.28 * edge_m, ATOLL_HEIGHT_SHARE * high_m);
+    n.params.set(
+        "placement",
+        ParamValue::Transform2D(Transform2D {
+            rotate_deg: seed_turn_deg(seed),
+            scale: ATOLL_STRETCH,
+            ..Transform2D::default()
+        }),
+    );
+    n.params.set("profile", ParamValue::Enum("custom".into()));
+    n.params
+        .set("profile_curve", ParamValue::Curve1D(ATOLL_PROFILE.to_vec()));
+    set_floats(
+        &mut n,
+        &[
+            ("irregularity", 0.3),
+            ("irregularity_scale", 0.06 * edge_m),
+            ("warp_amount", 0.03 * edge_m),
+            ("warp_scale", 0.2 * edge_m),
+            ("roughness", 0.35),
+            ("ridge_sharpness", 0.3),
+            ("detail_scale", 0.03 * edge_m),
+        ],
+    );
+    n
+}
+
+/// A Seamless Tile in `mode` with a border band of `border_percent` of the world side.
+fn seamless_tile(mode: &str, border_percent: f64) -> NodeDoc {
+    let mut p = Params::new();
+    p.set("mode", ParamValue::Enum(mode.into()));
+    p.set("border", ParamValue::Float(border_percent));
+    node(SEAMLESS_TILE_TYPE, p)
+}
+
+/// A Remap of 0 .. `in_max_m` to 0 .. `out_max_m` through `curve`, clamped.
+fn remap(in_max_m: f64, out_max_m: f64, curve: Vec<[f32; 2]>) -> NodeDoc {
+    let mut p = Params::new();
+    p.set("in_min", ParamValue::Float(0.0));
+    p.set("in_max", ParamValue::Float(in_max_m));
+    p.set("out_min", ParamValue::Float(0.0));
+    p.set("out_max", ParamValue::Float(out_max_m));
+    p.set("curve", ParamValue::Curve1D(curve));
+    p.set("clamp", ParamValue::Bool(true));
+    node(REMAP_TYPE, p)
+}
+
+/// The land-and-sea curve of a Remap (input share, output share): deep floor, the foot of the
+/// shelf, the shelf edge, the coast at (`coast_in`, `sea_out`), a flat coastal and inland
+/// lowland (placed in shares of the land's raw span, so a high coast keeps room for mountains),
+/// then steep highland up to (1, 1). Remap is monotone and the curve passes through
+/// the coast point, so the sea level is exactly `sea_out` of the height and the land is where
+/// the raw height is above `coast_in` of its top.
+fn land_sea_curve(coast_in: f32, sea_out: f64) -> Vec<[f32; 2]> {
+    let (c, s) = (coast_in, sea_out as f32);
+    vec![
+        [0.0, 0.0],
+        [0.72 * c, 0.45 * s],
+        [0.94 * c, 0.85 * s],
+        [c, s],
+        [c + 0.13 * (1.0 - c), s + 0.04],
+        [c + 0.48 * (1.0 - c), s + 0.15],
+        [1.0, 1.0],
+    ]
+}
+
+/// The Sphere Noise of Equirectangular: Smooth noise on a sphere whose circumference is the
+/// world width, from 0 to the height (its base is the middle of the range).
+fn sphere_noise(width_m: f64, high_m: f64) -> NodeDoc {
+    let mut p = Params::new();
+    p.set("mode", ParamValue::Enum("fbm".into()));
+    p.set("period", ParamValue::Float(EQUIRECT_PERIOD_SHARE * width_m));
+    p.set("octaves", ParamValue::Int(8));
+    p.set("gain", ParamValue::Float(0.55));
+    p.set("lacunarity", ParamValue::Float(2.0));
+    p.set("warp", ParamValue::Float(0.03 * width_m));
+    p.set("amplitude", ParamValue::Float(high_m));
+    p.set("base", ParamValue::Float(0.5 * high_m));
+    node(SPHERE_NOISE_TYPE, p)
 }
 
 /// The Palette Map of a generated document: Natural colours over the world range (the Import

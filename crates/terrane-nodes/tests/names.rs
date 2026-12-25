@@ -509,6 +509,8 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Guide 2 graph hints (new)", Target::App),
     // Guide 2: the Node guide window, its page headings and the "?" buttons that open it.
     ("Guide 2 node guide (new)", Target::App),
+    // The six new kinds of Generate heightmap and their sheet labels: app labels and probe keys.
+    ("Generate heightmap kinds (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

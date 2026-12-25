@@ -43,7 +43,7 @@ use crate::modes::{DisplayMode, DisplaySettings, FeaturePasses, FlatView, Pipeli
 use crate::overlay::{MASK_CAP, MaskImage};
 use crate::points::{PointLayer, PreparedPoints};
 use crate::reference::ReferenceImage;
-use crate::water::{WATER_CAP, WaterMap};
+use crate::water::{WATER_CAP, WaterInput, WaterMap};
 
 /// Triangle budget on hardware adapters (plan 2.7).
 pub const HARDWARE_TRIANGLE_BUDGET: u64 = 600_000;
@@ -1347,17 +1347,17 @@ impl ViewRenderer {
         &self.lighting
     }
 
-    /// Sets the water depth (metres; any world rectangle; `None` removes the water). Builds the
-    /// GPU image on this thread: for a large field build a [`WaterMap`] in a job and call
-    /// [`ViewRenderer::set_water_map`].
-    pub fn set_water(&mut self, depth: Option<&Field>) {
+    /// Sets the water: a depth on its ground ([`WaterInput`]; `None` removes the water). Builds
+    /// the GPU surface image on this thread: for a large field build a [`WaterMap`] in a job and
+    /// call [`ViewRenderer::set_water_map`].
+    pub fn set_water(&mut self, water: Option<WaterInput<'_>>) {
         let cap = WATER_CAP.min(self.caps.max_texture_px);
         let min = ViewSettings::default().display.water_style.min_depth_m;
-        let m = depth.and_then(|d| WaterMap::from_field(d, cap, min));
+        let m = water.and_then(|w| WaterMap::new(&w, cap, min));
         self.set_water_map(m);
     }
 
-    /// Sets a prepared water depth image (`None` removes the water).
+    /// Sets a prepared water surface image (`None` removes the water).
     pub fn set_water_map(&mut self, m: Option<WaterMap>) {
         self.features.water.set(&self.device, &self.queue, m);
         self.features.invalidate();
