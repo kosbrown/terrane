@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use terrane_core::data::Connect;
 use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
-use terrane_core::project::format::Project;
+use terrane_core::project::format::{Loaded, Project};
 use terrane_ui_kit::tokens::Status;
 
 use crate::action::{Action, PanelAction, Tool, TypePort};
@@ -240,8 +240,15 @@ fn file_action(state: &mut AppState, action: Action) -> Routed {
             let Some(io) = state.io() else {
                 return Routed::Handled(Outcome::Failed("File threads are not running.".into()));
             };
-            let t = Project::load_on(io, path.clone());
-            state.io_jobs.push(IoJob::Open(path, t));
+            let ticket = Project::load_on(io, path.clone());
+            // The last Open asked for wins: an earlier one still reading is dropped.
+            state.io_jobs.retain(|j| !matches!(j, IoJob::Open { .. }));
+            let document = state.document_generation();
+            state.io_jobs.push(IoJob::Open {
+                path,
+                document,
+                ticket,
+            });
             Outcome::Started
         }
         OpenRecent(i) => match state.prefs.recents.get(i).cloned() {
@@ -607,14 +614,20 @@ fn save_to(state: &mut AppState, path: PathBuf) -> Outcome {
     let old_name = std::mem::replace(&mut state.doc.project.name, doc_name);
     let job = state.doc.project.save_job(path.clone());
     state.doc.project.name = old_name;
-    let rev = state.doc.revision();
+    let revision = state.doc.revision();
+    let document = state.document_generation();
     let Some(io) = state.io() else {
         return Outcome::Failed("File threads are not running.".into());
     };
     match job {
         Ok(j) => {
-            let t = io.submit(move || j.run());
-            state.io_jobs.push(IoJob::Save(path, rev, t));
+            let ticket = io.submit(move || j.run());
+            state.io_jobs.push(IoJob::Save {
+                path,
+                revision,
+                document,
+                ticket,
+            });
             Outcome::Started
         }
         Err(e) => Outcome::Failed(format!("The document could not be saved: {e}")),
@@ -651,59 +664,35 @@ pub fn poll_jobs(state: &mut AppState) {
     let jobs = std::mem::take(&mut state.io_jobs);
     for j in jobs {
         match j {
-            IoJob::Open(path, t) => match t.try_take() {
-                None => state.io_jobs.push(IoJob::Open(path, t)),
-                Some(Ok(Ok(loaded))) => {
-                    for w in &loaded.report.warnings {
-                        state.toast(Status::Warning, w.clone());
-                    }
-                    if !loaded.report.resource_problems.is_empty() {
-                        state.toast(
-                            Status::Warning,
-                            format!(
-                                "{} resource file(s) are missing or damaged.",
-                                loaded.report.resource_problems.len()
-                            ),
-                        );
-                    }
-                    let placeholders = loaded.project.placeholders(state.registry());
-                    if !placeholders.is_empty() {
-                        state.toast(
-                            Status::Warning,
-                            format!(
-                                "{} node(s) of unknown types are kept as placeholders.",
-                                placeholders.len()
-                            ),
-                        );
-                    }
-                    state.prefs.push_recent(&path);
-                    save_prefs(state);
-                    let mut project = loaded.project;
-                    if let Some(dir) = path.parent() {
-                        // Files kept next to the project, whatever the working folder.
-                        project.resolve_files_next_to(dir);
-                    }
-                    state.replace_document(Document::from_project(project, Some(path)));
-                }
+            IoJob::Open {
+                path,
+                document,
+                ticket,
+            } => match ticket.try_take() {
+                None => state.io_jobs.push(IoJob::Open {
+                    path,
+                    document,
+                    ticket,
+                }),
+                // Another document was opened or made while the file was read: it stays.
+                Some(_) if document != state.document_generation() => {}
+                Some(Ok(Ok(loaded))) => open_loaded(state, path, loaded),
                 Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot open: {e}")),
                 Some(Err(e)) => state.toast(Status::Error, format!("Cannot open: {e}")),
             },
-            IoJob::Save(path, rev, t) => match t.try_take() {
-                None => state.io_jobs.push(IoJob::Save(path, rev, t)),
-                Some(Ok(Ok(_))) => {
-                    let name = name_for_path(&path, state.doc.name());
-                    if name != state.doc.project.name {
-                        state.doc.project.name = name;
-                    }
-                    if state.doc.revision() == rev {
-                        state.doc.mark_saved(Some(&path));
-                    } else {
-                        state.doc.path = Some(path.clone());
-                    }
-                    state.autosave.discard(&state.doc);
-                    state.prefs.push_recent(&path);
-                    save_prefs(state);
-                }
+            IoJob::Save {
+                path,
+                revision,
+                document,
+                ticket,
+            } => match ticket.try_take() {
+                None => state.io_jobs.push(IoJob::Save {
+                    path,
+                    revision,
+                    document,
+                    ticket,
+                }),
+                Some(Ok(Ok(_))) => saved(state, path, revision, document),
                 Some(Ok(Err(e))) => state.toast(Status::Error, format!("Cannot save: {e}")),
                 Some(Err(e)) => state.toast(Status::Error, format!("Cannot save: {e}")),
             },
@@ -719,6 +708,61 @@ pub fn poll_jobs(state: &mut AppState) {
             },
         }
     }
+}
+
+/// A file was read: it becomes the document (its warnings become toasts).
+fn open_loaded(state: &mut AppState, path: PathBuf, loaded: Loaded) {
+    for w in &loaded.report.warnings {
+        state.toast(Status::Warning, w.clone());
+    }
+    if !loaded.report.resource_problems.is_empty() {
+        state.toast(
+            Status::Warning,
+            format!(
+                "{} resource file(s) are missing or damaged.",
+                loaded.report.resource_problems.len()
+            ),
+        );
+    }
+    let placeholders = loaded.project.placeholders(state.registry());
+    if !placeholders.is_empty() {
+        state.toast(
+            Status::Warning,
+            format!(
+                "{} node(s) of unknown types are kept as placeholders.",
+                placeholders.len()
+            ),
+        );
+    }
+    state.prefs.push_recent(&path);
+    save_prefs(state);
+    let mut project = loaded.project;
+    if let Some(dir) = path.parent() {
+        // Files kept next to the project, whatever the working folder.
+        project.resolve_files_next_to(dir);
+    }
+    state.replace_document(Document::from_project(project, Some(path)));
+}
+
+/// Revision `revision` of the document of generation `document` was written to `path`. The
+/// file goes to the recent files in all cases; the open document takes the file's name and path
+/// only when it is still that document (another one opened since keeps its own name, path and
+/// unsaved changes, so a later Save cannot write it over this file).
+fn saved(state: &mut AppState, path: PathBuf, revision: u64, document: u64) {
+    if document == state.document_generation() {
+        let name = name_for_path(&path, state.doc.name());
+        if name != state.doc.project.name {
+            state.doc.project.name = name;
+        }
+        if state.doc.revision() == revision {
+            state.doc.mark_saved(Some(&path));
+        } else {
+            state.doc.path = Some(path.clone());
+        }
+        state.autosave.discard(&state.doc);
+    }
+    state.prefs.push_recent(&path);
+    save_prefs(state);
 }
 
 /// Apply a node action result as one undo step (or keep the file or image).
@@ -1512,6 +1556,98 @@ mod tests {
         assert!(s.run_until_idle(WAIT));
         assert_eq!(s.doc.fingerprint(), fp);
         assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    /// A fixture file at `path` with one noise node, named after the file.
+    fn fixture(path: &std::path::Path) {
+        let mut project = Project::new("fixture");
+        project.graph.add_node(NodeDoc::new("trial.noise"));
+        project.save(path).expect("save");
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_an_open_leaves_the_opened_document_alone() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let other = dir.path().join("other.terrane");
+        fixture(&other);
+        // a fresh, not dirty document: its revision is the one a fresh opened file has too
+        let saved_path = dir.path().join("saved.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(saved_path.clone())),
+            Outcome::Started
+        );
+        // the Open of another file finishes first (the IO threads give no order)
+        let loaded = Project::load(&other).expect("load");
+        s.replace_document(Document::from_project(loaded.project, Some(other.clone())));
+        assert!(s.run_until_idle(WAIT));
+        assert!(saved_path.is_file(), "the save itself is done");
+        assert_eq!(s.doc.path.as_deref(), Some(other.as_path()));
+        assert_eq!(s.doc.name(), "fixture");
+        assert!(!s.doc.is_dirty());
+        assert!(s.prefs.recents.contains(&saved_path));
+        // Save writes the opened document to its own file, not over the saved one
+        let before = std::fs::read_to_string(&saved_path).expect("saved");
+        s.queue(Action::Save);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(std::fs::read_to_string(&saved_path).expect("saved"), before);
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_new_keeps_the_new_document_untitled_and_dirty() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        let path = dir.path().join("valley.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(path.clone())),
+            Outcome::Started
+        );
+        // the user discards the changes and makes a new document, then edits it
+        s.discard_ok = true;
+        assert_eq!(dispatch(&mut s, Action::New), Outcome::Done);
+        insert(&mut s, "trial.noise");
+        assert!(s.run_until_idle(WAIT));
+        assert!(path.is_file());
+        assert_eq!(s.doc.name(), "Untitled");
+        assert_eq!(s.doc.path, None);
+        assert!(s.doc.is_dirty());
+        assert_eq!(s.prefs.recents.first(), Some(&path));
+    }
+
+    #[test]
+    fn a_save_of_the_open_document_marks_it_saved() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        insert(&mut s, "trial.noise");
+        let path = dir.path().join("ridge.terrane");
+        assert_eq!(
+            dispatch(&mut s, Action::SaveTo(path.clone())),
+            Outcome::Started
+        );
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.name(), "ridge");
+        assert_eq!(s.doc.path.as_deref(), Some(path.as_path()));
+        assert!(!s.doc.is_dirty());
+    }
+
+    #[test]
+    fn the_last_open_wins_and_new_after_open_stays() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        let (a, b) = (dir.path().join("a.terrane"), dir.path().join("b.terrane"));
+        fixture(&a);
+        fixture(&b);
+        assert_eq!(dispatch(&mut s, Action::Open(a.clone())), Outcome::Started);
+        assert_eq!(dispatch(&mut s, Action::Open(b.clone())), Outcome::Started);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.path.as_deref(), Some(b.as_path()));
+        // an Open still reading when New makes another document does not replace it
+        assert_eq!(dispatch(&mut s, Action::Open(a.clone())), Outcome::Started);
+        assert_eq!(dispatch(&mut s, Action::New), Outcome::Done);
+        assert!(s.run_until_idle(WAIT));
+        assert_eq!(s.doc.path, None);
+        assert_eq!(s.doc.name(), "Untitled");
     }
 
     #[test]
