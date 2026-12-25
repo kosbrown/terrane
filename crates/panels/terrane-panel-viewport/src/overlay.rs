@@ -582,11 +582,29 @@ pub fn nearest_target(targets: &[Rect], pos: egui::Pos2) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// The colour of the direction letters of the gizmo (spec section 3: 9.45:1 or more on the
+/// dark gizmo over any sky).
+pub const GIZMO_LETTER: Color32 = Color32::from_rgb(0xC9, 0xCC, 0xD3);
+
+/// The tokens of the camera gizmo: the gizmo is always dark (spec section 3), in the light
+/// theme too. It keeps the accent preset and Increase contrast of `ctx`.
+pub fn gizmo_tokens(ctx: &egui::Context) -> Tokens {
+    let settings = terrane_ui_kit::theme::current(ctx).settings;
+    terrane_ui_kit::theme::Theme::resolve_with(
+        terrane_ui_kit::theme::ThemeSettings {
+            mode: terrane_ui_kit::theme::ThemeMode::Dark,
+            ..settings
+        },
+        terrane_ui_kit::system_theme::SystemTheme::Dark,
+    )
+    .tokens
+}
+
 /// The camera gizmo: a round dial with Top in the middle and the eight compass directions on a
 /// ring that turns with the camera. A click asks for that view. The current view has the
-/// accent fill and the selected state.
+/// accent fill and the selected state. The gizmo is dark in both themes.
 pub fn gizmo(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<Preset> {
-    let t = tokens(ui.ctx());
+    let t = gizmo_tokens(ui.ctx());
     let area = gizmo_rect(rect);
     ui.painter().circle(
         area.center(),
@@ -638,7 +656,7 @@ pub fn gizmo(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<Preset> {
         } else if strong {
             t.text
         } else {
-            t.text_secondary
+            GIZMO_LETTER
         };
         let font = if strong {
             TextRole::Label.font()
@@ -959,6 +977,61 @@ mod tests {
         // the smallest viewport (480 x 240) holds the strip and the gizmo
         assert!(gizmo_rect(rect).max.y < rect.max.y - 24.0);
         assert!(gizmo_rect(rect).min.x > rect.min.x + 240.0);
+    }
+
+    #[test]
+    fn the_gizmo_is_dark_in_both_themes_and_its_letters_stay_readable() {
+        use terrane_ui_kit::theme::{Theme, ThemeMode, ThemeSettings};
+        use terrane_ui_kit::tokens::{AccentPreset, contrast_ratio};
+        // a premultiplied fill over an opaque colour
+        let over = |top: Color32, base: Color32| -> Color32 {
+            let k = 1.0 - f32::from(top.a()) / 255.0;
+            let ch = |t: u8, b: u8| (f32::from(t) + f32::from(b) * k).round().min(255.0) as u8;
+            Color32::from_rgb(
+                ch(top.r(), base.r()),
+                ch(top.g(), base.g()),
+                ch(top.b(), base.b()),
+            )
+        };
+        let ctx = Context::default();
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            for accent in AccentPreset::ALL {
+                for increase_contrast in [false, true] {
+                    let settings = ThemeSettings {
+                        mode,
+                        accent,
+                        increase_contrast,
+                        ..ThemeSettings::default()
+                    };
+                    Theme::resolve_with(settings, terrane_ui_kit::system_theme::SystemTheme::Dark)
+                        .apply(&ctx);
+                    let g = gizmo_tokens(&ctx);
+                    let want = Theme::resolve_with(
+                        ThemeSettings {
+                            mode: ThemeMode::Dark,
+                            ..settings
+                        },
+                        terrane_ui_kit::system_theme::SystemTheme::Dark,
+                    )
+                    .tokens;
+                    assert_eq!(g, want, "{mode:?} {accent:?} {increase_contrast}");
+                    assert!(g.dark);
+                    for sky in [
+                        Color32::from_rgb(0x2A, 0x3D, 0x51),
+                        Color32::from_rgb(0xC8, 0xD0, 0xD8),
+                    ] {
+                        let bg = over(g.viewport_bar, sky);
+                        assert!(contrast_ratio(GIZMO_LETTER, bg) >= 9.45);
+                        assert!(contrast_ratio(g.text, bg) >= 4.5);
+                    }
+                    assert!(contrast_ratio(g.text, g.card) >= 4.5, "Top");
+                    assert!(
+                        contrast_ratio(g.on_accent, g.accent_fill) >= 4.5,
+                        "{accent:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
