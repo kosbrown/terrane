@@ -373,3 +373,18 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | approved |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
+
+## Proposed names (map styles)
+
+Owner's request of 2026-12-24: a natural colour map, an old map style and an inverse grey style
+(design: `docs/dev/map-styles/design.md`). Each lane adds its names here as *proposed*; the
+machine-checked rows (node labels, option labels) are also in the tables above, where the names
+test reads them.
+
+### UI
+
+| Name | Where | Status |
+|---|---|---|
+| Map style; Natural, Old map, Inverse grey; Applied; "Color the whole map in one step. Undo brings back your colors."; "Add a height output first."; "Green land with relief shade, a dark sea and bright lakes.", "Sepia land on old paper, with ink lines along the coast.", "Dark grey land and light grey water, with a coast line."; Apply map style; "Map style: <style>", Earlier colors; "The sea, lakes and rivers for the map colours."; `map.style` | inspector section (under Refine, on a colour Output and on the nodes of the applied style); its chips; the chip value; its line; caption and disabled hover text; the chips' hover texts; undo step; graph frames; note of the Water Bodies node a style adds; document setting | proposed 2026-12-24, awaiting approval |
+| Natural map style, Old map style, Inverse grey map style; `terrain.map_style_natural`, `terrain.map_style_old_map`, `terrain.map_style_inverse_grey` | Terrain menu and command palette; their action ids | proposed 2026-12-24, awaiting approval |
+| Export color image..., Export color image; "Save the color output as one image, seen from the top."; Size (1024 px, 2048 px, 4096 px, 8192 px), Format (PNG, WebP, EXR); "<w> x <h> pixels."; Export..., Export, "<format> images"; "Making the image..."; "Saved <file>.", "Cannot export the image: <reason>", "There is no color output to export. Apply a map style first."; "Save the color output as one image file, seen from the top.", "There is no color output yet. Apply a map style first."; `<document>-color.png`; `file.export_color_image`, `file.export_color_image_to` (`path`, `size`, `format`); `export_color` | File menu item and button of the Map style section (File > Export... opens the same sheet); title of its sheet and save browser; its line; its segmented controls; its caption; the sheet's button, the browser's confirm button and filter; progress sheet (with Cancel); toasts; hover texts of the button; default file name; action ids and arguments; panel id | proposed 2026-12-24, awaiting approval |

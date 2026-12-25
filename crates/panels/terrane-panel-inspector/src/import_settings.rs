@@ -104,6 +104,7 @@ impl InspectorPanel {
             .and_then(|f| f.as_ref().ok())
             .and_then(|f| pixel_size_of(&cx.app.doc.project.world, f.size_px));
         refine_ui(ui, cx, id, RefineCtx { pixel_m }, probe);
+        crate::map_style_section::map_style_ui(ui, cx, probe);
         ui.add_space(6.0);
     }
 

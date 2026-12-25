@@ -12,6 +12,7 @@ pub mod file_browser;
 pub mod generate;
 pub mod import;
 pub mod keymap;
+pub mod map_style;
 pub mod menus;
 pub mod node_actions;
 pub mod panel;
