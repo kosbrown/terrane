@@ -525,6 +525,10 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Guide 2 node guide (new)", Target::App),
     // The six new kinds of Generate heightmap and their sheet labels: app labels and probe keys.
     ("Generate heightmap kinds (new)", Target::App),
+    // The work layout (spec section 11): panel names, View menu items, action ids, shortcuts
+    // and the prefs key `ui.layout`; and the help texts and probe of its first packages.
+    ("Workspace layout (new)", Target::App),
+    ("Workspace layout help texts (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
