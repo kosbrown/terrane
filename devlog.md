@@ -163,6 +163,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **22:44** `554dc38` M5 report: the cost of clearing the cache after the kernel self-test (1 files)
 - **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
   - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
 - **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
