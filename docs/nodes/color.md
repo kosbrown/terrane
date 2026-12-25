@@ -145,7 +145,10 @@ Tints rivers, lakes and the sea over a colour map in one pass.
   Type** (optional: 0 none, 1 river, 2 lake, 3 sea, like the `water_type` output of the water
   nodes).
 - **Rivers**, **Lakes**, **Sea**: a look per water type: Clear, Alpine, Tropical, Deep ocean,
-  Murky, Glacial milk, Peat brown.
+  Murky, Glacial milk, Peat brown, Night Sea (very clear water that turns a very dark blue over
+  some hundreds of metres; over a dark blue sea floor it gives the depth-graded sea of a map,
+  lighter over a wide shelf),
+  Bright Lake (saturated light blue fresh water).
 - **Water Type**: the kind of all water when the Water Type input is not connected.
 - **Clarity**: higher values let you see deeper. **Turbidity**: mud and silt, browner water.
 - **Shore Band**, **Foam**: water shallower than Shore Band metres turns lighter towards foam.

@@ -4,6 +4,7 @@
 //! |---|---|---|---|
 //! | `render.light_bake` | Light Bake | Halo (<= 256 px + bounces) + context field (far field) | `combined`, `direct`, `sky`, `bounce` (Color), `shadow`, `ao` (Mask), `normal` (Color) |
 //! | `render.camera_view` | Camera View | Pointwise (pass-through); action Render | `height`, `color` |
+//! | `render.relief_shade` | Relief Shade | Halo 1 px, maskable | `color` (Color), `shade` (Mask) |
 //!
 //! Both read the kernels of terrane-light (L1, L2): the texture-space bake and the CPU
 //! ray-marcher. [`output`] writes render passes as 16-bit PNG and float EXR; `terrane render`
@@ -19,16 +20,18 @@ pub mod light;
 pub mod light_bake;
 pub mod output;
 pub mod points;
+pub mod relief_shade;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 2;
+pub const NODE_COUNT: usize = 3;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
     r.add(light_bake::LightBake);
     r.add(camera_view::CameraView);
+    r.add(relief_shade::ReliefShade);
 }
 
 #[cfg(test)]
@@ -81,6 +84,10 @@ mod tests {
         assert_eq!(
             r.spec("render.camera_view").map(|s| s.label),
             Some("Camera View")
+        );
+        assert_eq!(
+            r.spec("render.relief_shade").map(|s| s.label),
+            Some("Relief Shade")
         );
         let labels: Vec<_> = r
             .spec("render.camera_view")

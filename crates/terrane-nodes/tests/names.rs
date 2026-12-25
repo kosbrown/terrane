@@ -419,8 +419,12 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         Target::Nodes(&["water.water_bodies"], Some("flood")),
     ),
     (
-        "Value Lines options (new)",
-        Target::Nodes(&["carto.value_lines"], None),
+        "Relief Shade lights (new)",
+        Target::Nodes(&["render.relief_shade"], Some("lights")),
+    ),
+    (
+        "Water Tint presets (new)",
+        Target::Nodes(&["color.water_tint"], None),
     ),
     // Every node that routes with ops::flow MFD gets `flow_spread` (HR8).
     (

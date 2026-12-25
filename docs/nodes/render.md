@@ -1,10 +1,11 @@
 # Pack render (N20)
 
 The render nodes light the terrain and turn it into pictures. **Light Bake** bakes the light
-of the sun and the sky into colour maps on the terrain grid (a lit texture). **Camera View** is
-a camera: it passes its inputs through unchanged and, with its action **Render**, writes a
-picture of the terrain and its passes as 16-bit PNG and 32-bit float EXR files. Both use the
-CPU kernels of terrane-light (packages L1 and L2; plan 2.6 and 3.20). The command line runs a
+of the sun and the sky into colour maps on the terrain grid (a lit texture). **Relief Shade**
+is a fast map hillshade for any colour map. **Camera View** is a camera: it passes its inputs
+through unchanged and, with its action **Render**, writes a picture of the terrain and its
+passes as 16-bit PNG and 32-bit float EXR files. Light Bake and Camera View use the CPU
+kernels of terrane-light (packages L1 and L2; plan 2.6 and 3.20). The command line runs a
 camera with `terrane render`; `terrane palette extract` makes palette files from pictures.
 
 Neither node path traces: direct sun with soft shadows from a sun sweep, sky light from a
@@ -54,6 +55,53 @@ the air's absorption); the values can be used like colours.
 Quality: Draft and Preview compute the sky visibility and the bounce at half resolution with
 depth-aware upsampling; Final at full resolution. The parameter and output ids are stable (GP8
 may attach a GPU kernel later); `impl_version` rises on any change of the result.
+
+## Relief Shade (`render.relief_shade`)
+
+<!-- example: render.relief_shade -->
+![Relief Shade example](examples/render.relief_shade.png)
+
+*Example (`assets/examples/render.relief_shade.terrane`): A map relief shade from the north-west over the natural colours.*
+<!-- /example -->
+
+Shades a colour map by the relief, as on a printed map: slopes turned away from the light get
+darker, slopes turned to it get lighter. It is a map hillshade, not a light simulation: no cast
+shadows and no sky light (use Light Bake for those), but it costs about as much as a colour
+node, so it fits every preview and every export. Without a colour it gives a grey hillshade.
+Locality: Halo of 1 px (the 3 x 3 gradient window); maskable (connect a land mask to keep the
+sea flat).
+
+| Port | Kind | Meaning |
+|---|---|---|
+| in `height` | Height | the terrain |
+| in `color` (optional) | Color | the colour to shade; default a mid grey of 0.5 |
+| in `occlusion` (optional) | Mask | sky visibility (for example Occlusion); darkens hollows and valley floors |
+| out `color` | Color | the shaded colour (the primary output; bypass passes `color` through) |
+| out `shade` | Mask | the shade: 0 black, 1 flat ground (lit faces above 1 are clamped to 1) |
+
+| Setting | Id | Default | Meaning |
+|---|---|---|---|
+| Light From | `light_azimuth` | 315 | compass direction the light comes from (0 north, 90 east) |
+| Elevation | `light_elevation` | 45 | height of the light above the horizon, 5 ... 90 degrees |
+| Lights | `lights` | One | One, or Three: two softer lights 60 degrees to each side |
+| Exaggeration | `exaggeration` | 1 | multiplies the slopes for the shade only |
+| Strength | `strength` | 0.7 | 0 keeps the colour, 1 applies the full shade |
+| Ambient | `ambient` | 0.2 | the light that faces turned away from the light still get |
+| Highlight | `highlight` | 0.3 | how much faces turned to the light get lighter than flat ground |
+| Occlusion | `occlusion_strength` | 0.5 | how much the Occlusion input darkens |
+| Shadow Color | `shadow_color` | black | the colour of the shadows (a warm brown gives a printed look) |
+
+How it is computed: the Horn gradient of the height (metres per metre, times Exaggeration)
+gives the unit normal `n`; the light vector is `l = (sin A cos E, cos A cos E, sin E)` for
+azimuth `A` and elevation `E`. One light gives `k = max(0, n . l) / l_z`, which is exactly 1 on
+flat ground; Three lights give the mean of `k` at `A - 60`, `A`, `A + 60` with weights 1/4, 1/2,
+1/4. The shade is `s = ambient + (1 - ambient) min(k, 1) + highlight max(k - 1, 0)`, times
+`lerp(1, occlusion, Occlusion)` when the Occlusion input is connected. The light a pixel
+misses takes the Shadow Color: per channel `m = s + (1 - min(s, 1)) shadow` and
+`out = color (1 + Strength (m - 1))`; with a black Shadow Color this is the plain product
+`color lerp(1, s, Strength)`. Flat ground keeps its colour bit for bit; alpha is kept. The
+gradient is in metres, so a smooth terrain gets the same shade at every resolution; tiles and
+thread counts give the same bits.
 
 ## Camera View (`render.camera_view`)
 

@@ -214,7 +214,6 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Label | Type id | Status |
 |---|---|---|
 | Map Sheet | `carto.map_sheet` | approved |
-| Value Lines | `carto.value_lines` | proposed 2026-12-24 (map styles, lane STYLES), awaiting approval |
 
 ### render (N20)
 
@@ -222,6 +221,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Light Bake | `render.light_bake` | approved |
 | Camera View | `render.camera_view` | approved |
+| Relief Shade | `render.relief_shade` | proposed 2026-12-24 (map styles, lane NATURAL), awaiting approval |
 
 ### climate (N21b (end phase M5))
 
@@ -372,7 +372,8 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | approved |
 | Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | approved |
 | Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | approved |
-| Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | proposed 2026-12-24, awaiting approval |
+| Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | proposed 2026-12-24, awaiting approval |
+| Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | proposed 2026-12-24, awaiting approval |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
 
@@ -383,14 +384,16 @@ Owner's request of 2026-12-24: a natural colour map, an old map style and an inv
 machine-checked rows (node labels, option labels) are also in the tables above, where the names
 test reads them.
 
-### Lane STYLES
+### Lane NATURAL
 
 | Name | Where | Status |
 |---|---|---|
-| Value Lines | node `carto.value_lines` (row in "carto (N19)") | proposed 2026-12-24, awaiting approval |
-| Source, Side, Interval, First, Count, Width, Softness, Edge Level, Fade; Value, Mask; Lines | settings, input ports and output port of Value Lines (Interval, Count, Width, Fade, Value and Mask are reused labels) | proposed 2026-12-24, awaiting approval |
-| Value, Mask edge; Both, Outside, Inside | options of Source and of Side (row "Value Lines options (new)") | proposed 2026-12-24, awaiting approval |
-| Example: carto.value_lines | example project `assets/examples/carto.value_lines.terrane` | proposed 2026-12-24, awaiting approval |
+| Relief Shade | node `render.relief_shade` (row in "render (N20)") | proposed 2026-12-24, awaiting approval |
+| Light From, Elevation, Lights, Exaggeration, Strength, Ambient, Highlight, Occlusion, Shadow Color; Color, Shade | settings and output ports of Relief Shade (Elevation, Strength, Occlusion and Color are reused labels) | proposed 2026-12-24, awaiting approval |
+| One, Three | options of Lights (row "Relief Shade lights (new)") | proposed 2026-12-24, awaiting approval |
+| Night Sea, Bright Lake | Water Tint presets (row "Water Tint presets (new)") | proposed 2026-12-24, awaiting approval |
+| Natural map land | curated palette `cur.natural-map-land` | proposed 2026-12-24, awaiting approval |
+| Example: map styles, natural archipelago | demo project `assets/examples/map-styles/archipelago.terrane` | proposed 2026-12-24, awaiting approval |
 
 ### UI
 

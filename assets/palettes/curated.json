@@ -8484,6 +8484,96 @@
      }
     ]
    }
+  },
+  {
+   "id": "cur.natural-map-land",
+   "name": "Natural map land",
+   "tags": [
+    "terrain",
+    "map",
+    "natural",
+    "curated"
+   ],
+   "source": "curated",
+   "swatches": [
+    {
+     "color": "#464a1e",
+     "role": "sediment",
+     "name": "sediment"
+    },
+    {
+     "color": "#beae7a",
+     "role": "sand",
+     "name": "sand"
+    },
+    {
+     "color": "#aca64e",
+     "role": "soil",
+     "name": "soil"
+    },
+    {
+     "color": "#96a034",
+     "role": "low_vegetation",
+     "name": "low vegetation"
+    },
+    {
+     "color": "#8c923e",
+     "role": "dense_vegetation",
+     "name": "dense vegetation"
+    },
+    {
+     "color": "#686c2c",
+     "role": "scree",
+     "name": "scree"
+    },
+    {
+     "color": "#9d8976",
+     "role": "rock",
+     "name": "rock"
+    },
+    {
+     "color": "#f0f0ec",
+     "role": "snow",
+     "name": "snow"
+    }
+   ],
+   "gradient": {
+    "stops": [
+     {
+      "pos": 0.0,
+      "color": "#464a1e"
+     },
+     {
+      "pos": 0.142857,
+      "color": "#beae7a"
+     },
+     {
+      "pos": 0.285714,
+      "color": "#aca64e"
+     },
+     {
+      "pos": 0.428571,
+      "color": "#96a034"
+     },
+     {
+      "pos": 0.571429,
+      "color": "#8c923e"
+     },
+     {
+      "pos": 0.714286,
+      "color": "#686c2c"
+     },
+     {
+      "pos": 0.857143,
+      "color": "#9d8976"
+     },
+     {
+      "pos": 1.0,
+      "color": "#f0f0ec"
+     }
+    ]
+   },
+   "description": "For a natural map: olive lowland, green hills and slopes, dark green valleys, tan dry shore and pink-brown rock."
   }
  ]
 }

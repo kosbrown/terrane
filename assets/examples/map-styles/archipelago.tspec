@@ -1,0 +1,276 @@
+# Terrane graph spec (docs/dev/graph-spec.md)
+# Map styles, Natural look (docs/dev/map-styles/design.md, part A): an archipelago with
+# mountains, rivers and lakes, coloured with the Natural chain (the nodes of the Natural map
+# style, crates/terrane-app-core/src/map_style/natural.rs, with the same values). The values
+# were tuned at 2000 px with tools/map-styles/map_stats.py. Export the colour image with
+#   terrane eval archipelago.terrane --node "Natural map" --port color --res 2000 --out natural.png
+# or build the "Natural map" Output with terrane build (the same pixels).
+# Make the project file again after a change with
+#   terrane spec make archipelago.tspec --out archipelago.terrane --force
+terrane-spec 1
+name "Example: map styles, natural archipelago"
+world rect 0 0 8192 8192
+world height -800 1600
+world sea 0
+world seed 0
+
+islands: basic.noise "Islands"
+  kind = fbm
+  period = 2000.0
+  octaves = 10
+  roughness = 0.42
+  warp = 500.0
+  amplitude = 900.0
+  base = -780.0
+  seed = 11
+  note "The shape of the islands and the sea floor."
+
+cluster: landform.landform "Island group"
+  kind = dome
+  placement = {"rotate_deg":20.0,"scale":[1.0,0.85],"translate":[0.0,0.0]}
+  size = 5000.0
+  height = 430.0
+  base_level = 0.0
+  footprint = ellipse
+  irregularity = 0.45
+  irregularity_scale = 2500.0
+  warp_amount = 700.0
+  skirt = 1200.0
+  roughness = 0.0
+  note "Raises the middle of the map, so the islands are in a group with open sea around them."
+
+highlands: basic.noise "Highlands"
+  kind = fbm
+  period = 2200.0
+  octaves = 4
+  roughness = 0.4
+  amplitude = 1000.0
+  base = 0.0
+  seed = 21
+  note "Where the mountains rise."
+
+mountain_area: basic.band_select "Mountain area"
+  low = 660.0
+  high = 5000.0
+  falloff = 160.0
+
+ridges: basic.noise "Ridges"
+  kind = ridged
+  period = 1000.0
+  octaves = 9
+  roughness = 0.6
+  amplitude = 700.0
+  base = 0.0
+  seed = 5
+  note "Mountain crests."
+
+relief: basic.field_math "Relief"
+  operation = add
+  note "Adds the ridges to the islands in the mountain area."
+
+erosion: erosion.hydraulic_erosion "Erosion"
+  sim_res = 1024
+  note "Water cuts valleys and drops sediment."
+
+water: water.water_bodies "Water"
+  sim_res = 1024
+  min_depth = 8.0
+  stream_area = 0.8
+  stream_width = 9.0
+  note "The sea, lakes in closed hollows, and rivers."
+
+land: color.palette_map "Land colors"
+  mode = natural
+  palette = "cur.natural-map-land"
+  range = world
+  rock_slope = 52.0
+  tree_line = 0.85
+  snow_line = 0.99
+  beach = 0.3233
+  softness = 0.3
+  note "Olive lowland, green valleys, tan dry ground, pink-brown rock on steep high ground."
+
+dry_noise: basic.noise "Dry ground noise"
+  kind = fbm
+  period = 250.0
+  octaves = 5
+  roughness = 0.5
+  amplitude = 1000.0
+  base = 0.0
+  seed = 7
+
+dry_area: basic.band_select "Dry ground"
+  low = 640.0
+  high = 5000.0
+  falloff = 120.0
+  note "Patches of dry ground."
+
+dry_color: color.palette_map "Dry ground color"
+  mode = gradient
+  range = manual
+  colors = {"stops":[{"pos":0.0,"color":[0.514,0.423,0.195,1.0]},{"pos":1.0,"color":[0.514,0.423,0.195,1.0]}]}
+
+tree_noise: basic.noise "Tree noise"
+  kind = cellular
+  cell_value = nearest
+  period = 24.0
+  octaves = 1
+  amplitude = 1.0
+  base = 0.0
+  seed = 13
+
+wood_noise: basic.noise "Wood noise"
+  kind = fbm
+  period = 500.0
+  octaves = 4
+  roughness = 0.5
+  amplitude = 1.2
+  base = 0.0
+  seed = 17
+
+trees_mix: basic.field_math "Tree clumps"
+  operation = subtract
+
+trees: basic.band_select "Trees"
+  low = -10.0
+  high = -0.35
+  falloff = 0.04
+  note "Small clumps of trees, more in some areas than in others."
+
+steep: basic.band_select "Steep slopes"
+  by = slope
+  low_slope = 0.0
+  high_slope = 30.0
+  slope_falloff = 6.0
+  invert = true
+
+tree_area: basic.field_math "No trees on steep slopes"
+  operation = add
+
+tree_color: color.palette_map "Tree color"
+  mode = gradient
+  range = manual
+  colors = {"stops":[{"pos":0.0,"color":[0.022,0.04,0.006,1.0]},{"pos":1.0,"color":[0.022,0.04,0.006,1.0]}]}
+
+grain_noise: basic.noise "Grain noise"
+  kind = fbm
+  period = 12.0
+  octaves = 3
+  roughness = 0.5
+  amplitude = 1.0
+  base = 0.0
+  seed = 3
+
+grain: color.palette_map "Grain"
+  mode = gradient
+  range = manual
+  low = 0.0
+  high = 1.0
+  colors = {"stops":[{"pos":0.0,"color":[0.25,0.25,0.25,1.0]},{"pos":1.0,"color":[0.75,0.75,0.75,1.0]}]}
+  note "Fine grey grain of bushes and grass."
+
+speckle: color.color_layers "Land, dry ground, trees and grain"
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.5},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"soft_light"},"opacity":{"t":"Float","v":0.6},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  note "Lays dry patches, trees and grain over the land colours."
+
+sea_area: basic.band_select "Sea area"
+  low = -16384.0
+  high = 0.0
+  falloff = 0.5
+  note "Below the sea level, with a soft edge of one or two pixels."
+
+sea_floor: color.palette_map "Sea floor color"
+  mode = gradient
+  range = manual
+  colors = {"stops":[{"pos":0.0,"color":[0.0003,0.015,0.057,1.0]},{"pos":1.0,"color":[0.0003,0.015,0.057,1.0]}]}
+  note "One dark blue under the sea; the water makes it darker where it is deep."
+
+sea_layer: color.color_layers "Sea floor"
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  note "Puts the dark blue under the sea."
+
+occlusion: datamaps.occlusion "Occlusion"
+  radius = 200.0
+  note "Valley floors see less sky."
+
+shade: render.relief_shade "Relief shade"
+  light_azimuth = 50
+  light_elevation = 42.0
+  exaggeration = 0.85
+  strength = 0.97
+  ambient = 0.02
+  highlight = 1.0
+  occlusion_strength = 0.1
+  note "Strong relief shade with the light from the north-east."
+
+tint: color.water_tint "Water colors"
+  river = clear
+  lake = bright_lake
+  sea = night_sea
+  clarity = 0.714
+  turbidity = 0.0
+  shore = 0.0
+  note "A dark sea that is lighter over the shelf, bright lakes, quiet rivers."
+
+river_color: color.palette_map "River color"
+  mode = gradient
+  range = manual
+  colors = {"stops":[{"pos":0.0,"color":[0.0844,0.184,0.188,1.0]},{"pos":1.0,"color":[0.0844,0.184,0.188,1.0]}]}
+
+rivers: color.color_layers "Rivers"
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  note "Draws the rivers as quiet blue-green lines."
+
+height_out: basic.output "Height"
+  port = height
+  name = "height"
+  note "The height map. The map styles read the height that this output writes."
+
+out: basic.output "Natural map"
+  port = color
+  name = "natural"
+  depth = u8
+
+islands.height -> cluster.base
+cluster.height -> relief.a
+ridges.height -> relief.b
+highlands.height -> mountain_area.height
+mountain_area.mask -> relief.fx.mask
+relief.height -> erosion.height
+erosion.height -> water.height
+water.height -> land.value
+water.flow -> land.flow
+grain_noise.height -> grain.value
+dry_noise.height -> dry_area.height
+water.height -> dry_color.value
+land.color -> speckle.base
+dry_color.color -> speckle.layers
+dry_area.mask -> speckle.layer_masks
+tree_noise.height -> trees_mix.a
+wood_noise.height -> trees_mix.b
+tree_area.height -> trees.height
+water.height -> tree_color.value
+tree_color.color -> speckle.layers slot 1
+water.height -> steep.height
+trees_mix.height -> tree_area.a
+steep.mask -> tree_area.b
+trees.mask -> speckle.layer_masks slot 1
+grain.color -> speckle.layers slot 2
+water.height -> sea_area.height
+water.height -> sea_floor.value
+water.height -> occlusion.height
+water.height -> shade.height
+speckle.color -> shade.color
+occlusion.mask -> shade.occlusion
+shade.color -> sea_layer.base
+sea_floor.color -> sea_layer.layers
+sea_area.mask -> sea_layer.layer_masks
+sea_layer.color -> tint.color
+water.water_depth -> tint.water_depth
+water.water_type -> tint.water_type
+water.height -> river_color.value
+tint.color -> rivers.base
+river_color.color -> rivers.layers
+water.streams -> rivers.layer_masks
+rivers.color -> out.color
+water.height -> height_out.height
