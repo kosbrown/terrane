@@ -25,6 +25,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::io::image_in::{ChannelSel, read_image};
@@ -304,6 +305,14 @@ fn globe_look_sheet() {
         c.ortho_height_r = h;
         out.save(name, big, &globe(&g, &mut r, &c, &rs, big));
     }
+    // An orbit for a video: TERRANE_GLOBE_LOOK_ORBIT=<frames> writes orbit/frame_NNNN.png, one
+    // turn round the globe at 960 x 540 with the latitude swinging between 0 and 30 degrees.
+    if let Some(frames) = std::env::var("TERRANE_GLOBE_LOOK_ORBIT")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        write_orbit(&g, &mut r, &s, &out, frames);
+    }
     // Water off.
     let mut dry = s;
     dry.display.water = false;
@@ -331,4 +340,84 @@ fn globe_look_sheet() {
             out.save(name, size, &px);
         }
     }
+}
+
+/// One turn of the camera round the globe, `frames` pictures into `<out>/orbit`.
+fn write_orbit(g: &Gpu, r: &mut ViewRenderer, s: &ViewSettings, out: &Out, frames: u32) {
+    const SIZE: [u32; 2] = [960, 540];
+    let orbit = Out {
+        dir: out.dir.join("orbit"),
+    };
+    std::fs::create_dir_all(&orbit.dir).expect("orbit dir");
+    for i in 0..frames {
+        let turn = f64::from(i) / f64::from(frames);
+        let lon = -180.0 + 360.0 * turn;
+        let lat = 15.0 + 15.0 * (std::f64::consts::TAU * turn).sin();
+        let c = cam(Projection::Perspective, lon, lat, 960.0 / 540.0);
+        orbit.save(&format!("frame_{i:04}"), SIZE, &globe(g, r, &c, s, SIZE));
+    }
+}
+
+/// Mean time of `frames` renders after one warm-up render (ms).
+fn mean_frame_ms(frames: u32, mut render: impl FnMut()) -> f64 {
+    render();
+    let start = Instant::now();
+    for _ in 0..frames {
+        render();
+    }
+    start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames)
+}
+
+#[test]
+#[ignore = "a measurement: needs a large planet map from the CLI"]
+fn globe_frame_time_on_a_large_map() {
+    // TERRANE_GLOBE_TIME=<height EXR of a 2:1 map>, TERRANE_GLOBE_TIME_WIDTH_M=<its width>.
+    let Ok(path) = std::env::var("TERRANE_GLOBE_TIME") else {
+        eprintln!("TERRANE_GLOBE_TIME is not set");
+        return;
+    };
+    let width_m: f64 = std::env::var("TERRANE_GLOBE_TIME_WIDTH_M")
+        .expect("width")
+        .parse()
+        .expect("number");
+    /// The software frame time the UI harness uses for the triangle budget (ms).
+    const HARNESS_FRAME_MS: f64 = 35.0;
+    const FRAMES: u32 = 5;
+    let size: [u32; 2] = match std::env::var("TERRANE_GLOBE_TIME_SIZE") {
+        Ok(v) => {
+            let (w, h) = v.split_once('x').expect("WxH");
+            [w.parse().expect("width"), h.parse().expect("height")]
+        }
+        Err(_) => [800, 500],
+    };
+    let g = gpu();
+    let mut r = renderer_with(&g, Caps::software(Some(HARNESS_FRAME_MS)));
+    let height = field(Path::new(&path), width_m);
+    r.set_terrain_field(&height).expect("terrain");
+    let globe_settings = ViewSettings {
+        globe: Some(GlobeSettings::default()),
+        ..ViewSettings::default()
+    };
+    let flat_settings = ViewSettings::default();
+    let aspect = f64::from(size[0]) / f64::from(size[1]);
+    let flat_cam = Camera::isometric(r.scene_bounds(), aspect);
+    let globe_cam = cam(Projection::Perspective, 20.0, 30.0, aspect);
+    let target = OffscreenTarget::new(&g.device, FORMAT, size);
+    let flat_ms = mean_frame_ms(FRAMES, || {
+        r.render(&flat_cam, &flat_settings, &target.view, target.size);
+        target.read_rgba8(&g.device, &g.queue).expect("readback");
+    });
+    let flat_stats = r.stats();
+    let globe_ms = mean_frame_ms(FRAMES, || {
+        r.render_globe(&globe_cam, &globe_settings, &target.view, target.size);
+        target.read_rgba8(&g.device, &g.queue).expect("readback");
+    });
+    println!(
+        "map {} x {} px, {size:?}: flat {flat_ms:.1} ms ({:?}), globe {globe_ms:.1} ms ({:?}, {:?})",
+        height.w(),
+        height.region.h,
+        flat_stats,
+        r.stats(),
+        r.globe_stats()
+    );
 }
