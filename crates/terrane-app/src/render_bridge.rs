@@ -65,12 +65,14 @@ use terrane_light::sun_pos::SunDir;
 use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 use terrane_panel_viewport::ViewportPanel;
 use terrane_panel_viewport::backend::{
-    BackendStatus, FrameRequest, LightMapState, ViewportBackend, ViewportImage,
+    BackendStatus, FrameRequest, GlobeStatus, LightMapState, ViewportBackend, ViewportImage,
 };
 use terrane_panel_viewport::camera_ctrl::{Bounds, CameraState};
+use terrane_panel_viewport::globe_ctrl::GlobeCameraState;
 use terrane_panel_viewport::tools::reference::{MAX_FILE_BYTES, ReferenceSettings};
 use terrane_panel_viewport::view_tab::{DisplayMode, ViewOptions};
 use terrane_view::camera::{Aabb, Camera, Projection};
+use terrane_view::globe::{GlobeCamera, GlobeSettings};
 use terrane_view::lighting::{LIGHT_MAP_CAP, SkyLighting};
 use terrane_view::lines::{LineVertex, drape_polyline};
 use terrane_view::modes::{DisplayMode as RenderMode, FlatView};
@@ -97,6 +99,10 @@ pub const AO_RADIUS_M: f64 = 2_000.0;
 /// the tonal range.
 pub const LIGHT_MAP_ALBEDO: [f32; 3] = [0.75; 3];
 
+/// Draped lines on the globe are split into pieces of the terrain width / this (1 degree of
+/// longitude on a 2:1 planet map).
+const GLOBE_LINE_SPLIT_PER_WIDTH: f64 = 360.0;
+
 /// The renderer's camera for the panel's camera.
 pub fn to_view_camera(c: &CameraState) -> Camera {
     Camera {
@@ -104,15 +110,55 @@ pub fn to_view_camera(c: &CameraState) -> Camera {
         azimuth_deg: c.azimuth_deg,
         elevation_deg: c.elevation_deg,
         distance: c.distance,
-        projection: match c.projection {
-            terrane_panel_viewport::camera_ctrl::Projection::Orthographic => {
-                Projection::Orthographic
-            }
-            terrane_panel_viewport::camera_ctrl::Projection::Perspective => Projection::Perspective,
-        },
+        projection: to_view_projection(c.projection),
         fov_y_deg: c.fov_y_deg,
         ortho_height: c.ortho_height,
     }
+}
+
+/// The renderer's projection for the panel's.
+fn to_view_projection(p: terrane_panel_viewport::camera_ctrl::Projection) -> Projection {
+    match p {
+        terrane_panel_viewport::camera_ctrl::Projection::Orthographic => Projection::Orthographic,
+        terrane_panel_viewport::camera_ctrl::Projection::Perspective => Projection::Perspective,
+    }
+}
+
+/// The renderer's globe camera for the panel's.
+pub fn to_globe_camera(c: &GlobeCameraState) -> GlobeCamera {
+    GlobeCamera {
+        lon_deg: c.lon_deg,
+        lat_deg: c.lat_deg,
+        distance_r: c.distance_r,
+        projection: to_view_projection(c.projection),
+        fov_y_deg: c.fov_y_deg,
+        ortho_height_r: c.ortho_height_r,
+    }
+}
+
+/// Splits each draped line segment into pieces of at most `max_len` metres, so that on the
+/// globe a segment follows the curved surface instead of cutting under it (1 degree of
+/// longitude: the chord sags 0.004 % of the radius). Gizmo lines (not draped) stay as they are.
+pub fn split_draped_lines(lines: &[LineVertex], max_len: f64) -> Vec<LineVertex> {
+    let mut out = Vec::with_capacity(lines.len());
+    for pair in lines.chunks_exact(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let len = (b.pos - a.pos).truncate().length();
+        if !(a.draped && b.draped && max_len > 0.0 && len > max_len) {
+            out.extend_from_slice(pair);
+            continue;
+        }
+        let n = (len / max_len).ceil().min(1e4) as u32;
+        for i in 0..n {
+            let at = |k: u32| LineVertex {
+                pos: a.pos.lerp(b.pos, f64::from(k) / f64::from(n)),
+                ..a
+            };
+            out.push(at(i));
+            out.push(at(i + 1));
+        }
+    }
+    out
 }
 
 /// The renderer's settings for a look; `min_z` is the lowest terrain height (fog base),
@@ -140,6 +186,11 @@ pub fn view_settings(v: &ViewOptions, min_z: f32, sea_level: f32) -> ViewSetting
     s.display.tiling.borders = tiling;
     s.display.map_look = v.map_look && flat;
     s.display.sea_level_m = sea_level * v.shown_exaggeration() as f32;
+    if v.globe_shown() {
+        s.globe = Some(GlobeSettings {
+            relief: v.globe_relief,
+        });
+    }
     s
 }
 
@@ -910,6 +961,7 @@ struct RungKey {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RenderKey {
     camera: CameraState,
+    globe: Option<GlobeCameraState>,
     settings: ViewSettings,
     size: [u32; 2],
     generation: u64,
@@ -1327,6 +1379,9 @@ impl RenderBridge {
         let mut all = self.grid_lines.clone();
         if self.view.layer_shown(ViewLayer::Points) {
             all.extend_from_slice(&self.path_lines);
+        }
+        if self.view.globe_shown() {
+            all = split_draped_lines(&all, self.terrain_extent() / GLOBE_LINE_SPLIT_PER_WIDTH);
         }
         if let Some(rd) = self.renderer.as_mut() {
             rd.draw_lines(&all);
@@ -1802,8 +1857,9 @@ impl RenderBridge {
     /// Set the look without an app (tests and tools).
     pub fn set_view(&mut self, view: &ViewOptions) {
         let k_changed = self.view.shown_exaggeration() != view.shown_exaggeration();
-        let points_changed =
-            self.view.layer_shown(ViewLayer::Points) != view.layer_shown(ViewLayer::Points);
+        let points_changed = self.view.layer_shown(ViewLayer::Points)
+            != view.layer_shown(ViewLayer::Points)
+            || self.view.globe_shown() != view.globe_shown();
         if k_changed {
             self.shown_key = None;
         }
@@ -2067,6 +2123,7 @@ impl ViewportBackend for RenderBridge {
         let settings = view_settings(&req.view, bounds.min.z as f32, self.sea_level);
         let key = RenderKey {
             camera: req.camera,
+            globe: req.globe,
             settings,
             size,
             generation: rd.generation().wrapping_add(self.content << 32),
@@ -2077,8 +2134,10 @@ impl ViewportBackend for RenderBridge {
                 self.target = Some(OffscreenTarget::new(&self.rs.device, TARGET_FORMAT, size));
             }
             let target = self.target.as_ref()?;
-            let cam = to_view_camera(&req.camera);
-            rd.render(&cam, &settings, &target.view, size);
+            match &req.globe {
+                Some(g) => rd.render_globe(&to_globe_camera(g), &settings, &target.view, size),
+                None => rd.render(&to_view_camera(&req.camera), &settings, &target.view, size),
+            }
             self.triangles = rd.stats().triangles;
             self.renders += 1;
             self.render_size = size;
@@ -2136,6 +2195,33 @@ impl ViewportBackend for RenderBridge {
         Some(hit.pos.to_array())
     }
 
+    fn pick_globe(
+        &self,
+        camera: &GlobeCameraState,
+        view: &ViewOptions,
+        size: [u32; 2],
+        px: [f32; 2],
+    ) -> Option<[f64; 3]> {
+        let picker = self.scene.as_ref()?.picker.as_ref()?;
+        let rd = self.renderer.as_ref()?;
+        let b = rd.scene_bounds();
+        let settings = view_settings(view, b.min.z as f32, self.sea_level);
+        let (vp, map) = rd.globe_view(&to_globe_camera(camera), &settings, size)?;
+        let origin = rd.layout()?.origin;
+        let top = b.max.z.abs() + 1e4;
+        let mean = 0.5 * (b.min.z + b.max.z);
+        let height_at = |xy: DVec2| {
+            let w = origin + xy;
+            picker
+                .pick(DVec3::new(w.x, w.y, top), DVec3::NEG_Z)
+                .map_or(mean, |h| h.pos.z)
+        };
+        let pixel = DVec2::new(f64::from(px[0]), f64::from(px[1]));
+        let (xy, h) = terrane_view::globe::pick(&vp, &map, pixel, mean, height_at)?;
+        let (lon, lat) = map.lon_lat(xy);
+        Some([lon.to_degrees(), lat.to_degrees(), h])
+    }
+
     fn draws_reference(&self) -> bool {
         self.reference.applied.is_some()
     }
@@ -2178,6 +2264,17 @@ impl ViewportBackend for RenderBridge {
                 .and_then(|s| s.output_region)
                 .map(|r| r.w.max(r.h)),
             color_pages: self.color_pages,
+            globe: self
+                .renderer
+                .as_ref()
+                .and_then(|r| r.globe_stats())
+                .filter(|_| self.view.globe_shown())
+                .map(|g| GlobeStatus {
+                    radius_m: g.radius_m,
+                    relief: g.relief,
+                    planet_map: g.planet_map,
+                    nodes: g.nodes,
+                }),
         }
     }
 }
@@ -2315,6 +2412,77 @@ mod tests {
 
     const SIZE: [u32; 2] = [320, 200];
 
+    /// A 2:1 planet map of 256 x 128 pixels (64 m): a ridge band around the equator.
+    fn planet() -> Field {
+        let r = Region::on_grid(64.0, 0, 0, 256, 128);
+        Field::from_fn(FieldKind::Height, r, |x, y, _| {
+            let lon = x as f32 / 256.0 * std::f32::consts::TAU;
+            let lat = (y as f32 / 128.0 - 0.5) * std::f32::consts::PI;
+            400.0 * (3.0 * lon).sin() * lat.cos() + 100.0
+        })
+    }
+
+    #[test]
+    fn gpu_the_globe_is_drawn_reported_and_picked() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        shown(&mut b, planet());
+        let globe_view = ViewOptions {
+            globe: true,
+            ..ViewOptions::default()
+        };
+        b.set_view(&globe_view);
+        let camera = GlobeCameraState::default();
+        let img = b.render(&FrameRequest {
+            size: SIZE,
+            camera: CameraState::isometric(Bounds::default_world(), 1.6),
+            view: globe_view,
+            interacting: false,
+            globe: Some(camera),
+        });
+        assert!(img.is_some(), "an image");
+        let st = b.status().globe.expect("globe status");
+        assert!(st.planet_map && st.nodes > 0, "{st:?}");
+        let radius = 256.0 * 64.0 / std::f64::consts::TAU;
+        assert!((st.radius_m - radius).abs() < 1e-6, "{st:?}");
+        let centre = [SIZE[0] as f32 / 2.0, SIZE[1] as f32 / 2.0];
+        let hit = b
+            .pick_globe(&camera, &globe_view, SIZE, centre)
+            .expect("the globe under the centre");
+        assert!(hit[0].abs() < 1.0, "longitude {hit:?}");
+        assert!((hit[1] - camera.lat_deg).abs() < 1.0, "latitude {hit:?}");
+        assert!(
+            b.pick_globe(&camera, &globe_view, SIZE, [1.0, 1.0])
+                .is_none()
+        );
+        // Back in the flat view the status has no globe.
+        b.set_view(&ViewOptions::default());
+        assert!(b.status().globe.is_none());
+    }
+
+    #[test]
+    fn draped_lines_are_split_for_the_globe() {
+        let c = [1.0; 4];
+        let mut draped = LineVertex::at(DVec3::ZERO, c);
+        draped.draped = true;
+        let end = LineVertex {
+            pos: DVec3::new(10.0, 0.0, 0.0),
+            ..draped
+        };
+        let split = split_draped_lines(&[draped, end], 3.0);
+        assert_eq!(split.len(), 8, "four pieces of at most 3 m");
+        assert_eq!(split.first().map(|v| v.pos), Some(DVec3::ZERO));
+        assert_eq!(split.last().map(|v| v.pos), Some(end.pos));
+        assert!(split.chunks(2).all(|p| p[0].pos.distance(p[1].pos) <= 3.0));
+        let gizmo = [LineVertex::at(DVec3::ZERO, c), LineVertex::at(end.pos, c)];
+        assert_eq!(
+            split_draped_lines(&gizmo, 3.0).len(),
+            2,
+            "gizmo lines are kept"
+        );
+    }
+
     fn terrain(res: u32) -> Field {
         let px = 16_384.0 / f64::from(res);
         let r = Region::on_grid(px, 0, 0, res, res);
@@ -2444,6 +2612,7 @@ mod tests {
             camera,
             view,
             interacting: false,
+            globe: None,
         });
         assert!(img.is_some(), "an image");
         b.read_back().expect("read back")
@@ -2877,6 +3046,7 @@ mod tests {
             camera: cam,
             view: ViewOptions::default(),
             interacting: true,
+            globe: None,
         });
         assert!(img.is_some());
         let full = b.caps.render_size(SIZE);
