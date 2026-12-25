@@ -77,7 +77,12 @@ pub fn kind_of(name: &str) -> Kind {
 pub fn must_be_wgpu_free(name: &str) -> bool {
     matches!(
         name,
-        "terrane-core" | "terrane-light" | "terrane-gpu-kernels" | "terrane-color"
+        "terrane-core"
+            | "terrane-light"
+            | "terrane-gpu-kernels"
+            | "terrane-color"
+            | "terrane-climate"
+            | "terrane-nodes-climate"
     ) || name.starts_with("terrane-pack-")
 }
 
@@ -676,6 +681,8 @@ fn check_clippy_copies(c: &mut Ctx) -> Result<(), String> {
         "crates/terrane-core/clippy.toml",
         "crates/terrane-light/clippy.toml",
         "crates/packs/clippy.toml",
+        "crates/terrane-climate/clippy.toml",
+        "crates/terrane-nodes-climate/clippy.toml",
     ] {
         let t = std::fs::read_to_string(c.root.join(p)).map_err(|e| format!("{p}: {e}"))?;
         // The determinism rules are the same in every restricted crate (plan 2.9).
@@ -1187,6 +1194,9 @@ mod tests {
         assert!(must_be_wgpu_free("terrane-pack-trial"));
         assert!(must_be_wgpu_free("terrane-gpu-kernels"));
         assert!(!must_be_wgpu_free("terrane-gpu"));
+        // The climate kernel and its pack (N21a, N21b, M5) are wgpu-free like the packs.
+        assert!(must_be_wgpu_free("terrane-climate"));
+        assert!(must_be_wgpu_free("terrane-nodes-climate"));
     }
 
     #[test]
