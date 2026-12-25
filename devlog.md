@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **18:40** `71aa6ae` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
+  - L2: the menu bar is 28 pt, the toolbar 44 pt and the status bar 24 pt. The node library is 256 pt wide (240 pt in a window narrower than 1440 pt), 200 to 360 pt; the properties panel is 320 pt (280 pt), 280 to 440 pt. The graph takes 40 % of the centre height (on the 8 pt grid), at least 160 pt, and the viewport keeps at least 480 x 240 pt. The library and properties edges and the splitter above t
 - **18:40** `c6a0142` Layout L1: rustfmt of the viewport bar contrast test (1 files)
 - **17:07** `2da40b1` Layout L1: dark work theme tokens and the viewport bar token (15 files)
   - The dark set gets the work theme of the approved layout: deeper neutrals with a small blue shift (hue 215), lighter secondary text. Accent, status, kind and category colours do not change. New token viewport_bar (window colour at 88 % dark, card at 92 % light) for the bars over the 3D view, with a contrast test over the darkest and lightest sky. theme.css follows the tokens. The five dark ui-kit s
