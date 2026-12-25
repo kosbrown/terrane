@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -257,17 +257,20 @@ pub struct ConnectionInfo<'a> {
 }
 
 /// Write the connection file through a temporary file and a rename; both have mode 0600 from
-/// the start, so the token is never readable by other users.
+/// the start, so the token is never readable by other users. The temporary file is always a
+/// new file (`create_new`): a file or a symbolic link already at its name is removed first and
+/// never followed, so the token cannot go into a file that another user prepared.
 pub fn write_connection_file(path: &Path, info: &ConnectionInfo<'_>) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(info).map_err(|e| e.to_string())?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    // removing a symbolic link removes the link, not its target
+    let _ = std::fs::remove_file(&tmp);
     let written = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&tmp)
         .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
@@ -372,6 +375,13 @@ impl Stream {
         }
     }
 
+    fn set_read_timeout(&self, timeout: Duration) -> std::io::Result<()> {
+        match self {
+            Self::Tcp(s) => s.set_read_timeout(Some(timeout)),
+            Self::Unix(s) => s.set_read_timeout(Some(timeout)),
+        }
+    }
+
     fn shutdown(&self) {
         let _ = match self {
             Self::Tcp(s) => s.shutdown(Shutdown::Both),
@@ -449,11 +459,19 @@ fn admit(mut stream: Stream, shared: &Shared, token: &Token) {
     shared.clients().push(stream);
 }
 
-/// Read the hello line and return the token in it.
+/// Read the hello line and return the token in it. The whole line must come within
+/// [`HANDSHAKE_TIMEOUT`]: a client that sends one byte at a time cannot hold the accept thread
+/// longer than that.
 fn read_hello(stream: &mut Stream) -> Result<String, String> {
+    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     while line.len() < MAX_HELLO_BYTES {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("no hello in time".into());
+        }
+        stream.set_read_timeout(left).map_err(|e| e.to_string())?;
         match stream.read(&mut byte) {
             Ok(0) => return Err("closed before the hello line".into()),
             Ok(_) if byte[0] == b'\n' => {
@@ -477,7 +495,6 @@ fn read_hello(stream: &mut Stream) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::io::BufRead;
-    use std::time::Instant;
 
     /// Connect, send `hello`, and return the first answer line and the reader.
     fn hello_tcp(address: &str, hello: &str) -> (String, std::io::BufReader<TcpStream>) {
@@ -631,6 +648,115 @@ mod tests {
         assert!(!a.matches(&a.as_str()[1..]));
         assert!(!a.matches(""));
         assert_eq!(format!("{a:?}"), "Token(..)", "never printed");
+    }
+
+    #[test]
+    fn a_hello_sent_one_byte_at_a_time_cannot_hold_the_accept_thread() {
+        let server = Server::start(&Endpoint::loopback(0)).expect("start");
+        let mut slow = TcpStream::connect(server.address()).expect("connect");
+        slow.set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        let started = Instant::now();
+        // one byte every 300 ms: each read is quick, but the whole line is late
+        let mut answer = Vec::new();
+        for b in HELLO_PREFIX.bytes() {
+            if slow.write_all(&[b]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            if started.elapsed() > HANDSHAKE_TIMEOUT + Duration::from_millis(500) {
+                break;
+            }
+        }
+        let _ = slow.read_to_end(&mut answer);
+        assert_eq!(String::from_utf8_lossy(&answer), "ERR no hello in time\n");
+        assert!(
+            started.elapsed() < HANDSHAKE_TIMEOUT * 2,
+            "dropped after {:?}",
+            started.elapsed()
+        );
+        // the next client is served
+        let hello = format!("{HELLO_PREFIX}{}\n", server.token().as_str());
+        let (line, _) = hello_tcp(server.address(), &hello);
+        assert_eq!(line, "OK\n");
+    }
+
+    #[test]
+    fn an_oversize_or_binary_hello_is_refused() {
+        let server = Server::start(&Endpoint::loopback(0)).expect("start");
+        let long = format!("{HELLO_PREFIX}{}\n", "a".repeat(4 * MAX_HELLO_BYTES));
+        let (line, _) = hello_tcp(server.address(), &long);
+        assert_eq!(line, "ERR hello line too long\n");
+        let mut binary = HELLO_PREFIX.as_bytes().to_vec();
+        binary.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        let mut s = TcpStream::connect(server.address()).expect("connect");
+        s.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
+        s.write_all(&binary).expect("write");
+        let mut answer = String::new();
+        let _ = std::io::BufReader::new(s).read_line(&mut answer);
+        assert_eq!(answer, "ERR hello is not text\n");
+        // the right token with extra text after it is not the token
+        let padded = format!("{HELLO_PREFIX}{} \n", server.token().as_str());
+        let (line, _) = hello_tcp(server.address(), &padded);
+        assert_eq!(line, "ERR wrong token\n");
+        assert_eq!(server.clients(), 0);
+        assert_eq!(server.refused(), 3);
+    }
+
+    #[test]
+    fn mapped_and_link_local_addresses_are_not_local() {
+        for addr in [
+            "[::ffff:127.0.0.1]:0",
+            "[::ffff:192.168.1.10]:0",
+            "[::ffff:0.0.0.0]:0",
+            "[fe80::1]:0",
+            "255.255.255.255:0",
+            "169.254.1.1:0",
+        ] {
+            let addr: SocketAddr = addr.parse().expect("address");
+            assert_eq!(
+                Server::start(&Endpoint::Tcp(addr)).err(),
+                Some(LinkError::NotLocal(addr)),
+                "{addr}"
+            );
+        }
+    }
+
+    /// The address this computer uses on its network (found by routing a UDP socket; no packet
+    /// is sent) must be refused. Skipped when the computer has no route.
+    #[test]
+    fn the_computers_own_network_address_is_refused() {
+        let own = std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|u| u.connect("192.0.2.1:9").map(|()| u))
+            .and_then(|u| u.local_addr());
+        let Ok(own) = own else {
+            eprintln!("no network route; the check is skipped");
+            return;
+        };
+        let addr = SocketAddr::new(own.ip(), 0);
+        assert!(!addr.ip().is_loopback(), "{addr}");
+        assert_eq!(
+            Server::start(&Endpoint::Tcp(addr)).err(),
+            Some(LinkError::NotLocal(addr))
+        );
+    }
+
+    #[test]
+    fn the_connection_file_never_follows_a_prepared_link() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").expect("write");
+        let path = dir.path().join("live-link.json");
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &tmp).expect("symlink");
+        let server = Server::start(&Endpoint::loopback(0)).expect("start");
+        write_connection_file(&path, &server.connection_info()).expect("write");
+        assert_eq!(std::fs::read(&victim).expect("victim"), b"keep");
+        let meta = std::fs::symlink_metadata(&path).expect("file");
+        assert!(meta.file_type().is_file());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert!(!tmp.exists());
     }
 
     #[test]
