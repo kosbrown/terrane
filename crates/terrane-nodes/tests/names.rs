@@ -502,6 +502,8 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // probe keys and tutorial condition kinds.
     ("Tutorial review fixes (new)", Target::App),
     ("Generate heightmap, review fixes (new)", Target::App),
+    // The six new kinds of Generate heightmap and their sheet labels: app labels and probe keys.
+    ("Generate heightmap kinds (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

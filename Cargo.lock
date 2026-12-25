@@ -3833,6 +3833,7 @@ dependencies = [
  "terrane-pack-import",
  "terrane-pack-surface",
  "terrane-pack-trial",
+ "terrane-pack-water",
  "terrane-ui-kit",
  "thiserror 2.0.21",
 ]
