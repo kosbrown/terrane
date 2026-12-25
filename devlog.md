@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **22:48** `22da2b1` Graph: new card layout, graph header and mini map (16 files)
+  - Cards (L5): 168 pt wide, the preview picture under the 24 pt header (fills the width, cut at top and bottom, a mode tag for non-colour outputs), 18 pt port rows, then a folded row "+3 inputs, +2 outputs" for the ports a folded card does not show (wired ports, required inputs and the first output stay). A click on the folded row opens the card; a wire held over a card opens it too. The footer has t
 - **22:48** `291d2a8` Cards: preview on for new nodes, off above 40 nodes (5 files)
   - A node added by quick add, Add next, the Start here card, graph.insert or a connect step gets its card preview in the same undo step (hillshade for a height output, grey for a mask or a value; none for Convert adapters and path or points nodes). Above 40 nodes the preview stays off and the graph shows a status notice. The tutorial card names the port of its step, so a folded card can show it.
 - **21:12** `e90b6f7` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
