@@ -629,7 +629,11 @@ pub fn status_by_group(features: &[Feature]) -> BTreeMap<String, (usize, usize)>
 fn section_status(inp: &Inputs) -> String {
     let proved = inp.features.iter().filter(|f| f.proved).count();
     let total = inp.features.len();
-    let later = inp.features.iter().filter(|f| f.status == "later" && !f.proved).count();
+    let later = inp
+        .features
+        .iter()
+        .filter(|f| f.status == "later" && !f.proved)
+        .count();
     let mut s = format!(
         "<section id=\"status\">\n<h2>Feature status</h2>\n<p>The plan lists {total} features. \
          {proved} are proved by a test or a measured report. {not} are not proved yet; {later} \
