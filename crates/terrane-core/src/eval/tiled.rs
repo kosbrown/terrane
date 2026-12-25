@@ -2624,6 +2624,43 @@ mod tests {
         assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
     }
 
+    /// A Halo node that reads a context (Global) node gets the same values past the world edge
+    /// in a tiled request as in one tile, so the results are bit-equal up to the world border.
+    /// The Global node's tiles past the edge read a Pull input whose source is a world field
+    /// (map styles verify: before the world field covered footprints past the world edge, a
+    /// Grow on Water Bodies and a Slope on its height differed in a band at the world border).
+    #[test]
+    fn halo_node_after_a_context_node_matches_direct_at_the_world_border() {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[("v", ParamValue::Float(2.0))]));
+        let d = unary(
+            &mut g,
+            "t.drop",
+            c,
+            "height",
+            &[("dy", ParamValue::Int(1500))],
+        );
+        let s = unary(&mut g, "t.sim", d, "height", &[]);
+        let b = unary(
+            &mut g,
+            "t.blur",
+            s,
+            "height",
+            &[("r", ParamValue::Float(40.0))],
+        );
+        let t = PortRef::new(b, "height");
+        let o = EvalOpts {
+            context_res: 1024,
+            ..opts(4)
+        };
+        // The whole world at 16 m: the blur reads 3 px past every world edge.
+        let r = o.world.grid_region(1024);
+        let (got, out) = tiled(&exec(2 * GB), &g, &t, r, &o, &forced(256));
+        assert_eq!(out.stats.world_fields, vec![c]);
+        assert!(out.stats.materialised.contains(&s));
+        assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
+    }
+
     #[test]
     fn evaluate_picks_direct_up_to_4096_and_tiles_when_forced() {
         let (g, t) = pointwise_chain();
