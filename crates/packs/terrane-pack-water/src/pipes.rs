@@ -20,8 +20,12 @@
 //!    momentum-conservative upwind advection of Stelling and Duinmeijer 2003 ("A staggered
 //!    conservative scheme for every Froude number in rapidly varied shallow water flows",
 //!    Int. J. Numer. Meth. Fluids 43), along the pipe and across it.
-//! 3. **Friction.** Manning's law, semi-implicit (Bates et al. 2010, eq. 8):
-//!    `u /= 1 + dt g n^2 |u| / h^(4/3)`. No pipe is faster than [`MAX_SPEED_M_PER_S`].
+//! 3. **Friction.** Manning's law, implicit at the new velocity: `u (1 + dt g n^2 |u| /
+//!    h^(4/3)) = u*`, with `u*` the velocity after steps 1 and 2. Bates et al. 2010 (eq. 8) take
+//!    `|u|` from the old step; the predicted `|u*|` in its place (the first version) made the
+//!    friction grow with `dt`, so thin sheet flow on a coarse grid (long steps) was many times
+//!    too slow. The implicit form gives Manning's velocity in the steady state for every
+//!    `dt`. No pipe is faster than [`MAX_SPEED_M_PER_S`].
 //! 4. **Volume.** The volume through a pipe is `h* u l dt`, with `h*` the upwind water level
 //!    above the sill (Stelling and Duinmeijer 2003). When the outflows of a cell add up to more
 //!    than its water, all its outflows are scaled down by the same factor `K` (Mei et al. 2007,
@@ -468,8 +472,16 @@ fn pipe_velocity(
         return raw;
     }
     let h = face_depth.max(FRICTION_MIN_DEPTH_M);
-    let friction = dt * GRAVITY * manning_n * manning_n * raw.abs() / (h * cube_root(h));
-    raw / (1.0 + friction)
+    let a = dt * GRAVITY * manning_n * manning_n / (h * cube_root(h));
+    implicit_friction(raw, a)
+}
+
+/// The velocity `v` with `v (1 + a |v|) = raw`: Manning friction taken implicitly at the new
+/// velocity. In the friction-dominated steady state this gives Manning's velocity
+/// `|v| v = -S h^(4/3) / n^2` for every time step. The form `2 raw / (1 + sqrt(1 + 4 a |raw|))`
+/// has no cancellation for small `a`.
+fn implicit_friction(raw: f64, a: f64) -> f64 {
+    2.0 * raw / (1.0 + (1.0 + 4.0 * a * raw.abs()).sqrt())
 }
 
 /// The cube root of `x > 0` to about 1e-10 relative: a first guess from the exponent bits,
@@ -1605,6 +1617,91 @@ mod tests {
         assert!(at(&out(&b, "wetted"), 64, 64, 0) >= at(&out(&b, "water"), 64, 64, 0));
         assert!(at(&out(&b, "velocity"), 64, 64, 1) < 0.0, "flows south");
         assert!(b.validate_outputs().is_ok());
+    }
+
+    /// The friction step gives Manning's velocity `h^(2/3) S^(1/2) / n` in the steady state of
+    /// a uniform slope, for short and long time steps alike.
+    #[test]
+    fn friction_gives_the_manning_velocity_for_every_time_step() {
+        let (h, slope, n): (f64, f64, f64) = (0.01, 0.03, DEFAULT_MANNING_N);
+        let manning = cube_root(h * h) * slope.sqrt() / n;
+        for dt in [0.05, 1.0, 25.0] {
+            let a = dt * GRAVITY * n * n / (h * cube_root(h));
+            let mut v = 0.0;
+            for _ in 0..10_000 {
+                v = implicit_friction(v + dt * GRAVITY * slope, a);
+            }
+            assert!(
+                (v / manning - 1.0).abs() < 1e-6,
+                "dt {dt}: {v} m/s against Manning {manning} m/s"
+            );
+        }
+    }
+
+    /// A meandering valley that slopes south, with a side valley from the north-east, on a
+    /// square of 1280 m sampled with `cells` cells per side (structural rule 4).
+    fn meander(cells: usize) -> (Grid, Ground) {
+        let cell_m = 1280.0 / cells as f64;
+        let grid = Grid {
+            width: cells,
+            height: cells,
+            cell_m,
+        };
+        let bed = (0..grid.cells())
+            .map(|i| {
+                let x = ((i % cells) as f64 + 0.5) * cell_m;
+                let y = ((i / cells) as f64 + 0.5) * cell_m;
+                let main = (x - 640.0 - 150.0 * fmath::sin64(y / 300.0)).abs();
+                let side = (x - 0.8 * y - 400.0).abs();
+                0.03 * y + 0.05 * main.min(side + 6.0)
+            })
+            .collect();
+        (grid, Ground::new(bed, None, None))
+    }
+
+    /// Plan 2.3 rule 4 for a simulation (structural): the streams (depth above 5 cm) at S 64,
+    /// dilated by 2 cells, cover at least 80 % of the streams at S 128, as for erosion. With
+    /// the first friction step (friction from the predicted velocity) the coarse grid took
+    /// steps of about 20 s, its sheet flow was too slow and only 43 % were covered; now
+    /// about 100 %.
+    #[test]
+    fn streams_at_64_cover_the_streams_at_128() {
+        let cfg = FlowCfg {
+            duration_s: 1800.0,
+            rain_m_per_s: 30.0 * MM_PER_HOUR_TO_M_PER_S,
+            open_edges: true,
+            ..closed(0.0, DEFAULT_MANNING_N)
+        };
+        let stream = |cells: usize| {
+            let (grid, ground) = meander(cells);
+            let (flow, _) = run(grid, &ground, vec![0.0; grid.cells()], &cfg);
+            flow.depth.iter().map(|d| *d > 0.05).collect::<Vec<bool>>()
+        };
+        let (coarse, fine) = (stream(64), stream(128));
+        let near_coarse = |x: usize, y: usize| {
+            let (cx, cy) = ((x / 2) as i64, (y / 2) as i64);
+            (-2..=2).any(|dy| {
+                (-2..=2).any(|dx| {
+                    let (nx, ny) = (cx + dx, cy + dy);
+                    (0..64).contains(&nx)
+                        && (0..64).contains(&ny)
+                        && coarse[(ny * 64 + nx) as usize]
+                })
+            })
+        };
+        let wet: Vec<usize> = (0..fine.len()).filter(|i| fine[*i]).collect();
+        let covered = wet
+            .iter()
+            .filter(|i| near_coarse(*i % 128, *i / 128))
+            .count();
+        let share = covered as f64 / wet.len().max(1) as f64;
+        println!(
+            "{} stream cells at S 128, {:.1} % covered",
+            wet.len(),
+            100.0 * share
+        );
+        assert!(wet.len() > 200, "too few stream cells: {}", wet.len());
+        assert!(share >= 0.8, "coverage {share}");
     }
 
     #[test]
