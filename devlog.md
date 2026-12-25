@@ -140,11 +140,114 @@ What was built and when. This file is generated from the git history by `tools/d
 | HL24 | Example graph per node, rendered into the docs | Built | 2026-12-23 13:24 |
 | HL25 | USD scene export | Built | 2026-12-23 11:35 |
 
+## Milestone M5: end phase
+
+11 of 11 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| N21a | Climate kernel (port of the Tempestarium model) | Built | 2026-12-24 11:19 |
+| N21b | Pack climate (Climate and Weather State nodes) | Built | 2026-12-24 13:16 |
+| N21c | Climate: ocean currents and tides (optional) | Built | 2026-12-24 14:25 |
+| GP7 | GPU kernels, second set (erosion tile phase, snow, sand) | Built | 2026-12-24 23:34 |
+| GP8 | GPU light bake and sun shadow | Built | 2026-12-24 19:52 |
+| HL23 | Droplets with discharge and momentum maps | Built | 2026-12-24 17:25 |
+| HL26 | Terrain Resynthesis node (quilting) | Built | 2026-12-24 20:17 |
+| HL27 | Strata per block in Rock Layers | Built | 2026-12-24 11:29 |
+| HL29 | Road Network node | Built | 2026-12-24 12:00 |
+| HL30 | Water Flow node (shallow water, virtual pipes) | Built | 2026-12-24 14:02 |
+| HL31 | Live link to Blender | Built | 2026-12-24 21:28 |
+
 ## Log
 
 
+### 2026-12-25
+
+- **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
+  - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
+  - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
+  - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
+- **08:30** `f625415` M5 final: fix card_preview goldens for the 3 px wider inspector (4 files)
+  - The inspector of Palette Map is 3 px wider after the M5 inspector width fixes (d8e7a25, 8675ef7), so the graph editor is 1053 px, not 1056 px, and the size check of the four editor goldens failed in tiers A and B. The pixels of the editor are the same (0.27 to 0.31 % differ, rule 1 %). Blessed again; the script passes in both tiers.
+- **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
+  - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
+- **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
+  - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
+- **02:35** `ac05a06` M5 verify app: new_template goldens list the fourteenth template (5 files)
+  - Island with climate (N21b) adds a tile to the Templates tab ('14 of 14 available'), so templates_light failed in tiers A and B (2.4 % of pixels). The Templates-tab goldens are re-blessed after looking at them (the editor and viewport goldens are unchanged), the caption says fourteen, and the script asserts the Island with climate tile.
+- **01:48** `8675ef7` M5 verify app: output captions do not break a word in the middle (2 files)
+  - Climate's 'Temperature' and Weather State's 'Precipitation' are wider than the 56 px thumbnail, so their captions read 'Temperatu re'. A caption is now at least as wide as its widest word, and the inspector gives every output cell of a node the width of its longest caption word (nodes with short labels keep 60 px cells).
+- **01:48** `d8e7a25` M5 verify app: slider value fields with ' mm' or ' %' no longer widen the inspector (1 files)
+  - The value field width was measured all in the monospace font, but the drag value draws its unit in the button font and adds about 1.3 points. Climate (Full rain 2000 mm) and Terrain Resynthesis (100.0 %) made the inspector grow every frame past the window edge (real_packs test: pane ends at x 1606 and 1601). The estimate now takes the wider of both measures plus 2 points; the unit test uses the ap
+- **01:44** `aac1460` M5 verify determinism: 1, 2, 4 and 7 threads and tiled builds of the M5 nodes (5 files)
+  - New test crates/terrane-nodes/tests/m5_determinism.rs: Hydraulic Erosion with Discharge and momentum at the most river rounds, Rock Layers per block (all outputs), Terrain Resynthesis with and without Smooth Joins, and Water Flow give the same bits at 1, 2, 4 and 7 threads, and 3 x 3 tiles (aligned and offset regions) give the bits of the whole. The ignored test tiled_builds_at_2048 makes 2048 px 
+- **01:44** `a84d53b` M5 verify determinism: world field covers footprints past the world edge (2 files)
+  - In tiled mode a wide Pull footprint reads its input from a world field. The field held only the world, so a footprint that reached past the world edge got clamped values, while the direct request evaluates the input there. Rock Layers (keep scale on the LOD path) at a forced-tiled 2048 build differed from direct at 2.4M pixels, up to 0.61 m, in a band along the world edges (docs/dev/m5/verify-det-
+- **01:44** `2a234ef` M5 verify app: Water Flow solves at S 256 by default (2 files)
+  - The documented default S of 256 was never used: the engine takes S from the build or preview setting when sim_res is 0, so the example ran at S 512 in the app preview and did not finish in 20 minutes (S 1024 in a Draft 1K build). Water Flow's own sim_res param now defaults to 256; 0 still follows the build setting. A test checks S 256 in a preview and in builds at 1024 and 4096.
+- **01:34** `11776a0` M5 verify conformance: Climate rule 6 passes with the file-write check (1 files)
+- **01:21** `0822d9f` M5 verify security: live-link hello deadline and connection-file link check (2 files)
+  - The hello line now has one deadline for the whole line, so a client that sends one byte at a time cannot hold the accept thread. The connection file's temporary file is created new and never follows a prepared symbolic link. New tests for oversize and binary hellos, mapped and link-local addresses and the computer's own network address.
+- **01:15** `1f5e78f` M5 verify app: Road Network shows no second width column (1 files)
+  - Drawn towns declared a per-knot attribute 'width' that the node never reads (the town size is the knot's own Width). The inspector showed it as an extra, always-zero 'width' column next to Width. A test checks the param has no per-knot attribute.
+- **01:05** `b0e57e1` M5 verify climate: 200 km model width for small worlds, ERA5 attribution in help and docs (6 files)
+  - On worlds much smaller than 200 km the slope terms of the Tempestarium port ran away on steep terrain (yearly means of 23.6 degC on the default 16.4 km world, 33.6 degC at 2 km). The nodes now run the model at a map width of at least 200 km, the Tempestarium minimum; larger worlds keep their bits. Regression test a_small_rough_world_keeps_a_plausible_climate. The ERA5 attribution is now in the nod
+- **00:56** `9df7b6f` M5 verify conformance: Water Flow docs name the implicit friction (2 files)
+  - Handoff note: the measured numbers and figures before the friction fix are stale.
+- **00:55** `b460f5a` M5 verify conformance: xtask checks the climate crates (1 files)
+  - terrane-climate and terrane-nodes-climate were missing from must_be_wgpu_free and from the clippy.toml copy check (reported by N21a, N21b and N21c).
+- **00:55** `13b2a6d` M5 verify conformance: rule-6 child timeout can be raised by TERRANE_RULE6_TIMEOUT_S (3 files)
+  - The Climate node's rule-6 child replays about 33 model years (about 6 min), longer than the fixed CHILD_TIMEOUT of 300 s, so the file-write part of rule 6 could not finish (N21b unmet item). The default stays 300 s.
+- **00:54** `fe858d1` M5 verify conformance: Water Flow friction is implicit, with a structural rule-4 test (1 files)
+  - The friction step divided by 1 + dt g n^2 |u*| / h^(4/3) with the predicted velocity u*, which already holds dt g S. So the friction grew with the time step: on a coarse grid (steps of about 20 s) thin sheet flow was up to 27 times slower than Manning's velocity, and the deepest stream at S 64 was 0.06 m against 0.28 m at S 128. The step now solves v (1 + a |v|) = u* (Manning's velocity in the ste
+- **00:37** `5086359` M5 verify gpu: bench host work and CPU timing use the same thread count (2 files)
+  - terrane gpu bench gave the GPU kernels' host work (GpuCtx::cpu) a pool of all cores, while GP2's calibration timed the CPU node with the app's Auto count (cores - 1). For the GP7 and GP8 kernels most of the job is host work (droplets, level set-up, coarse sweep), so a kernel looked up to cores/(cores-1) faster than in the app and Auto after benchmark could choose it. The bench pool now uses Calibr
+- **00:36** `d98aecc` M5 verify security: live-link add-on refuses a bad port in the connection file (2 files)
+  - A port out of range or not all digits made socket.connect raise OverflowError, which escaped LinkError and broke the add-on's timer. local_tcp_address now checks the port; the tests add mapped, unspecified, link-local and bad-port addresses.
+
 ### 2026-12-24
 
+- **23:50** `8228330` M5 verify conformance: name rows of HL23 and HL31 get their targets (1 files)
+  - The names test proposed_option_rows_have_a_target failed: the proposed rows 'Hydraulic Erosion droplet options (new)' and 'Live link to Blender (new)' had no OPTION_TARGETS entry.
+- **23:34** `b64c1ad` M5 GP7: GPU kernels of the erosion tile phase, snow and sand (23 files)
+  - Hydraulic Erosion and Cut Deepen run their Jacobi loops (incision, relaxation) on the GPU through a new additive tile-phase offload hook (node contract row 17); droplets stay on the CPU. Snow Cover and Wind Sand mirror the tile phase (B-spline copy, layered relaxation, slip faces, ripples). Rule 12 passes on lavapipe (quick and full tier); drainage outputs bit-equal; stream overlap 0.995+; volume 
+- **21:28** `e492054` M5 HL31: Live link to Blender (25 files)
+  - Watched-folder export (temp file and rename, manifest last), a local socket on 127.0.0.1 or a Unix socket with a per-session token (non-local addresses and wrong tokens refused), File > Live link to Blender..., and the Blender add-on in tools/blender-addon with its manual check.
+- **20:17** `d1292ea` M5 HL26: Terrain Resynthesis node (quilting) (13 files)
+  - New shared kernel terrane_core::ops::quilt (Efros and Freeman 2001 image quilting with minimum-error cut; Smooth Joins: per-band harmonic membranes per patch and per strip, two-band joins) and the Global node form3d.terrain_resynthesis (Guerin et al. 2016): layout at S, copy of the fine source at every level and tile. Stable hashed pick, no continuation of a neighbour's source, correction pyramid 
+- **19:52** `cd27935` M5 GP8: GPU light bake and sun shadow (9 files)
+  - Sun Shadow as a per-sample march toward the sun over the max pyramid with the coarse seed; Light Bake (sky with bent normal on the GP5 horizon kernel, sun march, one or two bounces) with combined the exact sum of the passes. Rule 12 (full tier) and rule 3b pass on lavapipe within 4/255; wall shadow within 1 px.
+- **19:51** `807fa85` M5 N21c: handoff note re-check (1 files)
+  - Tests, clippy and rustfmt re-run at the current head; all pass.
+- **19:21** `f061f6d` M5 N21b: Climate conformance in four groups of rules (2 files)
+  - The Climate conformance (about 500 model years) runs as four ignored tests, one per group of rules, so each fits in one process and they can run side by side. All rules pass except the file part of rule 6, which needs longer than the fixed 300 s child timeout of the harness (handoff note). Handoff note: results, template, known issues.
+- **18:47** `56eaa38` M5 HL23: handoff note test results (1 files)
+  - Conformance results at the most river rounds and for the default node.
+- **17:25** `8a4bf40` M5 HL23: Droplets with discharge and momentum maps (13 files)
+  - Hydraulic Erosion option Droplet flow (Independent default, old bits kept; Discharge and momentum): persistent discharge and momentum maps over batched Jacobi rounds, seeded by the solve's flow; river rounds capped at 5 by the 512 px halo bound; fixture, golden with measured bed width, docs, handoff.
+- **16:59** `9a4a69e` M5 N21b: Island with climate, a mountain island with a ragged coast (5 files)
+  - The landform of the template gets irregularity, warp and detail at the scale of a 200 km world (the old round isle read as a flat disc). New thumbnail; full render in docs/dev/m5.
+- **14:25** `42dfdab` M5 N21c: ocean currents, sea temperature and tides (18 files)
+  - Port of the ocean part of the Tempestarium model as an option of the climate kernel: tide solver (M2, K1; S2, N2, O1 by ratios), tidal range, form factor, tidal mixing, deep currents, wind drift on an open-ocean ring, longshore current, storm surge, lakes (set-up, seiche), sea temperature transport, seasonal ocean means. Without the ocean the N21a bits stay. Agrees with the JS model on four cases 
+- **14:04** `3aa7ac5` M5 HL30: handoff note test counts (1 files)
+- **14:02** `68dd181` M5 HL30: Water Flow node (virtual pipes) (10 files)
+  - New node water.water_flow: time-stepped shallow water at S with virtual pipes on a staggered grid (Mei et al. 2007, Bates et al. 2010 face depth, Stelling and Duinmeijer 2003 advection, Manning friction), rain, infiltration, sea and open edges. Volume kept to 1e-16 relative, dam break against Ritter, same bits at 1-7 threads, conformance quick and full tier pass. Docs, example, handoff note and fi
+- **13:26** `cdbf09b` M5 N21b: handoff note, conformance status (1 files)
+  - Record that the Climate conformance run did not finish.
+- **13:16** `8efd566` M5 N21b: Climate and Weather State nodes (31 files)
+  - New pack climate (crate terrane-nodes-climate): Climate (one model year of the N21a kernel, seasonal or yearly rain, snow, temperature, wind, humidity, clouds, rain and snowfall masks, a colour map) and Weather State (one moment after two model days). Global with a fixed climate grid sampled by a cubic B-spline per world pixel, seam-free and thread-free. Height pass-through, 200 km notice, docs pa
+- **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)
+  - New node route.road_network (Vector, context height): grows roads between towns in gravity order, skips links within the detour limit, A* with road reuse (Molinero and Hernando 2020; Galin et al. 2010, 2011). Example graph, docs, images, handoff.
+- **11:29** `9a2b55b` M5 HL27: Strata per block in Rock Layers (5 files)
+  - Rock Layers gets the option Per block: Voronoi blocks with their own hashed strata offset and tilt, hardness blended across block edges. Default bit-equal (hash test); volume and rule 4 tests in both modes; docs and image.
+- **11:19** `56ddb48` M5 N21a: climate kernel, port of the Tempestarium model (37 files)
+  - New crate terrane-climate: headless Rust port of the Tempestarium weather model (grid 100-400, 30-min steps, ERA5 tables by latitude, one-year run with four seasonal means). Seasonal means match the JS model within 2.8e-4 on 4 cases; same bits for 1, 2, 4 and 7 threads.
+- **10:49** `9d4b754` Docs: status report verify fixes (2 files)
+- **10:46** `c6860ad` Docs: status report, M4 closed (2 files)
+- **10:45** `2081c84` Docs: M4 closing PR #18 in plan, README and devlog (6 files)
+- **10:42** `fe2b2d6` Docs: status report 2026-12-24 (7 files)
 - **10:39** `56aea04` M4 finish: names approved, plan and README M4 Done, report and devlog closing (9 files)
   - Names: every M4 row of docs/names.md is approved (acbdac2 set the last two); cargo xtask names --strict and the strict names test (12 passed) pass. PLAN.md, plan.json (planMarkdown in sync) and plan.html: M4 built and merged by PRs #9 to #17, report docs/dev/m4-report.md, each M4 package done with its state note (partials: Q1b 8K budget check failed, Q2 no complete 256K build, X1 Output preset cam
 - **07:55** `acbdac2` M4 finish: fix proposed name rows without a target (2 files)
