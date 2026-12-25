@@ -1,0 +1,80 @@
+# Globe view (docs/dev/globe/design.md 7.4): the Planet / Material Tile template (a 2:1 planet map
+# made with Sphere Noise) wrapped onto a globe. Alt+G switches the Globe view on; the header shows
+# the Globe chip and no hint (the map is 2:1); a drag turns the globe, the wheel zooms, the Top
+# view preset looks at the north pole. Saved and opened again, the globe and its camera stay. A
+# square terrain shows the hint "Best with a 2:1 planet map". Alt+G switches back to the flat
+# view. Runs in tier A through tests/ui/_harness/run.sh and crates/terrane-app/tests/globe_view.rs.
+{"caption": "Open Planet / Material Tile", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"click": {"label": "Planet / Material Tile", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Planet - Material Tile - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/globe/on", "eq": false}}
+{"screenshot": "flat_planet.png"}
+{"caption": "Alt+G: the terrain wraps onto a globe", "seconds": 2}
+{"key": "Alt+G"}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": true}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/globe/nodes", "ge": 1}}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/globe/planet_map", "eq": true}, {"state": "/panels/viewport/globe/hint", "eq": false}, {"label": "Globe", "role": "button", "pane": "viewport"}]}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "globe_planet.png"}
+{"caption": "Drag to turn the globe, scroll to come closer", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.4, 0.5]}, "to": {"pane": "viewport", "uv": [0.6, 0.55]}, "steps": 8}}
+{"assert": {"state": "/panels/viewport/globe/camera/lon", "ne": 0}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 120]}}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"screenshot": "globe_turned.png"}
+{"caption": "Top view: the north pole", "seconds": 2}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"until": {"state": "/panels/viewport/globe/camera/animating", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/globe/camera/lat", "eq": 90}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "globe_north_pole.png"}
+{"action": "view.camera_preset", "args": {"preset": 8}}
+{"wait": {"until": {"state": "/panels/viewport/globe/camera/animating", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/globe/camera/lat", "eq": -90}}
+{"screenshot": "globe_south_pole.png"}
+{"caption": "Save and open again: the globe stays", "seconds": 2}
+{"action": "view.camera_preset", "args": {"preset": 7}}
+{"wait": {"until": {"state": "/panels/viewport/globe/camera/animating", "eq": false}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"action": "file.save_to", "args": {"path": "${out}/globe.terrane"}}
+{"wait": {"until": {"state": "/doc/dirty", "eq": false}}, "timeout": 30}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/globe/on", "eq": false}}
+{"action": "file.open_path", "args": {"path": "${out}/globe.terrane"}}
+{"wait": {"until": {"state": "/title", "eq": "globe - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/globe/on", "eq": true}, {"state": "/panels/viewport/globe/camera/lon", "eq": 90}, {"state": "/panels/viewport/globe/camera/lat", "eq": 0}]}}
+{"screenshot": "globe_reopened.png"}
+{"caption": "A square terrain: the hint shows", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"action": "graph.view_node", "args": {"node": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"key": "Alt+G"}
+{"wait": {"until": {"state": "/panels/viewport/globe/nodes", "ge": 1}}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/globe/hint", "eq": true}, {"label": "Best with a 2:1 planet map"}]}}
+{"screenshot": "globe_square_hint.png"}
+{"caption": "Alt+G: back to the flat view", "seconds": 2}
+{"key": "Alt+G"}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/preset", "eq": "Isometric SW"}, {"state": "/panels/viewport/globe/hint", "eq": false}]}}
+{"screenshot": "flat_again.png"}
