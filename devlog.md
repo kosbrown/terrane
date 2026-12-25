@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
+  - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
+- **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
+  - The merge kept the PLAN.md text of PR #19 (flat water at one level, set_water with WaterInput) but planMarkdown in plan.json still had the old text. planMarkdown is now identical to PLAN.md again.
 - **14:52** `5da3a56` M5: rustfmt of the explainer status count (1 files)
 - **14:52** `9f783fe` M5 merge: Node guide pages for the climate pack and the M5 nodes (5 files)
   - The Node guide of main (PR #21) reads the tips of each node from docs/nodes/<pack>.md and checks that every registered node has a section with good tips and an example. The M5 nodes had no tips and the climate page was not in the list. Add climate.md to the guide pages (21 pages, 21 packs in the search) and tips for Climate, Weather State, Terrain Resynthesis, Road Network and Water Flow.
