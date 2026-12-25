@@ -28,7 +28,7 @@ use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::{self, Button, IconButton, key_cap};
 use terrane_ui_kit::theme::{Theme, ThemeSettings, tokens};
-use terrane_ui_kit::tokens::{Status, metrics};
+use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::banner::Banner;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
@@ -379,14 +379,17 @@ impl AppCore {
         let r = egui::Panel::top("terrane-menubar")
             .exact_size(layout::MENU_BAR_H)
             .resizable(false)
-            .frame(bar(t.panel).inner_margin(Margin::symmetric(8, 0)))
+            .frame(bar(chrome_fill(Slot::MenuBar, &t)).inner_margin(Margin::symmetric(8, 0)))
             .show_separator_line(false)
             .show(ui, |ui| self.slot_ui(ui, Slot::MenuBar, gpu, false));
         register_pane(&ctx, Slot::MenuBar, r.response.rect);
         let r = egui::Panel::top("terrane-toolbar")
             .exact_size(layout::TOOLBAR_H)
             .resizable(false)
-            .frame(bar(t.panel).stroke(Stroke::new(metrics::BORDER, t.separator)))
+            .frame(
+                bar(chrome_fill(Slot::Toolbar, &t))
+                    .stroke(Stroke::new(metrics::BORDER, t.separator)),
+            )
             .show(ui, |ui| self.slot_ui(ui, Slot::Toolbar, gpu, false));
         register_pane(&ctx, Slot::Toolbar, r.response.rect);
         if self.lost.message.is_some() {
@@ -403,7 +406,7 @@ impl AppCore {
             .exact_size(layout::STATUS_BAR_H)
             .resizable(false)
             .frame(
-                bar(t.window)
+                bar(chrome_fill(Slot::StatusBar, &t))
                     .inner_margin(Margin::symmetric(8, 2))
                     .stroke(Stroke::new(metrics::BORDER, t.separator)),
             )
@@ -958,6 +961,15 @@ enum Edge {
     Splitter(Rect),
 }
 
+/// The fill of a fixed bar (spec section 3): the menu bar and the status bar take the
+/// `window` colour, the toolbar takes the `panel` colour of the side panels.
+fn chrome_fill(slot: Slot, t: &Tokens) -> Color32 {
+    match slot {
+        Slot::MenuBar | Slot::StatusBar => t.window,
+        _ => t.panel,
+    }
+}
+
 /// The buttons of the library rail: the sidebar tabs.
 const RAIL_TABS: [(&str, Icon); 4] = [
     ("window.nodes", Icon::Box),
@@ -1408,6 +1420,18 @@ mod tests {
         assert_eq!(core.window_title(), "Untitled - Terrane");
         core.set_document_name("island-01.terrane");
         assert_eq!(core.window_title(), "island-01.terrane - Terrane");
+    }
+
+    /// Spec section 3: the menu bar and the status bar take the `window` colour, the toolbar
+    /// the `panel` colour, in both themes.
+    #[test]
+    fn the_bars_take_the_colours_of_the_work_theme() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(chrome_fill(Slot::MenuBar, &t), t.window);
+            assert_eq!(chrome_fill(Slot::StatusBar, &t), t.window);
+            assert_eq!(chrome_fill(Slot::Toolbar, &t), t.panel);
+        }
+        assert_eq!(Tokens::dark().window, Color32::from_rgb(0x0D, 0x0F, 0x12));
     }
 
     /// The pane rects of the last frame: (sidebar, viewport, editor, inspector), each `None`
