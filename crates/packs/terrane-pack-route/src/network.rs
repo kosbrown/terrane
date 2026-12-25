@@ -1042,7 +1042,7 @@ mod tests {
         };
         let first = run();
         assert_eq!(first, run());
-        for threads in [1, 4] {
+        for threads in [1, 2, 4, 7] {
             let pool = terrane_core::eval::threads::EvalPool::new("t", threads, 0).unwrap();
             let again = pool.install(run);
             assert_eq!(first, again, "{threads} threads");

@@ -1241,17 +1241,19 @@ mod tests {
         assert!(moved > 100, "the tile is not eroded: {moved}");
     }
 
-    /// HL23: the river droplets give the same bits for 1 and 4 threads.
+    /// HL23: the river droplets give the same bits for 1, 2, 4 and 7 threads (plan 2.9).
     #[test]
-    fn river_same_bits_for_1_and_4_threads() {
+    fn river_same_bits_for_every_thread_count() {
         let v = valley(Region::on_grid(1.0, 3, -7, 150, 200));
         let go = || river_run(&v, &river_drops());
         let pool = |t| terrane_core::eval::threads::EvalPool::new("test", t, 0).unwrap();
         let a = pool(1).install(go);
-        let b = pool(4).install(go);
         let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        assert_eq!(bits(&a.h), bits(&b.h));
-        assert_eq!(bits(&a.density), bits(&b.density));
+        for t in [2, 4, 7] {
+            let b = pool(t).install(go);
+            assert_eq!(bits(&a.h), bits(&b.h), "{t} threads");
+            assert_eq!(bits(&a.density), bits(&b.density), "{t} threads");
+        }
     }
 
     /// HL23: the maps stay in range (share 0..1, mean flow at most 1 long), also with NaN in the

@@ -3972,6 +3972,7 @@ name = "terrane-nodes"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "image",
  "tempfile",
  "terrane-core",
  "terrane-nodes-climate",
