@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **17:07** `2da40b1` Layout L1: dark work theme tokens and the viewport bar token (15 files)
+  - The dark set gets the work theme of the approved layout: deeper neutrals with a small blue shift (hue 215), lighter secondary text. Accent, status, kind and category colours do not change. New token viewport_bar (window colour at 88 % dark, card at 92 % light) for the bars over the 3D view, with a contrast test over the darkest and lightest sky. theme.css follows the tokens. The five dark ui-kit s
+- **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
+  - M5: End phase, climate pack and GPU second set
 - **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
   - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
 - **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
