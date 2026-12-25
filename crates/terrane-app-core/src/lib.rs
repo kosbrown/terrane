@@ -15,6 +15,7 @@ pub mod import;
 pub mod keymap;
 pub mod layout;
 pub mod menus;
+pub mod new_node_previews;
 pub mod node_actions;
 pub mod panel;
 pub mod presets;

@@ -464,6 +464,7 @@ impl Tutorial {
         let Some(engine) = &self.engine else {
             self.card_focus = false;
             self.target_found = None;
+            app.ui.graph_port = None;
             return;
         };
         let key = (engine.lesson().id.clone(), engine.index());
@@ -474,6 +475,13 @@ impl Tutorial {
             self.announcement = Some(engine.announcement());
         }
         let step = engine.step().clone();
+        // a port of the step shows on its card even when the card has folded ports
+        app.ui.graph_port = match &step.target {
+            Some(t @ LessonTarget::NodeType { port: Some(p), .. }) => {
+                target_node(app, t).map(|id| (id, p.clone()))
+            }
+            _ => None,
+        };
         let target_rect = step.target.as_ref().and_then(|t| resolve(app, reg, t));
         // a new step whose node is out of the graph's view: the graph pans to it, once
         if entered

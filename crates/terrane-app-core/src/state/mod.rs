@@ -119,6 +119,12 @@ pub struct UiState {
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
     pub layout: PanelLayout,
+    /// The document revision of an add whose new nodes started without a card preview (more
+    /// than 40 nodes); the graph shows its notice while the revision is the same.
+    pub preview_limit: Option<u64>,
+    /// A port of a card that the graph must show although the card is folded: the tutorial
+    /// asks for the port of its step (node and `in:<id>` / `out:<id>`).
+    pub graph_port: Option<(NodeId, String)>,
 }
 
 impl Default for UiState {
@@ -138,6 +144,8 @@ impl Default for UiState {
             file_request: None,
             graph_reveal: None,
             layout: PanelLayout::default(),
+            preview_limit: None,
+            graph_port: None,
         }
     }
 }

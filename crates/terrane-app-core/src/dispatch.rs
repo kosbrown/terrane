@@ -20,6 +20,7 @@ use crate::action::{Action, PanelAction, Tool, TypePort};
 use crate::core::NOT_AVAILABLE;
 use crate::edits::{Edit, Transaction};
 use crate::layout::Maximized;
+use crate::new_node_previews;
 use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
@@ -140,8 +141,20 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
 }
 
 fn tx_outcome(state: &mut AppState, tx: Transaction) -> Outcome {
+    commit_with_previews(state, tx)
+}
+
+/// Commit `tx`; new nodes that it adds get their card preview in the same undo step
+/// ([`crate::new_node_previews`]). Above the node limit the graph shows its notice.
+fn commit_with_previews(state: &mut AppState, mut tx: Transaction) -> Outcome {
+    let reg = state.registry().clone();
+    let added = new_node_previews::add_previews(&state.doc.project, &reg, &mut tx);
     match state.commit(tx) {
-        Ok(()) => Outcome::Done,
+        Ok(()) => {
+            state.ui.preview_limit =
+                (added == new_node_previews::Added::Limited).then(|| state.doc.revision());
+            Outcome::Done
+        }
         Err(e) => Outcome::Refused(e.to_string()),
     }
 }
@@ -890,14 +903,12 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = pos;
     let tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
-    match state.commit(tx) {
-        Ok(()) => {
-            state.selection.select(id);
-            state.prefs.push_recent_node(spec.type_id);
-            Outcome::Done
-        }
-        Err(e) => Outcome::Refused(e.to_string()),
+    let outcome = commit_with_previews(state, tx);
+    if outcome == Outcome::Done {
+        state.selection.select(id);
+        state.prefs.push_recent_node(spec.type_id);
     }
+    outcome
 }
 
 /// Where `graph.connect_types` puts a node that it adds: this far right of the `from` node, and
