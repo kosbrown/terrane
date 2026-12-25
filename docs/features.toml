@@ -6,11 +6,11 @@
 #          describes it (with its limit); "not proved": no such evidence yet, see note.
 # evidence test names (crate test functions) and report sections that prove it.
 # The README (D1) and the explainer (D2) read this file. Checked against the M3 merge
-# (main, 2026-12-23); M4 packages update their rows when they merge. The M5 rows (plan status
-# later) name their tests on the M5 branch; they stay "not proved" until the M5 merge (2026-12-25).
+# (main, 2026-12-23); M4 packages update their rows when they merge. The eight M5 rows (plan
+# status later) are proved since the M5 merge (PR #22, 2026-12-25).
 
 schema = 1
-checked = "2026-12-23"
+checked = "2026-12-25"
 
 [[feature]]
 group = "Headline"
@@ -689,10 +689,10 @@ name = "Tempestarium weather simulation inside Terrane"
 status = "later"
 packages = "N21a, N21b, N21c"
 parts = "Climate kernel, Climate and Weather State nodes, optional ocean and tides"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-climate::default_world_agrees_with_the_javascript_model", "terrane-climate::southern_tropics_agree_with_the_javascript_model", "terrane-climate::default_world_with_the_ocean_agrees_with_javascript", "terrane-nodes-climate::conformance_climate_basic"]
 evidence_reports = ["m5-report.md: 4. Climate: comparison with the JavaScript model", "handoff/N21a.md", "handoff/N21b.md", "handoff/N21c.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Climate and Weather State nodes, template Island with climate. The kernel agrees with the JavaScript model within 2.8e-4 (tolerance 0.01). The ocean and tides are in the kernel only; the Climate node does not use them yet."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Climate and Weather State nodes, template Island with climate. The kernel agrees with the JavaScript model within 2.8e-4 (tolerance 0.01). The ocean and tides are in the kernel only; the Climate node does not use them yet."
 
 [[feature]]
 group = "Added by the user"
@@ -733,10 +733,10 @@ name = "GPU kernels, second set (erosion tile phase, snow, sand, light bake, sun
 status = "later"
 packages = "GP7, GP8"
 parts = "GPU kernels for the incision and thermal steps of the Hydraulic Erosion tile phase, Snow Cover, Wind Sand avalanche, Light Bake, Sun Shadow"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-gpu-kernels::erosion_tile_parity::rule_12", "terrane-gpu-kernels::erosion_tile_parity::stream_overlap_holds_on_the_gpu_path", "terrane-gpu-kernels::snow_parity::rule_12", "terrane-gpu-kernels::sand_parity::rule_12", "terrane-gpu-kernels::sun_shadow_parity::rule_12", "terrane-gpu-kernels::bake_parity::passes_sum_to_combined"]
 evidence_reports = ["m5-report.md: 5. GPU: parity on lavapipe and what to run on the real GPU", "handoff/GP7.md", "handoff/GP8.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Rule 12 passes on lavapipe in the quick and the full tier. Speed on a real GPU not measured yet (docs/perf/gpu/m5-kernels.md)."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Rule 12 passes on lavapipe in the quick and the full tier. Speed on a real GPU not measured yet (docs/perf/gpu/m5-kernels.md)."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1189,10 +1189,10 @@ status = "later"
 packages = "HL23"
 milestone = "M5"
 parts = "Hydraulic Erosion droplet step"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-pack-erosion::rivers_fixture_and_golden", "terrane-pack-erosion::rivers_pass_rules_2_and_3_at_the_most_rounds"]
 evidence_reports = ["handoff/HL23.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Hydraulic Erosion option Droplet flow, Discharge and momentum; River rounds 1-5."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Hydraulic Erosion option Droplet flow, Discharge and momentum; River rounds 1-5."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1225,10 +1225,10 @@ status = "later"
 packages = "HL26"
 milestone = "M5"
 parts = "Terrain Resynthesis node (form3d)"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-pack-form3d::resynthesised_ridges_show_no_seam_and_match_at_1_and_4_threads", "terrane-pack-form3d::terrain_resynthesis_passes_the_harness"]
 evidence_reports = ["handoff/HL26.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Terrain Resynthesis node (form3d)."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Terrain Resynthesis node (form3d)."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1237,10 +1237,10 @@ status = "later"
 packages = "HL27"
 milestone = "M5"
 parts = "Rock Layers mode Per block"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-pack-surface::rock_layers_default_keeps_the_old_bits"]
 evidence_reports = ["handoff/HL27.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Rock Layers option Per block."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Rock Layers option Per block."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1261,10 +1261,10 @@ status = "later"
 packages = "HL29"
 milestone = "M5"
 parts = "Road Network node (route)"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-pack-route::every_town_is_connected_and_the_network_is_shorter_than_the_direct_links", "terrane-pack-route::check_pack_conformance"]
 evidence_reports = ["handoff/HL29.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Road Network node (route)."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Road Network node (route)."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1273,10 +1273,10 @@ status = "later"
 packages = "HL30"
 milestone = "M5"
 parts = "Water Flow node (water)"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-pack-water::volume_is_kept_without_sources_and_sinks", "terrane-pack-water::dam_break_front_moves_at_the_ritter_speed", "terrane-pack-water::conformance_water_flow"]
 evidence_reports = ["handoff/HL30.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Water Flow node (water), CPU only."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Water Flow node (water), CPU only."
 
 [[feature]]
 group = "Approved ideas (2026-12-20)"
@@ -1285,7 +1285,7 @@ status = "later"
 packages = "HL31"
 milestone = "M5"
 parts = "Watched-folder export, local socket, add-on"
-proof = "not proved"
+proof = "proved"
 evidence_tests = ["terrane-app::a_non_local_address_is_refused_before_any_socket_exists", "terrane-app::a_reader_during_many_exports_never_sees_a_partial_file"]
 evidence_reports = ["handoff/HL31.md"]
-note = "Not in v1 (plan status later). Built in M5 on branch claude/m5-build, not merged: the tests above pass there; the row counts as proved after the M5 merge. Watched folder, local socket with a token, Blender add-on. The check with the Blender window is for the user."
+note = "Not in v1 (plan status later). Built in M5 and merged by PR #22 (2026-12-25): the tests above pass; the row is proved. Watched folder, local socket with a token, Blender add-on. The check with the Blender window is for the user."

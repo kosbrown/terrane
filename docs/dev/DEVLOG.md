@@ -8,7 +8,7 @@ The file `devlog.md` in the repository root is a different file. A git hook writ
 
 | Milestone | Dates (UTC) | Status | PRs | Report |
 |---|---|---|---|---|
-| [M5: End phase, climate pack and GPU second set](#m5-end-phase-climate-pack-and-gpu-second-set) | 2026-12-24 10:45 to 2026-12-25 14:10 | Built, not merged | - | [docs/dev/m5-report.md](m5-report.md) |
+| [M5: End phase, climate pack and GPU second set](#m5-end-phase-climate-pack-and-gpu-second-set) | 2026-12-24 10:45 to 2026-12-25 14:10 | Merged | [#22](https://github.com/kosbrown/terrane/pull/22) | [docs/dev/m5-report.md](m5-report.md) |
 | [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 2026-12-24 10:45 | Merged | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12), [#13](https://github.com/kosbrown/terrane/pull/13), [#14](https://github.com/kosbrown/terrane/pull/14), [#15](https://github.com/kosbrown/terrane/pull/15), [#16](https://github.com/kosbrown/terrane/pull/16), [#17](https://github.com/kosbrown/terrane/pull/17), [#18](https://github.com/kosbrown/terrane/pull/18) | [docs/dev/m4-report.md](m4-report.md) |
 | [M3: Build, render, polish](#m3-build-render-polish) | 2026-12-22 07:55 to 2026-12-23 09:52 | Merged | [#6](https://github.com/kosbrown/terrane/pull/6), [#7](https://github.com/kosbrown/terrane/pull/7), [#8](https://github.com/kosbrown/terrane/pull/8) | [docs/dev/m3-report.md](m3-report.md) |
 | [M2.5: Refinements](#m2-and-m25-node-packs-and-refinements) | 2026-12-20 12:16 to 2026-12-22 05:46 | Merged | [#5](https://github.com/kosbrown/terrane/pull/5) | [docs/dev/m25-report.md](m25-report.md) |
@@ -24,6 +24,7 @@ This section lists the decisions and requests of the product owner. It does not 
 
 | Date (UTC) | Decision | Effect |
 |---|---|---|
+| 2026-12-25 | **M5 names approved.** The owner approved the four proposed M5 name rows (Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender) with the word "approved". | The names gate for M5 was closed; the strict names check passes, and M5 merges by PR #22. Refs: [docs/names.md](../names.md), [docs/dev/m5-report.md](m5-report.md) |
 | 2026-12-24, before 17:25 | **No access to nickmcd.me.** The owner declined to allow the host nickmcd.me. | HL23 is built from the method as generally published and our own design. Refs: [docs/dev/handoff/HL23.md](handoff/HL23.md) |
 | 2026-12-24, after 10:45 | **Start M5.** The owner asked for M5 (End phase: climate pack and GPU second set) after the M4 merge. | The eleven M5 packages started on claude/m5-build. The real-GPU benchmark of M4 met the gate for GP7. Refs: [docs/dev/m4/gpu-real/report.md](m4/gpu-real/report.md) |
 | 2026-12-23 21:39 | **Devlog must be complete.** The owner asked that the devlog records all work. | This started the full devlog update. Refs: [devlog.md](../../devlog.md) |
@@ -67,7 +68,7 @@ This section lists the decisions and requests of the product owner. It does not 
 ### Standing rules and open points
 
 - Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.
-- M5 is built on claude/m5-build and not merged. The owner approves the four proposed M5 name rows before the merge.
+- M5 is merged by PR #22 (2026-12-25). The owner approved the four M5 name rows on 2026-12-25. The owner still decides the licence of the Blender add-on.
 - M4 is closed (2026-12-24). PR #18 merged the closing commits to main (995faad, 10:43 UTC).
 
 ### Problems with the decision process
@@ -77,13 +78,13 @@ This section lists the decisions and requests of the product owner. It does not 
 
 ## M5: End phase, climate pack and GPU second set
 
-**Status:** Built on the branch, not merged. **Dates:** 2026-12-24 10:45 to 2026-12-25 14:10 (UTC).
+**Status:** Merged (PR #22, 2026-12-25). **Dates:** 2026-12-24 10:45 to 2026-12-25 14:10 (UTC).
 
 M5 started after PR #18 closed M4, at the user's request. The goal of M5 is the end phase of the plan: a native port of the user's Tempestarium weather model with a climate pack, the second set of GPU kernels, and six approved ideas of the Hesiod review (HL23, HL26, HL27, HL29, HL30, HL31). All 11 packages (N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27, HL29, HL30, HL31) were built on claude/m5-build. The app and the CLI now register 101 nodes in 21 packs. Verifier agents then checked M5 by lens (conformance, determinism, climate, GPU, security, app) and fixed twelve faults. The final check ran on 7a6b543: 3787 passed, 1 failed, 55 ignored (cargo xtask ci --all, quick tier, with the parts that a disk clean-up cut run again); the failure is the GPU test stream_mask_gpu, open for GP7 with E1. The UI suite passes in tiers A and B (97 of 98 runs at once; render_sheet tier B passed alone after a timeout under load). The user must approve four proposed name rows before the merge.
 
 ### Open items at the end of the milestone
 
-- Names: four rows are *proposed* (Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender); the user approves them before the M5 merge. The user also decides the licence of the Blender add-on.
+- Names: the owner approved the four M5 rows on 2026-12-25 (Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender). The user still decides the licence of the Blender add-on.
 - GPU: the six new kernels pass rule 12 on lavapipe only; the user runs `terrane gpu bench` on the real cards (docs/perf/gpu/m5-kernels.md).
 - HL30: the Water Flow figures and speed numbers date from before the friction fix (fe858d1) and must be made again.
 - N21c: the Climate node does not use the ocean yet.

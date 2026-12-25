@@ -8,14 +8,14 @@ You colour it, light it and export it at sizes from 1K up to 256K.
 Terrane is an original product. It is written in Rust. The UI uses eframe/egui on wgpu, and the 3D
 viewport uses wgpu.
 
-> **Status: M0 to M4 are done; M5 is built, not merged.** Milestones **M0** to **M4** are built
+> **Status: M0 to M5 are done.** Milestones **M0** to **M4** are built
 > and merged: the app opens a project, edits it with undo, shows it in the 3D viewport and builds it
 > to files, with 96 nodes in 20 packs. M4 "Proof and delivery" added measured speeds, scale tests,
 > 12 templates, this package and README, the Tempestarium and USD exports, a guided tutorial,
-> Import heightmap and Generate heightmap. The end phase **M5** is built on the branch
-> `claude/m5-build` and waits for the user's name approval: a climate pack from the Tempestarium
+> Import heightmap and Generate heightmap. The end phase **M5** is built and merged (PR #22,
+> 2026-12-25): a climate pack from the Tempestarium
 > model, six more GPU kernels, four more nodes and a live link to Blender (101 nodes in 21 packs).
-> See [Built in M5](#built-in-m5-not-merged) and [Status](#status).
+> See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
 · [Sizes and speed](#sizes-and-speed) · [Threads and GPU](#threads-and-gpu)
@@ -292,8 +292,8 @@ Full report: [`docs/verification.md`](docs/verification.md) (scale tests, Q2) an
 ## Feature status
 
 From [`docs/features.toml`](docs/features.toml) (one row per feature of the plan's coverage
-matrix, with the tests that prove it). 112 rows: **99 proved** (65 in full, 34 in a reduced v1
-form), **3 v1 rows not proved yet**, 10 planned for later.
+matrix, with the tests that prove it). 112 rows: **107 proved** (65 in full, 34 in a reduced v1
+form, 8 rows of plan status later that M5 built), **3 v1 rows not proved yet**, 2 planned for later.
 
 | v1 feature not proved yet | Why |
 |---|---|
@@ -302,10 +302,10 @@ form), **3 v1 rows not proved yet**, 10 planned for later.
 
 Reduced in v1 (proved in the reduced form): hydraulic erosion, rivers, dunes, roads, surfacing,
 8K previews, ice and glaciers, debris, vegetation, the renderer and others; the `note` of each row
-says what is reduced. Later (not in v1): world space, more snow tools, the Tempestarium weather
-simulation inside Terrane, the second set of GPU kernels, droplets with discharge, resynthesis,
-strata per block, road networks, shallow-water flow, a live link to Blender. These eight rows are
-built in M5 on a branch (next section); they count as proved after the M5 merge.
+says what is reduced. Later (not in v1): world space, more snow tools. Eight more rows had the plan
+status later and are built in M5 (next section), merged by PR #22 (2026-12-25), and proved: the
+Tempestarium weather simulation inside Terrane, the second set of GPU kernels, droplets with
+discharge, resynthesis, strata per block, road networks, shallow-water flow, a live link to Blender.
 
 ### Added in M4
 
@@ -323,22 +323,23 @@ matrix. Each one is built, has tests and is merged.
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Five kinds: Hills, Mountains, Ridged range, Dunes, Island. | Built |
 
-### Built in M5 (not merged)
+### Built in M5
 
-These features are built on the branch `claude/m5-build`, with tests, and are not merged into
-`main` yet. The user approves the proposed names first. Details: [M5 report](docs/dev/m5-report.md).
+These features were built on the branch `claude/m5-build`, with tests, and merged into `main` by
+PR #22 (2026-12-25). The owner approved their names on 2026-12-25. Details:
+[M5 report](docs/dev/m5-report.md).
 
 | Feature | Where | State |
 |---|---|---|
-| Climate from the Tempestarium model | Nodes **Climate** (one model year: seasonal rain, snow, temperature, wind, humidity, cloud, rain and snowfall masks, a colour map) and **Weather State** (one moment); template **Island with climate**. A port of the Tempestarium weather model; it agrees with the JavaScript model within 2.8e-4. Make the world at least 200 km wide. | Built (names proposed) |
+| Climate from the Tempestarium model | Nodes **Climate** (one model year: seasonal rain, snow, temperature, wind, humidity, cloud, rain and snowfall masks, a colour map) and **Weather State** (one moment); template **Island with climate**. A port of the Tempestarium weather model; it agrees with the JavaScript model within 2.8e-4. Make the world at least 200 km wide. | Built |
 | Ocean and tides | Tides, tidal mixing, currents, surge and lakes in the climate kernel. The Climate node does not use them yet. | Built in the kernel only |
 | GPU kernels, second set | The tile phase of Hydraulic Erosion, Cut Deepen, Snow Cover and Wind Sand; Sun Shadow and Light Bake. They pass the GPU parity rule on software Vulkan; "Auto after benchmark" keeps a kernel on the processor when it is slower on your card. | Built; speed on a real GPU not measured |
-| River droplets | Hydraulic Erosion, group Detail: **Droplet flow** Discharge and momentum, **River rounds**. | Built (names proposed) |
+| River droplets | Hydraulic Erosion, group Detail: **Droplet flow** Discharge and momentum, **River rounds**. | Built |
 | Terrain Resynthesis | Node (form3d): expands or reshuffles a terrain from its own patches. | Built |
 | Strata per block | Rock Layers option **Per block**. | Built |
 | Road Network | Node (route): roads between towns, with roads reused. | Built |
 | Water Flow | Node (water): shallow water with virtual pipes (rain, sea, open edges). | Built |
-| Live link to Blender | File > **Live link to Blender...**: a watched folder or a local socket (127.0.0.1 or a Unix socket, with a token); add-on in `tools/blender-addon`. | Built (names proposed) |
+| Live link to Blender | File > **Live link to Blender...**: a watched folder or a local socket (127.0.0.1 or a Unix socket, with a token); add-on in `tools/blender-addon`. | Built |
 
 ## Troubleshooting
 
@@ -365,12 +366,14 @@ These features are built on the branch `claude/m5-build`, with tests, and are no
 | **M2.5** | Refinements from the approved ideas of the [Hesiod review](docs/research/hesiod-review.md) | **Built and merged** ([report](docs/dev/m25-report.md)) |
 | **M3** | Build, render, polish: tiled builds, export, render pack, app polish, GPU benchmark | **Built and merged** ([report](docs/dev/m3-report.md)) |
 | **M4** | Proof and delivery: measured speeds ([`docs/perf/final`](docs/perf/final/README.md)), scale tests ([`docs/verification.md`](docs/verification.md)), templates, Linux package and this README, Tempestarium export, USD export, UI test suite; also the features in [Added in M4](#added-in-m4) | **Built and merged** (PRs #9 to #18, closing PR #18; [report](docs/dev/m4-report.md)) |
-| **M5** | End phase: climate pack (Climate and Weather State nodes, ocean and tides in the kernel), six more GPU kernels, Terrain Resynthesis, Road Network, Water Flow, river droplets, strata per block, live link to Blender | **Built, not merged** (branch `claude/m5-build`; [report](docs/dev/m5-report.md)); the user approves the proposed names before the merge |
+| **M5** | End phase: climate pack (Climate and Weather State nodes, ocean and tides in the kernel), six more GPU kernels, Terrain Resynthesis, Road Network, Water Flow, river droplets, strata per block, live link to Blender | **Built and merged** (PR #22, 2026-12-25; [report](docs/dev/m5-report.md)) |
 
 Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); known issues of
 M4 are in section 13 of the [M4 report](docs/dev/m4-report.md). The last check of M4
 (2026-12-24): 3523 tests passed, 0 failed, 46 ignored; every UI script passes, the three 8K
-scripts included. The plan with the state of every work
+scripts included. Open items and known issues of M5 are in section 13 of the
+[M5 report](docs/dev/m5-report.md): the GPU test `stream_mask_gpu` fails, and the owner decides
+the licence of the Blender add-on. The plan with the state of every work
 package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
 approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
 papers only (clean room).

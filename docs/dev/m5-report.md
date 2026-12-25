@@ -1,6 +1,6 @@
 # Terrane M5 report: end phase, climate pack and GPU second set
 
-**Status: M5 is built on branch `claude/m5-build` and not merged.** All eleven packages are built. The user approves four proposed name rows (section 9) and runs the GPU benchmark on the real cards (section 5) before the merge.
+**Status: M5 is merged into `main` by PR #22 (2026-12-25).** All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on; the GPU test `stream_mask_gpu` fails (section 13).
 
 Date: 2026-12-24 and 25. Branch `claude/m5-build` (starts from `main` after the M4 merge,
 `9d4b754`; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
@@ -11,8 +11,9 @@ this report is an upper value for this machine.
 
 M5 is the milestone "End phase: climate pack and GPU second set". It contains the eleven
 packages of `docs/plan.json` with milestone M5: N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27,
-HL29, HL30 and HL31. The user asked for M5 after the M4 merge. M5 is **built on the branch and
-not merged**. The user must approve the proposed names (section 9) before the merge.
+HL29, HL30 and HL31. The user asked for M5 after the M4 merge. M5 was **built on the branch
+`claude/m5-build` and merged into `main` by PR #22 (2026-12-25)**. The owner approved the names
+(section 9) on 2026-12-25.
 
 The app and the CLI now register **101 nodes in 21 packs** (M4: 96 in 20). New nodes: Climate
 and Weather State (new pack `climate`), Terrain Resynthesis (form3d), Road Network (route) and
@@ -289,10 +290,12 @@ tiers at 06:54 (HEAD `fdc8fe9`); the later commits change no app code (test scri
 example picture, the add-on and a ui-kit snapshot), so they were not run again while other agents
 held the lock. With the earlier runs of this check, every UI script passes in both tiers.
 
-## 9. Names to approve
+## 9. Names (approved)
 
-The user must approve these rows of `docs/names.md` before the M5 merge. Each row has the status
-*proposed*. `cargo xtask names` (deny-list) passes.
+**The owner approved these four rows on 2026-12-25** (the owner's reply was "approved"; no
+changes). Each row of `docs/names.md` now has the status *approved*, and the strict names check
+(`TERRANE_NAMES_STRICT=1 cargo test -p terrane-nodes --test names`) passes. `cargo xtask names`
+(deny-list) passes.
 
 | Row | Labels | Package |
 |---|---|---|
@@ -395,7 +398,7 @@ the app.
 
 | Item | Who | Package |
 |---|---|---|
-| Approve the four proposed name rows (section 9) and decide the licence of the Blender add-on. | User | N21b, HL23, HL31 |
+| Decide the licence of the Blender add-on (section 9). The four name rows were approved on 2026-12-25. | User | HL31 |
 | Fix or decide the GPU test `stream_mask_gpu` (section 13): it fails since GP7. | GP7, E1 | GP7 |
 | Run the GPU benchmark on the real cards (section 5) and send the report. | User | GP7, GP8 |
 | Run the manual Blender check with a desktop Blender (`tools/blender-addon/README.md`, "Manual check"). | User | HL31 |
@@ -432,14 +435,14 @@ icon, two "Build cancelled" toasts).
 
 ## 14. What is next
 
-1. The user approves the proposed names of section 9 (or changes them) and decides the licence
-   of the Blender add-on.
+1. The user decides the licence of the Blender add-on (section 9). The names of section 9 were
+   approved on 2026-12-25.
 2. The user runs `terrane gpu bench` on the two real cards (section 5) and the manual Blender
    check; the team reads the report and keeps or tunes the six kernels.
 3. GP7 and the engine owner fix the GPU test `stream_mask_gpu` (upstream nodes of a GPU Global node
    below its S stay on the CPU) or change the test; then `cargo xtask ci --all` is green.
 4. The HL30 owner makes the Water Flow figures again after the friction fix.
-5. Then the lead opens the M5 pull request; M5 merges into `main` after the user's approval.
+5. M5 is merged into `main` by PR #22 (2026-12-25), after the owner approved the names.
 6. Later (proposals, not planned packages): the ocean option of the Climate node; a cheap
    season pick for Climate; the NodeSpec flag for Terrain Resynthesis; a GPU kernel for Water
    Flow.

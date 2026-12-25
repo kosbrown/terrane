@@ -83,8 +83,8 @@
 <body>
 <div class="page">
 <header class="top"><h1>Terrane M5 report: end phase, climate pack and GPU second set</h1><p class="dim">Terrane · milestone M5 · final check 2026-12-25 · <a href="m5-report.md">Markdown version</a></p></header>
-<nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m5-contains-per-package">2. What M5 contains, per package</a><a href="#3-measured-numbers-time-memory">3. Measured numbers: time, memory</a><a href="#4-climate-comparison-with-the-javascript-model">4. Climate: comparison with the JavaScript model</a><a href="#5-gpu-parity-on-lavapipe-and-what-to-run-on-the-real-gpu">5. GPU: parity on lavapipe and what to run on the real GPU</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-and-docs">7. Templates, examples and docs</a><a href="#8-test-results">8. Test results</a><a href="#9-names-to-approve">9. Names to approve</a><a href="#10-re-blessed-goldens">10. Re-blessed goldens</a><a href="#11-screenshots">11. Screenshots</a><a href="#12-images-of-the-packages">12. Images of the packages</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a></nav>
-<div class="hero"><div class="banner"><p><strong>Status: M5 is built on branch <code>claude/m5-build</code> and not merged.</strong> All eleven packages are built. The user approves four proposed name rows (section 9) and runs the GPU benchmark on the real cards (section 5) before the merge.</p></div>
+<nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m5-contains-per-package">2. What M5 contains, per package</a><a href="#3-measured-numbers-time-memory">3. Measured numbers: time, memory</a><a href="#4-climate-comparison-with-the-javascript-model">4. Climate: comparison with the JavaScript model</a><a href="#5-gpu-parity-on-lavapipe-and-what-to-run-on-the-real-gpu">5. GPU: parity on lavapipe and what to run on the real GPU</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-and-docs">7. Templates, examples and docs</a><a href="#8-test-results">8. Test results</a><a href="#9-names-to-approve">9. Names (approved)</a><a href="#10-re-blessed-goldens">10. Re-blessed goldens</a><a href="#11-screenshots">11. Screenshots</a><a href="#12-images-of-the-packages">12. Images of the packages</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a></nav>
+<div class="hero"><div class="banner"><p><strong>Status: M5 is merged into <code>main</code> by PR #22 (2026-12-25).</strong> All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on; the GPU test <code>stream_mask_gpu</code> fails (section 13).</p></div>
 <p>Date: 2026-12-24 and 25. Branch <code>claude/m5-build</code> (starts from <code>main</code> after the M4 merge,
 <code>9d4b754</code>; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
 GPU. Software Vulkan: lavapipe for compute, llvmpipe for the window. Xvfb for every window.
@@ -93,8 +93,9 @@ checkout during all of M5. The 1-minute load average was 4 to 25, mostly 10 to 1
 this report is an upper value for this machine.</p>
 <p>M5 is the milestone "End phase: climate pack and GPU second set". It contains the eleven
 packages of <code>docs/plan.json</code> with milestone M5: N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27,
-HL29, HL30 and HL31. The user asked for M5 after the M4 merge. M5 is <strong>built on the branch and
-not merged</strong>. The user must approve the proposed names (section 9) before the merge.</p>
+HL29, HL30 and HL31. The user asked for M5 after the M4 merge. M5 was <strong>built on the branch
+<code>claude/m5-build</code> and merged into <code>main</code> by PR #22 (2026-12-25)</strong>. The owner approved the names
+(section 9) on 2026-12-25.</p>
 <p>The app and the CLI now register <strong>101 nodes in 21 packs</strong> (M4: 96 in 20). New nodes: Climate
 and Weather State (new pack <code>climate</code>), Terrain Resynthesis (form3d), Road Network (route) and
 Water Flow (water). New options of existing nodes: Droplet flow and River rounds (Hydraulic
@@ -920,8 +921,10 @@ scripts x 2 tiers). <code>render_sheet</code> tier B timed out (its wait for the
 (<code>viewport_8k</code>, <code>viewport_edit_cancel</code>, <code>region_build</code>, under the big-eval lock) passed in both
 tiers at 06:54 (HEAD <code>fdc8fe9</code>); the later commits change no app code (test scripts, goldens, an
 example picture, the add-on and a ui-kit snapshot), so they were not run again while other agents
-held the lock. With the earlier runs of this check, every UI script passes in both tiers.</p></section><section id="9-names-to-approve"><h2>9. Names to approve</h2><p>The user must approve these rows of <code>docs/names.md</code> before the M5 merge. Each row has the status
-<em>proposed</em>. <code>cargo xtask names</code> (deny-list) passes.</p>
+held the lock. With the earlier runs of this check, every UI script passes in both tiers.</p></section><section id="9-names-to-approve"><h2>9. Names (approved)</h2><p><strong>The owner approved these four rows on 2026-12-25</strong> (the owner's reply was "approved"; no
+changes). Each row of <code>docs/names.md</code> now has the status <em>approved</em>, and the strict names check
+(<code>TERRANE_NAMES_STRICT=1 cargo test -p terrane-nodes --test names</code>) passes. <code>cargo xtask names</code>
+(deny-list) passes.</p>
 <div class="wrap"><table>
 <thead>
 <tr>
@@ -1176,9 +1179,9 @@ the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climat
 </thead>
 <tbody>
 <tr>
-<td>Approve the four proposed name rows (section 9) and decide the licence of the Blender add-on.</td>
+<td>Decide the licence of the Blender add-on (section 9). The four name rows were approved on 2026-12-25.</td>
 <td>User</td>
-<td>N21b, HL23, HL31</td>
+<td>HL31</td>
 </tr>
 <tr>
 <td>Fix or decide the GPU test <code>stream_mask_gpu</code> (section 13): it fails since GP7.</td>
@@ -1297,14 +1300,14 @@ the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climat
 <p>The known issues of the M4 report (section 13) that M5 did not touch stay open (memory above
 the budget for real chains, no complete 256K build, the 8K budget check, template cards with an
 icon, two "Build cancelled" toasts).</p></section><section id="14-what-is-next"><h2>14. What is next</h2><ol>
-<li>The user approves the proposed names of section 9 (or changes them) and decides the licence
-   of the Blender add-on.</li>
+<li>The user decides the licence of the Blender add-on (section 9). The names of section 9 were
+   approved on 2026-12-25.</li>
 <li>The user runs <code>terrane gpu bench</code> on the two real cards (section 5) and the manual Blender
    check; the team reads the report and keeps or tunes the six kernels.</li>
 <li>GP7 and the engine owner fix the GPU test <code>stream_mask_gpu</code> (upstream nodes of a GPU Global node
    below its S stay on the CPU) or change the test; then <code>cargo xtask ci --all</code> is green.</li>
 <li>The HL30 owner makes the Water Flow figures again after the friction fix.</li>
-<li>Then the lead opens the M5 pull request; M5 merges into <code>main</code> after the user's approval.</li>
+<li>M5 is merged into <code>main</code> by PR #22 (2026-12-25), after the owner approved the names.</li>
 <li>Later (proposals, not planned packages): the ocean option of the Climate node; a cheap
    season pick for Climate; the NodeSpec flag for Terrain Resynthesis; a GPU kernel for Water
    Flow.</li>
