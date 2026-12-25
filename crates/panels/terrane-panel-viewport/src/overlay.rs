@@ -196,6 +196,8 @@ pub fn chip(ui: &mut Ui, rect: Rect, c: &Chip, compact: bool) -> Response {
         StrokeKind::Inside,
     );
     let icon_only = compact && icon_only(c);
+    // the text was cut with an ellipsis: the hover text shows all of it
+    let mut cut = false;
     let mut x = rect.min.x + if icon_only { 6.0 } else { 10.0 };
     if let Some(icon) = c.icon {
         let icolor = if c.warn { t.warn } else { color };
@@ -221,6 +223,7 @@ pub fn chip(ui: &mut Ui, rect: Rect, c: &Chip, compact: bool) -> Response {
             overflow_character: Some('\u{2026}'),
         };
         let g = ui.painter().layout_job(job);
+        cut = g.elided;
         let w = g.size().x;
         ui.painter()
             .galley(pos2(x, rect.center().y - g.size().y * 0.5), g, color);
@@ -266,13 +269,18 @@ pub fn chip(ui: &mut Ui, rect: Rect, c: &Chip, compact: bool) -> Response {
         entry = entry.with_value(v.clone());
     }
     HitRegistry::register(ui.ctx(), entry);
-    let hover = c.hover.clone();
-    if icon_only || hover.is_some() {
-        let text = hover.unwrap_or_else(|| c.text.clone());
-        tooltip(r, &text, None)
-    } else {
-        r
+    match chip_hover(c, icon_only, cut) {
+        Some(text) => tooltip(r, &text, None),
+        None => r,
     }
+}
+
+/// The hover text of an item: its own hover text, else its label when only the icon shows or
+/// the text is cut with an ellipsis (so the whole label can be read).
+pub fn chip_hover(c: &Chip, icon_only: bool, cut: bool) -> Option<String> {
+    c.hover
+        .clone()
+        .or_else(|| (icon_only || cut).then(|| c.text.clone()))
 }
 
 fn focus_ring(ui: &Ui, rect: Rect, t: &Tokens) {
@@ -1091,6 +1099,46 @@ mod tests {
         assert!(reg.by_label("Computing").is_none());
         assert!(reg.by_label("Perspective").is_some());
         assert!(reg.undersized_targets().is_empty());
+    }
+
+    #[test]
+    fn a_cut_label_shows_its_whole_text_on_hover() {
+        assert_eq!(chip_hover(&Chip::label("Viewing: A"), false, false), None);
+        assert_eq!(
+            chip_hover(&Chip::label("Viewing: A"), false, true).as_deref(),
+            Some("Viewing: A")
+        );
+        let sun = Chip::button("Sun").icon(Icon::Sun).menu();
+        assert_eq!(chip_hover(&sun, true, false).as_deref(), Some("Sun"));
+        let lit = Chip::button("Lit").hover("Display mode");
+        assert_eq!(
+            chip_hover(&lit, false, true).as_deref(),
+            Some("Display mode")
+        );
+        // in a narrow strip the viewed node is cut: hovering it shows the whole label
+        let ctx = Context::default();
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(480.0, 240.0));
+        let long = "Viewing: Hydraulic Erosion with a long name \u{b7} Height";
+        let list = left_items(long);
+        let mut at = None;
+        for k in 0..8 {
+            let raw = RawInput {
+                time: Some(f64::from(k)),
+                // move the pointer onto the item once, then keep it still
+                events: at
+                    .filter(|_| k == 1)
+                    .map(|p| vec![egui::Event::PointerMoved(p)])
+                    .unwrap_or_default(),
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                let out = strip(ui, rect, &list, Projection::Orthographic);
+                at = out.chips[0].as_ref().map(|r| r.rect.center());
+            });
+        }
+        let reg = HitRegistry::frame(&ctx);
+        let shown: Vec<HitRole> = reg.all_by_label(long).iter().map(|e| e.role).collect();
+        assert_eq!(shown.len(), 2, "the item and its hover text: {shown:?}");
     }
 
     #[test]
