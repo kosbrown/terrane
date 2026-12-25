@@ -351,6 +351,44 @@ fn picking_equirectangular_makes_the_world_two_to_one() {
     );
 }
 
+/// A kind whose nodes are not all installed (here Equirectangular without the Sphere Noise
+/// node) shows greyed in the grid and a click does not pick it; the other kinds stay usable.
+#[test]
+fn a_kind_without_its_nodes_is_greyed_and_cannot_be_picked() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let full = real_registry();
+    let mut reg = Registry::new();
+    for n in full.iter() {
+        if n.spec().type_id != "form3d.sphere_noise" {
+            reg.try_add(n.clone()).expect("node");
+        }
+    }
+    let state = AppState::new(Arc::new(reg))
+        .with_config_dir(Some(d.path().join("config")))
+        .with_autosave_dir(d.path().join("autosave"));
+    let mut c = AppCore::new(panels(), HostInfo::default()).with_state(state);
+    welcome_up(&ctx, &mut c);
+    key(&ctx, &mut c, Key::Escape);
+    c.app_mut().queue(Action::Generate);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    let tiles = kind_tiles(&ctx);
+    assert_eq!(tiles.len(), GenKind::ALL.len(), "the tile shows, greyed");
+    let disabled: Vec<&str> = tiles
+        .iter()
+        .filter(|e| !e.enabled)
+        .map(|e| e.label.as_str())
+        .collect();
+    assert_eq!(disabled, ["Equirectangular"]);
+    click(&ctx, &mut c, "Equirectangular", HitRole::Thumbnail);
+    assert_eq!(generate_probe(&mut c)["kind"], "hills");
+    click(&ctx, &mut c, "World map", HitRole::Thumbnail);
+    assert_eq!(generate_probe(&mut c)["kind"], "world");
+}
+
 /// One frame whose texture changes go to `r`; the frame's output.
 fn render_step(
     ctx: &Context,

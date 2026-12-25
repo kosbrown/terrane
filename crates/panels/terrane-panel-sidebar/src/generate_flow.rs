@@ -485,7 +485,8 @@ impl GenerateFlowPanel {
         };
         update_thumb(ctx, cx, &mut state);
         self.tiles.update(ctx, cx, state.thumb.job.is_some());
-        match generate_sheet(ctx, &mut state, &self.tiles) {
+        let installed = installed_kinds(cx);
+        match generate_sheet(ctx, &mut state, &self.tiles, installed) {
             SheetAnswer::Waiting => self.sheet = Some(state),
             SheetAnswer::Cancel => self.cancelled(state.settings),
             SheetAnswer::Generate => cx.app.queue(Action::GenerateHeightmap(args_of(&state))),
@@ -740,14 +741,25 @@ enum SheetAnswer {
     Generate,
 }
 
-fn generate_sheet(ctx: &egui::Context, state: &mut SheetState, tiles: &KindTiles) -> SheetAnswer {
+/// For each kind of [`GenKind::ALL`], true when all its nodes are installed.
+fn installed_kinds(cx: &AppCtx<'_>) -> [bool; GenKind::ALL.len()] {
+    let reg = cx.app.registry();
+    GenKind::ALL.map(|k| k.available(reg))
+}
+
+fn generate_sheet(
+    ctx: &egui::Context,
+    state: &mut SheetState,
+    tiles: &KindTiles,
+    installed: [bool; GenKind::ALL.len()],
+) -> SheetAnswer {
     let r = Sheet::new("generate-heightmap", TITLE)
         .width(560.0)
         .message(INTRO)
         .focus_default()
         .button("Cancel", SheetButtonRole::Cancel)
         .button(GENERATE_BUTTON, SheetButtonRole::Default)
-        .show(ctx, |ui| sheet_body(ui, state, tiles));
+        .show(ctx, |ui| sheet_body(ui, state, tiles, installed));
     if r.cancelled {
         SheetAnswer::Cancel
     } else if r.pressed == Some(1) {
@@ -757,11 +769,16 @@ fn generate_sheet(ctx: &egui::Context, state: &mut SheetState, tiles: &KindTiles
     }
 }
 
-fn sheet_body(ui: &mut Ui, state: &mut SheetState, tiles: &KindTiles) {
+fn sheet_body(
+    ui: &mut Ui,
+    state: &mut SheetState,
+    tiles: &KindTiles,
+    installed: [bool; GenKind::ALL.len()],
+) {
     let t = tokens(ui.ctx());
     let s = &mut state.settings;
     ui.label(TextRole::Label.rich(KIND_LABEL).color(t.text_secondary));
-    if let Some(kind) = kind_grid(ui, s.kind, tiles)
+    if let Some(kind) = kind_grid(ui, s.kind, tiles, installed)
         && kind != s.kind
     {
         s.kind = kind;
@@ -787,18 +804,26 @@ fn sheet_body(ui: &mut Ui, state: &mut SheetState, tiles: &KindTiles) {
     }
 }
 
-/// The grid of kind tiles in [`GenKind::ALL`] order; the kind picked this frame, if any.
-fn kind_grid(ui: &mut Ui, current: GenKind, tiles: &KindTiles) -> Option<GenKind> {
+/// The grid of kind tiles in [`GenKind::ALL`] order; the kind picked this frame, if any. A
+/// kind whose nodes are not all installed shows greyed and cannot be picked.
+fn kind_grid(
+    ui: &mut Ui,
+    current: GenKind,
+    tiles: &KindTiles,
+    installed: [bool; GenKind::ALL.len()],
+) -> Option<GenKind> {
     let mut picked = None;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(TILE_GAP, TILE_GAP);
-        for row in GenKind::ALL.chunks(TILE_COLUMNS) {
+        for (r, row) in GenKind::ALL.chunks(TILE_COLUMNS).enumerate() {
             ui.horizontal_top(|ui| {
-                for kind in row {
+                for (c, kind) in row.iter().enumerate() {
+                    let enabled = installed[r * TILE_COLUMNS + c];
                     let tile = Thumbnail::new(tiles.texture(*kind), kind.label())
                         .size(TILE_SIZE)
                         .selected(*kind == current);
-                    if ui.add(tile).on_hover_text(kind.description()).clicked() {
+                    let response = ui.add_enabled(enabled, tile);
+                    if response.on_hover_text(kind.description()).clicked() {
                         picked = Some(*kind);
                     }
                 }
