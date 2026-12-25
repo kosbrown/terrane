@@ -128,7 +128,13 @@ mod tests {
         let ids: Vec<&str> = lessons.lessons.iter().map(|l| l.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["first-terrain", "import-and-refine", "color-and-render"]
+            [
+                "first-terrain",
+                "import-and-refine",
+                "color-and-render",
+                "from-scratch",
+                "how-nodes-work"
+            ]
         );
     }
 
