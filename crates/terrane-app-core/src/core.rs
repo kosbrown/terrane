@@ -489,9 +489,7 @@ impl AppCore {
                     self.slot_ui(ui, Slot::Inspector, gpu, true);
                     ui.min_rect().width() - room
                 });
-            if r.inner > 0.5 {
-                let l = &mut self.app.ui.layout;
-                l.properties_grow += r.inner.ceil();
+            if self.app.ui.layout.grow_properties(r.inner, w, area.width()) {
                 ctx.request_repaint();
             }
             let rect = Rect::from_min_size(

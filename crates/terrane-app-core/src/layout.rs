@@ -296,6 +296,24 @@ impl PanelLayout {
         }
     }
 
+    /// Let the properties panel grow by `overflow` points because its content did not fit in
+    /// the `shown` width of the last frame (window `w` wide). It grows only while a wider
+    /// panel can show: not past the largest width, and not when the narrow-window rules
+    /// already kept the panel below the width it asked for. Returns whether it grew (then
+    /// the caller asks for one more frame); so content that never fits does not repaint
+    /// without end.
+    pub fn grow_properties(&mut self, overflow: f32, shown: f32, w: f32) -> bool {
+        let max = PROPERTIES_RANGE.1;
+        let asked = (self.properties_w(w) + self.properties_grow.max(0.0))
+            .min(max)
+            .round();
+        if overflow.is_nan() || overflow <= 0.5 || shown + 0.5 < asked || asked >= max - 0.5 {
+            return false;
+        }
+        self.properties_grow = (self.properties_grow.max(0.0) + overflow.ceil()).min(max);
+        true
+    }
+
     /// Show or hide the graph (Ctrl+Alt+G). Ends a maximized state.
     pub fn toggle_graph(&mut self) {
         match self.maximized.take() {
@@ -562,6 +580,44 @@ mod tests {
             let p = PanelLayout::default().plan(true, true, w, 600.0);
             let left = p.library.width();
             assert!(w - left - p.properties.unwrap() >= VIEWPORT_MIN_W, "{w}");
+        }
+    }
+
+    /// Content wider than the panel makes it grow, up to 440 pt; content that never fits
+    /// stops the growth (no repaint without end), also when the window is too narrow.
+    #[test]
+    fn the_properties_panel_grows_to_its_limit_and_then_stops() {
+        let mut l = PanelLayout::default();
+        let (w, h) = (1600.0, 904.0);
+        let shown = |l: &PanelLayout| l.plan(true, true, w, h).properties.unwrap();
+        assert!(l.grow_properties(40.0, shown(&l), w));
+        assert_eq!(shown(&l), 360.0);
+        // content that needs 600 pt: it grows to 440 and then stops
+        let mut frames = 0;
+        while l.grow_properties(600.0 - shown(&l), shown(&l), w) {
+            frames += 1;
+            assert!(frames < 10, "it must stop");
+        }
+        assert_eq!(shown(&l), PROPERTIES_RANGE.1);
+        assert!(!l.grow_properties(160.0, shown(&l), w));
+        assert!(l.properties_grow <= PROPERTIES_RANGE.1);
+        // no overflow (or a NaN): no growth
+        let mut l = PanelLayout::default();
+        assert!(!l.grow_properties(0.2, 320.0, w));
+        assert!(!l.grow_properties(f32::NAN, 320.0, w));
+        assert_eq!(l.properties_grow, 0.0);
+        // a narrow window keeps the panel at 280: one try, then it stops
+        let narrow = 900.0;
+        let shown = l.plan(true, true, narrow, h).properties.unwrap();
+        assert_eq!(shown, 280.0);
+        let mut frames = 0;
+        while l.grow_properties(
+            100.0,
+            l.plan(true, true, narrow, h).properties.unwrap(),
+            narrow,
+        ) {
+            frames += 1;
+            assert!(frames < 3, "it must stop in a narrow window");
         }
     }
 
