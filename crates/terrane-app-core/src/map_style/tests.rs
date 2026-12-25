@@ -393,3 +393,67 @@ fn the_viewport_drapes_the_style_on_the_height() {
         }
     }
 }
+
+/// The nodes upstream of the height Output (the height chain), with their documents.
+fn height_chain(g: &GraphDoc) -> Vec<(NodeId, NodeDoc)> {
+    let out = g
+        .nodes
+        .iter()
+        .find(|(_, n)| n.type_id == OUTPUT_TYPE && writes(n, "height"))
+        .map(|(id, _)| *id)
+        .expect("height output");
+    let mut seen = vec![out];
+    let mut i = 0;
+    while i < seen.len() {
+        let to = seen[i];
+        for e in g.edges.iter().filter(|e| e.to.node == to) {
+            if !seen.contains(&e.from.node) {
+                seen.push(e.from.node);
+            }
+        }
+        i += 1;
+    }
+    seen.sort();
+    seen.into_iter()
+        .map(|id| (id, g.nodes[&id].clone()))
+        .collect()
+}
+
+#[test]
+fn undo_and_redo_of_each_style_keep_the_height_chain() {
+    let before = generated(GenKind::Island);
+    let chain = height_chain(&before.graph);
+    let mut state = AppState::new(Arc::new(registry()));
+    state.replace_document(Document::from_project(before.clone(), None));
+    for kind in MapStyleKind::ALL {
+        assert_eq!(apply(&mut state, kind), Outcome::Done);
+        let styled = state.doc.project.clone();
+        assert_eq!(height_chain(&styled.graph), chain, "{kind:?}: height chain");
+        let doc = &mut state.doc;
+        state.history.undo(doc).expect("undo");
+        assert_ne!(state.doc.project.graph, styled.graph, "{kind:?}: undo");
+        let doc = &mut state.doc;
+        state.history.redo(doc).expect("redo");
+        assert_eq!(state.doc.project.graph, styled.graph, "{kind:?}: redo");
+        assert_eq!(
+            state.doc.project.settings, styled.settings,
+            "{kind:?}: redo"
+        );
+        assert_eq!(applied(&state.doc.project).map(|r| r.kind), Some(kind));
+    }
+    // Each apply after the first replaced the style before it: one style frame, one
+    // colour Output, one Water Bodies node.
+    let g = &state.doc.project.graph;
+    assert_eq!(count_type(g, WATER_BODIES_TYPE), 1);
+    let colour_outputs = g
+        .nodes
+        .values()
+        .filter(|n| n.type_id == OUTPUT_TYPE && writes(n, "color"))
+        .count();
+    assert_eq!(colour_outputs, 1);
+    let style_frames = frames(&state.doc.project)
+        .iter()
+        .filter(|f| MapStyleKind::ALL.iter().any(|k| f.title == k.frame_title()))
+        .count();
+    assert_eq!(style_frames, 1);
+}
