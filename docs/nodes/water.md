@@ -352,8 +352,9 @@ Settings:
 - **Sea at sea level**: on (default), the ground below the world sea level is sea; the sea
   keeps its level and takes the water that reaches it.
 - **Wet depth**: the depth that gives a full Water and Wetted mask (default 0.05 m).
-- **Simulation resolution** (`sim_res`): pixels across the world of the solve (0 = the build
-  setting; the node's own default is 256).
+- **Simulation resolution** (`sim_res`): pixels across the world of the solve (default 256).
+  0 uses the build or preview setting, which is often S 1024 or more: such a run takes most of
+  an hour or longer (see Speed below).
 
 Method: the virtual pipe model (O'Brien and Hodgins 1995; Mei, Decaudin and Hu 2007; Stava et
 al. 2008) on a staggered grid. Every cell holds a water depth; each pair of side-by-side cells

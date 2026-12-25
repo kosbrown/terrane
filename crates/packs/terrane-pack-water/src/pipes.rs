@@ -50,7 +50,7 @@
 //! depth.
 
 use crate::common::{
-    field_of, flag, height_on, input, mask_on, mask_set, metres, number, same_px, sim_res_param,
+    field_of, flag, height_on, input, int, mask_on, mask_set, metres, number, same_px,
 };
 use std::ops::Range;
 use std::sync::Arc;
@@ -63,6 +63,7 @@ use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::ops::{fmath, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
+use terrane_core::spec::framework::SIM_RES;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Gravity (m/s^2).
@@ -876,6 +877,9 @@ const DEFAULT_RAIN_MM_PER_H: f64 = 50.0;
 /// Manning roughness default (s/m^(1/3)): natural channels with some stones and weeds
 /// (Chow 1959, "Open-channel hydraulics", table 5-6).
 const DEFAULT_MANNING_N: f64 = 0.035;
+/// Simulation resolution default: the run time grows with the cube of S, so the node does not
+/// follow the build or preview setting (S 512 takes minutes, S 1024 most of an hour).
+pub const DEFAULT_SIM_RES: i64 = 256;
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -917,7 +921,9 @@ static PARAMS: &[ParamSpec] = &[
     metres("wet_depth", "Wet depth", (0.001, 100.0), (0.01, 1.0), 0.05)
         .group("Masks")
         .help("Water depth that gives a full water mask, in metres. Thinner water gives a partial mask."),
-    sim_res_param(),
+    int(SIM_RES, "Simulation resolution", 0, 8192, DEFAULT_SIM_RES)
+        .group("Simulation")
+        .help("Pixels across the world for the solve. The run time grows with the cube of this value. 0 uses the build setting."),
 ];
 
 /// A whole run at S costs about 100 ns per cell and step on 4 cores, and finer grids also need
@@ -1514,6 +1520,31 @@ mod tests {
     use terrane_core::eval::global::prepare_region;
     use terrane_core::params::ParamValue;
     use terrane_core::world::WorldInfo;
+
+    #[test]
+    fn the_default_solve_is_at_s_256_in_previews_and_builds() {
+        // the app's preview cap (512) and the build's context (1024 to 4096) would make the
+        // default run take minutes to hours: the node's own default caps S
+        use terrane_core::ctx::Quality;
+        use terrane_core::eval::global::sim_res;
+        use terrane_core::eval::request::EvalOpts;
+        let p = Params::defaults(SPEC.params);
+        let none = Params::new();
+        let preview = EvalOpts {
+            quality: Quality::Preview,
+            context_res: 1024,
+            preview_sim_res: Some(512),
+            ..EvalOpts::default()
+        };
+        for opts in [preview, EvalOpts::build(1024), EvalOpts::build(4096)] {
+            assert_eq!(sim_res(&SPEC, &p, &none, &opts), Some(256));
+        }
+        let finer = p.clone().with(SIM_RES, ParamValue::Int(1024));
+        assert_eq!(
+            sim_res(&SPEC, &finer, &none, &EvalOpts::build(4096)),
+            Some(1024)
+        );
+    }
 
     /// A 2 km world with a valley falling to the south.
     fn world() -> WorldInfo {
