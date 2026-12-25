@@ -143,20 +143,64 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-25
+
+- **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
+- **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
+  - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
+- **01:43** `aacbeac` Guide 2 review: lesson spotlights on the port to drag from, the kinds list text (4 files)
+  - Lesson 4 steps natural-colors and water-depth pointed at the input of the new node (Flow of Palette Map, Water depth of Water Tint), but the card says "Drag from Flow of Hydraulic Erosion": in a long chain the source was out of view and the spotlight did not show where to start. The target and Look for are now the output to drag from. Lesson 5 step kinds: the legend shows the main kinds only, so "
+- **00:06** `e5d7f3a` Guide 2 review: the Output warning says which Write to click (1 files)
+  - Desert walk-through: Noise, Wind Sand, Palette Map, then the chip Add next: Output on Palette Map. The chip wires Color into the new Output, but Write stays Height, so the inspector shows "Output writes Height but nothing is connected there." and a beginner does not know the fix. When another input of the Output has a wire, the warning now ends "Below Write in the inspector, click Color." (the wor
+
 ### 2026-12-24
 
+- **23:47** `b3a1d6d` Guide 2 review: the Node guide list uses the headings of the Nodes tab (1 files)
+  - The Node guide grouped its list by pack id (AEOLIAN, BASIC, DATAMAPS, FORM3D) and its page caption read "basic · basic · basic.noise". A new user sees other words than in the Nodes tab, where the same nodes are under Landform, Erosion, Water, Wind and snow and so on. The list now groups the found nodes with the sidebar's library::groups (same headings, same order), and the caption is "<heading> · 
+- **23:43** `cb511f2` Guide 2 review: the Add next chips never cover another card (2 files)
+  - In lesson 5 step 7 (Use a mask) the Slope card dropped below the Landform had its chip row over the Thermal Erosion card, on the spotlighted Area input: a drag to Area would have hit the chip Add next: Thermal Erosion and added a second Thermal Erosion. chip_anchor now takes the width of the row (chip_row_width) and the screen rects of the other cards: a place under or above the card where the row
+- **23:33** `0ac9cbd` Guide 2 verify: wire and view steps pass when the work is already done (3 files)
+  - A step that waits for a wire (edge_added) or a view (node_viewed) needs a change after the step starts. A user who makes the next wire early (both Layer Stack wires in step 8), or views a node before the step asks, then waits on a step that can never pass, and Do it for me only adds a second wire. Every wire step of lessons 4 and 5 now has a skip_if with the same wires (and values), and so do View
+- **23:28** `60720e7` Guide 2 review: Wind Sand in the common chains (1 files)
+  - Building a desert with the graph hints only, no hint led to Wind Sand: no Add next chip, no Connect to: line and no In a chain line named it, so dunes were found only by search or the Dune Field template. New chains: Noise Height to Wind Sand Height ("Wind Sand moves sand over the hills and makes dunes."), Wind Sand Height to Palette Map Value and to Output Height (the chain of the Dune Field temp
+- **23:27** `54ce896` Guide 2 review: new cards and lesson targets come into view, a held wire pans the graph (6 files)
+  - From the beginner walk through lesson 4 in the app (tier B). A wire dropped to the right of a card put the new card half under the inspector, with its Height output out of reach; the next step's drag then hit the inspector instead. Quick-add now pans the view so the head of the new card (title and first port rows) is in view; only the head, so a tall card near the bottom does not push the cards ab
+- **22:36** `96d63c8` Guide 2 lessons: lesson 4 uses Layer Stack (many wires into one input) (16 files)
+  - Lesson 4 (from-scratch) now combines Landform and Noise with a Layer Stack instead of Field Math: step 7 adds a Layer Stack, steps 8 and 9 drag both Height outputs into the one Layers input (one input can take many wires; each wire is one more layer), step 10 views the stack and names the blend mode of each layer (Add is the default). Later steps take Height from the Layer Stack. Still 24 steps, 1
+- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
+  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
+- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
+  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
+- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
+  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
+- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
+  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
+- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
+  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
+- **12:11** `cd0c786` Guide 2: design (1 files)
+- **11:43** `995faad` Merge M4 Done: closing checks, names, plan (#18) (0 files)
+  - M4 Done: closing checks, names, plan
+- **10:42** `fe2b2d6` Docs: status report 2026-12-24 (7 files)
 - **10:39** `56aea04` M4 finish: names approved, plan and README M4 Done, report and devlog closing (9 files)
   - Names: every M4 row of docs/names.md is approved (acbdac2 set the last two); cargo xtask names --strict and the strict names test (12 passed) pass. PLAN.md, plan.json (planMarkdown in sync) and plan.html: M4 built and merged by PRs #9 to #17, report docs/dev/m4-report.md, each M4 package done with its state note (partials: Q1b 8K budget check failed, Q2 no complete 256K build, X1 Output preset cam
 - **07:55** `acbdac2` M4 finish: fix proposed name rows without a target (2 files)
   - The names test proposed_option_rows_have_a_target failed: the rows "Tutorial review fixes (new)" and "Generate heightmap, review fixes (new)" were proposed and had no entry in OPTION_TARGETS. Add both rows as app labels. Set their status to approved: the user's approval of the M4 fix rounds covers them (docs/dev/m4/names-approval.md).
+- **05:55** `312b0a6` Merge M4 part 8: Generate heightmap review fixes (#17) (0 files)
+  - M4 part 8: Generate heightmap review fixes
 - **04:51** `c3a33ad` M4 guide: Generate heightmap, review fixes (29 files)
   - High severity first: - Save as heightmap round trip: the PNG gets a world sidecar (<file>.png.json: min, max, px_m) that probe_file reads, so a saved heightmap imports again with the same world, Low and High for any world size and shape (pixel 8 m, doubled until the long edge fits 4096 px; within one pixel when the depth is not whole pixels). - Replace an Import node: only an Import node, only one
+- **05:20** `4ec9f01` Merge M4 part 7: tutorial and Import heightmap proof (#16) (0 files)
+  - M4 part 7: tutorial and Import heightmap proof sheet and video
 - **04:19** `f2b1b90` M4 guide: final proof sheet, lesson 2 video and README (3 files)
   - overview.png: Help > Tutorials, the Welcome card, three tutorial steps with the spotlight, the Import heightmap sheet, the Refine chips and the result of lesson 2 (real app, 1280 x 800). lesson2.mp4: lesson 2 from Help > Tutorials to the build (65 s, H.264). README.md: start a tutorial, import and refine a heightmap, lessons, names that wait for approval, known limits (ASD-STE100). import_heightma
+- **04:46** `ee1a3aa` Merge M4 part 6: M4 report, tutorial review fixes (#15) (0 files)
+  - M4 part 6: M4 report, tutorial review fixes
 - **03:45** `802a1dc` M4 final: M4 report (9 files)
   - docs/dev/m4-report.md, the HTML version (theme tokens, light and dark, inline SVG diagram) and the standalone version, with the final screenshots in docs/dev/m4/final/. CI quick tier, UI scripts in tiers A and B, the package and its clean start test, the explainer, names, R1 and the open items with owners.
 - **03:34** `a81c05c` M4 guide: review fixes (28 files)
   - Tutorial engine and card: - "Change a value" steps no longer pass by themselves after an automatic advance: the facts carry the params of every step of the lesson, and the engine takes a new baseline when the watched params differ. - Back goes to the nearest earlier step whose skip_if does not hold. - A place saved by another lesson version starts the lesson again. - Resume uses the template of th
+- **04:11** `8af027c` Merge M4 part 5: contour casing, guided tutorial, M4 final fixes (#14) (0 files)
+  - M4 part 5: contour casing, guided tutorial, M4 final fixes
 - **03:07** `d917b9c` M4 viewport layers: contour casing, review fixes (14 files)
   - Review finding (important): v2_dh_coarse read the height 5 times for each fragment (5 page-table reads, 20 texel loads, more for pages that are not resident). Review finding (medium): on Island and Coast, zoomed out, the casing made a dotted light rim along the shoreline and on the shelf contours under the sea. overlay.wgsl: v2_dh_coarse and the ratio gate are removed. A new gate by zoom replaces 
 - **02:07** `8291f06` M4 final: approve the M4 tutorial and generate name rows (1 files)
@@ -169,6 +213,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - cargo fmt --check failed after a575a88 and 400f795. rustfmt only; no code change.
 - **00:46** `a575a88` M4 guide: guided tutorial with 3 lessons (43 files)
   - Part C of docs/dev/m4/guide-and-import-design.md: a step-by-step tutorial inside the app (user request: "a guided step by step tutorial within the app"). - terrane-app-core::tutorial: lesson files with validation (counts, ASD-STE100 limits, node types, parameters, templates, layers, display modes, actions, button arguments), conditions checked against the state at the start of each step, the step 
+- **01:11** `4cbf9c4` Merge M4 part 4: skirt removal, devlog, M4 final checks (#13) (0 files)
+  - M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks
 
 ### 2026-12-23
 
@@ -204,8 +250,12 @@ What was built and when. This file is generated from the git history by `tools/d
   - X1 gap: the Output preset of plan 5.1 was missing. Layout 'Tempestarium' of basic.output writes tempestarium-height.png and the two settings files in a build, from a CPU-only evaluation of Height on the whole world at 2000 px; the warnings become Build notices. The sea level / latitude lookup, evaluation region and file writer moved to terrane_core::build::export_tempestarium and the CLI command u
 - **21:15** `fe3c2c0` M4 guide: Import heightmap command and Refine chips (30 files)
   - Part A and B of docs/dev/m4/guide-and-import-design.md. - File > Import heightmap... (Ctrl+Shift+I), the Welcome button and file drops open the in-app browser "Import heightmap" and read the file's facts on the IO pool (terrane-pack-import::probe). On an empty document (or by choice in the ask sheet) a starter document is made: Import, Palette Map and two Outputs in frames, world size and height r
+- **22:12** `4bd9884` Merge M4 viewport layers: proof sheet and README (#12) (0 files)
+  - M4 viewport layers: proof sheet and README
 - **21:11** `8cdacc0` M4 viewport layers: proof sheet and README (2 files)
   - overview.png: three templates in colour and 3D, each layer switched, the Layers pop-over (tier B, lavapipe). README: use, golden changes, names, preview time, test results, limits.
+- **22:11** `7119b95` Merge M4 part 3: neutral grey base mesh, viewport layers review fixes (#11) (0 files)
+  - M4 part 3: neutral grey base mesh, viewport layers review fixes
 - **21:09** `78dcb43` M4: neutral grey base mesh, review fixes (chip row of 8a4edac) (48 files)
   - 8a4edac (viewport layers review fixes) was committed while 1651a12 was being made; it adds the "No color for this height" chip, which the UI goldens of 1651a12 (blessed from clean 8ba1532) did not show. The viewport_presets_golden and water_view goldens, tiers A and B, are re-blessed from a clean worktree of 1651a12. Against 1651a12's goldens only rows 0-39 (the chip row) change; every other pixel
 - **21:01** `1651a12` M4: neutral grey base mesh, review fixes (86 files)
@@ -222,6 +272,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Terrain without colour (no colour Output paired with the height, or the Color layer off; Lit, Albedo, Flat 2D) is drawn in a neutral grey instead of the brown-tan [0.30, 0.27, 0.22]. One constant, terrane_view::renderer::NEUTRAL_BASE_ALBEDO = [0.3; 3], is the default of ViewSettings::albedo, which every viewport path reads (GPU, software mode, kittest/offscreen host). It is terrane_light::bake::DE
 - **20:14** `b93661b` M4 gaps: real GPU speed-ups replace the 2.10 estimates (Q1b) (5 files)
   - Plan 2.10 table, README and docs/perf/final now quote the measured 4096 px speed-ups of the user's gpu bench report (GTX 1060 / AMD iGPU); check_numbers.py checks all three against docs/dev/m4/gpu-real/report.md.
+- **21:04** `1eb6714` Merge M4 part 2 (#10) (0 files)
+  - M4 part 2: template open fix, colour on the 3D view, verification fixes
 - **19:34** `0e9f6ed` M4: the user approved the visual changes and the new names (1 files)
 - **19:34** `fb4436d` M4: the user approved all new M4 names (1 files)
 - **18:59** `b5dfd05` M4 verify crosspack: remove the unused CliError::NotYet (1 files)
@@ -256,6 +308,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Tempestarium (X1): the width to type is the longer side of the world (the image is the square around a non-square world; a tall world typed half its width). Non-finite --sea-level/--latitude are refused instead of writing NaN values. USD scene (HL25): the colour texture file name replaces @ like the asset path, so the reference names the written file. New tests/verify_exports.rs: an independent Te
 - **16:16** `32a22a7` M4 verify docs: explainer known limits use the measured Q1b figures (1 files)
   - The explainer still quoted the M3 estimate error (2 to 25 times too low) and said the Mountain Range runs out of memory at 4,096 px. Q1b measured 0.34-3.0x after the cost update, a 1.5-4x low peak-memory estimate, and a finished 4K Mountain Range build at 8.8 GiB (OOM at 8K). New test known_limits_carry_the_measured_m4_figures.
+- **17:16** `f2aa12e` Merge M4: Proof and delivery, first part (#9) (0 files)
+  - M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)
 - **15:57** `f0b2c5e` M4 verify numbers: mark the GPU benchmark duration as an estimate (1 files)
   - README gave 5-15 minutes for terrane gpu bench without a measurement; the real-GPU report records no duration.
 - **15:57** `97b877a` M4 verify numbers: README memory range includes the 16K light peak (1 files)
