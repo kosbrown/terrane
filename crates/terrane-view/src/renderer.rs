@@ -1920,7 +1920,8 @@ impl ViewRenderer {
                 }
                 _ => Vec::new(),
             };
-            if let (Some(ranges), Some(map)) = (&self.ranges, globe) {
+            // The sea shell is the Water layer of the Globe view.
+            if let (Some(ranges), Some(map), true) = (&self.ranges, globe, s.display.water) {
                 sea_nodes =
                     crate::globe_sea::below_sea(ranges, layout.max_level(), &instances, map.sea_m);
             }

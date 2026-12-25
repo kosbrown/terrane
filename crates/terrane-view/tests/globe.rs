@@ -74,8 +74,18 @@ fn camera(projection: Projection, lon_deg: f64, lat_deg: f64) -> GlobeCamera {
 }
 
 fn render_globe(g: &Gpu, r: &mut ViewRenderer, cam: &GlobeCamera, name: &str) -> Vec<u8> {
+    render_globe_with(g, r, cam, &settings(), name)
+}
+
+fn render_globe_with(
+    g: &Gpu,
+    r: &mut ViewRenderer,
+    cam: &GlobeCamera,
+    s: &ViewSettings,
+    name: &str,
+) -> Vec<u8> {
     let t = OffscreenTarget::new(&g.device, FORMAT, SIZE);
-    r.render_globe(cam, &settings(), &t.view, t.size);
+    r.render_globe(cam, s, &t.view, t.size);
     let px = t.read_rgba8(&g.device, &g.queue).expect("readback");
     if let Ok(dir) = std::env::var("TERRANE_GLOBE_SHOTS") {
         let _ = std::fs::create_dir_all(&dir);
@@ -220,6 +230,35 @@ fn colour_pages_keep_their_place_on_the_globe() {
     );
     assert!(red_minus_blue(&west) > 0.0, "the west hemisphere is red");
     assert!(red_minus_blue(&east) < 0.0, "the east hemisphere is blue");
+}
+
+#[test]
+fn the_sea_shell_is_the_water_layer() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    let mut dry = settings();
+    dry.display.water = false;
+    let centre = |px: &[u8]| pixel(px, SIZE[0] / 2, SIZE[1] / 2);
+    // Longitude 30 on the equator is land (about +500 m), longitude -30 is sea (about -700 m).
+    for (lon, sea) in [(30.0, false), (-30.0, true)] {
+        let cam = camera(Projection::Orthographic, lon, 0.0);
+        let wet = render_globe(&g, &mut r, &cam, &format!("sea_on_{lon}"));
+        assert!(r.globe_stats().expect("stats").sea_nodes > 0);
+        let without = render_globe_with(&g, &mut r, &cam, &dry, &format!("sea_off_{lon}"));
+        assert_eq!(r.globe_stats().expect("stats").sea_nodes, 0, "Water off");
+        assert!(wet != without, "lon {lon}: the sea changes the image");
+        assert_eq!(
+            centre(&wet) != centre(&without),
+            sea,
+            "lon {lon}: the centre pixel {:?} / {:?}",
+            centre(&wet),
+            centre(&without)
+        );
+        if sea {
+            let [red, _, blue, _] = centre(&wet);
+            assert!(blue > red, "the sea is blue: {:?}", centre(&wet));
+        }
+    }
 }
 
 #[test]
