@@ -269,7 +269,7 @@ theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
    Body: "Inputs are on the left side of a node." / "Outputs are on the right side." / "A wire takes data from an output to an input." / "Data goes from left to right."
    T `{"node_type": "landform.landform", "port": "in:base"}`; L "Base, on the left side of the Landform node."; D `manual`.
 3. `kinds`, "Kinds of data".
-   Body: "The color and shape of a port show its kind of data." / "Put the pointer on a port to see its kind." / "The list at the bottom left of the graph shows each kind."
+   Body: "The color and shape of a port show its kind of data." / "Put the pointer on a port to see its kind." / "The list at the bottom left of the graph shows the main kinds."
    T `{"pane": "editor"}`; L "The graph, below the 3D view."; D `manual`.
    (Kinds, as the hint card and the Node guide say them: Height, heights in metres; Mask, a value
    from 0 to 1, white is 1 and black is 0; Scalar, one number; Vector, a direction; Color; Path,
@@ -411,8 +411,9 @@ Made by a pure function `guide::pages::page(spec, chains, docs) -> GuidePage` in
    GUIDE writes tips for the 15 nodes of lessons 4 and 5 and of the chains table head; the other
    nodes get tips later.
 
-The list on the left is grouped by pack (it is by category today), with the search of today
-(label, category, type id, tags).
+The list on the left has the headings of the Nodes tab ("Wind and snow", in its order), with
+the search of today (label, category, type id, tags). (Review: grouped by pack it showed pack ids
+such as "aeolian", which the sidebar does not use.)
 
 ### D.3 Ways to open it
 

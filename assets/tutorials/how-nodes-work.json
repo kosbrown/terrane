@@ -45,7 +45,7 @@
       "body": [
         "The color and shape of a port show its kind of data.",
         "Put the pointer on a port to see its kind.",
-        "The list at the bottom left of the graph shows each kind."
+        "The list at the bottom left of the graph shows the main kinds."
       ],
       "target": {"pane": "editor"},
       "look_for": "The graph, below the 3D view.",

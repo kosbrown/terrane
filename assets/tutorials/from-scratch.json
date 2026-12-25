@@ -230,8 +230,8 @@
         "Below Mode in the inspector, click Natural mode.",
         "Natural mode colors rock, soil, plants, sand and snow."
       ],
-      "target": {"node_type": "color.palette_map", "port": "in:flow"},
-      "look_for": "Flow, on the left side of the Palette Map node.",
+      "target": {"node_type": "erosion.hydraulic_erosion", "port": "out:flow"},
+      "look_for": "Flow, on the right side of the Hydraulic Erosion node.",
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "erosion.hydraulic_erosion", "port": "flow"}, "to": {"type": "color.palette_map", "port": "flow"}},
         {"kind": "param_is", "type": "color.palette_map", "param": "mode", "value": "natural"}
@@ -260,8 +260,8 @@
         "Drag from Water type of Water Bodies to Water Type of Water Tint.",
         "One output can send data to many inputs."
       ],
-      "target": {"node_type": "color.water_tint", "port": "in:water_depth"},
-      "look_for": "Water Depth, on the left side of the Water Tint node.",
+      "target": {"node_type": "water.water_bodies", "port": "out:water_depth"},
+      "look_for": "Water depth, on the right side of the Water Bodies node.",
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}},
         {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_type"}, "to": {"type": "color.water_tint", "port": "water_type"}}

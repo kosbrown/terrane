@@ -117,7 +117,8 @@
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 4, "port": "out:height"}, "to": {"node": 4, "uv": [0.5, 1.7]}, "steps": 8}}
@@ -138,7 +139,8 @@
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
@@ -150,7 +152,8 @@
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 3, "port": "out:flow"}, "to": {"node": 6, "port": "in:flow"}, "steps": 8}}
@@ -170,7 +173,8 @@
 {"caption": "17. Water Tint from the Palette Map color", "seconds": 2}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 6, "port": "out:color"}, "to": {"node": 6, "uv": [0.5, 1.7]}, "steps": 8}}
@@ -182,13 +186,15 @@
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:water_depth"}, "to": {"node": 7, "port": "in:water_depth"}, "steps": 8}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:water_type"}, "to": {"node": 7, "port": "in:water_type"}, "steps": 8}}
@@ -196,7 +202,8 @@
 {"caption": "19. Output for the height", "seconds": 2}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 5, "port": "out:height"}, "to": {"node": 5, "uv": [0.5, 1.7]}, "steps": 8}}
@@ -208,7 +215,8 @@
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"drag": {"from": {"node": 7, "port": "out:color"}, "to": {"node": 7, "uv": [0.5, 1.7]}, "steps": 8}}
@@ -224,7 +232,8 @@
 {"caption": "21. View the height Output", "seconds": 2}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
-{"click": {"pane": "editor", "uv": [0.97, 0.94]}, "comment": "an empty place: the graph takes the keys"}
+{"action": "graph.select", "args": {"nodes": []}, "comment": "nothing selected, as after a click on an empty place: F frames the whole graph and no Add next chips show"}
+{"scroll": {"at": {"pane": "editor", "uv": [0.97, 0.94]}, "delta": [0, 0]}, "comment": "the pointer on the graph, so F frames it (a click there can hit an Add next chip)"}
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"click": {"node": 8, "uv": [0.5, 0.06]}, "count": 2}
