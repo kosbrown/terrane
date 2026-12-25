@@ -49,6 +49,7 @@
 {"wait": {"frames": 5}}
 {"action": "file.save_to", "args": {"path": "${out}/globe.terrane"}}
 {"wait": {"until": {"state": "/doc/dirty", "eq": false}}, "timeout": 30}
+{"wait": {"until": {"state": "/title", "eq": "globe - Terrane"}}, "timeout": 30, "comment": "the save is done (it runs on a worker; the document was not dirty before it)"}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
 {"wait": {"frames": 3}}
