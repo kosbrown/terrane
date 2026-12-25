@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **20:53** `8664cda` Layout L4: re-bless the viewport pane goldens (54 files)
+  - The viewport pane goldens now show the toolbar strip and the round camera gizmo in place of the chips and the 3 x 4 compass. A pixel comparison with the old goldens shows no change outside the strip and the gizmo: the terrain images are the same. Goldens: viewport_presets (24 per tier), viewport_topographic (2 per tier), water_view (2 per tier) and new_template viewport_top, tiers A and B.
 - **20:33** `9145dac` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
   - The loose viewport chips become one 40 pt toolbar strip at the top of the viewport (inset 8 pt, the viewport_bar fill): the viewed or pinned node, a separator, the display mode menu button ("Lit": it opens the Display mode menu with the nine modes), Layers, the "No color for this height" warning, Sun (the Sun section of the View tab), the computing and tiles badges; on the right Ortho / Persp, Fra
 - **19:21** `a4b07c8` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
