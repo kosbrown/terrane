@@ -624,7 +624,14 @@ pub fn shared_view_tab_ui_with(
         info.water_note = Some(w.to_string());
     }
     let mut v = s.view;
-    if !view_tab_ui_with(ui, &mut v, &info) {
+    // The tab is taller than a short window (the Globe section is last), so it scrolls like the
+    // Node tab of the inspector.
+    let changed = egui::ScrollArea::vertical()
+        .id_salt("inspector-view-tab")
+        .auto_shrink([false, false])
+        .show(ui, |ui| view_tab_ui_with(ui, &mut v, &info))
+        .inner;
+    if !changed {
         return false;
     }
     s.view = v;
@@ -1075,6 +1082,54 @@ mod tests {
             ..LayersInfo::default()
         };
         assert!(draw(&two));
+    }
+
+    #[test]
+    fn the_view_tab_scrolls_to_the_globe_section_in_a_short_window() {
+        use egui::{Event, Modifiers, MouseWheelUnit, RawInput, Rect, pos2, vec2};
+        let ctx = egui::Context::default();
+        let mut ext = Extensions::new();
+        ext.insert(crate::ViewState::default());
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 400.0));
+        let auto_top = |events: Vec<Event>, ext: &mut Extensions| {
+            let raw = RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                shared_view_tab_ui(ui, ext);
+            });
+            terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+                .by_label("Auto")
+                .expect("Auto")
+                .rect
+                .top()
+        };
+        let before = auto_top(vec![], &mut ext);
+        assert!(
+            before > screen.bottom(),
+            "the Globe section starts below the window"
+        );
+        let wheel = vec![
+            Event::PointerMoved(screen.center()),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -3000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ];
+        auto_top(wheel, &mut ext);
+        let mut after = before;
+        for _ in 0..30 {
+            after = auto_top(vec![], &mut ext);
+        }
+        assert!(
+            after < screen.bottom(),
+            "Auto is in the window after a scroll: {after}"
+        );
     }
 
     #[test]
