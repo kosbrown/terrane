@@ -40,6 +40,7 @@ use crate::action::Action;
 use crate::ctx::{DEVICE_LOST_MESSAGE, GpuHandles, HostInfo, HostRequests};
 use crate::file_browser::{BrowserOutcome, FileBrowser, FileChoice};
 use crate::keymap::{KeyContext, Keymap};
+use crate::layout::{self, LibraryShown};
 use crate::panel::{AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot};
 use crate::state::prefs::UiPrefs;
 use crate::state::{AppState, FileRequest};
@@ -168,6 +169,8 @@ pub struct AppCore {
     typing_last_frame: bool,
     /// Whether a text field had focus at the end of the last frame (see `typing_last_frame`).
     text_field_last_frame: bool,
+    /// What the properties panel showed when its extra width was measured (selection, tab).
+    grow_key: Option<(Option<terrane_core::graph::NodeId>, &'static str)>,
 }
 
 impl AppCore {
@@ -210,6 +213,7 @@ impl AppCore {
             virtual_clock: None,
             typing_last_frame: false,
             text_field_last_frame: false,
+            grow_key: None,
         }
         .with_panel_list()
     }
@@ -231,7 +235,7 @@ impl AppCore {
     /// prefs change or [`AppCore::with_state`] brings new prefs.
     pub fn set_theme(&mut self, settings: ThemeSettings) {
         self.theme = settings;
-        self.synced_look = Some(self.app.prefs.ui.clone());
+        self.synced_look = Some(self.app.prefs.ui.appearance());
     }
 
     pub fn theme(&self) -> ThemeSettings {
@@ -371,20 +375,17 @@ impl AppCore {
                 .fill(fill)
                 .inner_margin(Margin::symmetric(8, 4))
         };
-        let side = |m: i8| {
-            Frame::new()
-                .fill(t.panel)
-                .inner_margin(Margin::same(m))
-                .stroke(Stroke::new(metrics::BORDER, t.separator))
-        };
 
         let r = egui::Panel::top("terrane-menubar")
-            .frame(bar(t.panel).inner_margin(Margin::symmetric(8, 2)))
+            .exact_size(layout::MENU_BAR_H)
+            .resizable(false)
+            .frame(bar(t.panel).inner_margin(Margin::symmetric(8, 0)))
             .show_separator_line(false)
             .show(ui, |ui| self.slot_ui(ui, Slot::MenuBar, gpu, false));
         register_pane(&ctx, Slot::MenuBar, r.response.rect);
         let r = egui::Panel::top("terrane-toolbar")
-            .exact_size(44.0)
+            .exact_size(layout::TOOLBAR_H)
+            .resizable(false)
             .frame(bar(t.panel).stroke(Stroke::new(metrics::BORDER, t.separator)))
             .show(ui, |ui| self.slot_ui(ui, Slot::Toolbar, gpu, false));
         register_pane(&ctx, Slot::Toolbar, r.response.rect);
@@ -399,51 +400,253 @@ impl AppCore {
                 });
         }
         let r = egui::Panel::bottom("terrane-statusbar")
-            .exact_size(26.0)
-            .frame(bar(t.window).stroke(Stroke::new(metrics::BORDER, t.separator)))
+            .exact_size(layout::STATUS_BAR_H)
+            .resizable(false)
+            .frame(
+                bar(t.window)
+                    .inner_margin(Margin::symmetric(8, 2))
+                    .stroke(Stroke::new(metrics::BORDER, t.separator)),
+            )
             .show(ui, |ui| self.slot_ui(ui, Slot::StatusBar, gpu, false));
         register_pane(&ctx, Slot::StatusBar, r.response.rect);
-        if self.app.ui.sidebar_visible {
-            let r = egui::Panel::left("terrane-sidebar")
-                .default_size(240.0)
-                .size_range(200.0..=360.0)
-                .frame(side(10))
-                .show(ui, |ui| self.slot_ui(ui, Slot::Sidebar, gpu, true));
-            register_pane(&ctx, Slot::Sidebar, r.response.rect);
-        }
-        if self.app.ui.inspector_visible {
-            let r = egui::Panel::right("terrane-inspector")
-                .default_size(300.0)
-                .size_range(260.0..=420.0)
-                .frame(side(12))
-                .show(ui, |ui| self.slot_ui(ui, Slot::Inspector, gpu, true));
-            register_pane(&ctx, Slot::Inspector, r.response.rect);
-        }
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(t.canvas))
-            .show(ui, |ui| {
-                let h = ui.available_height();
-                let r = egui::Panel::bottom("terrane-editor")
-                    .default_size((h * 0.42).max(160.0))
-                    .size_range(120.0..=(h - 120.0).max(121.0))
-                    .frame(
-                        Frame::new()
-                            .fill(t.canvas)
-                            .stroke(Stroke::new(metrics::BORDER, t.separator)),
-                    )
-                    .show(ui, |ui| self.slot_ui(ui, Slot::Editor, gpu, true));
-                register_pane(&ctx, Slot::Editor, r.response.rect);
-                let r = egui::CentralPanel::default()
-                    .frame(Frame::new().fill(t.canvas))
-                    .show(ui, |ui| self.slot_ui(ui, Slot::Viewport, gpu, false));
-                register_pane(&ctx, Slot::Viewport, r.response.rect);
-            });
+        self.panels_ui(ui, gpu);
 
         self.file_dialog(&ctx);
         self.end_frame_a1(&ctx);
         let _ = self.toasts.show(&ctx, 34.0);
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
         self.text_field_last_frame = ctx.text_edit_focused();
+    }
+
+    /// The library (or its rail), the properties panel and the centre (viewport above the
+    /// graph) by the plan of [`PanelLayout::plan`], with the edges the user drags.
+    fn panels_ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
+        let ctx = ui.ctx().clone();
+        let t = tokens(&ctx);
+        let side = |m: i8| {
+            Frame::new()
+                .fill(t.panel)
+                .inner_margin(Margin::same(m))
+                .stroke(Stroke::new(metrics::BORDER, t.separator))
+        };
+        let area = ui.available_rect_before_wrap();
+        // the properties panel grows for content that does not fit until the content changes
+        let key = (self.app.selection.primary(), self.app.ui.inspector_tab);
+        if self.grow_key != Some(key) {
+            self.grow_key = Some(key);
+            self.app.ui.layout.properties_grow = 0.0;
+        }
+        let ui_state = &self.app.ui;
+        // a library action (Ctrl+F, Add node) while the library cannot show opens it
+        if ui_state.layout.fit.library_forced
+            && !ui_state.pane_shown("sidebar")
+            && self.app.has_panel_actions(PanelId("sidebar"))
+        {
+            self.app.ui.layout.library_sheet = true;
+        }
+        let ui_state = &self.app.ui;
+        let plan = ui_state.layout.plan(
+            ui_state.sidebar_visible,
+            ui_state.inspector_visible,
+            area.width(),
+            area.height(),
+        );
+        if !plan.library_forced {
+            self.app.ui.layout.library_sheet = false;
+        }
+        self.app.ui.layout.fit = plan;
+        let mut edges = Vec::new();
+        match plan.library {
+            LibraryShown::Open(w) => {
+                let r = egui::Panel::left("terrane-sidebar")
+                    .resizable(false)
+                    .exact_size(w)
+                    .frame(side(10))
+                    .show(ui, |ui| self.slot_ui(ui, Slot::Sidebar, gpu, true));
+                register_pane(&ctx, Slot::Sidebar, r.response.rect);
+                edges.push(Edge::Library(r.response.rect));
+            }
+            LibraryShown::Rail => {
+                let r = egui::Panel::left("terrane-library-rail")
+                    .resizable(false)
+                    .exact_size(layout::RAIL_W)
+                    .frame(side(0).inner_margin(Margin::symmetric(0, 4)))
+                    .show(ui, |ui| self.rail_ui(ui));
+                register_pane(&ctx, Slot::Sidebar, r.response.rect);
+            }
+            LibraryShown::Hidden => {}
+        }
+        if let Some(w) = plan.properties {
+            let r = egui::Panel::right("terrane-inspector")
+                .resizable(false)
+                .exact_size(w)
+                .frame(side(12))
+                .show(ui, |ui| {
+                    let room = ui.max_rect().width();
+                    self.slot_ui(ui, Slot::Inspector, gpu, true);
+                    ui.min_rect().width() - room
+                });
+            if r.inner > 0.5 {
+                let l = &mut self.app.ui.layout;
+                l.properties_grow += r.inner.ceil();
+                ctx.request_repaint();
+            }
+            let rect = Rect::from_min_size(
+                egui::pos2(area.right() - w, r.response.rect.top()),
+                egui::vec2(w, r.response.rect.height()),
+            );
+            register_pane(&ctx, Slot::Inspector, rect);
+            edges.push(Edge::Properties(rect));
+        }
+        let editor_frame = Frame::new()
+            .fill(t.canvas)
+            .stroke(Stroke::new(metrics::BORDER, t.separator));
+        let centre = egui::CentralPanel::default()
+            .frame(Frame::new().fill(t.canvas))
+            .show(ui, |ui| match (plan.graph, plan.viewport) {
+                (Some(h), true) => {
+                    let r = egui::Panel::bottom("terrane-editor")
+                        .resizable(false)
+                        .exact_size(h)
+                        .frame(editor_frame)
+                        .show(ui, |ui| self.slot_ui(ui, Slot::Editor, gpu, true));
+                    register_pane(&ctx, Slot::Editor, r.response.rect);
+                    edges.push(Edge::Splitter(r.response.rect));
+                    let r = egui::CentralPanel::default()
+                        .frame(Frame::new().fill(t.canvas))
+                        .show(ui, |ui| self.slot_ui(ui, Slot::Viewport, gpu, false));
+                    register_pane(&ctx, Slot::Viewport, r.response.rect);
+                }
+                (Some(_), false) => {
+                    let r = egui::CentralPanel::default()
+                        .frame(editor_frame)
+                        .show(ui, |ui| self.slot_ui(ui, Slot::Editor, gpu, true));
+                    register_pane(&ctx, Slot::Editor, r.response.rect);
+                }
+                (None, _) => {
+                    let r = egui::CentralPanel::default()
+                        .frame(Frame::new().fill(t.canvas))
+                        .show(ui, |ui| self.slot_ui(ui, Slot::Viewport, gpu, false));
+                    register_pane(&ctx, Slot::Viewport, r.response.rect);
+                }
+            });
+        let centre = centre.response.rect;
+        if let Some(w) = plan.sheet {
+            self.library_sheet_ui(&ctx, centre, w, gpu);
+        }
+        for e in edges {
+            self.edge_ui(ui, e, area, centre);
+        }
+    }
+
+    /// The collapsed library: one 44 x 44 pt button for each tab; a click opens the library on
+    /// that tab.
+    fn rail_ui(&mut self, ui: &mut Ui) {
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for (id, icon) in RAIL_TABS {
+                let Some(info) = crate::action::info(id) else {
+                    continue;
+                };
+                if ui
+                    .add(IconButton::new(icon, info.label).size(RAIL_BUTTON))
+                    .clicked()
+                    && let Ok(a) = Action::from_id(id, &Value::Null)
+                {
+                    self.app.queue(a);
+                }
+            }
+        });
+    }
+
+    /// The library as a sheet over the left of the centre, with a shadow (the window is too
+    /// narrow for it as a panel).
+    fn library_sheet_ui(&mut self, ctx: &egui::Context, centre: Rect, w: f32, gpu: &GpuHandles) {
+        let t = tokens(ctx);
+        let rect = Rect::from_min_size(centre.min, egui::vec2(w, centre.height()));
+        let frame = Frame::new()
+            .fill(t.panel)
+            .inner_margin(Margin::same(10))
+            .stroke(Stroke::new(metrics::BORDER, t.separator))
+            .shadow(egui::Shadow {
+                offset: [0, metrics::SHADOW_Y],
+                blur: metrics::SHADOW_BLUR,
+                spread: 0,
+                color: Color32::from_black_alpha(metrics::SHADOW_ALPHA),
+            });
+        egui::Area::new(egui::Id::unique("terrane-library-sheet"))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    let inner = rect.shrink(10.0);
+                    ui.set_min_size(inner.size());
+                    ui.set_max_size(inner.size());
+                    self.slot_ui(ui, Slot::Sidebar, gpu, true);
+                });
+            });
+        register_pane(ctx, Slot::Sidebar, rect);
+    }
+
+    /// One edge the user drags: the library's right edge, the properties panel's left edge or
+    /// the splitter above the graph. A 12 pt band; a double click on the splitter gives the
+    /// graph its default height. The new size is saved when the drag ends. Edges are not
+    /// HitRegistry targets; the View menu and Ctrl+Alt keys are their keyboard path.
+    fn edge_ui(&mut self, ui: &mut Ui, edge: Edge, area: Rect, centre: Rect) {
+        let half = layout::EDGE_BAND * 0.5;
+        let (band, id, cursor) = match edge {
+            Edge::Library(r) => (
+                Rect::from_x_y_ranges(r.right() - half..=r.right() + half, r.y_range()),
+                "terrane-edge-library",
+                egui::CursorIcon::ResizeHorizontal,
+            ),
+            Edge::Properties(r) => (
+                Rect::from_x_y_ranges(r.left() - half..=r.left() + half, r.y_range()),
+                "terrane-edge-properties",
+                egui::CursorIcon::ResizeHorizontal,
+            ),
+            Edge::Splitter(r) => (
+                Rect::from_x_y_ranges(r.x_range(), r.top() - half..=r.top() + half),
+                "terrane-splitter",
+                egui::CursorIcon::ResizeVertical,
+            ),
+        };
+        let resp = ui.interact(band, egui::Id::unique(id), Sense::click_and_drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        let layout = &mut self.app.ui.layout;
+        if resp.dragged()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            match edge {
+                Edge::Library(_) => layout.set_library_w(p.x - area.left()),
+                Edge::Properties(_) => {
+                    layout.properties_grow = 0.0;
+                    layout.set_properties_w(area.right() - p.x)
+                }
+                Edge::Splitter(_) => layout.set_graph_h(centre.bottom() - p.y, centre.height()),
+            }
+        }
+        if let Edge::Splitter(r) = edge {
+            if resp.double_clicked() {
+                layout.graph_frac = None;
+            }
+            let t = tokens(ui.ctx());
+            let (w, h) = layout::SPLITTER_HANDLE;
+            let handle =
+                Rect::from_center_size(egui::pos2(r.center().x, r.top()), egui::vec2(w, h));
+            let fill = if resp.hovered() || resp.dragged() {
+                t.accent
+            } else {
+                t.control_border
+            };
+            ui.painter()
+                .rect_filled(handle, CornerRadius::same(3), fill);
+        }
+        if resp.drag_stopped() || resp.double_clicked() {
+            crate::dispatch::save_prefs(&mut self.app);
+        }
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -641,9 +844,11 @@ impl AppCore {
         }
         // the appearance prefs (loaded at start-up, with the command line's `--theme` and
         // `--ui-scale` put in by the host, then changed by the keys and Settings) drive the theme
-        if self.synced_look.as_ref() != Some(&self.app.prefs.ui) {
-            self.theme = self.app.prefs.ui.apply_to(self.theme);
-            self.synced_look = Some(self.app.prefs.ui.clone());
+        // (the saved layout in the same prefs does not count)
+        let look = self.app.prefs.ui.appearance();
+        if self.synced_look.as_ref() != Some(&look) {
+            self.theme = look.apply_to(self.theme);
+            self.synced_look = Some(look);
         }
         let tab = self.app.ui.editor_tab;
         if self.synced_tab.is_some_and(|old| old != tab) {
@@ -744,6 +949,25 @@ impl AppCore {
         }
     }
 }
+
+/// An edge of the layout that the user drags (the rectangle of its panel).
+#[derive(Clone, Copy, Debug)]
+enum Edge {
+    Library(Rect),
+    Properties(Rect),
+    Splitter(Rect),
+}
+
+/// The buttons of the library rail: the sidebar tabs.
+const RAIL_TABS: [(&str, Icon); 4] = [
+    ("window.nodes", Icon::Box),
+    ("window.templates", Icon::Grid),
+    ("window.colors", Icon::Palette),
+    ("window.outline", Icon::Tree),
+];
+
+/// Edge length of a rail button (the HIG target).
+const RAIL_BUTTON: f32 = 44.0;
 
 /// Register a slot's rectangle as a pane.
 fn register_pane(ctx: &egui::Context, slot: Slot, rect: Rect) {
@@ -1145,14 +1369,16 @@ mod tests {
             pane(Slot::StatusBar),
         );
         assert!(menu.bottom() <= tool.top() + 1.0);
+        assert!((menu.height() - 28.0).abs() < 1.0, "{menu:?}");
         assert!((tool.height() - 44.0).abs() < 1.0, "{tool:?}");
         assert!(tool.bottom() <= side.top() + 1.0);
         assert!(side.right() <= view.left() + 1.0 && view.right() <= insp.left() + 1.0);
         assert!(view.bottom() <= edit.top() + 1.0);
         assert!(edit.bottom() <= status.top() + 1.0);
-        assert!((side.width() - 240.0).abs() < 2.0, "{side:?}");
-        assert!((insp.width() - 300.0).abs() < 2.0, "{insp:?}");
-        assert!(status.bottom() >= 999.0);
+        assert!((side.width() - 256.0).abs() < 2.0, "{side:?}");
+        assert!((insp.width() - 320.0).abs() < 2.0, "{insp:?}");
+        assert!((status.height() - 24.0).abs() < 0.5, "{status:?}");
+        assert!((status.bottom() - 1000.0).abs() < 0.5, "{status:?}");
         for label in [
             "File", "Help", "Node", "Navigate", "Build", "Graph", "Stack", "Nodes", "Node",
         ] {
@@ -1182,6 +1408,283 @@ mod tests {
         assert_eq!(core.window_title(), "Untitled - Terrane");
         core.set_document_name("island-01.terrane");
         assert_eq!(core.window_title(), "island-01.terrane - Terrane");
+    }
+
+    /// The pane rects of the last frame: (sidebar, viewport, editor, inspector), each `None`
+    /// when the pane does not show.
+    fn panes(ctx: &egui::Context) -> [Option<Rect>; 4] {
+        let reg = HitRegistry::frame(ctx);
+        let pane = |s: Slot| reg.pane(s.pane()).map(|e| e.rect);
+        [
+            pane(Slot::Sidebar),
+            pane(Slot::Viewport),
+            pane(Slot::Editor),
+            pane(Slot::Inspector),
+        ]
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.5
+    }
+
+    /// Spec 2.1: the default sizes at 1920 x 1080, 1600 x 1000 (the script window) and
+    /// 1280 x 800; every target at least 24 pt.
+    #[test]
+    fn default_layout_sizes_at_three_window_sizes() {
+        // (window, library, properties, graph, viewport w x h)
+        for (w, h, lib, props, graph, vw, vh) in [
+            (1920.0, 1080.0, 256.0, 320.0, 392.0, 1344.0, 592.0),
+            (1600.0, 1000.0, 256.0, 320.0, 360.0, 1024.0, 544.0),
+            (1280.0, 800.0, 240.0, 280.0, 280.0, 760.0, 424.0),
+        ] {
+            let ctx = egui::Context::default();
+            let mut core = AppCore::shell(HostInfo::default());
+            let gpu = GpuHandles::none();
+            for _ in 0..3 {
+                let _ = step(&ctx, input(w, h), &mut core, &gpu);
+            }
+            let [side, view, edit, insp] = panes(&ctx).map(Option::unwrap);
+            assert!(near(side.width(), lib), "{w}: {side:?}");
+            assert!(near(insp.width(), props), "{w}: {insp:?}");
+            assert!(near(edit.height(), graph), "{w}: {edit:?}");
+            assert!(
+                near(view.width(), vw) && near(view.height(), vh),
+                "{w}: {view:?}"
+            );
+            assert!(near(view.top(), 72.0), "{w}: {view:?}");
+            let reg = HitRegistry::frame(&ctx);
+            assert!(
+                reg.undersized_targets().is_empty(),
+                "{w}: {:?}",
+                reg.undersized_targets()
+            );
+            assert!(!core.app().ui.layout.fit.library_forced);
+        }
+    }
+
+    /// The panel keys: the library rail (48 pt, a button per tab), hidden properties and graph,
+    /// maximize and restore, Reset layout; F6 skips the panes that do not show.
+    #[test]
+    fn panel_keys_collapse_hide_maximize_and_reset() {
+        let ctx = egui::Context::default();
+        let mut core = AppCore::shell(HostInfo::default());
+        let gpu = GpuHandles::none();
+        let run = |core: &mut AppCore, id: &str| {
+            core.app_mut().queue_id(id);
+            for _ in 0..2 {
+                let _ = frame(&ctx, core, &gpu);
+            }
+        };
+        let _ = frame(&ctx, &mut core, &gpu);
+        run(&mut core, "view.sidebar");
+        let [side, view, ..] = panes(&ctx);
+        let side = side.expect("rail");
+        assert!(near(side.width(), 48.0), "{side:?}");
+        let reg = HitRegistry::frame(&ctx);
+        for label in ["Nodes", "Templates", "Colors", "Outline"] {
+            let e = reg.by_label(label).expect(label);
+            assert_eq!(e.role, HitRole::Button, "{label}");
+            assert!(e.rect.width() >= 44.0 && e.rect.height() >= 44.0, "{label}");
+        }
+        assert!(near(view.unwrap().left(), 48.0), "{view:?} {side:?}");
+        // a rail button opens the library on its tab
+        core.app_mut()
+            .queue(Action::from_id("window.colors", &Value::Null).unwrap());
+        for _ in 0..2 {
+            let _ = frame(&ctx, &mut core, &gpu);
+        }
+        assert!(core.app().ui.sidebar_visible);
+        assert_eq!(core.app().ui.sidebar_tab, "colors");
+        run(&mut core, "view.inspector");
+        run(&mut core, "view.graph_panel");
+        let [_, view, edit, insp] = panes(&ctx);
+        assert_eq!((edit, insp), (None, None));
+        let view = view.unwrap();
+        assert!(
+            near(view.right(), 1600.0) && near(view.height(), 904.0),
+            "{view:?}"
+        );
+        // F6 skips the hidden graph and properties: sidebar, viewport, sidebar
+        core.app_mut().ui.pane = 0;
+        run(&mut core, "view.next_pane");
+        assert_eq!(core.app().ui.pane_name(), "viewport");
+        run(&mut core, "view.next_pane");
+        assert_eq!(core.app().ui.pane_name(), "sidebar");
+        run(&mut core, "view.graph_panel");
+        run(&mut core, "view.maximize_graph");
+        let [_, view, edit, _] = panes(&ctx);
+        assert_eq!(view, None);
+        assert!(near(edit.unwrap().height(), 904.0));
+        run(&mut core, "view.maximize_graph");
+        let [_, _, edit, _] = panes(&ctx);
+        assert!(near(edit.unwrap().height(), 360.0));
+        run(&mut core, "view.maximize_viewport");
+        assert_eq!(panes(&ctx)[2], None);
+        run(&mut core, "view.reset_layout");
+        let [side, view, edit, insp] = panes(&ctx).map(Option::unwrap);
+        assert!(near(side.width(), 256.0) && near(insp.width(), 320.0));
+        assert!(near(edit.height(), 360.0) && near(view.height(), 544.0));
+        let k = core.keymap();
+        for (id, key) in [
+            ("view.graph_panel", "Ctrl+Alt+G"),
+            ("view.maximize_viewport", "Ctrl+Alt+V"),
+            ("view.maximize_graph", "Ctrl+Alt+E"),
+            ("view.minimap", "Ctrl+Alt+M"),
+            ("view.reset_layout", "Ctrl+Alt+0"),
+        ] {
+            assert_eq!(k.shortcut_text(id).as_deref(), Some(key), "{id}");
+        }
+    }
+
+    /// A narrow window (UI scale 2 makes 1100 px 550 pt): the library goes to the rail, then
+    /// hides; opening it again shows it as a sheet over the viewport; F6 reaches it.
+    #[test]
+    fn narrow_window_rules_and_the_library_sheet() {
+        let ctx = egui::Context::default();
+        let mut core = AppCore::shell(HostInfo::default());
+        let gpu = GpuHandles::none();
+        let go = |core: &mut AppCore, w: f32| {
+            for _ in 0..2 {
+                let _ = step(&ctx, input(w, 700.0), core, &gpu);
+            }
+        };
+        go(&mut core, 900.0);
+        let [side, view, _, insp] = panes(&ctx);
+        assert!(near(side.unwrap().width(), 48.0));
+        assert!(near(insp.unwrap().width(), 280.0));
+        assert!(view.unwrap().width() >= 480.0);
+        go(&mut core, 760.0);
+        assert_eq!(panes(&ctx)[0], None);
+        assert!(core.app().ui.sidebar_visible, "the user's choice stays");
+        core.app_mut().queue_id("view.sidebar");
+        go(&mut core, 760.0);
+        let [side, view, ..] = panes(&ctx);
+        let side = side.expect("sheet");
+        assert!(
+            near(side.width(), 240.0) && near(side.left(), 0.0),
+            "{side:?}"
+        );
+        assert!(
+            near(view.unwrap().left(), 0.0),
+            "the sheet lies over the viewport"
+        );
+        assert!(core.app().ui.pane_shown("sidebar"));
+        // a wide window: the library is a panel again and the sheet ends
+        go(&mut core, 1600.0);
+        assert!(near(panes(&ctx)[0].unwrap().width(), 256.0));
+        assert!(!core.app().ui.layout.library_sheet);
+    }
+
+    /// Dragging the library edge and the splitter changes the sizes in range; a double click
+    /// on the splitter gives the graph its default height again.
+    #[test]
+    fn edges_resize_and_the_splitter_resets() {
+        let ctx = egui::Context::default();
+        let mut core = AppCore::shell(HostInfo::default());
+        let gpu = GpuHandles::none();
+        let _ = frame(&ctx, &mut core, &gpu);
+        let _ = frame(&ctx, &mut core, &gpu);
+        let drag = |core: &mut AppCore, from: egui::Pos2, to: egui::Pos2| {
+            let press = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mut evs = vec![
+                vec![egui::Event::PointerMoved(from)],
+                vec![press(from, true)],
+            ];
+            for i in 1..=6 {
+                evs.push(vec![egui::Event::PointerMoved(
+                    from + (to - from) * (i as f32 / 6.0),
+                )]);
+            }
+            evs.push(vec![press(to, false)]);
+            evs.push(vec![]);
+            for e in evs {
+                let mut i = input(1600.0, 1000.0);
+                i.events = e;
+                let _ = step(&ctx, i, core, &gpu);
+            }
+        };
+        let [side, _, edit, _] = panes(&ctx).map(Option::unwrap);
+        let at = egui::pos2(side.right(), 500.0);
+        drag(&mut core, at, egui::pos2(330.0, 500.0));
+        assert!(near(panes(&ctx)[0].unwrap().width(), 330.0));
+        drag(
+            &mut core,
+            egui::pos2(330.0, 500.0),
+            egui::pos2(900.0, 500.0),
+        );
+        assert!(near(panes(&ctx)[0].unwrap().width(), 360.0), "max 360");
+        let top = egui::pos2(edit.center().x + 100.0, edit.top());
+        drag(&mut core, top, top - egui::vec2(0.0, 100.0));
+        assert!(near(panes(&ctx)[2].unwrap().height(), 460.0));
+        drag(
+            &mut core,
+            top - egui::vec2(0.0, 100.0),
+            egui::pos2(top.x, 90.0),
+        );
+        assert!(
+            near(panes(&ctx)[2].unwrap().height(), 904.0 - 240.0),
+            "viewport keeps 240"
+        );
+        assert!(core.app().ui.layout.graph_frac.is_some());
+        let split = egui::pos2(top.x, panes(&ctx)[2].unwrap().top());
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                let mut i = input(1600.0, 1000.0);
+                i.events = vec![
+                    egui::Event::PointerMoved(split),
+                    egui::Event::PointerButton {
+                        pos: split,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ];
+                let _ = step(&ctx, i, &mut core, &gpu);
+            }
+        }
+        let _ = frame(&ctx, &mut core, &gpu);
+        assert_eq!(core.app().ui.layout.graph_frac, None);
+        assert!(near(panes(&ctx)[2].unwrap().height(), 360.0));
+    }
+
+    /// The layout is saved in prefs.json and comes back at the next start.
+    #[test]
+    fn the_layout_is_saved_and_comes_back() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let ctx = egui::Context::default();
+        let gpu = GpuHandles::none();
+        let app = AppState::default().with_config_dir(Some(dir.path().to_path_buf()));
+        let mut core = AppCore::shell(HostInfo::default()).with_state(app);
+        let _ = frame(&ctx, &mut core, &gpu);
+        core.app_mut().ui.layout.set_library_w(300.0);
+        core.app_mut().queue_id("view.inspector");
+        core.app_mut().queue_id("view.maximize_graph");
+        for _ in 0..200 {
+            let _ = frame(&ctx, &mut core, &gpu);
+            if core.app().io_jobs.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let text = std::fs::read_to_string(dir.path().join("prefs.json")).expect("saved");
+        let v: Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(v["ui"]["layout"]["library"]["width"], 300.0);
+        assert_eq!(v["ui"]["layout"]["properties"]["visible"], false);
+        assert_eq!(v["ui"]["layout"]["maximized"], "graph");
+        let ctx = egui::Context::default();
+        let app = AppState::default().with_config_dir(Some(dir.path().to_path_buf()));
+        let mut core = AppCore::shell(HostInfo::default()).with_state(app);
+        let _ = frame(&ctx, &mut core, &gpu);
+        let _ = frame(&ctx, &mut core, &gpu);
+        let [side, view, edit, insp] = panes(&ctx);
+        assert!(near(side.unwrap().width(), 300.0));
+        assert_eq!((view, insp), (None, None));
+        assert!(near(edit.unwrap().height(), 904.0));
     }
 
     #[test]
@@ -1270,6 +1773,23 @@ mod tests {
         assert!(dump["hit"].as_array().is_some_and(|a| !a.is_empty()) || dump["hit"].is_object());
         assert_eq!(dump["title"], "Untitled - Terrane");
         assert_eq!(dump["panels"].as_array().unwrap().len(), 8);
+        // the document name in the menu bar, with its unsaved changes
+        assert!(nodes.iter().any(|n| n.label == "Untitled"), "{nodes:?}");
+        core.app_mut()
+            .commit(crate::edits::Transaction::single(
+                crate::edits::Edit::Rename("alpine-valley".into()),
+            ))
+            .expect("rename");
+        for _ in 0..2 {
+            let _ = frame(&ctx, &mut core, &gpu);
+        }
+        let nodes = core.accesskit_nodes();
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.label == "alpine-valley, unsaved changes"),
+            "{nodes:?}"
+        );
     }
 
     #[test]

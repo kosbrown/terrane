@@ -334,6 +334,9 @@ fn grid(g: &mut GraphDoc, n: usize, rows: usize) {
     }
 }
 
+/// Height of the Graph / Stack tab strip at the top of the editor pane (at most).
+const EDITOR_TABS_H: f32 = 48.0;
+
 /// View `node`, put the pointer over the graph and press F (frame all).
 fn view_and_frame_all(ctx: &Context, c: &mut AppCore, out: &Path, node: u64) {
     c.app_mut().viewed = Some(PortRef::new(NodeId(node), "height"));
@@ -383,14 +386,23 @@ fn check_frame_all(n: usize, rows: usize, viewed: u64) -> serde_json::Value {
     let whole: Vec<u64> = hit
         .by_role(terrane_ui_kit::hit::HitRole::Node)
         .into_iter()
+        // a card cut by an edge of the canvas is not whole: its entry is clipped to the
+        // canvas (below the tab strip, inside the pane's left, right and bottom edges)
         .filter(|e| pane.contains_rect(e.rect) && e.rect.width() > 40.0)
+        .filter(|e| {
+            e.rect.top() > pane.top() + EDITOR_TABS_H
+                && e.rect.left() > pane.left() + 2.0
+                && e.rect.right() < pane.right() - 2.0
+                && e.rect.bottom() < pane.bottom() - 2.0
+        })
         .filter_map(|e| e.node)
         .collect();
     assert!(!whole.is_empty());
     for id in &whole {
         assert!(
             titles.contains(id),
-            "{n} nodes: no title entry for node {id}"
+            "{n} nodes: no title entry for node {id}: {:?} in {pane:?}",
+            hit.node(*id).map(|e| e.rect)
         );
     }
     assert_eq!(p["titles"].as_u64().expect("titles") as usize, titles.len());

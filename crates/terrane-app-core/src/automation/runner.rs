@@ -823,7 +823,10 @@ pub fn is_idle(app: &AppState) -> bool {
 /// /selection/{nodes, primary, edges}
 /// /history/{len, can_undo, can_redo, undo_label, redo_label}
 /// /ui/{sidebar_visible, inspector_visible, editor_tab, sidebar_tab, inspector_tab, tool,
-///      move_mode, palette_open, confirm, pane}
+///      move_mode, palette_open, confirm, pane, layout}
+/// /ui/layout/{library, library_width, properties_width, graph_height, graph_visible,
+///      maximized, minimap, sheet, forced, saved}  (sizes of the last frame; `saved` is the
+///      `ui.layout` of the prefs in memory)
 /// /tabs/<slot pane name>      selected panel id per slot
 /// /toasts                     texts of the visible toasts
 /// /preview/{idle, target}
@@ -894,6 +897,7 @@ pub fn state_json(core: &mut AppCore, idle: bool) -> Value {
             "palette_open": app.ui.palette_open,
             "confirm": app.ui.confirm.is_some(),
             "pane": app.ui.pane_name(),
+            "layout": layout_json(app),
         },
         "tabs": tabs,
         "toasts": toasts,
@@ -902,6 +906,30 @@ pub fn state_json(core: &mut AppCore, idle: bool) -> Value {
             "target": app.bridge.last_target().map(|p| format!("{p:?}")),
         },
         "panels": probes,
+    })
+}
+
+/// `/ui/layout`: the panel layout of the last frame and the saved form.
+fn layout_json(app: &crate::state::AppState) -> Value {
+    use crate::layout::LibraryShown;
+    let l = &app.ui.layout;
+    let fit = &l.fit;
+    let (library, width) = match fit.library {
+        LibraryShown::Open(w) => ("open", Some(w)),
+        LibraryShown::Rail => ("rail", None),
+        LibraryShown::Hidden => ("hidden", None),
+    };
+    json!({
+        "library": library,
+        "library_width": width,
+        "properties_width": fit.properties,
+        "graph_height": fit.graph,
+        "graph_visible": l.graph_visible,
+        "maximized": l.maximized.map(|m| format!("{m:?}").to_lowercase()),
+        "minimap": l.minimap,
+        "sheet": fit.sheet.is_some(),
+        "forced": fit.library_forced,
+        "saved": serde_json::to_value(&app.prefs.ui.layout).unwrap_or(Value::Null),
     })
 }
 

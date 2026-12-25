@@ -13,6 +13,7 @@ pub mod generate;
 pub mod guide;
 pub mod import;
 pub mod keymap;
+pub mod layout;
 pub mod menus;
 pub mod node_actions;
 pub mod panel;

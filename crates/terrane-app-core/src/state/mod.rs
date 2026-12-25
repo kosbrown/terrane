@@ -29,6 +29,7 @@ use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
 use crate::engine_bridge::{EngineBridge, default_target, output_of};
+use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
 use crate::panel::PanelId;
 
@@ -115,6 +116,9 @@ pub struct UiState {
     /// The graph should pan so that this node is in view; the graph panel takes it. The
     /// tutorial asks for it when the node of a step is not on screen.
     pub graph_reveal: Option<NodeId>,
+    /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
+    /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
+    pub layout: PanelLayout,
 }
 
 impl Default for UiState {
@@ -133,6 +137,7 @@ impl Default for UiState {
             confirm: None,
             file_request: None,
             graph_reveal: None,
+            layout: PanelLayout::default(),
         }
     }
 }
@@ -141,6 +146,35 @@ impl UiState {
     /// The focused pane's name.
     pub fn pane_name(&self) -> &'static str {
         PANES[self.pane % PANES.len()]
+    }
+
+    /// Whether a pane of [`PANES`] shows this frame (F6 skips the others): the library open
+    /// (as a panel or a sheet), the viewport and the graph unless hidden or maximized away,
+    /// the properties panel.
+    pub fn pane_shown(&self, pane: &str) -> bool {
+        let fit = &self.layout.fit;
+        match pane {
+            "sidebar" => {
+                matches!(fit.library, crate::layout::LibraryShown::Open(_)) || fit.sheet.is_some()
+            }
+            "viewport" => fit.viewport,
+            "editor" => fit.graph.is_some(),
+            "inspector" => fit.properties.is_some(),
+            _ => false,
+        }
+    }
+
+    /// The layout as it is saved (`ui.layout`).
+    pub fn layout_prefs(&self) -> LayoutPrefs {
+        LayoutPrefs::from_live(&self.layout, self.sidebar_visible, self.inspector_visible)
+    }
+
+    /// Take a saved layout (at start-up).
+    pub fn apply_layout_prefs(&mut self, p: &LayoutPrefs) {
+        let (layout, library_open, properties_visible) = p.to_live();
+        self.layout = layout;
+        self.sidebar_visible = library_open;
+        self.inspector_visible = properties_visible;
     }
 }
 
@@ -212,6 +246,10 @@ pub struct AppState {
     pub(crate) io_jobs: Vec<IoJob>,
     io: Option<IoThreads>,
     preview_pending: Option<bool>,
+    /// A prefs write runs on the IO thread (`dispatch::save_prefs` waits for it).
+    pub(crate) prefs_writing: bool,
+    /// The prefs changed while a write ran: write them again when it ends.
+    pub(crate) prefs_resave: bool,
     pub(crate) dragging: bool,
     pub(crate) discard_ok: bool,
     clock: f64,
@@ -271,6 +309,8 @@ impl AppState {
             io_jobs: Vec::new(),
             io: None,
             preview_pending: None,
+            prefs_writing: false,
+            prefs_resave: false,
             dragging: false,
             discard_ok: false,
             clock: 0.0,
@@ -287,6 +327,7 @@ impl AppState {
             if let Some(w) = warning {
                 self.toast(Status::Warning, w);
             }
+            self.ui.apply_layout_prefs(&p.ui.layout);
             self.set_prefs_inner(p);
         }
         self.config_dir = dir;
@@ -376,6 +417,11 @@ impl AppState {
     /// Deliver a panel action to the panel's inbox.
     pub fn post_to_panel(&mut self, id: PanelId, a: Box<dyn PanelAction>) {
         self.inbox.entry(id).or_default().push(a);
+    }
+
+    /// Whether actions wait for panel `id`.
+    pub fn has_panel_actions(&self, id: PanelId) -> bool {
+        self.inbox.get(&id).is_some_and(|v| !v.is_empty())
     }
 
     /// The panel's actions since its last frame.

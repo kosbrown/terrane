@@ -601,6 +601,7 @@ fn missing_hint(
     let hint = match pane.as_deref() {
         Some("inspector") if !app.ui.inspector_visible => show("inspector", "view.inspector"),
         Some("sidebar") if !app.ui.sidebar_visible => show("sidebar", "view.sidebar"),
+        Some("editor") if graph_hidden(app) => show("graph", "view.graph_panel"),
         Some("editor") if app.ui.editor_tab != "graph" => show("graph", "view.graph"),
         // a node outside the visible part of the graph
         Some("editor") => keymap
@@ -609,6 +610,16 @@ fn missing_hint(
         _ => None,
     };
     Some(hint.unwrap_or_else(|| "It is not on the screen now.".into()))
+}
+
+/// The graph panel is hidden, or the viewport is maximized over it.
+fn graph_hidden(app: &AppState) -> bool {
+    use terrane_app_core::layout::Maximized;
+    match app.ui.layout.maximized {
+        Some(Maximized::Graph) => false,
+        Some(Maximized::Viewport) => true,
+        None => !app.ui.layout.graph_visible,
+    }
 }
 
 /// The 2 px accent outline 3 px outside the target, and the arrow from the card.
