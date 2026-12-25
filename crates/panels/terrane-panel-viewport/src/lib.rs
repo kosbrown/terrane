@@ -4,9 +4,10 @@
 //! takes the host's [`backend::ViewportBackend`] out of the core's extensions, lets it pick up
 //! new preview results, handles the forwarded view actions (Frame, Top view, Perspective,
 //! camera presets), the Navigate gestures, the number keys and the context menu, renders
-//! through the backend and paints the image with the overlays: the header chips (pinned or
-//! viewed node, display mode, projection, computing badge), the view compass, the captions and
-//! the tool options bar. The Layers chip opens the layer switches (M4 viewport layers: Shape,
+//! through the backend and paints the image with the overlays: the viewport toolbar (pinned or
+//! viewed node, display mode, Layers, Sun, computing badge; Ortho / Persp, Frame All, Render...),
+//! the camera gizmo, the build progress line, the captions and the tool options bar. The Layers
+//! item opens the layer switches (M4 viewport layers: Shape,
 //! Color, Light, Water, Points and curves, Mask overlay, Contour overlay; Alt+1 ... Alt+7); with
 //! the Color layer on, the preview drapes the colour that belongs to the shown height on it. The
 //! camera and the view options are saved in the project settings (`viewport.camera`,
@@ -24,7 +25,7 @@ pub mod view_tab;
 
 use std::path::PathBuf;
 
-use egui::{Color32, Key, Pos2, Rect, Sense, Ui, vec2};
+use egui::{Color32, Key, Pos2, Rect, Sense, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::{self, Action, Tool, ViewLayer};
 use terrane_app_core::automation::probes::ScriptProbes;
@@ -47,7 +48,7 @@ use terrane_ui_kit::widgets::popover::popover;
 
 use crate::backend::{BackendSlot, BackendStatus, FrameRequest, LightMapState, ViewportImage};
 use crate::camera_ctrl::{Bounds, CameraCtrl, CameraState, PRESET_ANIM_S, Preset, Projection};
-use crate::overlay::{Chip, CompassAction};
+use crate::overlay::Chip;
 use crate::view_tab::{DisplayMode, LayersInfo, NO_COLOR_NOTE, ViewOptions};
 
 /// Id of the panel (and the target of forwarded view actions).
@@ -246,62 +247,56 @@ impl ViewportPanel {
         }
     }
 
-    fn header_chips(&self, app: &AppState) -> Vec<Chip> {
+    /// The left items of the viewport toolbar: the pinned or viewed node, the display mode,
+    /// Layers, the missing colour warning, Sun and the badges.
+    fn strip_items(&self, app: &AppState) -> Vec<Chip> {
         let mut v = Vec::new();
         let target = app.preview_target();
         if let Some(p) = app.pinned.as_ref().filter(|p| app.doc.has_node(p.node)) {
             v.push(Chip {
-                text: format!("Pinned: {}", node_label(app, p)),
                 accent: true,
-                warn: false,
-                button: true,
-                value: None,
+                group_end: true,
+                ..Chip::button(format!("Pinned: {}", node_label(app, p)))
+                    .icon(Icon::Pin)
+                    .boxed()
             });
         } else if let Some(t) = &target {
             v.push(Chip {
-                text: format!("Viewing: {}", node_label(app, t)),
-                accent: false,
-                warn: false,
-                button: false,
-                value: None,
+                group_end: true,
+                ..Chip::label(format!("Viewing: {}", node_label(app, t)))
+                    .icon(Icon::Eye)
+                    .boxed()
             });
         }
-        v.push(Chip::button(self.view.mode.label()));
+        v.push(
+            Chip::button(self.view.mode.label())
+                .menu()
+                .boxed()
+                .hover(DISPLAY_MODE),
+        );
         let color_missing = color_missing(app, &self.view);
         v.push(Chip {
             value: Some(self.view.layers_text(!color_missing)),
-            ..Chip::button(LAYERS_CHIP)
+            ..Chip::button(LAYERS_CHIP).icon(Icon::Layers).menu()
         });
         if color_missing {
             v.push(Chip {
-                text: NO_COLOR_NOTE.into(),
-                accent: false,
-                warn: false,
-                button: false,
-                value: None,
+                warn: true,
+                ..Chip::label(NO_COLOR_NOTE).icon(Icon::Warning)
             });
         }
-        v.push(Chip::button(self.ctrl.camera.projection.label()));
+        v.push(Chip::button(SUN_MENU).icon(Icon::Sun).menu());
         if let Some(text) = computing_text(app) {
             v.push(Chip {
-                text,
-                accent: false,
                 warn: true,
-                button: false,
-                value: None,
+                ..Chip::label(text).icon(Icon::Clock)
             });
         }
         if self.status.tiles_total > 0 && self.status.tiles_done < self.status.tiles_total {
-            v.push(Chip {
-                text: format!(
-                    "Tiles {} of {}",
-                    self.status.tiles_done, self.status.tiles_total
-                ),
-                accent: false,
-                warn: false,
-                button: false,
-                value: None,
-            });
+            v.push(Chip::label(format!(
+                "Tiles {} of {}",
+                self.status.tiles_done, self.status.tiles_total
+            )));
         }
         v
     }
@@ -336,8 +331,12 @@ impl ViewportPanel {
     }
 }
 
-/// Label of the header chip that opens the layer switches.
+/// Label of the toolbar item that opens the layer switches.
 pub const LAYERS_CHIP: &str = "Layers";
+/// Label of the toolbar menu with the sun settings (the View tab section of the same name).
+pub const SUN_MENU: &str = "Sun";
+/// Name of the display mode menu (the hover text of the display mode item).
+pub const DISPLAY_MODE: &str = "Display mode";
 /// Width of the Layers pop-over (points).
 const LAYERS_POPOVER_WIDTH: f32 = 280.0;
 
@@ -587,10 +586,11 @@ impl Panel for ViewportPanel {
         );
         self.view = view;
 
-        self.header_chips_ui(ui, cx.app, &f);
-        self.compass_ui(ui, cx.app, &f);
+        self.strip_ui(ui, cx.app, &f);
+        self.gizmo_ui(ui, cx.app, &f);
         overlay::caption(ui, rect, &overlay::camera_caption(&self.ctrl.camera), false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
+        progress_ui(ui, cx.app, &f);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
         self.context_menu_ui(ui, &response, cx.app, &f);
         self.finish_frame(ui, cx, rect, slot);
@@ -842,27 +842,26 @@ impl ViewportPanel {
         }
     }
 
-    /// The header chips: the pinned chip unpins, the display mode chip opens the View popover,
-    /// the Layers chip the layer switches, the projection chip toggles the projection.
-    fn header_chips_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
-        let chips = self.header_chips(app);
-        let rs = overlay::chips(
-            ui,
-            f.rect.min + vec2(overlay::MARGIN, overlay::MARGIN),
-            &chips,
-        );
-        for (c, r) in chips.iter().zip(rs.iter()) {
+    /// The viewport toolbar: the pinned item unpins, the display mode item opens the display
+    /// mode menu, Layers the layer switches, Sun the sun settings; Ortho / Persp set the
+    /// projection, Frame All frames the terrain and Render... opens the Render sheet.
+    fn strip_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
+        let items = self.strip_items(app);
+        let out = overlay::strip(ui, f.rect, &items, self.ctrl.camera.projection);
+        for (c, r) in items.iter().zip(out.chips.iter()) {
+            let Some(r) = r else { continue };
             if c.accent && r.clicked() {
                 app.pinned = None;
                 app.schedule_preview(false);
-            } else if c.text == self.view.mode.label() {
-                let info = layers_info(app, &self.view);
-                let _ = popover(r, "View", 280.0, |ui| {
-                    let mut v = self.view;
-                    if view_tab::view_tab_ui_with(ui, &mut v, &info) {
-                        self.view = v;
-                    }
-                });
+            } else if c.button && c.text == self.view.mode.label() {
+                let mut v = self.view;
+                if popover(r, DISPLAY_MODE, 200.0, |ui| {
+                    view_tab::display_mode_menu(ui, &mut v)
+                }) == Some(true)
+                {
+                    self.view = v;
+                    egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(r));
+                }
             } else if c.text == LAYERS_CHIP {
                 let info = layers_info(app, &self.view);
                 let _ = popover(r, LAYERS_CHIP, LAYERS_POPOVER_WIDTH, |ui| {
@@ -872,23 +871,33 @@ impl ViewportPanel {
                         self.view = v;
                     }
                 });
-            } else if c.button && r.clicked() && c.text == self.ctrl.camera.projection.label() {
-                self.act(&Action::ToggleProjection, f, app);
+            } else if c.button && c.text == SUN_MENU {
+                let _ = popover(r, SUN_MENU, LAYERS_POPOVER_WIDTH, |ui| {
+                    terrane_ui_kit::theme::controls::section_header(ui, SUN_MENU);
+                    let mut v = self.view;
+                    if view_tab::sun_ui(ui, &mut v) {
+                        self.view = v;
+                    }
+                });
             }
+        }
+        if let Some(p) = out.projection
+            && p != self.ctrl.camera.projection
+        {
+            self.act(&Action::ToggleProjection, f, app);
+        }
+        if out.frame_all {
+            self.act(&Action::Frame, f, app);
+        }
+        if out.render {
+            app.queue_id("terrain.render");
         }
     }
 
-    /// The compass: a face picks a preset, the projection button toggles the projection.
-    fn compass_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
-        match overlay::compass(ui, f.rect, &self.ctrl.camera) {
-            Some(CompassAction::Preset(p)) => {
-                self.act(&Action::CameraPreset(p.number()), f, app);
-            }
-            Some(CompassAction::Projection(p)) if p != self.ctrl.camera.projection => {
-                self.act(&Action::ToggleProjection, f, app);
-            }
-            Some(CompassAction::Projection(_)) => {}
-            None => {}
+    /// The camera gizmo: a direction or Top picks that view.
+    fn gizmo_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
+        if let Some(p) = overlay::gizmo(ui, f.rect, &self.ctrl.camera) {
+            self.act(&Action::CameraPreset(p.number()), f, app);
         }
     }
 
@@ -1057,6 +1066,27 @@ impl ViewportPanel {
     }
 }
 
+/// The build progress line at the bottom edge of the viewport while a build or a preview runs:
+/// the done part of the build when it is known, else a moving part (a still line when
+/// animations are off).
+fn progress_ui(ui: &Ui, app: &AppState, f: &FrameInfo) {
+    let building = app.bridge.build_running();
+    if !building && app.bridge.is_idle() {
+        return;
+    }
+    let fraction = if building {
+        app.bridge.build_fraction()
+    } else {
+        None
+    };
+    let phase = (fraction.is_none() && f.dur > 0.0).then(|| (f.now * 0.5).fract() as f32);
+    overlay::progress_line(ui, f.rect, fraction, phase);
+    if building {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+}
+
 fn empty(ui: &mut Ui, rect: Rect, icon: Icon, title: &str, text: &str) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let h = rect.height();
@@ -1077,7 +1107,7 @@ pub(crate) fn test_frame(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut
 mod tests {
     use super::*;
     use crate::backend::{NullBackend, ViewportBackend, install};
-    use egui::{Context, Event, Modifiers, PointerButton, RawInput, TextureId, pos2};
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, TextureId, pos2, vec2};
     use std::cell::RefCell;
     use std::rc::Rc;
     use terrane_app_core::core::AppCore;
@@ -1712,6 +1742,166 @@ mod tests {
             );
         }
         run(ctx, core, vec![]);
+    }
+
+    fn entry(ctx: &Context, label: &str) -> HitEntry {
+        HitRegistry::frame(ctx)
+            .by_label(label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{label}"))
+    }
+
+    #[test]
+    fn the_toolbar_strip_holds_the_view_items_at_the_top() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        let vp = viewport_rect(&ctx);
+        let bar = overlay::strip_rect(vp);
+        for l in [
+            "Lit",
+            "Layers",
+            "Sun",
+            "Ortho",
+            "Persp",
+            "Frame All",
+            "Render...",
+        ] {
+            let e = entry(&ctx, l);
+            assert!(bar.contains_rect(e.rect), "{l} in the strip");
+            assert!(e.rect.height() >= terrane_ui_kit::tokens::metrics::MIN_TARGET);
+        }
+        // left to right: display mode, Layers, Sun; then Ortho, Persp, Frame All, Render...
+        let x = |l: &str| entry(&ctx, l).rect.min.x;
+        assert!(x("Lit") < x("Layers") && x("Layers") < x("Sun") && x("Sun") < x("Ortho"));
+        assert!(x("Ortho") < x("Persp") && x("Persp") < x("Frame All"));
+        assert!(x("Frame All") < x("Render..."));
+        // the gizmo is under the strip at the right; the old chip labels stay as aliases
+        let top = entry(&ctx, "Top");
+        assert!(top.rect.min.y > bar.max.y && top.rect.min.x > vp.center().x);
+        let alias = entry(&ctx, "Orthographic");
+        assert_eq!(alias.rect, entry(&ctx, "Persp").rect);
+        click_at(&ctx, &mut core, alias.rect.center());
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Perspective");
+        assert!(HitRegistry::frame(&ctx).by_label("Perspective").is_some());
+        click_at(&ctx, &mut core, entry(&ctx, "Ortho").rect.center());
+        assert_eq!(probe(&mut core)["camera"]["projection"], "Orthographic");
+    }
+
+    #[test]
+    fn the_display_mode_item_opens_the_mode_menu() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        run(&ctx, &mut core, vec![]);
+        click_at(&ctx, &mut core, entry(&ctx, "Lit").rect.center());
+        let reg = HitRegistry::frame(&ctx);
+        assert_eq!(
+            reg.by_label("Display mode").map(|e| e.role),
+            Some(HitRole::Popover)
+        );
+        let items: Vec<&str> = DisplayMode::MENU.iter().map(|m| m.label()).collect();
+        for l in &items {
+            assert!(
+                reg.all_by_label(l)
+                    .iter()
+                    .any(|e| e.role == HitRole::MenuItem),
+                "{l}"
+            );
+        }
+        let lit = reg
+            .all_by_label("Lit")
+            .into_iter()
+            .find(|e| e.role == HitRole::MenuItem)
+            .cloned()
+            .expect("Lit item");
+        assert_eq!(lit.selected, Some(true));
+        let slope = reg
+            .all_by_label("Slope")
+            .into_iter()
+            .find(|e| e.role == HitRole::MenuItem)
+            .cloned()
+            .expect("Slope item");
+        click_at(&ctx, &mut core, slope.rect.center());
+        assert_eq!(probe(&mut core)["mode"], "Slope");
+        run(&ctx, &mut core, vec![]);
+        let reg = HitRegistry::frame(&ctx);
+        assert!(reg.by_label("Display mode").is_none(), "the menu closes");
+        assert_eq!(
+            reg.by_label("Slope").map(|e| e.role),
+            Some(HitRole::Button),
+            "the item shows the new mode"
+        );
+    }
+
+    #[test]
+    fn sun_frame_all_and_render_act() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(Some(Bounds::new([0.0, 0.0, 0.0], [2000.0, 1000.0, 300.0])));
+        run(&ctx, &mut core, vec![]);
+        click_at(&ctx, &mut core, entry(&ctx, "Sun").rect.center());
+        let reg = HitRegistry::frame(&ctx);
+        assert!(
+            reg.all_by_label("Sun")
+                .iter()
+                .any(|e| e.role == HitRole::Popover)
+        );
+        for l in ["Sun azimuth", "Sun elevation", "Softness", "Shadows", "AO"] {
+            assert!(reg.by_label(l).is_some(), "{l}");
+        }
+        run(&ctx, &mut core, vec![key(Key::Escape)[0].clone()]);
+        run(&ctx, &mut core, vec![]);
+        // Frame All frames the terrain: move the pivot away first, then frame
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        let framed = probe(&mut core)["camera"]["pivot"].clone();
+        let mid = viewport_rect(&ctx).center();
+        let press = |pressed, at| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        run(&ctx, &mut core, vec![Event::PointerMoved(mid)]);
+        run(&ctx, &mut core, vec![press(true, mid)]);
+        for i in 1..=6 {
+            let at = mid + vec2(20.0 * i as f32, 10.0 * i as f32);
+            run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+        }
+        run(&ctx, &mut core, vec![press(false, mid + vec2(120.0, 60.0))]);
+        assert_ne!(probe(&mut core)["camera"]["pivot"], framed, "panned");
+        click_at(&ctx, &mut core, entry(&ctx, "Frame All").rect.center());
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        let p = probe(&mut core);
+        assert_eq!(p["camera"]["pivot"][0], framed[0], "{p}");
+        assert_eq!(p["camera"]["pivot"][1], framed[1], "{p}");
+        click_at(&ctx, &mut core, entry(&ctx, "Render...").rect.center());
+        let log: Vec<&str> = core.app().action_log.records().map(|r| r.id).collect();
+        assert!(log.contains(&"terrain.render"), "{log:?}");
+    }
+
+    #[test]
+    fn a_click_on_the_gizmo_goes_to_the_nearest_mark() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        // where the square targets of Top and N meet (N is a diagonal of the default view),
+        // nearer to the N mark
+        let top = entry(&ctx, "Top").rect.center();
+        let n = entry(&ctx, "N").rect.center();
+        let at = top + (n - top) * 0.545;
+        assert!(entry(&ctx, "Top").rect.contains(at) && entry(&ctx, "N").rect.contains(at));
+        click_at(&ctx, &mut core, at);
+        let t = core.app().clock() + 1.0;
+        core.set_virtual_clock(Some(t));
+        run(&ctx, &mut core, vec![]);
+        assert_eq!(probe(&mut core)["camera"]["preset"], "North");
+        // the ring turned: N is now at the bottom of the gizmo
+        let n = entry(&ctx, "N").rect.center();
+        let top = entry(&ctx, "Top").rect.center();
+        assert!((n.x - top.x).abs() < 0.5 && n.y > top.y);
+        assert_eq!(entry(&ctx, "N").selected, Some(true));
     }
 
     #[test]
