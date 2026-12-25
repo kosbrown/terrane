@@ -167,6 +167,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
   - A file job now applies its result only to the document it started for (the document generation of AppState::replace_document). - Save: when another document was opened or made before the write finished, that document keeps its own name, path and dirty state, and the autosave is not discarded for it. The file still goes to the recent files; errors are still reported. Before, the next Save wrote the
+- **18:39** `9f670dd` Tiled world edge: test that a Halo node after a context node matches one tile at the world border (1 files)
+  - The map styles verify found tiled builds that differed from one-tile builds in a band of up to 6 px along the world edge (Inverse grey colour: 67 px; Value Lines on the Water Bodies water type: 31 and 46 px; Grow 40 m on Water Bodies sea: 56 px; Slope on the Water Bodies height: 3,227 px). That CLI was built from a branch without a84d53b. With a84d53b (the Pull world field is grown to every footpr
 - **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
   - M5: End phase, climate pack and GPU second set
 - **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
