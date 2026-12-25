@@ -39,6 +39,8 @@
 {"click": {"label": "Auto", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/viewport/globe/relief_auto", "eq": false}}, "timeout": 10}
 {"assert": {"target": {"label": "Relief", "role": "slider"}, "enabled": true}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/globe/relief", "gt": 0.1}, {"state": "/panels/viewport/globe/relief", "lt": 0.15}]}, "comment": "the relief stays at the Auto value (about 0.12 on this planet), not 1"}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
 {"wait": {"frames": 3}}
 {"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
