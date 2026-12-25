@@ -529,6 +529,7 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // and the prefs key `ui.layout`; and the help texts and probe of its first packages.
     ("Workspace layout (new)", Target::App),
     ("Workspace layout help texts (new)", Target::App),
+    ("Workspace layout cards and graph header (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
