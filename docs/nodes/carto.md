@@ -1,11 +1,13 @@
 # Pack carto (N19)
 
-The carto pack turns a height map into a finished map. It has one node, **Map Sheet**. It runs
-on the CPU; the CPU result is the reference.
+The carto pack turns a height map into a finished map. It has two nodes: **Map Sheet** draws
+a whole map in one node; **Value Lines** draws lines (contours, coastlines, ripple lines) as a
+mask for your own colour layers. Both run on the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Ports (in -> out) |
 |---|---|---|---|
 | Map Sheet | `carto.map_sheet` | Halo (1 px) + context `height` | `height`, Colour (opt), Water (opt) -> `color` |
+| Value Lines | `carto.value_lines` | Halo (1 px on Value; the reach of the lines on Mask) | Value (opt), Mask (any number) -> `lines` |
 
 Speed (1024 x 1024 pixels of 16 m, default settings, test build, 4-core development machine):
 about 92 ns per pixel on one thread (conformance rule 11, bound 400) and 43 to 46 ms for the
@@ -124,3 +126,65 @@ terrane eval project.terrane --action "<node label>:export_svg" --out DIR
 - Map Sheet is a "detail" node: thin lines and text do not average away when the resolution
   halves, so the resolution coherence rule does not apply to it.
 - A tile of a build equals the same pixels of the whole map, bit for bit.
+
+## Value Lines
+
+<!-- example: carto.value_lines -->
+![Value Lines example](examples/carto.value_lines.png)
+
+*Example (`assets/examples/carto.value_lines.terrane`): Lines around an island: a coastline and four ripple lines in the sea, fainter further out.*
+<!-- /example -->
+
+Draws lines as a mask (1 on a line, 0 elsewhere, with soft edges). Connect the mask to a layer
+mask of Color Layers to paint the lines in any colour. There are two sources of lines:
+
+- **Value**: lines where the Value input has the same value. On a height these are contour
+  lines; on a water depth, depth lines. A connected Mask keeps the lines only where the mask
+  is white.
+- **Mask edge**: lines at set distances from the edge of a shape: a coastline, an outline, or
+  ripple lines in the water along a coast. The shape is where the Mask input is 0.5 or more.
+  When you connect more than one mask, the shape is all of them together. Without a mask,
+  the shape is where the Value input is at or above **Edge Level**: for example the water type
+  of Water Bodies at 1.5 gives the lakes and the sea but not the streams.
+
+Settings:
+
+- **Source**: Value or Mask edge.
+- **Side** (Mask edge): Both, Outside (where the shape is not) or Inside.
+- **Interval**: the distance between two lines. Value: in the unit of the value (metres for a
+  height). Mask edge: in pixels of a 1024 px map.
+- **First**: where the first line is. Value: lines are at First plus a number of intervals.
+  Mask edge: the distance of the first line from the edge (0 is on the edge).
+- **Count**: how many lines from First on. 0 means no limit for Value and one line for Mask
+  edge. Mask edge draws at most 16 lines.
+- **Width**: the width of the lines, in pixels of a 1024 px map.
+- **Softness**: makes the sides of the lines soft over this distance, in pixels of a 1024 px
+  map. Use it for a soft glow along a coast.
+- **Edge Level** (Mask edge): the level of the Value input that is the edge when no mask is
+  connected.
+- **Fade**: each further line is fainter. 1 makes the last line disappear. It needs a Count
+  above 1.
+
+Inputs: **Value** (a height or any value), **Mask** (any number of masks). Output: **Lines**.
+
+### How it is drawn
+
+- Value: the distance from a pixel to the nearest line is the value difference divided by the
+  slope of the value per pixel (one pixel of halo), as Map Sheet draws contours. Lines fade out
+  where they come closer than three line widths, so steep ground does not fill up with lines.
+- Mask edge: the exact distance to the edge of the shape (Euclidean, measured half-way between
+  a pixel inside and one outside), then a 3 x 3 mean so that the pixel steps of the edge do not
+  show in the lines. The node reads the mask as far as its last line reaches, at most 256
+  pixels; lines further out than that are not drawn.
+- A line of width w and softness s at distance d (all in pixels) covers
+  `clamp((w / 2 - d) / (1 + s) + 1 / 2, 0, 1)` of the pixel: with no softness this is the one
+  pixel soft edge of Map Sheet. Lines are never thinner than 0.6 px.
+
+### Notes
+
+- Sizes are in pixels of a 1024 px map, so a 4,096 px build draws the lines four times as
+  wide in pixels: the map looks the same at every size. Like Map Sheet, Value Lines is a
+  "detail" node and the resolution coherence rule does not apply to it.
+- A tile of a build equals the same pixels of the whole picture, bit for bit.
+- The Old map and Inverse grey map styles use Value Lines for their coastlines, the soft edge
+  inside the coast and the ripple lines.

@@ -214,6 +214,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Label | Type id | Status |
 |---|---|---|
 | Map Sheet | `carto.map_sheet` | approved |
+| Value Lines | `carto.value_lines` | proposed 2026-12-24 (map styles, lane STYLES), awaiting approval |
 
 ### render (N20)
 
@@ -371,6 +372,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Preset menu (new) | Presets (inspector button); Delete preset, Show folder (menu items; the menu shows Save as preset... and Delete preset..., which open a sheet); headings Built-in, Saved; built-in Noise presets Rolling hills, Sharp ridges, Branching valleys | HL2, M3 | approved |
 | Node menu items (new) | Card preview; its modes Grey, Color ramp, Hillshade, Histogram, Slope and elevation | HL19, M3 | approved |
 | Render node options (new) | Orbit, 3D View; Perspective, Orthographic; 1, 4, 16; Beauty Only, All Passes; Off, One, Two; Direction, Time of Day; PNG and EXR, PNG 16-bit, EXR | N20, M3 (Light Bake and Camera View; groups in order: Camera From, Projection, Samples, Passes, Bounces, Sun From (the same two labels as Sun Shadow), Format) | approved |
+| Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | proposed 2026-12-24, awaiting approval |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
 
@@ -380,6 +382,15 @@ Owner's request of 2026-12-24: a natural colour map, an old map style and an inv
 (design: `docs/dev/map-styles/design.md`). Each lane adds its names here as *proposed*; the
 machine-checked rows (node labels, option labels) are also in the tables above, where the names
 test reads them.
+
+### Lane STYLES
+
+| Name | Where | Status |
+|---|---|---|
+| Value Lines | node `carto.value_lines` (row in "carto (N19)") | proposed 2026-12-24, awaiting approval |
+| Source, Side, Interval, First, Count, Width, Softness, Edge Level, Fade; Value, Mask; Lines | settings, input ports and output port of Value Lines (Interval, Count, Width, Fade, Value and Mask are reused labels) | proposed 2026-12-24, awaiting approval |
+| Value, Mask edge; Both, Outside, Inside | options of Source and of Side (row "Value Lines options (new)") | proposed 2026-12-24, awaiting approval |
+| Example: carto.value_lines | example project `assets/examples/carto.value_lines.terrane` | proposed 2026-12-24, awaiting approval |
 
 ### UI
 

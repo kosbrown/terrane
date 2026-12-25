@@ -267,6 +267,13 @@ EXAMPLES = {
         "A topographic sheet: contours every 50 m, hillshade, scale bar and north arrow.",
         [peak(), n("map", "carto.map_sheet", interval=50.0)],
         ["ground.height -> map.height"], ("map", "color")),
+    "carto.value_lines": ex(
+        "Lines around an island: a coastline and four ripple lines in the sea, fainter further out.",
+        [island(), n("water", "water.water_bodies"),
+         n("ripples", "carto.value_lines", source="mask_edge", side="inside", first=0.0,
+           interval=8.0, count=5, width=2.0, fade=0.7)],
+        ["ground.height -> water.height", "water.sea -> ripples.mask"], ("ripples", "lines"),
+        world=WORLD_COAST),
 
     # --- color ---------------------------------------------------------------------------
     "color.color_layers": ex(

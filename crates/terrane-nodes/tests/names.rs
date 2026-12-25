@@ -418,6 +418,10 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         "Water Bodies flood options",
         Target::Nodes(&["water.water_bodies"], Some("flood")),
     ),
+    (
+        "Value Lines options (new)",
+        Target::Nodes(&["carto.value_lines"], None),
+    ),
     // Every node that routes with ops::flow MFD gets `flow_spread` (HR8).
     (
         "Flow spread options",
