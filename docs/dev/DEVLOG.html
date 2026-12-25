@@ -7,7 +7,7 @@
 <title>Terrane devlog</title>
 <style>
 :root{--bg:#ffffff;--bg2:#f5f5f7;--card:#ffffff;--text:#1d1d1f;--muted:#5c5c61;--line:#d2d2d7;--accent:#0066cc;--green-bg:#e3f5e8;--green:#1a6b33;--orange-bg:#fff1de;--orange:#8a4b00;--code:#f2f2f5;
---c0:#5e5ce6;--c1:#0a84ff;--c2:#30a46c;--c3:#64c4a0;--c4:#bf5af2;--c5:#ff9f0a;}
+--c0:#5e5ce6;--c1:#0a84ff;--c2:#30a46c;--c3:#64c4a0;--c4:#bf5af2;--c5:#ff9f0a;--c6:#d14d72;}
 @media (prefers-color-scheme: dark){:root{--bg:#000000;--bg2:#1c1c1e;--card:#1c1c1e;--text:#f5f5f7;--muted:#a1a1a6;--line:#3a3a3c;--accent:#4da3ff;--green-bg:#123a20;--green:#7ee2a0;--orange-bg:#3d2a0a;--orange:#ffc670;--code:#2c2c2e;}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -32,6 +32,7 @@ svg .grid{stroke:var(--line);stroke-width:1}
 svg .axis,svg .prlabel{fill:var(--muted);font-size:11px;font-family:inherit}
 svg .rowlabel{fill:var(--text);font-size:13px;font-weight:600;font-family:inherit}
 svg .bar{opacity:.9}svg .c0{fill:var(--c0)}svg .c1{fill:var(--c1)}svg .c2{fill:var(--c2)}svg .c3{fill:var(--c3)}svg .c4{fill:var(--c4)}svg .c5{fill:var(--c5)}
+.c6{fill:var(--c6)}
 svg .openend{stroke:var(--c5);stroke-width:3;stroke-dasharray:3 3}
 svg .pr{fill:var(--text);stroke:var(--bg2);stroke-width:1.5}
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;letter-spacing:.01em;vertical-align:middle;white-space:nowrap}
@@ -60,6 +61,7 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <nav class="toc" aria-label="Contents"><h2>Contents</h2><ul>
 <li><a href="#glance">At a glance</a></li>
 <li><a href="#decisions">Decisions</a></li>
+<li><a href="#m5">M5: End phase</a> <span class="pill pill-progress">Built, not merged</span></li>
 <li><a href="#m4">M4: Proof and delivery</a> <span class="pill pill-merged">Merged</span></li>
 <li><a href="#m3">M3: Build, render, polish</a> <span class="pill pill-merged">Merged</span></li>
 <li><a href="#m2">M2 and M2.5: Node packs and refinements</a> <span class="pill pill-merged">Merged</span></li>
@@ -74,23 +76,25 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <p>This page is the HTML copy of <a href="DEVLOG.md"><code>docs/dev/DEVLOG.md</code></a>. The file <code>devlog.md</code> in the repository root is a different file: a git hook writes it automatically on each commit.</p>
 </header>
 <figure class="figure">
-<svg class="timeline" viewBox="0 0 980 284" role="img" aria-labelledby="tl-title tl-desc" xmlns="http://www.w3.org/2000/svg">
+<svg class="timeline" viewBox="0 0 1130 318" role="img" aria-labelledby="tl-title tl-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="tl-title">Milestone timeline</title>
-<desc id="tl-desc">Bars show M0 to M4 from 17 to 24 December 2026 (UTC). Diamonds mark the merge time of each pull request.</desc>
-<line class="grid" x1="141.6" y1="26" x2="141.6" y2="256"/>
-<text class="axis" x="141.6" y="272" text-anchor="middle">Dec 18</text>
-<line class="grid" x1="268.0" y1="26" x2="268.0" y2="256"/>
-<text class="axis" x="268.0" y="272" text-anchor="middle">Dec 19</text>
-<line class="grid" x1="394.4" y1="26" x2="394.4" y2="256"/>
-<text class="axis" x="394.4" y="272" text-anchor="middle">Dec 20</text>
-<line class="grid" x1="520.8" y1="26" x2="520.8" y2="256"/>
-<text class="axis" x="520.8" y="272" text-anchor="middle">Dec 21</text>
-<line class="grid" x1="647.2" y1="26" x2="647.2" y2="256"/>
-<text class="axis" x="647.2" y="272" text-anchor="middle">Dec 22</text>
-<line class="grid" x1="773.6" y1="26" x2="773.6" y2="256"/>
-<text class="axis" x="773.6" y="272" text-anchor="middle">Dec 23</text>
-<line class="grid" x1="900.0" y1="26" x2="900.0" y2="256"/>
-<text class="axis" x="900.0" y="272" text-anchor="middle">Dec 24</text>
+<desc id="tl-desc">Bars show M0 to M5 from 17 to 25 December 2026 (UTC). Diamonds mark the merge time of each pull request.</desc>
+<line class="grid" x1="141.6" y1="26" x2="141.6" y2="290"/>
+<text class="axis" x="141.6" y="306" text-anchor="middle">Dec 18</text>
+<line class="grid" x1="268.0" y1="26" x2="268.0" y2="290"/>
+<text class="axis" x="268.0" y="306" text-anchor="middle">Dec 19</text>
+<line class="grid" x1="394.4" y1="26" x2="394.4" y2="290"/>
+<text class="axis" x="394.4" y="306" text-anchor="middle">Dec 20</text>
+<line class="grid" x1="520.8" y1="26" x2="520.8" y2="290"/>
+<text class="axis" x="520.8" y="306" text-anchor="middle">Dec 21</text>
+<line class="grid" x1="647.2" y1="26" x2="647.2" y2="290"/>
+<text class="axis" x="647.2" y="306" text-anchor="middle">Dec 22</text>
+<line class="grid" x1="773.6" y1="26" x2="773.6" y2="290"/>
+<text class="axis" x="773.6" y="306" text-anchor="middle">Dec 23</text>
+<line class="grid" x1="900.0" y1="26" x2="900.0" y2="290"/>
+<text class="axis" x="900.0" y="306" text-anchor="middle">Dec 24</text>
+<line class="grid" x1="1026.4" y1="26" x2="1026.4" y2="290"/>
+<text class="axis" x="1026.4" y="306" text-anchor="middle">Dec 25</text>
 <text class="rowlabel" x="98" y="45" text-anchor="end">M0</text>
 <rect class="bar c0" x="129.4" y="32" width="167.0" height="16" rx="8"><title>M0: 2026-12-17 21:41 to 2026-12-19 05:24 UTC</title></rect>
 <path class="pr" d="M254.1 34 l6 6 l-6 6 l-6 -6 z"><title>PR #1 merged 2026-12-18 21:22 UTC: Terrane plan, M0 foundation and README</title></path>
@@ -132,10 +136,13 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <text class="prlabel" x="859.3" y="198" text-anchor="middle">#9</text>
 <text class="prlabel" x="875.3" y="232" text-anchor="start">#10, #11, #12</text>
 <text class="prlabel" x="897.0" y="198" text-anchor="start">#13 to #18</text>
+<text class="rowlabel" x="98" y="249" text-anchor="end">M5</text>
+<rect class="bar c6" x="956.6" y="236" width="144.4" height="16" rx="8"><title>M5: 2026-12-24 10:45 to 2026-12-25 14:10 UTC (built, not merged)</title></rect>
 </svg>
-<figcaption>Milestones M0 to M4 (UTC). A diamond shows the merge time of a pull request.</figcaption>
+<figcaption>Milestones M0 to M5 (UTC). A diamond shows the merge time of a pull request. M5 is built and not merged yet.</figcaption>
 </figure>
 <section id="glance"><h2>At a glance</h2><div class="tablewrap"><table><thead><tr><th scope="col">Milestone</th><th scope="col">Dates (UTC)</th><th scope="col">Status</th><th scope="col">PRs</th><th scope="col">Report</th></tr></thead><tbody>
+<tr><td><a href="#m5">M5: End phase, climate pack and GPU second set</a></td><td>2026-12-24 10:45 to 2026-12-25 14:10</td><td><span class="pill pill-progress">Built, not merged</span></td><td>-</td><td><a href="m5-report.md"><code>docs/dev/m5-report.md</code></a></td></tr>
 <tr><td><a href="#m4">M4: Proof and delivery</a></td><td>2026-12-23 09:52 to 2026-12-24 10:45</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/9">#9</a>, <a href="https://github.com/kosbrown/terrane/pull/10">#10</a>, <a href="https://github.com/kosbrown/terrane/pull/11">#11</a>, <a href="https://github.com/kosbrown/terrane/pull/12">#12</a>, <a href="https://github.com/kosbrown/terrane/pull/13">#13</a>, <a href="https://github.com/kosbrown/terrane/pull/14">#14</a>, <a href="https://github.com/kosbrown/terrane/pull/15">#15</a>, <a href="https://github.com/kosbrown/terrane/pull/16">#16</a>, <a href="https://github.com/kosbrown/terrane/pull/17">#17</a>, <a href="https://github.com/kosbrown/terrane/pull/18">#18</a></td><td><a href="m4-report.md"><code>docs/dev/m4-report.md</code></a></td></tr>
 <tr><td><a href="#m3">M3: Build, render, polish</a></td><td>2026-12-22 07:55 to 2026-12-23 09:52</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/6">#6</a>, <a href="https://github.com/kosbrown/terrane/pull/7">#7</a>, <a href="https://github.com/kosbrown/terrane/pull/8">#8</a></td><td><a href="m3-report.md"><code>docs/dev/m3-report.md</code></a></td></tr>
 <tr><td><a href="#m2">M2.5: Refinements</a></td><td>2026-12-20 12:16 to 2026-12-22 05:46</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/5">#5</a></td><td><a href="m25-report.md"><code>docs/dev/m25-report.md</code></a></td></tr>
@@ -144,6 +151,8 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <tr><td><a href="#m0">M0: Foundation</a></td><td>2026-12-17 21:41 to 2026-12-19 05:24</td><td><span class="pill pill-merged">Merged</span></td><td><a href="https://github.com/kosbrown/terrane/pull/1">#1</a>, <a href="https://github.com/kosbrown/terrane/pull/2">#2</a></td><td><a href="m0-report.md"><code>docs/dev/m0-report.md</code></a></td></tr>
 </tbody></table></div><p class="note">Pull requests #6 and #8 are plan updates. They mark one milestone as merged and the next milestone as active.</p></section>
 <section id="decisions"><h2>Decisions</h2><p>This section lists the decisions and requests of the product owner. It does not list the work of the agents. The owner set the product type first: a native Linux app in Rust and wgpu, with a plan before the build. The owner then approved names, started each milestone, and told the team when to stop and when to merge. The owner set the merge rule: changes go to main only through merged pull requests. Near the end of M4, the owner made the repository public, kept the proprietary licence, signed off the R1 visual review, and asked for a colour 3D view, a grey base mesh, no skirts, a tutorial, heightmap import and a generate button. Rows with a commit ref have the time of that commit. Other rows have the time of the owner&#x27;s message in the work session; git cannot confirm these times.</p><div class="tablewrap"><table class="decisions"><thead><tr><th scope="col">Date (UTC)</th><th scope="col">Decision</th><th scope="col">Effect</th></tr></thead><tbody>
+<tr><td class="nowrap">2026-12-24, before 17:25</td><td><strong>No access to nickmcd.me.</strong> The owner declined to allow the host nickmcd.me.</td><td>HL23 is built from the method as generally published and our own design.<div class="refs"><a href="handoff/HL23.md">docs/dev/handoff/HL23.md</a></div></td></tr>
+<tr><td class="nowrap">2026-12-24, after 10:45</td><td><strong>Start M5.</strong> The owner asked for M5 (End phase: climate pack and GPU second set) after the M4 merge.</td><td>The eleven M5 packages started on claude/m5-build. The real-GPU benchmark of M4 met the gate for GP7.<div class="refs"><a href="m4/gpu-real/report.md">docs/dev/m4/gpu-real/report.md</a></div></td></tr>
 <tr><td class="nowrap">2026-12-23 21:39</td><td><strong>Devlog must be complete.</strong> The owner asked that the devlog records all work.</td><td>This started the full devlog update.<div class="refs"><a href="../../devlog.md"><code>devlog.md</code></a></div></td></tr>
 <tr><td class="nowrap">2026-12-23 19:34</td><td><strong>All M4 names and grey base mesh approved.</strong> The owner approved all M4 names, including names that the running work still adds. The owner asked for a grey base mesh.</td><td>Uncoloured terrain is now neutral grey, not brown.<div class="refs"><a href="m4/names-approval.md"><code>docs/dev/m4/names-approval.md</code></a>, <a href="m4/grey-base"><code>docs/dev/m4/grey-base</code></a>, <a href="https://github.com/kosbrown/terrane/pull/11">PR #11</a></div></td></tr>
 <tr><td class="nowrap">2026-12-23 19:34</td><td><strong>Visual and golden changes approved.</strong> The owner approved the visual changes and the name changes of the running M4 work. This covers the colour drape, the skirt removal, the grey base, the tutorial and the generate button.</td><td>Each changed golden image can be re-blessed, with before and after images in docs/dev/m4/.<div class="refs"><a href="m4/names-approval.md"><code>docs/dev/m4/names-approval.md</code></a></div></td></tr>
@@ -182,8 +191,104 @@ ul,ol{padding-left:22px}li{margin:4px 0}
 <tr><td class="nowrap">2026-12-18 07:46</td><td><strong>Plan accepted as HTML with diagrams and a Markdown copy.</strong> The owner accepted an HTML plan with diagrams. The owner asked for a PLAN.md copy. The owner asked for a camera that can move to any angle, with a top-down isometric view. Plan recommendations 1 to 15 became the default because the owner gave no other answer. This includes an all-rights-reserved licence.</td><td>The plan became the source for all milestones.<div class="refs"><code>9960f6f</code>, <a href="../PLAN.md"><code>PLAN.md</code></a>, <a href="../plan.json"><code>plan.json</code></a></div></td></tr>
 <tr><td class="nowrap">2026-12-17</td><td><strong>Native Linux app, plan first.</strong> The owner asked for a native desktop app, not a browser app. The owner chose Rust with wgpu and Linux as the platform. The owner set two phases: plan the program first, then build it.</td><td>This set the stack and the order of all later work.<div class="refs"><code>d044896</code></div></td></tr>
 </tbody></table></div>
-<h3>Standing rules and open points</h3><ul><li>Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.</li><li>M4 is closed (2026-12-24). PR #18 merged the closing commits to main (995faad, 10:43 UTC).</li></ul>
+<h3>Standing rules and open points</h3><ul><li>Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.</li><li>M5 is built on claude/m5-build and not merged. The owner approves the four proposed M5 name rows before the merge.</li><li>M4 is closed (2026-12-24). PR #18 merged the closing commits to main (995faad, 10:43 UTC).</li></ul>
 <h3>Problems with the decision process</h3><ul><li>The proxy blocked the change of the repository to public. The owner made the change and the team confirmed it.</li><li>The real-GPU folder was not available to the cloud session. The owner ran the GPU tests locally and gave the results, and the team fixed the four findings.</li></ul></section>
+<section id="m5" class="milestone"><h2>M5: End phase, climate pack and GPU second set <span class="pill pill-progress">Built, not merged</span></h2>
+<p class="span">2026-12-24 10:45 to 2026-12-25 14:10 (UTC)</p><p class="summary">M5 started after PR #18 closed M4, at the user's request. The goal of M5 is the end phase of the plan: a native port of the user's Tempestarium weather model with a climate pack, the second set of GPU kernels, and six approved ideas of the Hesiod review (HL23, HL26, HL27, HL29, HL30, HL31). All 11 packages (N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27, HL29, HL30, HL31) were built on claude/m5-build. The app and the CLI now register 101 nodes in 21 packs. Verifier agents then checked M5 by lens (conformance, determinism, climate, GPU, security, app) and fixed twelve faults. The final check ran on 7a6b543: 3787 passed, 1 failed, 55 ignored (cargo xtask ci --all, quick tier, with the parts that a disk clean-up cut run again); the failure is the GPU test stream_mask_gpu, open for GP7 with E1. The UI suite passes in tiers A and B (97 of 98 runs at once; render_sheet tier B passed alone after a timeout under load). The user must approve four proposed name rows before the merge.</p>
+<div class="callout"><h3>Open items at the end of the milestone</h3><ul><li>Names: four rows are <em>proposed</em> (Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender); the user approves them before the M5 merge. The user also decides the licence of the Blender add-on.</li><li>GPU: the six new kernels pass rule 12 on lavapipe only; the user runs <code>terrane gpu bench</code> on the real cards (docs/perf/gpu/m5-kernels.md).</li><li>HL30: the Water Flow figures and speed numbers date from before the friction fix (fe858d1) and must be made again.</li><li>N21c: the Climate node does not use the ocean yet.</li><li>Blender: the steps with the Blender window (install from zip, N panel, live change) are for the user.</li><li>GPU test <code>stream_mask_gpu</code> fails since GP7: below the erosion's S, the upstream nodes of a Global node with a GPU kernel do not run on the GPU (the bit-equality still holds at 2048 px). Owner GP7 with E1.</li><li>Other known issues and their owners: section 13 of the M5 report.</li></ul></div>
+<h3>Entries</h3>
+<article class="entry">
+<h4><time>2026-12-25 14:10</time> <span class="dash">—</span> M5 final check: CI, UI suite, package, report, plan and devlog</h4>
+<p><span class="lbl">What</span> The final check of M5. A disk clean-up cut the full CI run and a machine restart stopped the first final agent; this check ran every cut part again. Fixed: the Water Flow example picture (fdc8fe9), the settings_performance UI script for the longer GPU self-test list (b4920e9), the card_preview goldens for the 3 px wider inspector (f625415) and the range_histogram snapshots for the wider value field (7a6b543), each after a look at before and after. Found and left open: the GPU test stream_mask_gpu. The release package passed the clean-environment test (8 of 8) and the examples smoke rendered 101 of 101. The UI suite passes in tiers A and B (97 of 98 runs at once; render_sheet tier B passed alone after a timeout under load). The M5 report (Markdown, HTML and a standalone HTML file), the plan (PLAN.md and plan.json: M5 and its 11 packages built, not merged), the README status and feature rows, and this devlog section were written.</p>
+<p><span class="lbl">Why</span> The report records the proof of M5, the names to approve and the open items with owners, before the M5 pull request.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>fdc8fe9</code>, <code>b4920e9</code>, <code>f625415</code>, <code>7a6b543</code>, <a href="m5-report.md">docs/dev/m5-report.md</a>, <a href="../PLAN.md">docs/PLAN.md</a>, <a href="../../README.md">README.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-25 09:37</time> <span class="dash">—</span> Verify, security: live-link add-on checks the connection file</h4>
+<p><span class="lbl">What</span> The Blender add-on refuses a connection file that another user owns or can change, and turns a socket path that is not text, a token that is not printable ASCII and ports in non-ASCII digits into a LinkError (before, TypeError or UnicodeEncodeError escaped the add-on's timer).</p>
+<p><span class="lbl">Why</span> Another user must not send the add-on to a server of theirs.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>b8f4c9e</code>, <a href="handoff/HL31.md">docs/dev/handoff/HL31.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-25 02:35</time> <span class="dash">—</span> Verify, app: inspector width, captions, Road Network column, template goldens</h4>
+<p><span class="lbl">What</span> Slider value fields with a unit (" mm", " %") made the inspector grow past the window edge (Climate Full rain, Terrain Resynthesis Source Size); the width estimate now takes the wider of both fonts. Output captions broke words ("Temperatu re"); a caption is now at least as wide as its widest word. Road Network showed a second, always-zero width column. The <code>new_template</code> goldens of the Templates tab were re-blessed for the 14th template, Island with climate.</p>
+<p><span class="lbl">Why</span> The app verifier ran the M5 nodes in the real app and found the layout faults.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>d8e7a25</code>, <code>8675ef7</code>, <code>1f5e78f</code>, <code>ac05a06</code>, <a href="m5/new-template-golden-before-after.png">docs/dev/m5/new-template-golden-before-after.png</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-25 01:44</time> <span class="dash">—</span> Verify, determinism: 1, 2, 4 and 7 threads and tiles of the M5 nodes; world field at the edge</h4>
+<p><span class="lbl">What</span> A new test file runs Hydraulic Erosion with Discharge and momentum, Rock Layers per block, Terrain Resynthesis and Water Flow at 1, 2, 4 and 7 threads and in aligned and offset 3 x 3 tiles: same bits. The verifier found that a wide Pull footprint past the world edge read clamped values in tiled mode (Rock Layers, up to 0.61 m along the world edges); the world field now covers every substituted region. Water Flow now solves at its own S 256 by default (it ran at the preview S and did not finish in 20 minutes).</p>
+<p><span class="lbl">Why</span> Rule 2 asks for the same bits at every thread count; the M5 nodes had tests at 1 and 4 threads only.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>aac1460</code>, <code>a84d53b</code>, <code>2a234ef</code>, <a href="m5/verify-det-world-field-edge-before.png">docs/dev/m5/verify-det-world-field-edge-before.png</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-25 01:34</time> <span class="dash">—</span> Verify, conformance and climate: Water Flow friction, Climate rule 6, small worlds, xtask lists</h4>
+<p><span class="lbl">What</span> The Water Flow friction grew with the time step, so thin sheet flow on coarse grids was up to 27 times too slow; the friction is now implicit, with a structural rule-4 test (stream coverage 43 % before, 99.8 % after). The rule-6 child timeout of the harness can now be raised (<code>TERRANE_RULE6_TIMEOUT_S</code>); Climate passes rule 6 with the file-write check. On worlds much smaller than 200 km the climate slope terms ran away; the nodes now run the model at a map width of at least 200 km. Two new comparison cases against the JavaScript model agree within 2e-4. The xtask lists now include the two climate crates.</p>
+<p><span class="lbl">Why</span> The conformance and climate verifiers checked every rule and the physics of the new nodes.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>fe858d1</code>, <code>9df7b6f</code>, <code>13b2a6d</code>, <code>11776a0</code>, <code>b0e57e1</code>, <code>b460f5a</code></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-25 01:21</time> <span class="dash">—</span> Verify, security and GPU: live-link hardening, bench thread count</h4>
+<p><span class="lbl">What</span> The live-link hello line now has one deadline for the whole line; the connection file never follows a planted symbolic link; the add-on refuses a bad port. <code>terrane gpu bench</code> now gives the GPU host work the same thread count as the CPU timing (before, a GP7 or GP8 kernel could look up to cores/(cores-1) faster).</p>
+<p><span class="lbl">Why</span> The security verifier attacked the local socket; the GPU verifier checked that the calibration compares like with like.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>0822d9f</code>, <code>d98aecc</code>, <code>5086359</code>, <a href="../perf/gpu/m5-kernels.md">docs/perf/gpu/m5-kernels.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 23:34</time> <span class="dash">—</span> GP7: GPU kernels of the erosion tile phase, snow and sand</h4>
+<p><span class="lbl">What</span> Hydraulic Erosion and Cut Deepen run their Jacobi loops (incision, relaxation) on the GPU through a new additive offload hook (node contract row 17); the droplets stay on the CPU. Snow Cover and Wind Sand mirror the tile phase. Rule 12 passes on lavapipe in the quick and the full tier; the drainage outputs are bit-equal; the stream overlap is 0.995 or more.</p>
+<p><span class="lbl">Why</span> Plan 2.10: the second GPU set, after the user's real-GPU benchmark showed that the heavy iterative kernels pay off.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>b64c1ad</code>, <code>8228330</code>, <a href="handoff/GP7.md">docs/dev/handoff/GP7.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 21:28</time> <span class="dash">—</span> HL31: Live link to Blender</h4>
+<p><span class="lbl">What</span> File &gt; Live link to Blender... exports the viewed height and colour to a watched folder (atomic files, manifest last) or serves them on a local socket (127.0.0.1 or a Unix socket, mode 0600) with a per-session token. Non-local addresses and wrong tokens are refused. A Blender add-on (<code>tools/blender-addon/</code>) loads the frames; it was checked in Blender 5.3.1 as a Python module.</p>
+<p><span class="lbl">Why</span> Review idea L31, approved on 2026-12-20, with local connections only.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>e492054</code>, <a href="handoff/HL31.md">docs/dev/handoff/HL31.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 20:17</time> <span class="dash">—</span> HL26: Terrain Resynthesis node; GP8: GPU light bake and sun shadow</h4>
+<p><span class="lbl">What</span> Terrain Resynthesis (form3d) expands or reshuffles a terrain from its own patches (image quilting with a minimum-error cut and Smooth Joins, shared kernel <code>ops::quilt</code>). GP8 adds the GPU Sun Shadow (per-sample march over a max pyramid) and Light Bake (sky with bent normal, sun march, bounces); both pass rule 12 and rule 3b on lavapipe within 4/255.</p>
+<p><span class="lbl">Why</span> Review idea L26 and plan 2.10 (GP8).</p>
+<p class="refs"><span class="lbl">Refs</span> <code>d1292ea</code>, <code>cd27935</code>, <a href="handoff/HL26.md">docs/dev/handoff/HL26.md</a>, <a href="handoff/GP8.md">docs/dev/handoff/GP8.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 19:21</time> <span class="dash">—</span> N21b: Climate conformance; N21c: re-check</h4>
+<p><span class="lbl">What</span> The Climate conformance (about 500 model years) runs as four ignored tests, one per group of rules. N21c re-ran its tests at the current head.</p>
+<p><span class="lbl">Why</span> One process could not run all rules of Climate in reasonable time.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>f061f6d</code>, <code>807fa85</code></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 17:25</time> <span class="dash">—</span> HL23: Droplets with discharge and momentum maps; Island with climate</h4>
+<p><span class="lbl">What</span> Hydraulic Erosion gets the option Droplet flow (Independent, the default with the old bits; Discharge and momentum) and River rounds (1-5). Droplets leave water and direction in persistent maps that later rounds read, so beds widen downstream. The template Island with climate got a mountain island with a ragged coast.</p>
+<p><span class="lbl">Why</span> Review idea L23. nickmcd.me was not reachable (the user did not allow the host), so the step is built from the method as generally published.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>8a4bf40</code>, <code>56eaa38</code>, <code>9a4a69e</code>, <a href="handoff/HL23.md">docs/dev/handoff/HL23.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 14:25</time> <span class="dash">—</span> N21c: ocean currents, sea temperature and tides; HL30: Water Flow node</h4>
+<p><span class="lbl">What</span> The ocean part of the Tempestarium model is ported as an option of the climate kernel (tides, tidal mixing, deep currents, drift, surge, lakes, sea temperature transport); its fixed fields have the same bits as the JavaScript model on four worlds. Water Flow (water) is a shallow-water node with virtual pipes; it keeps the volume to 1e-16 relative and follows Ritter's dam break.</p>
+<p><span class="lbl">Why</span> Plan 5.1 (N21c) and review idea L30.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>42dfdab</code>, <code>68dd181</code>, <code>3aa7ac5</code>, <a href="handoff/N21c.md">docs/dev/handoff/N21c.md</a>, <a href="handoff/HL30.md">docs/dev/handoff/HL30.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 13:16</time> <span class="dash">—</span> N21b: Climate and Weather State nodes</h4>
+<p><span class="lbl">What</span> New pack <code>climate</code>: Climate runs one model year and gives seasonal or yearly rain, snow, temperature, wind, humidity, cloud, rain and snowfall masks and a colour map; Weather State gives one moment. A fixed climate grid is sampled by a cubic B-spline per world pixel, so tiles have no seams. New template Island with climate.</p>
+<p><span class="lbl">Why</span> Plan 5.1: the climate drives other nodes (Hydraulic Erosion, Snow Cover, Ice Flow, habitat).</p>
+<p class="refs"><span class="lbl">Refs</span> <code>8efd566</code>, <code>cdbf09b</code>, <a href="handoff/N21b.md">docs/dev/handoff/N21b.md</a>, <a href="../nodes/climate.md">docs/nodes/climate.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 12:00</time> <span class="dash">—</span> HL29: Road Network node; HL27: Strata per block</h4>
+<p><span class="lbl">What</span> Road Network (route) grows roads between towns in gravity order and reuses roads within a detour limit (A* with a reuse cost). Rock Layers gets the option Per block: Voronoi blocks with their own strata offset and tilt; the default keeps its bits.</p>
+<p><span class="lbl">Why</span> Review ideas L29 and L27.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>1f8acc3</code>, <code>9a2b55b</code>, <a href="handoff/HL29.md">docs/dev/handoff/HL29.md</a>, <a href="handoff/HL27.md">docs/dev/handoff/HL27.md</a></p>
+</article>
+<article class="entry">
+<h4><time>2026-12-24 11:19</time> <span class="dash">—</span> N21a: climate kernel, port of the Tempestarium model</h4>
+<p><span class="lbl">What</span> New crate <code>terrane-climate</code>: a headless Rust port of the user's Tempestarium weather model (grid 100-400, 30-minute steps, ERA5 tables, one model year with four seasonal means). It agrees with the JavaScript model within 2.8e-4 on four worlds and gives the same bits at 1, 2, 4 and 7 threads.</p>
+<p><span class="lbl">Why</span> Plan 5.1: the weather runs inside Terrane. The user asked for M5 after the M4 merge.</p>
+<p class="refs"><span class="lbl">Refs</span> <code>56ddb48</code>, <a href="handoff/N21a.md">docs/dev/handoff/N21a.md</a></p>
+</article>
+<h3>Problems and fixes</h3><ul><li>Water Flow friction grew with the time step (sheet flow up to 27 times too slow on coarse grids); implicit friction (fe858d1).</li><li>Water Flow ran at the preview S and did not finish in 20 minutes; its own S 256 by default (2a234ef).</li><li>Climate on worlds much smaller than 200 km ran away (yearly means up to 33.6 degC); model width at least 200 km (b0e57e1).</li><li>Tiled builds read clamped values past the world edge for wide Pull footprints (Rock Layers, 0.61 m); world field covers every substituted region (a84d53b).</li><li>The Climate rule-6 child needs about 6 minutes, longer than the fixed 300 s timeout; <code>TERRANE_RULE6_TIMEOUT_S</code> (13b2a6d, 11776a0).</li><li>The GPU bench timed the host work with one more thread than the CPU; same thread count (5086359).</li><li>Live link: a slow hello held the accept thread; the connection file could follow a planted link; a bad port crashed the add-on (0822d9f, d98aecc).</li><li>Inspector grew past the window with unit sliders; captions broke words; a second width column in Road Network (d8e7a25, 8675ef7, 1f5e78f).</li><li>Two proposed name rows had no target in the names test (8228330); the Templates-tab goldens missed the 14th template (ac05a06).</li><li>Uncommitted work of other agents (ops/quilt.rs, erosion) failed workspace clippy for a time during the build; packages checked with <code>--no-deps</code> until it was committed.</li><li>The disk fell below 12 GB for a time; the N21b screenshots and the HL30 figure rebuild were not made then.</li><li>A disk clean-up deleted target/debug/deps during the full CI run (45 test binaries could not execute, a rule-6 child could not start); all cut parts were run again.</li><li>The verify fix d8e7a25 changed the slider width but not the range_histogram snapshots; re-blessed (7a6b543).</li><li>GP7 made the GPU test stream_mask_gpu fail (the noise of the HR8 graph no longer runs on the GPU at 256 px); open.</li><li>Timing bounds (rules 5 and 11) failed under load in four packs; they pass alone.</li></ul>
+</section>
 <section id="m4" class="milestone"><h2>M4: Proof and delivery <span class="pill pill-merged">Merged</span></h2>
 <p class="span">2026-12-23 09:52 to 2026-12-24 10:45 (UTC)</p><p class="summary">M4 started after PR #8 marked M3 as merged and M4 as active. The goal of M4 is proof and delivery: templates, exports, measured costs, scale and UI verification, a visual review, a Linux package and an explainer. All 10 planned packages (D3, X1, HL25, Q1b, Q2, Q3, HL24, R1, D1, D2) were built on claude/m4-build and merged to main in PR #9. The first test on real GPUs (GTX 1060 and a Radeon iGPU) passed and gave 4 findings, which the team fixed. During M4 the user asked for side features: Build tab fixes, a fix for templates that opened flat, viewport layers with a colour drape, a neutral grey base mesh, the removal of CDLOD skirts, a contour casing, Import heightmap with Refine chips, a guided tutorial and a Generate heightmap button. PRs #10 to #17 merged these features, their review fixes and the M4 report. PR #18 merged the closing check, the names fix and the closing docs. The closing check on 2026-12-24 gave 3523 passed tests, 0 failed, 46 ignored, and the three 8K UI scripts passed in both tiers. M5 starts next, at the user's request.</p>
 <div class="callout"><h3>Open items at the end of the milestone</h3><ul><li>Q1b: the 8K budget check failed (Mountain Range killed at 11.66 GiB); re-run the perf scripts and the gate baseline on a quiet machine; life.plant_cover cost not applied.</li><li>Memory goes above the budget for real graphs (light 16K 10.7 GiB, full builds 1.5-2.2x budget).</li><li>No complete 256K build was run; the heavy chains are not proved at 4096 and above.</li><li>No GPU build from the Build tab and no viewport check on a real GPU yet; the package is not tested on a real desktop.</li><li>Template cards show an icon, not the thumbnail; two identical "Build cancelled" toasts after a cancel (region_build).</li><li>Other known issues and their owners: section 13 of the M4 report.</li></ul></div>

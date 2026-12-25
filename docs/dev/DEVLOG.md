@@ -8,6 +8,7 @@ The file `devlog.md` in the repository root is a different file. A git hook writ
 
 | Milestone | Dates (UTC) | Status | PRs | Report |
 |---|---|---|---|---|
+| [M5: End phase, climate pack and GPU second set](#m5-end-phase-climate-pack-and-gpu-second-set) | 2026-12-24 10:45 to 2026-12-25 14:10 | Built, not merged | - | [docs/dev/m5-report.md](m5-report.md) |
 | [M4: Proof and delivery](#m4-proof-and-delivery) | 2026-12-23 09:52 to 2026-12-24 10:45 | Merged | [#9](https://github.com/kosbrown/terrane/pull/9), [#10](https://github.com/kosbrown/terrane/pull/10), [#11](https://github.com/kosbrown/terrane/pull/11), [#12](https://github.com/kosbrown/terrane/pull/12), [#13](https://github.com/kosbrown/terrane/pull/13), [#14](https://github.com/kosbrown/terrane/pull/14), [#15](https://github.com/kosbrown/terrane/pull/15), [#16](https://github.com/kosbrown/terrane/pull/16), [#17](https://github.com/kosbrown/terrane/pull/17), [#18](https://github.com/kosbrown/terrane/pull/18) | [docs/dev/m4-report.md](m4-report.md) |
 | [M3: Build, render, polish](#m3-build-render-polish) | 2026-12-22 07:55 to 2026-12-23 09:52 | Merged | [#6](https://github.com/kosbrown/terrane/pull/6), [#7](https://github.com/kosbrown/terrane/pull/7), [#8](https://github.com/kosbrown/terrane/pull/8) | [docs/dev/m3-report.md](m3-report.md) |
 | [M2.5: Refinements](#m2-and-m25-node-packs-and-refinements) | 2026-12-20 12:16 to 2026-12-22 05:46 | Merged | [#5](https://github.com/kosbrown/terrane/pull/5) | [docs/dev/m25-report.md](m25-report.md) |
@@ -23,6 +24,8 @@ This section lists the decisions and requests of the product owner. It does not 
 
 | Date (UTC) | Decision | Effect |
 |---|---|---|
+| 2026-12-24, before 17:25 | **No access to nickmcd.me.** The owner declined to allow the host nickmcd.me. | HL23 is built from the method as generally published and our own design. Refs: [docs/dev/handoff/HL23.md](handoff/HL23.md) |
+| 2026-12-24, after 10:45 | **Start M5.** The owner asked for M5 (End phase: climate pack and GPU second set) after the M4 merge. | The eleven M5 packages started on claude/m5-build. The real-GPU benchmark of M4 met the gate for GP7. Refs: [docs/dev/m4/gpu-real/report.md](m4/gpu-real/report.md) |
 | 2026-12-23 21:39 | **Devlog must be complete.** The owner asked that the devlog records all work. | This started the full devlog update. Refs: [devlog.md](../../devlog.md) |
 | 2026-12-23 19:34 | **All M4 names and grey base mesh approved.** The owner approved all M4 names, including names that the running work still adds. The owner asked for a grey base mesh. | Uncoloured terrain is now neutral grey, not brown. Refs: [docs/dev/m4/names-approval.md](m4/names-approval.md), [docs/dev/m4/grey-base](m4/grey-base), [PR #11](https://github.com/kosbrown/terrane/pull/11) |
 | 2026-12-23 19:34 | **Visual and golden changes approved.** The owner approved the visual changes and the name changes of the running M4 work. This covers the colour drape, the skirt removal, the grey base, the tutorial and the generate button. | Each changed golden image can be re-blessed, with before and after images in docs/dev/m4/. Refs: [docs/dev/m4/names-approval.md](m4/names-approval.md) |
@@ -64,12 +67,139 @@ This section lists the decisions and requests of the product owner. It does not 
 ### Standing rules and open points
 
 - Do not start M5 unless the owner asks (standing rule). The owner asked for M5 (End phase) to start after M4.
+- M5 is built on claude/m5-build and not merged. The owner approves the four proposed M5 name rows before the merge.
 - M4 is closed (2026-12-24). PR #18 merged the closing commits to main (995faad, 10:43 UTC).
 
 ### Problems with the decision process
 
 - The proxy blocked the change of the repository to public. The owner made the change and the team confirmed it.
 - The real-GPU folder was not available to the cloud session. The owner ran the GPU tests locally and gave the results, and the team fixed the four findings.
+
+## M5: End phase, climate pack and GPU second set
+
+**Status:** Built on the branch, not merged. **Dates:** 2026-12-24 10:45 to 2026-12-25 14:10 (UTC).
+
+M5 started after PR #18 closed M4, at the user's request. The goal of M5 is the end phase of the plan: a native port of the user's Tempestarium weather model with a climate pack, the second set of GPU kernels, and six approved ideas of the Hesiod review (HL23, HL26, HL27, HL29, HL30, HL31). All 11 packages (N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27, HL29, HL30, HL31) were built on claude/m5-build. The app and the CLI now register 101 nodes in 21 packs. Verifier agents then checked M5 by lens (conformance, determinism, climate, GPU, security, app) and fixed twelve faults. The final check ran on 7a6b543: 3787 passed, 1 failed, 55 ignored (cargo xtask ci --all, quick tier, with the parts that a disk clean-up cut run again); the failure is the GPU test stream_mask_gpu, open for GP7 with E1. The UI suite passes in tiers A and B (97 of 98 runs at once; render_sheet tier B passed alone after a timeout under load). The user must approve four proposed name rows before the merge.
+
+### Open items at the end of the milestone
+
+- Names: four rows are *proposed* (Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender); the user approves them before the M5 merge. The user also decides the licence of the Blender add-on.
+- GPU: the six new kernels pass rule 12 on lavapipe only; the user runs `terrane gpu bench` on the real cards (docs/perf/gpu/m5-kernels.md).
+- HL30: the Water Flow figures and speed numbers date from before the friction fix (fe858d1) and must be made again.
+- N21c: the Climate node does not use the ocean yet.
+- Blender: the steps with the Blender window (install from zip, N panel, live change) are for the user.
+- GPU test `stream_mask_gpu` fails since GP7: below the erosion's S, the upstream nodes of a Global node with a GPU kernel do not run on the GPU (the bit-equality still holds at 2048 px). Owner GP7 with E1.
+- Other known issues and their owners: section 13 of the M5 report.
+
+### Entries
+
+#### 2026-12-25 14:10 — M5 final check: CI, UI suite, package, report, plan and devlog
+
+- **What:** The final check of M5. A disk clean-up cut the full CI run and a machine restart stopped the first final agent; this check ran every cut part again. Fixed: the Water Flow example picture (fdc8fe9), the settings_performance UI script for the longer GPU self-test list (b4920e9), the card_preview goldens for the 3 px wider inspector (f625415) and the range_histogram snapshots for the wider value field (7a6b543), each after a look at before and after. Found and left open: the GPU test stream_mask_gpu. The release package passed the clean-environment test (8 of 8) and the examples smoke rendered 101 of 101. The UI suite passes in tiers A and B (97 of 98 runs at once; render_sheet tier B passed alone after a timeout under load). The M5 report (Markdown, HTML and a standalone HTML file), the plan (PLAN.md and plan.json: M5 and its 11 packages built, not merged), the README status and feature rows, and this devlog section were written.
+- **Why:** The report records the proof of M5, the names to approve and the open items with owners, before the M5 pull request.
+- **Refs:** `fdc8fe9`, `b4920e9`, `f625415`, `7a6b543`, [docs/dev/m5-report.md](m5-report.md), [docs/PLAN.md](../PLAN.md), [README.md](../../README.md)
+
+#### 2026-12-25 09:37 — Verify, security: live-link add-on checks the connection file
+
+- **What:** The Blender add-on refuses a connection file that another user owns or can change, and turns a socket path that is not text, a token that is not printable ASCII and ports in non-ASCII digits into a LinkError (before, TypeError or UnicodeEncodeError escaped the add-on's timer).
+- **Why:** Another user must not send the add-on to a server of theirs.
+- **Refs:** `b8f4c9e`, [docs/dev/handoff/HL31.md](handoff/HL31.md)
+
+#### 2026-12-25 02:35 — Verify, app: inspector width, captions, Road Network column, template goldens
+
+- **What:** Slider value fields with a unit (" mm", " %") made the inspector grow past the window edge (Climate Full rain, Terrain Resynthesis Source Size); the width estimate now takes the wider of both fonts. Output captions broke words ("Temperatu re"); a caption is now at least as wide as its widest word. Road Network showed a second, always-zero width column. The `new_template` goldens of the Templates tab were re-blessed for the 14th template, Island with climate.
+- **Why:** The app verifier ran the M5 nodes in the real app and found the layout faults.
+- **Refs:** `d8e7a25`, `8675ef7`, `1f5e78f`, `ac05a06`, [docs/dev/m5/new-template-golden-before-after.png](m5/new-template-golden-before-after.png)
+
+#### 2026-12-25 01:44 — Verify, determinism: 1, 2, 4 and 7 threads and tiles of the M5 nodes; world field at the edge
+
+- **What:** A new test file runs Hydraulic Erosion with Discharge and momentum, Rock Layers per block, Terrain Resynthesis and Water Flow at 1, 2, 4 and 7 threads and in aligned and offset 3 x 3 tiles: same bits. The verifier found that a wide Pull footprint past the world edge read clamped values in tiled mode (Rock Layers, up to 0.61 m along the world edges); the world field now covers every substituted region. Water Flow now solves at its own S 256 by default (it ran at the preview S and did not finish in 20 minutes).
+- **Why:** Rule 2 asks for the same bits at every thread count; the M5 nodes had tests at 1 and 4 threads only.
+- **Refs:** `aac1460`, `a84d53b`, `2a234ef`, [docs/dev/m5/verify-det-world-field-edge-before.png](m5/verify-det-world-field-edge-before.png)
+
+#### 2026-12-25 01:34 — Verify, conformance and climate: Water Flow friction, Climate rule 6, small worlds, xtask lists
+
+- **What:** The Water Flow friction grew with the time step, so thin sheet flow on coarse grids was up to 27 times too slow; the friction is now implicit, with a structural rule-4 test (stream coverage 43 % before, 99.8 % after). The rule-6 child timeout of the harness can now be raised (`TERRANE_RULE6_TIMEOUT_S`); Climate passes rule 6 with the file-write check. On worlds much smaller than 200 km the climate slope terms ran away; the nodes now run the model at a map width of at least 200 km. Two new comparison cases against the JavaScript model agree within 2e-4. The xtask lists now include the two climate crates.
+- **Why:** The conformance and climate verifiers checked every rule and the physics of the new nodes.
+- **Refs:** `fe858d1`, `9df7b6f`, `13b2a6d`, `11776a0`, `b0e57e1`, `b460f5a`
+
+#### 2026-12-25 01:21 — Verify, security and GPU: live-link hardening, bench thread count
+
+- **What:** The live-link hello line now has one deadline for the whole line; the connection file never follows a planted symbolic link; the add-on refuses a bad port. `terrane gpu bench` now gives the GPU host work the same thread count as the CPU timing (before, a GP7 or GP8 kernel could look up to cores/(cores-1) faster).
+- **Why:** The security verifier attacked the local socket; the GPU verifier checked that the calibration compares like with like.
+- **Refs:** `0822d9f`, `d98aecc`, `5086359`, [docs/perf/gpu/m5-kernels.md](../perf/gpu/m5-kernels.md)
+
+#### 2026-12-24 23:34 — GP7: GPU kernels of the erosion tile phase, snow and sand
+
+- **What:** Hydraulic Erosion and Cut Deepen run their Jacobi loops (incision, relaxation) on the GPU through a new additive offload hook (node contract row 17); the droplets stay on the CPU. Snow Cover and Wind Sand mirror the tile phase. Rule 12 passes on lavapipe in the quick and the full tier; the drainage outputs are bit-equal; the stream overlap is 0.995 or more.
+- **Why:** Plan 2.10: the second GPU set, after the user's real-GPU benchmark showed that the heavy iterative kernels pay off.
+- **Refs:** `b64c1ad`, `8228330`, [docs/dev/handoff/GP7.md](handoff/GP7.md)
+
+#### 2026-12-24 21:28 — HL31: Live link to Blender
+
+- **What:** File > Live link to Blender... exports the viewed height and colour to a watched folder (atomic files, manifest last) or serves them on a local socket (127.0.0.1 or a Unix socket, mode 0600) with a per-session token. Non-local addresses and wrong tokens are refused. A Blender add-on (`tools/blender-addon/`) loads the frames; it was checked in Blender 5.3.1 as a Python module.
+- **Why:** Review idea L31, approved on 2026-12-20, with local connections only.
+- **Refs:** `e492054`, [docs/dev/handoff/HL31.md](handoff/HL31.md)
+
+#### 2026-12-24 20:17 — HL26: Terrain Resynthesis node; GP8: GPU light bake and sun shadow
+
+- **What:** Terrain Resynthesis (form3d) expands or reshuffles a terrain from its own patches (image quilting with a minimum-error cut and Smooth Joins, shared kernel `ops::quilt`). GP8 adds the GPU Sun Shadow (per-sample march over a max pyramid) and Light Bake (sky with bent normal, sun march, bounces); both pass rule 12 and rule 3b on lavapipe within 4/255.
+- **Why:** Review idea L26 and plan 2.10 (GP8).
+- **Refs:** `d1292ea`, `cd27935`, [docs/dev/handoff/HL26.md](handoff/HL26.md), [docs/dev/handoff/GP8.md](handoff/GP8.md)
+
+#### 2026-12-24 19:21 — N21b: Climate conformance; N21c: re-check
+
+- **What:** The Climate conformance (about 500 model years) runs as four ignored tests, one per group of rules. N21c re-ran its tests at the current head.
+- **Why:** One process could not run all rules of Climate in reasonable time.
+- **Refs:** `f061f6d`, `807fa85`
+
+#### 2026-12-24 17:25 — HL23: Droplets with discharge and momentum maps; Island with climate
+
+- **What:** Hydraulic Erosion gets the option Droplet flow (Independent, the default with the old bits; Discharge and momentum) and River rounds (1-5). Droplets leave water and direction in persistent maps that later rounds read, so beds widen downstream. The template Island with climate got a mountain island with a ragged coast.
+- **Why:** Review idea L23. nickmcd.me was not reachable (the user did not allow the host), so the step is built from the method as generally published.
+- **Refs:** `8a4bf40`, `56eaa38`, `9a4a69e`, [docs/dev/handoff/HL23.md](handoff/HL23.md)
+
+#### 2026-12-24 14:25 — N21c: ocean currents, sea temperature and tides; HL30: Water Flow node
+
+- **What:** The ocean part of the Tempestarium model is ported as an option of the climate kernel (tides, tidal mixing, deep currents, drift, surge, lakes, sea temperature transport); its fixed fields have the same bits as the JavaScript model on four worlds. Water Flow (water) is a shallow-water node with virtual pipes; it keeps the volume to 1e-16 relative and follows Ritter's dam break.
+- **Why:** Plan 5.1 (N21c) and review idea L30.
+- **Refs:** `42dfdab`, `68dd181`, `3aa7ac5`, [docs/dev/handoff/N21c.md](handoff/N21c.md), [docs/dev/handoff/HL30.md](handoff/HL30.md)
+
+#### 2026-12-24 13:16 — N21b: Climate and Weather State nodes
+
+- **What:** New pack `climate`: Climate runs one model year and gives seasonal or yearly rain, snow, temperature, wind, humidity, cloud, rain and snowfall masks and a colour map; Weather State gives one moment. A fixed climate grid is sampled by a cubic B-spline per world pixel, so tiles have no seams. New template Island with climate.
+- **Why:** Plan 5.1: the climate drives other nodes (Hydraulic Erosion, Snow Cover, Ice Flow, habitat).
+- **Refs:** `8efd566`, `cdbf09b`, [docs/dev/handoff/N21b.md](handoff/N21b.md), [docs/nodes/climate.md](../nodes/climate.md)
+
+#### 2026-12-24 12:00 — HL29: Road Network node; HL27: Strata per block
+
+- **What:** Road Network (route) grows roads between towns in gravity order and reuses roads within a detour limit (A* with a reuse cost). Rock Layers gets the option Per block: Voronoi blocks with their own strata offset and tilt; the default keeps its bits.
+- **Why:** Review ideas L29 and L27.
+- **Refs:** `1f8acc3`, `9a2b55b`, [docs/dev/handoff/HL29.md](handoff/HL29.md), [docs/dev/handoff/HL27.md](handoff/HL27.md)
+
+#### 2026-12-24 11:19 — N21a: climate kernel, port of the Tempestarium model
+
+- **What:** New crate `terrane-climate`: a headless Rust port of the user's Tempestarium weather model (grid 100-400, 30-minute steps, ERA5 tables, one model year with four seasonal means). It agrees with the JavaScript model within 2.8e-4 on four worlds and gives the same bits at 1, 2, 4 and 7 threads.
+- **Why:** Plan 5.1: the weather runs inside Terrane. The user asked for M5 after the M4 merge.
+- **Refs:** `56ddb48`, [docs/dev/handoff/N21a.md](handoff/N21a.md)
+
+### Problems and fixes
+
+- Water Flow friction grew with the time step (sheet flow up to 27 times too slow on coarse grids); implicit friction (fe858d1).
+- Water Flow ran at the preview S and did not finish in 20 minutes; its own S 256 by default (2a234ef).
+- Climate on worlds much smaller than 200 km ran away (yearly means up to 33.6 degC); model width at least 200 km (b0e57e1).
+- Tiled builds read clamped values past the world edge for wide Pull footprints (Rock Layers, 0.61 m); world field covers every substituted region (a84d53b).
+- The Climate rule-6 child needs about 6 minutes, longer than the fixed 300 s timeout; `TERRANE_RULE6_TIMEOUT_S` (13b2a6d, 11776a0).
+- The GPU bench timed the host work with one more thread than the CPU; same thread count (5086359).
+- Live link: a slow hello held the accept thread; the connection file could follow a planted link; a bad port crashed the add-on (0822d9f, d98aecc).
+- Inspector grew past the window with unit sliders; captions broke words; a second width column in Road Network (d8e7a25, 8675ef7, 1f5e78f).
+- Two proposed name rows had no target in the names test (8228330); the Templates-tab goldens missed the 14th template (ac05a06).
+- Uncommitted work of other agents (ops/quilt.rs, erosion) failed workspace clippy for a time during the build; packages checked with `--no-deps` until it was committed.
+- The disk fell below 12 GB for a time; the N21b screenshots and the HL30 figure rebuild were not made then.
+- A disk clean-up deleted target/debug/deps during the full CI run (45 test binaries could not execute, a rule-6 child could not start); all cut parts were run again.
+- The verify fix d8e7a25 changed the slider width but not the range_histogram snapshots; re-blessed (7a6b543).
+- GP7 made the GPU test stream_mask_gpu fail (the noise of the HR8 graph no longer runs on the GPU at 256 px); open.
+- Timing bounds (rules 5 and 11) failed under load in four packs; they pass alone.
 
 ## M4: Proof and delivery
 

@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrane M5 report: end phase, climate pack and GPU second set</title>
+<style>
+  /* Tokens of docs/mockup/theme.css (dark) and terrane-ui-kit Tokens::light() (light). */
+  :root {
+    color-scheme: light dark;
+    --bg-base: #17181b; --panel: #1f2024; --panel-2: #26282d; --field-fill: #141518; --canvas: #121316;
+    --row-hover: #2b2d33; --line: #2e3036; --line-strong: #3d4048; --ink: #e7e8eb; --ink-dim: #9a9ea7;
+    --accent: #3d8bfd; --accent-dim: #2f6fd0; --accent-tint: #3d8bfd26; --on-accent: #ffffff;
+    --ok: #58c27d; --danger: #f0685f; --warn: #e5a73b;
+    --k-height: #c9ccd3; --k-mask: #58c27d; --k-water: #4aa8e8; --k-color: #e58a5a; --k-path: #c78bf0;
+    --c-landform: #8fb86a; --c-erosion: #d9895b; --c-water: #4aa8e8; --c-rock: #a58f7a; --c-color: #e5708f;
+    --c-output: #9a9ea7;
+    --font-text: "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --radius-small: 4px; --radius-surface: 6px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg-base: #ececec; --panel: #f6f6f7; --panel-2: #e3e3e5; --field-fill: #ffffff; --canvas: #dcdcdf;
+      --row-hover: #d9d9dd; --line: #c9c9cd; --line-strong: #b4b4ba; --ink: #1d1d1f; --ink-dim: #5c5c61;
+      --accent: #0057b8; --accent-dim: #0a6cde; --accent-tint: #0a6cde1a;
+      --ok: #17673a; --danger: #a8201a; --warn: #805300;
+      --k-height: #5c5c61; --c-output: #5c5c61;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg-base); color: var(--ink); font: 14px/1.55 var(--font-text); }
+  .page { max-width: 1280px; margin: 0 auto; padding: 32px 32px 48px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+  h3 { font-size: 11px; font-weight: 600; margin: 20px 0 8px; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 0 0 8px; max-width: 110ch; }
+  a { color: var(--accent); }
+  .dim { color: var(--ink-dim); }
+  code { font-family: var(--font-num); font-size: 12px; background: var(--field-fill); border: 1px solid var(--line); border-radius: var(--radius-small); padding: 0 4px; overflow-wrap: anywhere; }
+  pre { background: var(--field-fill); border: 1px solid var(--line); border-radius: var(--radius-surface); padding: 12px 14px; overflow-x: auto; }
+  pre code { border: none; padding: 0; background: none; white-space: pre; overflow-wrap: normal; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-surface); padding: 20px 22px; margin-top: 20px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+  .toc a { font-size: 12px; text-decoration: none; padding: 3px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); color: var(--ink); background: var(--panel-2); }
+  .toc a:hover { background: var(--row-hover); }
+  .hero p { color: var(--ink-dim); }
+  .banner { background: var(--accent-tint); border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: var(--radius-surface); padding: 12px 16px; margin: 0 0 14px; }
+  .banner p { color: var(--ink); margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-dim); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+  tr:last-child td { border-bottom: none; }
+  td.n { font-family: var(--font-num); font-size: 12px; white-space: nowrap; }
+  tr.total td { font-weight: 600; border-top: 1px solid var(--line-strong); }
+  .wrap { overflow-x: auto; margin: 6px 0 12px; }
+  ul, ol { margin: 4px 0 10px; padding-left: 22px; }
+  li { margin: 2px 0; }
+  img { max-width: 100%; height: auto; display: block; }
+  figure { margin: 0; }
+  figure.shot { margin: 10px 0 18px; }
+  figure.shot img { max-height: 760px; width: auto; border: 1px solid var(--line); border-radius: var(--radius-surface); }
+  figcaption { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 8px 0 14px; }
+  .gallery img { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-small); }
+  .diagram-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-surface); padding: 12px; margin: 0 0 16px; }
+  .diagram-box svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: var(--font-text); fill: var(--ink); }
+  svg .dim { fill: var(--ink-dim); }
+  svg .box { fill: var(--panel); stroke: var(--line-strong); }
+  svg .acc { fill: var(--accent-tint); stroke: var(--accent); }
+  svg .edge { stroke: var(--ink-dim); fill: none; }
+  svg .head { fill: var(--ink-dim); }
+
+  .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--ink-dim); margin-left: 6px; vertical-align: middle; }
+  svg .ok { fill: var(--panel); stroke: var(--ok); }
+  svg .warn { fill: var(--panel); stroke: var(--warn); }
+  .legend { font-size: 12px; color: var(--ink-dim); }
+  .gallery.wide { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .gallery.wide img { aspect-ratio: 16 / 10; object-fit: cover; }
+</style>
+</head>
+<body>
+<div class="page">
+<header class="top"><h1>Terrane M5 report: end phase, climate pack and GPU second set</h1><p class="dim">Terrane · milestone M5 · final check 2026-12-25 · <a href="m5-report.md">Markdown version</a></p></header>
+<nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m5-contains-per-package">2. What M5 contains, per package</a><a href="#3-measured-numbers-time-memory">3. Measured numbers: time, memory</a><a href="#4-climate-comparison-with-the-javascript-model">4. Climate: comparison with the JavaScript model</a><a href="#5-gpu-parity-on-lavapipe-and-what-to-run-on-the-real-gpu">5. GPU: parity on lavapipe and what to run on the real GPU</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-and-docs">7. Templates, examples and docs</a><a href="#8-test-results">8. Test results</a><a href="#9-names-to-approve">9. Names to approve</a><a href="#10-re-blessed-goldens">10. Re-blessed goldens</a><a href="#11-screenshots">11. Screenshots</a><a href="#12-images-of-the-packages">12. Images of the packages</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a></nav>
+<div class="hero"><div class="banner"><p><strong>Status: M5 is built on branch <code>claude/m5-build</code> and not merged.</strong> All eleven packages are built. The user approves four proposed name rows (section 9) and runs the GPU benchmark on the real cards (section 5) before the merge.</p></div>
+<p>Date: 2026-12-24 and 25. Branch <code>claude/m5-build</code> (starts from <code>main</code> after the M4 merge,
+<code>9d4b754</code>; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
+GPU. Software Vulkan: lavapipe for compute, llvmpipe for the window. Xvfb for every window.
+Rust 1.97.0. <strong>Load:</strong> other agents (build agents, then verifiers) built and tested in the same
+checkout during all of M5. The 1-minute load average was 4 to 25, mostly 10 to 16. Every time in
+this report is an upper value for this machine.</p>
+<p>M5 is the milestone "End phase: climate pack and GPU second set". It contains the eleven
+packages of <code>docs/plan.json</code> with milestone M5: N21a, N21b, N21c, GP7, GP8, HL23, HL26, HL27,
+HL29, HL30 and HL31. The user asked for M5 after the M4 merge. M5 is <strong>built on the branch and
+not merged</strong>. The user must approve the proposed names (section 9) before the merge.</p>
+<p>The app and the CLI now register <strong>101 nodes in 21 packs</strong> (M4: 96 in 20). New nodes: Climate
+and Weather State (new pack <code>climate</code>), Terrain Resynthesis (form3d), Road Network (route) and
+Water Flow (water). New options of existing nodes: Droplet flow and River rounds (Hydraulic
+Erosion), Per block (Rock Layers). New GPU kernels: six (four GP7, two GP8). New app feature:
+File &gt; Live link to Blender... with a Blender add-on. New template: Island with climate (14
+templates with Blank).</p>
+<p>An HTML version of this report: <code>m5-report.html</code> (images as files) and
+<a href="m5-report-standalone.html"><code>m5-report-standalone.html</code></a> (every image inside the file).</p></div>
+<section id="1-result-in-one-paragraph"><h2>1. Result in one paragraph</h2><p>All eleven plan packages are built and committed. The climate kernel is a port of the user's
+Tempestarium model: it agrees with the JavaScript model within 2.8e-4 in the unit of each
+quantity on six worlds (tolerance 0.01), and the ocean part has the same bits as the source on
+its fixed fields. The climate pack drives Hydraulic Erosion and Snow Cover in the new template
+Island with climate. The six GPU kernels pass rule 12 on lavapipe in the quick and the full tier;
+their speed on a real GPU is not known yet (no GPU here). Four new node behaviours (Water Flow,
+Terrain Resynthesis, Road Network, river droplets) and the Rock Layers block mode pass the
+conformance harness and give the same bits at 1, 2, 4 and 7 threads and in tiles. A verify round
+found and fixed twelve faults (section 2, "Verify fixes"). The final CI check gives <strong>3787 passed, 1 failed, 55 ignored</strong> (section 8). The one failure is a real finding of this check and is open: the GPU test <code>stream_mask_gpu</code> (section 13). Clippy, rustfmt, the deny-list, the examples smoke (101 of 101), the release package and the clean-environment test (8 of 8) pass. The UI suite passes in tiers A and B (49 scripts; one timing-bound run passed alone).</p></section><section id="2-what-m5-contains-per-package"><h2>2. What M5 contains, per package</h2><figure class="diagram-box"><svg viewBox="0 0 1180 556" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="M5 packages, their deliverables and the checks that prove them">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
+<text x="30" y="22" font-size="12" class="dim">PACKAGES</text>
+<text x="420" y="22" font-size="12" class="dim">DELIVERABLES</text>
+<text x="900" y="22" font-size="12" class="dim">CHECKS</text>
+<rect x="30" y="40" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="63" font-size="13">N21a <tspan class="dim">Climate kernel</tspan></text>
+<rect x="420" y="40" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="63" font-size="13">crate terrane-climate</text>
+<line x1="280" y1="58" x2="418" y2="58" class="edge" marker-end="url(#ah)"/>
+<path d="M670,58 C790,58 780,76.14285714285714 898,76.14285714285714" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="86" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="109" font-size="13">N21b <tspan class="dim">Climate pack</tspan></text>
+<rect x="420" y="86" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="109" font-size="13">Climate, Weather State, template</text>
+<line x1="280" y1="104" x2="418" y2="104" class="edge" marker-end="url(#ah)"/>
+<path d="M670,104 C790,104 780,76.14285714285714 898,76.14285714285714" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,104 C790,104 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,104 C790,104 780,220.71428571428572 898,220.71428571428572" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="132" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="155" font-size="13">N21c <tspan class="dim">Ocean and tides</tspan></text>
+<rect x="420" y="132" width="250" height="36" rx="6" class="warn"/>
+<text x="430" y="155" font-size="13">ocean module of the kernel</text>
+<line x1="280" y1="150" x2="418" y2="150" class="edge" marker-end="url(#ah)"/>
+<path d="M670,150 C790,150 780,76.14285714285714 898,76.14285714285714" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="178" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="201" font-size="13">GP7 <tspan class="dim">GPU second set</tspan></text>
+<rect x="420" y="178" width="250" height="36" rx="6" class="warn"/>
+<text x="430" y="201" font-size="13">4 tile-phase kernels</text>
+<line x1="280" y1="196" x2="418" y2="196" class="edge" marker-end="url(#ah)"/>
+<path d="M670,196 C790,196 780,293.0 898,293.0" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,196 C790,196 780,365.2857142857143 898,365.2857142857143" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="224" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="247" font-size="13">GP8 <tspan class="dim">GPU light</tspan></text>
+<rect x="420" y="224" width="250" height="36" rx="6" class="warn"/>
+<text x="430" y="247" font-size="13">Sun Shadow, Light Bake kernels</text>
+<line x1="280" y1="242" x2="418" y2="242" class="edge" marker-end="url(#ah)"/>
+<path d="M670,242 C790,242 780,293.0 898,293.0" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,242 C790,242 780,365.2857142857143 898,365.2857142857143" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="270" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="293" font-size="13">HL23 <tspan class="dim">River droplets</tspan></text>
+<rect x="420" y="270" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="293" font-size="13">Droplet flow option</text>
+<line x1="280" y1="288" x2="418" y2="288" class="edge" marker-end="url(#ah)"/>
+<path d="M670,288 C790,288 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,288 C790,288 780,437.57142857142856 898,437.57142857142856" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="316" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="339" font-size="13">HL26 <tspan class="dim">Resynthesis</tspan></text>
+<rect x="420" y="316" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="339" font-size="13">Terrain Resynthesis, ops::quilt</text>
+<line x1="280" y1="334" x2="418" y2="334" class="edge" marker-end="url(#ah)"/>
+<path d="M670,334 C790,334 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,334 C790,334 780,437.57142857142856 898,437.57142857142856" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="362" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="385" font-size="13">HL27 <tspan class="dim">Strata per block</tspan></text>
+<rect x="420" y="362" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="385" font-size="13">Rock Layers Per block</text>
+<line x1="280" y1="380" x2="418" y2="380" class="edge" marker-end="url(#ah)"/>
+<path d="M670,380 C790,380 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,380 C790,380 780,437.57142857142856 898,437.57142857142856" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="408" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="431" font-size="13">HL29 <tspan class="dim">Road Network</tspan></text>
+<rect x="420" y="408" width="250" height="36" rx="6" class="ok"/>
+<text x="430" y="431" font-size="13">Road Network node</text>
+<line x1="280" y1="426" x2="418" y2="426" class="edge" marker-end="url(#ah)"/>
+<path d="M670,426 C790,426 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,426 C790,426 780,437.57142857142856 898,437.57142857142856" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="454" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="477" font-size="13">HL30 <tspan class="dim">Water Flow</tspan></text>
+<rect x="420" y="454" width="250" height="36" rx="6" class="warn"/>
+<text x="430" y="477" font-size="13">Water Flow node</text>
+<line x1="280" y1="472" x2="418" y2="472" class="edge" marker-end="url(#ah)"/>
+<path d="M670,472 C790,472 780,148.42857142857144 898,148.42857142857144" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,472 C790,472 780,437.57142857142856 898,437.57142857142856" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="30" y="500" width="250" height="36" rx="6" class="acc"/>
+<text x="40" y="523" font-size="13">HL31 <tspan class="dim">Live link</tspan></text>
+<rect x="420" y="500" width="250" height="36" rx="6" class="warn"/>
+<text x="430" y="523" font-size="13">live-link window, add-on</text>
+<line x1="280" y1="518" x2="418" y2="518" class="edge" marker-end="url(#ah)"/>
+<path d="M670,518 C790,518 780,220.71428571428572 898,220.71428571428572" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<path d="M670,518 C790,518 780,509.85714285714283 898,509.85714285714283" class="edge" stroke-opacity="0.55" marker-end="url(#ah)"/>
+<rect x="900" y="58.14285714285714" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="81.14285714285714" font-size="13">JS comparison (Playwright)</text>
+<rect x="900" y="130.42857142857144" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="153.42857142857144" font-size="13">Conformance rules 1-11</text>
+<rect x="900" y="202.71428571428572" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="225.71428571428572" font-size="13">UI scripts, tiers A and B</text>
+<rect x="900" y="275.0" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="298.0" font-size="13">Rule 12 on lavapipe</text>
+<rect x="900" y="347.2857142857143" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="370.2857142857143" font-size="13">Real-GPU bench (user)</text>
+<rect x="900" y="419.57142857142856" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="442.57142857142856" font-size="13">1, 2, 4, 7 threads, tiles</text>
+<rect x="900" y="491.85714285714283" width="250" height="36" rx="6" class="box"/>
+<text x="910" y="514.8571428571429" font-size="13">Security tests, Blender bpy</text>
+</svg><figcaption>Packages (left), what each delivers (middle) and the checks that prove it (right). Green border: met on this machine. Amber border: met, with an open item for the user or the owner (section 13).</figcaption></figure><p>Clean room: no Hesiod, HighMap or soillib code, docs text or distinctive label was read or
+copied. The HL packages are built from the papers named below and our own design. nickmcd.me was
+not reachable (the user did not allow the host): HL23 is built from the method as generally
+published. Tempestarium is the user's own model; its port is authorised by the plan (N21a). The
+handoff notes in <code>docs/dev/handoff/</code> give the details of each package.</p>
+<h3>The eleven plan packages</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Package</th>
+<th>What it gives</th>
+<th>Definition of done</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N21a Climate kernel</td>
+<td>New crate <code>terrane-climate</code>: a Rust port of the Tempestarium weather model (grid 100-400, 30 min steps, ERA5 tables by latitude and month, one model year with four seasonal means). The arithmetic keeps the order of the source.</td>
+<td>Met: within 2.8e-4 of the JavaScript model on 4 cases (tolerance 0.01); same bits at 1, 2, 4 and 7 threads.</td>
+</tr>
+<tr>
+<td>N21b Climate pack</td>
+<td>New crate <code>terrane-nodes-climate</code> (pack <code>climate</code>): <strong>Climate</strong> (one model year; rain, snow, temperature, wind, humidity, cloud, rain and snowfall masks, a colour map) and <strong>Weather State</strong> (one moment). Template <strong>Island with climate</strong>. Docs <code>docs/nodes/climate.md</code>, two examples.</td>
+<td>Met, with notes: the Climate conformance runs as four ignored tests (about 500 model years); the wind into Wind Sand is a manual step (statistic <code>wind_from_deg</code>). Rule 6 with the file check passes since the verify round (child timeout <code>TERRANE_RULE6_TIMEOUT_S</code>).</td>
+</tr>
+<tr>
+<td>N21c Ocean and tides</td>
+<td>Module <code>terrane-climate/src/ocean/</code>: tide solver (M2, K1; S2, N2, O1 by ratios), tidal range, form factor, tidal mixing, deep currents, wind drift, longshore current, surge, lakes and seiches, sea temperature transport. An option of a model run.</td>
+<td>Met: fixed fields bit-equal to the JavaScript model on 4 cases; season table within 3e-4. Without the ocean the N21a bits stay. <strong>The nodes do not use the ocean yet</strong> (no output, no names).</td>
+</tr>
+<tr>
+<td>GP7 GPU second set</td>
+<td>GPU tile phase of Hydraulic Erosion and Cut Deepen (Jacobi loops through a new additive offload hook, node contract row 17), Snow Cover and Wind Sand (mirrored tile phase).</td>
+<td>Met on lavapipe: rule 12 quick and full tier; drainage outputs bit-equal; stream overlap 0.995 to 1.000 (gate 0.8); volume reports equal. Speed on a real GPU: not measured.</td>
+</tr>
+<tr>
+<td>GP8 GPU light</td>
+<td>GPU Sun Shadow (per-sample march over a max pyramid) and Light Bake (sky with bent normal on the GP5 horizon kernel, sun march, one or two bounces).</td>
+<td>Met on lavapipe: rule 12 quick and full tier within 4/255; rule 3b tiles = whole (max 0); passes sum to <code>combined</code> bit for bit; wall shadow within 1 px.</td>
+</tr>
+<tr>
+<td>HL23 River droplets</td>
+<td>Hydraulic Erosion option <strong>Droplet flow</strong> (Independent, the default and old bits; <strong>Discharge and momentum</strong>) and <strong>River rounds</strong> (1-5). Persistent discharge and momentum maps over Jacobi rounds.</td>
+<td>Met: the bed widens downstream (19.7 to 25.5 px against 9.8 to 16.1 px); rules 2, 3a, 3b pass at 5 rounds; old goldens pass; one new golden.</td>
+</tr>
+<tr>
+<td>HL26 Terrain Resynthesis</td>
+<td>New node <code>form3d.terrain_resynthesis</code> and the shared kernel <code>terrane_core::ops::quilt</code> (image quilting with minimum-error cut, Smooth Joins).</td>
+<td>Met: 1 and 4 threads and tiles give the same bits; no visible seam; harness rules 1-11 quick and full, rule 4 as a structural test.</td>
+</tr>
+<tr>
+<td>HL27 Strata per block</td>
+<td>Rock Layers option <strong>Per block</strong> (Block size, Block offset, Block tilt): Voronoi blocks with their own strata offset and tilt, hardness blended across block edges.</td>
+<td>Met: default bit-equal (hash test); volume rule holds; rule 4 passes in both modes (margin small, section 13).</td>
+</tr>
+<tr>
+<td>HL29 Road Network</td>
+<td>New node <code>route.road_network</code> (Vector, context height): roads between towns in gravity order, reuse of roads within a detour limit, A* with a reuse cost.</td>
+<td>Met: every town is connected; the network is shorter than the direct links (39 % on the example); conformance quick and full. Vector, not Global (contract rule).</td>
+</tr>
+<tr>
+<td>HL30 Water Flow</td>
+<td>New node <code>water.water_flow</code>: shallow water with virtual pipes (staggered grid, face depth, momentum advection, implicit Manning friction), rain, infiltration, sea and open edges.</td>
+<td>Met: volume kept to 6e-16 relative; dam-break front within 1.4 % / 8.2 % of Ritter; same bits at 1-7 threads; conformance quick and full; structural rule-4 test.</td>
+</tr>
+<tr>
+<td>HL31 Live link to Blender</td>
+<td>File &gt; <strong>Live link to Blender...</strong>: watched-folder export (atomic files, manifest last) and a local socket (127.0.0.1 or a Unix socket) with a per-session token. Blender add-on in <code>tools/blender-addon/</code>.</td>
+<td>Met on this machine: non-local addresses and wrong tokens are refused (tests); the add-on loads a real frame in Blender 5.3.1 (<code>bpy</code> headless). The steps with Blender's window are for the user.</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Verify fixes</h3>
+<p>After the build agents, verifier agents checked M5 by lens (conformance, determinism, climate,
+GPU, security, app). They fixed these faults, each with a test:</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Commit</th>
+<th>Fault</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fe858d1</code></td>
+<td>Water Flow friction grew with the time step: thin sheet flow on coarse grids was up to 27 times too slow.</td>
+<td>Implicit friction <code>v (1 + a |v|) = u*</code>; new structural rule-4 test (stream coverage 43 % before, 99.8 % after).</td>
+</tr>
+<tr>
+<td><code>2a234ef</code></td>
+<td>Water Flow ran at the preview S (512 or 1024) and did not finish in 20 min.</td>
+<td>Its own <code>sim_res</code> defaults to 256.</td>
+</tr>
+<tr>
+<td><code>b0e57e1</code></td>
+<td>On worlds much smaller than 200 km the climate slope terms ran away (yearly means up to 33.6 degC).</td>
+<td>The nodes run the model at a map width of at least 200 km; ERA5 attribution in node help and docs.</td>
+</tr>
+<tr>
+<td><code>a84d53b</code></td>
+<td>A wide Pull footprint past the world edge read clamped values in tiled mode (Rock Layers, up to 0.61 m in a band along the world edges).</td>
+<td>The world field covers every substituted region. Image: <code>m5/verify-det-world-field-edge-before.png</code>.</td>
+</tr>
+<tr>
+<td><code>aac1460</code></td>
+<td>No test covered the M5 nodes at 2 and 7 threads and in offset tiles.</td>
+<td>New <code>crates/terrane-nodes/tests/m5_determinism.rs</code>.</td>
+</tr>
+<tr>
+<td><code>13b2a6d</code>, <code>11776a0</code></td>
+<td>The rule-6 child of Climate needs about 6 min; the fixed harness timeout was 300 s.</td>
+<td><code>TERRANE_RULE6_TIMEOUT_S</code>; Climate rule 6 passes with the file check (1943 s).</td>
+</tr>
+<tr>
+<td><code>b460f5a</code></td>
+<td>The xtask lists did not have the two climate crates.</td>
+<td>Added to <code>must_be_wgpu_free</code> and the clippy.toml copy check.</td>
+</tr>
+<tr>
+<td><code>5086359</code></td>
+<td><code>terrane gpu bench</code> gave the GPU host work all cores but timed the CPU with cores - 1, so a GP7 or GP8 kernel could look faster than it is.</td>
+<td>Same thread count on both sides.</td>
+</tr>
+<tr>
+<td><code>0822d9f</code>, <code>d98aecc</code></td>
+<td>Live link: a slow hello held the accept thread; the connection file could follow a planted link; a bad port crashed the add-on timer.</td>
+<td>One deadline per hello; <code>create_new</code>; port check.</td>
+</tr>
+<tr>
+<td><code>1f5e78f</code>, <code>d8e7a25</code>, <code>8675ef7</code></td>
+<td>App: a second width column in Road Network; slider units widened the inspector past the window; output captions broke words ("Temperatu re").</td>
+<td>Fixed with UI tests.</td>
+</tr>
+<tr>
+<td><code>8228330</code>, <code>ac05a06</code></td>
+<td>Two proposed name rows had no target; the <code>new_template</code> goldens did not show the 14th template.</td>
+<td>Targets added; goldens re-blessed (section 10).</td>
+</tr>
+<tr>
+<td><code>b8f4c9e</code></td>
+<td>Live-link add-on: a connection file that another user owns or can change was accepted; a socket path that is not text or a token that is not printable ASCII raised <code>TypeError</code> or <code>UnicodeEncodeError</code> past <code>LinkError</code>.</td>
+<td>The add-on checks the owner, mode, socket path and token of the connection file; ports in non-ASCII digits are refused.</td>
+</tr>
+</tbody>
+</table></div></section><section id="3-measured-numbers-time-memory"><h2>3. Measured numbers: time, memory</h2><p>Machine: 4 cores, 15 GB RAM, no GPU. <strong>Load 4 to 25</strong> from other agents during every
+measurement. The numbers come from the handoff notes; the row says the source.</p>
+<h3>Climate</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>What</th>
+<th style="text-align: right;">Time</th>
+<th style="text-align: right;">Peak memory</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kernel, one model year, grid 200, 1 / 4 threads</td>
+<td style="text-align: right;">27.4 / 23.4 s</td>
+<td style="text-align: right;">24 MB</td>
+<td>N21a (load about 4)</td>
+</tr>
+<tr>
+<td>Kernel, one model year, grid 400, 4 threads</td>
+<td style="text-align: right;">94.0 s</td>
+<td style="text-align: right;">85 MB</td>
+<td>N21a</td>
+</tr>
+<tr>
+<td>Kernel with the ocean, grid 200 / 400, 4 threads</td>
+<td style="text-align: right;">54.6 / 340.4 s (tide solver 4.3 / 35.7 s)</td>
+<td style="text-align: right;">41 / 153 MB</td>
+<td>N21c (load 10-15)</td>
+</tr>
+<tr>
+<td>JavaScript model (Chromium), one year, grid 200</td>
+<td style="text-align: right;">47.9-53.2 s (ocean on: 141.7-232.1 s)</td>
+<td style="text-align: right;">-</td>
+<td>N21a, N21c</td>
+</tr>
+<tr>
+<td>Climate node, one year, grid 100 (the default)</td>
+<td style="text-align: right;">7.6 s</td>
+<td style="text-align: right;">-</td>
+<td>N21b (load 10-19)</td>
+</tr>
+<tr>
+<td>Climate <code>map</code>, 400 km world, 1024 / 2048 px</td>
+<td style="text-align: right;">15.4 / 20.5 s</td>
+<td style="text-align: right;">106 / 653 MB</td>
+<td>N21b</td>
+</tr>
+<tr>
+<td>Weather State example, 256 px</td>
+<td style="text-align: right;">0.5-0.7 s</td>
+<td style="text-align: right;">-</td>
+<td>N21b</td>
+</tr>
+<tr>
+<td>Island with climate thumbnail (whole graph, render)</td>
+<td style="text-align: right;">58 s</td>
+<td style="text-align: right;">2.7 GB</td>
+<td>N21b</td>
+</tr>
+</tbody>
+</table></div>
+<h3>GPU kernels on lavapipe (software, the same 4 cores: not a GPU speed)</h3>
+<p><code>terrane gpu bench --gpu-allow-software --quick</code>, 1024 px, ns per pixel:</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Kernel</th>
+<th style="text-align: right;">lavapipe</th>
+<th style="text-align: right;">CPU</th>
+<th style="text-align: right;">Ratio</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Snow Cover</td>
+<td style="text-align: right;">378</td>
+<td style="text-align: right;">532</td>
+<td style="text-align: right;">1.12x</td>
+</tr>
+<tr>
+<td>Wind Sand</td>
+<td style="text-align: right;">508</td>
+<td style="text-align: right;">1484</td>
+<td style="text-align: right;">2.48x</td>
+</tr>
+<tr>
+<td>Cut Deepen</td>
+<td style="text-align: right;">710</td>
+<td style="text-align: right;">1290</td>
+<td style="text-align: right;">1.70x</td>
+</tr>
+<tr>
+<td>Hydraulic Erosion</td>
+<td style="text-align: right;">2075</td>
+<td style="text-align: right;">2717</td>
+<td style="text-align: right;">1.24x</td>
+</tr>
+<tr>
+<td>Sun Shadow</td>
+<td style="text-align: right;">1658</td>
+<td style="text-align: right;">217</td>
+<td style="text-align: right;">0.13x</td>
+</tr>
+<tr>
+<td>Light Bake (Preview, one bounce)</td>
+<td style="text-align: right;">5820</td>
+<td style="text-align: right;">5933</td>
+<td style="text-align: right;">1.00x</td>
+</tr>
+</tbody>
+</table></div>
+<p>The GP7 rows were measured before the bench fix <code>5086359</code> (the host work then had one more
+thread than the CPU timing), so they are a little high in favour of the GPU.</p>
+<h3>New nodes</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>What</th>
+<th style="text-align: right;">Time</th>
+<th style="text-align: right;">Peak memory</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terrain Resynthesis, 1024 px, S 1024, defaults / hard cut</td>
+<td style="text-align: right;">7.4 / 1.2 s (noise); 6.9 / 1.9 s (heightmap)</td>
+<td style="text-align: right;">65-115 MB</td>
+<td>HL26 (load about 10)</td>
+</tr>
+<tr>
+<td>Terrain Resynthesis, S 4096 (big-eval lock)</td>
+<td style="text-align: right;">39 s</td>
+<td style="text-align: right;">0.87 GB</td>
+<td>HL26</td>
+</tr>
+<tr>
+<td>Road Network, 64 towns, Search grid 256 / 512 / 1024, 1 thread</td>
+<td style="text-align: right;">41 / 105 / 419 ms</td>
+<td style="text-align: right;">14 MB search buffers at 1024</td>
+<td>HL29</td>
+</tr>
+<tr>
+<td>Water Flow, 512 px, S 128 / 256 / 512, 1800 s of rain</td>
+<td style="text-align: right;">0.7 / 4.0 / 118 s</td>
+<td style="text-align: right;">36 / 45 / 87 MB</td>
+<td>HL30 (<strong>before the friction fix</strong>; see section 13)</td>
+</tr>
+<tr>
+<td>Water Flow solver, per cell and step, 1 / 4 threads</td>
+<td style="text-align: right;">210 / 80-126 ns</td>
+<td style="text-align: right;">16 f64 per cell</td>
+<td>HL30</td>
+</tr>
+<tr>
+<td>Rock Layers Per block, 2048 px example</td>
+<td style="text-align: right;">3.8 s (off: 2.9 s)</td>
+<td style="text-align: right;">224 MB (same)</td>
+<td>HL27</td>
+</tr>
+<tr>
+<td>Hydraulic Erosion, Discharge and momentum, 192 px test, three runs</td>
+<td style="text-align: right;">32 s</td>
+<td style="text-align: right;">318 MB</td>
+<td>HL23 (debug with opt)</td>
+</tr>
+<tr>
+<td>Live link, one 1024 x 1024 frame, height / with colour</td>
+<td style="text-align: right;">96-195 / 236-886 ms (worker thread)</td>
+<td style="text-align: right;">about 24 B/px while a socket is on</td>
+<td>HL31</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Final check (2026-12-25)</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>What</th>
+<th style="text-align: right;">Time</th>
+<th style="text-align: right;">Peak memory</th>
+<th>Load</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rerun of the 88 cut test targets (headless, debug with opt)</td>
+<td style="text-align: right;">90 min (09:38 to 11:08)</td>
+<td style="text-align: right;">-</td>
+<td>4 to 12</td>
+</tr>
+<tr>
+<td><code>cargo test -p terrane-app -p terrane-view</code> (cold app target)</td>
+<td style="text-align: right;">1234 s</td>
+<td style="text-align: right;">-</td>
+<td>4 to 8</td>
+</tr>
+<tr>
+<td>GPU group tests (<code>terrane-cli</code>, <code>terrane-gpu</code>, <code>terrane-gpu-kernels</code>, <code>terrane-testkit-gpu</code>, lavapipe)</td>
+<td style="text-align: right;">1622 s</td>
+<td style="text-align: right;">-</td>
+<td>5 to 7</td>
+</tr>
+<tr>
+<td>Examples smoke, 101 examples at 128 px (build included / render only)</td>
+<td style="text-align: right;">476 / 31.3 s</td>
+<td style="text-align: right;">-</td>
+<td>5 to 7</td>
+</tr>
+<tr>
+<td><code>packaging/test-clean.sh</code>, 8 checks</td>
+<td style="text-align: right;">62 s</td>
+<td style="text-align: right;">-</td>
+<td>about 5</td>
+</tr>
+<tr>
+<td>HR8 graph, erosion <code>flow</code> at 2048 px, CPU / lavapipe (3 GPU jobs)</td>
+<td style="text-align: right;">40.6 / 61.0 s</td>
+<td style="text-align: right;">0.94 / 1.57 GB</td>
+<td>about 6</td>
+</tr>
+</tbody>
+</table></div></section><section id="4-climate-comparison-with-the-javascript-model"><h2>4. Climate: comparison with the JavaScript model</h2><p>Harness: <code>crates/terrane-climate/compare/</code> (Playwright, headless Chromium). The harness reads
+<code>tempestarium-weather-simulator.html</code> from the read-only clone and loads a patched copy from a
+temporary folder; it never writes into the Tempestarium folder. The patches only expose state,
+switch the ocean off (N21a) or make the ocean start state zero (N21c). Seed 20261224 unless the
+row says otherwise.</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>World</th>
+<th>Ocean</th>
+<th>Largest difference (Rust - JS)</th>
+<th style="text-align: right;">Map correlation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>default</td>
+<td>Blightmarch, 1560 km, 42N</td>
+<td>off</td>
+<td>9.2e-8 mm (spring precipitation)</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>island45</td>
+<td>test world <code>isle</code>, 200 km, 45N</td>
+<td>off</td>
+<td>2.8e-4 % (autumn land wet)</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>high66</td>
+<td>Blightmarch, 1560 km, 66N</td>
+<td>off</td>
+<td>6.6e-5 mm (winter precipitation)</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>tropic-south</td>
+<td>test world <code>cont</code>, 3000 km, 12S</td>
+<td>off</td>
+<td>8.7e-8 mm</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>isle 600 km, 30N, seed 4242 (verify, own script)</td>
+<td><code>isle</code></td>
+<td>off</td>
+<td>9.8e-5 mm of 3815 mm (wettest cell); 26 table rows</td>
+<td style="text-align: right;">1.00000000</td>
+</tr>
+<tr>
+<td>Blightmarch 2400 km, 15S, seed 77 (verify, own script)</td>
+<td>Blightmarch</td>
+<td>off</td>
+<td>below 2e-4</td>
+<td style="text-align: right;">1.00000000</td>
+</tr>
+<tr>
+<td>default-ocean</td>
+<td>as default</td>
+<td>on</td>
+<td>fixed fields 0 (same bits); season table 3.0e-7</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>island45-ocean</td>
+<td>as island45</td>
+<td>on</td>
+<td>fixed fields 0; end state 2.9e-3 degC sea surface; table 2.8e-4</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>high66-ocean</td>
+<td>as high66</td>
+<td>on</td>
+<td>fixed fields 0; table 8.3e-5</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+<tr>
+<td>tropic-south-ocean</td>
+<td>as tropic-south</td>
+<td>on</td>
+<td>fixed fields 0; table 3.4e-8</td>
+<td style="text-align: right;">1.000000</td>
+</tr>
+</tbody>
+</table></div>
+<p>Quantities: air over land and sea, sea surface, frost %, wind, pressure, cloud %, humidity, land
+wet %, snow cover %, snow share %, land precipitation (12 quantities x 4 seasons), the land
+precipitation map as 20 x 20 block means; with the ocean also the tide fields, the deep current,
+the lakes, the end state and the seasonal sea maps.</p>
+<p><strong>Tolerances</strong> (in the tests <code>tests/compare_js.rs</code> and <code>tests/ocean_js.rs</code>): 0.01 in the unit
+of each quantity (degC, %, m/s, hPa, mm), about 35 times the largest measured difference; map
+correlation at least 0.9999; ocean block means 1e-4 in the unit of the field. The small
+differences come from the last bit of <code>exp</code>, <code>pow</code> and <code>atan2</code> (Rust libm against V8). A second
+JavaScript run gives the same bits, so the reference is repeatable.</p>
+<p>What is not ported: the pictures, the reality check, the month statistics, the editor; the
+ocean state that the source keeps between worlds (the port starts from zero, as the source does
+on its first world). Effect of the ocean on the weather (JS, default world): sea surface up to
+-0.09 degC, cloud up to +0.19 %, land precipitation up to -2.5 mm.</p>
+<p>Figure: <code>m5/n21c-ocean-default.png</code> (spring tidal range and summer sea surface, JS and Rust).</p></section><section id="5-gpu-parity-on-lavapipe-and-what-to-run-on-the-real-gpu"><h2>5. GPU: parity on lavapipe and what to run on the real GPU</h2><p>The CPU path is the bit-exact reference. Every kernel goes through the GP2 calibration ("Auto
+after benchmark"), the same as the first set: a kernel that is slower than the CPU on the
+user's card stays on the CPU. On lavapipe the calibration is not stored (software adapter).</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Kernel</th>
+<th>Rule 12 (lavapipe, strict)</th>
+<th>Worst difference</th>
+<th>Other checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hydraulic Erosion tile phase</td>
+<td>quick and full tier pass</td>
+<td>height 1.95e-3 m (4.8e-7 of the range), RMS 6.3e-5 m</td>
+<td>drainage outputs bit-equal; stream overlap 0.995-1.000; height sum 1.4e-9 relative</td>
+</tr>
+<tr>
+<td>Cut Deepen tile phase</td>
+<td>pass</td>
+<td>height 4.3e-4 m</td>
+<td>as above</td>
+</tr>
+<tr>
+<td>Snow Cover tile phase</td>
+<td>pass</td>
+<td>height 1.2e-4 m</td>
+<td>volume report bit-equal</td>
+</tr>
+<tr>
+<td>Wind Sand tile phase</td>
+<td>pass</td>
+<td>height 4.9e-4 m; slip face 6.3e-5</td>
+<td>volume report bit-equal; ripples world-anchored</td>
+</tr>
+<tr>
+<td>Sun Shadow</td>
+<td>pass (4/255, outliers at most 1e-3)</td>
+<td>mask 1.0e-3 (set 2); march test 4.9e-3, 0 outliers in 1.85 M values</td>
+<td>rule 3b tiles = whole max 0; wall shadow within 1 px</td>
+</tr>
+<tr>
+<td>Light Bake</td>
+<td>pass (4/255)</td>
+<td>combined 2.9e-5; shadow 1.0e-3</td>
+<td>passes sum to combined bit for bit; rule 3b max 0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cancel: 0.1 to 27 ms after the cancel (gate 1 s).</p>
+<p><strong>What the user should run on the real GPU</strong> (from <code>docs/perf/gpu/m5-kernels.md</code>):</p>
+<pre><code class="language-sh">terrane gpu info
+terrane gpu selftest
+terrane gpu bench --out ~/terrane-gpu          # full benchmark
+terrane gpu bench --quick --out ~/terrane-gpu-quick   # 1024 px only, about 2 minutes
+</code></pre>
+<p>Send back <code>terrane-gpu-report.json</code>. The new rows are <code>erosion.hydraulic_erosion@1</code>,
+<code>erosion.cut_deepen@1</code>, <code>aeolian.snow_cover@1</code>, <code>aeolian.wind_sand@1</code>,
+<code>datamaps.sun_shadow@1</code> and <code>render.light_bake@1</code>. Expected: a gain for Snow Cover and Wind Sand,
+a small gain or none for the two erosion kernels (the droplet step stays on the CPU and the
+heights go back to the CPU before it), an uncertain result for Sun Shadow (0.13x on lavapipe), and
+a gain for Light Bake (it uses the horizon scan of Occlusion, 5.31x / 2.32x on the user's cards
+in M4). If the benchmark shows long Sun Shadow dispatches, the bands must be smaller (GP8).</p></section><section id="6-release-package"><h2>6. Release package</h2><p><code>tools/agent-env.sh m5final app -- cargo xtask package</code> at HEAD <code>ac05a06</code> (2026-12-25 03:31 to
+03:56, load 10-16, <code>-j 3</code>, the agent-env default):</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release build of <code>terrane</code> and <code>terrane-app</code></td>
+<td>23 min 49 s (warm dependency cache); 24 min 40 s for the whole command; largest process 1.2 GB</td>
+</tr>
+<tr>
+<td>Archive</td>
+<td><code>terrane-0.1.0-linux-x86_64.tar.gz</code>: 31.9 MiB (M4: 30.2 MiB), unpacked 95.9 MiB (M4: 90.7 MiB); needs glibc 2.39</td>
+</tr>
+<tr>
+<td>Libraries</td>
+<td>both programs link only <code>libc</code>, <code>libm</code>, <code>libgcc_s</code> and the loader</td>
+</tr>
+<tr>
+<td>Third-party notices</td>
+<td>327 crates; 20 have no licence file in their source (the same 20 as in M4: egui, accesskit and others; a note is written)</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>packaging/test-clean.sh</code> on a copy of the archive (03:57 to 03:59, and again after the machine restart at 09:45, 62 s): <strong>8 of 8 checks pass</strong> both times:
+extract, libs, install, cli-lavapipe, cli-no-vulkan, cli-chroot (746 files), app-lavapipe,
+app-no-vulkan. The archive holds the new template and the 101 examples. <strong>The Blender add-on
+is not in the archive</strong> (it is only in <code>tools/blender-addon/</code> of the repository; section 13).</p></section><section id="7-templates-examples-and-docs"><h2>7. Templates, examples and docs</h2><ul>
+<li><strong>Template:</strong> Island with climate (<code>assets/templates/island-with-climate.terrane</code>): a 200 km
+  mountain island; Climate's rain mask drives Hydraulic Erosion, its snowfall mask drives Snow
+  Cover; a third Output writes the climate map. The Templates tab lists 14 entries.</li>
+<li><strong>Examples (HL24):</strong> one per new node type: <code>climate.climate</code>, <code>climate.weather_state</code>,
+  <code>form3d.terrain_resynthesis</code>, <code>route.road_network</code>, <code>water.water_flow</code> (101 example projects
+  in all). The CI step "examples smoke" renders all of them (section 8).</li>
+<li><strong>Docs:</strong> new <code>docs/nodes/climate.md</code>; new sections in <code>docs/nodes/erosion.md</code> (HL23),
+  <code>form3d.md</code> (HL26), <code>surface.md</code> (HL27), <code>route.md</code> (HL29), <code>water.md</code> (HL30);
+  <code>docs/perf/gpu/m5-kernels.md</code> (GP7, GP8); <code>tools/blender-addon/README.md</code> (HL31). Every new
+  node and parameter has help text.</li>
+</ul></section><section id="8-test-results"><h2>8. Test results</h2><p>The full run <code>cargo xtask ci --all</code> (quick tier) started at 03:30 at HEAD <code>ac05a06</code>. A disk
+clean-up at about 09:05 deleted <code>target/debug/deps</code> while the run was still going: 45 test binaries
+then "could not execute", 38 doc-test sets could not build, the rule-6 child of <code>terrane-pack-water --test nodes</code> could not start
+again (4 failures that are not code failures), and the steps after "clippy App" did not run. A
+machine restart then stopped the run. This check ran every cut part again (09:38 to 12:20, HEAD
+<code>b8f4c9e</code> and <code>7a6b543</code>):</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th style="text-align: right;">Passed</th>
+<th style="text-align: right;">Failed</th>
+<th style="text-align: right;">Ignored</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fmt, names (deny-list), clippy config copies, one wgpu, wgpu-free crates</td>
+<td style="text-align: right;">ok</td>
+<td style="text-align: right;">-</td>
+<td style="text-align: right;">-</td>
+<td>full run</td>
+</tr>
+<tr>
+<td>clippy Headless, clippy App, clippy GPU group, clippy trial GPU kernels, clippy CLI with trial nodes</td>
+<td style="text-align: right;">ok</td>
+<td style="text-align: right;">-</td>
+<td style="text-align: right;">-</td>
+<td><code>-D warnings</code></td>
+</tr>
+<tr>
+<td>test Headless: targets that ran in the full run</td>
+<td style="text-align: right;">2203</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">41</td>
+<td>103 test binaries and doc-test sets</td>
+</tr>
+<tr>
+<td>test Headless: the 88 cut or failed targets, run again</td>
+<td style="text-align: right;">971</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">7</td>
+<td>after <code>7a6b543</code> and one timing rerun (below)</td>
+</tr>
+<tr>
+<td>test App (<code>terrane-app</code>, <code>terrane-view</code>)</td>
+<td style="text-align: right;">203</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td></td>
+</tr>
+<tr>
+<td>test GPU group (lavapipe, <code>--test-threads=1</code>)</td>
+<td style="text-align: right;">398</td>
+<td style="text-align: right;"><strong>1</strong></td>
+<td style="text-align: right;">7</td>
+<td><code>stream_mask_gpu</code> (section 13)</td>
+</tr>
+<tr>
+<td>test trial GPU kernels</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td></td>
+</tr>
+<tr>
+<td>test CLI binary (trial nodes)</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td></td>
+</tr>
+<tr>
+<td>examples smoke</td>
+<td style="text-align: right;">101 of 101</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">-</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td style="text-align: right;"><strong>3787</strong></td>
+<td style="text-align: right;"><strong>1</strong></td>
+<td style="text-align: right;"><strong>55</strong></td>
+<td>M4 close: 3523 passed</td>
+</tr>
+</tbody>
+</table></div>
+<p>Failures of the full run before the clean-up, run again:</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Full run</th>
+<th>Rerun</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>terrane-pack-basic</code> <code>noise::tests::octave_fade_passes_conformance</code></td>
+<td>rule 11: 839 ns/px (guideline 250), load 12-18</td>
+<td>rule 11 fails again in its set (333 ns/px, load 4-7); alone: passes</td>
+</tr>
+<tr>
+<td><code>terrane-pack-import</code> <code>tests::conformance_with_an_svg</code></td>
+<td>rule 5: 118 ms after the cancel (bound 100)</td>
+<td>passes</td>
+</tr>
+<tr>
+<td><code>terrane-pack-life</code> <code>tests::check_pack_conformance</code></td>
+<td>rule 5: 185 and 129 ms (bound 100)</td>
+<td>passes (1507 s)</td>
+</tr>
+<tr>
+<td><code>terrane-pack-paint</code> <code>tests::conformance_with_strokes_paint_mask</code></td>
+<td>rule 5: 104 ms; rule 11: 124 ns/px (guideline 100)</td>
+<td>passes</td>
+</tr>
+<tr>
+<td><code>terrane-pack-water --test nodes</code> (4 tests)</td>
+<td>rule 6: could not start the deleted test binary</td>
+<td>passes (21 tests)</td>
+</tr>
+</tbody>
+</table></div>
+<p>A real failure found in the rerun and fixed: <code>terrane-ui-kit --test range_histogram</code> (2 snapshots):
+the verify fix <code>d8e7a25</code> makes the value field of a slider 1 px wider, and nobody had blessed the
+snapshots again. Re-blessed after a look at the before and after images (<code>7a6b543</code>, section 10).</p>
+<p><strong>Package:</strong> <code>cargo xtask package</code> passed (section 6). The archive was built at <code>ac05a06</code>; the
+later commits change only test scripts, goldens, an example picture and the Blender add-on (not in
+the archive), so the archive has the code of the final HEAD.</p>
+<p><strong>UI suite</strong> (<code>tests/ui/_harness/run.sh --tier both</code>, Xvfb, llvmpipe): at HEAD <code>7a6b543</code> (12:21 to 13:49, load 6 to 9): <strong>97 of 98 runs pass</strong> (49
+scripts x 2 tiers). <code>render_sheet</code> tier B timed out (its wait for the render file) while other agents built and tested
+(the same as in the first final run); run again alone: <strong>passes</strong>. The three big scripts
+(<code>viewport_8k</code>, <code>viewport_edit_cancel</code>, <code>region_build</code>, under the big-eval lock) passed in both
+tiers at 06:54 (HEAD <code>fdc8fe9</code>); the later commits change no app code (test scripts, goldens, an
+example picture, the add-on and a ui-kit snapshot), so they were not run again while other agents
+held the lock. With the earlier runs of this check, every UI script passes in both tiers.</p></section><section id="9-names-to-approve"><h2>9. Names to approve</h2><p>The user must approve these rows of <code>docs/names.md</code> before the M5 merge. Each row has the status
+<em>proposed</em>. <code>cargo xtask names</code> (deny-list) passes.</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Row</th>
+<th>Labels</th>
+<th>Package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Climate node labels (new)</td>
+<td>Parameter <strong>Season</strong> with Spring, Summer, Autumn, Winter, Whole year; parameters <strong>Grid size</strong>, <strong>Prevailing wind</strong>, <strong>Full rain</strong>, <strong>Full snowfall</strong>, <strong>Day</strong>, <strong>Time of day</strong>, <strong>Map</strong> (Latitude, Wind, Wind from and Seed are reused labels); Wind options <strong>Auto</strong>, <strong>Set direction</strong>; Map options <strong>Rainfall</strong>, <strong>Snowfall</strong>, <strong>Temperature</strong>, <strong>Wind speed</strong>, <strong>Humidity</strong>, <strong>Cloud cover</strong>, <strong>Precipitation</strong>, <strong>Pressure</strong>; outputs <strong>Rainfall</strong>, <strong>Snowfall</strong>, <strong>Temperature</strong>, <strong>Wind speed</strong>, <strong>Wind direction</strong>, <strong>Humidity</strong>, <strong>Cloud cover</strong>, <strong>Rain mask</strong>, <strong>Snowfall mask</strong>, <strong>Map</strong>, <strong>Precipitation</strong>, <strong>Pressure</strong>, <strong>Snow on the ground</strong>; groups <strong>Place</strong>, <strong>Wind</strong>, <strong>Season</strong>, <strong>Masks</strong>, <strong>Map</strong>, <strong>Moment</strong>; statistics <code>land_share</code>, <code>wind_from_deg</code>, <code>land_temperature_c</code>, <code>land_rain_mask</code>, <code>land_snowfall_mask</code></td>
+<td>N21b</td>
+</tr>
+<tr>
+<td>Climate template (new)</td>
+<td><strong>Island with climate</strong> (template; file <code>assets/templates/island-with-climate.terrane</code>; Output file name <code>climate</code>)</td>
+<td>N21b</td>
+</tr>
+<tr>
+<td>Hydraulic Erosion droplet options (new)</td>
+<td>Parameter <strong>Droplet flow</strong> with <strong>Independent</strong> and <strong>Discharge and momentum</strong>; parameter <strong>River rounds</strong></td>
+<td>HL23</td>
+</tr>
+<tr>
+<td>Live link to Blender (new)</td>
+<td>File menu item <strong>Live link to Blender...</strong> (action <code>file.live_link</code>); window <strong>Live link to Blender</strong> (panel <code>live_link</code>); sections <strong>Watched folder</strong>, <strong>Local socket</strong>, <strong>Status</strong>; switches <strong>Export to a folder</strong>, <strong>Serve a local socket</strong>; rows <strong>Folder</strong>, <strong>Socket</strong> with <strong>Unix socket</strong>, <strong>127.0.0.1</strong>; button <strong>Copy token</strong>; browser title "Live link: choose a folder"; the four status lines; prefs key <code>live_link</code>; files <code>terrane-live.json</code>, <code>terrane-live-&lt;n&gt;.height.f32</code>, <code>terrane-live-&lt;n&gt;.color.png</code>, <code>live-link.json</code>, <code>live-link.sock</code>; hello <code>TERRANE-LIVE/1 &lt;token&gt;</code>, frame mark <code>TLF1</code>; threads <code>terrane-live-link</code>, <code>terrane-live-accept</code>; Blender add-on <strong>Terrane Live Link</strong> with tab <strong>Terrane</strong>, settings <strong>Source</strong> (<strong>Watched folder</strong>, <strong>Local socket</strong>), <strong>Folder</strong>, <strong>Connection file</strong>, <strong>Scale</strong>, <strong>Max vertices per side</strong>, buttons <strong>Connect</strong>, <strong>Disconnect</strong>, object and material <strong>Terrane Terrain</strong>, image <strong>Terrane Color</strong></td>
+<td>HL31</td>
+</tr>
+</tbody>
+</table></div>
+<p>Already approved and used exactly: the node labels Climate, Weather State (G1), Terrain
+Resynthesis, Road Network, Water Flow and the option Per block (HG2). The parameter labels of
+HL26, HL27, HL29 and HL30 (for example Patch Size, Smooth Joins, Block size, Detour, Road reuse,
+Duration, Roughness) are plain words and not name-gated, as for every other node; the user may
+want to look at them. M5 adds no new CLI command or flag name. GP7, GP8, N21a and N21c add no
+user-visible name.</p>
+<p><strong>Licence question for the user (HL31):</strong> the Blender add-on carries no licence text. Blender's
+Python API is GPL; a distributed add-on is usually expected to be GPL-compatible, while Terrane
+is all rights reserved. The user decides the add-on's licence before it ships.</p></section><section id="10-re-blessed-goldens"><h2>10. Re-blessed goldens</h2><div class="wrap"><table>
+<thead>
+<tr>
+<th>Golden</th>
+<th>Why</th>
+<th>Before and after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tests/ui/golden/new_template/{a,b}/templates_{dark,light}.png</code> (4 files, <code>ac05a06</code>)</td>
+<td>The template Island with climate adds a 14th tile to the Templates tab ("14 of 14 available"); <code>templates_light</code> failed in both tiers (2.4 % of the pixels). The editor and viewport goldens of the script are unchanged.</td>
+<td><code>m5/new-template-golden-before-after.png</code> (tier B, light)</td>
+</tr>
+<tr>
+<td><code>crates/terrane-ui-kit/tests/snapshots/range_histogram_{dark,light}.png</code> (2 files, <code>7a6b543</code>)</td>
+<td>The value field of a slider is 1 px wider since the verify fix <code>d8e7a25</code> (2 points of slack), so the track is 1 px shorter; 418 and 423 pixels differed. Nothing else changed.</td>
+<td><code>m5/range-histogram-snapshot-before-after.webp</code> (before, after, difference; light and dark)</td>
+</tr>
+<tr>
+<td><code>tests/ui/golden/card_preview/{a,b}/editor_{dark,light}.png</code> (4 files, <code>f625415</code>)</td>
+<td>The graph editor is 3 px narrower (1053 against 1056 px) because the inspector of Palette Map is 3 px wider after the M5 inspector width fixes; the size check failed in both tiers. The pixels of the editor are the same: 0.27 to 0.31 % differ by more than 16 levels (rule: 1 %).</td>
+<td><code>m5/card-preview-golden-before-after.webp</code> (tier B, light)</td>
+</tr>
+</tbody>
+</table></div>
+<p>New goldens (no before image): <code>crates/packs/terrane-pack-erosion/tests/golden/hydraulic_rivers/</code>
+(HL23). No <code>impl_version</code> was raised in M5: every new option is off by default and keeps the old
+bits (tests: Hydraulic Erosion Independent, Rock Layers default hash). The Water Flow friction fix
+changes the results of a node that is new in M5 (impl_version 1, not on <code>main</code>).</p>
+<p><img alt="Templates tab golden before and after" src="m5/new-template-golden-before-after.png" /></p>
+<p><img alt="Card preview golden before and after" src="m5/card-preview-golden-before-after.webp" /></p>
+<p><img alt="Range histogram snapshot before, after and difference" src="m5/range-histogram-snapshot-before-after.webp" /></p></section><section id="11-screenshots"><h2>11. Screenshots</h2><p>The app in tier B (Xvfb, llvmpipe, 1600 x 1000), at HEAD <code>fdc8fe9</code>, with the scripts
+<code>m5-final-shots-v3.jsonl</code> and <code>-v4.jsonl</code> (scratch; they open each example, view and select the
+new node, wait until the viewport is idle and 60 more frames, then take the screenshot). The
+live-link screenshots come from the UI script <code>tests/ui/live_link.jsonl</code>. WebP copies, 1200 px wide:</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Image</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m5/m5-final-island-climate-dark.webp</code></td>
+<td>The template Island with climate, Climate selected, the island in the viewport.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-island-climate-map-dark.webp</code>, <code>-light.webp</code></td>
+<td>The climate map (Output "climate") draped on the island.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-climate-dark.webp</code>, <code>-light.webp</code></td>
+<td>The Climate example: the inspector with Season, Place, Wind, Masks. The world is 409.6 km wide, so the relief looks flat at this scale.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-weather-state-dark.webp</code></td>
+<td>The Weather State example: Moment (Season, Day, Time of day) and its outputs.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-terrain-resynthesis-dark.webp</code></td>
+<td>Terrain Resynthesis of the sample heightmap.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-road-network-dark.webp</code></td>
+<td>Road Network: the nine towns and the roads over the hills.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-water-flow-dark.webp</code>, <code>-light.webp</code></td>
+<td>Water Flow after one hour of rain, water layer on.</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-rock-layers-dark.webp</code></td>
+<td>Rock Layers with Per block on (block size 400 m).</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-hydraulic-erosion-dark.webp</code></td>
+<td>Hydraulic Erosion with Droplet flow "Discharge and momentum".</td>
+</tr>
+<tr>
+<td><code>m5/m5-final-live-link-dark.webp</code>, <code>-light.webp</code></td>
+<td>The window Live link to Blender with both switches on.</td>
+</tr>
+</tbody>
+</table></div>
+<p>I looked at every image. Findings: in the first run the tutorial offer card covered a part of
+the viewport (the scripts now click "Not now"), and the Terrain Resynthesis screenshot showed an empty
+viewport: the waits for "idle" passed before the new evaluation started (a race in the scratch
+script, which waited only 5 frames). With 30 or more frames the mesh shows. Neither is a fault of
+the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climate-dark.webp"><img src="m5/m5-final-island-climate-dark.webp" alt="Island with climate in the app (dark)" loading="lazy"></a><figcaption>Island with climate in the app (dark)</figcaption></figure><figure><a href="m5/m5-final-island-climate-map-light.webp"><img src="m5/m5-final-island-climate-map-light.webp" alt="The climate map draped on the island (light)" loading="lazy"></a><figcaption>The climate map draped on the island (light)</figcaption></figure><figure><a href="m5/m5-final-climate-dark.webp"><img src="m5/m5-final-climate-dark.webp" alt="Climate node (example, 409.6 km world)" loading="lazy"></a><figcaption>Climate node (example, 409.6 km world)</figcaption></figure><figure><a href="m5/m5-final-weather-state-dark.webp"><img src="m5/m5-final-weather-state-dark.webp" alt="Weather State node" loading="lazy"></a><figcaption>Weather State node</figcaption></figure><figure><a href="m5/m5-final-terrain-resynthesis-dark.webp"><img src="m5/m5-final-terrain-resynthesis-dark.webp" alt="Terrain Resynthesis node" loading="lazy"></a><figcaption>Terrain Resynthesis node</figcaption></figure><figure><a href="m5/m5-final-road-network-dark.webp"><img src="m5/m5-final-road-network-dark.webp" alt="Road Network node" loading="lazy"></a><figcaption>Road Network node</figcaption></figure><figure><a href="m5/m5-final-water-flow-dark.webp"><img src="m5/m5-final-water-flow-dark.webp" alt="Water Flow node, water layer on" loading="lazy"></a><figcaption>Water Flow node, water layer on</figcaption></figure><figure><a href="m5/m5-final-rock-layers-dark.webp"><img src="m5/m5-final-rock-layers-dark.webp" alt="Rock Layers, Per block on" loading="lazy"></a><figcaption>Rock Layers, Per block on</figcaption></figure><figure><a href="m5/m5-final-hydraulic-erosion-dark.webp"><img src="m5/m5-final-hydraulic-erosion-dark.webp" alt="Hydraulic Erosion, Discharge and momentum" loading="lazy"></a><figcaption>Hydraulic Erosion, Discharge and momentum</figcaption></figure><figure><a href="m5/m5-final-live-link-dark.webp"><img src="m5/m5-final-live-link-dark.webp" alt="Live link to Blender (dark)" loading="lazy"></a><figcaption>Live link to Blender (dark)</figcaption></figure><figure><a href="m5/m5-final-live-link-light.webp"><img src="m5/m5-final-live-link-light.webp" alt="Live link to Blender (light)" loading="lazy"></a><figcaption>Live link to Blender (light)</figcaption></figure></div></section><section id="12-images-of-the-packages"><h2>12. Images of the packages</h2><div class="gallery"><figure><a href="m5/n21b-island-with-climate.png"><img src="m5/n21b-island-with-climate.png" alt="Island with climate, full render" loading="lazy"></a><figcaption>Island with climate, full render</figcaption></figure><figure><a href="m5/n21c-ocean-default.png"><img src="m5/n21c-ocean-default.png" alt="Tidal range and sea surface, JS and Rust" loading="lazy"></a><figcaption>Tidal range and sea surface, JS and Rust</figcaption></figure><figure><a href="m5/hl23-rivers-change.png"><img src="m5/hl23-rivers-change.png" alt="HL23: change with Discharge and momentum" loading="lazy"></a><figcaption>HL23: change with Discharge and momentum</figcaption></figure><figure><a href="m5/hl26-heightmap.png"><img src="m5/hl26-heightmap.png" alt="HL26: resynthesis of the sample heightmap" loading="lazy"></a><figcaption>HL26: resynthesis of the sample heightmap</figcaption></figure><figure><a href="m5/hl27-per-block.png"><img src="m5/hl27-per-block.png" alt="HL27: Per block off and on" loading="lazy"></a><figcaption>HL27: Per block off and on</figcaption></figure><figure><a href="m5/hl29-network.png"><img src="m5/hl29-network.png" alt="HL29: road network of 9 towns" loading="lazy"></a><figcaption>HL29: road network of 9 towns</figcaption></figure><figure><a href="m5/hl30-dam-break.png"><img src="m5/hl30-dam-break.png" alt="HL30: dam break against Ritter" loading="lazy"></a><figcaption>HL30: dam break against Ritter</figcaption></figure><figure><a href="m5/hl31-blender-canyon.png"><img src="m5/hl31-blender-canyon.png" alt="HL31: Canyon in Blender" loading="lazy"></a><figcaption>HL31: Canyon in Blender</figcaption></figure></div>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Image</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m5/n21b-island-with-climate.png</code></td>
+<td>The template Island with climate, full render: lakes, rivers, snow on the peaks.</td>
+</tr>
+<tr>
+<td><code>m5/n21c-ocean-default.png</code></td>
+<td>Spring tidal range and summer sea surface, JS and Rust side by side.</td>
+</tr>
+<tr>
+<td><code>m5/hl23-independent-change.png</code>, <code>m5/hl23-rivers-change.png</code></td>
+<td>Change against no droplets: short rills (Independent) against a connected network of wider beds (Discharge and momentum).</td>
+</tr>
+<tr>
+<td><code>m5/hl26-heightmap.png</code>, <code>m5/hl26-noise.png</code>, <code>m5/hl26-joins.png</code></td>
+<td>Resynthesis of the sample heightmap and of ridged noise; hard cut against Smooth Joins.</td>
+</tr>
+<tr>
+<td><code>m5/hl27-per-block.png</code></td>
+<td>Rock Layers, Per block off and on.</td>
+</tr>
+<tr>
+<td><code>m5/hl29-network.png</code>, <code>m5/hl29-reuse-before-after.png</code>, <code>m5/hl29-graded.png</code></td>
+<td>The road network of 9 towns; reuse off (57.6 km) against the default (21.2 km); Route Grade on the roads.</td>
+</tr>
+<tr>
+<td><code>m5/hl30-dam-break.png</code>, <code>m5/hl30-rain-outputs.png</code></td>
+<td>Dam break against Ritter; one hour of rain (before the friction fix).</td>
+</tr>
+<tr>
+<td><code>m5/hl31-live-link-dark.png</code>, <code>m5/hl31-blender-canyon.png</code></td>
+<td>The live-link window; the Canyon loaded in Blender by the add-on (Cycles render).</td>
+</tr>
+</tbody>
+</table></div></section><section id="13-open-items-and-known-issues"><h2>13. Open items and known issues</h2><h3>Found in the final check</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Action</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The example picture <code>docs/nodes/examples/water.water_flow.png</code> was older than the Water Flow friction fix (<code>fe858d1</code>).</td>
+<td>Rendered again (256 px, S 256, CPU); small changes. Fixed in <code>fdc8fe9</code>.</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>UI script <code>settings_performance</code> failed in both tiers: the six new GPU kernels make the self-test list longer, and Run self-test and Run benchmark are now below the visible part of the Settings window. The page scrolls; the buttons are there.</td>
+<td>The script scrolls to the end of the page to check the two buttons and back (<code>b4920e9</code>). Passes in tiers A and B.</td>
+<td>Done; the shell owner (A11) can decide to put the buttons above the list</td>
+</tr>
+<tr>
+<td>UI script <code>card_preview</code> failed in both tiers: the golden of the graph editor is 1056 px wide, the editor is now 1053 px. The inspector of Palette Map is 3 px wider (307 against 304 px) after the M5 inspector width fixes (<code>d8e7a25</code> or <code>8675ef7</code>). The pixels of the editor are the same (0.29 % differ, rule 1 %).</td>
+<td>Goldens <code>editor_{dark,light}</code> blessed again in both tiers (<code>f625415</code>; section 10).</td>
+<td>Done; the inspector owner can say which row is 3 px wider</td>
+</tr>
+<tr>
+<td>UI script <code>render_sheet</code> failed in the full suite: tier A was killed by the out-of-memory killer (another agent's process used 7.5 GB), tier B timed out (600 s) at a load of 17.</td>
+<td>Run again alone: passes in tiers A and B.</td>
+<td>Machine load</td>
+</tr>
+<tr>
+<td>Test <code>noise::tests::octave_fade_passes_conformance</code> (terrane-pack-basic) failed rule 11 (speed guideline: 839 ns per pixel against 250) at a load of 12 to 18.</td>
+<td>Failed again in the rerun of its set at a load of 4 to 7 (333 ns per pixel). Run alone (load about 4.5): <strong>passes</strong> (14 s). Known since M2.5 (M4 report, section 13); not an M5 change (the noise code did not change in M5).</td>
+<td>Machine load</td>
+</tr>
+<tr>
+<td><strong>Open, real:</strong> GPU test <code>terrane-cli --test stream_mask_gpu</code> fails: "the noise did not run on the GPU" (<code>gpu_jobs</code> 0). At 256 px (below the erosion's S 1024) nothing of the HR8 graph runs on the GPU now. Since GP7 (<code>b64c1ad</code>) Hydraulic Erosion has a GPU kernel; the same happens with Thermal Erosion (M4 kernel) or Cut Deepen in place of Hydraulic Erosion, so it is an engine behaviour that GP7 makes visible: when a Global node with a GPU kernel is requested below its S, its upstream nodes do not run on the GPU. In M4 the erosion had no kernel, the noise ran on the GPU and the test passed. The property that the test protects holds: at 2048 px (3 GPU jobs) the <code>flow</code> EXR of the CPU and of the GPU run are byte-equal (checked by hand).</td>
+<td>Not fixed in the final check: the owners decide whether the engine must send these upstream nodes to the GPU or the test must request 2048 px.</td>
+<td>GP7 with E1 (engine)</td>
+</tr>
+<tr>
+<td><code>terrane-ui-kit --test range_histogram</code> failed: the snapshots were older than the verify fix <code>d8e7a25</code>.</td>
+<td>Re-blessed after a look (<code>7a6b543</code>; section 10).</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>A disk clean-up deleted <code>target/debug/deps</code> during the full CI run, and a machine restart stopped the final check (section 8). Commit <code>b8f4c9e</code> (live-link add-on checks) came from a verifier after the restart.</td>
+<td>All cut parts run again (section 8).</td>
+<td>Lead (disk clean-up rules)</td>
+</tr>
+<tr>
+<td>The debug app (<code>target-app/debug</code>) was deleted two times by another process while the UI suite ran (exit 127 for 82 of 98 runs).</td>
+<td>The suite was run again after a new build.</td>
+<td>Lead (disk clean-up rules)</td>
+</tr>
+<tr>
+<td>After Discard changes, a project with a much larger world (Island with climate, 204.8 km, after an 8 km example) opened with the old camera: the viewport showed a close view of the sea. Seen once, in a scratch script; opened from the Templates tab, the camera frames the world.</td>
+<td>Not fixed; to check.</td>
+<td>Viewport (V-packages)</td>
+</tr>
+<tr>
+<td>The Blender add-on (<code>tools/blender-addon/</code>) is not in the release archive.</td>
+<td>Not fixed: the user decides the licence first (section 9).</td>
+<td>HL31, D1</td>
+</tr>
+<tr>
+<td>Water Flow example at 256 px, S 256, 3600 s of rain: 61.4 s on the CPU (load about 13). The HL30 table gives 4.0 s for S 256 and 1800 s before the friction fix. The implicit friction may take more steps.</td>
+<td>Not fixed; measure again on a quiet machine with the figures (open item).</td>
+<td>HL30</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Open items of the definition of done</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Who</th>
+<th>Package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Approve the four proposed name rows (section 9) and decide the licence of the Blender add-on.</td>
+<td>User</td>
+<td>N21b, HL23, HL31</td>
+</tr>
+<tr>
+<td>Fix or decide the GPU test <code>stream_mask_gpu</code> (section 13): it fails since GP7.</td>
+<td>GP7, E1</td>
+<td>GP7</td>
+</tr>
+<tr>
+<td>Run the GPU benchmark on the real cards (section 5) and send the report.</td>
+<td>User</td>
+<td>GP7, GP8</td>
+</tr>
+<tr>
+<td>Run the manual Blender check with a desktop Blender (<code>tools/blender-addon/README.md</code>, "Manual check").</td>
+<td>User</td>
+<td>HL31</td>
+</tr>
+<tr>
+<td>Make the Water Flow figures and numbers again after the friction fix (<code>hl30-resolutions.png</code>, <code>hl30-rain-outputs.png</code>, the example picture <code>docs/nodes/examples/water.water_flow.png</code>, the speed table). The example picture is done (<code>fdc8fe9</code>); the two figures and the speed table are still old.</td>
+<td>HL30 owner</td>
+<td>HL30</td>
+</tr>
+<tr>
+<td>The climate nodes do not use the ocean (N21c) yet: an option "ocean" (off by default) and outputs for tidal range, sea temperature and currents need names and the harness.</td>
+<td>N21b, N21c owners</td>
+<td>N21c</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Known issues of the M5 packages</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>Issue</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Climate conformance takes about 500 model years (17 to 63 min per group here); it runs as four ignored tests, not in the quick suite.</td>
+<td>N21b, E7 (testkit)</td>
+</tr>
+<tr>
+<td>Season and Map of Climate are <code>prepare</code> parameters: a change runs the model year again.</td>
+<td>N21b (a contract field or a cheap second node; needs a name)</td>
+</tr>
+<tr>
+<td>Rain shadow is weak on a round island (about 10 % more rain on the windward half): a property of the kernel at grid 100.</td>
+<td>N21a</td>
+</tr>
+<tr>
+<td>The climate depends a little on S (the model is chaotic); rule 4 is skipped.</td>
+<td>N21b</td>
+</tr>
+<tr>
+<td>Wind into Wind Sand is a manual step (<code>wind_from_deg</code> into Wind from).</td>
+<td>N21b, N13</td>
+</tr>
+<tr>
+<td>Node warnings do not reach the <code>notices</code> of <code>terrane build</code> (they show in <code>terrane eval</code> and the app).</td>
+<td>B2 (build driver)</td>
+</tr>
+<tr>
+<td>The ERA5 attribution is in the code, the node help and the docs, but not in <code>THIRD-PARTY.md</code> (generated by xtask).</td>
+<td>D1 (xtask package)</td>
+</tr>
+<tr>
+<td>The tide solver and the ocean steps run on one thread (36 s at grid 400).</td>
+<td>N21c</td>
+</tr>
+<tr>
+<td>GPU speed on a real GPU is not known for the six new kernels; Sun Shadow is 0.13x on lavapipe.</td>
+<td>User run, GP7, GP8</td>
+</tr>
+<tr>
+<td>The erosion kernels send the heights back to the CPU before every droplet step.</td>
+<td>GP7</td>
+</tr>
+<tr>
+<td><code>cargo test -p terrane-pack-erosion</code> takes about 65 min in debug on 4 cores.</td>
+<td>N11, E7</td>
+</tr>
+<tr>
+<td>Terrain Resynthesis: views coarser and finer than S can show other arrangements (the supersampled <code>prepare</code> input; rule 4 only as a structural test). Proposed fix: an additive NodeSpec flag "prepare input without supersample".</td>
+<td>HL26, node contract owner</td>
+</tr>
+<tr>
+<td>Terrain Resynthesis: Smooth Joins cost 4-5x the hard cut; inputs with long straight creases show broken creases.</td>
+<td>HL26</td>
+</tr>
+<tr>
+<td>River droplets: the maps live only inside one request; meanders stay small; the river share of the load leaves the tile phase (volume not kept, Independent keeps it); the constants are our own tuning.</td>
+<td>HL23</td>
+</tr>
+<tr>
+<td>Rock Layers Per block: rule 4 margin for <code>hardness</code> is small (1.99 % against 2 %).</td>
+<td>HL27</td>
+</tr>
+<tr>
+<td>Road Network: roads follow the 8-neighbour cells (they wind a little); a small town can get two short roads to one main road.</td>
+<td>HL29</td>
+</tr>
+<tr>
+<td>Water Flow: run time grows with about S cubed; the 4096 maximum and 2 GB are estimates; no GPU kernel yet.</td>
+<td>HL30</td>
+</tr>
+<tr>
+<td>Live link: handshakes run on the accept thread (clients admitted one at a time); <code>write_file_atomic</code> (core) follows a symbolic link at its temporary name; a short umask window of the Unix socket in the config-folder fallback.</td>
+<td>HL31, E5 (core IO)</td>
+</tr>
+<tr>
+<td>The add-on rebuilds the colour image on each frame (slow at 4096).</td>
+<td>HL31</td>
+</tr>
+</tbody>
+</table></div>
+<p>The known issues of the M4 report (section 13) that M5 did not touch stay open (memory above
+the budget for real chains, no complete 256K build, the 8K budget check, template cards with an
+icon, two "Build cancelled" toasts).</p></section><section id="14-what-is-next"><h2>14. What is next</h2><ol>
+<li>The user approves the proposed names of section 9 (or changes them) and decides the licence
+   of the Blender add-on.</li>
+<li>The user runs <code>terrane gpu bench</code> on the two real cards (section 5) and the manual Blender
+   check; the team reads the report and keeps or tunes the six kernels.</li>
+<li>GP7 and the engine owner fix the GPU test <code>stream_mask_gpu</code> (upstream nodes of a GPU Global node
+   below its S stay on the CPU) or change the test; then <code>cargo xtask ci --all</code> is green.</li>
+<li>The HL30 owner makes the Water Flow figures again after the friction fix.</li>
+<li>Then the lead opens the M5 pull request; M5 merges into <code>main</code> after the user's approval.</li>
+<li>Later (proposals, not planned packages): the ocean option of the Climate node; a cheap
+   season pick for Climate; the NodeSpec flag for Terrain Resynthesis; a GPU kernel for Water
+   Flow.</li>
+</ol></section><section id="15-commands"><h2>15. Commands</h2><pre><code class="language-sh">cargo xtask ci --all                                           # every crate, quick tier
+tests/ui/_harness/run.sh --tier both                           # every UI script
+tools/agent-env.sh &lt;you&gt; app -- cargo xtask package            # release build + tar.gz
+packaging/test-clean.sh target-app/package/terrane-0.1.0-linux-x86_64.tar.gz
+tools/agent-env.sh &lt;you&gt; headless -- cargo test -p terrane-climate       # JS comparison included
+TERRANE_RULE6_TIMEOUT_S=3600 tools/agent-env.sh &lt;you&gt; headless -- cargo test --release \
+  -p terrane-nodes-climate --lib conformance_climate -- --ignored        # Climate conformance
+tools/agent-env.sh &lt;you&gt; gpu -- cargo test -p terrane-gpu-kernels --test erosion_tile_parity \
+  --test snow_parity --test sand_parity --test sun_shadow_parity --test bake_parity -- --test-threads=1
+TERRANE_NAMES_STRICT=1 tools/agent-env.sh &lt;you&gt; headless -- cargo test -p terrane-nodes --test names
+</code></pre></section>
+</div>
+</body>
+</html>
