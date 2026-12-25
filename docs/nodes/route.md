@@ -169,3 +169,11 @@ Limits:
 - A small town can get two short roads to the same main road when the way over the first
   junction is a long detour (the model builds what the detour rule asks for).
 - There are no bridges or tunnels: water and steep ground are only costly, not forbidden.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect points to Towns, or draw the towns with Drawn towns.
+- Connect Roads to Route of Route Grade to build the roads into the terrain.
+- A larger Detour gives fewer roads.
+<!-- /guide-tips -->

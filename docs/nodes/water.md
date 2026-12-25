@@ -417,3 +417,11 @@ request the depth is interpolated, so shores are as soft as one cell of S. The r
 with the cube of S (more cells and shorter steps); keep S low for long durations. Deep water
 makes the time step short (the wave speed is `sqrt(g h)`).
 
+<!-- guide-tips -->
+Tips:
+
+- Use it after the erosion nodes.
+- Duration sets how far the water travels.
+- Keep Simulation resolution low, because the run time grows fast with it.
+<!-- /guide-tips -->
+

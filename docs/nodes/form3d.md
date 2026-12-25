@@ -259,6 +259,14 @@ Speed: with the defaults, about 10 to 16 s to choose and join the patches at S =
 per pixel and core for each view. At S = 4,096 a run takes most of a minute and about 1.5 GB.
 At one layout, a half-resolution view is the full one box-filtered.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect a real heightmap, for example from Import.
+- Change Seed to get another arrangement of the same landforms.
+- Set Source Size below 100 % to spread one part over the world.
+<!-- /guide-tips -->
+
 ## New variations
 
 The "new variations" action of the app (`core::variation::propose`, terrane-core) gives new

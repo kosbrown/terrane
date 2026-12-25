@@ -120,6 +120,15 @@ kernel (`terrane_climate::run_year`: 48 steps of spin-up from late November, the
 the day cycle but a fifth of a calendar day; totals are scaled to a full season. The comparison
 of the kernel with the JavaScript model is in `docs/dev/handoff/N21a.md`.
 
+<!-- guide-tips -->
+Tips:
+
+- Make the world at least 200 km wide.
+- Connect Rain mask to Rain of Hydraulic Erosion.
+- Connect Snowfall mask to Snowfall of Snow Cover.
+- Map sets the quantity that the Map output shows in color.
+<!-- /guide-tips -->
+
 ## Weather State
 
 <!-- example: climate.weather_state -->
@@ -151,6 +160,14 @@ How it is computed: the model clock is set two model days (96 steps) before the 
 state is put in balance with the climate of that date, and the model runs the 96 steps. Because
 the year is compressed, the date moves by about 19 days during the 96 steps while the clock
 runs 48 hours.
+
+<!-- guide-tips -->
+Tips:
+
+- Make the world at least 200 km wide.
+- Season, Day and Time of day set the moment.
+- Change Seed to get other weather on the same day.
+<!-- /guide-tips -->
 
 ## Map colours
 
