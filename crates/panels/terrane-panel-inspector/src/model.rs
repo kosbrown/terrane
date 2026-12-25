@@ -810,6 +810,18 @@ pub fn remap_slots(g: &GraphDoc, node: NodeId, inputs: &[&str], op: ListOp) -> V
     v
 }
 
+/// The number of items that the wires into `inputs` of `node` need: one more than the highest
+/// connected slot (0 with no wires). The list shows this many rows even when the stored list is
+/// shorter, because a missing item uses the item defaults (node contract `LayerList`).
+pub fn wired_items(g: &GraphDoc, node: NodeId, inputs: &[&str]) -> usize {
+    g.edges
+        .iter()
+        .filter(|e| e.to.node == node && inputs.contains(&e.to.port.as_str()))
+        .map(|e| e.slot as usize + 1)
+        .max()
+        .unwrap_or(0)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tables
 

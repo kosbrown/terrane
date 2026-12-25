@@ -69,6 +69,15 @@ computed exactly). Natural mode gives each class a weight from smooth steps of a
 slope (Horn gradient), in a fixed order (snow, rock, sand, sediment, scree, dense plants, low
 plants, soil), and mixes the role colours in Oklab. Details: `crates/packs/terrane-pack-color/src/natural.rs`.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect the final height to Value.
+- Connect Flow of Hydraulic Erosion to Flow to color the stream beds.
+- Set Mode to Natural mode to color rock, grass, snow and sediment.
+- Connect Color to Water Tint, then to an Output.
+<!-- /guide-tips -->
+
 ## Lookup Map
 
 <!-- example: color.lookup_map -->
@@ -87,6 +96,14 @@ Colours the terrain from two maps at once, for example height (X) and slope or m
 - Input **Y** is optional; without it the bottom row is used.
 
 The file is read again at every evaluation. Paths are used as written (absolute paths are safest).
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a height to X and a slope to Y.
+- X selects the column and Y selects the row of the color table.
+- Use it when the color must change with two values, for example height and slope.
+<!-- /guide-tips -->
 
 ## Color Layers
 
@@ -109,6 +126,14 @@ order, masks to Layer Masks.
 Blending works on linear colour, so Overlay and Soft Light look a little different from image
 editors, which blend gamma-encoded values.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect a base color, then a layer and a mask for each extra color.
+- Use it to put snow, sand or plant colors on a Palette Map result.
+- Each layer has its own opacity and blend mode.
+<!-- /guide-tips -->
+
 ## Photo Gradient
 
 <!-- example: color.photo_gradient -->
@@ -130,6 +155,14 @@ Takes the main colours of a photo or bitmap, from dark to light, and colours a m
 
 Without an image the ramp is black to white, with a notice. The same image and settings always
 give the same colours.
+
+<!-- guide-tips -->
+Tips:
+
+- Set Image to a photo with the colors that you want.
+- Connect the height to Value.
+- Colors sets how many colors the node takes from the image.
+<!-- /guide-tips -->
 
 ## Water Tint
 
@@ -154,3 +187,11 @@ How it is computed: per colour channel, light is absorbed on the way down and ba
 (Beer-Lambert): `T = exp(-2 d (a + 3 turbidity) / clarity)` and `out = base T + deep (1 - T)`,
 with the preset's absorption `a` and deep colour (mixed towards silt by Turbidity). Dry pixels
 keep their colour exactly.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect Color of Palette Map to Color.
+- Connect Water depth and Water type of Water Bodies to Water Depth and Water Type.
+- Use Clarity and Turbidity to make the water clear or muddy.
+<!-- /guide-tips -->

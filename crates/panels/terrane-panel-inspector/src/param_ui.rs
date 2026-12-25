@@ -43,7 +43,7 @@ use crate::input_histogram::RangeNode;
 use crate::model::{
     LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
     knot_cells, knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows,
-    widget_for,
+    widget_for, wired_items,
 };
 
 /// A change of one parameter, returned by a row.
@@ -1160,12 +1160,18 @@ fn layer_list_ui(
 ) -> Out {
     let map = LayerMap::of(item);
     let key = env.key(spec.id, "layer");
-    let mut selected = env.memory.get(&key).copied().filter(|s| *s < items.len());
-    let mut rows = map.rows(item, items);
+    // A wired layer has a row even when the stored list is shorter (it uses the defaults).
+    let mut shown = items.to_vec();
+    let wired = wired_items(env.graph, env.node, inputs);
+    if shown.len() < wired {
+        shown.resize_with(wired, || Params::defaults(item));
+    }
+    let mut selected = env.memory.get(&key).copied().filter(|s| *s < shown.len());
+    let mut rows = map.rows(item, &shown);
     let out = LayerList::new(spec.label, &mut rows, &mut selected)
         .blend_modes(&map.blend_labels)
         .show(ui);
-    let mut list: Vec<Params> = items.to_vec();
+    let mut list = shown;
     let mut extra: Vec<Edit> = Vec::new();
     let mut changed = false;
     for ev in &out.events {

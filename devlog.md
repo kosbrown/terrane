@@ -145,6 +145,40 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
+- **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
+- **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
+  - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
+- **01:43** `aacbeac` Guide 2 review: lesson spotlights on the port to drag from, the kinds list text (4 files)
+  - Lesson 4 steps natural-colors and water-depth pointed at the input of the new node (Flow of Palette Map, Water depth of Water Tint), but the card says "Drag from Flow of Hydraulic Erosion": in a long chain the source was out of view and the spotlight did not show where to start. The target and Look for are now the output to drag from. Lesson 5 step kinds: the legend shows the main kinds only, so "
+- **00:06** `e5d7f3a` Guide 2 review: the Output warning says which Write to click (1 files)
+  - Desert walk-through: Noise, Wind Sand, Palette Map, then the chip Add next: Output on Palette Map. The chip wires Color into the new Output, but Write stays Height, so the inspector shows "Output writes Height but nothing is connected there." and a beginner does not know the fix. When another input of the Output has a wire, the warning now ends "Below Write in the inspector, click Color." (the wor
+
+### 2026-12-24
+
+- **23:47** `b3a1d6d` Guide 2 review: the Node guide list uses the headings of the Nodes tab (1 files)
+  - The Node guide grouped its list by pack id (AEOLIAN, BASIC, DATAMAPS, FORM3D) and its page caption read "basic · basic · basic.noise". A new user sees other words than in the Nodes tab, where the same nodes are under Landform, Erosion, Water, Wind and snow and so on. The list now groups the found nodes with the sidebar's library::groups (same headings, same order), and the caption is "<heading> · 
+- **23:43** `cb511f2` Guide 2 review: the Add next chips never cover another card (2 files)
+  - In lesson 5 step 7 (Use a mask) the Slope card dropped below the Landform had its chip row over the Thermal Erosion card, on the spotlighted Area input: a drag to Area would have hit the chip Add next: Thermal Erosion and added a second Thermal Erosion. chip_anchor now takes the width of the row (chip_row_width) and the screen rects of the other cards: a place under or above the card where the row
+- **23:33** `0ac9cbd` Guide 2 verify: wire and view steps pass when the work is already done (3 files)
+  - A step that waits for a wire (edge_added) or a view (node_viewed) needs a change after the step starts. A user who makes the next wire early (both Layer Stack wires in step 8), or views a node before the step asks, then waits on a step that can never pass, and Do it for me only adds a second wire. Every wire step of lessons 4 and 5 now has a skip_if with the same wires (and values), and so do View
+- **23:28** `60720e7` Guide 2 review: Wind Sand in the common chains (1 files)
+  - Building a desert with the graph hints only, no hint led to Wind Sand: no Add next chip, no Connect to: line and no In a chain line named it, so dunes were found only by search or the Dune Field template. New chains: Noise Height to Wind Sand Height ("Wind Sand moves sand over the hills and makes dunes."), Wind Sand Height to Palette Map Value and to Output Height (the chain of the Dune Field temp
+- **23:27** `54ce896` Guide 2 review: new cards and lesson targets come into view, a held wire pans the graph (6 files)
+  - From the beginner walk through lesson 4 in the app (tier B). A wire dropped to the right of a card put the new card half under the inspector, with its Height output out of reach; the next step's drag then hit the inspector instead. Quick-add now pans the view so the head of the new card (title and first port rows) is in view; only the head, so a tall card near the bottom does not push the cards ab
+- **22:36** `96d63c8` Guide 2 lessons: lesson 4 uses Layer Stack (many wires into one input) (16 files)
+  - Lesson 4 (from-scratch) now combines Landform and Noise with a Layer Stack instead of Field Math: step 7 adds a Layer Stack, steps 8 and 9 drag both Height outputs into the one Layers input (one input can take many wires; each wire is one more layer), step 10 views the stack and names the blend mode of each layer (Add is the default). Later steps take Height from the Layer Stack. Still 24 steps, 1
+- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
+  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
+- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
+  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
+- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
+  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
+- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
+  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
+- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
+  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
+- **12:11** `cd0c786` Guide 2: design (1 files)
 - **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
   - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
 - **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)

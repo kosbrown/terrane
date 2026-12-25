@@ -23,7 +23,7 @@ pub use lesson::{Known, Lesson, LessonTarget, Step, validate};
 pub use progress::{Progress, Status};
 
 /// The lessons in the order of the Tutorials window: (file stem, file content).
-pub const LESSON_FILES: [(&str, &str); 3] = [
+pub const LESSON_FILES: [(&str, &str); 5] = [
     (
         "first-terrain",
         include_str!("../../../../assets/tutorials/first-terrain.json"),
@@ -35,6 +35,14 @@ pub const LESSON_FILES: [(&str, &str); 3] = [
     (
         "color-and-render",
         include_str!("../../../../assets/tutorials/color-and-render.json"),
+    ),
+    (
+        "from-scratch",
+        include_str!("../../../../assets/tutorials/from-scratch.json"),
+    ),
+    (
+        "how-nodes-work",
+        include_str!("../../../../assets/tutorials/how-nodes-work.json"),
     ),
 ];
 
@@ -92,10 +100,104 @@ mod tests {
         let ids: Vec<&str> = l.lessons.iter().map(|l| l.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["first-terrain", "import-and-refine", "color-and-render"]
+            [
+                "first-terrain",
+                "import-and-refine",
+                "color-and-render",
+                "from-scratch",
+                "how-nodes-work"
+            ]
         );
         let minutes: u32 = l.lessons.iter().map(|l| l.minutes).sum();
-        assert!((20..=30).contains(&minutes), "about 25 minutes: {minutes}");
+        assert!((40..=55).contains(&minutes), "about 48 minutes: {minutes}");
         assert!(l.get("color-and-render").is_some() && l.get("nope").is_none());
+    }
+
+    fn lessons() -> Lessons {
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        load(&Known {
+            registry: &reg,
+            templates: None,
+            display_modes: None,
+        })
+    }
+
+    /// A wire made in an earlier step (out of order) is not a new wire, so a step that waits for
+    /// a wire must pass by its `skip_if` when the wire is already there.
+    #[test]
+    fn a_step_that_waits_for_a_wire_is_skipped_when_the_wire_exists() {
+        for lesson in lessons().lessons {
+            for step in &lesson.steps {
+                let skip: Vec<&Condition> = step.skip_if.iter().flat_map(|c| c.walk()).collect();
+                for wire in step.done_when.walk() {
+                    if matches!(wire, Condition::EdgeAdded { .. }) {
+                        assert!(
+                            skip.contains(&wire),
+                            "{} {}: no skip_if for {wire:?}",
+                            lesson.id,
+                            step.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Both Layer Stack wires made in the step of the first one: the step of the second one
+    /// passes at once.
+    #[test]
+    fn wires_made_out_of_order_do_not_stop_the_lesson() {
+        let l = lessons();
+        let lesson = l.get("from-scratch").expect("lesson").clone();
+        let first = lesson.step_index("wire-landform").expect("step");
+        let mut e = Engine::new(lesson.clone(), first);
+        let edge = |from: &str| condition::EdgeFact {
+            from_type: from.into(),
+            from_port: "height".into(),
+            to_type: "compose.layer_stack".into(),
+            to_port: "layers".into(),
+        };
+        let mut f = Facts {
+            nodes: vec![
+                (0, "landform.landform".into()),
+                (1, "basic.noise".into()),
+                (2, "compose.layer_stack".into()),
+            ],
+            ..Facts::default()
+        };
+        e.on(Event::Facts(&f), 0.0);
+        f.edges = vec![edge("landform.landform"), edge("basic.noise")];
+        e.on(Event::Facts(&f), 0.1);
+        e.on(Event::Facts(&f), 1.2);
+        assert_eq!(
+            lesson.steps[e.index()].id,
+            "view-stack",
+            "the Noise wire step is skipped"
+        );
+    }
+
+    /// How nodes work keeps the open graph only when it has every node the lesson uses.
+    #[test]
+    fn how_nodes_work_opens_the_template_unless_the_graph_has_its_nodes() {
+        let l = lessons();
+        let lesson = l.get("how-nodes-work").expect("lesson");
+        let skip = lesson.steps[0].skip_if.as_ref().expect("skip_if");
+        let with = |types: &[&str]| Facts {
+            nodes: types
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (i as u64, t.to_string()))
+                .collect(),
+            ..Facts::default()
+        };
+        assert!(!skip.holds(&with(&["landform.landform"]), None));
+        let all = [
+            "basic.noise",
+            "landform.landform",
+            "erosion.thermal_erosion",
+            "basic.output",
+        ];
+        assert!(skip.holds(&with(&all), None));
     }
 }

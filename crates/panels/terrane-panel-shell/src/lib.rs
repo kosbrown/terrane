@@ -2,7 +2,7 @@
 //!
 //! - [`settings`]: the Settings window (Appearance, Performance, Shortcuts), opened by
 //!   Edit > Settings..., Ctrl+, and the status bar's compute chip.
-//! - [`help`]: Help > Node reference (and F1 on a selected node), Help > About Terrane, and
+//! - [`help`]: Help > Node guide (and F1 on a selected node), Help > About Terrane, and
 //!   Help > Keyboard shortcuts (the Shortcuts page of Settings).
 //! - [`issues`]: the Issues popover over the status bar.
 //! - [`render_sheet`]: the Render sheet (Terrain > Render...), which renders through a Camera

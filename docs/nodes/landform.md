@@ -196,6 +196,15 @@ pixel at the defaults). Ways to make it cheaper: Warp amount 0 and Irregularity 
 noises off; a larger pixel size or a smaller Detail scale needs fewer octaves. A full 1024 x
 1024 evaluation through `terrane eval` (dev build, 4 threads) takes about 0.15 s.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it as the first node, because it makes one clear shape.
+- Set Kind to Peak, Range, Isle or another shape.
+- Connect Noise to Base to put the landform on hills.
+- Use the Mask output to limit other nodes to the landform.
+<!-- /guide-tips -->
+
 ## Plane
 
 <!-- example: landform.plane -->
@@ -208,6 +217,13 @@ A flat or tilted plane: `height = Level + tan(Tilt) * (distance from the world c
 Direction)`. **Level** is the height at the world centre, **Tilt** the slope in degrees (0 is
 flat), **Direction** the way the plane rises, in degrees clockwise from north. Pointwise and
 bit-exact in tiles.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it as a flat base for Field Math, Layer Stack or Mask Blend.
+- Set Tilt and Direction to make a slope.
+<!-- /guide-tips -->
 
 ## Tests
 

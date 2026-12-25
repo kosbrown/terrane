@@ -84,6 +84,15 @@ variadic input): the bounding box of all used layers, at the level of the smalle
 used layer. A strongly shrunk layer therefore makes all layers of the stack read coarser; put it
 through a Placement node first if that matters.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect one wire to Layers for each layer, from the bottom layer up.
+- Use Layer Stack to combine many inputs, and Field Math for exactly two.
+- Connect a mask for each layer to Layer masks to limit where it is used.
+- Use the Coverage outputs to color each layer.
+<!-- /guide-tips -->
+
 ## Placement
 
 <!-- example: compose.placement -->
@@ -99,6 +108,14 @@ without a connected input are zero (the height output is then the z offset).
 - **Transform**, **Edge**, **Filter**: see above.
 - **Z scale**, **Z offset**: the height output is `coverage * z_scale * height + z_offset`.
   Masks are kept in 0..1.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it to move, turn or scale a height, a mask or a color map.
+- Connect all the fields that must move together, so that they stay aligned.
+- Z scale and Z offset change only heights.
+<!-- /guide-tips -->
 
 ## Detail Transfer
 
@@ -139,6 +156,14 @@ the border can move volume across it.
 Reach (halo): `2 r + r2 + 1` pixels with `r = ceil(3 * scale / px)` and `r2` the same for twice
 the scale; `2 r` when Match amplitude and Slope adapt are 0. Above 512 pixels the node runs on a
 coarser grid and its change is added back onto the full-resolution target (`DeltaOf(target)`).
+
+<!-- guide-tips -->
+Tips:
+
+- Connect the terrain with the large shapes to Target.
+- Connect the terrain with the detail that you want to Source.
+- Detail scale sets the largest size of detail that moves.
+<!-- /guide-tips -->
 
 ## Point Stamp
 
@@ -201,6 +226,14 @@ which does not depend on the request. Points and paths are whole-world data, and
 is tile-invariant, so tiles give the same bits as the whole. A request may meet at most about a
 million stamps; a clear error asks for a larger Spacing or a smaller Radius beyond that.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect points to Points, or a curve to Path, to place the stamps.
+- With no points and no curve, the node puts the stamps evenly.
+- Connect a height to Shape to stamp your own shape.
+<!-- /guide-tips -->
+
 ## Seamless Tile
 
 <!-- example: compose.seamless_tile -->
@@ -245,6 +278,14 @@ than one pixel of that grid; the blend itself works at full resolution. Each req
 input at the request region and at the region moved by half the world (at most four pieces per
 axis, so at most four times the request area); tiles give the same bits as the whole.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it as the last height node when the terrain must repeat with no seam.
+- Connect the height, the masks and the colors together, so that they tile in the same way.
+- Use Best cut when the cross-fade looks soft.
+<!-- /guide-tips -->
+
 ## Gradient Blend
 
 <!-- example: compose.gradient_blend -->
@@ -277,6 +318,14 @@ everywhere the mask is above 0: a large height difference between A and B is spr
 whole masked area (a mountain set into a valley sinks so that its foot meets the valley floor).
 The seam follows the mask at full resolution; the correction is as smooth as the simulation grid.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect the base terrain to A and the terrain to put in to B.
+- Use a soft mask, for example the Mask output of Landform.
+- Use it in place of Mask Blend when you see a step at the edge of the mask.
+<!-- /guide-tips -->
+
 ## Cliff Boost
 
 <!-- example: compose.cliff_boost -->
@@ -306,4 +355,12 @@ result is the closest surface.
 
 Reach: Global. The slopes are measured at the simulation resolution: a cliff narrower than a few
 simulation pixels is seen less steep than it is and gets less gain.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it before erosion to make cliffs that the erosion can wear down.
+- Slope threshold sets which slopes become steeper.
+- Gentle ground keeps its shape.
+<!-- /guide-tips -->
 

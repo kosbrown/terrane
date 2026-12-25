@@ -1,0 +1,48 @@
+# Guide 2 graph hints: an empty graph shows the Start here card; its Add Landform button adds the
+# first node; the Add next chips under the selected card add the next node of a common chain and
+# its wire, one undo step each; Help > Graph hints turns the hints off. Dark and light.
+# Headless tier A: cargo test -p terrane-panel-graph --test graph_hints.
+# Run: tests/ui/_harness/run.sh tests/ui/graph_hints.jsonl (tiers A and B).
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"caption": "An empty graph shows the Start here card", "seconds": 2}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/graph/hints/start_card", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/graph/hints/on", "eq": true}, {"label": "Start here", "role": "popover", "pane": "editor"}, {"label": "Add Landform", "role": "button", "pane": "editor"}, {"label": "Add Noise", "role": "button", "pane": "editor"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "start_here_dark.png"}
+{"caption": "Add Landform adds the first node", "seconds": 2}
+{"click": {"label": "Add Landform", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/types/0", "eq": "landform.landform"}, {"state": "/history/undo_label", "eq": "Add Landform"}, {"state": "/selection/nodes", "eq": [0]}]}}
+{"wait": {"until": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "basic.field_math", "surface.surface_style"]}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "add_next_dark.png"}
+{"caption": "Add next builds the chain with clicks", "seconds": 2}
+{"click": {"label": "Add next: Hydraulic Erosion", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}, {"state": "/selection/nodes", "eq": [1]}]}}
+{"wait": {"until": {"target": {"label": "Add next: Thermal Erosion", "role": "button"}}}, "timeout": 5}
+{"click": {"label": "Add next: Thermal Erosion", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"assert": {"state": "/doc/edges", "eq": 2}}
+{"caption": "The same hints in the light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "add_next_light.png"}
+{"caption": "Undo removes each node with its wire", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}]}}
+{"caption": "Help > Graph hints turns the hints off", "seconds": 2}
+{"action": "help.graph_hints"}
+{"wait": {"until": {"state": "/panels/graph/hints/on", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/hints/chips", "eq": []}}
+{"wait": {"frames": 3}}
+{"screenshot": "hints_off_light.png"}
+{"action": "help.graph_hints"}
+{"action": "view.theme"}
+{"wait": {"until": {"state": "/panels/graph/hints/on", "eq": true}}, "timeout": 5}

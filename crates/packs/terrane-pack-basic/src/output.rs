@@ -823,16 +823,22 @@ impl Node for Output {
         } else {
             None
         };
-        let connected = match (s.layout, s.port) {
-            (Layout::Splat, _) => !ctx.fields(SPLAT_INPUT).is_empty(),
-            (_, Port::Height) => ctx.field("height").is_some(),
-            (_, Port::Mask) => ctx.field("mask").is_some(),
-            (_, Port::Color) => ctx.field("color").is_some(),
-            (_, Port::Points) => ctx.points("points").is_some(),
+        let has = |port: Port| match port {
+            Port::Height => ctx.field("height").is_some(),
+            Port::Mask => ctx.field("mask").is_some(),
+            Port::Color => ctx.field("color").is_some(),
+            Port::Points => ctx.points("points").is_some(),
         };
+        let connected = match s.layout {
+            Layout::Splat => !ctx.fields(SPLAT_INPUT).is_empty(),
+            _ => has(s.port),
+        };
+        let wired = [Port::Height, Port::Mask, Port::Color, Port::Points]
+            .into_iter()
+            .find(|p| has(*p));
         ctx.cancelled()?;
         if !connected {
-            ctx.warn(not_connected_warning(&s));
+            ctx.warn(not_connected_warning(&s, wired));
         }
         for p in s.problems() {
             ctx.warn(p);
@@ -847,16 +853,23 @@ impl Node for Output {
     }
 }
 
-/// The warning of an Output whose written input has nothing connected.
-fn not_connected_warning(s: &ExportSettings) -> String {
+/// The warning of an Output whose written input has nothing connected. With a `wired` input,
+/// it also says how to write that one (an Output added after a color node still writes Height).
+fn not_connected_warning(s: &ExportSettings, wired: Option<Port>) -> String {
     if s.layout == Layout::Splat {
-        "Splat RGBA writes the masks wired into Layers, but none is connected.".into()
-    } else {
-        format!(
-            "Output writes {} but nothing is connected there.",
-            label_of(PORTS, s.port.id())
-        )
+        return "Splat RGBA writes the masks wired into Layers, but none is connected.".into();
     }
+    let mut w = format!(
+        "Output writes {} but nothing is connected there.",
+        label_of(PORTS, s.port.id())
+    );
+    if let Some(p) = wired {
+        w.push_str(&format!(
+            " Below Write in the inspector, click {}.",
+            label_of(PORTS, p.id())
+        ));
+    }
+    w
 }
 
 /// An empty point set (for callers that need the Output default).
@@ -871,6 +884,20 @@ mod tests {
     use proptest::prelude::*;
     use terrane_core::ctx::MemBackend;
     use terrane_core::region::Region;
+
+    #[test]
+    fn the_not_connected_warning_names_the_input_that_has_a_wire() {
+        let s = ExportSettings::default();
+        assert_eq!(
+            not_connected_warning(&s, None),
+            "Output writes Height but nothing is connected there."
+        );
+        assert_eq!(
+            not_connected_warning(&s, Some(Port::Color)),
+            "Output writes Height but nothing is connected there. \
+             Below Write in the inspector, click Color."
+        );
+    }
 
     #[test]
     fn defaults_read_from_the_spec() {

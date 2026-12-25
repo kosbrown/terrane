@@ -51,6 +51,14 @@ of this pack (and to Landform's Silhouette or Route Grade).
 - **Closed**: keep each curve as drawn, or make every curve open or closed.
 - **Path** input (optional): more curves, added after your own.
 
+<!-- guide-tips -->
+Tips:
+
+- Select the node, then draw curves in the 3D view.
+- Connect it to Region Mask, Distance Field, Profile Sweep, Contour Surface or Flatten Area.
+- Turn on Closed to make closed areas.
+<!-- /guide-tips -->
+
 ## Path Resample
 
 <!-- example: path.path_resample -->
@@ -71,6 +79,13 @@ hand-drawn curve regular knots.
 Width, strength, elevation and the other knot values are interpolated along the curve. The
 result is made of straight pieces (polylines). A closed curve keeps at least three knots.
 
+<!-- guide-tips -->
+Tips:
+
+- Use it on drawn curves to put the knots at regular distances.
+- Use it before Path Offset.
+<!-- /guide-tips -->
+
 ## Path Offset
 
 <!-- example: path.path_offset -->
@@ -90,6 +105,13 @@ edges or rings around an area.
 Straight parts stay exactly the distance apart. At a corner the knot moves along the mean of
 the two side directions, at most four times the distance. Loops that form on tight inner bends
 are not removed.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it for banks, road edges or rings around an area.
+- Distance sets how far the new curves are from the input curves.
+<!-- /guide-tips -->
 
 ## Path Roughen
 
@@ -145,6 +167,14 @@ spacing and 8 levels (84,225 points) about 0.2 s, one core. A curve gets at most
 a longer curve gets fewer levels (Fractal) or longer bends (Meander). The meander is a sideways
 sine, not a river simulation: it does not make cut-off loops or ox-bows.
 
+<!-- guide-tips -->
+Tips:
+
+- Use Meander for rivers, and Fractal for shores and rough edges.
+- Use it before Profile Sweep or Distance Field.
+- The ends of the curves do not move.
+<!-- /guide-tips -->
+
 ## Region Mask
 
 <!-- example: path.region_mask -->
@@ -162,6 +192,14 @@ two curves is outside (a ring inside a ring makes a hole).
 - **Grow**: moves the edge outwards (positive) or inwards (negative), in metres.
 - **Invert**: gives the outside instead.
 
+<!-- guide-tips -->
+Tips:
+
+- Connect closed curves from a Path node.
+- Open curves do not make a mask.
+- Increase Feather to make the edge soft.
+<!-- /guide-tips -->
+
 ## Distance Field
 
 <!-- example: path.distance_field -->
@@ -176,6 +214,14 @@ The distance from every point to the nearest curve, in metres. A single knot cou
 - **Signed**: negative inside closed curves.
 - Outputs: **Distance** (metres) and **Falloff** (1 on the curve, 0 at the max distance, with a
   smooth step between).
+
+<!-- guide-tips -->
+Tips:
+
+- Connect a Path.
+- Use Falloff as a mask near the curve, for example for river banks.
+- Max distance sets where Falloff becomes 0.
+<!-- /guide-tips -->
 
 ## Profile Sweep
 
@@ -206,6 +252,14 @@ the knot elevation (or Level). Knot values are interpolated along the curve.
 
 Where a curve bends sharply, the inner side shows a crease where the nearest point jumps from one
 part of the curve to another. Use a wider bend or a smaller width to avoid it.
+
+<!-- guide-tips -->
+Tips:
+
+- Draw a curve with a Path node and connect it to Path.
+- Connect a height to Base to put the shape on the terrain.
+- Cross-section sets the shape across the curve.
+<!-- /guide-tips -->
 
 ## Contour Surface
 
@@ -239,6 +293,14 @@ of height 1,000 m rebuilt from 20 circular contours and its summit knot stays wi
 and 0.25 % (RMS) of its height. The solve takes about 250 ms at S = 1024 and about 2.5 s at
 S = 4096 on 4 cores.
 
+<!-- guide-tips -->
+Tips:
+
+- Draw contour curves with a Path node and connect them to Contours.
+- Give each curve an elevation, or set Interval.
+- A single knot makes a peak.
+<!-- /guide-tips -->
+
 ## Flatten Area
 
 <!-- example: path.flatten_area -->
@@ -260,3 +322,11 @@ lakes, building pads or fields.
 - **Reach**: how far the bank may reach outside the edge, in metres. Over the last quarter of the
   reach the result fades back to the ground, so a bank that is not finished there ends steeply.
 - Outputs: **Height** and **Mask** (1 inside, 0 beyond the feather).
+
+<!-- guide-tips -->
+Tips:
+
+- Draw closed curves with a Path node and connect them to Area.
+- Use it for building pads, fields or lakes.
+- Bank slope sets the slope around the flat area.
+<!-- /guide-tips -->
