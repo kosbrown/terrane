@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **21:12** `e90b6f7` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
+  - The view header with its loose chips is gone: Layers is now in the viewport toolbar. Four lessons still said "Click Layers in the view header." They now say "Click Layers in the viewport toolbar." (the approved word of spec section 11). The lesson tests pass.
 - **21:11** `2bbba82` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
   - In a narrow viewport the viewed node ("Viewing: ...") is cut with an ellipsis. Sighted users could not read the rest of it: the item had no hover text. An item whose text is cut now shows its whole label as its hover text, as icon-only items do. A test hovers the cut item in a 480 pt strip and finds the hover text.
 - **21:09** `bb2e9bd` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
