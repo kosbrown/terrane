@@ -227,6 +227,13 @@ fn globe_on(state: &AppState) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the viewport shows the Globe view: switched on and not in the Flat 2D display mode
+/// (the viewport's `ViewOptions::globe_shown`, read from the saved view).
+pub fn globe_shown(state: &AppState) -> bool {
+    globe_on(state)
+        && stored_view(state, "mode").and_then(serde_json::Value::as_str) != Some("flat2d")
+}
+
 /// A field of the view options the viewport saved in the document (`viewport.view`).
 pub fn stored_view<'a>(state: &'a AppState, field: &str) -> Option<&'a serde_json::Value> {
     state
@@ -480,5 +487,18 @@ mod tests {
             serde_json::json!({"globe": true, "mode": "flat2d"}),
         );
         assert!(!globe(&st).enabled, "no globe in Flat 2D");
+        assert!(
+            crate::dispatch::is_enabled(&st, "tool.paint"),
+            "Flat 2D: no globe"
+        );
+        st.doc.project.settings.insert(
+            VIEWPORT_VIEW_KEY.into(),
+            serde_json::json!({"globe": true, "mode": "lit"}),
+        );
+        assert!(
+            !crate::dispatch::is_enabled(&st, "tool.paint"),
+            "only Navigate on the globe"
+        );
+        assert!(crate::dispatch::is_enabled(&st, "tool.navigate"));
     }
 }

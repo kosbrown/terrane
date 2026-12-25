@@ -1250,8 +1250,10 @@ pub(crate) fn test_frame(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::{NullBackend, ViewportBackend, install};
-    use egui::{Context, Event, Modifiers, PointerButton, RawInput, TextureId, pos2};
+    use crate::backend::{GlobeStatus, NullBackend, ViewportBackend, install};
+    use egui::{
+        Context, Event, Modifiers, MouseWheelUnit, PointerButton, RawInput, TextureId, pos2,
+    };
     use std::cell::RefCell;
     use std::rc::Rc;
     use terrane_app_core::core::AppCore;
@@ -1279,9 +1281,30 @@ mod tests {
         fn pick(&self, _c: &CameraState, _s: [u32; 2], _px: [f32; 2]) -> Option<[f64; 3]> {
             Some([100.0, 200.0, 300.0])
         }
+        fn pick_globe(
+            &self,
+            _c: &GlobeCameraState,
+            _v: &ViewOptions,
+            _s: [u32; 2],
+            _px: [f32; 2],
+        ) -> Option<[f64; 3]> {
+            Some([60.0, -30.0, 0.0])
+        }
         fn status(&self) -> BackendStatus {
+            let globe_frame = self
+                .frames
+                .borrow()
+                .last()
+                .is_some_and(|f| f.globe.is_some());
             BackendStatus {
                 res: self.bounds.map(|_| 1024),
+                // The Globe view: a 2:1 terrain box is a planet map.
+                globe: self.bounds.filter(|_| globe_frame).map(|b| GlobeStatus {
+                    radius_m: (b.max[0] - b.min[0]) / std::f64::consts::TAU,
+                    relief: 1.0,
+                    planet_map: ((b.max[0] - b.min[0]) / (b.max[1] - b.min[1]) - 2.0).abs() < 0.02,
+                    nodes: 1,
+                }),
                 ..BackendStatus::default()
             }
         }
@@ -1474,6 +1497,132 @@ mod tests {
             .and_then(GlobeCameraState::from_json)
             .expect("saved globe camera");
         assert_eq!((saved.lon_deg, saved.lat_deg), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_hint_shows_for_a_terrain_that_is_not_two_to_one() {
+        for (h, hint) in [(4096.0, true), (2048.0, false)] {
+            let ctx = Context::default();
+            let b = Bounds::new([0.0, 0.0, 0.0], [4096.0, h, 100.0]);
+            let (mut core, _) = core_with(Some(b));
+            run(&ctx, &mut core, vec![]);
+            act(&ctx, &mut core, Action::ToggleGlobe);
+            run(&ctx, &mut core, vec![]);
+            assert_eq!(probe(&mut core)["globe"]["hint"], hint, "height {h}");
+            let reg = HitRegistry::frame(&ctx);
+            assert_eq!(reg.by_label(GLOBE_HINT).is_some(), hint, "height {h}");
+            assert!(reg.by_label(GLOBE_CHIP).is_some(), "the Globe chip");
+        }
+    }
+
+    #[test]
+    fn flat_2d_keeps_the_globe_off_and_says_why() {
+        let mut p = ViewportPanel::new();
+        let mut app = AppState::default();
+        assert!(p.set_mode(DisplayMode::Flat2d));
+        p.toggle_globe(&mut app);
+        assert!(!p.view().globe);
+        assert!(
+            app.pending_toasts()
+                .iter()
+                .any(|(_, t)| t == view_tab::GLOBE_FLAT_2D_REASON)
+        );
+        // Globe on, then Flat 2D: the flat map shows; the switch is kept for the other modes.
+        assert!(p.set_mode(DisplayMode::Lit));
+        p.toggle_globe(&mut app);
+        assert!(p.view().globe_shown());
+        assert!(p.set_mode(DisplayMode::Flat2d));
+        assert!(p.view().globe && !p.view().globe_shown());
+    }
+
+    #[test]
+    fn the_globe_view_ends_other_tools() {
+        let mut p = ViewportPanel::new();
+        let mut app = AppState::default();
+        app.ui.tool = Tool::Paint;
+        p.toggle_globe(&mut app);
+        assert_eq!(app.ui.tool, Tool::Navigate);
+    }
+
+    #[test]
+    fn drag_scroll_and_double_click_move_the_globe_camera() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 0.0], [4096.0, 2048.0, 100.0]);
+        let (mut core, frames) = core_with(Some(b));
+        run(&ctx, &mut core, vec![]);
+        act(&ctx, &mut core, Action::ToggleGlobe);
+        let start = GlobeCameraState::default();
+        let c = viewport_rect(&ctx).center();
+        run(&ctx, &mut core, vec![Event::PointerMoved(c)]);
+        run(
+            &ctx,
+            &mut core,
+            vec![pointer(c, PointerButton::Primary, true)],
+        );
+        for i in 1..=6 {
+            let at = c + vec2(10.0 * i as f32, 0.0);
+            run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+        }
+        let end = c + vec2(60.0, 0.0);
+        run(
+            &ctx,
+            &mut core,
+            vec![pointer(end, PointerButton::Primary, false)],
+        );
+        let lon = probe(&mut core)["globe"]["camera"]["lon"]
+            .as_f64()
+            .expect("lon");
+        assert!(
+            lon < start.lon_deg,
+            "dragging right moves the view west: {lon}"
+        );
+        assert!(
+            frames
+                .borrow()
+                .iter()
+                .any(|f| f.globe.is_some() && f.interacting)
+        );
+        // The wheel comes closer.
+        run(
+            &ctx,
+            &mut core,
+            vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, 120.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let h = probe(&mut core)["globe"]["camera"]["ortho_height_r"]
+            .as_f64()
+            .expect("height");
+        assert!(h < start.ortho_height_r, "{h}");
+        // A double-click turns the picked point (the mock's 60 E, 30 S) to the view centre.
+        core.set_virtual_clock(Some(0.0));
+        for _ in 0..2 {
+            run(
+                &ctx,
+                &mut core,
+                vec![pointer(c, PointerButton::Primary, true)],
+            );
+            run(
+                &ctx,
+                &mut core,
+                vec![pointer(c, PointerButton::Primary, false)],
+            );
+        }
+        core.set_virtual_clock(Some(5.0));
+        for _ in 0..3 {
+            run(&ctx, &mut core, vec![]);
+        }
+        let cam = &probe(&mut core)["globe"]["camera"];
+        assert_eq!(
+            (cam["lon"].as_f64(), cam["lat"].as_f64()),
+            (Some(60.0), Some(-30.0))
+        );
+        // The flat camera did not move.
+        assert_eq!(probe(&mut core)["camera"]["preset"], "Isometric SW");
     }
 
     fn key(k: Key) -> Vec<Event> {

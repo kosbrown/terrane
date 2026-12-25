@@ -137,6 +137,10 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
             crate::menus::stored_view(state, "mode").and_then(serde_json::Value::as_str)
                 != Some("flat2d")
         }
+        // Only Navigate works on the globe (the tools edit in flat world metres).
+        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region" => {
+            !crate::menus::globe_shown(state)
+        }
         _ => true,
     }
 }
