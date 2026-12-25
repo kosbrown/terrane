@@ -254,3 +254,43 @@ fn a_small_world_gives_the_200_km_notice() {
     let warnings = format!("{:?}", out.report.warnings);
     assert!(warnings.contains("200 km"), "{warnings}");
 }
+
+/// A small world with rough, steep terrain is read as a 200 km map (verify of M5): the model
+/// is made for maps of 200 to 5000 km, and on cells of 20 m the slope terms ran away (a yearly
+/// mean of 33.6 degC at 45N on this 2 km world, 23.6 degC on the default 16.4 km world).
+#[test]
+fn a_small_rough_world_keeps_a_plausible_climate() {
+    let side = 2_000.0;
+    let (mut doc, id) = graph(
+        "climate.climate",
+        &[("season", ParamValue::Enum("year".into()))],
+    );
+    doc.world.rect = DRect::new(DVec2::ZERO, DVec2::splat(side));
+    for (k, v) in [
+        ("kind", ParamValue::Enum("plate_field".into())),
+        ("roughness", ParamValue::Float(1.0)),
+        ("size", ParamValue::Float(side * 0.4)),
+        ("base_level", ParamValue::Float(-300.0)),
+    ] {
+        doc.graph.set_param(NodeId(0), k, Some(v)).unwrap();
+    }
+    let engine = Engine::new(registry(), Budget::new(1 << 30));
+    let snap = GraphSnapshot::new(doc.graph.clone(), 0);
+    let r = Region::on_grid(side / 128.0, 0, 0, 128, 128);
+    let out = engine.evaluate_full(
+        &snap,
+        &PortRef::new(id, "temperature"),
+        r,
+        &opts(&doc, None),
+        &CancelToken::new(),
+    );
+    let warnings = format!("{:?}", out.report.warnings);
+    assert!(warnings.contains("200 km wide"), "{warnings}");
+    let t = field(out.result.unwrap());
+    let (lo, hi) = t.min_max(0).unwrap();
+    // 45N, sea level: about 10 degC in the yearly mean; the mountains are colder
+    assert!(
+        lo > -15.0 && hi < 16.0,
+        "yearly mean temperature {lo}..{hi} degC"
+    );
+}

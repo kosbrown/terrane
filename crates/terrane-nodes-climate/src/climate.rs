@@ -123,7 +123,8 @@ pub static SPEC: NodeSpec = NodeSpec {
            rains on the windward side, and leaves a dry rain shadow behind the mountains. A \
            worldbuilding model on a coarse grid, after the Tempestarium weather model; not a \
            forecast and not a full climate model. A terrain under 200 km wide has almost one \
-           climate. Changing any parameter runs the year again.",
+           climate; the model reads it as 200 km wide. Changing any parameter runs the year \
+           again. Contains modified Copernicus Climate Change Service information (ERA5).",
     params: &PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),

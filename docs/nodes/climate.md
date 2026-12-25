@@ -6,11 +6,18 @@ model, repository kosbrown/Tempestarium): sun and heat, wind with lows and highs
 vapour, clouds, rain and snow, soil water and snow cover, in steps of 30 minutes on a square
 grid. The climate of each latitude comes from ERA5 tables.
 
+**Data attribution.** Contains modified Copernicus Climate Change Service information
+(ERA5, 1990 to 2019). Neither the European Commission nor ECMWF is responsible for any use
+that may be made of the Copernicus information or data it contains.
+
 **Limits.** This is a worldbuilding model on a coarse grid, not a forecast and not a full
 climate model. Ocean currents and tides are not in it yet (package N21c). A terrain under
-200 km wide has almost one climate: both nodes then give a notice. The default Terrane world is
-16.4 km wide; make the world larger (Project settings) for a climate that changes across the
-map.
+200 km wide has almost one climate: both nodes then give a notice, and the model reads such a
+world as a map 200 km wide (the smallest Tempestarium map, as the Tempestarium export does). The
+model is made for maps of 200 to 5000 km; on much smaller cells steep terrain made its slope
+terms run away (seasonal means of 30 to 135 degC on rough worlds of 2 to 16 km). The default
+Terrane world is 16.4 km wide; make the world larger (Project settings) for a climate that
+changes across the map.
 
 **Where it runs.** On the CPU only, multithreaded. Results do not depend on the thread count
 (bit-equal for 1, 2, 4 and 7 threads) or on the tiling (bit-equal tiles).

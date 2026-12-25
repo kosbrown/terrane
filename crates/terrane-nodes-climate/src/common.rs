@@ -33,7 +33,11 @@ pub const LOCALITY: Locality = Locality::Global {
 pub const DEFAULT_GRID: i64 = 100;
 
 /// World width under which the node warns that the terrain has almost one climate (plan 5.1,
-/// the Tempestarium minimum).
+/// the Tempestarium minimum). It is also the smallest map width that the model runs at: a
+/// smaller world is read as a map of this width (the "200 km reading" of plan 5.1, as the
+/// Tempestarium export does). The model is made for maps of 200 to 5000 km. On much smaller
+/// cells, steep terrain makes it unstable: the foehn and slope terms gave seasonal means of
+/// 30 to 135 degC on rough worlds of 2 to 16 km.
 pub const MIN_WIDTH_KM: f64 = 200.0;
 
 /// A plain number parameter.
@@ -138,8 +142,12 @@ pub fn model_setup(p: &Params, pl: &Placement) -> Result<(Settings, Geometry), N
         prevailing_strength: p.float("wind_strength")?.clamp(0.3, 1.8),
         seed: (seed ^ (seed >> 32)) as u32,
     };
-    let geo = Geometry::new(pl.n, pl.width_km(), p.float("latitude")?.clamp(-85.0, 85.0))
-        .map_err(climate_error)?;
+    let geo = Geometry::new(
+        pl.n,
+        pl.width_km().max(MIN_WIDTH_KM),
+        p.float("latitude")?.clamp(-85.0, 85.0),
+    )
+    .map_err(climate_error)?;
     Ok((settings, geo))
 }
 
@@ -171,7 +179,8 @@ pub fn read_terrain(ctx: &mut PrepareCtx, pl: &Placement) -> Result<TerrainWorld
     if pl.width_km() < MIN_WIDTH_KM {
         ctx.warn(format!(
             "The world is {:.1} km wide. Under {MIN_WIDTH_KM:.0} km the terrain has almost one \
-             climate. Make the world larger for a climate that changes across the map.",
+             climate, so the model reads it as a map {MIN_WIDTH_KM:.0} km wide. Make the world \
+             larger for a climate that changes across the map.",
             pl.width_km()
         ));
     }
@@ -474,6 +483,16 @@ mod tests {
         assert_eq!(s.prevailing_strength, 1.0);
         assert_eq!(g.n, 100);
         assert!(g.southern());
-        assert!((g.width_km - 16.384).abs() < 1e-9);
+        // the default world (16.4 km) is read as a map of the smallest model width
+        assert_eq!(g.width_km, MIN_WIDTH_KM);
+        let wide = terrane_core::world::WorldInfo {
+            rect: terrane_core::region::DRect::new(
+                glam::DVec2::ZERO,
+                glam::DVec2::new(409_600.0, 300_000.0),
+            ),
+            ..terrane_core::world::WorldInfo::default()
+        };
+        let (_, g) = model_setup(&p, &Placement::new(&wide, 100)).unwrap();
+        assert!((g.width_km - 409.6).abs() < 1e-9);
     }
 }

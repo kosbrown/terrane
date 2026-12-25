@@ -118,7 +118,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     help: "The weather of one moment on the terrain: temperature, rain or snow, wind, humidity, \
            clouds and pressure at a day and time of a season. The seed changes the lows and highs \
            that cross the map. A worldbuilding model on a coarse grid, after the Tempestarium \
-           weather model; not a forecast. A terrain under 200 km wide has almost one weather.",
+           weather model; not a forecast. A terrain under 200 km wide has almost one weather; the \
+           model reads it as 200 km wide. Contains modified Copernicus Climate Change Service \
+           information (ERA5).",
     params: &PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
