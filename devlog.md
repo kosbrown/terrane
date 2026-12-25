@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
+  - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
+- **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
+  - App: a finished save changes only the document it saved
 - **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
   - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
