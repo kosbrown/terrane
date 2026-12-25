@@ -163,6 +163,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **18:41** `fe782bf` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
 - **18:40** `71aa6ae` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
   - L2: the menu bar is 28 pt, the toolbar 44 pt and the status bar 24 pt. The node library is 256 pt wide (240 pt in a window narrower than 1440 pt), 200 to 360 pt; the properties panel is 320 pt (280 pt), 280 to 440 pt. The graph takes 40 % of the centre height (on the 8 pt grid), at least 160 pt, and the viewport keeps at least 480 x 240 pt. The library and properties edges and the splitter above t
 - **18:40** `c6a0142` Layout L1: rustfmt of the viewport bar contrast test (1 files)
