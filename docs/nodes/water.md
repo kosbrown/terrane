@@ -361,7 +361,8 @@ is joined by a pipe whose velocity the water-level difference accelerates, with 
 cross-section equal to the water depth at the face (the local inertial form of Bates, Horritt
 and Fewtrell 2010). The node adds the momentum-conservative upwind advection of Stelling and
 Duinmeijer (2003), so a flood front on dry ground moves at the right speed, and Manning
-friction (semi-implicit, Bates et al. 2010). A pipe carries the upwind water above its sill;
+friction (implicit at the new velocity, so the steady flow has Manning's velocity for every
+time step). A pipe carries the upwind water above its sill;
 when the outflows of a cell are more than its water, they are scaled down together (Mei et al.
 2007), so depths never go below zero. The time step follows the Courant condition (Courant
 number 0.4, at most 30 s); no water is faster than 30 m/s. The state is kept in double
