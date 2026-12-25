@@ -72,9 +72,23 @@ erosion: erosion.hydraulic_erosion "Erosion"
   sim_res = 1024
   note "Water cuts valleys and drops sediment."
 
+gullies: basic.noise "Gullies"
+  kind = ridged
+  period = 160.0
+  octaves = 5
+  roughness = 0.55
+  amplitude = 55.0
+  base = -27.5
+  seed = 31
+  note "Fine gullies on the mountain slopes."
+
+detail: basic.field_math "Mountain detail"
+  operation = add
+  note "Adds the gullies in the mountain area."
+
 water: water.water_bodies "Water"
   sim_res = 1024
-  min_depth = 8.0
+  min_depth = 20.0
   stream_area = 0.8
   stream_width = 9.0
   note "The sea, lakes in closed hollows, and rivers."
@@ -113,7 +127,7 @@ dry_color: color.palette_map "Dry ground color"
 tree_noise: basic.noise "Tree noise"
   kind = cellular
   cell_value = nearest
-  period = 24.0
+  period = 12.0
   octaves = 1
   amplitude = 1.0
   base = 0.0
@@ -237,7 +251,10 @@ ridges.height -> relief.b
 highlands.height -> mountain_area.height
 mountain_area.mask -> relief.fx.mask
 relief.height -> erosion.height
-erosion.height -> water.height
+erosion.height -> detail.a
+gullies.height -> detail.b
+mountain_area.mask -> detail.fx.mask
+detail.height -> water.height
 water.height -> land.value
 water.flow -> land.flow
 grain_noise.height -> grain.value

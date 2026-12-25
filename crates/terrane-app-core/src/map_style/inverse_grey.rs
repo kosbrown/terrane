@@ -101,9 +101,10 @@ pub fn inverse_grey(i: &StyleInputs) -> StyleChain {
             layer("normal", 1.0, true), // 0 land mottle (no mask: covers the base)
             layer("normal", 0.9, true), // 1 streams
             layer("normal", 0.9, true), // 2 rivers from the flow
-            layer("normal", 1.0, true), // 3 water clouds
-            layer("normal", 0.6, true), // 4 soft edge
-            layer("normal", 1.0, true), // 5 coastline
+            layer("normal", 1.0, true), // 3 water clouds on the sea
+            layer("normal", 1.0, true), // 4 water clouds on the lakes
+            layer("normal", 0.6, true), // 5 soft edge
+            layer("normal", 1.0, true), // 6 coastline
         ]),
         2,
         0,
@@ -115,12 +116,16 @@ pub fn inverse_grey(i: &StyleInputs) -> StyleChain {
     c.wire_port_slot(i.water.port("streams"), fin, "layer_masks", 1);
     c.wire_slot(river_grey, "color", fin, "layers", 2);
     c.wire_slot(rivers, "mask", fin, "layer_masks", 2);
+    // The sea and the lakes, not the `water` mask: that has the streams too, and a wide
+    // stream would become a light channel with no coastline (the rivers are lines).
     c.wire_slot(cloud, "color", fin, "layers", 3);
-    c.wire_port_slot(i.water.port("water"), fin, "layer_masks", 3);
-    c.wire_slot(glow_grey, "color", fin, "layers", 4);
-    c.wire_slot(glow, "lines", fin, "layer_masks", 4);
-    c.wire_slot(coast_grey, "color", fin, "layers", 5);
-    c.wire_slot(coast, "lines", fin, "layer_masks", 5);
+    c.wire_port_slot(i.water.port("sea"), fin, "layer_masks", 3);
+    c.wire_slot(cloud, "color", fin, "layers", 4);
+    c.wire_port_slot(i.water.port("lakes"), fin, "layer_masks", 4);
+    c.wire_slot(glow_grey, "color", fin, "layers", 5);
+    c.wire_slot(glow, "lines", fin, "layer_masks", 5);
+    c.wire_slot(coast_grey, "color", fin, "layers", 6);
+    c.wire_slot(coast, "lines", fin, "layer_masks", 6);
     c.set_out(fin, "color");
     c
 }

@@ -51,6 +51,10 @@ pub const EARLIER_FRAME: &str = "Earlier colors";
 pub const NO_HEIGHT_OUTPUT: &str = "Add a height output first.";
 /// Type id of the Water Bodies node (the sea, lakes, rivers and their depth).
 pub const WATER_BODIES_TYPE: &str = crate::generate::WATER_BODIES_TYPE;
+/// Type id of the Constant node (the full mask of [`StyleChain::fill_mask_gaps`]).
+pub const CONSTANT_TYPE: &str = "basic.constant";
+/// The variadic mask input of Color Layers.
+const LAYER_MASKS: &str = "layer_masks";
 /// Name of the colour Output the planner adds when the document has none (the starter's).
 const COLOUR_OUTPUT_NAME: &str = "colour";
 /// Free rows between the lowest node of the graph and the style's frame.
@@ -242,6 +246,47 @@ impl StyleChain {
         self.out = (node, output);
     }
 
+    /// Give a full mask to every Color Layers layer that has no mask below a layer that has
+    /// one. The engine gives a node the sources of a variadic input in slot order without the
+    /// empty slots, so without this the masks of the upper layers move down to the lower
+    /// layers. One Constant node (mask 1) feeds all the empty slots of the chain.
+    pub fn fill_mask_gaps(&mut self) {
+        let targets: BTreeSet<usize> = self
+            .wires
+            .iter()
+            .filter(|w| w.input == LAYER_MASKS)
+            .map(|w| w.to)
+            .collect();
+        let mut full = None;
+        for to in targets {
+            let used: BTreeSet<u32> = self
+                .wires
+                .iter()
+                .filter(|w| w.to == to && w.input == LAYER_MASKS)
+                .map(|w| w.slot)
+                .collect();
+            let Some(&top) = used.iter().next_back() else {
+                continue;
+            };
+            for slot in (0..top).filter(|s| !used.contains(s)) {
+                let f = *full.get_or_insert_with(|| {
+                    let mut n = NodeDoc::new(CONSTANT_TYPE);
+                    n.params.set("mask", ParamValue::Float(1.0));
+                    // One row under the lowest node of the frame.
+                    let rows = self.nodes.iter().map(|n| n.pos[1]).fold(0.0, f32::max);
+                    let at = (rows / ROW_STEP_Y).round() as u32 + 1;
+                    self.add(
+                        n,
+                        0,
+                        at,
+                        "A full mask for the layers that cover all of the map.",
+                    )
+                });
+                self.wire_slot(f, "mask", to, LAYER_MASKS, slot);
+            }
+        }
+    }
+
     /// Every node type and parameter of the chain is installed and every value is valid; the
     /// wires name ports that exist. The message names the node and the parameter.
     pub fn check(&self, reg: &Registry) -> Result<(), String> {
@@ -300,11 +345,13 @@ impl Default for StyleChain {
 
 /// The recipe of `kind` for `inputs`.
 pub fn recipe(kind: MapStyleKind, inputs: &StyleInputs) -> StyleChain {
-    match kind {
+    let mut chain = match kind {
         MapStyleKind::Natural => natural::natural(inputs),
         MapStyleKind::OldMap => old_map::old_map(inputs),
         MapStyleKind::InverseGrey => inverse_grey::inverse_grey(inputs),
-    }
+    };
+    chain.fill_mask_gaps();
+    chain
 }
 
 /// A linear RGBA colour value of a parameter from 8-bit sRGB (the numbers of the analysis are

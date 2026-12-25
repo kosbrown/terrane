@@ -269,6 +269,101 @@ fn every_style_exports_a_colour_image_of_the_asked_size() {
         assert_eq!(done.size_px, [64, 64]);
         let bytes = std::fs::read(&done.path).expect("file");
         assert_eq!(&bytes[1..4], b"PNG");
+        // The island has land and sea, so the map has light and dark parts: a picture of one
+        // colour means that a layer covers all of it (for example a mask in the wrong slot).
+        let img = terrane_core::io::image_in::decode_png(&bytes).expect("decode");
+        let c = img.channels as usize;
+        let luma: Vec<f32> = img
+            .data
+            .chunks(c)
+            .map(|p| (p[0] + p[1] + p[2]) / 3.0)
+            .collect();
+        let (lo, hi) = luma
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(
+            hi - lo > 0.25,
+            "{kind:?}: the picture is almost one colour (from {lo} to {hi})"
+        );
+    }
+}
+
+/// A Palette Map of a recipe with a manual range that reads a Noise of the recipe sets the
+/// range of that noise: the default manual range (0 to 4,096 m) makes a noise from 0 to 1 one
+/// colour.
+#[test]
+fn a_manual_ramp_on_a_noise_has_the_range_of_the_noise() {
+    let project = generated(GenKind::Island);
+    let height = height_end(&project.graph).expect("height end");
+    let inputs = StyleInputs {
+        water: WaterPorts {
+            node: water_node(&project.graph, &height).expect("island water"),
+        },
+        height,
+        world: project.world.clone(),
+    };
+    let float = |n: &NodeDoc, id: &str| match n.params.get(id) {
+        Some(ParamValue::Float(v)) => Some(*v),
+        _ => None,
+    };
+    for kind in MapStyleKind::ALL {
+        let chain = recipe(kind, &inputs);
+        for w in chain.wires.iter().filter(|w| w.input == "value") {
+            let StyleFrom::Node(from, _) = w.from else {
+                continue;
+            };
+            let (noise, ramp) = (&chain.nodes[from], &chain.nodes[w.to]);
+            let manual = ramp.params.get("range") == Some(&ParamValue::Enum("manual".into()));
+            if noise.type_id != crate::generate::NOISE_TYPE
+                || ramp.type_id != PALETTE_MAP_TYPE
+                || !manual
+            {
+                continue;
+            }
+            let base = float(noise, "base").unwrap_or(0.0);
+            let amp = float(noise, "amplitude").expect("amplitude");
+            let (lo, hi) = (float(ramp, "low"), float(ramp, "high"));
+            assert!(
+                lo.is_some_and(|l| l <= base + 0.5 * amp)
+                    && hi.is_some_and(|h| h >= base + 0.5 * amp && h <= base + 2.0 * amp),
+                "{kind:?}: node {} reads a noise of {base} + {amp} with the range {lo:?} .. {hi:?}",
+                w.to
+            );
+        }
+    }
+}
+
+/// The engine gives a node the sources of a variadic input without the empty slots, so a
+/// Color Layers node of a recipe must have a mask in every slot below its top mask.
+#[test]
+fn no_recipe_has_an_empty_mask_slot_under_a_mask() {
+    let project = generated(GenKind::Island);
+    let height = height_end(&project.graph).expect("height end");
+    let inputs = StyleInputs {
+        water: WaterPorts {
+            node: water_node(&project.graph, &height).expect("island water"),
+        },
+        height,
+        world: project.world.clone(),
+    };
+    for kind in MapStyleKind::ALL {
+        let chain = recipe(kind, &inputs);
+        for (i, n) in chain.nodes.iter().enumerate() {
+            if n.type_id != old_map::COLOR_LAYERS_TYPE {
+                continue;
+            }
+            let slots: BTreeSet<u32> = chain
+                .wires
+                .iter()
+                .filter(|w| w.to == i && w.input == "layer_masks")
+                .map(|w| w.slot)
+                .collect();
+            let count = slots.len() as u32;
+            assert!(
+                slots.iter().all(|&s| s < count),
+                "{kind:?}: node {i} has the mask slots {slots:?}"
+            );
+        }
     }
 }
 

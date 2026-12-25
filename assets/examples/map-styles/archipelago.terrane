@@ -76,8 +76,8 @@
         },
         "slot": 0,
         "to": {
-          "node": 7,
-          "port": "height"
+          "node": 8,
+          "port": "a"
         }
       },
       {
@@ -88,29 +88,29 @@
         "slot": 0,
         "to": {
           "node": 8,
-          "port": "value"
+          "port": "b"
         }
       },
       {
         "from": {
-          "node": 7,
-          "port": "flow"
+          "node": 3,
+          "port": "mask"
         },
         "slot": 0,
         "to": {
           "node": 8,
-          "port": "flow"
+          "port": "fx.mask"
         }
       },
       {
         "from": {
-          "node": 19,
+          "node": 8,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 20,
-          "port": "value"
+          "node": 9,
+          "port": "height"
         }
       },
       {
@@ -121,117 +121,84 @@
         "slot": 0,
         "to": {
           "node": 10,
-          "port": "height"
-        }
-      },
-      {
-        "from": {
-          "node": 7,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 11,
           "port": "value"
         }
       },
       {
         "from": {
-          "node": 8,
-          "port": "color"
+          "node": 9,
+          "port": "flow"
         },
         "slot": 0,
         "to": {
+          "node": 10,
+          "port": "flow"
+        }
+      },
+      {
+        "from": {
           "node": 21,
-          "port": "base"
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 22,
+          "port": "value"
         }
       },
       {
         "from": {
           "node": 11,
-          "port": "color"
+          "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 21,
-          "port": "layers"
+          "node": 12,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "value"
         }
       },
       {
         "from": {
           "node": 10,
-          "port": "mask"
+          "port": "color"
         },
         "slot": 0,
         "to": {
-          "node": 21,
-          "port": "layer_masks"
-        }
-      },
-      {
-        "from": {
-          "node": 12,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 14,
-          "port": "a"
+          "node": 23,
+          "port": "base"
         }
       },
       {
         "from": {
           "node": 13,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 14,
-          "port": "b"
-        }
-      },
-      {
-        "from": {
-          "node": 17,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 15,
-          "port": "height"
-        }
-      },
-      {
-        "from": {
-          "node": 7,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 18,
-          "port": "value"
-        }
-      },
-      {
-        "from": {
-          "node": 18,
           "port": "color"
         },
-        "slot": 1,
+        "slot": 0,
         "to": {
-          "node": 21,
+          "node": 23,
           "port": "layers"
         }
       },
       {
         "from": {
-          "node": 7,
-          "port": "height"
+          "node": 12,
+          "port": "mask"
         },
         "slot": 0,
         "to": {
-          "node": 16,
-          "port": "height"
+          "node": 23,
+          "port": "layer_masks"
         }
       },
       {
@@ -241,30 +208,41 @@
         },
         "slot": 0,
         "to": {
-          "node": 17,
+          "node": 16,
           "port": "a"
         }
       },
       {
         "from": {
-          "node": 16,
-          "port": "mask"
+          "node": 15,
+          "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 17,
+          "node": 16,
           "port": "b"
         }
       },
       {
         "from": {
-          "node": 15,
-          "port": "mask"
+          "node": 19,
+          "port": "height"
         },
-        "slot": 1,
+        "slot": 0,
         "to": {
-          "node": 21,
-          "port": "layer_masks"
+          "node": 17,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "value"
         }
       },
       {
@@ -272,186 +250,208 @@
           "node": 20,
           "port": "color"
         },
-        "slot": 2,
+        "slot": 1,
         "to": {
-          "node": 21,
+          "node": 23,
           "port": "layers"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 22,
+          "node": 18,
           "port": "height"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 16,
           "port": "height"
         },
         "slot": 0,
         "to": {
+          "node": 19,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 18,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 19,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 17,
+          "port": "mask"
+        },
+        "slot": 1,
+        "to": {
           "node": 23,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 22,
+          "port": "color"
+        },
+        "slot": 2,
+        "to": {
+          "node": 23,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 24,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 25,
           "port": "value"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 25,
+          "node": 27,
           "port": "height"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 26,
+          "node": 28,
           "port": "height"
         }
       },
       {
         "from": {
-          "node": 21,
+          "node": 23,
           "port": "color"
         },
         "slot": 0,
         "to": {
-          "node": 26,
+          "node": 28,
           "port": "color"
         }
       },
       {
         "from": {
-          "node": 25,
+          "node": 27,
           "port": "mask"
         },
         "slot": 0,
         "to": {
-          "node": 26,
+          "node": 28,
           "port": "occlusion"
         }
       },
       {
         "from": {
+          "node": 28,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 26,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 25,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 26,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 24,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 26,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
           "node": 26,
           "port": "color"
         },
         "slot": 0,
         "to": {
-          "node": 24,
-          "port": "base"
-        }
-      },
-      {
-        "from": {
-          "node": 23,
-          "port": "color"
-        },
-        "slot": 0,
-        "to": {
-          "node": 24,
-          "port": "layers"
-        }
-      },
-      {
-        "from": {
-          "node": 22,
-          "port": "mask"
-        },
-        "slot": 0,
-        "to": {
-          "node": 24,
-          "port": "layer_masks"
-        }
-      },
-      {
-        "from": {
-          "node": 24,
-          "port": "color"
-        },
-        "slot": 0,
-        "to": {
-          "node": 27,
+          "node": 29,
           "port": "color"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "water_depth"
         },
         "slot": 0,
         "to": {
-          "node": 27,
+          "node": 29,
           "port": "water_depth"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "water_type"
         },
         "slot": 0,
         "to": {
-          "node": 27,
+          "node": 29,
           "port": "water_type"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 28,
+          "node": 30,
           "port": "value"
-        }
-      },
-      {
-        "from": {
-          "node": 27,
-          "port": "color"
-        },
-        "slot": 0,
-        "to": {
-          "node": 29,
-          "port": "base"
-        }
-      },
-      {
-        "from": {
-          "node": 28,
-          "port": "color"
-        },
-        "slot": 0,
-        "to": {
-          "node": 29,
-          "port": "layers"
-        }
-      },
-      {
-        "from": {
-          "node": 7,
-          "port": "streams"
-        },
-        "slot": 0,
-        "to": {
-          "node": 29,
-          "port": "layer_masks"
         }
       },
       {
@@ -462,22 +462,55 @@
         "slot": 0,
         "to": {
           "node": 31,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 30,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 31,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "streams"
+        },
+        "slot": 0,
+        "to": {
+          "node": 31,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 31,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 33,
           "port": "color"
         }
       },
       {
         "from": {
-          "node": 7,
+          "node": 9,
           "port": "height"
         },
         "slot": 0,
         "to": {
-          "node": 30,
+          "node": 32,
           "port": "height"
         }
       }
     ],
-    "next_id": 32,
+    "next_id": 34,
     "nodes": [
       {
         "bypass": false,
@@ -521,7 +554,7 @@
         },
         "pos": [
           0.0,
-          -480.0
+          -560.0
         ],
         "type": "basic.noise"
       },
@@ -631,7 +664,7 @@
         },
         "pos": [
           0.0,
-          -320.0
+          -400.0
         ],
         "type": "basic.noise"
       },
@@ -698,7 +731,7 @@
         },
         "pos": [
           0.0,
-          -160.0
+          -240.0
         ],
         "type": "basic.noise"
       },
@@ -741,13 +774,73 @@
       {
         "bypass": false,
         "id": 7,
+        "label": "Gullies",
+        "note": "Fine gullies on the mountain slopes.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 55.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -27.5
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "ridged"
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 5
+          },
+          "period": {
+            "t": "Float",
+            "v": 160.0
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.55
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 31
+          }
+        },
+        "pos": [
+          0.0,
+          -80.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": "Mountain detail",
+        "note": "Adds the gullies in the mountain area.",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          1040.0,
+          0.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 9,
         "label": "Water",
         "note": "The sea, lakes in closed hollows, and rivers.",
         "override_res": null,
         "params": {
           "min_depth": {
             "t": "Float",
-            "v": 8.0
+            "v": 20.0
           },
           "sim_res": {
             "t": "Int",
@@ -763,14 +856,14 @@
           }
         },
         "pos": [
-          1040.0,
+          1300.0,
           0.0
         ],
         "type": "water.water_bodies"
       },
       {
         "bypass": false,
-        "id": 8,
+        "id": 10,
         "label": "Land colors",
         "note": "Olive lowland, green valleys, tan dry ground, pink-brown rock on steep high ground.",
         "override_res": null,
@@ -809,14 +902,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           -640.0
         ],
         "type": "color.palette_map"
       },
       {
         "bypass": false,
-        "id": 9,
+        "id": 11,
         "label": "Dry ground noise",
         "override_res": null,
         "params": {
@@ -851,13 +944,13 @@
         },
         "pos": [
           0.0,
-          0.0
+          80.0
         ],
         "type": "basic.noise"
       },
       {
         "bypass": false,
-        "id": 10,
+        "id": 12,
         "label": "Dry ground",
         "note": "Patches of dry ground.",
         "override_res": null,
@@ -883,7 +976,7 @@
       },
       {
         "bypass": false,
-        "id": 11,
+        "id": 13,
         "label": "Dry ground color",
         "override_res": null,
         "params": {
@@ -922,14 +1015,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           -480.0
         ],
         "type": "color.palette_map"
       },
       {
         "bypass": false,
-        "id": 12,
+        "id": 14,
         "label": "Tree noise",
         "override_res": null,
         "params": {
@@ -955,7 +1048,7 @@
           },
           "period": {
             "t": "Float",
-            "v": 24.0
+            "v": 12.0
           },
           "seed": {
             "t": "Seed",
@@ -964,13 +1057,13 @@
         },
         "pos": [
           0.0,
-          160.0
+          240.0
         ],
         "type": "basic.noise"
       },
       {
         "bypass": false,
-        "id": 13,
+        "id": 15,
         "label": "Wood noise",
         "override_res": null,
         "params": {
@@ -1005,13 +1098,13 @@
         },
         "pos": [
           0.0,
-          320.0
+          400.0
         ],
         "type": "basic.noise"
       },
       {
         "bypass": false,
-        "id": 14,
+        "id": 16,
         "label": "Tree clumps",
         "override_res": null,
         "params": {
@@ -1028,7 +1121,7 @@
       },
       {
         "bypass": false,
-        "id": 15,
+        "id": 17,
         "label": "Trees",
         "note": "Small clumps of trees, more in some areas than in others.",
         "override_res": null,
@@ -1047,14 +1140,14 @@
           }
         },
         "pos": [
-          1820.0,
+          2080.0,
           0.0
         ],
         "type": "basic.band_select"
       },
       {
         "bypass": false,
-        "id": 16,
+        "id": 18,
         "label": "Steep slopes",
         "override_res": null,
         "params": {
@@ -1080,14 +1173,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           -320.0
         ],
         "type": "basic.band_select"
       },
       {
         "bypass": false,
-        "id": 17,
+        "id": 19,
         "label": "No trees on steep slopes",
         "override_res": null,
         "params": {
@@ -1097,14 +1190,14 @@
           }
         },
         "pos": [
-          1560.0,
+          1820.0,
           0.0
         ],
         "type": "basic.field_math"
       },
       {
         "bypass": false,
-        "id": 18,
+        "id": 20,
         "label": "Tree color",
         "override_res": null,
         "params": {
@@ -1143,14 +1236,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           -160.0
         ],
         "type": "color.palette_map"
       },
       {
         "bypass": false,
-        "id": 19,
+        "id": 21,
         "label": "Grain noise",
         "override_res": null,
         "params": {
@@ -1185,13 +1278,13 @@
         },
         "pos": [
           0.0,
-          480.0
+          560.0
         ],
         "type": "basic.noise"
       },
       {
         "bypass": false,
-        "id": 20,
+        "id": 22,
         "label": "Grain",
         "note": "Fine grey grain of bushes and grass.",
         "override_res": null,
@@ -1246,7 +1339,7 @@
       },
       {
         "bypass": false,
-        "id": 21,
+        "id": 23,
         "label": "Land, dry ground, trees and grain",
         "note": "Lays dry patches, trees and grain over the land colours.",
         "override_res": null,
@@ -1312,14 +1405,14 @@
           }
         },
         "pos": [
-          2080.0,
+          2340.0,
           0.0
         ],
         "type": "color.color_layers"
       },
       {
         "bypass": false,
-        "id": 22,
+        "id": 24,
         "label": "Sea area",
         "note": "Below the sea level, with a soft edge of one or two pixels.",
         "override_res": null,
@@ -1338,14 +1431,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           0.0
         ],
         "type": "basic.band_select"
       },
       {
         "bypass": false,
-        "id": 23,
+        "id": 25,
         "label": "Sea floor color",
         "note": "One dark blue under the sea; the water makes it darker where it is deep.",
         "override_res": null,
@@ -1385,14 +1478,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           160.0
         ],
         "type": "color.palette_map"
       },
       {
         "bypass": false,
-        "id": 24,
+        "id": 26,
         "label": "Sea floor",
         "note": "Puts the dark blue under the sea.",
         "override_res": null,
@@ -1422,14 +1515,14 @@
           }
         },
         "pos": [
-          2600.0,
+          2860.0,
           0.0
         ],
         "type": "color.color_layers"
       },
       {
         "bypass": false,
-        "id": 25,
+        "id": 27,
         "label": "Occlusion",
         "note": "Valley floors see less sky.",
         "override_res": null,
@@ -1440,14 +1533,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           320.0
         ],
         "type": "datamaps.occlusion"
       },
       {
         "bypass": false,
-        "id": 26,
+        "id": 28,
         "label": "Relief shade",
         "note": "Strong relief shade with the light from the north-east.",
         "override_res": null,
@@ -1482,14 +1575,14 @@
           }
         },
         "pos": [
-          2340.0,
+          2600.0,
           0.0
         ],
         "type": "render.relief_shade"
       },
       {
         "bypass": false,
-        "id": 27,
+        "id": 29,
         "label": "Water colors",
         "note": "A dark sea that is lighter over the shelf, bright lakes, quiet rivers.",
         "override_res": null,
@@ -1520,14 +1613,14 @@
           }
         },
         "pos": [
-          2860.0,
+          3120.0,
           0.0
         ],
         "type": "color.water_tint"
       },
       {
         "bypass": false,
-        "id": 28,
+        "id": 30,
         "label": "River color",
         "override_res": null,
         "params": {
@@ -1566,14 +1659,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           480.0
         ],
         "type": "color.palette_map"
       },
       {
         "bypass": false,
-        "id": 29,
+        "id": 31,
         "label": "Rivers",
         "note": "Draws the rivers as quiet blue-green lines.",
         "override_res": null,
@@ -1603,14 +1696,14 @@
           }
         },
         "pos": [
-          3120.0,
+          3380.0,
           0.0
         ],
         "type": "color.color_layers"
       },
       {
         "bypass": false,
-        "id": 30,
+        "id": 32,
         "label": "Height",
         "note": "The height map. The map styles read the height that this output writes.",
         "override_res": null,
@@ -1625,14 +1718,14 @@
           }
         },
         "pos": [
-          1300.0,
+          1560.0,
           640.0
         ],
         "type": "basic.output"
       },
       {
         "bypass": false,
-        "id": 31,
+        "id": 33,
         "label": "Natural map",
         "override_res": null,
         "params": {
@@ -1650,7 +1743,7 @@
           }
         },
         "pos": [
-          3380.0,
+          3640.0,
           0.0
         ],
         "type": "basic.output"

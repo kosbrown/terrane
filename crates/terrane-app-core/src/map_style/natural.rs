@@ -73,8 +73,9 @@ pub const DRY_COLOR: [u8; 3] = [190, 174, 122];
 /// Opacity of the dry ground.
 pub const DRY_OPACITY: f64 = 0.5;
 
-/// Size of one tree cell, share of the world width (about 6 px at 2,000 px).
-pub const TREE_CELL_SHARE: f64 = 0.00293;
+/// Size of one tree cell, share of the world width (about 3 px at 2,000 px: the reference
+/// has a fine speckle of trees, not dots that one can count).
+pub const TREE_CELL_SHARE: f64 = 0.001465;
 /// Period of the woods (where the tree clumps are dense), share of the world width.
 pub const WOOD_PERIOD_SHARE: f64 = 0.061;
 /// Weight of the woods noise against the cell distance.
@@ -184,10 +185,10 @@ pub fn natural(i: &StyleInputs) -> StyleChain {
         "Fine noise for the grain of bushes and grass.",
     );
     let grain = c.add(
-        ramp(
+        unit_range(ramp(
             &[(0.0, grey(GRAIN_GREYS[0])), (1.0, grey(GRAIN_GREYS[1]))],
             "manual",
-        ),
+        )),
         1,
         5,
         "The noise as a grey near the middle, so it only adds grain.",
@@ -274,6 +275,14 @@ fn grey(v: u8) -> [u8; 3] {
 fn unit_noise(mut n: NodeDoc) -> NodeDoc {
     n.params.set("amplitude", ParamValue::Float(1.0));
     n.params.set("base", ParamValue::Float(0.0));
+    n
+}
+
+/// A Palette Map whose manual range is 0 to 1, for a value from [`unit_noise`] (the default
+/// manual range of Palette Map is 0 to 4,096 m).
+fn unit_range(mut n: NodeDoc) -> NodeDoc {
+    n.params.set("low", ParamValue::Float(0.0));
+    n.params.set("high", ParamValue::Float(1.0));
     n
 }
 
