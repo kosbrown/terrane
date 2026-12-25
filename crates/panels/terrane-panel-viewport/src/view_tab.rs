@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use terrane_app_core::action::ViewLayer;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::Extensions;
+use terrane_ui_kit::hit::{HitExt, HitRole};
 use terrane_ui_kit::theme::controls;
+use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
@@ -565,14 +567,17 @@ fn globe_ui(ui: &mut Ui, v: &mut ViewOptions) {
     let mut relief = v.globe_relief.unwrap_or(1.0);
     ui.add_enabled_ui(!auto, |ui| {
         ui.horizontal(|ui| {
-            controls::label(ui, "Relief");
-            let r = ui.add_sized(
-                [RELIEF_SLIDER_WIDTH, 20.0],
-                egui::Slider::new(&mut relief, GLOBE_RELIEF_RANGE.0..=GLOBE_RELIEF_RANGE.1)
-                    .logarithmic(true)
-                    .max_decimals(2)
-                    .prefix("\u{d7}"),
-            );
+            let label = controls::label(ui, "Relief");
+            let r = ui
+                .add_sized(
+                    [RELIEF_SLIDER_WIDTH, metrics::CONTROL_HEIGHT_DENSE],
+                    egui::Slider::new(&mut relief, GLOBE_RELIEF_RANGE.0..=GLOBE_RELIEF_RANGE.1)
+                        .logarithmic(true)
+                        .max_decimals(2)
+                        .prefix("\u{d7}"),
+                )
+                .labelled_by(label.id)
+                .hit(ui, "Relief", HitRole::Slider);
             r.on_disabled_hover_text("Relief: set by Auto.");
         });
     });
@@ -1070,6 +1075,34 @@ mod tests {
             ..LayersInfo::default()
         };
         assert!(draw(&two));
+    }
+
+    #[test]
+    fn the_globe_section_draws_in_both_themes() {
+        for theme in [
+            terrane_ui_kit::theme::Theme::dark(),
+            terrane_ui_kit::theme::Theme::light(),
+        ] {
+            let ctx = egui::Context::default();
+            theme.apply(&ctx);
+            let mut v = ViewOptions {
+                globe: true,
+                globe_relief: Some(4.0),
+                ..ViewOptions::default()
+            };
+            crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                globe_ui(ui, &mut v);
+            });
+            let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+            assert_eq!(reg.by_label("Globe").and_then(|e| e.selected), Some(true));
+            assert_eq!(reg.by_label("Auto").and_then(|e| e.selected), Some(false));
+            let relief = reg
+                .by_label("Relief")
+                .expect("the Relief slider is registered");
+            assert!(relief.enabled, "Relief is enabled with Auto off");
+            assert!(reg.undersized_targets().is_empty());
+            assert_eq!(v.globe_relief, Some(4.0));
+        }
     }
 
     #[test]
