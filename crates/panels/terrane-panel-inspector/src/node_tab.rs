@@ -460,6 +460,12 @@ impl InspectorPanel {
         let mut outs = Vec::new();
         let mut view: Option<PortRef> = None;
         let mut pin: Option<PortRef> = None;
+        // one width for every cell of the node: wide enough for its longest caption word
+        let cell_w = spec
+            .outputs
+            .iter()
+            .map(|o| Thumbnail::widest_word(ui, o.label).ceil() + OUTPUT_CELL_PAD)
+            .fold(OUTPUT_CELL_W, f32::max);
         ui.horizontal_wrapped(|ui| {
             for o in spec.outputs {
                 let port = PortRef::new(id, o.id);
@@ -482,9 +488,9 @@ impl InspectorPanel {
                 let is_viewed = viewed.as_ref() == Some(&port);
                 // a child `vertical` does not wrap by itself: start a new row by hand when the
                 // cell no longer fits (Layer Stack and Plant Cover have 9 and 14 outputs)
-                wrap_cell(ui);
+                wrap_cell(ui, cell_w);
                 ui.vertical(|ui| {
-                    ui.set_width(OUTPUT_CELL_W);
+                    ui.set_width(cell_w);
                     let r = ui.add(
                         Thumbnail::new(tex, o.label)
                             .size(vec2(56.0, 56.0))
@@ -515,9 +521,9 @@ impl InspectorPanel {
                 let tex = self.thumbs.get(ui.ctx(), &key, version, move || {
                     Some(thumb_image(&f2, THUMB_PX))
                 });
-                wrap_cell(ui);
+                wrap_cell(ui, cell_w);
                 ui.vertical(|ui| {
-                    ui.set_width(OUTPUT_CELL_W);
+                    ui.set_width(cell_w);
                     ui.add(Thumbnail::new(tex, "Action image").size(vec2(56.0, 56.0)));
                 });
                 outs.push(
@@ -950,15 +956,18 @@ fn values_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
     Value::Object(m)
 }
 
-/// Width of one output cell (thumbnail and eye button) in the outputs row.
+/// Width of one output cell (thumbnail and eye button) in the outputs row, at least.
 const OUTPUT_CELL_W: f32 = 60.0;
 
-/// In a `horizontal_wrapped` row: end the row when one more output cell does not fit.
-fn wrap_cell(ui: &mut Ui) {
+/// Space right of the widest caption word in a cell (the 56 px image has 4 px in a 60 px cell).
+const OUTPUT_CELL_PAD: f32 = 4.0;
+
+/// In a `horizontal_wrapped` row: end the row when one more output cell of `cell_w` does not fit.
+fn wrap_cell(ui: &mut Ui, cell_w: f32) {
     // `available_width` is the whole row in a wrapping layout; the space left in this row is
     // the rect before the wrap, less the gap egui puts before the next item
     let left = ui.available_rect_before_wrap().width() - ui.spacing().item_spacing.x;
-    if left < OUTPUT_CELL_W && ui.cursor().min.x > ui.min_rect().min.x + 0.5 {
+    if left < cell_w && ui.cursor().min.x > ui.min_rect().min.x + 0.5 {
         ui.end_row();
     }
 }
