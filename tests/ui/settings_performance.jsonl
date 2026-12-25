@@ -12,10 +12,15 @@
 {"click": {"label": "Compute", "role": "button"}}
 {"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
 {"assert": {"state": "/panels/settings/page", "eq": "performance"}}
-{"assert": {"all": [{"label": "Threads", "role": "menu_button", "pane": "settings"}, {"label": "Low-priority builds", "role": "toggle", "pane": "settings"}, {"label": "Auto", "role": "segment", "pane": "settings"}, {"label": "CPU only", "role": "segment", "pane": "settings"}, {"label": "GPU preferred", "role": "segment", "pane": "settings"}, {"label": "GPU adapter", "role": "menu_button", "pane": "settings"}, {"label": "GPU memory budget", "role": "menu_button", "pane": "settings"}, {"label": "Run self-test", "role": "button", "pane": "settings"}, {"label": "Run benchmark", "role": "button", "pane": "settings"}]}}
+{"assert": {"all": [{"label": "Threads", "role": "menu_button", "pane": "settings"}, {"label": "Low-priority builds", "role": "toggle", "pane": "settings"}, {"label": "Auto", "role": "segment", "pane": "settings"}, {"label": "CPU only", "role": "segment", "pane": "settings"}, {"label": "GPU preferred", "role": "segment", "pane": "settings"}, {"label": "GPU adapter", "role": "menu_button", "pane": "settings"}, {"label": "GPU memory budget", "role": "menu_button", "pane": "settings"}]}}
 {"wait": {"frames": 5}}
 {"screenshot": "performance_dark.png"}
 {"dump_ui": "performance_dark.json"}
+{"scroll": {"at": {"pane": "settings", "uv": [0.5, 0.6]}, "delta": [0, -3000]}, "comment": "the self-test list of every GPU kernel is long: Run self-test and Run benchmark are at the end of the page"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"label": "Run self-test", "role": "button", "pane": "settings"}, {"label": "Run benchmark", "role": "button", "pane": "settings"}]}}
+{"scroll": {"at": {"pane": "settings", "uv": [0.5, 0.6]}, "delta": [0, 3000]}, "comment": "back to the top of the page"}
+{"wait": {"frames": 3}}
 {"caption": "Threads: 2; the chip follows", "seconds": 2}
 {"click": {"label": "Threads", "role": "menu_button", "pane": "settings"}}
 {"click": {"label": "2", "role": "menu_item"}}
