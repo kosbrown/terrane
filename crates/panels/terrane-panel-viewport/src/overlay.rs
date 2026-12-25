@@ -45,6 +45,13 @@ impl Chip {
     }
 }
 
+/// The fill of a chip at rest: the card colour, with the accent tint on it for an accent chip.
+/// Always opaque, so the text keeps its contrast over any image (a translucent tint over the
+/// dark viewport made the accent text of the light theme unreadable).
+fn chip_fill(t: &terrane_ui_kit::tokens::Tokens, accent: bool) -> Color32 {
+    if accent { t.tint_over(t.card) } else { t.card }
+}
+
 /// Draw one chip at `pos` (top left); returns its response (click sense if a button).
 pub fn chip(ui: &mut Ui, pos: Pos2, c: &Chip) -> Response {
     let t = tokens(ui.ctx());
@@ -69,12 +76,10 @@ pub fn chip(ui: &mut Ui, pos: Pos2, c: &Chip) -> Response {
     };
     let id = egui::Id::unique(("viewport-chip", &c.text));
     let r = ui.interact(rect, id, sense);
-    let fill = if c.accent {
-        t.selection_tint()
-    } else if r.hovered() && c.button {
+    let fill = if r.hovered() && c.button && !c.accent {
         t.row_hover
     } else {
-        t.card
+        chip_fill(&t, c.accent)
     };
     let border = if c.accent { t.accent } else { t.separator };
     ui.painter().rect(
@@ -395,6 +400,19 @@ mod tests {
                 let c = contrast_ratio(t.text_secondary, plate);
                 assert!(c >= 4.5, "dark {} over {under:?}: {c:.2}", t.dark);
             }
+        }
+    }
+
+    #[test]
+    fn chip_text_is_readable_in_both_themes() {
+        use terrane_ui_kit::tokens::{Tokens, contrast_ratio};
+        for t in [Tokens::dark(), Tokens::light()] {
+            let fill = chip_fill(&t, true);
+            assert_eq!(fill.a(), 255, "dark {}: the accent chip is opaque", t.dark);
+            let c = contrast_ratio(t.accent_text, fill);
+            assert!(c >= 4.5, "dark {}: accent chip {c:.2}", t.dark);
+            let c = contrast_ratio(t.text_secondary, chip_fill(&t, false));
+            assert!(c >= 4.5, "dark {}: chip {c:.2}", t.dark);
         }
     }
 
