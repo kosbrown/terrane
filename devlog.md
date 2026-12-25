@@ -163,6 +163,12 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **21:07** `ec21344` Merge origin/main into the map styles branch (13 files)
+  - Brings in M5 (PR #22), the sea fix, Generate heightmap kinds, guide lessons 4 and 5 (PRs #19 to #21), the tiled world edge test (PR #23) and the save fix (PR #24). Conflicts: action ids, the File menu and the panel of an action keep both sides (Export color image and Live link to Blender); names.md keeps both option tables; carto.md and render.md keep main's guide tips and add tips for Value Lines
+- **21:06** `5b1d7fe` Map styles: the owner approved the names (2 files)
+  - The owner approved all map styles names on 2026-12-25 ("Approve both"). The status of each row in docs/names.md changes from proposed to approved.
+- **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
+  - App: a finished save changes only the document it saved
 - **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
   - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
@@ -184,14 +190,24 @@ What was built and when. This file is generated from the git history by `tools/d
   - Main adds the sea fix (#19), the Generate heightmap kinds (#20) and the guide lessons 4 and 5 with graph hints and the Node guide (#21). Conflicts resolved by keeping both sides: crates/terrane-nodes/tests/names.rs (the M5 OPTION_TARGETS and the Guide 2 and Generate heightmap kinds targets), docs/names.md (the four approved M5 rows and the approved Guide 2 node guide row), docs/nodes/form3d.md, ro
 - **14:28** `70590a2` M5: the owner approved the names (11 files)
   - The owner approved the four M5 name rows on 2026-12-25 ("approved"): Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender. docs/names.md: the rows read approved. README, PLAN.md, plan.json (planMarkdown in sync; milestone M5 done, PR #22; M5 packages done), features.toml (the eight M5 rows are proved), the M5 report (Markdown, HTML, standalone HTML) and DE
+- **14:26** `a05181b` Map styles: proof sheet and README (2 files)
+  - docs/dev/map-styles/overview.png: the Natural, Old map and Inverse grey looks on the demo archipelago (2000 px exports), a close-up of the Natural coast, rivers and lakes, the Map style buttons and the Export color image sheet (Terrane output only). README.md: what was added, how to use it, the proposed names, the look measures (Natural and Inverse grey MATCH on every measure of map_stats.py), the
 - **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
   - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **12:42** `813c820` Map styles verify: test that undo and redo of each style keep the height chain and that re-apply leaves one style (1 files)
+  - Applies Natural, Old map and Inverse grey in turn on a generated Island: every node upstream of the height Output is unchanged, undo restores the graph, redo gives the styled graph and settings again, and after the three applies there is one style frame, one colour Output and one Water Bodies node.
+- **11:59** `28c064d` Map styles match 3: darker lakes with a bright shore, the larger rivers from the flow, trees as separate bumps in clumps (4 files)
+  - Natural: lakes in one blue (18,98,150) with a thin bright band inside the shore; the larger rivers (flow from 0.2) drawn before the sea floor; tree dots capped at a largest size with a dark edge and a lighter crown, woods noise at 1.5 % of the width; dense vegetation #8c9042. flow_rivers_from takes the flow limit (Old map and Inverse grey keep theirs). All map_stats.py measures pass at 2000 px on 
 - **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
   - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **10:31** `6a72cf2` Map styles match 2: darker coast edge and dark open-sea patches, more dry ground and rock, finer water grain and narrower glow in Inverse grey (2 files)
+  - Natural: a dark band of the sea along the coast (Value Lines on the sea side, on the floor colour only), large dark patches on the open sea after the Water Tint (a large noise times a Band Select on the water depth from 0.3 of the sea depth of the world), a lighter sea floor, rock from 53 degrees with softer land classes, more dry ground (threshold 0.6, opacity 0.45) and ambient 0.035. Inverse gre
 - **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
   - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
 - **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
   - Guide: build a terrain from scratch, Node Guide, suggestions
+- **08:43** `0ae4530` Map styles match 1: fix empty mask slots and the grain range of the style buttons, finer demo relief (6 files)
+  - The engine gives Color Layers the sources of layer_masks in slot order without the empty slots, so the Old map and Inverse grey buttons gave one flat colour (the masks of the upper layers moved down; the top layer covered the map). StyleChain::fill_mask_gaps puts one Constant node (mask 1) in each empty slot under a used one; recipe() calls it. The grain ramp of the Natural button had the default 
 - **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
 - **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
   - Generate heightmap: six new kinds
@@ -202,6 +218,14 @@ What was built and when. This file is generated from the git history by `tools/d
 - **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
 - **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
   - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
+- **06:48** `0e3a15f` Map styles natural: keep the Value Lines rows of 47effc2 in the shared names and example files (3 files)
+  - f3b6965 was staged from the tree before 47effc2 landed, so it dropped the lane STYLES rows (Value Lines example, names test target, names.md rows and section) from assets/examples/src/examples.py, crates/terrane-nodes/tests/names.rs and docs/names.md. This puts them back; the three files are now 47effc2 plus the lane NATURAL rows.
+- **06:47** `f3b6965` Map styles natural: Relief Shade node, Natural recipe, demo archipelago and colour export test (16 files)
+  - Part A of docs/dev/map-styles/design.md (owner's request: a final exported colour image like the first reference picture). - New node render.relief_shade (Relief Shade): a cheap map hillshade multiplied into any colour (Horn gradient in metres, one or three lights, Strength, Ambient, Highlight, an optional Occlusion input, Shadow Color). Halo 1 px, maskable, fmath only, through check_pack with the
+- **06:25** `47effc2` Map styles styles: Value Lines node, Old map and Inverse grey recipes (11 files)
+  - Parts B and C of docs/dev/map-styles/design.md. New node carto.value_lines (Value Lines): a line mask, either iso-lines of the Value input (contours, depth lines) or lines at set distances from the edge of a mask (coastline, soft edge, ripple lines; Side Both, Outside, Inside; First, Interval, Count up to 16, Width, Softness, Fade; Edge Level for a value without a mask). Sizes in px of a 1024 px m
+- **06:12** `6f083fb` Map styles ui: style buttons, export color image, planner and stub recipes (21 files)
+  - Part D of docs/dev/map-styles/design.md. One click on Natural, Old map or Inverse grey (inspector Map style section under Refine, on a colour Output and on the style's nodes; Terrain menu; command palette; terrain.map_style_* actions) replaces the colour of the colour Output as one undo step (Apply map style). The planner (map_style/mod.rs) finds the height end, reuses or adds Water Bodies on a br
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
 - **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
   - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
@@ -324,6 +348,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:25** `cd0822a` Map styles: reference analysis and design (3 files)
+  - Numbers of the owner's two reference pictures (natural colour map, inverse greyscale map; the pictures stay outside the repository), the design of the Natural, Old Map and Inverse Grey looks, the quick style buttons and colour image export, the lane split and the Match-phase measures, and tools/map-styles/map_stats.py that measures a finished map picture.
 - **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
 - **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)
