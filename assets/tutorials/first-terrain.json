@@ -47,7 +47,7 @@
       "id": "layers",
       "title": "Turn the color off and on",
       "body": [
-        "Click Layers in the view header.",
+        "Click Layers in the viewport toolbar.",
         "Click Color to turn the color off.",
         "Click Color again to turn it on.",
         "You can also press Alt+2 two times on the 3D view."

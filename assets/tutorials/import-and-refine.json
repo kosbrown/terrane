@@ -131,7 +131,7 @@
       "id": "view-3d",
       "title": "Look at the colored terrain",
       "body": [
-        "Click Layers in the view header.",
+        "Click Layers in the viewport toolbar.",
         "Make sure that Shape, Color and Light are on.",
         "Drag on the 3D view to turn the terrain."
       ],
