@@ -72,9 +72,10 @@ static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "drawn_towns",
         "Drawn towns",
+        // the town size is the knot's own Width column: no extra per-knot attribute
         ParamKind::Paths {
             closed: None,
-            per_knot: &["width"],
+            per_knot: &[],
         },
     )
     .group("Towns")
@@ -917,6 +918,16 @@ mod tests {
     use terrane_core::params::ParamValue;
     use terrane_core::points::Point;
     use terrane_core::region::DRect;
+
+    #[test]
+    fn drawn_towns_show_no_second_width_column() {
+        // the inspector adds a column for every per-knot attribute; the size is `Knot::width`
+        let drawn = SPEC.params.iter().find(|p| p.id == "drawn_towns");
+        assert!(matches!(
+            drawn.map(|p| &p.kind),
+            Some(ParamKind::Paths { per_knot: [], .. })
+        ));
+    }
 
     fn never() -> Result<(), NodeError> {
         Ok(())
