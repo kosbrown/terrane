@@ -191,11 +191,16 @@ fn fs_globe_sea(in: GlobeSeaOut) -> @location(0) vec4<f32> {
     if (depth <= max(fx.water_absorb.w, 0.0)) {
         discard;
     }
-    _ = globe_begin_shading(in.xy, vec2<f32>(0.0));
     var view = g.forward.xyz;
     if (g.eye.w > 0.5) {
         view = normalize(world - g.eye.xyz);
     }
+    // Only the near side of the shell: its far side, seen from inside where no ground hides
+    // it (between the ground and the shell outline), would lay a second sea over the first.
+    if (dot(world, view) >= 0.0) {
+        discard;
+    }
+    _ = globe_begin_shading(in.xy, vec2<f32>(0.0));
     let v = globe_to_local(view);
     let sun = shade_sun();
     let cos_v = clamp(-v.z, 0.02, 1.0);

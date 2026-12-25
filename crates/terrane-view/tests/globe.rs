@@ -261,6 +261,60 @@ fn the_sea_shell_is_the_water_layer() {
     }
 }
 
+/// The sea shell is drawn on its near side only. Between the outline of the sea floor and the
+/// outline of the shell nothing hides the far side of the shell; drawn there too, it laid a
+/// second, darker sea over the first: a dark ring at the edge of the globe, with a step where
+/// the floor ends (look 1). Along a line from the centre to the edge the sea must change
+/// smoothly.
+#[test]
+fn the_sea_shell_has_no_second_layer_at_the_edge() {
+    let g = gpu();
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(128)
+    };
+    let mut r = renderer_with(&g, caps);
+    // A deep sea floor everywhere, far below the shell with a large relief.
+    let region = Region::on_grid(PIXEL_M, 0, 0, MAP_PX[0], MAP_PX[1]);
+    let mut floor = Field::new(FieldKind::Height, region);
+    floor.data_mut().fill(-400.0);
+    r.set_terrain_field(&floor).expect("terrain");
+    let s = ViewSettings {
+        globe: Some(GlobeSettings { relief: Some(2.0) }),
+        ..ViewSettings::default()
+    };
+    let cam = camera(Projection::Orthographic, 0.0, 0.0);
+    let px = render_globe_with(&g, &mut r, &cam, &s, "sea_edge");
+    let (view, map) = r.globe_view(&cam, &s, SIZE).expect("view");
+    let scale = view.pixel_size_at_depth(view.eye.length());
+    let sea_px = map.sea_radius() / scale;
+    let floor_px = map.radius_at(-400.0) / scale;
+    assert!(
+        sea_px - floor_px > 6.0,
+        "a ring of {sea_px} - {floor_px} px"
+    );
+    // From the centre outwards in 32 directions, to 2 px inside the shell outline.
+    let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+    let luma = |p: DVec2| {
+        let [r, g, b, _] = pixel(&px, p.x as u32, p.y as u32);
+        f64::from(r) * 0.3 + f64::from(g) * 0.59 + f64::from(b) * 0.11
+    };
+    let mut step: f64 = 0.0;
+    for i in 0..32 {
+        let a = f64::from(i) / 32.0 * TAU;
+        let d = DVec2::new(a.cos(), a.sin());
+        let mut prev = luma(centre);
+        let mut t = 1.0;
+        while t < sea_px - 2.0 {
+            let l = luma(centre + d * t);
+            step = step.max((l - prev).abs());
+            prev = l;
+            t += 1.0;
+        }
+    }
+    assert!(step < 20.0, "a step of {step} in the sea towards the edge");
+}
+
 #[test]
 fn picking_the_view_centre_finds_the_camera_point() {
     let g = gpu();
