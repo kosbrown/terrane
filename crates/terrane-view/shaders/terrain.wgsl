@@ -41,7 +41,8 @@ struct Globals {
     lit_rect: vec4<f32>,
     // x = has ao, y = has lit, z = has colour pages, w = debug LOD tint
     flags: vec4<u32>,
-    // x, y = 1 / image size; z, w unused
+    // x, y = 1 / image size; z = the lowest terrain height (m) in the Globe view, else 0;
+    // w unused
     screen: vec4<f32>,
     // Globe view (globe.wgsl): x = sphere radius R (m), y = relief k, z = sea height (m),
     // w = 1 in the Globe view, 0 in the flat view

@@ -1887,7 +1887,13 @@ impl ViewRenderer {
                     u32::from(self.colors.is_some()),
                     u32::from(s.lod_tint),
                 ],
-                screen: [1.0 / size[0] as f32, 1.0 / size[1] as f32, 0.0, 0.0],
+                // z: the lowest shown height, read by the sea shell of the Globe view only.
+                screen: [
+                    1.0 / size[0] as f32,
+                    1.0 / size[1] as f32,
+                    globe.map_or(0.0, |_| self.height_span().0 as f32),
+                    0.0,
+                ],
                 globe: globe.map_or([0.0; 4], |m| {
                     [m.radius() as f32, m.relief as f32, m.sea_m as f32, 1.0]
                 }),

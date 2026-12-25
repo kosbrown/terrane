@@ -261,6 +261,29 @@ fn globe_look_sheet() {
         out.save("diag_r4_magenta", big, &globe(&g, &mut r, &c, &ds, big));
         r.set_water(Some(WaterInput::new(&depth, &height)));
     }
+    // The highest range (near 180 E, 25 N) on the upper limb, with Auto and 4x relief, and
+    // close views without water (the land surface alone shows cracks and pinch best).
+    for (name, k) in [("range_limb", auto), ("range_limb_4x", 4.0 * auto)] {
+        let mut rs = s;
+        rs.globe = Some(GlobeSettings { relief: Some(k) });
+        let mut c = cam(Projection::Orthographic, 180.0, -50.0, 1.6);
+        c.ortho_height_r = 2.2;
+        out.save(name, big, &globe(&g, &mut r, &c, &rs, big));
+    }
+    for (name, lon, lat, h) in [
+        ("north_pole_dry_close", 0.0, 90.0, 0.3),
+        ("south_pole_dry_close", 0.0, -90.0, 0.3),
+        ("date_line_dry_close", 180.0, 25.0, 0.15),
+    ] {
+        let mut rs = s;
+        rs.globe = Some(GlobeSettings {
+            relief: Some(4.0 * auto),
+        });
+        rs.display.water = false;
+        let mut c = cam(Projection::Orthographic, lon, lat, 1.6);
+        c.ortho_height_r = h;
+        out.save(name, big, &globe(&g, &mut r, &c, &rs, big));
+    }
     // Water off.
     let mut dry = s;
     dry.display.water = false;

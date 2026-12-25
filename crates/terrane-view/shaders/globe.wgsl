@@ -178,6 +178,33 @@ fn vs_globe_sea(@location(0) v: vec4<u32>, @location(1) node: vec4<u32>) -> Glob
     return out;
 }
 
+// The view path through the sea for the shell point `world` with the water depth `depth`:
+// metres of water along the view ray down to the sea floor, taken as the sphere at the floor
+// radius under the point (depth / cos(view angle) where the view is steep, longer and exact
+// where it grazes). GLOBE_SEA_NO_FLOOR where the ray passes above the lowest ground of the
+// map: near the outline of the globe it can then leave the shell with no ground behind, and the
+// sea is drawn opaque there (the ray runs through the sea from one side of the shell to the
+// other), also where it is too shallow to draw elsewhere. A view path clamped to 5 depths and
+// a discarded shallow fragment let the background show through along the outline of the
+// ground (look 2).
+const GLOBE_SEA_NO_FLOOR: f32 = 1.0e30;
+
+fn globe_sea_view_path(world: vec3<f32>, view: vec3<f32>, depth: f32) -> f32 {
+    let d = max(depth, 0.0);
+    let rs = length(world);
+    let along = dot(world, view);
+    let miss2 = rs * rs - along * along;
+    let lowest_r = g.globe.x + min(g.screen.z, g.globe.z - d) * g.globe.y;
+    if (miss2 >= lowest_r * lowest_r) {
+        return GLOBE_SEA_NO_FLOOR;
+    }
+    let floor_r = g.globe.x + (g.globe.z - d) * g.globe.y;
+    let disc = max(floor_r * floor_r - miss2, 0.0);
+    // (rs^2 - floor_r^2) / (-along + sqrt(disc)) in globe units, divided by the relief: the
+    // numerator is (rs - floor_r)(rs + floor_r) with rs - floor_r = d * relief.
+    return d * (rs + floor_r) / max(-along + sqrt(disc), 1.0e-6 * rs);
+}
+
 // The sea: Beer-Lambert through the water column down to the ground, a Schlick Fresnel
 // reflection of the sky light and a sun glint, all in the local frame; premultiplied alpha
 // over the sea floor, as the flat water pass.
@@ -188,9 +215,6 @@ fn fs_globe_sea(in: GlobeSeaOut) -> @location(0) vec4<f32> {
     let pixel_level = log2(max(pixel_size(world), 1e-12)) + g.levels.w;
     let nl = u32(clamp(floor(pixel_level), g.levels.x, g.levels.y));
     let depth = sea - globe_height_from(nl, in.xy);
-    if (depth <= max(fx.water_absorb.w, 0.0)) {
-        discard;
-    }
     var view = g.forward.xyz;
     if (g.eye.w > 0.5) {
         view = normalize(world - g.eye.xyz);
@@ -200,13 +224,21 @@ fn fs_globe_sea(in: GlobeSeaOut) -> @location(0) vec4<f32> {
     if (dot(world, view) >= 0.0) {
         discard;
     }
+    let view_path = globe_sea_view_path(world, view, depth);
+    let open = view_path >= GLOBE_SEA_NO_FLOOR;
+    if (depth <= max(fx.water_absorb.w, 0.0) && !open) {
+        discard;
+    }
     _ = globe_begin_shading(in.xy, vec2<f32>(0.0));
     let v = globe_to_local(view);
     let sun = shade_sun();
     let cos_v = clamp(-v.z, 0.02, 1.0);
     let fresnel = 0.02 + 0.98 * pow(1.0 - cos_v, 5.0);
-    let path = depth * (1.0 + 1.0 / max(cos_v, 0.2));
-    let trans = exp(-fx.water_absorb.xyz * path);
+    let path = depth + view_path;
+    var trans = exp(-fx.water_absorb.xyz * path);
+    if (open) {
+        trans = vec3<f32>(0.0);
+    }
     let night = globe_night_light();
     let sky_light = g.sky_irr.xyz * g.output.z * night;
     let e = g.sun_irr.xyz * max(sun.z, 0.0) + sky_light;

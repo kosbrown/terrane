@@ -315,6 +315,52 @@ fn the_sea_shell_has_no_second_layer_at_the_edge() {
     assert!(step < 20.0, "a step of {step} in the sea towards the edge");
 }
 
+/// Shallow sea at the edge of the globe is not a hole. Water shallower than the drawn minimum
+/// depth is not drawn (the ground shows there), but near the outline the view ray passes above
+/// that ground and leaves the shell with nothing behind: with a large relief the background
+/// showed through between the coast and the shell outline (look 2). A floor just under the sea
+/// everywhere and a large relief make that gap a ring of several pixels.
+#[test]
+fn shallow_sea_at_the_edge_is_not_a_hole() {
+    let g = gpu();
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(128)
+    };
+    let mut r = renderer_with(&g, caps);
+    let region = Region::on_grid(PIXEL_M, 0, 0, MAP_PX[0], MAP_PX[1]);
+    let mut floor = Field::new(FieldKind::Height, region);
+    let mut s = ViewSettings {
+        globe: Some(GlobeSettings {
+            relief: Some(1000.0),
+        }),
+        ..ViewSettings::default()
+    };
+    s.display.water_style.min_depth_m = 1.0;
+    let shallow = 0.9;
+    floor.data_mut().fill(-shallow);
+    r.set_terrain_field(&floor).expect("terrain");
+    let cam = camera(Projection::Orthographic, 0.0, 0.0);
+    let px = render_globe_with(&g, &mut r, &cam, &s, "sea_shallow_edge");
+    let (view, map) = r.globe_view(&cam, &s, SIZE).expect("view");
+    let scale = view.pixel_size_at_depth(view.eye.length());
+    let sea_px = map.sea_radius() / scale;
+    let floor_px = map.radius_at(-f64::from(shallow)) / scale;
+    assert!(sea_px - floor_px > 6.0, "a gap of {sea_px} - {floor_px} px");
+    let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+    let bg = background(&px);
+    let mut n = 0;
+    for y in 0..SIZE[1] {
+        for x in 0..SIZE[0] {
+            let p = DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            if p.distance(centre) < sea_px - 1.5 && pixel(&px, x, y) == bg {
+                n += 1;
+            }
+        }
+    }
+    assert_eq!(n, 0, "{n} background pixels inside the sea outline");
+}
+
 #[test]
 fn picking_the_view_centre_finds_the_camera_point() {
     let g = gpu();

@@ -438,6 +438,11 @@ In the Globe view, with the Water layer on, the sea is a sphere shell at `R + se
   sea-fix merge, in one small commit).
 - Blend: premultiplied alpha over the terrain, depth test `Less`, no depth write (as the water
   pass). The sea floor under shallow water shows through.
+- View path (look 2): the water metres along the view ray down to the floor sphere under the
+  pixel (`depth / cos` where the view is steep, exact where it grazes), not a clamped
+  `1 / cos`. Where the view ray passes above the lowest ground of the map (`Globals.screen.z`,
+  Globe view only), it can leave the shell with nothing behind it: the sea is opaque there and
+  is not discarded when shallow, else the background shows along the outline of the ground.
 - The flat water pass is skipped in globe mode (`FeaturePasses::feature_flags`: water only when
   not globe), and the globe sea pass is skipped in the flat view.
 
