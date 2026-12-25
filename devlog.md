@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
+  - A file job now applies its result only to the document it started for (the document generation of AppState::replace_document). - Save: when another document was opened or made before the write finished, that document keeps its own name, path and dirty state, and the autosave is not discarded for it. The file still goes to the recent files; errors are still reported. Before, the next Save wrote the
+- **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
+  - M5: End phase, climate pack and GPU second set
 - **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
   - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
 - **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
