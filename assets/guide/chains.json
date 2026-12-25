@@ -12,7 +12,7 @@
     {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "why": "Water cuts valleys into the hills."},
     {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.remap", "port": "height"}, "why": "Remap sets the lowest and the highest point of the noise."},
     {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.layer_stack", "port": "layers"}, "why": "Layer Stack puts the hills of the noise on the other layers."},
-    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "aeolian.wind_sand", "port": "height"}, "why": "Wind Sand moves sand over the hills and makes dunes."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "aeolian.wind_sand", "port": "height"}, "why": "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."},
     {"from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "why": "Water cuts valleys into the combined shape."},
     {"from": {"type": "basic.field_math", "port": "height"}, "to": {"type": "basic.blur", "port": "height"}, "why": "Blur makes small steps smooth."},
     {"from": {"type": "basic.mask_blend", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "why": "Water cuts valleys into the blended shape."},
