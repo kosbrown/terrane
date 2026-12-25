@@ -828,8 +828,7 @@ mod tests {
                     }
                     for sky in [hex(0x2A3D51), hex(0xC8D0D8)] {
                         let bg = over(t.viewport_bar, sky);
-                        for (name, fg) in [("text", t.text), ("text_secondary", t.text_secondary)]
-                        {
+                        for (name, fg) in [("text", t.text), ("text_secondary", t.text_secondary)] {
                             let r = contrast_ratio(fg, bg);
                             assert!(
                                 r >= 4.5,
