@@ -35,8 +35,25 @@ pub const ROOT_ENV: &str = "TERRANE_RULE6_ROOT";
 pub const PRIOR_ENV: &str = "TERRANE_RULE6_PRIOR";
 /// `off` switches the file-write check of rule 6 off; `require` makes a skipped check a failure.
 pub const FILES_ENV: &str = "TERRANE_RULE6_FILES";
-/// The child must finish within this time.
+/// The child must finish within this time, unless [`TIMEOUT_ENV`] sets another one.
 pub const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
+/// A whole number of seconds that replaces [`CHILD_TIMEOUT`], for a node whose rule-6
+/// evaluations take longer (the Climate node replays its model years in the child).
+pub const TIMEOUT_ENV: &str = "TERRANE_RULE6_TIMEOUT_S";
+
+/// The child timeout for a value of [`TIMEOUT_ENV`]: a positive whole number of seconds, or
+/// [`CHILD_TIMEOUT`] when the value is missing, zero or not a number.
+pub fn parse_child_timeout(value: Option<&str>) -> Duration {
+    match value.and_then(|v| v.trim().parse::<u64>().ok()) {
+        Some(s) if s > 0 => Duration::from_secs(s),
+        _ => CHILD_TIMEOUT,
+    }
+}
+
+/// The child timeout of this process ([`TIMEOUT_ENV`]).
+pub fn child_timeout() -> Duration {
+    parse_child_timeout(std::env::var(TIMEOUT_ENV).ok().as_deref())
+}
 /// First line of a child's result file.
 const RESULT_HEADER: &str = "terrane-rule6-child v1";
 
@@ -416,13 +433,14 @@ fn child_command(exe: &Path, name: &str, type_id: &str, dirs: &SandboxDirs) -> C
     cmd
 }
 
-/// Waits for the child; kills it after [`CHILD_TIMEOUT`].
+/// Waits for the child; kills it after [`child_timeout`].
 fn wait_with_timeout(mut child: Child) -> Result<ExitStatus, ChildOutcome> {
     let t0 = Instant::now();
+    let limit = child_timeout();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if t0.elapsed() > CHILD_TIMEOUT => {
+            Ok(None) if t0.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(ChildOutcome::TimedOut);
@@ -467,6 +485,15 @@ fn stderr_tail(text: &str, lines: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_timeout_reads_whole_seconds_and_falls_back_to_the_default() {
+        assert_eq!(parse_child_timeout(None), CHILD_TIMEOUT);
+        assert_eq!(parse_child_timeout(Some(" 900 ")), Duration::from_secs(900));
+        assert_eq!(parse_child_timeout(Some("0")), CHILD_TIMEOUT);
+        assert_eq!(parse_child_timeout(Some("-5")), CHILD_TIMEOUT);
+        assert_eq!(parse_child_timeout(Some("ten")), CHILD_TIMEOUT);
+    }
 
     #[test]
     fn snapshot_sees_new_changed_and_removed_files() {

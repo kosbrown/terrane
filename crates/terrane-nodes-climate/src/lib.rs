@@ -101,7 +101,9 @@ mod tests {
         conformance_climate_rules(&[Rule::TilesB]);
     }
 
-    /// Rules 6 and 10 (about 90 model years, some at a larger grid).
+    /// Rules 6 and 10 (about 90 model years, some at a larger grid). The sandboxed child of
+    /// rule 6 replays about 33 model years, longer than the testkit's default child timeout,
+    /// so run it with `TERRANE_RULE6_TIMEOUT_S=1800`.
     #[test]
     #[ignore = "about 90 model years; see conformance_climate_rules"]
     fn conformance_climate_state_and_regions() {
