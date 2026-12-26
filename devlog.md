@@ -163,6 +163,16 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **18:19** `be7335c` Changelog 1.0.0: no AppImage file in this release (1 files)
+  - The build machine has no appimagetool, so only the AppDir was made. Fact fix of the approved text.
+- **18:19** `2bf6da3` README: package size of 1.0.0 (1 files)
+- **16:08** `7bc400c` Globe view test: run it only with the trial nodes (1 files)
+  - The script tests/ui/globe_view.jsonl ends on tests/fixtures/trial-landscape.terrane, which uses the trial nodes. Without the feature trial-nodes (as in `cargo xtask ci`), the app does not know these nodes, so `graph.view_node` is refused and the test fails. The UI suite builds the app with the feature and runs the same script, so the coverage stays.
+- **15:31** `bd998e9` Release 1.0.0: changelog and names row approved by the owner (2 files)
+  - The 1.0.0 section is the text the owner approved ("Approve all 5"), with the globe view, workspace layout and map styles in it and the known issues of the layout and the globe. The names row "Blender add-on in the package (new)" is approved.
+- **15:30** `ec36b3d` Merge origin/main (globe view #28) into the release branch (3 files)
+- **12:02** `c06fd50` Merge pull request #28 from kosbrown/claude/globe-view (0 files)
+  - Viewport: Globe view
 - **10:22** `7a96a91` Globe view docs: toolbar button, and the real name of the hashes file (2 files)
   - The Globe item is a button in the viewport toolbar after the layout merge (it was a header chip). The flat view hashes are in crates/terrane-view/tests/golden/flat-hashes.txt.
 - **10:22** `442a2d8` Globe view test: the outline keeps its size, and the disc has no holes (1 files)
@@ -171,6 +181,9 @@ What was built and when. This file is generated from the git history by `tools/d
   - Conflicts: dispatch.rs is_enabled keeps the globe arms (view.globe, tools on the globe) and the map style arms (file.export, file.export_color_image, map style actions); names.md keeps the globe row and the map styles rows; devlog.md from main, generated again.
 - **09:42** `d2bc03c` Globe view: smooth outline without multisampling (9 files)
   - The software adapter draws without MSAA, so the globe outline against the background was a staircase. Each Globe fragment now gets an analytic coverage: how far its view ray, past the fragment, dips under the outer surface (ground, or the sea where it is drawn), in pixels. The Globe terrain pass (its own pipeline, alpha blended) and the sea shell blend with it. The flat and 3D views keep their pip
+- **08:55** `8c23873` UI scripts: layers.jsonl expects the wired layers (since the inspector shows them) (1 files)
+  - Since the inspector shows the wired layers, the script expected the old empty list. The app is correct; the script was out of date.
+- **08:55** `a8f0554` Merge origin/main (workspace layout #26, map styles #27) into the release branch (4 files)
 - **09:53** `98a76b1` Merge pull request #27 from kosbrown/claude/map-styles (0 files)
   - Map styles: natural export look, old map and inverse greyscale
 - **08:23** `2e67ae9` Merge origin/main into the Globe view: workspace layout and M5 (10 files)
@@ -208,12 +221,22 @@ What was built and when. This file is generated from the git history by `tools/d
   - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
 - **02:27** `b5b9586` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
   - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
+- **01:42** `9a56503` Release 1.0.0: changelog draft (1 files)
+  - CHANGELOG.md with the section "1.0.0 - unreleased (draft: the owner approves the text)": highlights, fixes after the M5 build, the package, system needs, known issues and the licence. Map styles, Globe view and the workspace layout are marked "(merges before the release)".
+- **01:42** `f665075` Release 1.0.0: a document written by 0.1.0 still opens and builds the same (1 files)
+  - New test terrane-cli/tests/old_documents.rs. The fixture tests/fixtures/m2/N01.terrane keeps the generator line of 0.1.0. The test checks that `terrane info` knows every node type, and that `terrane eval` of its Output gives the same PNG bytes as the same document with the generator line of this version.
+- **01:42** `46ceb23` Package: ship the Blender add-on (6 files)
+  - `cargo xtask package` puts the Blender add-on into the package as share/terrane/blender/terrane_live_link-<version>.zip: the folder terrane_live_link/ with its Python files and its LICENSE (GPL-3.0-or-later), the form that Blender's Install from Disk reads. The licence text also goes to licenses/blender-addon/LICENSE. The zip is reproducible: entries sorted by name, stored, the time of the last co
 - **01:25** `01f3fe9` UI goldens: card_preview and new_template editor for the new card layout (4 files)
   - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
 - **01:25** `b3d1384` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
   - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
 - **01:25** `2b8d145` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
   - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
+- **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
+  - The owner chose this licence on 2026-12-25 ("Add-on under GPL"). Blender's Python interface is GPL, so a distributed add-on is expected to be GPL-compatible. Only tools/blender-addon changes licence; the Terrane app and the rest of the repository stay proprietary. - tools/blender-addon/LICENSE: the GNU GPL version 3 text, unchanged. - Every Python file of the add-on starts with the SPDX line GPL-3
+- **01:19** `440a936` Release 1.0.0: version number (120 files)
+  - - [workspace.package] version 1.0.0 (every Terrane crate), Cargo.lock and the lock of tools/bench follow. - The 101 examples and 13 templates in assets/ carry the generator line "terrane-core 1.0.0". The loader ignores this line; nothing else changes. - The test fixtures under tests/fixtures keep "terrane-core 0.1.0": they are documents written by 0.1.0 and must still open. - README: the package f
 - **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
   - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
 - **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Reading the frames of Terrane's live link, without Blender (HL31).
 
 Terrane sends the viewed height and its colour in two ways (see the Rust side in

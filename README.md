@@ -61,13 +61,13 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 | Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon` or `libwayland-client` at start). The command-line tool needs no window system. |
 | Graphics | **No GPU is needed.** The app draws its window with Vulkan: the driver of your graphics card (Mesa for AMD and Intel, the NVIDIA driver) or the software driver **lavapipe** (`mesa-vulkan-drivers`). With no Vulkan driver at all, the window falls back to OpenGL ES through EGL (Mesa's llvmpipe works); everything is then computed on the CPU. The command-line tool needs neither; without Vulkan it computes on the CPU. |
 | Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K), 8.82 GiB (Mountain Range template, 4K), 10.71 GiB (light graph, 16K, default budget); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
-| Disk | The package: 30 MiB to download, 91 MiB unpacked (version 0.1.0, as `cargo xtask package` prints it). Builds need much more: a 256K build needs 415 GB or more. |
+| Disk | The package: 32.5 MiB to download, 97.7 MiB unpacked (version 1.0.0, as `cargo xtask package` prints it). Builds need much more: a 256K build needs 415 GB or more. |
 
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-0.1.0-linux-x86_64.tar.gz
-cd terrane-0.1.0-linux-x86_64
+tar -xzf terrane-1.0.0-linux-x86_64.tar.gz
+cd terrane-1.0.0-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -75,16 +75,18 @@ cd terrane-0.1.0-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
 and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every
-bundled component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-0.1.0-linux-x86_64.tar.gz.sha256`.
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.0.0.zip` (install it in
+Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
+`install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
+component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
+where it is. Check the download with `sha256sum -c terrane-1.0.0-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-0.1.0-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.0.0-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-0.1.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.0.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Making the package
@@ -386,8 +388,8 @@ Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); 
 M4 are in section 13 of the [M4 report](docs/dev/m4-report.md). The last check of M4
 (2026-12-24): 3523 tests passed, 0 failed, 46 ignored; every UI script passes, the three 8K
 scripts included. Open items and known issues of M5 are in section 13 of the
-[M5 report](docs/dev/m5-report.md): the owner decides the licence of the Blender add-on (the GPU
-test `stream_mask_gpu`, open at the M5 merge, passes again). The plan with the state of every work
+[M5 report](docs/dev/m5-report.md). The Blender add-on is under GPL-3.0-or-later (decided
+2026-12-25), and the GPU test `stream_mask_gpu`, open at the M5 merge, passes again. The plan with the state of every work
 package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
 approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
 papers only (clean room).
@@ -483,3 +485,8 @@ Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and
 Terrane is proprietary software: all rights reserved ([`LICENSE`](LICENSE)). It is not published to
 crates.io. It includes open-source components under their own licences, listed in
 [`THIRD-PARTY.md`](THIRD-PARTY.md); the package carries their licence texts in `licenses/`.
+
+The Blender add-on in [`tools/blender-addon`](tools/blender-addon) is the one exception: it is
+free software under `GPL-3.0-or-later` ([`tools/blender-addon/LICENSE`](tools/blender-addon/LICENSE)).
+The package carries it as `share/terrane/blender/terrane_live_link-<version>.zip`, with its
+licence text in `licenses/`.

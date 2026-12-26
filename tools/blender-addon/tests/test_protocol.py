@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Tests of terrane_live_link.protocol (no Blender needed).
 
 Run: python3 -m unittest discover -s tools/blender-addon/tests

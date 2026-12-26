@@ -7,7 +7,8 @@
 //!   share/applications/terrane.desktop    menu entry (install.sh writes the absolute path)
 //!   share/icons/hicolor/scalable/apps/terrane.svg
 //!   docs/gpu-benchmark.md                 how to measure a GPU (docs/perf/gpu/README.md)
-//!   licenses/                             licence files of crates, fonts and icons
+//!   share/terrane/blender/terrane_live_link-<version>.zip   the Blender add-on (GPL-3.0-or-later)
+//!   licenses/                             licence files of crates, fonts, icons and the add-on
 //!   install.sh, README.md, LICENSE, THIRD-PARTY.md
 //! ```
 //!

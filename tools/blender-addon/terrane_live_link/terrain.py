@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Turning a live-link frame into a Blender mesh and material (HL31).
 
 The terrain is one object, "Terrane Terrain", with a grid mesh: one vertex per height

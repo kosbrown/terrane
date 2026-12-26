@@ -501,6 +501,8 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Examples command (new)", Target::Tools),
     ("Linux package (new)", Target::Tools),
     ("Explainer and video commands (new)", Target::Tools),
+    // The Blender add-on zip and its licence in the Linux package (release 1.0.0).
+    ("Blender add-on in the package (new)", Target::Tools),
     // The viewport's Layers chip, switches and View menu actions (M4 viewport layers).
     ("Viewport layers (new)", Target::App),
     ("Viewport layer actions (new)", Target::App),

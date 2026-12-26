@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Load a live-link frame into Blender with the add-on and check the result.
 
 Runs where `import bpy` works: inside Blender

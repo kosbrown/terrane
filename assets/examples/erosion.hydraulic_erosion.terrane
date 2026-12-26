@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 0.1.0",
+  "generator": "terrane-core 1.0.0",
   "graph": {
     "edges": [
       {

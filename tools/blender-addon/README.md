@@ -21,7 +21,8 @@ port.
 
 ## Install
 
-1. Make a zip of the folder `terrane_live_link` (the zip must hold the folder):
+1. Use the zip in the Terrane package, `share/terrane/blender/terrane_live_link-<version>.zip`.
+   Or make a zip of the folder `terrane_live_link` (the zip must hold the folder):
    `cd tools/blender-addon && zip -r terrane_live_link.zip terrane_live_link -x '*__pycache__*'`
 2. In Blender 4.2 or later: Edit > Preferences > Add-ons > the menu at the top right >
    Install from Disk..., choose the zip, then switch on **Terrane Live Link**.
@@ -85,3 +86,14 @@ build machine with the `bpy` module (Blender 5.3.1 as a Python module), see
 Without a display the same check runs as
 `blender -b --factory-startup --python tools/blender-addon/tests/blender_check.py -- FOLDER`
 (or `python tests/blender_check.py FOLDER` where the `bpy` module is installed).
+
+## Licence
+
+The add-on (this folder, `tools/blender-addon`) is free software under the GNU General
+Public License, version 3 or (at your option) any later version (`GPL-3.0-or-later`). The
+full text is in [`LICENSE`](LICENSE); each Python file starts with the SPDX line
+`GPL-3.0-or-later`. Blender's Python interface is under the GPL, so the add-on is too.
+
+The Terrane app and the rest of this repository are proprietary (the root
+[`LICENSE`](../../LICENSE)). The app and the add-on are separate programs: they exchange
+data only through the live-link files and the local socket described above.

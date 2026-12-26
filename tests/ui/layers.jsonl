@@ -5,24 +5,24 @@
 # step; the discard sheet between the two documents keeps the focus on Cancel (Enter does not
 # discard); light and dark theme.
 # Run: tests/ui/_harness/run.sh tests/ui/layers.jsonl (tiers A and B).
-{"caption": "An empty layer list: an empty state with one primary button", "seconds": 2}
+{"caption": "A layer list with two wired layers and the Add layer button", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
 {"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
 {"action": "graph.select", "args": {"nodes": [20]}}
 {"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "layer_list"}}, "timeout": 5}
-{"assert": {"all": [{"label": "No layers", "role": "label", "pane": "inspector"}, {"label": "Add layer", "role": "button", "pane": "inspector"}]}}
+{"assert": {"all": [{"label": "Layer 1", "role": "row", "pane": "inspector"}, {"label": "Layer 2", "role": "row", "pane": "inspector"}, {"label": "Add layer", "role": "button", "pane": "inspector"}]}}
 {"wait": {"frames": 3}}
-{"screenshot": "layers_empty_dark.png"}
+{"screenshot": "layers_wired_dark.png"}
 {"click": {"label": "Add layer", "role": "button", "pane": "inspector"}}
-{"wait": {"until": {"label": "Layer 1", "role": "row", "pane": "inspector"}}, "timeout": 5}
+{"wait": {"until": {"label": "Layer 3", "role": "row", "pane": "inspector"}}, "timeout": 5}
 {"click": {"label": "Add layer", "role": "button", "pane": "inspector"}}
-{"wait": {"until": {"label": "Layer 2", "role": "row", "pane": "inspector"}}, "timeout": 5}
-{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"label": "Layer 1 visible", "role": "toggle"}, {"label": "Layer 1 solo", "role": "toggle"}, {"label": "Layer 1 opacity", "role": "number_field"}]}}
+{"wait": {"until": {"label": "Layer 4", "role": "row", "pane": "inspector"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"label": "Layer 3 visible", "role": "toggle"}, {"label": "Layer 3 solo", "role": "toggle"}, {"label": "Layer 3 opacity", "role": "number_field"}]}}
 {"key": "Ctrl+Z"}
 {"key": "Ctrl+Z"}
 {"wait": {"until": {"state": "/history/can_undo", "eq": false}}, "timeout": 5}
-{"wait": {"until": {"label": "No layers", "role": "label", "pane": "inspector"}}, "timeout": 5}
+{"wait": {"until": {"not": {"label": "Layer 3", "role": "row", "pane": "inspector"}}}, "timeout": 5}
 {"assert": {"state": "/doc/dirty", "eq": false}, "comment": "undone back to the opened state: no unsaved mark (HIG item 1)"}
 {"key": "Ctrl+Shift+Z", "comment": "one layer again, so the next open asks to discard it"}
 {"wait": {"until": {"state": "/doc/dirty", "eq": true}}, "timeout": 5}

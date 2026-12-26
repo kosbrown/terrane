@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Terrane Live Link: shows the terrain of Terrane's 3D view in Blender (HL31).
 
 Terrane (File > Live link to Blender...) writes each update to a watched folder or

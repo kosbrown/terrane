@@ -1,6 +1,6 @@
 # Terrane M5 report: end phase, climate pack and GPU second set
 
-**Status: M5 is merged into `main` by PR #22 (2026-12-25).** All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on. The GPU test `stream_mask_gpu` failed at the merge; it is fixed after M5 (section 13).
+**Status: M5 is merged into `main` by PR #22 (2026-12-25).** All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5). The owner decided the licence of the Blender add-on on 2026-12-25: GPL-3.0-or-later (section 9). The GPU test `stream_mask_gpu` failed at the merge; it is fixed after M5 (section 13).
 
 Date: 2026-12-24 and 25. Branch `claude/m5-build` (starts from `main` after the M4 merge,
 `9d4b754`; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
@@ -311,9 +311,10 @@ Duration, Roughness) are plain words and not name-gated, as for every other node
 want to look at them. M5 adds no new CLI command or flag name. GP7, GP8, N21a and N21c add no
 user-visible name.
 
-**Licence question for the user (HL31):** the Blender add-on carries no licence text. Blender's
-Python API is GPL; a distributed add-on is usually expected to be GPL-compatible, while Terrane
-is all rights reserved. The user decides the add-on's licence before it ships.
+**Licence of the Blender add-on (HL31), decided 2026-12-25:** Blender's Python API is GPL, and a
+distributed add-on is expected to be GPL-compatible. The owner chose `GPL-3.0-or-later` for
+`tools/blender-addon` only; the Terrane app stays all rights reserved. The add-on carries the
+licence text and SPDX lines, and the release package ships it.
 
 ## 10. Re-blessed goldens
 
@@ -391,14 +392,14 @@ the app.
 | A disk clean-up deleted `target/debug/deps` during the full CI run, and a machine restart stopped the final check (section 8). Commit `b8f4c9e` (live-link add-on checks) came from a verifier after the restart. | All cut parts run again (section 8). | Lead (disk clean-up rules) |
 | The debug app (`target-app/debug`) was deleted two times by another process while the UI suite ran (exit 127 for 82 of 98 runs). | The suite was run again after a new build. | Lead (disk clean-up rules) |
 | After Discard changes, a project with a much larger world (Island with climate, 204.8 km, after an 8 km example) opened with the old camera: the viewport showed a close view of the sea. Seen once, in a scratch script; opened from the Templates tab, the camera frames the world. | Not fixed; to check. | Viewport (V-packages) |
-| The Blender add-on (`tools/blender-addon/`) is not in the release archive. | Not fixed: the user decides the licence first (section 9). | HL31, D1 |
+| The Blender add-on (`tools/blender-addon/`) was not in the release archive. | Fixed for 1.0.0: the licence is decided (GPL-3.0-or-later, section 9) and `cargo xtask package` ships the add-on zip. | HL31, D1 |
 | Water Flow example at 256 px, S 256, 3600 s of rain: 61.4 s on the CPU (load about 13). The HL30 table gives 4.0 s for S 256 and 1800 s before the friction fix. The implicit friction may take more steps. | Not fixed; measure again on a quiet machine with the figures (open item). | HL30 |
 
 ### Open items of the definition of done
 
 | Item | Who | Package |
 |---|---|---|
-| Decide the licence of the Blender add-on (section 9). The four name rows were approved on 2026-12-25. | User | HL31 |
+| Done 2026-12-25: the licence of the Blender add-on is GPL-3.0-or-later (section 9). The four name rows were approved on 2026-12-25. | User | HL31 |
 | Run the GPU benchmark on the real cards (section 5) and send the report. | User | GP7, GP8 |
 | Run the manual Blender check with a desktop Blender (`tools/blender-addon/README.md`, "Manual check"). | User | HL31 |
 | Make the Water Flow figures and numbers again after the friction fix (`hl30-resolutions.png`, `hl30-rain-outputs.png`, the example picture `docs/nodes/examples/water.water_flow.png`, the speed table). The example picture is done (`fdc8fe9`); the two figures and the speed table are still old. | HL30 owner | HL30 |
@@ -434,7 +435,7 @@ icon, two "Build cancelled" toasts).
 
 ## 14. What is next
 
-1. The user decides the licence of the Blender add-on (section 9). The names of section 9 were
+1. Done: the licence of the Blender add-on is GPL-3.0-or-later (decided 2026-12-25, section 9). The names of section 9 were
    approved on 2026-12-25.
 2. The user runs `terrane gpu bench` on the two real cards (section 5) and the manual Blender
    check; the team reads the report and keeps or tunes the six kernels.
