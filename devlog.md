@@ -163,6 +163,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **03:29** `6863da2` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
 - **03:29** `26b8a11` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
 - **02:48** `4802faa` Workspace layout G3 review: lesson 2 script for the new card size (1 files)
   - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
