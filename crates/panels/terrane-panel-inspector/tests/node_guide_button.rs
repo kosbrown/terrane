@@ -105,6 +105,54 @@ fn the_header_reads_name_tags_help_link_then_presets_and_card_preview() {
 }
 
 #[test]
+fn last_run_takes_its_own_line_when_the_narrow_panel_has_no_room_beside_the_tags() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut c = landscape(&ctx, d.path());
+    // node 3 (Thermal) is renamed: three tags (type, category, compute)
+    c.app_mut().queue(Action::Select(vec![NodeId(3)]));
+    settle(&ctx, &mut c);
+    let rect = |e: &[terrane_ui_kit::hit::HitEntry], label: &str| {
+        e.iter()
+            .find(|x| x.label == label)
+            .unwrap_or_else(|| panic!("no `{label}`"))
+            .rect
+    };
+    // 1600 x 1000: the properties panel is 320 wide, "Last run" stays on the line of the tags
+    let e = inspector_entries(&ctx);
+    let (backend, last) = (rect(&e, "Backend"), rect(&e, "Last run"));
+    assert!(!backend.intersects(last), "{backend:?} {last:?}");
+    assert!(
+        (backend.center().y - last.center().y).abs() < 4.0,
+        "one line at 320 pt"
+    );
+    // 1280 x 800: the panel is 280 wide; "Last run" goes to the next line, inside the panel
+    let narrow = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(1280.0, 800.0),
+        )),
+        ..Default::default()
+    };
+    for _ in 0..4 {
+        frame(&ctx, &mut c, narrow());
+    }
+    let pane = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+        .pane("inspector")
+        .expect("inspector pane")
+        .rect;
+    assert!(pane.width() <= 281.0, "{pane:?}");
+    let e = inspector_entries(&ctx);
+    let (backend, last) = (rect(&e, "Backend"), rect(&e, "Last run"));
+    assert!(
+        !backend.expand(2.0).intersects(last),
+        "{backend:?} {last:?}"
+    );
+    assert!(last.top() >= backend.bottom(), "{backend:?} {last:?}");
+    assert!(pane.contains_rect(last), "{pane:?} {last:?}");
+}
+
+#[test]
 fn the_card_preview_toggle_turns_the_preview_of_the_node_on_and_off() {
     let d = tempfile::tempdir().expect("temp dir");
     let ctx = Context::default();

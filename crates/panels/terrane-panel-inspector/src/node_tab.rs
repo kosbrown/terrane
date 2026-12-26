@@ -706,6 +706,7 @@ fn header_ui(
         });
     });
     let timing = status.and_then(TimingRow::of);
+    let mut last_run_own_line = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         match spec {
@@ -741,20 +742,18 @@ fn header_ui(
             probe["backend_tooltip"] = json!(tip);
         }
         if let Some(row) = &timing {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let r = controls::label(ui, TextRole::Value.rich(&row.time).color(t.text))
-                    .on_hover_text(TIMING_TOOLTIP);
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::from_response("Last run", HitRole::Label, &r).with_value(&row.time),
-                );
-                controls::label(
-                    ui,
-                    TextRole::Caption.rich("Last run").color(t.text_secondary),
-                );
-            });
+            // a narrow panel (280 pt) has no room beside the tags: "Last run" then takes a line
+            // of its own, so the texts never overlap
+            if ui.available_width() >= last_run_width(ui, row) {
+                last_run_ui(ui, row);
+            } else {
+                last_run_own_line = true;
+            }
         }
     });
+    if let (true, Some(row)) = (last_run_own_line, &timing) {
+        ui.horizontal(|ui| last_run_ui(ui, row));
+    }
     // the caption line stays when the node has not run yet, so the rows below do not move when
     // the first time arrives
     match (&timing, status) {
@@ -818,6 +817,42 @@ impl TimingRow {
 const TIMING_TOOLTIP: &str = "Compute time of this node in the last preview pass that \
      computed it, at the resolution shown. A result from the cache keeps that time. Runs and \
      errors count the preview passes of this session; builds are not included.";
+
+/// "Last run" and its time at the right of the row (the hover text explains the time).
+fn last_run_ui(ui: &mut Ui, row: &TimingRow) {
+    let t = tokens(ui.ctx());
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let r = controls::label(ui, TextRole::Value.rich(&row.time).color(t.text))
+            .on_hover_text(TIMING_TOOLTIP);
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::from_response("Last run", HitRole::Label, &r).with_value(&row.time),
+        );
+        controls::label(
+            ui,
+            TextRole::Caption.rich("Last run").color(t.text_secondary),
+        );
+    });
+}
+
+/// The width "Last run" and its time need beside the tags, with a gap of 8 pt.
+fn last_run_width(ui: &Ui, row: &TimingRow) -> f32 {
+    let width = |text: egui::RichText| {
+        egui::WidgetText::from(text)
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            )
+            .size()
+            .x
+    };
+    width(TextRole::Value.rich(&row.time))
+        + width(TextRole::Caption.rich("Last run"))
+        + ui.spacing().item_spacing.x
+        + 8.0
+}
 
 /// The caption under the "Last run" time (HL11): the resolution of the last computing preview
 /// pass and the run and error counts of this session. Only reads the bridge's numbers.
