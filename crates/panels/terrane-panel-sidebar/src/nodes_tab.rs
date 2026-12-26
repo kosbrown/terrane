@@ -59,6 +59,8 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
+    // the new card (tall with its preview) pans into the graph's view
+    app.ui.graph_reveal = Some(plan.id);
     let mut prefs = app.prefs.clone();
     prefs.push_recent_node(type_id);
     app.queue(Action::SetPrefs(Box::new(prefs)));

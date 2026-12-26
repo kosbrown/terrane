@@ -907,6 +907,8 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     if outcome == Outcome::Done {
         state.selection.select(id);
         state.prefs.push_recent_node(spec.type_id);
+        // a card with its preview is tall: pan the graph so the new card is in view
+        state.ui.graph_reveal = Some(id);
     }
     outcome
 }

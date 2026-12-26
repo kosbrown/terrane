@@ -343,7 +343,11 @@ impl GraphPanel {
             self.frame_all_nodes(rect, app);
         }
         let reg = app.registry().clone();
-        if let Some(id) = app.ui.graph_reveal.take() {
+        // a reveal of a node that is still being added waits for it
+        if let Some(id) = app.ui.graph_reveal
+            && app.doc.project.graph.nodes.contains_key(&id)
+        {
+            app.ui.graph_reveal = None;
             self.reveal_node(rect, app, id);
         }
         self.refresh_issues(app, &reg);
@@ -470,7 +474,14 @@ impl GraphPanel {
         let g = &app.doc.project.graph;
         let geo = self.geo(app);
         let card = |id: &NodeId| geo.rect_of(*id);
-        let b = model::bounds(g.nodes.keys().filter_map(card));
+        // the frames too: their title bars sit above the cards
+        let frames = frames::load(&app.doc.project);
+        let b = model::bounds(
+            g.nodes
+                .keys()
+                .filter_map(card)
+                .chain(frames.iter().map(|f| f.rect)),
+        );
         // the focus when the graph is larger than the view: the node the viewport shows (pinned,
         // viewed, else the default output), else the selection
         let focus = app
@@ -2104,7 +2115,15 @@ impl GraphPanel {
                 Rect::from_min_max(pos2(left, head.top()), pos2(right - 6.0 * z, head.bottom()));
             let clip = painter.with_clip_rect(room.intersect(painter.clip_rect()));
             let tf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::SemiBold));
-            let tg = painter.layout_no_wrap(title.clone(), tf, t.text);
+            // a long title ends in an ellipsis (the AccessKit name has the full title)
+            let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), tf, t.text);
+            job.wrap = egui::text::TextWrapping {
+                max_width: room.width().max(1.0),
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('\u{2026}'),
+            };
+            let tg = painter.layout_job(job);
             let tr =
                 Rect::from_min_size(pos2(left, head.center().y - tg.size().y / 2.0), tg.size());
             clip.galley(tr.min, tg, t.text);
@@ -2151,6 +2170,19 @@ impl GraphPanel {
             let info_y = top + model::INFO_H * z * 0.5;
             let mut x = r.left() + 8.0 * z;
             let small = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
+            // the time at the right first: the category word ends before it
+            let mut words_end = r.right() - 8.0 * z;
+            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
+                let drawn = card_timing::paint(
+                    ui,
+                    painter,
+                    pos2(r.right() - 8.0 * z, info_y),
+                    z,
+                    &timing,
+                    c.id,
+                );
+                words_end = drawn.left() - 6.0 * z;
+            }
             if adapter {
                 let g = painter.layout_no_wrap("Adapter".into(), small.clone(), t.accent_text);
                 let chip = Rect::from_min_size(
@@ -2166,15 +2198,20 @@ impl GraphPanel {
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.accent_text);
                 x = chip.right() + 6.0 * z;
             } else {
-                let g = painter.layout_no_wrap(
-                    if cat.is_empty() {
-                        "Unknown".into()
-                    } else {
-                        cat_word(cat)
-                    },
-                    small.clone(),
-                    t.text_secondary,
-                );
+                let word = if cat.is_empty() {
+                    "Unknown".into()
+                } else {
+                    cat_word(cat)
+                };
+                let mut job =
+                    egui::text::LayoutJob::simple_singleline(word, small.clone(), t.text_secondary);
+                job.wrap = egui::text::TextWrapping {
+                    max_width: (words_end - x).max(1.0),
+                    max_rows: 1,
+                    break_anywhere: true,
+                    overflow_character: Some('\u{2026}'),
+                };
+                let g = painter.layout_job(job);
                 let w = g.size().x;
                 painter.galley(pos2(x, info_y - g.size().y / 2.0), g, t.text_secondary);
                 x += w + 6.0 * z;
@@ -2195,16 +2232,6 @@ impl GraphPanel {
                     StrokeKind::Inside,
                 );
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
-            }
-            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
-                card_timing::paint(
-                    ui,
-                    painter,
-                    pos2(r.right() - 8.0 * z, info_y),
-                    z,
-                    &timing,
-                    c.id,
-                );
             }
             let editing = self.note_editor.as_ref().is_some_and(|e| e.node == c.id);
             if let Some(text) = n.note.as_deref().filter(|_| !editing) {
@@ -2442,7 +2469,16 @@ impl GraphPanel {
         empty_text: bool,
     ) {
         if !self.legend_in_header {
-            header::paint_legend(painter, t, header::canvas_legend_anchor(rect), t.canvas);
+            // on a plate of the canvas colour, so cards under it do not cut the words
+            let at = header::canvas_legend_anchor(rect);
+            let w = header::legend_width(painter, t);
+            let plate = Rect::from_min_size(pos2(at.x - 6.0, at.y - 10.0), vec2(w + 12.0, 20.0));
+            painter.rect_filled(
+                plate,
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                t.canvas.gamma_multiply(0.92),
+            );
+            header::paint_legend(painter, t, at, t.canvas);
         }
         if empty_text && self.quick_add.is_none() && nodes == 0 {
             painter.text(
