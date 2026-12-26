@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **05:51** `d538293` Workspace layout review: toolbar buttons take a click on the full 44 pt bar (3 files)
+  - Spec section 6 gives each toolbar button a hit area of the full bar height (44 pt). The buttons took a click only on their 26 pt frame. Two bands above and below each enabled button now also take the click. The bands are not focus stops, not AccessKit nodes and not HitRegistry targets, so the Tab order and the scripts do not change. New test: a_toolbar_button_takes_a_click_on_the_full_height_of_th
 - **05:35** `c887cdc` Workspace layout: proof and README (5 files)
   - docs/dev/layout holds the before and after sheet (main screen dark and light at 1600 x 1000, 1280 x 800, graph, library, properties), a 21 s video of the layout and its script, and a README: what changed, how to use it, the shortcuts, the known limits and the test results. README.md links it in a new section "Workspace layout".
 - **05:25** `b0db00b` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
