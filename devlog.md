@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **03:57** `10e174a` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
+  - The two "?" Node guide buttons are now the links "Open in Node Guide". Update the doc comments and the Guide 2 README line that still named "?".
+- **03:57** `b1b094e` Workspace layout G4 review: test that F1 in the library wins over the selected graph node (1 files)
+  - F1 is a global key, so the keymap also asks for the Node guide of the selected graph node in the same frame. The new test pins the order of the two requests: the library's request comes last, so the guide shows the highlighted library node.
 - **03:29** `d4a0180` Names: library and properties words of the workspace layout (proposed) (2 files)
 - **03:29** `2768cbd` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
 - **03:29** `6863da2` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
