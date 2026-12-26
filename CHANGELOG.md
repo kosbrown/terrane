@@ -53,7 +53,7 @@ to 256K. A command-line tool, `terrane`, builds the same projects without a wind
 - `terrane-1.0.0-linux-x86_64.tar.gz` with its `.sha256` file: the app, the command-line tool,
   templates, examples, the menu entry, `install.sh`, the licence texts and the Blender add-on
   `share/terrane/blender/terrane_live_link-1.0.0.zip`.
-- `Terrane-1.0.0-x86_64.AppImage` (best effort; the tar.gz is the tested package).
+- No AppImage file in this release (the build machine has no `appimagetool`). `packaging/appimage.sh` makes one from the tar.gz (best effort; the tar.gz is the tested package).
 
 ### System needs
 
