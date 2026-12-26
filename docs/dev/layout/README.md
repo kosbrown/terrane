@@ -88,8 +88,12 @@ on 2026-12-24 ("Approve layout"). The text uses ASD-STE100 Simplified Technical 
   the pointer order from the same widget order, and the 3D view must be under the toolbar for
   the pointer. F6 makes the 3D view the active pane, so its keys work at once, and the toolbar
   is one Tab away.
-- The Preview resolution and Profile menus of the toolbar take a click on their drawn frame
-  only. The buttons of the toolbar take a click on the full 44 pt height of the bar.
+- The Preview resolution, Profile and overflow (») menus of the toolbar take a click on their
+  drawn frame only. The buttons of the toolbar take a click on the full 44 pt height of the bar.
+- The sky of the 3D view has no theme tokens of its own (the spec asks for
+  `viewport_sky_top` and `viewport_sky_horizon`). The sky stays a renderer constant, so the
+  look does not change.
+- The owner accepted these deviations from the spec on 2026-12-26 with the layout approval.
 - Terrane writes the prefs on a background thread. If you close Terrane in the same moment as
   you change the layout, the last change can be lost.
 - The UI script `layers.jsonl` fails at line 14 on this branch and on `main`: node 20 of
