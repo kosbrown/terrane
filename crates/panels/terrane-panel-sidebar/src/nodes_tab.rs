@@ -734,7 +734,7 @@ impl NodesTab {
 
     /// The footer under the list: the help card of the row under the cursor (or the preset
     /// card) and a hint. Its height is measured for the next frame's list height. Returns the
-    /// type id of the node whose Node guide button was clicked.
+    /// type id of the node whose link "Open in Node Guide" was clicked.
     fn footer_ui(
         &mut self,
         ui: &mut Ui,
