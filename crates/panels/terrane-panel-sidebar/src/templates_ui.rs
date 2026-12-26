@@ -94,7 +94,12 @@ impl Opener {
         };
         let name = job.name.clone();
         let dir = job.dir.clone();
+        let document = job.document;
         self.load = None;
+        if document != app.document_generation() {
+            // Another document was opened or made while the template was read: it stays.
+            return false;
+        }
         match r {
             Ok(Ok(loaded)) => {
                 for w in &loaded.report.warnings {
@@ -376,5 +381,30 @@ mod tests {
         app.replace_document(Document::new("Other"));
         assert_eq!(o.current(&app), None, "another document is open now");
         assert_eq!(o.opened.as_deref(), Some("Blank"));
+    }
+
+    #[test]
+    fn a_template_read_while_another_document_opens_does_not_replace_it() {
+        let d = tempfile::tempdir().unwrap();
+        Project::new("in file")
+            .save(&d.path().join("canyon.terrane"))
+            .unwrap();
+        let entries = templates::scan(Some(d.path()));
+        let canyon = entries.iter().find(|e| e.name == "Canyon").unwrap();
+        let mut app = AppState::default();
+        let mut o = Opener::default();
+        o.request(&mut app, canyon);
+        assert!(o.busy());
+        app.replace_document(Document::new("Opened"));
+        app.doc.mark_dirty();
+        let t0 = std::time::Instant::now();
+        while o.busy() {
+            assert!(!o.poll(&mut app), "the template does not open");
+            assert!(t0.elapsed().as_secs() < 20, "load finishes");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(app.doc.project.name, "Opened");
+        assert!(app.doc.is_dirty());
+        assert_eq!(o.current(&app), None);
     }
 }

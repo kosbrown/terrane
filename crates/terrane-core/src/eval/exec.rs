@@ -1316,6 +1316,9 @@ fn merge_records(
         }
         if r.hit {
             report.cache_hits += 1;
+            if shared.step(u).backend.is_gpu() {
+                report.gpu_cache_hits += 1;
+            }
         }
         merge_report(report, r.local);
     }
@@ -1403,6 +1406,7 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
     into.stats.extend(from.stats);
     into.computed += from.computed;
     into.cache_hits += from.cache_hits;
+    into.gpu_cache_hits += from.gpu_cache_hits;
     into.replans += from.replans;
 }
 

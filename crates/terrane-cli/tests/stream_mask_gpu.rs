@@ -5,8 +5,9 @@
 //! Erosion); the stream mask is the erosion `flow` output, written as f32 EXR so the comparison
 //! is on the stored floats, not on 16-bit PNG steps.
 //!
-//! In the GPU run the Noise nodes run on the GPU kernel (checked: `gpu_jobs > 0`); the erosion
-//! itself is a CPU node. Without a Vulkan adapter the test fails unless
+//! In the GPU run the Noise nodes run on the GPU kernel (checked: `gpu_jobs + gpu_cache_hits > 0`,
+//! as the kernel self-test can compute the request's steps); the erosion's drainage comes from
+//! its `prepare`, which always runs on the CPU. Without a Vulkan adapter the test fails unless
 //! `TERRANE_GPU_TESTS=skip` (as `cli::eval_gpu_software_strict`).
 
 #![cfg(feature = "gpu")]
@@ -82,10 +83,19 @@ fn erosion_stream_mask_is_bit_equal_for_cpu_and_forced_gpu() {
         eprintln!("skipped (TERRANE_GPU_TESTS=skip): no Vulkan adapter");
         return;
     }
+    // GPU work of the request: jobs it ran, or GPU results it took from the cache. Below the
+    // erosion's S the request's steps are the kernel self-test's steps (the levels run at S
+    // whatever the request size), so they come from the cache: `gpu_jobs` can be 0 while the
+    // noise and the erosion level were computed by their GPU kernels.
+    let jobs = vg["gpu_jobs"].as_u64().unwrap_or(0);
+    let hits = vg["gpu_cache_hits"].as_u64().unwrap_or(0);
+    assert!(jobs + hits > 0, "the noise did not run on the GPU: {vg}");
+    // A forced GPU run on the GPU backend, never a quiet CPU fallback.
     assert!(
-        vg["gpu_jobs"].as_u64().unwrap_or(0) > 0,
-        "the noise did not run on the GPU: {vg}"
+        vg["backend"].as_str().unwrap_or("").starts_with("gpu/"),
+        "{vg}"
     );
+    assert!(vc["gpu_cache_hits"].as_u64() == Some(0), "{vc}");
     let (cw, chh, c) = exr_values(&cpu);
     let (gw, gh, g) = exr_values(&gpu);
     assert_eq!((cw, chh), (256, 256));
