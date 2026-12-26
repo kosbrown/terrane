@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
+  - The HTML copies of the M5 report and plan.json (planMarkdown and the M5 and GP7 notes) still said that stream_mask_gpu fails; planMarkdown no longer matched docs/PLAN.md.
 - **00:18** `44ab8f6` Eval: count GPU work taken from the cache (gpu_cache_hits) instead of clearing it (8 files)
   - The cache clear after the kernel self-test (7f5db76) made the request run the S-level steps a second time: the HR8 GPU eval at 256 px went from 24-26 s to 48-50 s, only to make a job counter honest. Reverted. The eval report now counts gpu_cache_hits: cache hits of steps planned on the GPU (the backend is part of the cache key), so their value is a result a GPU kernel made. Counted in the sequenti
 
