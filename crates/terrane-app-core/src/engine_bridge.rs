@@ -428,6 +428,8 @@ pub struct EngineBridge {
     setup: Option<GpuSetup>,
     setup_policy: Option<ComputePolicy>,
     build_running: bool,
+    /// The done part of the running build (0 to 1), when the build tab knows it.
+    build_fraction: Option<f32>,
     /// The running request's generation in the session's own count.
     in_flight: Option<u64>,
     /// Added to the session's generations: a new session (another resolution cap, new
@@ -502,6 +504,7 @@ impl EngineBridge {
             setup: None,
             setup_policy: None,
             build_running: false,
+            build_fraction: None,
             in_flight: None,
             gen_base: 0,
             gen_issued: 0,
@@ -1136,6 +1139,7 @@ impl EngineBridge {
         if running == self.build_running {
             return;
         }
+        self.build_fraction = None;
         self.build_running = running;
         if running {
             self.engine.shrink(BUILD_CACHE_BYTES);
@@ -1152,6 +1156,19 @@ impl EngineBridge {
 
     pub fn build_running(&self) -> bool {
         self.build_running
+    }
+
+    /// Set the done part of the running build (0 to 1; the viewport's progress line). Ignored
+    /// while no build runs.
+    pub fn set_build_fraction(&mut self, fraction: f32) {
+        if self.build_running {
+            self.build_fraction = Some(fraction.clamp(0.0, 1.0));
+        }
+    }
+
+    /// The done part of the running build, when known.
+    pub fn build_fraction(&self) -> Option<f32> {
+        self.build_fraction.filter(|_| self.build_running)
     }
 
     /// The status of a node, if known.
@@ -2334,6 +2351,27 @@ mod tests {
         let setup = b.opts(&d).compute.expect("setup");
         setup.session.switch_off_session();
         assert!(!b.gpu_in_use(), "switched off for the session");
+    }
+
+    #[test]
+    fn the_build_fraction_lives_only_while_a_build_runs() {
+        let mut b = bridge();
+        b.set_build_fraction(0.5);
+        assert_eq!(b.build_fraction(), None, "no build runs");
+        b.set_build_running(true);
+        assert_eq!(b.build_fraction(), None, "not known yet");
+        b.set_build_fraction(0.25);
+        assert_eq!(b.build_fraction(), Some(0.25));
+        b.set_build_fraction(3.0);
+        assert_eq!(b.build_fraction(), Some(1.0));
+        b.set_build_running(false);
+        assert_eq!(b.build_fraction(), None);
+        b.set_build_running(true);
+        assert_eq!(
+            b.build_fraction(),
+            None,
+            "a new build starts at nothing known"
+        );
     }
 
     #[test]

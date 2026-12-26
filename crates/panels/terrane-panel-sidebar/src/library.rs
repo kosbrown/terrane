@@ -221,6 +221,9 @@ pub struct InsertPlan {
 
 /// Distance between an inserted node and the node it follows, in canvas units.
 pub const INSERT_STEP: [f32; 2] = [240.0, 0.0];
+/// Distance below the lowest node for a node inserted with nothing selected: a card with its
+/// preview, two port rows and the folded row is about 200 pt tall.
+pub const BELOW_STEP: f32 = 208.0;
 
 /// Where an inserted node goes: `pos`, else right of `after`, else below every node; moved
 /// on while another node sits exactly there.
@@ -233,8 +236,8 @@ fn insert_pos(graph: &GraphDoc, after: Option<NodeId>, pos: Option<[f32; 2]>) ->
             .values()
             .map(|n| n.pos)
             .fold(None, |acc: Option<[f32; 2]>, q| match acc {
-                None => Some([q[0], q[1] + 160.0]),
-                Some(a) => Some([a[0].min(q[0]), a[1].max(q[1] + 160.0)]),
+                None => Some([q[0], q[1] + BELOW_STEP]),
+                Some(a) => Some([a[0].min(q[0]), a[1].max(q[1] + BELOW_STEP)]),
             })
             .unwrap_or([0.0, 0.0]),
     });
@@ -624,7 +627,7 @@ mod tests {
         // with no selection the node goes below the others
         let p = plan_insert(&g, &r, blur, None, None);
         match &p.tx.edits[0] {
-            Edit::AddNode { node, .. } => assert_eq!(node.pos, [10.0, 180.0]),
+            Edit::AddNode { node, .. } => assert_eq!(node.pos, [10.0, 20.0 + BELOW_STEP]),
             other => panic!("{other:?}"),
         }
     }

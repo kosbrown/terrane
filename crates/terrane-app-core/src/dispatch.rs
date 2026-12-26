@@ -19,6 +19,8 @@ use terrane_ui_kit::tokens::Status;
 use crate::action::{Action, PanelAction, Tool, TypePort};
 use crate::core::NOT_AVAILABLE;
 use crate::edits::{Edit, Transaction};
+use crate::layout::Maximized;
+use crate::new_node_previews;
 use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
@@ -139,8 +141,20 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
 }
 
 fn tx_outcome(state: &mut AppState, tx: Transaction) -> Outcome {
+    commit_with_previews(state, tx)
+}
+
+/// Commit `tx`; new nodes that it adds get their card preview in the same undo step
+/// ([`crate::new_node_previews`]). Above the node limit the graph shows its notice.
+fn commit_with_previews(state: &mut AppState, mut tx: Transaction) -> Outcome {
+    let reg = state.registry().clone();
+    let added = new_node_previews::add_previews(&state.doc.project, &reg, &mut tx);
     match state.commit(tx) {
-        Ok(()) => Outcome::Done,
+        Ok(()) => {
+            state.ui.preview_limit =
+                (added == new_node_previews::Added::Limited).then(|| state.doc.revision());
+            Outcome::Done
+        }
         Err(e) => Outcome::Refused(e.to_string()),
     }
 }
@@ -383,8 +397,47 @@ fn edit_action(state: &mut AppState, action: Action) -> Routed {
 fn view_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     match action {
-        ToggleSidebar => state.ui.sidebar_visible = !state.ui.sidebar_visible,
-        ToggleInspector => state.ui.inspector_visible = !state.ui.inspector_visible,
+        ToggleSidebar => {
+            let l = &mut state.ui.layout;
+            if l.fit.library_forced {
+                // the window is too narrow for the library: it opens as a sheet
+                l.library_sheet = !l.library_sheet;
+                state.ui.sidebar_visible |= l.library_sheet;
+            } else {
+                l.library_sheet = false;
+                state.ui.sidebar_visible = !state.ui.sidebar_visible;
+            }
+            save_prefs(state);
+        }
+        ToggleInspector => {
+            state.ui.inspector_visible = !state.ui.inspector_visible;
+            save_prefs(state);
+        }
+        ToggleGraphPanel => {
+            state.ui.layout.toggle_graph();
+            save_prefs(state);
+        }
+        MaximizeViewport | MaximizeGraph => {
+            state
+                .ui
+                .layout
+                .toggle_maximized(if matches!(action, MaximizeGraph) {
+                    Maximized::Graph
+                } else {
+                    Maximized::Viewport
+                });
+            save_prefs(state);
+        }
+        ToggleMinimap => {
+            state.ui.layout.minimap = !state.ui.layout.minimap;
+            save_prefs(state);
+        }
+        ResetLayout => {
+            state.ui.layout.reset();
+            state.ui.sidebar_visible = true;
+            state.ui.inspector_visible = true;
+            save_prefs(state);
+        }
         ShowGraph => state.ui.editor_tab = "graph",
         ShowStack => state.ui.editor_tab = "stack",
         ZoomIn | ZoomOut | ZoomReset => {
@@ -408,8 +461,8 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
             save_prefs(state);
         }
-        NextPane => state.ui.pane = (state.ui.pane + 1) % PANES.len(),
-        PrevPane => state.ui.pane = (state.ui.pane + PANES.len() - 1) % PANES.len(),
+        NextPane => state.ui.pane = next_pane(&state.ui, 1),
+        PrevPane => state.ui.pane = next_pane(&state.ui, PANES.len() - 1),
         not_mine => return Routed::NotMine(not_mine),
     }
     Routed::Handled(Outcome::Done)
@@ -525,6 +578,9 @@ fn window_action(state: &mut AppState, action: Action) -> Routed {
         SidebarTab(t) => {
             state.ui.sidebar_tab = t;
             state.ui.sidebar_visible = true;
+            if state.ui.layout.fit.library_forced {
+                state.ui.layout.library_sheet = true;
+            }
             Outcome::Done
         }
         InspectorTab(t) => {
@@ -634,7 +690,28 @@ fn save_to(state: &mut AppState, path: PathBuf) -> Outcome {
     }
 }
 
-fn save_prefs(state: &mut AppState) {
+/// The pane `step` places after the focused one in [`PANES`] (1 forward, `len - 1` back),
+/// skipping panes that do not show (a hidden or maximized-away pane).
+fn next_pane(ui: &crate::state::UiState, step: usize) -> usize {
+    let n = PANES.len();
+    let mut i = ui.pane % n;
+    for _ in 0..n {
+        i = (i + step) % n;
+        if ui.pane_shown(PANES[i]) {
+            return i;
+        }
+    }
+    (ui.pane + step) % n
+}
+
+/// Write the prefs on the IO thread, with the live layout (`ui.layout`).
+pub(crate) fn save_prefs(state: &mut AppState) {
+    state.prefs.ui.layout = state.ui.layout_prefs();
+    // one write at a time, so an older copy never lands after a newer one
+    if state.prefs_writing || state.io_jobs.iter().any(|j| matches!(j, IoJob::Prefs(_))) {
+        state.prefs_resave = true;
+        return;
+    }
     let Some(dir) = state.config_dir.clone() else {
         return;
     };
@@ -662,6 +739,8 @@ pub fn poll_jobs(state: &mut AppState) {
     }
     // file jobs
     let jobs = std::mem::take(&mut state.io_jobs);
+    // a prefs write still running when this poll began (a new one waits for it)
+    state.prefs_writing = jobs.iter().any(|j| matches!(j, IoJob::Prefs(_)));
     for j in jobs {
         match j {
             IoJob::Open {
@@ -707,6 +786,11 @@ pub fn poll_jobs(state: &mut AppState) {
                 }
             },
         }
+    }
+    state.prefs_writing = state.io_jobs.iter().any(|j| matches!(j, IoJob::Prefs(_)));
+    if state.prefs_resave && !state.prefs_writing {
+        state.prefs_resave = false;
+        save_prefs(state);
     }
 }
 
@@ -863,14 +947,14 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = pos;
     let tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
-    match state.commit(tx) {
-        Ok(()) => {
-            state.selection.select(id);
-            state.prefs.push_recent_node(spec.type_id);
-            Outcome::Done
-        }
-        Err(e) => Outcome::Refused(e.to_string()),
+    let outcome = commit_with_previews(state, tx);
+    if outcome == Outcome::Done {
+        state.selection.select(id);
+        state.prefs.push_recent_node(spec.type_id);
+        // a card with its preview is tall: pan the graph so the new card is in view
+        state.ui.graph_reveal = Some(id);
     }
+    outcome
 }
 
 /// Where `graph.connect_types` puts a node that it adds: this far right of the `from` node, and

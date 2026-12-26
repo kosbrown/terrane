@@ -237,6 +237,100 @@ pub fn groups(specs: &[ParamSpec]) -> Vec<Group<'_>> {
     out
 }
 
+/// What a folded group header shows when the group has no single value to show.
+pub const NOT_CONNECTED: &str = "Not connected";
+
+/// The text a folded group header shows at its right (workspace layout, spec section 7):
+/// - "Not connected" when the group has the name of an optional input of the node, that input
+///   has no wire and the group starts with a number (the numbers act on that input only);
+/// - else the value of the first visible parameter of the group (a choice by its label, a
+///   number with its unit, an angle in degrees);
+/// - else the number of visible parameters (as an open header shows).
+pub fn folded_value(
+    spec: &NodeSpec,
+    params: &[&ParamSpec],
+    eff: &Params,
+    wired: impl Fn(&str) -> bool,
+) -> String {
+    let first = params.first();
+    let numeric = first.is_some_and(|p| {
+        matches!(
+            p.kind,
+            ParamKind::Float { .. } | ParamKind::Int { .. } | ParamKind::Angle { .. }
+        )
+    });
+    let name = first.map_or("", |p| p.group);
+    if numeric
+        && spec
+            .inputs
+            .iter()
+            .any(|i| !i.required && i.label == name && !wired(i.id))
+    {
+        return NOT_CONNECTED.to_string();
+    }
+    first
+        .and_then(|p| value_text(p, eff.get(p.id).unwrap_or(&p.default_value())))
+        .unwrap_or_else(|| params.len().to_string())
+}
+
+/// A short text of a parameter value for a header: `None` for kinds that have no short text
+/// (check boxes, colours, curves, lists ...).
+pub fn value_text(spec: &ParamSpec, v: &ParamValue) -> Option<String> {
+    match (&spec.kind, v) {
+        (ParamKind::Enum { options, .. }, ParamValue::Enum(id)) => options
+            .iter()
+            .find(|(o, _)| o == id)
+            .map(|(_, label)| (*label).to_string()),
+        (
+            ParamKind::Float {
+                soft_min,
+                soft_max,
+                step,
+                unit,
+                ..
+            },
+            ParamValue::Float(x),
+        ) => Some(match unit {
+            terrane_core::field::Unit::Metres => crate::convert::metres_text(*x),
+            u => format!(
+                "{:.*}{}",
+                decimals_for(*step, *soft_min, *soft_max),
+                x,
+                crate::convert::unit_suffix(*u)
+            ),
+        }),
+        (ParamKind::Int { .. }, ParamValue::Int(i)) => Some(crate::convert::group_thousands(*i)),
+        (ParamKind::Angle { .. }, ParamValue::Angle(a)) => Some(format!("{a:.1}°")),
+        _ => None,
+    }
+}
+
+/// The first `n` sentences of a help text (a sentence ends at ".", "!" or "?" before a space
+/// and a capital letter or a digit, so "e.g. a" does not end one). The whole text when it has
+/// `n` sentences or fewer.
+pub fn lead_sentences(text: &str, n: usize) -> &str {
+    let mut seen = 0;
+    for (i, c) in text.char_indices() {
+        if !matches!(c, '.' | '!' | '?') {
+            continue;
+        }
+        let rest = &text[i + 1..];
+        let next = rest.trim_start();
+        let spaced = rest.len() > next.len();
+        let starts = next
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
+        if spaced && starts {
+            seen += 1;
+            if seen == n {
+                return &text[..=i];
+            }
+        }
+    }
+    text.trim_end()
+}
+
 /// One parameter row, for script probes and tests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowInfo {

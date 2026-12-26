@@ -11,22 +11,23 @@ use std::sync::Arc;
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, Tool};
-use terrane_app_core::edits::Transaction;
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::NodeStatusInfo;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::import::ImportHighlight;
+use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::AppCtx;
-use terrane_core::data::{Data, ResourceId};
+use terrane_core::data::{Data, PortKind, ResourceId};
 use terrane_core::graph::{NodeDoc, NodeId, PortRef};
 use terrane_core::paint::PaintLayer;
 use terrane_core::params::{ParamSpec, ParamValue};
 use terrane_core::registry::Registry;
 use terrane_core::spec::{NodeSpec, framework};
-use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::fonts::{TextRole, Weight, inter};
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
-use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton};
+use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton, Link};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Category, Status};
 use terrane_ui_kit::widgets::banner::Banner;
@@ -38,9 +39,9 @@ use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 use crate::convert::{copy_value, time_text};
 use crate::model::{
     BannerInfo, Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value,
-    groups, is_changed, is_visible, mask_inputs, mask_strength, mixed_params, paint_mask_plan,
-    preview_sim_res, res_choices, res_label, rows, set_on_all, set_preview_sim_res, sim_choices,
-    sim_label, state_tag, wires_into,
+    folded_value, groups, is_changed, is_visible, lead_sentences, mask_inputs, mask_strength,
+    mixed_params, paint_mask_plan, preview_sim_res, res_choices, res_label, rows, set_on_all,
+    set_preview_sim_res, sim_choices, sim_label, state_tag, wires_into,
 };
 use crate::panel::{ACTION_TAG, InspectorPanel};
 use crate::param_ui::{Change, Env, PaintInfo, PaletteChoice, param_row};
@@ -178,8 +179,11 @@ impl InspectorPanel {
         ids: &[NodeId],
         nodes: &[NodeDoc],
         mixed: &std::collections::BTreeSet<&'static str>,
-    ) {
-        let Some(primary) = nodes.first() else { return };
+    ) -> Vec<Value> {
+        let mut shown = Vec::new();
+        let Some(primary) = nodes.first() else {
+            return shown;
+        };
         let raw = &primary.params;
         let eff = effective_params(spec.params, raw);
         let palettes = self.palettes(cx);
@@ -236,10 +240,20 @@ impl InspectorPanel {
             if grp.name.is_empty() {
                 body(ui, &mut env);
             } else {
-                Disclosure::new(grp.name)
+                // an open header counts its rows; a folded one shows the value (spec section 7)
+                let d = Disclosure::new(grp.name)
                     .id_salt(("inspector-group", spec.type_id, grp.name))
-                    .default_open(true)
-                    .show(ui, |ui| body(ui, &mut env));
+                    .default_open(true);
+                let trailing = if d.is_open(ui) {
+                    visible.len().to_string()
+                } else {
+                    folded_value(spec, &visible, &eff, |port| {
+                        !wires_into(&graph, ids[0], port).is_empty()
+                    })
+                };
+                let open = d.is_open(ui);
+                shown.push(json!({"name": grp.name, "open": open, "trailing": trailing}));
+                d.trailing(trailing).show(ui, |ui| body(ui, &mut env));
             }
         }
         let reqs = std::mem::take(&mut env.requests);
@@ -248,6 +262,7 @@ impl InspectorPanel {
         for (label, c) in changes {
             self.apply_change(cx, ids, &label, c);
         }
+        shown
     }
 
     fn single_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId) -> Value {
@@ -271,9 +286,6 @@ impl InspectorPanel {
             cx.app
                 .queue(Action::NodeReference(Some(nd.type_id.clone())));
         }
-        if let Some(s) = &status {
-            timing_ui(ui, s, &mut probe);
-        }
         let Some(spec) = spec else {
             if let Some(b) = banner_for(None, &nd, status.as_ref(), &issues, |n| n.0.to_string()) {
                 let _ = Banner::new(b.status, &b.text).show(ui);
@@ -281,7 +293,11 @@ impl InspectorPanel {
             }
             return probe;
         };
-        self.presets_ui(ui, cx, spec, id, &nd, &mut probe);
+        ui.horizontal(|ui| {
+            self.presets_ui(ui, cx, spec, id, &nd, &mut probe);
+            card_preview_ui(ui, cx, spec, id, &mut probe);
+        });
+        ui.add_space(6.0);
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
         if let Some(b) = banner_ui(ui, cx, spec, id, &nd, status.as_ref(), &issues) {
             probe["banner"] = json!(b.text);
@@ -296,7 +312,8 @@ impl InspectorPanel {
             self.generated_section_ui(ui, cx, &record, &mut probe);
         }
         let none = std::collections::BTreeSet::new();
-        self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none);
+        probe["groups"] =
+            json!(self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none));
         probe["rows"] = rows_probe(spec, &nd);
         probe["histogram"] = self.histogram_probe();
         probe["values"] = values_probe(spec, &nd);
@@ -305,14 +322,6 @@ impl InspectorPanel {
         self.mask_inputs_ui(ui, cx, spec, id, &nd, &mut probe);
         self.actions_ui(ui, cx, spec, id, &mut probe);
         self.outputs_ui(ui, cx, spec, id, &mut probe);
-
-        if !spec.help.is_empty() {
-            ui.add_space(6.0);
-            let t = tokens(ui.ctx());
-            ui.add(
-                egui::Label::new(TextRole::Caption.rich(spec.help).color(t.text_secondary)).wrap(),
-            );
-        }
         probe
     }
 
@@ -666,8 +675,10 @@ pub(crate) fn labelled(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The header of the Node tab: the name, the Node guide button ("?") and the status tag, then
-/// the kind and the backend tag. Returns true when the Node guide button was clicked.
+/// The header of the Node tab (workspace layout, spec section 7): the name (16 pt, 600) and the
+/// status tag; the type (when the node is renamed), category and compute tags and "Last run"
+/// with its time; the timing caption; the first two sentences of the help text and the link
+/// "Open in Node Guide". Returns true when the link was clicked.
 fn header_ui(
     ui: &mut Ui,
     cx: &AppCtx<'_>,
@@ -686,33 +697,34 @@ fn header_ui(
         .unwrap_or_else(|| ("Idle".to_string(), None));
     let mut guide = false;
     ui.horizontal(|ui| {
-        controls::label(ui, TextRole::Title.rich(&title).color(t.text)).hit(
-            ui,
-            "Node name",
-            HitRole::Label,
-        );
+        let name = egui::RichText::new(&title)
+            .font(inter(HEADER_TITLE_PT, Weight::SemiBold))
+            .color(t.text);
+        controls::label(ui, name).hit(ui, "Node name", HitRole::Label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if let Some(s) = spec {
-                guide = ui
-                    .add(IconButton::new(Icon::Help, guide_label(s.label)))
-                    .clicked();
-            }
             controls::tag(ui, &word, st);
         });
     });
-    let kind = spec.map_or_else(
-        || "Unknown node type".to_string(),
-        |s| {
-            let cat = category_label(s.category);
-            if nd.label.is_some() {
-                format!("{} · {cat}", s.label)
-            } else {
-                cat
-            }
-        },
-    );
+    let timing = status.and_then(TimingRow::of);
+    let mut last_run_own_line = false;
     ui.horizontal(|ui| {
-        controls::label(ui, TextRole::Caption.rich(&kind).color(t.text_secondary));
+        ui.spacing_mut().item_spacing.x = 6.0;
+        match spec {
+            Some(s) => {
+                if nd.label.is_some() {
+                    controls::tag(ui, s.label, None);
+                }
+                controls::tag(ui, &category_label(s.category), None);
+            }
+            None => {
+                controls::label(
+                    ui,
+                    TextRole::Caption
+                        .rich("Unknown node type")
+                        .color(t.text_secondary),
+                );
+            }
+        }
         if let Some(s) = status {
             let has_kernel = cx
                 .gpu
@@ -729,10 +741,51 @@ fn header_ui(
             probe["backend"] = json!(s.backend.label());
             probe["backend_tooltip"] = json!(tip);
         }
+        if let Some(row) = &timing {
+            // a narrow panel (280 pt) has no room beside the tags: "Last run" then takes a line
+            // of its own, so the texts never overlap
+            if ui.available_width() >= last_run_width(ui, row) {
+                last_run_ui(ui, row);
+            } else {
+                last_run_own_line = true;
+            }
+        }
     });
+    if let (true, Some(row)) = (last_run_own_line, &timing) {
+        ui.horizontal(|ui| last_run_ui(ui, row));
+    }
+    // the caption line stays when the node has not run yet, so the rows below do not move when
+    // the first time arrives
+    match (&timing, status) {
+        (Some(row), Some(s)) => timing_detail(ui, row, s, probe),
+        _ => {
+            ui.allocate_space(vec2(ui.available_width(), TIMING_DETAIL_H));
+        }
+    }
+    if let Some(s) = spec {
+        ui.add_space(4.0);
+        if !s.help.is_empty() {
+            let lead = lead_sentences(s.help, 2);
+            let r = ui
+                .add(egui::Label::new(TextRole::Caption.rich(lead).color(t.text_secondary)).wrap());
+            if lead.len() < s.help.trim_end().len() {
+                let _ = r.on_hover_text(s.help);
+            }
+            probe["help"] = json!(lead);
+        }
+        guide = ui
+            .add(Link::new(GUIDE_LINK).icon(Icon::Help))
+            .on_hover_text(guide_label(s.label))
+            .clicked();
+    }
     ui.add_space(6.0);
     guide
 }
+
+/// Size of the node name in the header, points (spec section 7: 16 pt, weight 600).
+const HEADER_TITLE_PT: f32 = 16.0;
+/// The link of the header to the Node guide page of the node (approved word).
+pub const GUIDE_LINK: &str = "Open in Node Guide";
 
 /// What the timing row says (HL11): the time ("42 ms") and a detail line that names the preview
 /// resolution and the session counts ("1024 px preview · 3 runs · 1 error"); `None` before the
@@ -765,29 +818,53 @@ const TIMING_TOOLTIP: &str = "Compute time of this node in the last preview pass
      computed it, at the resolution shown. A result from the cache keeps that time. Runs and \
      errors count the preview passes of this session; builds are not included.";
 
-/// The "Last run" row under the header (HL11): the time of the last computing preview pass,
-/// then a caption with its resolution and the run and error counts of this session. Only
-/// reads the bridge's numbers.
-fn timing_ui(ui: &mut Ui, s: &NodeStatusInfo, probe: &mut Value) {
-    let Some(row) = TimingRow::of(s) else {
-        return;
-    };
+/// "Last run" and its time at the right of the row (the hover text explains the time).
+fn last_run_ui(ui: &mut Ui, row: &TimingRow) {
     let t = tokens(ui.ctx());
-    labelled(ui, "Last run", |ui| {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let r = controls::label(ui, TextRole::Value.rich(&row.time).color(t.text))
             .on_hover_text(TIMING_TOOLTIP);
         HitRegistry::register(
             ui.ctx(),
             HitEntry::from_response("Last run", HitRole::Label, &r).with_value(&row.time),
         );
+        controls::label(
+            ui,
+            TextRole::Caption.rich("Last run").color(t.text_secondary),
+        );
     });
+}
+
+/// The width "Last run" and its time need beside the tags, with a gap of 8 pt.
+fn last_run_width(ui: &Ui, row: &TimingRow) -> f32 {
+    let width = |text: egui::RichText| {
+        egui::WidgetText::from(text)
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            )
+            .size()
+            .x
+    };
+    width(TextRole::Value.rich(&row.time))
+        + width(TextRole::Caption.rich("Last run"))
+        + ui.spacing().item_spacing.x
+        + 8.0
+}
+
+/// The caption under the "Last run" time (HL11): the resolution of the last computing preview
+/// pass and the run and error counts of this session. Only reads the bridge's numbers.
+fn timing_detail(ui: &mut Ui, row: &TimingRow, s: &NodeStatusInfo, probe: &mut Value) {
+    let t = tokens(ui.ctx());
     let tone = if s.errors > 0 {
         t.status_text(Status::Error)
     } else {
         t.text_secondary
     };
     let line = vec2(ui.available_width(), TIMING_DETAIL_H);
-    ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         controls::label(ui, TextRole::Caption.rich(&row.detail).color(tone))
             .on_hover_text(TIMING_TOOLTIP);
     });
@@ -799,7 +876,6 @@ fn timing_ui(ui: &mut Ui, s: &NodeStatusInfo, probe: &mut Value) {
         "runs": s.runs,
         "errors": s.errors,
     });
-    ui.add_space(6.0);
 }
 
 /// Height of the timing detail caption, points (one caption line, the kit's 11 px type plus
@@ -986,6 +1062,77 @@ fn wrap_cell(ui: &mut Ui, cell_w: f32) {
 
 /// The category's label from names.md when it is one of the kit's categories, else the
 /// category id with a capital first letter.
+/// The label of the card preview toggle (the word of the card menu item).
+pub const CARD_PREVIEW: &str = "Card preview";
+
+/// The preview mode a card preview starts in when the header's toggle turns it on: the mode of
+/// a new node (`hillshade` for a height output, `grey` for others); `grey` for a Convert node;
+/// `None` when the main output is paths or points (no picture, no toggle).
+pub fn card_preview_start(spec: &NodeSpec) -> Option<&'static str> {
+    if let Some(m) = new_node_previews::start_mode(spec) {
+        return Some(m);
+    }
+    let port = spec
+        .primary
+        .map(|(_, o)| o)
+        .or_else(|| spec.outputs.first().map(|o| o.id))?;
+    match spec.output(port)?.kind {
+        PortKind::Path | PortKind::Points => None,
+        _ => Some("grey"),
+    }
+}
+
+/// The card previews of the document with node `id` turned on (`mode`) or off (`None`): the
+/// edit of the document setting `graph.card_previews`.
+pub fn card_preview_edit(settings: Option<&Value>, id: NodeId, mode: Option<&str>) -> Edit {
+    let mut map = match settings {
+        Some(Value::Object(m)) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+    let key = id.0.to_string();
+    match mode {
+        Some(m) => {
+            map.insert(key, json!(m));
+        }
+        None => {
+            map.remove(&key);
+        }
+    }
+    Edit::SetSetting {
+        key: new_node_previews::SETTING.to_string(),
+        value: (!map.is_empty()).then_some(Value::Object(map)),
+    }
+}
+
+/// The "Card preview" toggle beside Presets: the picture of the node's output on its graph card
+/// (the card menu item of the same name). One undo step "Card preview".
+fn card_preview_ui(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    spec: &NodeSpec,
+    id: NodeId,
+    probe: &mut Value,
+) {
+    let Some(start) = card_preview_start(spec) else {
+        return;
+    };
+    let settings = cx.app.doc.project.settings.get(new_node_previews::SETTING);
+    let on = matches!(settings, Some(Value::Object(m)) if m.contains_key(&id.0.to_string()));
+    let r = ui.add(
+        Button::new(CARD_PREVIEW)
+            .icon(Icon::Image)
+            .dense(true)
+            .selected(on),
+    );
+    if r.clicked() {
+        let edit = card_preview_edit(settings, id, (!on).then_some(start));
+        cx.app.history.seal();
+        cx.app
+            .queue(Action::Apply(Transaction::new(CARD_PREVIEW).with(edit)));
+    }
+    probe["card_preview"] = json!(on);
+}
+
 pub fn category_label(cat: &str) -> String {
     let norm = |x: &str| x.to_ascii_lowercase().replace([' ', '_', '-'], "");
     if let Some(c) = Category::ALL

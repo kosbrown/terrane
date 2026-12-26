@@ -129,8 +129,13 @@ impl Env<'_> {
 /// Height of a label line above a widget.
 pub const LABEL_H: f32 = 16.0;
 
-/// The label line of a row: the label, an accent dot when the value is not the default, and
-/// "Mixed" when the selected nodes differ. Right-click opens Reset / Copy value / Paste value.
+/// The word at the right of a label line when the value is not the default (workspace layout,
+/// spec section 7), in accent text: the word, not only the colour, shows the state.
+pub const CHANGED: &str = "Changed";
+
+/// The label line of a row: the label, "Mixed" when the selected nodes differ, and "Changed"
+/// at the right when the value is not the default. Right-click opens Reset / Copy value / Paste
+/// value.
 fn label_line(ui: &mut Ui, label: &str, changed: bool, mixed: bool) -> Response {
     let t = tokens(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), LABEL_H), Sense::click());
@@ -143,11 +148,19 @@ fn label_line(ui: &mut Ui, label: &str, changed: bool, mixed: bool) -> Response 
         g,
         t.text_secondary,
     );
-    let mut x = rect.left() + gw + 6.0;
+    let x = rect.left() + gw + 6.0;
     if changed {
-        ui.painter()
-            .circle_filled(egui::pos2(x + 2.0, rect.center().y), 2.5, t.accent);
-        x += 10.0;
+        let cg =
+            ui.painter()
+                .layout_no_wrap(CHANGED.into(), TextRole::Caption.font(), t.accent_text);
+        ui.painter().galley(
+            egui::pos2(
+                rect.right() - cg.size().x,
+                rect.center().y - cg.size().y * 0.5,
+            ),
+            cg,
+            t.accent_text,
+        );
     }
     if mixed {
         let mg = ui

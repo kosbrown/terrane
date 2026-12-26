@@ -69,13 +69,19 @@ pub struct RowSpec<'a> {
     pub value: Option<String>,
     /// Space reserved on the right for a button the caller draws over the row.
     pub reserve_right: f32,
+    /// Draw the trailing text as a small outlined tag ("In graph").
+    pub trailing_tag: bool,
+    /// Row height in points; 0 is the minimum target (24).
+    pub height: f32,
 }
 
-/// A 24 px list row (click, double-click, drag). Registers as `Row` under its label.
+/// A list row, 24 px high unless the spec says more (click, double-click, drag). Registers as
+/// `Row` under its label.
 pub fn row(ui: &mut Ui, id: egui::Id, spec: &RowSpec<'_>) -> Response {
     let t = tokens(ui.ctx());
     let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, metrics::MIN_TARGET), Sense::hover());
+    let h = spec.height.max(metrics::MIN_TARGET);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let response = ui.interact(rect, id, Sense::click_and_drag());
     response.widget_info(|| {
         WidgetInfo::selected(egui::Role::ListItem, true, spec.selected, spec.label)
@@ -116,8 +122,22 @@ pub fn row(ui: &mut Ui, id: egui::Id, spec: &RowSpec<'_>) -> Response {
                 TextRole::Caption.font(),
                 spec.trailing_color.unwrap_or(t.text_secondary),
             );
-            let pos = egui::pos2(right - g.size().x, rect.center().y - g.size().y * 0.5);
-            text_right = pos.x - 6.0;
+            let pad = if spec.trailing_tag { 5.0 } else { 0.0 };
+            let pos = egui::pos2(right - pad - g.size().x, rect.center().y - g.size().y * 0.5);
+            if spec.trailing_tag {
+                let tag = Rect::from_min_max(
+                    egui::pos2(pos.x - pad, rect.center().y - 8.0),
+                    egui::pos2(right, rect.center().y + 8.0),
+                );
+                p.rect(
+                    tag,
+                    CornerRadius::same(metrics::RADIUS_CONTROL),
+                    t.card,
+                    Stroke::new(metrics::BORDER, t.control_border),
+                    StrokeKind::Inside,
+                );
+            }
+            text_right = pos.x - pad - 6.0;
             p.galley(pos, g, t.text_secondary);
         }
         let g = p.layout(
@@ -143,6 +163,55 @@ pub fn row(ui: &mut Ui, id: egui::Id, spec: &RowSpec<'_>) -> Response {
         }
         HitRegistry::register(ui.ctx(), e);
     }
+    response
+}
+
+/// Height of a filter pill in points (the minimum target).
+pub const PILL_H: f32 = metrics::MIN_TARGET;
+
+/// A filter pill ("All", "Favourites", "Recent"): a rounded 24 px button; the chosen pill has
+/// the accent border and tint and its text in the text colour, so the state is not shown by
+/// colour alone. Registers as `Segment` with its selected state.
+pub fn pill(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let t = tokens(ui.ctx());
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), TextRole::Button.font(), t.text);
+    let size = egui::vec2((g.size().x + 20.0).max(metrics::MIN_TARGET), PILL_H);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered() || response.has_focus();
+        let (fill, border, color) = if selected {
+            (t.tint_over(t.panel), t.accent, t.text)
+        } else if hovered {
+            (t.row_hover, t.control_border, t.text)
+        } else {
+            (Color32::TRANSPARENT, t.separator, t.text_secondary)
+        };
+        let radius = CornerRadius::same((PILL_H * 0.5) as u8);
+        ui.painter().rect(
+            rect,
+            radius,
+            fill,
+            Stroke::new(metrics::BORDER, border),
+            StrokeKind::Inside,
+        );
+        ui.painter()
+            .galley(rect.center() - g.size() * 0.5, g, color);
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.expand(1.0),
+                radius,
+                Stroke::new(metrics::FOCUS_RING, t.focus),
+                StrokeKind::Outside,
+            );
+        }
+    }
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::from_response(label, HitRole::Segment, &response).with_selected(selected),
+    );
     response
 }
 
@@ -251,6 +320,36 @@ mod tests {
         let r = reg.by_label("Trial Blur").unwrap();
         assert_eq!(r.role, HitRole::Row);
         assert_eq!(r.value.as_deref(), Some("trial.blur"));
+        assert!(reg.undersized_targets().is_empty());
+    }
+
+    #[test]
+    fn pills_and_tall_rows_with_a_tag_are_targets_with_their_state() {
+        let ctx = run(|ui| {
+            ui.horizontal(|ui| {
+                pill(ui, "All", true);
+                pill(ui, "Favourites", false);
+                pill(ui, "Recent", false);
+            });
+            row(
+                ui,
+                egui::Id::unique("tall"),
+                &RowSpec {
+                    label: "Landform",
+                    trailing: Some("In graph"),
+                    trailing_tag: true,
+                    height: 28.0,
+                    ..Default::default()
+                },
+            );
+        });
+        let reg = HitRegistry::frame(&ctx);
+        let all = reg.by_label("All").unwrap();
+        assert_eq!(all.role, HitRole::Segment);
+        assert_eq!(all.selected, Some(true));
+        assert_eq!(reg.by_label("Recent").unwrap().selected, Some(false));
+        assert_eq!(all.rect.height(), PILL_H);
+        assert_eq!(reg.by_label("Landform").unwrap().rect.height(), 28.0);
         assert!(reg.undersized_targets().is_empty());
     }
 

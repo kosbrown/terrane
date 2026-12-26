@@ -45,10 +45,8 @@ pub fn store(frames: &[FrameDoc]) -> Edit {
 /// title bar.
 pub fn rect_around(p: &Project, reg: &Registry, nodes: &BTreeSet<NodeId>) -> Option<[f32; 4]> {
     let previews = PreviewModes::load(p);
-    let b = model::bounds(nodes.iter().filter_map(|id| {
-        let n = p.graph.nodes.get(id)?;
-        Some(previews.card_rect(*id, n, reg.spec(&n.type_id)))
-    }))?;
+    let geo = model::Geometry::new(&p.graph, reg, &previews);
+    let b = model::bounds(nodes.iter().filter_map(|id| geo.rect_of(*id)))?;
     Some([
         b[0] - MARGIN,
         b[1] - MARGIN - TITLE_H,

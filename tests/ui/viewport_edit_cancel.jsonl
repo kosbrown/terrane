@@ -14,5 +14,5 @@
 {"wait": {"idle": true}, "timeout": 600}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 120}
 {"assert": {"all": [{"state": "/panels/viewport/backend/res", "eq": 1024}, {"state": "/panels/viewport/backend/error", "eq": null}]}}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#0f1115", "tolerance": 3}}
 {"screenshot": "after_edit.png"}

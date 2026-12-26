@@ -203,6 +203,36 @@ pub const ACTIONS: &[ActionInfo] = &[
         V,
         "Show or hide the inspector.",
     ),
+    a(
+        "view.graph_panel",
+        "Show graph panel",
+        V,
+        "Show or hide the node graph below the 3D view.",
+    ),
+    a(
+        "view.maximize_viewport",
+        "Maximize viewport",
+        V,
+        "Let the 3D view fill the centre, or restore the sizes.",
+    ),
+    a(
+        "view.maximize_graph",
+        "Maximize graph",
+        V,
+        "Let the node graph fill the centre, or restore the sizes.",
+    ),
+    a(
+        "view.minimap",
+        "Mini map",
+        V,
+        "Show or hide the mini map of the node graph.",
+    ),
+    a(
+        "view.reset_layout",
+        "Reset layout",
+        V,
+        "Default panel sizes, with every panel shown.",
+    ),
     a("view.graph", "Graph", V, "Show the graph editor."),
     a("view.stack", "Stack", V, "Show the stack editor."),
     a("view.zoom_in", "Zoom in", V, "Make the interface larger."),
@@ -742,6 +772,16 @@ pub enum Action {
     // View
     ToggleSidebar,
     ToggleInspector,
+    /// Show or hide the graph panel (Ctrl+Alt+G).
+    ToggleGraphPanel,
+    /// Maximize the viewport, or restore (Ctrl+Alt+V).
+    MaximizeViewport,
+    /// Maximize the graph, or restore (Ctrl+Alt+E).
+    MaximizeGraph,
+    /// Show or hide the graph mini map (Ctrl+Alt+M).
+    ToggleMinimap,
+    /// Default sizes and every panel shown (Ctrl+Alt+0).
+    ResetLayout,
     ShowGraph,
     ShowStack,
     ZoomIn,
@@ -882,6 +922,11 @@ impl Action {
             Apply(_) => "edit.apply",
             ToggleSidebar => "view.sidebar",
             ToggleInspector => "view.inspector",
+            ToggleGraphPanel => "view.graph_panel",
+            MaximizeViewport => "view.maximize_viewport",
+            MaximizeGraph => "view.maximize_graph",
+            ToggleMinimap => "view.minimap",
+            ResetLayout => "view.reset_layout",
             ShowGraph => "view.graph",
             ShowStack => "view.stack",
             ZoomIn => "view.zoom_in",
@@ -1045,6 +1090,11 @@ impl Action {
             "edit.set_prefs" => SetPrefs(Box::new(de(id, parse("prefs")?, "prefs")?)),
             "view.sidebar" => ToggleSidebar,
             "view.inspector" => ToggleInspector,
+            "view.graph_panel" => ToggleGraphPanel,
+            "view.maximize_viewport" => MaximizeViewport,
+            "view.maximize_graph" => MaximizeGraph,
+            "view.minimap" => ToggleMinimap,
+            "view.reset_layout" => ResetLayout,
             "view.graph" => ShowGraph,
             "view.stack" => ShowStack,
             "view.zoom_in" => ZoomIn,

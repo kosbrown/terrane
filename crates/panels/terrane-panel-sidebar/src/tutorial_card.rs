@@ -30,8 +30,9 @@ use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::tutorial::lesson::expand_args;
 use terrane_app_core::tutorial::{
-    Effect, Engine, Event, Known, Lesson, LessonTarget, Lessons, Progress, load,
+    Condition, Effect, Engine, Event, Known, Lesson, LessonTarget, Lessons, Progress, Step, load,
 };
+use terrane_core::graph::NodeId;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
@@ -464,6 +465,7 @@ impl Tutorial {
         let Some(engine) = &self.engine else {
             self.card_focus = false;
             self.target_found = None;
+            app.ui.graph_ports.clear();
             return;
         };
         let key = (engine.lesson().id.clone(), engine.index());
@@ -474,6 +476,8 @@ impl Tutorial {
             self.announcement = Some(engine.announcement());
         }
         let step = engine.step().clone();
+        // the ports of the step show on their cards even when the cards are folded
+        app.ui.graph_ports = step_ports(app, &step);
         let target_rect = step.target.as_ref().and_then(|t| resolve(app, reg, t));
         // a new step whose node is out of the graph's view: the graph pans to it, once
         if entered
@@ -601,6 +605,7 @@ fn missing_hint(
     let hint = match pane.as_deref() {
         Some("inspector") if !app.ui.inspector_visible => show("inspector", "view.inspector"),
         Some("sidebar") if !app.ui.sidebar_visible => show("sidebar", "view.sidebar"),
+        Some("editor") if graph_hidden(app) => show("graph", "view.graph_panel"),
         Some("editor") if app.ui.editor_tab != "graph" => show("graph", "view.graph"),
         // a node outside the visible part of the graph
         Some("editor") => keymap
@@ -609,6 +614,47 @@ fn missing_hint(
         _ => None,
     };
     Some(hint.unwrap_or_else(|| "It is not on the screen now.".into()))
+}
+
+/// The ports a step asks for: the port of its target and both ends of every wire it waits for
+/// (on the first node of each type). The graph shows them on folded cards.
+fn step_ports(app: &AppState, step: &Step) -> Vec<(NodeId, String)> {
+    let first = |type_id: &str| {
+        app.doc
+            .project
+            .graph
+            .nodes
+            .iter()
+            .find(|(_, n)| n.type_id == type_id)
+            .map(|(id, _)| *id)
+    };
+    let mut out = Vec::new();
+    if let Some(t @ LessonTarget::NodeType { port: Some(p), .. }) = &step.target
+        && let Some(id) = target_node(app, t)
+    {
+        out.push((id, p.clone()));
+    }
+    for c in step.done_when.walk() {
+        if let Condition::EdgeAdded { from, to } = c {
+            if let Some(id) = first(&from.type_id) {
+                out.push((id, format!("out:{}", from.port)));
+            }
+            if let Some(id) = first(&to.type_id) {
+                out.push((id, format!("in:{}", to.port)));
+            }
+        }
+    }
+    out
+}
+
+/// The graph panel is hidden, or the viewport is maximized over it.
+fn graph_hidden(app: &AppState) -> bool {
+    use terrane_app_core::layout::Maximized;
+    match app.ui.layout.maximized {
+        Some(Maximized::Graph) => false,
+        Some(Maximized::Viewport) => true,
+        None => !app.ui.layout.graph_visible,
+    }
 }
 
 /// The 2 px accent outline 3 px outside the target, and the arrow from the card.
@@ -808,6 +854,39 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h))
+    }
+
+    #[test]
+    fn a_step_names_its_target_port_and_both_ends_of_its_wires() {
+        let mut reg = terrane_core::registry::Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let mut app = AppState::new(Arc::new(reg));
+        let g = &mut app.doc.project.graph;
+        let water = g.add_node(terrane_core::graph::NodeDoc::new("water.water_bodies"));
+        let tint = g.add_node(terrane_core::graph::NodeDoc::new("color.water_tint"));
+        let step: Step = serde_json::from_value(json!({
+            "id": "water-depth", "title": "T", "body": ["B."],
+            "target": {"node_type": "water.water_bodies", "port": "out:water_depth"},
+            "look_for": "Water depth.",
+            "done_when": {"kind": "all", "of": [
+                {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_depth"},
+                 "to": {"type": "color.water_tint", "port": "water_depth"}},
+                {"kind": "edge_added", "from": {"type": "water.water_bodies", "port": "water_type"},
+                 "to": {"type": "color.water_tint", "port": "water_type"}}]}
+        }))
+        .expect("step");
+        let ports = step_ports(&app, &step);
+        for want in [
+            (water, "out:water_depth"),
+            (tint, "in:water_depth"),
+            (water, "out:water_type"),
+            (tint, "in:water_type"),
+        ] {
+            assert!(
+                ports.contains(&(want.0, want.1.to_string())),
+                "{want:?} in {ports:?}"
+            );
+        }
     }
 
     #[test]
