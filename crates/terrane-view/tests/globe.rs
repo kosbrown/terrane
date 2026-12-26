@@ -509,7 +509,7 @@ fn picking_the_view_centre_finds_the_camera_point() {
 /// background and the globe 3 pixels further in (partly covered), not be the globe colour
 /// already (a hard step of the staircase). Rays whose globe colour is near the background (the
 /// night side) are left out; the second value is how many rays were measured.
-fn soft_outline_share(px: &[u8]) -> (f64, usize) {
+fn soft_outline_share(px: &[u8]) -> (f64, usize, Vec<f64>) {
     let bg = background(px);
     // In linear light (the target stores sRGB): coverage blends light.
     let lin = |v: u8| {
@@ -526,6 +526,7 @@ fn soft_outline_share(px: &[u8]) -> (f64, usize) {
     let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
     let at = |p: DVec2| pixel(px, p.x.floor() as u32, p.y.floor() as u32);
     let (mut soft, mut measured) = (0, 0);
+    let mut radii = Vec::new();
     for i in 0..720 {
         let a = f64::from(i) / 720.0 * TAU;
         let d = DVec2::new(a.cos(), a.sin());
@@ -551,6 +552,7 @@ fn soft_outline_share(px: &[u8]) -> (f64, usize) {
         if t <= 4.0 {
             continue;
         }
+        radii.push(t);
         let first = at(centre + d * t);
         let inside = at(centre + d * (t - 3.0));
         let contrast = dist(inside, bg);
@@ -562,7 +564,7 @@ fn soft_outline_share(px: &[u8]) -> (f64, usize) {
             soft += 1;
         }
     }
-    (f64::from(soft) / measured.max(1) as f64, measured)
+    (f64::from(soft) / measured.max(1) as f64, measured, radii)
 }
 
 /// The outline of the globe is anti-aliased without multisampling (the software adapter): the
@@ -595,7 +597,14 @@ fn the_outline_is_smooth_without_multisampling() {
         ),
     ] {
         let px = render_globe_with(&g, &mut r, &cam, &s, name);
-        let (share, measured) = soft_outline_share(&px);
+        // Without relief the outline is the sea sphere, a circle of a known size.
+        let expected_radius = s
+            .globe
+            .as_ref()
+            .and_then(|gl| gl.relief)
+            .is_none()
+            .then(|| outline(&r, &cam).1);
+        let (share, measured, radii) = soft_outline_share(&px);
         println!(
             "{name}: {:.0} % of {measured} outline rays are soft",
             share * 100.0
@@ -608,6 +617,32 @@ fn the_outline_is_smooth_without_multisampling() {
             share >= 0.8,
             "{name}: {:.0} % of the outline is soft",
             share * 100.0
+        );
+        // The disc keeps its size and shape: no halo outside it, no shrunken globe.
+        let min = radii.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = radii.iter().copied().fold(0.0, f64::max);
+        let mean = radii.iter().sum::<f64>() / radii.len() as f64;
+        println!("{name}: outline radius {min:.2} .. {max:.2} px, mean {mean:.2} px");
+        if let Some(expected) = expected_radius {
+            assert!(
+                (mean - expected).abs() <= 1.5,
+                "{name}: outline radius {mean:.2} px, expected {expected:.2} px"
+            );
+            assert!(
+                max - min <= 3.0,
+                "{name}: the outline is not round ({min:.2} .. {max:.2} px)"
+            );
+        }
+        // No background shows through inside the disc, and the target stays opaque.
+        let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+        let hole_count = holes(&px, centre, (min - 3.0) / DISC_FRACTION);
+        assert_eq!(
+            hole_count, 0,
+            "{name}: {hole_count} background pixels inside the globe"
+        );
+        assert!(
+            px.chunks_exact(4).all(|p| p[3] == 255),
+            "{name}: pixels that are not opaque"
         );
     }
 }
