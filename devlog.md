@@ -161,6 +161,11 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-26
+
+- **01:25** `2c442b5` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
+  - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
+
 ### 2026-12-25
 
 - **22:48** `57d3b58` Names: card and graph header words of the workspace layout (proposed) (2 files)
