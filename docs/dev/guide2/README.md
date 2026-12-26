@@ -44,7 +44,7 @@ text uses ASD-STE100 Simplified Technical English.
   cannot drag a wire, for example with the keyboard only.
 - **Graph hints:** Open the Help menu. Click Graph hints to turn the hints on or off.
 - **Node guide:** Open the Help menu. Click Node guide. Or select a node and press F1. Or
-  click "?" in the Node tab of the inspector.
+  click "Open in Node Guide" in the Node tab of the inspector.
 - **Explainer:** Open `how-nodes-work.html` in a web browser.
 
 ## Names that wait for approval

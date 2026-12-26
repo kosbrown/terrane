@@ -104,6 +104,8 @@ fn connecting_a_mask_to_a_color_input_inserts_the_convert_node_with_its_adapter_
 
 #[test]
 fn a_cycle_is_refused_with_the_stated_message() {
+    // the mask input of node 0 is folded: the drag holds the wire over the card, which opens,
+    // and goes on to the port
     let d = tempfile::tempdir().unwrap();
     let ctx = Context::default();
     let mut c = doc_core(d.path(), &ctx, |g| {
@@ -334,6 +336,9 @@ fn grid(g: &mut GraphDoc, n: usize, rows: usize) {
     }
 }
 
+/// Height of the Graph / Stack tab strip at the top of the editor pane (at most).
+const EDITOR_TABS_H: f32 = 48.0;
+
 /// View `node`, put the pointer over the graph and press F (frame all).
 fn view_and_frame_all(ctx: &Context, c: &mut AppCore, out: &Path, node: u64) {
     c.app_mut().viewed = Some(PortRef::new(NodeId(node), "height"));
@@ -383,14 +388,23 @@ fn check_frame_all(n: usize, rows: usize, viewed: u64) -> serde_json::Value {
     let whole: Vec<u64> = hit
         .by_role(terrane_ui_kit::hit::HitRole::Node)
         .into_iter()
+        // a card cut by an edge of the canvas is not whole: its entry is clipped to the
+        // canvas (below the tab strip, inside the pane's left, right and bottom edges)
         .filter(|e| pane.contains_rect(e.rect) && e.rect.width() > 40.0)
+        .filter(|e| {
+            e.rect.top() > pane.top() + EDITOR_TABS_H
+                && e.rect.left() > pane.left() + 2.0
+                && e.rect.right() < pane.right() - 2.0
+                && e.rect.bottom() < pane.bottom() - 2.0
+        })
         .filter_map(|e| e.node)
         .collect();
     assert!(!whole.is_empty());
     for id in &whole {
         assert!(
             titles.contains(id),
-            "{n} nodes: no title entry for node {id}"
+            "{n} nodes: no title entry for node {id}: {:?} in {pane:?}",
+            hit.node(*id).map(|e| e.rect)
         );
     }
     assert_eq!(p["titles"].as_u64().expect("titles") as usize, titles.len());
@@ -554,5 +568,255 @@ fn a_double_click_right_after_one_on_another_card_views_that_card() {
         c.app().viewed.as_ref().map(|p| p.node),
         Some(NodeId(1)),
         "the second card is viewed"
+    );
+}
+
+/// L5: a node added with quick add starts with its preview on in the same undo step; its card
+/// shows the picture under the header, then the shown ports, the folded row and the footer.
+#[test]
+fn a_new_card_has_its_preview_on_top_and_folds_its_optional_ports() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        add(g, "t.source", [0.0, 0.0]);
+    });
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.7, 0.5]}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"type": "chain"}
+{"wait": {"frames": 1}}
+{"key": "Enter"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/panels/graph/card_previews/nodes/1/mode", "eq": "Hillshade"}, {"state": "/panels/graph/open", "eq": []}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/panels/graph/card_previews/nodes", "eq": {}}]}}
+{"key": "Ctrl+Shift+Z"}
+{"wait": {"frames": 2}}
+"#,
+    );
+    let reg = HitRegistry::frame(&ctx);
+    let card = reg.node(1).expect("the new card").rect;
+    let title = reg
+        .all_by_label("Chain")
+        .into_iter()
+        .find(|e| e.node == Some(1) && e.role == terrane_ui_kit::hit::HitRole::Label)
+        .expect("title")
+        .rect;
+    let input = reg.port(1, "in:height").expect("wired input").rect.center();
+    let output = reg
+        .port(1, "out:height")
+        .expect("first output")
+        .rect
+        .center();
+    assert!(
+        reg.port(1, "in:fx.mask").is_none(),
+        "the optional mask is folded"
+    );
+    let fold = reg.by_label("+1 input").expect("the folded row");
+    assert_eq!(fold.role, terrane_ui_kit::hit::HitRole::Disclosure);
+    assert_eq!(fold.node, Some(1));
+    // top to bottom: title, picture (92 pt at this zoom and more), ports, folded row, footer
+    let zoom = state_json(&mut c, false)["panels"]["graph"]["zoom"]
+        .as_f64()
+        .expect("zoom percent") as f32
+        / 100.0;
+    assert!(title.bottom() <= card.top() + 24.0 * zoom + 0.5);
+    assert!(
+        input.y >= card.top() + (24.0 + 92.0) * zoom,
+        "ports under the picture"
+    );
+    assert!(
+        (input.y - output.y).abs() < 0.5,
+        "one row: input left, output right"
+    );
+    assert!(fold.rect.top() >= input.y && fold.rect.bottom() <= card.bottom() - 18.0 * zoom + 0.5);
+}
+
+/// L5: a click on the folded row shows every port; a wire held over a folded card opens it
+/// while the wire is there.
+#[test]
+fn the_folded_row_and_a_held_wire_open_a_card() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        add(g, "t.mask", [0.0, 0.0]);
+        add(g, "t.chain", [320.0, 0.0]);
+        add(g, "t.chain", [320.0, 240.0]);
+    });
+    assert!(HitRegistry::frame(&ctx).port(1, "in:fx.mask").is_none());
+    // hold a wire from the mask over the chain card
+    let from = port_pos(&ctx, 0, "out:mask");
+    let over = HitRegistry::frame(&ctx)
+        .node(1)
+        .expect("card")
+        .rect
+        .center();
+    let mut press = window();
+    press
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(from[0], from[1])));
+    frame(&ctx, &mut c, press);
+    let mut down = window();
+    down.events.push(egui::Event::PointerButton {
+        pos: egui::pos2(from[0], from[1]),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    frame(&ctx, &mut c, down);
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        let p = egui::pos2(from[0], from[1]) + (over - egui::pos2(from[0], from[1])) * t;
+        let mut mv = window();
+        mv.events.push(egui::Event::PointerMoved(p));
+        frame(&ctx, &mut c, mv);
+    }
+    frame(&ctx, &mut c, window());
+    let mask_in = HitRegistry::frame(&ctx)
+        .port(1, "in:fx.mask")
+        .expect("the held wire opened the card")
+        .rect
+        .center();
+    // drop it on the mask input
+    let mut mv = window();
+    mv.events.push(egui::Event::PointerMoved(mask_in));
+    frame(&ctx, &mut c, mv);
+    let mut up = window();
+    up.events.push(egui::Event::PointerButton {
+        pos: mask_in,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    frame(&ctx, &mut c, up);
+    frame(&ctx, &mut c, window());
+    let g = &c.app().doc.project.graph;
+    assert_eq!(g.edges.len(), 1, "the wire is on the mask input");
+    assert_eq!(g.edges[0].to.port, "fx.mask");
+    // wired now, so it stays shown; the card has nothing left to fold
+    assert!(HitRegistry::frame(&ctx).port(1, "in:fx.mask").is_some());
+    let reg = HitRegistry::frame(&ctx);
+    assert_eq!(
+        reg.all_by_label("+1 input")
+            .iter()
+            .filter_map(|e| e.node)
+            .collect::<Vec<_>>(),
+        vec![2],
+        "only the other chain card folds a port now"
+    );
+    // a click on the folded row opens the card, a second click folds it again
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "+1 input", "role": "disclosure"}}
+{"wait": {"frames": 1}}
+{"assert": {"all": [{"state": "/panels/graph/open", "eq": [2]}, {"state": "/selection/nodes", "eq": [2]}]}}
+{"wait": {"until": {"target": {"node": 2, "port": "in:fx.mask"}}}, "timeout": 2}
+{"click": {"label": "+1 input", "role": "disclosure"}}
+{"wait": {"frames": 1}}
+{"assert": {"state": "/panels/graph/open", "eq": []}}
+"#,
+    );
+}
+
+/// L6: the header buttons in Tab order, with their states, and the mini map they turn on.
+#[test]
+fn the_graph_header_has_its_buttons_and_turns_the_mini_map_on() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        let a = add(g, "t.source", [0.0, 0.0]);
+        let b = add(g, "t.chain", [320.0, 0.0]);
+        wire(g, a, "height", b, "height");
+    });
+    let reg = HitRegistry::frame(&ctx);
+    let editor = reg.pane("editor").expect("editor").rect;
+    let mut xs = Vec::new();
+    for label in ["Tidy layout", "Frame All", "Mini map", "Maximize graph"] {
+        let e = reg
+            .all_by_label(label)
+            .into_iter()
+            .find(|e| e.role != terrane_ui_kit::hit::HitRole::MenuItem && e.rect.width() <= 40.0)
+            .unwrap_or_else(|| panic!("{label} button"));
+        assert!(e.rect.height() >= 28.0 && e.rect.width() >= 32.0, "{label}");
+        assert!(
+            e.rect.top() >= editor.top() && e.rect.bottom() <= editor.top() + 36.0,
+            "{label} is in the header: {:?} {editor:?}",
+            e.rect
+        );
+        xs.push(e.rect.left());
+    }
+    assert!(
+        xs.windows(2).all(|w| w[0] < w[1]),
+        "Tab order left to right: {xs:?}"
+    );
+    assert!(
+        reg.by_label("Mini map")
+            .is_some_and(|e| e.selected == Some(false))
+    );
+    assert_eq!(
+        state_json(&mut c, false)["panels"]["graph"]["minimap"],
+        json!(false)
+    );
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "Mini map", "role": "toggle"}}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/panels/graph/minimap", "eq": true}, {"state": "/ui/layout/minimap", "eq": true}]}}
+{"click": {"label": "Mini map", "role": "thumbnail"}}
+{"wait": {"frames": 1}}
+{"key": "Ctrl+Alt+M"}
+{"wait": {"frames": 2}}
+{"assert": {"state": "/panels/graph/minimap", "eq": false}}
+"#,
+    );
+    let reg = HitRegistry::frame(&ctx);
+    assert!(
+        reg.by_label("Mini map")
+            .is_some_and(|e| e.role == terrane_ui_kit::hit::HitRole::Toggle)
+    );
+}
+
+/// L5: more than 40 nodes: a new node starts without a preview and the status bar says why.
+#[test]
+fn above_forty_nodes_a_new_node_has_no_preview_and_the_status_bar_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = doc_core(d.path(), &ctx, |g| {
+        for i in 0..40 {
+            add(
+                g,
+                "t.source",
+                [(i % 8) as f32 * 200.0, (i / 8) as f32 * 120.0],
+            );
+        }
+    });
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.5, 0.95]}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"type": "chain"}
+{"wait": {"frames": 1}}
+{"key": "Enter"}
+{"wait": {"frames": 2}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 41}, {"state": "/panels/graph/card_previews/nodes", "eq": {}}]}}
+"#,
+    );
+    let pass = ctx.cumulative_pass_nr();
+    let notices = c.extensions().get_or_default::<StatusNotices>().clone();
+    assert_eq!(
+        notices.live(pass),
+        vec![(
+            terrane_panel_graph::canvas::PANEL_ID,
+            terrane_app_core::new_node_previews::LIMIT_NOTICE
+        )]
     );
 }

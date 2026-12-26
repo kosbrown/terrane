@@ -1,7 +1,7 @@
 //! The Help menu's windows (plan 4): the **Node guide** (Help > Node guide, F1 on a selected
-//! node, and the "?" buttons of the inspector and the Nodes tab) and **About Terrane** (version
-//! and the licences of the bundled fonts and icons). Help > Keyboard shortcuts opens Settings on
-//! its Shortcuts page.
+//! node, and the links "Open in Node Guide" of the inspector and the Nodes tab) and **About
+//! Terrane** (version and the licences of the bundled fonts and icons). Help > Keyboard shortcuts
+//! opens Settings on its Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
 //! every registered node under the headings of the Nodes tab and one page per node: what it does, the nodes it usually

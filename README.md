@@ -344,6 +344,17 @@ PR #22 (2026-12-25). The owner approved their names on 2026-12-25. Details:
 | Water Flow | Node (water): shallow water with virtual pipes (rain, sea, open edges). | Built |
 | Live link to Blender | File > **Live link to Blender...**: a watched folder or a local socket (127.0.0.1 or a Unix socket, with a token); add-on in `tools/blender-addon`. | Built |
 
+### Workspace layout
+
+The owner approved a new work layout on 2026-12-24. Details, a before and after sheet and a
+video: [`docs/dev/layout`](docs/dev/layout/README.md).
+
+| Feature | Where | State |
+|---|---|---|
+| Work layout | The 3D view on top, the node graph below, the node library at the left, the properties at the right. Drag the panel edges and the splitter; Ctrl+Alt+S collapses the library to a rail; Ctrl+Alt+I, Ctrl+Alt+G hide the properties and the graph; Ctrl+Alt+V, Ctrl+Alt+E maximize the 3D view or the graph; Ctrl+Alt+0 resets the layout. Terrane saves the layout. | Built |
+| Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
+| Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
+
 ## Troubleshooting
 
 | Problem | What to do |

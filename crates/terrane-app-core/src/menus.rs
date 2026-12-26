@@ -15,6 +15,7 @@ use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 use crate::action::{Action, Menu, ViewLayer, info};
 use crate::dispatch::{answer_confirm, is_enabled};
 use crate::keymap::Keymap;
+use crate::layout::Maximized;
 use crate::panel::{AppCtx, Panel, PanelId, Slot};
 use crate::state::AppState;
 
@@ -68,6 +69,11 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
         &[
             "view.sidebar",
             "view.inspector",
+            "view.graph_panel",
+            "view.maximize_viewport",
+            "view.maximize_graph",
+            "view.minimap",
+            "view.reset_layout",
             "-",
             "view.graph",
             "view.stack",
@@ -196,6 +202,14 @@ pub fn checked(state: &AppState, id: &str) -> Option<bool> {
     Some(match id {
         "view.sidebar" => u.sidebar_visible,
         "view.inspector" => u.inspector_visible,
+        "view.graph_panel" => match u.layout.maximized {
+            Some(Maximized::Graph) => true,
+            Some(Maximized::Viewport) => false,
+            None => u.layout.graph_visible,
+        },
+        "view.maximize_viewport" => u.layout.maximized == Some(Maximized::Viewport),
+        "view.maximize_graph" => u.layout.maximized == Some(Maximized::Graph),
+        "view.minimap" => u.layout.minimap,
         "view.graph" => u.editor_tab == "graph",
         "view.stack" => u.editor_tab == "stack",
         "tool.navigate" => u.tool == crate::action::Tool::Navigate,
@@ -320,6 +334,7 @@ impl Panel for MenuBarPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         let model = menu_model(cx.app, &self.keymap);
         let mut chosen: Option<Action> = None;
+        let mut menus_right = ui.max_rect().left();
         egui::MenuBar::new().ui(ui, |ui| {
             for (menu, entries) in &model {
                 let r = ui.menu_button(TextRole::Label.rich(menu.title()), |ui| {
@@ -355,13 +370,52 @@ impl Panel for MenuBarPanel {
                         }
                     }
                 });
-                r.response.hit(ui, menu.title(), HitRole::MenuButton);
+                let r = r.response.hit(ui, menu.title(), HitRole::MenuButton);
+                menus_right = r.rect.right();
             }
         });
+        document_name(ui, menus_right, cx.app);
         if let Some(a) = chosen {
             cx.app.queue(a);
         }
     }
+}
+
+/// The document name centred in the menu bar, with the dot of unsaved changes as in the
+/// window title ("\u{2022} alpine-valley"). AccessKit reads "alpine-valley, unsaved changes".
+/// It is left out when the window is too narrow for it next to the menus.
+fn document_name(ui: &mut Ui, menus_right: f32, state: &AppState) {
+    let name = state.doc.project.name.clone();
+    let dirty = state.doc.is_dirty();
+    let text = if dirty {
+        format!("\u{2022} {name}")
+    } else {
+        name.clone()
+    };
+    let t = terrane_ui_kit::theme::tokens(ui.ctx());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text, TextRole::Label.font(), t.text_secondary);
+    let bar = ui.max_rect();
+    let rect = egui::Rect::from_center_size(bar.center(), galley.size());
+    if rect.left() < menus_right + 16.0 {
+        return;
+    }
+    ui.painter().galley(rect.min, galley, t.text_secondary);
+    let r = ui.interact(
+        rect,
+        ui.scope_id().with("document-name"),
+        egui::Sense::hover(),
+    );
+    let spoken = if dirty {
+        format!("{name}, unsaved changes")
+    } else {
+        name
+    };
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+    // egui puts the text of a label in its value; the name makes it the node's label too
+    ui.ctx()
+        .accesskit_node_builder(r.id, |n| n.set_label(spoken.clone()));
 }
 
 /// Window-level overlays of A1: the confirmation sheet and the command palette.
@@ -427,6 +481,30 @@ mod tests {
         assert!(!undo.enabled);
         assert_eq!(undo.shortcut.as_deref(), Some("Ctrl+Z"));
         assert_eq!(find(&m, "view.sidebar").checked, Some(true));
+        // the panel items of the work layout, with their keys and check marks
+        for (id, key, on) in [
+            ("view.graph_panel", "Ctrl+Alt+G", true),
+            ("view.maximize_viewport", "Ctrl+Alt+V", false),
+            ("view.maximize_graph", "Ctrl+Alt+E", false),
+            ("view.minimap", "Ctrl+Alt+M", false),
+        ] {
+            let i = find(&m, id);
+            assert_eq!(
+                (i.shortcut.as_deref(), i.checked),
+                (Some(key), Some(on)),
+                "{id}"
+            );
+        }
+        assert_eq!(find(&m, "view.reset_layout").checked, None);
+        let mut max = AppState::default();
+        max.ui.layout.toggle_maximized(Maximized::Graph);
+        max.ui.layout.graph_visible = false;
+        let mm = menu_model(&max, &k);
+        assert_eq!(find(&mm, "view.maximize_graph").checked, Some(true));
+        assert_eq!(find(&mm, "view.graph_panel").checked, Some(true));
+        max.ui.layout.toggle_maximized(Maximized::Viewport);
+        let mm = menu_model(&max, &k);
+        assert_eq!(find(&mm, "view.graph_panel").checked, Some(false));
         assert_eq!(find(&m, "help.graph_hints").checked, Some(true));
         st.prefs.ui.graph_hints = false;
         assert_eq!(

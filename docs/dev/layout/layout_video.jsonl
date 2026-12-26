@@ -1,0 +1,55 @@
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 20}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"action": "graph.select", "args": {"nodes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}}
+{"click": {"node": 0}, "button": "secondary"}
+{"wait": {"until": {"label": "Card preview", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Card preview", "role": "menu_item"}}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "The work layout: 3D view on top, node graph below, library at the left, properties at the right", "seconds": 3}
+{"wait": {"seconds": 3}}
+{"key": "Ctrl+Alt+S"}
+{"wait": {"until": {"state": "/ui/layout/library", "eq": "rail"}}, "timeout": 5}
+{"caption": "Ctrl+Alt+S: the library goes to a rail", "seconds": 1.6}
+{"wait": {"seconds": 1.6}}
+{"click": {"label": "Nodes", "role": "button"}}
+{"wait": {"until": {"state": "/ui/layout/library", "eq": "open"}}, "timeout": 5}
+{"caption": "A rail button opens the library on its tab", "seconds": 1.2}
+{"wait": {"seconds": 1.2}}
+{"key": "Ctrl+Alt+I"}
+{"caption": "Ctrl+Alt+I hides the properties", "seconds": 1.2}
+{"wait": {"seconds": 1.2}}
+{"key": "Ctrl+Alt+G"}
+{"caption": "Ctrl+Alt+G hides the graph", "seconds": 1.2}
+{"wait": {"seconds": 1.2}}
+{"key": "Ctrl+Alt+G"}
+{"key": "Ctrl+Alt+I"}
+{"wait": {"frames": 3}}
+{"key": "Ctrl+Alt+V"}
+{"wait": {"until": {"state": "/ui/layout/maximized", "eq": "viewport"}}, "timeout": 5}
+{"caption": "Ctrl+Alt+V maximizes the 3D view; press it again to restore", "seconds": 1.8}
+{"wait": {"seconds": 1.8}}
+{"key": "Ctrl+Alt+V"}
+{"key": "Ctrl+Alt+E"}
+{"wait": {"until": {"state": "/ui/layout/maximized", "eq": "graph"}}, "timeout": 5}
+{"caption": "Ctrl+Alt+E maximizes the graph", "seconds": 1.8}
+{"wait": {"seconds": 1.8}}
+{"key": "Ctrl+Alt+E"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Sun", "pane": "viewport"}}
+{"wait": {"until": {"label": "Sun azimuth"}}, "timeout": 5}
+{"caption": "The viewport toolbar: the Sun menu", "seconds": 1.8}
+{"wait": {"seconds": 1.8}}
+{"key": "Escape"}
+{"click": {"label": "Lit", "pane": "viewport"}}
+{"wait": {"until": {"label": "Display mode"}}, "timeout": 5}
+{"caption": "The display mode menu", "seconds": 1.6}
+{"wait": {"seconds": 1.6}}
+{"key": "Escape"}
+{"click": {"node": 3}}
+{"wait": {"until": {"state": "/selection/primary", "eq": 3}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"caption": "Select a node: the properties show its name, state, tags and help", "seconds": 2.6}
+{"wait": {"seconds": 2.6}}
