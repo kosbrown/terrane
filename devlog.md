@@ -161,6 +161,10 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-26
+
+- **07:22** `e16cce8` Names: map style guide tips, menu help texts and graph notes (approved) (1 files)
+
 ### 2026-12-25
 
 - **21:07** `ec21344` Merge origin/main into the map styles branch (13 files)
