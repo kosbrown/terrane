@@ -136,6 +136,50 @@ fn f1_in_the_search_field_opens_the_guide_of_the_highlighted_node() {
 }
 
 #[test]
+fn f1_in_the_search_field_wins_over_the_selected_graph_node() {
+    // F1 is a global key: the keymap asks for the guide of the selected graph node
+    // (`graph.help`) in the same frame. The Node guide shows the last request, so the request of
+    // the library must come after it.
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = ready(&ctx, d.path());
+    assert!(terrane_panel_sidebar::nodes_tab::insert(
+        c.app_mut(),
+        "trial.noise",
+        None
+    ));
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    let id = *c
+        .app()
+        .doc
+        .project
+        .graph
+        .nodes
+        .keys()
+        .next()
+        .expect("a node");
+    c.app_mut().queue(Action::Select(vec![id]));
+    c.app_mut().queue(Action::LibrarySearch);
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    let mut raw = window();
+    raw.events.push(Event::Text("trial blur".into()));
+    frame(&ctx, &mut c, raw);
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    press(&ctx, &mut c, Key::F1);
+    let asked = ran(&c);
+    let last = |id: &str| asked.iter().rposition(|a| *a == id);
+    let library = last("help.node_reference").expect("the library asked for the guide");
+    let graph = last("graph.help").expect("F1 is global: the keymap asked too");
+    assert!(graph < library, "{asked:?}");
+}
+
+#[test]
 fn rows_are_28_points_and_name_their_pack_or_say_in_graph() {
     let d = tempfile::tempdir().unwrap();
     let ctx = Context::default();
