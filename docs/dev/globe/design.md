@@ -266,7 +266,7 @@ part of this work.
    `shade_sun` (same value).
 2. A new test records the flat renders by hash: `flat_renders_are_bit_equal` renders every V1 and
    V2 golden scene and compares the SHA-256 of the RGBA readback with
-   `tests/golden/flat-hashes.json`, written once on 995faad (before any change) by the same test
+   `crates/terrane-view/tests/golden/flat-hashes.txt`, written once on 995faad (before any change) by the same test
    with `TERRANE_BLESS=1`. The goldens allow a difference of 2 per channel; this test allows
    none. Like the goldens, it is skipped (printed) on another driver.
 3. A second test renders the flat scenes with non-zero `globe_map` values and the flag off: the
@@ -602,7 +602,7 @@ corner pixels background).
 
 | Step | Commit | Checks |
 |---|---|---|
-| G0 | record `flat-hashes.json` on 995faad (test + hashes only) | the new test passes |
+| G0 | record `flat-hashes.txt` on 995faad (test + hashes only) | the new test passes |
 | G1 | `globe.rs`: `GlobeMap`, frame, relief, pole heights, `GlobeCamera`, `ViewParams::from_basis` + unit tests | headless tests |
 | G2 | uniform + `globe.wgsl` + the four leaf branches + `shade_sun`; flag always 0 | flat hashes bit-equal (decide plan B here) |
 | G3 | `MeshDomain::Globe`: bounds, horizon, wrapped neighbours, selection + unit tests | cdlod tests, flat selection tests unchanged |

@@ -71,11 +71,11 @@ These names are in `docs/names.md`, row "Globe view (new)". The owner approved t
 
 | Where | Name |
 |---|---|
-| View menu item, viewport header chip, View tab section and switch | Globe |
+| View menu item, viewport toolbar button, View tab section and switch | Globe |
 | Action id, shortcut | `view.globe`, Alt+G |
 | Command palette text | Wrap the terrain onto a globe. |
 | View tab slider (Auto is reused) | Relief |
-| Hint chip | Best with a 2:1 planet map |
+| Hint in the viewport toolbar | Best with a 2:1 planet map |
 | Disabled and toast texts | Globe: not in the Flat 2D display mode. / <Tool>: not in the Globe view. / Relief: set by Auto. |
 | Caption under Shadows | Not in the Globe view. |
 | Gesture hints | Drag to turn the globe · Scroll to zoom · Double-click to go to a point |
