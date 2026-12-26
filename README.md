@@ -372,8 +372,8 @@ Known issues of M3 are in section 10 of the [M3 report](docs/dev/m3-report.md); 
 M4 are in section 13 of the [M4 report](docs/dev/m4-report.md). The last check of M4
 (2026-12-24): 3523 tests passed, 0 failed, 46 ignored; every UI script passes, the three 8K
 scripts included. Open items and known issues of M5 are in section 13 of the
-[M5 report](docs/dev/m5-report.md): the owner decides the licence of the Blender add-on (the GPU
-test `stream_mask_gpu`, open at the M5 merge, passes again). The plan with the state of every work
+[M5 report](docs/dev/m5-report.md). The Blender add-on is under GPL-3.0-or-later (decided
+2026-12-25), and the GPU test `stream_mask_gpu`, open at the M5 merge, passes again. The plan with the state of every work
 package: [`docs/PLAN.md`](docs/PLAN.md), [`docs/plan.html`](docs/plan.html). All node names are
 approved ([`docs/names.md`](docs/names.md)). All ideas from other tools are written from published
 papers only (clean room).
@@ -469,3 +469,8 @@ Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and
 Terrane is proprietary software: all rights reserved ([`LICENSE`](LICENSE)). It is not published to
 crates.io. It includes open-source components under their own licences, listed in
 [`THIRD-PARTY.md`](THIRD-PARTY.md); the package carries their licence texts in `licenses/`.
+
+The Blender add-on in [`tools/blender-addon`](tools/blender-addon) is the one exception: it is
+free software under `GPL-3.0-or-later` ([`tools/blender-addon/LICENSE`](tools/blender-addon/LICENSE)).
+The package carries it as `share/terrane/blender/terrane_live_link-<version>.zip`, with its
+licence text in `licenses/`.

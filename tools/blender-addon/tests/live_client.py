@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Terrane authors
+
 """Connect to a running Terrane live link with the add-on's own client and print the
 first frame header as JSON (no Blender needed). Used by the Rust test
 `live_link::tests::the_addon_client_reads_the_app_socket` and by hand.

@@ -84,7 +84,7 @@
 <div class="page">
 <header class="top"><h1>Terrane M5 report: end phase, climate pack and GPU second set</h1><p class="dim">Terrane · milestone M5 · final check 2026-12-25 · <a href="m5-report.md">Markdown version</a></p></header>
 <nav class="toc"><a href="#1-result-in-one-paragraph">1. Result in one paragraph</a><a href="#2-what-m5-contains-per-package">2. What M5 contains, per package</a><a href="#3-measured-numbers-time-memory">3. Measured numbers: time, memory</a><a href="#4-climate-comparison-with-the-javascript-model">4. Climate: comparison with the JavaScript model</a><a href="#5-gpu-parity-on-lavapipe-and-what-to-run-on-the-real-gpu">5. GPU: parity on lavapipe and what to run on the real GPU</a><a href="#6-release-package">6. Release package</a><a href="#7-templates-examples-and-docs">7. Templates, examples and docs</a><a href="#8-test-results">8. Test results</a><a href="#9-names-to-approve">9. Names (approved)</a><a href="#10-re-blessed-goldens">10. Re-blessed goldens</a><a href="#11-screenshots">11. Screenshots</a><a href="#12-images-of-the-packages">12. Images of the packages</a><a href="#13-open-items-and-known-issues">13. Open items and known issues</a><a href="#14-what-is-next">14. What is next</a><a href="#15-commands">15. Commands</a></nav>
-<div class="hero"><div class="banner"><p><strong>Status: M5 is merged into <code>main</code> by PR #22 (2026-12-25).</strong> All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5) and decides the licence of the Blender add-on. The GPU test <code>stream_mask_gpu</code> failed at the merge; it is fixed after M5 (section 13).</p></div>
+<div class="hero"><div class="banner"><p><strong>Status: M5 is merged into <code>main</code> by PR #22 (2026-12-25).</strong> All eleven packages are built. The owner approved the four M5 name rows on 2026-12-25 (section 9). Open: the owner runs the GPU benchmark on the real cards (section 5). The owner decided the licence of the Blender add-on on 2026-12-25: GPL-3.0-or-later (section 9). The GPU test <code>stream_mask_gpu</code> failed at the merge; it is fixed after M5 (section 13).</p></div>
 <p>Date: 2026-12-24 and 25. Branch <code>claude/m5-build</code> (starts from <code>main</code> after the M4 merge,
 <code>9d4b754</code>; 40 commits on top of it with this report). Machine: 4 cores, 15 GB RAM, no
 GPU. Software Vulkan: lavapipe for compute, llvmpipe for the window. Xvfb for every window.
@@ -962,9 +962,10 @@ HL26, HL27, HL29 and HL30 (for example Patch Size, Smooth Joins, Block size, Det
 Duration, Roughness) are plain words and not name-gated, as for every other node; the user may
 want to look at them. M5 adds no new CLI command or flag name. GP7, GP8, N21a and N21c add no
 user-visible name.</p>
-<p><strong>Licence question for the user (HL31):</strong> the Blender add-on carries no licence text. Blender's
-Python API is GPL; a distributed add-on is usually expected to be GPL-compatible, while Terrane
-is all rights reserved. The user decides the add-on's licence before it ships.</p></section><section id="10-re-blessed-goldens"><h2>10. Re-blessed goldens</h2><div class="wrap"><table>
+<p><strong>Licence of the Blender add-on (HL31), decided 2026-12-25:</strong> Blender's Python API is
+GPL, and a distributed add-on is expected to be GPL-compatible. The owner chose
+<code>GPL-3.0-or-later</code> for <code>tools/blender-addon</code> only; the Terrane app stays all rights
+reserved. The add-on carries the licence text and SPDX lines, and the release package ships it.</p></section><section id="10-re-blessed-goldens"><h2>10. Re-blessed goldens</h2><div class="wrap"><table>
 <thead>
 <tr>
 <th>Golden</th>
@@ -1157,8 +1158,8 @@ the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climat
 <td>Viewport (V-packages)</td>
 </tr>
 <tr>
-<td>The Blender add-on (<code>tools/blender-addon/</code>) is not in the release archive.</td>
-<td>Not fixed: the user decides the licence first (section 9).</td>
+<td>The Blender add-on (<code>tools/blender-addon/</code>) was not in the release archive.</td>
+<td>Fixed for 1.0.0: the licence is decided (GPL-3.0-or-later, section 9) and <code>cargo xtask package</code> ships the add-on zip.</td>
 <td>HL31, D1</td>
 </tr>
 <tr>
@@ -1179,7 +1180,7 @@ the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climat
 </thead>
 <tbody>
 <tr>
-<td>Decide the licence of the Blender add-on (section 9). The four name rows were approved on 2026-12-25.</td>
+<td>Done 2026-12-25: the licence of the Blender add-on is GPL-3.0-or-later (section 9). The four name rows were approved on 2026-12-25.</td>
 <td>User</td>
 <td>HL31</td>
 </tr>
@@ -1295,7 +1296,7 @@ the app.</p><div class="gallery wide"><figure><a href="m5/m5-final-island-climat
 <p>The known issues of the M4 report (section 13) that M5 did not touch stay open (memory above
 the budget for real chains, no complete 256K build, the 8K budget check, template cards with an
 icon, two "Build cancelled" toasts).</p></section><section id="14-what-is-next"><h2>14. What is next</h2><ol>
-<li>The user decides the licence of the Blender add-on (section 9). The names of section 9 were
+<li>Done: the licence of the Blender add-on is GPL-3.0-or-later (decided 2026-12-25, section 9). The names of section 9 were
    approved on 2026-12-25.</li>
 <li>The user runs <code>terrane gpu bench</code> on the two real cards (section 5) and the manual Blender
    check; the team reads the report and keeps or tunes the six kernels.</li>
