@@ -15,6 +15,9 @@ viewport uses wgpu.
 > Import heightmap and Generate heightmap. The end phase **M5** is built and merged (PR #22,
 > 2026-12-25): a climate pack from the Tempestarium
 > model, six more GPU kernels, four more nodes and a live link to Blender (101 nodes in 21 packs).
+> After M5, **map styles** add one-click map looks (Natural, Old map, Inverse grey), Export color
+> image and two nodes, Relief Shade and Value Lines (103 nodes in 21 packs); see
+> [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md).
 > See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)

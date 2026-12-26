@@ -8,7 +8,8 @@
 //! Light Bake runs through `MemBackend` on 1024 x 1024 pixels of 16 m (a 16 km world at 1024)
 //! with the whole-world context field at 1024, single-threaded and with 4 threads, best of 2.
 //! Camera View's Render action renders a 960 x 540 picture of the same terrain (with the bake of
-//! the whole terrain) and reports the two stages; the peak memory of the process is printed last.
+//! the whole terrain) and reports the two stages; Relief Shade runs on the same pixels with a
+//! colour and an occlusion input; the peak memory of the process is printed last.
 
 #![allow(clippy::unwrap_used)]
 
@@ -22,6 +23,7 @@ use terrane_core::params::{ParamValue, Params};
 use terrane_core::region::Region;
 use terrane_pack_render::camera_view::{CameraView, RENDER};
 use terrane_pack_render::light_bake::LightBake;
+use terrane_pack_render::relief_shade::ReliefShade;
 
 const PX: f64 = 16.0;
 const N: u32 = 1024;
@@ -73,6 +75,28 @@ fn bake_ns_per_px(p: &Params, q: Quality, threads: u32) -> f64 {
     best * 1e9 / (N as f64 * N as f64)
 }
 
+fn relief_shade_ns_per_px(threads: u32) -> f64 {
+    let r = Region::on_grid(PX, 0, 0, N, N);
+    let h = field(r.expand_px(1));
+    let color = Field::filled(FieldKind::Color, r, 0.4);
+    let occlusion = Field::filled(FieldKind::Mask, r, 0.8);
+    let p = Params::defaults(ReliefShade.spec().params);
+    let pool = EvalPool::new("speed", threads, 0).unwrap();
+    let mut best = f64::MAX;
+    for _ in 0..3 {
+        let mut b = MemBackend::new(ReliefShade.spec(), r)
+            .with_params(&p)
+            .unwrap()
+            .input("height", h.clone())
+            .input("color", color.clone())
+            .input("occlusion", occlusion.clone());
+        let t = Instant::now();
+        pool.install(|| b.run(&ReliefShade).unwrap());
+        best = best.min(t.elapsed().as_secs_f64());
+    }
+    best * 1e9 / (N as f64 * N as f64)
+}
+
 #[test]
 #[ignore]
 fn speed_table() {
@@ -101,6 +125,11 @@ fn speed_table() {
         let t4 = bake_ns_per_px(&p, q, 4);
         println!("| {name} | {t1:.0} | {t4:.0} |");
     }
+    println!(
+        "| Relief Shade, colour and occlusion | {:.1} | {:.1} |",
+        relief_shade_ns_per_px(1),
+        relief_shade_ns_per_px(4)
+    );
     render_times();
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let peak = status.lines().find(|l| l.starts_with("VmHWM"));

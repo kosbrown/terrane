@@ -9,6 +9,8 @@
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
 //! - [`import_settings`]: "Import settings" and the "Refine" chips of an Import node (M4).
+//! - [`map_style_section`]: the "Map style" chips (Natural, Old map, Inverse grey) and "Export
+//!   color image..." under Refine, on a colour Output and on the nodes of the applied style.
 //! - [`generated_section`]: the empty state of an Import node without a file ("Choose file...",
 //!   "Generate heightmap") and the "Generated heightmap" section of a generated chain (M4).
 //! - [`param_ui`]: one row per parameter, a widget per `ParamKind`, Reset / Copy value /
@@ -30,7 +32,8 @@
 //! node `import_settings` (`file`, `facts`, `pixel_m`, `world`, `low`, `high`, `follows`,
 //! `eight_bit`, `highlight`) and `refine` (`kind`, `label`, `added`, `node` per chip);
 //! `import_empty` (an Import node without a usable file) and, for a node of a generated chain,
-//! `generated` (`kind`, `seed`, `nodes`) and `refine`.
+//! `generated` (`kind`, `seed`, `nodes`) and `refine`; `map_style` (`applied`, `available`,
+//! `chips` with `kind`, `label`, `applied`) where the Map style section shows.
 
 pub mod adjust_group;
 pub mod convert;
@@ -38,6 +41,7 @@ pub mod doc_props;
 pub mod generated_section;
 pub mod import_settings;
 pub mod input_histogram;
+pub mod map_style_section;
 pub mod model;
 pub mod node_tab;
 pub mod panel;

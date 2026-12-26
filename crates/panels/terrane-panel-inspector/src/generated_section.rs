@@ -7,7 +7,7 @@
 //! - [`InspectorPanel::generated_section_ui`]: a node of a generated chain shows the section
 //!   "Generated heightmap": the kind and seed, "New seed" (one undo step), "Save as
 //!   heightmap..." and the Refine chips, which insert after the chain as they do after an
-//!   Import node.
+//!   Import node, then the Map style chips ([`crate::map_style_section`]).
 //!
 //! The probe gets `import_empty` (bool) and `generated` (`kind`, `seed`, `nodes`).
 
@@ -159,6 +159,7 @@ impl InspectorPanel {
         if let Some(end) = record.end() {
             refine_ui(ui, cx, end, RefineCtx::default(), probe);
         }
+        crate::map_style_section::map_style_ui(ui, cx, probe);
         ui.add_space(6.0);
     }
 }

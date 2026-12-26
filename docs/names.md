@@ -214,6 +214,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Label | Type id | Status |
 |---|---|---|
 | Map Sheet | `carto.map_sheet` | approved |
+| Value Lines | `carto.value_lines` | approved |
 
 ### render (N20)
 
@@ -221,6 +222,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Light Bake | `render.light_bake` | approved |
 | Camera View | `render.camera_view` | approved |
+| Relief Shade | `render.relief_shade` | approved |
 
 ### climate (N21b (end phase M5))
 
@@ -383,5 +385,58 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion droplet options (new) | Droplet flow (parameter) with Independent, Discharge and momentum (its options); River rounds (parameter) | HL23, M5 | approved |
 | Live link to Blender (new) | Live link to Blender... (File menu item, action id `file.live_link`); Live link to Blender (its window; panel id and probe `live_link`); Watched folder, Local socket, Status (section headers); Export to a folder, Serve a local socket (switches); Folder (row; Choose folder... is reused) and the browser title "Live link: choose a folder"; Socket (row) with Unix socket, 127.0.0.1; Copy token (button); status lines "Update <n> sent: <w> x <h> pixels with colour, in <t> ms.", "Waiting for a height in the 3D view.", "The 3D view does not show a height, so nothing is sent.", "Listening on <address>. <n> clients."; prefs key `live_link`; files `terrane-live.json`, `terrane-live-<n>.height.f32`, `terrane-live-<n>.color.png` (watched folder, default `$XDG_DATA_HOME/terrane/live-link`), `live-link.json` (connection file in the config folder), `live-link.sock`; hello line `TERRANE-LIVE/1 <token>`, frame mark `TLF1`; thread names `terrane-live-link`, `terrane-live-accept`; Blender add-on Terrane Live Link (`tools/blender-addon/terrane_live_link`) with its sidebar tab Terrane, settings Source (Watched folder, Local socket), Folder, Connection file, Scale, Max vertices per side, buttons Connect, Disconnect, the object and material Terrane Terrain and the image Terrane Color | HL31, M5 | approved |
 | Guide 2 node guide (new) | Node guide (window, Help menu item and its help "What each node does and how to connect it.", was "Node reference"; action ids `help.node_reference` and `graph.help` and pane `node_reference` unchanged); "Find in the node guide" (its search field); page headings What it does, Inputs, Outputs, Main settings, All settings (a disclosure), In a chain, Tips; lines "Comes after:", "Goes before:", "No common chain."; port words "required", "optional", "one wire", "many wires", "Takes Height and Mask wires too."; kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chain links "<node>: <output> to <input>"; Open example (button; hover text "Open a small project that uses this node."); "Node guide for <node>" (icon button "?" in the inspector Node tab header and in the help card of the Nodes tab); action argument `type_id` of `help.node_reference`; probe key `example` of `/panels/help`; docs markers `<!-- guide-tips -->`, `<!-- /guide-tips -->` and their heading "Tips:" in `docs/nodes/*.md` | Guide 2 (node guide) | approved |
+| Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | approved |
+| Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | approved |
+| Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | approved |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
+
+## Proposed names (map styles)
+
+Owner's request of 2026-12-24: a natural colour map, an old map style and an inverse grey style
+(design: `docs/dev/map-styles/design.md`). Each lane adds its names here as *proposed*; the
+machine-checked rows (node labels, option labels) are also in the tables above, where the names
+test reads them.
+
+**Approved by the user on 2026-12-25** (all rows of this section, no changes; the user's reply
+was "Approve both", for the map styles names and the globe view names).
+
+### Lane NATURAL
+
+| Name | Where | Status |
+|---|---|---|
+| Relief Shade | node `render.relief_shade` (row in "render (N20)") | approved |
+| Light From, Elevation, Lights, Exaggeration, Strength, Ambient, Highlight, Occlusion, Shadow Color; Color, Shade | settings and output ports of Relief Shade (Elevation, Strength, Occlusion and Color are reused labels) | approved |
+| One, Three | options of Lights (row "Relief Shade lights (new)") | approved |
+| Night Sea, Bright Lake | Water Tint presets (row "Water Tint presets (new)") | approved |
+| Natural map land | curated palette `cur.natural-map-land` | approved |
+| Example: map styles, natural archipelago | demo project `assets/examples/map-styles/archipelago.terrane` | approved |
+
+### Lane STYLES
+
+| Name | Where | Status |
+|---|---|---|
+| Value Lines | node `carto.value_lines` (row in "carto (N19)") | approved |
+| Source, Side, Interval, First, Count, Width, Softness, Edge Level, Fade; Value, Mask; Lines | settings, input ports and output port of Value Lines (Interval, Count, Width, Fade, Value and Mask are reused labels) | approved |
+| Value, Mask edge; Both, Outside, Inside | options of Source and of Side (row "Value Lines options (new)") | approved |
+| Example: carto.value_lines | example project `assets/examples/carto.value_lines.terrane` | approved |
+
+### UI
+
+| Name | Where | Status |
+|---|---|---|
+| Map style; Natural, Old map, Inverse grey; Applied; "Color the whole map in one step. Undo brings back your colors."; "Add a height output first."; "Green land with relief shade, a dark sea and bright lakes.", "Sepia land on old paper, with ink lines along the coast.", "Dark grey land and light grey water, with a coast line."; Apply map style; "Map style: <style>", Earlier colors; "The sea, lakes and rivers for the map colours."; `map.style` | inspector section (under Refine, on a colour Output and on the nodes of the applied style); its chips; the chip value; its line; caption and disabled hover text; the chips' hover texts; undo step; graph frames; note of the Water Bodies node a style adds; document setting | approved |
+| Natural map style, Old map style, Inverse grey map style; `terrain.map_style_natural`, `terrain.map_style_old_map`, `terrain.map_style_inverse_grey` | Terrain menu and command palette; their action ids | approved |
+| Export color image..., Export color image; "Save the color output as one image, seen from the top."; Size (1024 px, 2048 px, 4096 px, 8192 px), Format (PNG, WebP, EXR); "<w> x <h> pixels."; Export..., Export, "<format> images"; "Making the image..."; "Saved <file>.", "Cannot export the image: <reason>", "There is no color output to export. Apply a map style first."; "Save the color output as one image file, seen from the top.", "There is no color output yet. Apply a map style first."; `<document>-color.png`; `file.export_color_image`, `file.export_color_image_to` (`path`, `size`, `format`); `export_color` | File menu item and button of the Map style section (File > Export... opens the same sheet); title of its sheet and save browser; its line; its segmented controls; its caption; the sheet's button, the browser's confirm button and filter; progress sheet (with Cancel); toasts; hover texts of the button; default file name; action ids and arguments; panel id | approved |
+
+### Texts added after the first approval
+
+**Approved by the user on 2026-12-26** (all three rows, no changes; the user's reply was
+"approve", and "Both" to the question whether it covers the map styles words and the workspace
+layout).
+
+| Name | Where | Status |
+|---|---|---|
+| Map style guide tips (new) | Node guide tips of Value Lines: "Connect a height to Value for contour lines.", "Connect a water mask to Mask and set Source to Mask edge for a coastline.", "Connect Lines to a layer mask of Color Layers."; of Relief Shade: "Connect the final height, and a color map to Color.", "Connect Occlusion to darken the valleys.", "Connect a land mask to keep the sea flat." | approved |
+| Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
+| Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
