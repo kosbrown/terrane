@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to Terrane are in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 1.0.0 - unreleased (draft: the owner approves the text)
+
+Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain
+design. You build a terrain from nodes: you import a heightmap or generate one, shape it with
+erosion, rivers, sand, snow, ice and roads, colour and light it, and export it at sizes from 1K
+to 256K. A command-line tool, `terrane`, builds the same projects without a window.
+
+### Highlights
+
+- **Node graph and layer stack.** 101 nodes in 21 packs: landforms, noise, erosion, water,
+  sand, snow, ice, surface, colour, climate, render and more. Every parameter has undo.
+- **Templates and examples.** 13 templates to start from, and an example project for every node.
+- **3D viewport.** The terrain with its colour, flat sea and lake surfaces, contour lines and
+  viewport layers.
+- **Build and export.** Heightmaps (PNG, TIFF, EXR, RAW), colour and masks (also WebP), meshes
+  (OBJ, PLY, GLB), point clouds, SVG paths, splat and normal maps, tile sets, USD scenes and the
+  Tempestarium weather simulator format. Large builds run in tiles, and a tiled build gives the same
+  pixels as a build in one tile.
+- **GPU compute.** Kernels for noise, erosion, snow, sand, light bake and sun shadow. Every
+  kernel gives the same result as the CPU within the set tolerance. Without a GPU, everything
+  runs on the CPU.
+- **Climate.** The Climate and Weather State nodes compute rain, temperature and wind from the
+  terrain.
+- **Live link to Blender.** File > Live link to Blender sends the terrain of the 3D view to
+  Blender on each update. The Blender add-on is in the package, under GPL-3.0-or-later.
+- **Learn in the app.** Guided tutorials (first terrain, how nodes work, import and refine,
+  colour and render, build a terrain from scratch) and a Node Guide for every node.
+- **Generate heightmap.** Make a start heightmap in the app with eleven kinds (from Hills to a
+  planet map that wraps east-west), or import an image.
+- **Map styles** (merges before the release). Natural, Old map and Inverse grey colour a map in
+  one step, and File > Export color image saves the colour output as one image.
+- **Globe view** (merges before the release). The 3D view can show the terrain on a globe.
+- **Workspace layout** (merges before the release). The viewport comes first, with a node
+  library, a properties panel and a work theme.
+
+### Fixed after the M5 build
+
+- A tiled build gives the same pixels as a build in one tile at the world border.
+- A save that ends after you open another file no longer renames the new file.
+- The command `terrane eval` with a GPU now reports GPU work that it takes from the cache
+  (`gpu_cache_hits`), and the GPU test `stream_mask_gpu` passes again.
+
+### Package
+
+- `terrane-1.0.0-linux-x86_64.tar.gz` with its `.sha256` file: the app, the command-line tool,
+  templates, examples, the menu entry, `install.sh`, the licence texts and the Blender add-on
+  `share/terrane/blender/terrane_live_link-1.0.0.zip`.
+- `Terrane-1.0.0-x86_64.AppImage` (best effort; the tar.gz is the tested package).
+
+### System needs
+
+- Linux on x86-64 with glibc 2.39 or newer (for example Ubuntu 24.04, Debian 13 or Fedora 40).
+- X11 or Wayland for the app. The command-line tool needs no window system.
+- No GPU is needed. The app draws with Vulkan (a card driver or the software driver lavapipe);
+  without Vulkan it uses OpenGL ES and computes on the CPU.
+- Memory depends on the graph and the size: from under 1 GiB (a light graph at 4K) to more than
+  10 GiB (a light graph at 16K).
+
+### Known issues
+
+- The speed of the GPU kernels on real graphics cards is not measured yet.
+- The manual checks with a desktop Blender and with USD tools are not done yet.
+- The Water Flow figures and speed table date from before a friction fix.
+- The climate nodes do not use the ocean and tide model yet.
+- Node warnings show in `terrane eval` and in the app, but not in `terrane build`.
+- Memory can go above the budget for long, real node chains; a full 256K build is not proved.
+- After Discard changes, a much larger world can open with the old camera (seen once).
+- The Blender add-on builds the colour image again on each update, which is slow at 4096 px.
+
+### Licence
+
+Terrane is proprietary software: all rights reserved (`LICENSE`). The Blender add-on in
+`tools/blender-addon` is under GPL-3.0-or-later. Third-party components are listed in
+`THIRD-PARTY.md`.
