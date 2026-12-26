@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **18:19** `be7335c` Changelog 1.0.0: no AppImage file in this release (1 files)
+  - The build machine has no appimagetool, so only the AppDir was made. Fact fix of the approved text.
 - **18:19** `2bf6da3` README: package size of 1.0.0 (1 files)
 - **16:08** `7bc400c` Globe view test: run it only with the trial nodes (1 files)
   - The script tests/ui/globe_view.jsonl ends on tests/fixtures/trial-landscape.terrane, which uses the trial nodes. Without the feature trial-nodes (as in `cargo xtask ci`), the app does not know these nodes, so `graph.view_node` is refused and the test fails. The UI suite builds the app with the feature and runs the same script, so the coverage stays.
