@@ -15,7 +15,15 @@
 # autosaves and recents: its own XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME under
 # OUT/<script>/<tier>/xdg-*, so one script's first-run state (tutorial offer seen, favourites)
 # never leaks into the next. Without scripts, every *.jsonl under tests/ui/ is run (this
-# folder's samples included).
+# folder's samples included), except the second halves *.restart.jsonl.
+#
+# Two header lines change how a script runs:
+#   # also-at: WxH            one more run of the script at that window size (tiers A and B), as
+#                             "<script> @WxH", artefacts in OUT/<script>@WxH/<tier>/.
+#   # restart-with: FILE      when the run passes, FILE (a path next to the script, named
+#                             *.restart.jsonl) runs in a new app process with the same XDG
+#                             folders, so it sees the prefs the first run saved (a restart).
+#                             Artefacts in OUT/<script>/<tier>/restart/.
 #
 # --self-test additionally checks frame recording: --record-frames to a folder and to a FIFO,
 # both encoded with ffmpeg, frame counts checked with ffprobe; and that two runs of
@@ -36,7 +44,7 @@ while [ $# -gt 0 ]; do
         --out) out="$2"; shift 2 ;;
         --release) profile=release; shift ;;
         --self-test) self_test=1; shift ;;
-        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
         -*) echo "ui-harness: unknown argument $1" >&2; exit 2 ;;
         *) scripts+=("$1"); shift ;;
     esac
@@ -45,7 +53,7 @@ case "$tier" in a|b|both) ;; *) echo "ui-harness: --tier a, b or both" >&2; exit
 [ -n "$out" ] || out="$(mktemp -d -t terrane-ui-scripts.XXXXXX)"
 mkdir -p "$out"
 if [ ${#scripts[@]} -eq 0 ]; then
-    while IFS= read -r f; do scripts+=("$f"); done < <(find "$root/tests/ui" -name '*.jsonl' | sort)
+    while IFS= read -r f; do scripts+=("$f"); done < <(find "$root/tests/ui" -name '*.jsonl' ! -name '*.restart.jsonl' | sort)
 fi
 
 cargo_flags=(-p terrane-app --features trial-nodes)
@@ -74,10 +82,29 @@ check() { # name, command...
     if "$@"; then echo "ui-harness: ok   $name"; else echo "ui-harness: FAIL $name" >&2; fail=1; fi
 }
 
-# run_script TIER SCRIPT: run it and compare the exit code with the expected one.
+# header S KEY: the value of the first line "# KEY: value" of script S (empty when none).
+header() {
+    sed -n "s/^#[[:space:]]*$2:[[:space:]]*\([^[:space:]]*\).*/\1/p" "$1" | head -n 1
+}
+
+# launch TIER SCRIPT DIR SIZE: one app process on the script; returns its exit code.
+launch() {
+    local t="$1" s="$2" dir="$3" size="$4"
+    if [ "$t" = a ]; then
+        TERRANE_UI_TIER=a TERRANE_SCRIPT_OUT="$dir" "$bin" --offscreen --window-size "$size" --script "$s" \
+            --exit-after-script >"$dir/log.txt" 2>&1
+    else
+        TERRANE_UI_TIER=b TERRANE_SCRIPT_OUT="$dir" "${xvfb[@]}" "$bin" --window-size "$size" --script "$s" \
+            --exit-after-script >"$dir/log.txt" 2>&1
+    fi
+}
+
+# run_script TIER SCRIPT [SIZE]: run it (at SIZE, default 1600x1000) and compare the exit code
+# with the expected one; then the restart half, if the script names one.
 run_script() {
-    local t="$1" s="$2" name want got dir
+    local t="$1" s="$2" size="${3:-1600x1000}" name want got dir again
     name="$(basename "$s" .jsonl)"
+    [ "$size" = 1600x1000 ] || name="$name@$size"
     want="$(sed -n 's/^#[[:space:]]*expect-exit:[[:space:]]*\([0-9]*\).*/\1/p' "$s" | head -n 1)"
     want="${want:-0}"
     dir="$out/$name/$t"
@@ -85,12 +112,7 @@ run_script() {
     local -x XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
     fresh_xdg "$dir"
     set +e
-    if [ "$t" = a ]; then
-        TERRANE_UI_TIER=a TERRANE_SCRIPT_OUT="$dir" "$bin" --offscreen --script "$s" --exit-after-script >"$dir/log.txt" 2>&1
-    else
-        TERRANE_UI_TIER=b TERRANE_SCRIPT_OUT="$dir" "${xvfb[@]}" "$bin" --window-size 1600x1000 --script "$s" \
-            --exit-after-script >"$dir/log.txt" 2>&1
-    fi
+    launch "$t" "$s" "$dir" "$size"
     got=$?
     set -e
     if [ "$got" != "$want" ]; then
@@ -110,6 +132,21 @@ assert f["line"] > 0 and f["message"], f
 assert len(d["hit"]) > 0, "UI dump without HitRegistry entries"
 PY
     fi
+    again="$(header "$s" restart-with)"
+    if [ -n "$again" ]; then
+        again="$(dirname "$s")/$again"
+        [ -f "$again" ] || { echo "ui-harness: $name: no restart script $again" >&2; return 1; }
+        mkdir -p "$dir/restart"
+        set +e
+        launch "$t" "$again" "$dir/restart" "$size"
+        got=$?
+        set -e
+        if [ "$got" != 0 ]; then
+            echo "ui-harness: $name (tier $t) after the restart: exit $got; log: $dir/restart/log.txt" >&2
+            tail -n 5 "$dir/restart/log.txt" >&2
+            return 1
+        fi
+    fi
 }
 
 for s in "${scripts[@]}"; do
@@ -117,6 +154,11 @@ for s in "${scripts[@]}"; do
     n="$(basename "$s")"
     if [ "$tier" = a ] || [ "$tier" = both ]; then check "tier A: $n" run_script a "$s"; fi
     if [ "$tier" = b ] || [ "$tier" = both ]; then check "tier B: $n" run_script b "$s"; fi
+    size="$(header "$s" also-at)"
+    if [ -n "$size" ]; then
+        if [ "$tier" = a ] || [ "$tier" = both ]; then check "tier A: $n @$size" run_script a "$s" "$size"; fi
+        if [ "$tier" = b ] || [ "$tier" = both ]; then check "tier B: $n @$size" run_script b "$s" "$size"; fi
+    fi
 done
 
 if [ "$self_test" = 1 ]; then
