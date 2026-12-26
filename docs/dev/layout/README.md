@@ -83,6 +83,13 @@ on 2026-12-24 ("Approve layout"). The text uses ASD-STE100 Simplified Technical 
 - At about 1100 pt of window width or less, the status bar notice can overlap the key hints.
   This was so before the new layout.
 - egui has no backdrop blur. The viewport toolbar uses an 88 % opaque fill.
+- In the 3D view pane, Tab reaches the 3D view first, then the viewport toolbar from left to
+  right, then the camera gizmo. The spec puts the 3D view last. egui gives the Tab order and
+  the pointer order from the same widget order, and the 3D view must be under the toolbar for
+  the pointer. F6 makes the 3D view the active pane, so its keys work at once, and the toolbar
+  is one Tab away.
+- The Preview resolution and Profile menus of the toolbar take a click on their drawn frame
+  only. The buttons of the toolbar take a click on the full 44 pt height of the bar.
 - Terrane writes the prefs on a background thread. If you close Terrane in the same moment as
   you change the layout, the last change can be lost.
 - The UI script `layers.jsonl` fails at line 14 on this branch and on `main`: node 20 of
