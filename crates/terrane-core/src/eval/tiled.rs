@@ -822,6 +822,7 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
     into.stats.extend(from.stats);
     into.computed += from.computed;
     into.cache_hits += from.cache_hits;
+    into.gpu_cache_hits += from.gpu_cache_hits;
 }
 
 /// The smallest region on the grid of `grid` that covers the area of `r` (any pixel size).

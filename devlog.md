@@ -161,8 +161,20 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-26
+
+- **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
+  - The HTML copies of the M5 report and plan.json (planMarkdown and the M5 and GP7 notes) still said that stream_mask_gpu fails; planMarkdown no longer matched docs/PLAN.md.
+- **00:18** `44ab8f6` Eval: count GPU work taken from the cache (gpu_cache_hits) instead of clearing it (8 files)
+  - The cache clear after the kernel self-test (7f5db76) made the request run the S-level steps a second time: the HR8 GPU eval at 256 px went from 24-26 s to 48-50 s, only to make a job counter honest. Reverted. The eval report now counts gpu_cache_hits: cache hits of steps planned on the GPU (the backend is part of the cache key), so their value is a result a GPU kernel made. Counted in the sequenti
+
 ### 2026-12-25
 
+- **22:44** `554dc38` M5 report: the cost of clearing the cache after the kernel self-test (1 files)
+- **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
+  - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
+- **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
+  - App: a finished save changes only the document it saved
 - **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
   - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)

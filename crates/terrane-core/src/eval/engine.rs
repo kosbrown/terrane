@@ -2053,6 +2053,9 @@ impl Engine {
             Ok(v) => {
                 if cached {
                     report.cache_hits += 1;
+                    if plan.steps[i].backend.is_gpu() {
+                        report.gpu_cache_hits += 1;
+                    }
                 } else {
                     report.computed += 1;
                 }

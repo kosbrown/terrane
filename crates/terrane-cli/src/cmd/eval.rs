@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use terrane_core::ctx::{MemBackend, ViewInfo};
 use terrane_core::data::Data;
 use terrane_core::eval::request::{
@@ -288,6 +289,9 @@ fn evaluate_with(
         &CancelToken::new(),
     );
     if report {
+        setup
+            .gpu_hits
+            .fetch_add(out.report.gpu_cache_hits as u64, Ordering::Relaxed);
         for n in &out.report.notices {
             eprintln!("terrane: {n}");
         }
@@ -332,6 +336,8 @@ pub enum SelftestOutcome {
 /// CPU and on the GPU (strict, a fresh GPU session) and compared with each output's `GpuTol`.
 /// The result is stored through `setup.selftest`; one line per kernel goes to stderr. Does
 /// nothing without a GPU setup, a store or a usable adapter. Returns the outcomes by type id.
+/// The self-test's steps stay in the cache: below the S of a Global node they are the
+/// request's steps, which then come from the cache (counted as `gpu_cache_hits`, not as jobs).
 pub fn selftest_kernels(
     project: &Project,
     setup: &Setup,
@@ -922,6 +928,7 @@ fn run_eval(
     // the self-test's own GPU jobs are not this request's
     selftest_kernels(project, setup, target.node);
     let jobs_before = setup.gpu_jobs_run();
+    let hits_before = setup.gpu_cache_hits();
     let data = evaluate(project, setup, &target, a.res)?;
     let written = write_data(&data, &a.out, &project.world, a.norm, setup)?;
     let mut summary = json!({
@@ -935,6 +942,10 @@ fn run_eval(
         // Jobs the GPU really ran for this request: "backend" names the active compute
         // backend, while a node without an attached kernel still runs on the CPU.
         "gpu_jobs": setup.gpu_jobs_run().saturating_sub(jobs_before),
+        // Steps planned on the GPU that this request took from the cache: GPU work it used
+        // without running a job (the self-test can make the request's steps; see
+        // `selftest_kernels`).
+        "gpu_cache_hits": setup.gpu_cache_hits().saturating_sub(hits_before),
     });
     if let Some(c) = &written.clipped {
         summary["clipped"] = c.to_json();
@@ -1776,6 +1787,20 @@ mod tests {
             );
         }
         assert!(selftest_kernels(&p, &setup, stack).is_empty());
+        // A request at the self-test size takes its GPU steps from the self-test's cache
+        // entries: it runs no GPU job, and the GPU work it used is counted as cache hits.
+        let (noise, _) = find_node(&p.graph, "Noise").unwrap();
+        let (jobs_before, hits_before) = (setup.gpu_jobs_run(), setup.gpu_cache_hits());
+        evaluate(&p, &setup, &PortRef::new(noise, "height"), SELFTEST_RES).unwrap();
+        assert_eq!(
+            setup.gpu_jobs_run(),
+            jobs_before,
+            "the cache entries were not used"
+        );
+        assert!(
+            setup.gpu_cache_hits() > hits_before,
+            "the GPU work taken from the cache was not counted"
+        );
         // Noise and Blur have kernels; Stack has none (its inputs may run on the GPU)
         for (sel, has_kernel) in [("Noise", true), ("Blur", true), ("Stack", false)] {
             let (id, _) = find_node(&p.graph, sel).unwrap();
