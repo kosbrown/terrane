@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **02:27** `ad27a0b` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
+  - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
 - **01:25** `645e40a` UI goldens: card_preview and new_template editor for the new card layout (4 files)
   - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
 - **01:25** `b17ce06` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
