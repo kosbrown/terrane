@@ -389,7 +389,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | approved |
 | Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | approved |
 | Value Lines options (new) | Value, Mask edge; Both, Outside, Inside | map styles STYLES (options of Source and of Side) | approved |
-| Blender add-on in the package (new) | `share/terrane/blender/terrane_live_link-<version>.zip` (the add-on zip in the Linux package) and `licenses/blender-addon/LICENSE` (its licence text); the summary line of `cargo xtask package` "package: Blender add-on (GPL-3.0-or-later) <path>" | D1, release 1.0.0 | proposed 2026-12-26 (the owner approves it with the release notes) |
+| Blender add-on in the package (new) | `share/terrane/blender/terrane_live_link-<version>.zip` (the add-on zip in the Linux package) and `licenses/blender-addon/LICENSE` (its licence text); the summary line of `cargo xtask package` "package: Blender add-on (GPL-3.0-or-later) <path>" | D1, release 1.0.0 | approved 2026-12-26 (owner: "Approve all 5") |
 
 When you approve a row, its names move into the approved tables above (nodes into "Nodes by pack", options into "Option names inside nodes") with the status *approved*. A renamed row gets the new name; the old one can go on the deny-list.
 

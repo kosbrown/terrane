@@ -4,7 +4,7 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 1.0.0 - unreleased (draft: the owner approves the text)
+## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain
 design. You build a terrain from nodes: you import a heightmap or generate one, shape it with
@@ -13,7 +13,7 @@ to 256K. A command-line tool, `terrane`, builds the same projects without a wind
 
 ### Highlights
 
-- **Node graph and layer stack.** 101 nodes in 21 packs: landforms, noise, erosion, water,
+- **Node graph and layer stack.** 103 nodes in 21 packs: landforms, noise, erosion, water,
   sand, snow, ice, surface, colour, climate, render and more. Every parameter has undo.
 - **Templates and examples.** 13 templates to start from, and an example project for every node.
 - **3D viewport.** The terrain with its colour, flat sea and lake surfaces, contour lines and
@@ -33,11 +33,13 @@ to 256K. A command-line tool, `terrane`, builds the same projects without a wind
   colour and render, build a terrain from scratch) and a Node Guide for every node.
 - **Generate heightmap.** Make a start heightmap in the app with eleven kinds (from Hills to a
   planet map that wraps east-west), or import an image.
-- **Map styles** (merges before the release). Natural, Old map and Inverse grey colour a map in
-  one step, and File > Export color image saves the colour output as one image.
-- **Globe view** (merges before the release). The 3D view can show the terrain on a globe.
-- **Workspace layout** (merges before the release). The viewport comes first, with a node
-  library, a properties panel and a work theme.
+- **Map styles.** Natural, Old map and Inverse grey colour a map in one step, with the new
+  nodes Relief Shade and Value Lines. File > Export color image saves the colour output as one
+  image.
+- **Globe view.** View > Globe (Alt+G) shows a 2:1 planet map on a globe, with a smooth outline,
+  no hole at the poles and no crack at the date line.
+- **Workspace layout.** The viewport comes first, with a node library, a properties panel and
+  a work theme.
 
 ### Fixed after the M5 build
 
@@ -72,6 +74,12 @@ to 256K. A command-line tool, `terrane`, builds the same projects without a wind
 - Memory can go above the budget for long, real node chains; a full 256K build is not proved.
 - After Discard changes, a much larger world can open with the old camera (seen once).
 - The Blender add-on builds the colour image again on each update, which is slow at 4096 px.
+- In the 3D view pane, the Tab key goes to the 3D view first, then to the toolbar items, then to
+  the camera gizmo.
+- The Preview resolution, Profile and overflow (») menus take a click only on their drawn area,
+  not on the full height of the toolbar.
+- The UI script `tests/ui/layers.jsonl` does not test an empty layer list.
+- On the software GPU, the Globe view takes 1.3 to 1.9 times the frame time of the flat view (target 1.5).
 
 ### Licence
 
