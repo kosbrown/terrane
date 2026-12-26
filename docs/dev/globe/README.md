@@ -15,7 +15,7 @@ Video: [globe.mp4](globe.mp4) (12 s, one turn round the planet).
 2. Switch the Globe view on. Do one of these steps:
    - Click View > Globe.
    - Push Alt+G.
-   - Click the Globe chip in the viewport header.
+   - Click Globe in the viewport toolbar.
    - In the inspector, open the View tab and click the Globe switch.
 3. Move the camera:
    - Drag to turn the globe.
@@ -47,7 +47,7 @@ again, the viewport shows the same globe.
   place on the map. Paths and grid lines are cut into pieces of 1 degree, so they follow the
   curved surface.
 - The sun follows the view: the lit side is always the side that you look at.
-- A map that is not 2:1 also wraps, but the shapes are stretched. The viewport header then
+- A map that is not 2:1 also wraps, but the shapes are stretched. The viewport toolbar then
   shows the hint "Best with a 2:1 planet map".
 
 ### Limits
@@ -98,22 +98,34 @@ These names are in `docs/names.md`, row "Globe view (new)". The owner approved t
 - **Globe renders** (`crates/terrane-view/tests/globe.rs`, software adapter): no hole from any
   side, colour pages keep their place, no colour or shading step at the date line, the sea
   shell is the Water layer, no second sea layer and no background at the edge of the globe,
-  picking, two goldens (`tests/golden/globe/`) and a frame time test.
+  picking, a smooth outline without multisampling, two goldens (`tests/golden/globe/`) and a
+  frame time test.
 - **Panel** (`terrane-panel-viewport`, kittest): the Globe action, the saved globe camera, Flat
   2D keeps the globe off and says why, the Globe view ends other tools, drag, scroll and
   double-click move the globe camera, the Globe section in the dark and the light theme, Auto
   off keeps the relief on screen, the View tab scrolls to the Globe section in a short window,
-  the header chips have a contrast of at least 4.5 in both themes.
+  the Globe item and the 2:1 hint are in the viewport toolbar.
 - **Menu** (`terrane-app-core`): the View > Globe item follows the stored view.
 - **App** (`terrane-app`): the render bridge draws, reports and picks the globe; draped lines
   are cut for the globe.
 - **UI scripts** (`tests/ui/`, tier A and tier B): `globe_view.jsonl` (Alt+G, drag, scroll, both
   poles, save and open again, the hint on a square terrain, back to the flat view) and
-  `globe_controls.jsonl` (View > Globe, the header chip, Frame, Auto and Relief, the light and
+  `globe_controls.jsonl` (View > Globe, the toolbar item, Frame, Auto and Relief, the light and
   the dark theme). `crates/terrane-app/tests/globe_view.rs` runs `globe_view.jsonl` and checks
   the screenshots.
 - **Look sheet and measurement** (`crates/terrane-view/tests/globe_look.rs`, ignored by
   default): the pictures of this page, the video frames and the frame time on a large map.
+
+### Outline
+
+The software adapter draws without multisampling, so the outline of the globe against the
+background was a staircase. The shaders now give each fragment near the outline a coverage
+(`globe_edge_coverage` in `shaders/globe.wgsl`): how far its view ray, past the fragment, dips
+under the outer surface (the ground, or the sea where it is drawn), in pixels. The terrain pass
+of the Globe view and the sea shell blend with that coverage, so the outline pixels are partly
+globe and partly background, also where mountains make the outline. The flat and 3D views do
+not use it. `the_outline_is_smooth_without_multisampling` measures 720 rays across the outline:
+13 % were soft before, 96 to 99 % are soft now.
 
 ### Frame time
 
@@ -127,6 +139,11 @@ Map 4096 x 2048 pixels (Sphere Noise, 8192 m wide). Measured on a machine with o
 | 200 x 125 | 8.8 ms | 23.0 ms | 1 and 8 nodes |
 | 800 x 500 | 74 to 87 ms | 110 to 142 ms | 8 nodes, 65,536 triangles |
 | 1600 x 1000 | 226 ms | 302 ms | 8 nodes, 65,536 triangles |
+
+Measured again at 800 x 500 after the smooth outline, four runs each on a busy machine: before
+it, flat 70 to 100 ms and globe 95 to 123 ms (1.0 to 1.8 times); with it, flat 73 to 102 ms and
+globe 130 to 143 ms (1.3 to 1.9 times). The outline adds work only to the pixels in a thin ring
+at the edge of the globe.
 
 At 800 x 500 the Globe view takes 1.3 to 1.9 times the time of the flat view. The design target
 is 1.5 times; the measurement is not stable enough to say more. The globe shader does more work

@@ -504,6 +504,114 @@ fn picking_the_view_centre_finds_the_camera_point() {
     }
 }
 
+/// The share of the outline that is soft, of 720 rays from the screen centre: walking in from
+/// the edge of the image, the first pixel that is not the background must lie between the
+/// background and the globe 3 pixels further in (partly covered), not be the globe colour
+/// already (a hard step of the staircase). Rays whose globe colour is near the background (the
+/// night side) are left out; the second value is how many rays were measured.
+fn soft_outline_share(px: &[u8]) -> (f64, usize) {
+    let bg = background(px);
+    // In linear light (the target stores sRGB): coverage blends light.
+    let lin = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let dist = |a: [u8; 4], b: [u8; 4]| -> f64 {
+        (0..3).map(|i| (lin(a[i]) - lin(b[i])).abs()).sum::<f64>() * 255.0
+    };
+    let centre = DVec2::new(f64::from(SIZE[0]), f64::from(SIZE[1])) * 0.5;
+    let at = |p: DVec2| pixel(px, p.x.floor() as u32, p.y.floor() as u32);
+    let (mut soft, mut measured) = (0, 0);
+    for i in 0..720 {
+        let a = f64::from(i) / 720.0 * TAU;
+        let d = DVec2::new(a.cos(), a.sin());
+        // From the edge of the image inwards to the first pixel that is not the background.
+        let tx = if d.x.abs() > 1e-9 {
+            (centre.x - 1.0) / d.x.abs()
+        } else {
+            f64::INFINITY
+        };
+        let ty = if d.y.abs() > 1e-9 {
+            (centre.y - 1.0) / d.y.abs()
+        } else {
+            f64::INFINITY
+        };
+        let mut t = tx.min(ty);
+        // A ray that starts on the globe (it reaches the image edge) has no outline to measure.
+        if dist(at(centre + d * t), bg) > 1.0 {
+            continue;
+        }
+        while t > 4.0 && dist(at(centre + d * t), bg) <= 1.0 {
+            t -= 0.25;
+        }
+        if t <= 4.0 {
+            continue;
+        }
+        let first = at(centre + d * t);
+        let inside = at(centre + d * (t - 3.0));
+        let contrast = dist(inside, bg);
+        if contrast < 30.0 {
+            continue;
+        }
+        measured += 1;
+        if dist(first, bg) < 0.8 * contrast {
+            soft += 1;
+        }
+    }
+    (f64::from(soft) / measured.max(1) as f64, measured)
+}
+
+/// The outline of the globe is anti-aliased without multisampling (the software adapter): the
+/// pixels it crosses are partly globe, partly background, so it is not a staircase. Also with a
+/// large relief, where mountains make the outline.
+#[test]
+fn the_outline_is_smooth_without_multisampling() {
+    let g = gpu();
+    let mut r = globe_renderer(&g);
+    assert_eq!(r.caps().msaa, 1);
+    let high = ViewSettings {
+        globe: Some(GlobeSettings { relief: Some(4.0) }),
+        ..ViewSettings::default()
+    };
+    for (name, cam, s) in [
+        (
+            "edge_ortho",
+            camera(Projection::Orthographic, 30.0, 20.0),
+            settings(),
+        ),
+        (
+            "edge_persp",
+            camera(Projection::Perspective, 180.0, 35.0),
+            settings(),
+        ),
+        (
+            "edge_mountains",
+            camera(Projection::Orthographic, 100.0, -10.0),
+            high,
+        ),
+    ] {
+        let px = render_globe_with(&g, &mut r, &cam, &s, name);
+        let (share, measured) = soft_outline_share(&px);
+        println!(
+            "{name}: {:.0} % of {measured} outline rays are soft",
+            share * 100.0
+        );
+        assert!(
+            measured >= 200,
+            "{name}: only {measured} outline rays measured"
+        );
+        assert!(
+            share >= 0.8,
+            "{name}: {:.0} % of the outline is soft",
+            share * 100.0
+        );
+    }
+}
+
 #[test]
 fn globe_goldens() {
     let g = gpu();

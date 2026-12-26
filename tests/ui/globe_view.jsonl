@@ -1,6 +1,6 @@
 # Globe view (docs/dev/globe/design.md 7.4): the Planet / Material Tile template (a 2:1 planet map
-# made with Sphere Noise) wrapped onto a globe. Alt+G switches the Globe view on; the header shows
-# the Globe chip and no hint (the map is 2:1); a drag turns the globe, the wheel zooms, the Top
+# made with Sphere Noise) wrapped onto a globe. Alt+G switches the Globe view on; the toolbar shows
+# Globe on and no hint (the map is 2:1); a drag turns the globe, the wheel zooms, the Top
 # view preset looks at the north pole. Saved and opened again, the globe and its camera stay. A
 # square terrain shows the hint "Best with a 2:1 planet map". Alt+G switches back to the flat
 # view. Runs in tier A through tests/ui/_harness/run.sh and crates/terrane-app/tests/globe_view.rs.

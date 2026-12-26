@@ -1,4 +1,4 @@
-# Globe view controls (docs/dev/globe/design.md 6.2): the View menu item, the header chip, Frame,
+# Globe view controls (docs/dev/globe/design.md 6.2): the View menu item, the toolbar item, Frame,
 # the Globe section of the View tab (Auto and Relief) and both themes. The globe camera is
 # orthographic and framed: its height is 2 x 1.03 x 1.05 = 2.163 globe radii. The Planet / Material Tile
 # template (a 2:1 planet map) is the terrain. Runs in tier A and tier B through
@@ -18,7 +18,7 @@
 {"wait": {"until": {"state": "/panels/viewport/globe/nodes", "ge": 1}}, "timeout": 300}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
 {"assert": {"all": [{"state": "/panels/viewport/globe/camera/ortho_height_r", "gt": 2.16}, {"state": "/panels/viewport/globe/camera/ortho_height_r", "lt": 2.17}]}}
-{"caption": "The Globe chip in the viewport header switches the globe off and on", "seconds": 2}
+{"caption": "Globe in the viewport toolbar switches the globe off and on", "seconds": 2}
 {"click": {"label": "Globe", "role": "button", "pane": "viewport"}}
 {"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": false}}, "timeout": 10}
 {"click": {"label": "Globe", "role": "button", "pane": "viewport"}}

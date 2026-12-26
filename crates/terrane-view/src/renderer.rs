@@ -534,6 +534,8 @@ pub struct ViewRenderer {
     format: wgpu::TextureFormat,
     caps: Caps,
     terrain_pipeline: wgpu::RenderPipeline,
+    /// The terrain pass of the Globe view: as `terrain_pipeline`, with the outline blended.
+    terrain_globe_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
     terrain_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -756,21 +758,28 @@ struct PassTargets {
 impl PassTargets {
     /// The colour target: no blending.
     fn color(&self) -> [Option<wgpu::ColorTargetState>; 1] {
+        self.color_with(None)
+    }
+
+    /// The colour target with `blend`.
+    fn color_with(&self, blend: Option<wgpu::BlendState>) -> [Option<wgpu::ColorTargetState>; 1] {
         [Some(wgpu::ColorTargetState {
             format: self.format,
-            blend: None,
+            blend,
             write_mask: wgpu::ColorWrites::ALL,
         })]
     }
 }
 
 /// The terrain pass: the CDLOD grid (vertex buffer 0) instanced per node (buffer 1), depth
-/// tested and written.
+/// tested and written. `blend`: the Globe view blends its outline over the background (the
+/// shader's outline coverage in the alpha); the flat and 3D views do not blend.
 fn terrain_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     targets: &PassTargets,
+    blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
     let attrs_v = [wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Uint32x4,
@@ -782,9 +791,13 @@ fn terrain_pipeline(
         offset: 0,
         shader_location: 1,
     }];
-    let color = targets.color();
+    let color = targets.color_with(blend);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("terrane-terrain"),
+        label: Some(if blend.is_some() {
+            "terrane-terrain-globe"
+        } else {
+            "terrane-terrain"
+        }),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
@@ -1040,7 +1053,14 @@ impl ViewRenderer {
                 alpha_to_coverage_enabled: false,
             },
         };
-        let terrain_pipeline = terrain_pipeline(device, &terrain_pl, &terrain_sm, &targets);
+        let terrain_globe_pipeline = terrain_pipeline(
+            device,
+            &terrain_pl,
+            &terrain_sm,
+            &targets,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+        let terrain_pipeline = terrain_pipeline(device, &terrain_pl, &terrain_sm, &targets, None);
         let sky_pipeline = sky_pipeline(device, &sky_pl, &sky_sm, &targets);
         let idx = cdlod::grid_indices();
         let (grid_vb, grid_ib) = grid_buffers(device, &idx);
@@ -1067,6 +1087,7 @@ impl ViewRenderer {
             format,
             caps,
             terrain_pipeline,
+            terrain_globe_pipeline,
             sky_pipeline,
             terrain_bgl,
             sampler: linear_sampler(device),
@@ -1887,15 +1908,18 @@ impl ViewRenderer {
                     u32::from(self.colors.is_some()),
                     u32::from(s.lod_tint),
                 ],
-                // z: the lowest shown height, read by the sea shell of the Globe view only.
+                // z, w: the lowest and the highest shown height, read by the sea shell and the
+                // outline of the Globe view only.
                 screen: [
                     1.0 / size[0] as f32,
                     1.0 / size[1] as f32,
                     globe.map_or(0.0, |_| self.height_span().0 as f32),
-                    0.0,
+                    globe.map_or(0.0, |_| self.height_span().1 as f32),
                 ],
+                // w: 0 flat, 1 globe, 2 globe with the sea shell drawn (globe.wgsl).
                 globe: globe.map_or([0.0; 4], |m| {
-                    [m.radius() as f32, m.relief as f32, m.sea_m as f32, 1.0]
+                    let w = if s.display.water { 2.0 } else { 1.0 };
+                    [m.radius() as f32, m.relief as f32, m.sea_m as f32, w]
                 }),
                 globe_map: globe.map_or([0.0; 4], |m| {
                     let [south, north] = self.poles.heights();
@@ -2023,7 +2047,11 @@ impl ViewRenderer {
                 if flat_mode {
                     self.features.draw_flat(&mut pass);
                 } else if !instances.is_empty() {
-                    pass.set_pipeline(&self.terrain_pipeline);
+                    pass.set_pipeline(if globe.is_some() {
+                        &self.terrain_globe_pipeline
+                    } else {
+                        &self.terrain_pipeline
+                    });
                     pass.set_vertex_buffer(0, self.grid_vb.slice(..));
                     pass.set_vertex_buffer(1, self.instance_vb.slice(..));
                     pass.set_index_buffer(self.grid_ib.slice(..), wgpu::IndexFormat::Uint32);

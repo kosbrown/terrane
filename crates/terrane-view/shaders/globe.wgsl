@@ -192,6 +192,87 @@ fn globe_night_light() -> f32 {
     return mix(GLOBE_NIGHT_AMBIENT, 1.0, smoothstep(GLOBE_TWILIGHT.x, GLOBE_TWILIGHT.y, globe_sun.z));
 }
 
+// ---- Outline anti-aliasing: the edge of the globe against the background ----
+//
+// A pixel at the outline is partly globe, partly background. Without multisampling (the
+// software adapter) each pixel was all one or all the other, so the outline was a staircase.
+// The coverage of a fragment is how far its view ray, past the fragment, dips under the outer
+// surface (the ground, or the sea where the sea is drawn), measured radially in pixels: a ray
+// that grazes the surface at the outline dips by 0, a ray d pixels inside a smooth outline dips
+// by about d over a smooth surface. Over a slope the dip is steeper than the screen distance:
+// the radial dip times the up component of the surface normal (cos of the slope) is the
+// distance from the ray to the surface across the view. Sampling the ray (and not taking the sphere of the fragment's own radius) keeps
+// the coverage right on mountains at the outline: a ray that runs on into a higher slope behind
+// the fragment dips deep. The terrain and the sea shell multiply their alpha by the coverage;
+// the background is behind every fragment the coverage makes see-through.
+
+// Width of the coverage ramp inside the outline (render pixels).
+const GLOBE_EDGE_PX: f32 = 1.5;
+// Samples along the view ray past the fragment, up to where it leaves the highest ground; they
+// are spaced in a geometric series (each a factor sqrt 2 further), as a ray d pixels inside
+// the outline of a slope dips deepest after a length that grows with the square root of d and
+// of the slope's curvature radius: from a hill at the outline to the whole globe.
+const GLOBE_EDGE_STEPS: i32 = 16;
+
+// The map point of the unit vector u (the inverse of globe_unit).
+fn globe_xy_of(u: vec3<f32>) -> vec2<f32> {
+    let lon = atan2(u.y, u.x);
+    let lat = asin(clamp(u.z, -1.0, 1.0));
+    return vec2<f32>((lon + PI) / (2.0 * PI) * g.globe_map.x, (lat / PI + 0.5) * g.globe_map.y);
+}
+
+// Whether the sea shell is drawn (globe.w is 2 then, 1 without the sea).
+fn globe_sea_drawn() -> bool {
+    return g.globe.w > 1.5;
+}
+
+// The radius of the outer surface (ground, or sea where it is drawn and higher) under the
+// direction of p, from the heights of level l.
+fn globe_outer_r(l: u32, p: vec3<f32>) -> f32 {
+    var h = globe_height_from(l, globe_xy_of(normalize(p)));
+    if (globe_sea_drawn()) {
+        h = max(h, g.globe.z);
+    }
+    return g.globe.x + h * g.globe.y;
+}
+
+// The coverage (0 to 1) of the fragment at `world` (heights of level l, `up` the up component
+// of its surface normal in the local frame): 1 more than GLOBE_EDGE_PX pixels inside the
+// outline, falling to 0 at the outline.
+fn globe_edge_coverage(world: vec3<f32>, l: u32, up: f32) -> f32 {
+    var view = g.forward.xyz;
+    if (g.eye.w > 0.5) {
+        view = normalize(world - g.eye.xyz);
+    }
+    let ramp = pixel_size(world) * GLOBE_EDGE_PX;
+    let along = dot(world, view);
+    let miss2 = max(dot(world, world) - along * along, 0.0);
+    var low = g.screen.z;
+    var high = g.screen.w;
+    if (globe_sea_drawn()) {
+        low = max(low, g.globe.z);
+        high = max(high, g.globe.z);
+    }
+    // The ray passes more than the ramp below the lowest surface: well inside the outline.
+    let deep = g.globe.x + low * g.globe.y - ramp;
+    if (deep > 0.0 && miss2 < deep * deep) {
+        return 1.0;
+    }
+    let high_r = g.globe.x + high * g.globe.y;
+    let t_exit = max(-along + sqrt(max(high_r * high_r - miss2, 0.0)), 0.0);
+    // The drawn mesh (a coarser level near the outline) and the heights of level l differ a
+    // little: the dips are measured from the difference at the fragment itself.
+    let base = globe_outer_r(l, world) - length(world);
+    // The closest point to the centre first (the deepest dip over a smooth surface).
+    let qc = world + view * max(-along, 0.0);
+    var dip = globe_outer_r(l, qc) - length(qc) - base;
+    for (var i = 1; i <= GLOBE_EDGE_STEPS; i = i + 1) {
+        let q = world + view * (t_exit * exp2(0.5 * f32(i - GLOBE_EDGE_STEPS)));
+        dip = max(dip, globe_outer_r(l, q) - length(q) - base);
+    }
+    return clamp(dip * clamp(up, 0.05, 1.0) / max(ramp, 1e-12), 0.0, 1.0);
+}
+
 // ---- The sea shell: the sea at R + sea k, one pass over the terrain nodes below the sea ----
 
 struct GlobeSeaOut {
@@ -278,5 +359,6 @@ fn fs_globe_sea(in: GlobeSeaOut) -> @location(0) vec4<f32> {
     let refl = sky_light / PI + g.sun_irr.xyz * glint;
     let col = body * (1.0 - fresnel) + refl * fresnel;
     let alpha = clamp(1.0 - (1.0 - fresnel) * (trans.x + trans.y + trans.z) / 3.0, 0.0, 1.0);
-    return vec4<f32>(v2_encode(v2_tone(col)), alpha);
+    // Premultiplied: the outline coverage scales colour and alpha.
+    return vec4<f32>(v2_encode(v2_tone(col)), alpha) * globe_edge_coverage(world, nl, 1.0);
 }

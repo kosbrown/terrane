@@ -41,11 +41,11 @@ struct Globals {
     lit_rect: vec4<f32>,
     // x = has ao, y = has lit, z = has colour pages, w = debug LOD tint
     flags: vec4<u32>,
-    // x, y = 1 / image size; z = the lowest terrain height (m) in the Globe view, else 0;
-    // w unused
+    // x, y = 1 / image size; z, w = the lowest and the highest terrain height (m) in the Globe
+    // view, else 0
     screen: vec4<f32>,
     // Globe view (globe.wgsl): x = sphere radius R (m), y = relief k, z = sea height (m),
-    // w = 1 in the Globe view, 0 in the flat view
+    // w = 1 in the Globe view (2 with the sea shell drawn), 0 in the flat view
     globe: vec4<f32>,
     // x = map width W (m), y = map height H (m), z = south pole height, w = north pole height
     globe_map: vec4<f32>,
@@ -420,5 +420,10 @@ fn fs_main(in: VsOut, @builtin(front_facing) top: bool) -> @location(0) vec4<f32
         col = mix(col, fog_col, 1.0 - exp(-max(amount, 0.0)));
     }
     // Display modes, overlays and the draped reference image (V2, shaders/overlay.wgsl).
-    return v2_finish(pos, n, pixel_level, albedo, ao, lit, col, in.level, in.cell);
+    var out = v2_finish(pos, n, pixel_level, albedo, ao, lit, col, in.level, in.cell);
+    if (globe_on()) {
+        // The Globe view blends the outline over the background (globe.wgsl).
+        out.a = globe_edge_coverage(world, in.level, n.z);
+    }
+    return out;
 }
