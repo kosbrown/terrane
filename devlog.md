@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **05:25** `b0db00b` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
+  - At 1280 x 800 the properties panel is 280 pt wide. A renamed node has three tags (type, category, compute), and "Last run" with its time overlapped the compute tag. The header now measures the room left beside the tags and puts "Last run" on the next line when it does not fit. At 320 pt it stays on the line of the tags, as before.
 - **04:11** `2527d80` UI scripts: layout_panels checks the saved sizes after a restart; open_fixture also runs at 1280 x 800 (4 files)
   - run.sh reads two new header lines: "# also-at: WxH" runs a script once more at that window size, and "# restart-with: FILE" runs a second half in a new app process with the same prefs. layout_panels.jsonl now also drags the graph splitter and hides the properties panel; layout_panels.restart.jsonl checks that the sizes come back. open_fixture.jsonl runs at 1280 x 800 too (layout spec risk 5); its 
 - **03:57** `10e174a` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
