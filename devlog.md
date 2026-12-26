@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **16:08** `7bc400c` Globe view test: run it only with the trial nodes (1 files)
+  - The script tests/ui/globe_view.jsonl ends on tests/fixtures/trial-landscape.terrane, which uses the trial nodes. Without the feature trial-nodes (as in `cargo xtask ci`), the app does not know these nodes, so `graph.view_node` is refused and the test fails. The UI suite builds the app with the feature and runs the same script, so the coverage stays.
 - **15:31** `bd998e9` Release 1.0.0: changelog and names row approved by the owner (2 files)
   - The 1.0.0 section is the text the owner approved ("Approve all 5"), with the globe view, workspace layout and map styles in it and the known issues of the layout and the globe. The names row "Blender add-on in the package (new)" is approved.
 - **15:30** `ec36b3d` Merge origin/main (globe view #28) into the release branch (3 files)
