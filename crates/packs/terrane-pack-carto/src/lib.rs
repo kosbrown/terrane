@@ -3,6 +3,7 @@
 //! | Type id | Label | Locality | Ports (in -> out) |
 //! |---|---|---|---|
 //! | `carto.map_sheet` | Map Sheet | Halo (1 px) + context `height` | `height`, `tint` (opt), `water` (opt) -> `color` |
+//! | `carto.value_lines` | Value Lines | Halo (1 px on `value`; the reach of the lines on `mask`) | `value` (opt), `mask` (variadic) -> `lines` |
 //!
 //! Map Sheet has five styles (Topographic, Hypsometric, Ink, Nautical, Blueprint), a
 //! multi-direction hillshade, tile-safe raster contours, height labels on index contours,
@@ -19,15 +20,17 @@ pub mod render;
 pub mod sheet;
 pub mod style;
 pub mod svg;
+pub mod value_lines;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes in this pack.
-pub const NODE_COUNT: usize = 1;
+pub const NODE_COUNT: usize = 2;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
     r.add(map_sheet::MapSheet);
+    r.add(value_lines::ValueLines);
 }
 
 #[cfg(test)]
@@ -85,5 +88,14 @@ mod tests {
             styles,
             ["Topographic", "Hypsometric", "Ink", "Nautical", "Blueprint"]
         );
+        let vl = r.spec("carto.value_lines");
+        let Some(vl) = vl else {
+            panic!("carto.value_lines is not registered");
+        };
+        assert_eq!(vl.label, "Value Lines");
+        assert!(!vl.help.is_empty());
+        for p in vl.params {
+            assert!(!p.help.is_empty(), "{}", p.id);
+        }
     }
 }

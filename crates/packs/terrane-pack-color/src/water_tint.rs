@@ -86,6 +86,28 @@ pub const PRESETS: &[(&str, &str, Preset)] = &[
             deep: [0.05, 0.025, 0.008],
         },
     ),
+    // Map styles (design A.2): very clear water that turns a very dark blue, deep colour sRGB
+    // (0, 14, 42), over some hundreds of metres. Over a dark blue sea floor it gives the
+    // depth-graded sea of a map: lighter over a wide shelf, darkest far out (tuned on the
+    // demo archipelago against the coast-distance bands of the reference analysis).
+    (
+        "night_sea",
+        "Night Sea",
+        Preset {
+            absorb: [0.01, 0.0032, 0.0012],
+            deep: [0.0, 0.0044, 0.0232],
+        },
+    ),
+    // Map styles (design A.2): saturated bright fresh water, deep colour sRGB (37, 140, 224),
+    // reached within a few metres.
+    (
+        "bright_lake",
+        "Bright Lake",
+        Preset {
+            absorb: [1.2, 0.8, 0.6],
+            deep: [0.0185, 0.262, 0.745],
+        },
+    ),
 ];
 
 /// Colour of suspended silt (linear RGB).
@@ -103,6 +125,8 @@ const PRESET_OPTIONS: &[(&str, &str)] = &[
     ("murky", "Murky"),
     ("glacial", "Glacial milk"),
     ("peat", "Peat brown"),
+    ("night_sea", "Night Sea"),
+    ("bright_lake", "Bright Lake"),
 ];
 
 const fn preset(id: &'static str, label: &'static str, default: &'static str) -> ParamSpec {
@@ -391,9 +415,40 @@ mod tests {
         assert_eq!(TintSettings::type_of(f32::NAN), 0);
         assert!(preset_of("x").is_err());
         assert_eq!(PRESETS.len(), PRESET_OPTIONS.len());
+        assert_eq!(PRESETS.len(), 9);
         for ((a, b, _), (c, d)) in PRESETS.iter().zip(PRESET_OPTIONS) {
             assert_eq!((a, b), (c, d));
         }
+    }
+
+    #[test]
+    fn map_style_presets_reach_their_deep_colours() {
+        let sea = preset_of("night_sea").unwrap();
+        let lake = preset_of("bright_lake").unwrap();
+        let s = TintSettings {
+            presets: [preset_of("clear").unwrap(), lake, sea],
+            turbidity: 0.0,
+            shore: 0.0,
+            ..settings()
+        };
+        // The dark blue sea floor of the Natural map style.
+        let floor = [0.0003, 0.0185, 0.063, 1.0];
+        let mut deep_sea = floor;
+        s.tint(&mut deep_sea, 3000.0, 3);
+        let mut deep_lake = [0.45, 0.37, 0.18, 1.0];
+        s.tint(&mut deep_lake, 8.0, 2);
+        for c in 0..3 {
+            assert!((deep_sea[c] - sea.deep[c]).abs() < 1e-3, "sea {c}");
+            assert!((deep_lake[c] - lake.deep[c]).abs() < 2e-3, "lake {c}");
+        }
+        // The sea darkens slowly: over the shelf it is still near the floor colour, some
+        // hundreds of metres down it is near the deep colour.
+        let mut shelf = floor;
+        s.tint(&mut shelf, 20.0, 3);
+        let mut open_sea = floor;
+        s.tint(&mut open_sea, 300.0, 3);
+        assert!(shelf[2] > open_sea[2] && open_sea[2] > deep_sea[2]);
+        assert!(shelf[2] > 0.8 * floor[2]);
     }
 
     #[test]

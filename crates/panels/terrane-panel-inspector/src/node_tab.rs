@@ -310,6 +310,8 @@ impl InspectorPanel {
         }
         if let Some(record) = terrane_app_core::generate::generated_for(&cx.app.doc.project, id) {
             self.generated_section_ui(ui, cx, &record, &mut probe);
+        } else if shows_map_style(&cx.app.doc.project, id, &nd) {
+            crate::map_style_section::map_style_ui(ui, cx, &mut probe);
         }
         let none = std::collections::BTreeSet::new();
         probe["groups"] =
@@ -655,6 +657,18 @@ impl InspectorPanel {
     fn document_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) -> Value {
         crate::doc_props::document_ui(self, ui, cx)
     }
+}
+
+/// True when the Node tab of `nd` shows the Map style section on its own: a colour Output or a
+/// node of the applied style (Import nodes and generated chains show it under Refine).
+fn shows_map_style(
+    project: &terrane_core::project::format::Project,
+    id: NodeId,
+    nd: &NodeDoc,
+) -> bool {
+    let colour_output = nd.type_id == terrane_app_core::import::OUTPUT_TYPE
+        && terrane_app_core::import::writes(nd, "color");
+    colour_output || terrane_app_core::map_style::style_for(project, id).is_some()
 }
 
 /// A row with a label on the left and a control on the right (mockup "Resolution").

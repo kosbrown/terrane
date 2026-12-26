@@ -15,12 +15,15 @@
 //!   new-or-add sheet, starter document).
 //! - [`GenerateFlowPanel`]: the panel id `generate`, Generate heightmap (its sheet, the
 //!   generated document or chain) and Save as heightmap.
+//! - [`ExportColorPanel`]: the panel id `export_color`, Export color image (its sheet, the save
+//!   browser and the export on a worker thread).
 //!
 //! Hosts put these panels in place of the A0 shell's toolbar, sidebar and status bar with
 //! [`with_shell`] (or take them all from [`panels`]).
 
 pub mod coach;
 pub mod drop;
+pub mod export_color;
 pub mod generate_flow;
 pub mod import_flow;
 pub mod library;
@@ -41,14 +44,15 @@ pub mod welcome;
 
 use terrane_app_core::panel::Panel;
 
+pub use export_color::ExportColorPanel;
 pub use generate_flow::GenerateFlowPanel;
 pub use import_flow::ImportFlowPanel;
 pub use sidebar::{SidebarPanel, SidebarTab};
 pub use statusbar::{StatusBarPanel, TutorialInbox, WelcomeInbox};
 pub use toolbar::ToolbarPanel;
 
-/// The panels of this crate: toolbar, sidebar, status bar, the Welcome inbox, the import
-/// controller and the generate controller.
+/// The panels of this crate: toolbar, sidebar, status bar, the Welcome inbox, the import,
+/// generate and export controllers.
 pub fn panels() -> Vec<Box<dyn Panel>> {
     vec![
         Box::new(ToolbarPanel::new()),
@@ -58,6 +62,7 @@ pub fn panels() -> Vec<Box<dyn Panel>> {
         Box::new(TutorialInbox),
         Box::new(ImportFlowPanel::new()),
         Box::new(GenerateFlowPanel::new()),
+        Box::new(ExportColorPanel::new()),
     ]
 }
 
@@ -91,7 +96,7 @@ mod tests {
         let before = ids(&shell);
         let v = with_shell(shell);
         let after = ids(&v);
-        assert_eq!(after.len(), before.len() + 4);
+        assert_eq!(after.len(), before.len() + 5);
         assert_eq!(&after[..before.len()], &before[..]);
         assert_eq!(
             &after[before.len()..],
@@ -99,13 +104,14 @@ mod tests {
                 PanelId("welcome"),
                 PanelId("tutorial"),
                 PanelId("import"),
-                PanelId("generate")
+                PanelId("generate"),
+                PanelId("export_color")
             ]
         );
         let side = v.iter().find(|p| p.id() == PanelId("sidebar")).unwrap();
         assert_eq!(side.title(), "Library");
-        assert_eq!(ids(&panels()).len(), 7);
+        assert_eq!(ids(&panels()).len(), 8);
         // no shell: everything of this crate is added
-        assert_eq!(ids(&with_shell(Vec::new())).len(), 7);
+        assert_eq!(ids(&with_shell(Vec::new())).len(), 8);
     }
 }

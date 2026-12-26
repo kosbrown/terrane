@@ -93,7 +93,9 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
         Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",
-        Export => "files",
+        Export | ExportColorImage | ExportColorImageTo(_) => {
+            crate::map_style::export::EXPORT_PANEL.0
+        }
         LiveLink => "live_link",
         Tool(t) if *t != self::Tool::Navigate => "viewport",
         MoveMode(_) => "viewport",
@@ -144,6 +146,12 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
         // Only Navigate works on the globe (the tools edit in flat world metres).
         "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region" => {
             !crate::menus::globe_shown(state)
+        }
+        "file.export" | "file.export_color_image" => {
+            crate::map_style::export::colour_source(&state.doc.project.graph, None).is_some()
+        }
+        id if crate::map_style::MapStyleKind::of_action(id).is_some() => {
+            crate::map_style::can_apply(&state.doc.project)
         }
         _ => true,
     }
@@ -572,6 +580,7 @@ fn terrain_action(state: &mut AppState, action: Action) -> Routed {
             Outcome::Done
         }
         PreviewRes(r) => set_preview_res(state, r),
+        ApplyMapStyle(kind) => crate::map_style::apply(state, kind),
         not_mine => return Routed::NotMine(not_mine),
     })
 }

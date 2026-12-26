@@ -14,6 +14,7 @@ pub mod guide;
 pub mod import;
 pub mod keymap;
 pub mod layout;
+pub mod map_style;
 pub mod menus;
 pub mod new_node_previews;
 pub mod node_actions;

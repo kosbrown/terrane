@@ -39,6 +39,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "file.import",
             "file.generate",
             "file.export",
+            "file.export_color_image",
             "file.live_link",
             "-",
             "file.close",
@@ -129,6 +130,10 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "terrain.reference",
             "terrain.variations",
             "terrain.render",
+            "-",
+            "terrain.map_style_natural",
+            "terrain.map_style_old_map",
+            "terrain.map_style_inverse_grey",
         ],
     ),
     (
