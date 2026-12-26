@@ -6,6 +6,13 @@
 //! looks at both poles, saves and opens the document again (the globe stays) and shows the hint
 //! on a square terrain. The script checks the disc in the viewport pane by pixel; this test
 //! checks the exit code and that the screenshots change with the globe and its camera.
+//!
+//! The last part of the script opens `tests/fixtures/trial-landscape.terrane`, which uses the
+//! trial nodes. So this test runs only with the feature `trial-nodes`, like the UI suite
+//! (`tests/ui/_harness/run.sh` builds the app with it and runs the same script):
+//! `cargo test -p terrane-app --features trial-nodes --test globe_view`.
+
+#![cfg(feature = "trial-nodes")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
