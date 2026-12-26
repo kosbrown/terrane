@@ -163,6 +163,9 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **08:55** `a8f0554` Merge origin/main (workspace layout #26, map styles #27) into the release branch (4 files)
+- **09:53** `98a76b1` Merge pull request #27 from kosbrown/claude/map-styles (0 files)
+  - Map styles: natural export look, old map and inverse greyscale
 - **07:57** `1264fcf` Merge origin/main (PR #26, workspace layout) into the map styles branch (8 files)
   - lib.rs keeps both modules (layout, map_style); devlog.md is regenerated.
 - **08:56** `609c783` Merge pull request #26 from kosbrown/claude/workspace-layout (0 files)
@@ -194,12 +197,22 @@ What was built and when. This file is generated from the git history by `tools/d
   - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
 - **02:27** `b5b9586` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
   - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
+- **01:42** `9a56503` Release 1.0.0: changelog draft (1 files)
+  - CHANGELOG.md with the section "1.0.0 - unreleased (draft: the owner approves the text)": highlights, fixes after the M5 build, the package, system needs, known issues and the licence. Map styles, Globe view and the workspace layout are marked "(merges before the release)".
+- **01:42** `f665075` Release 1.0.0: a document written by 0.1.0 still opens and builds the same (1 files)
+  - New test terrane-cli/tests/old_documents.rs. The fixture tests/fixtures/m2/N01.terrane keeps the generator line of 0.1.0. The test checks that `terrane info` knows every node type, and that `terrane eval` of its Output gives the same PNG bytes as the same document with the generator line of this version.
+- **01:42** `46ceb23` Package: ship the Blender add-on (6 files)
+  - `cargo xtask package` puts the Blender add-on into the package as share/terrane/blender/terrane_live_link-<version>.zip: the folder terrane_live_link/ with its Python files and its LICENSE (GPL-3.0-or-later), the form that Blender's Install from Disk reads. The licence text also goes to licenses/blender-addon/LICENSE. The zip is reproducible: entries sorted by name, stored, the time of the last co
 - **01:25** `01f3fe9` UI goldens: card_preview and new_template editor for the new card layout (4 files)
   - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
 - **01:25** `b3d1384` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
   - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
 - **01:25** `2b8d145` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
   - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
+- **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
+  - The owner chose this licence on 2026-12-25 ("Add-on under GPL"). Blender's Python interface is GPL, so a distributed add-on is expected to be GPL-compatible. Only tools/blender-addon changes licence; the Terrane app and the rest of the repository stay proprietary. - tools/blender-addon/LICENSE: the GNU GPL version 3 text, unchanged. - Every Python file of the add-on starts with the SPDX line GPL-3
+- **01:19** `440a936` Release 1.0.0: version number (120 files)
+  - - [workspace.package] version 1.0.0 (every Terrane crate), Cargo.lock and the lock of tools/bench follow. - The 101 examples and 13 templates in assets/ carry the generator line "terrane-core 1.0.0". The loader ignores this line; nothing else changes. - The test fixtures under tests/fixtures keep "terrane-core 0.1.0": they are documents written by 0.1.0 and must still open. - README: the package f
 - **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
   - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
 - **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
