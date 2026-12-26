@@ -114,7 +114,8 @@ pub struct UiState {
     /// A file dialog the core should open.
     pub file_request: Option<FileRequest>,
     /// The graph should pan so that this node is in view; the graph panel takes it. The
-    /// tutorial asks for it when the node of a step is not on screen.
+    /// tutorial asks for it when the node of a step is not on screen; `graph.insert` asks for
+    /// it for the node it adds.
     pub graph_reveal: Option<NodeId>,
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
@@ -122,9 +123,10 @@ pub struct UiState {
     /// The document revision of an add whose new nodes started without a card preview (more
     /// than 40 nodes); the graph shows its notice while the revision is the same.
     pub preview_limit: Option<u64>,
-    /// A port of a card that the graph must show although the card is folded: the tutorial
-    /// asks for the port of its step (node and `in:<id>` / `out:<id>`).
-    pub graph_port: Option<(NodeId, String)>,
+    /// Ports that the graph must show although their cards are folded: the tutorial asks for
+    /// the ports of its step, its target and the ends of the wires it waits for (node and
+    /// `in:<id>` / `out:<id>`).
+    pub graph_ports: Vec<(NodeId, String)>,
 }
 
 impl Default for UiState {
@@ -145,7 +147,7 @@ impl Default for UiState {
             graph_reveal: None,
             layout: PanelLayout::default(),
             preview_limit: None,
-            graph_port: None,
+            graph_ports: Vec::new(),
         }
     }
 }

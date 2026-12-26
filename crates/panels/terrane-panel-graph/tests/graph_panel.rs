@@ -104,6 +104,8 @@ fn connecting_a_mask_to_a_color_input_inserts_the_convert_node_with_its_adapter_
 
 #[test]
 fn a_cycle_is_refused_with_the_stated_message() {
+    // the mask input of node 0 is folded: the drag holds the wire over the card, which opens,
+    // and goes on to the port
     let d = tempfile::tempdir().unwrap();
     let ctx = Context::default();
     let mut c = doc_core(d.path(), &ctx, |g| {
@@ -115,9 +117,7 @@ fn a_cycle_is_refused_with_the_stated_message() {
         &ctx,
         &mut c,
         d.path(),
-        r#"{"click": {"label": "+1 input", "role": "disclosure", "index": 0}}
-{"assert": {"state": "/panels/graph/open", "eq": [0]}}
-{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 0, "port": "in:fx.mask"}, "steps": 6}}
+        r#"{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 0, "port": "in:fx.mask"}, "steps": 6}}
 {"assert": {"all": [{"state": "/toasts", "contains": "This would create a loop"}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/can_undo", "eq": false}]}}
 "#,
     );

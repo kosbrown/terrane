@@ -281,16 +281,24 @@ pub fn layout(spec: Option<&NodeSpec>, show: Show, keep: impl Fn(&PortInfo) -> b
     let mut rows = 0;
     if let Some(spec) = spec {
         for (k, side) in [Side::In, Side::Out].into_iter().enumerate() {
+            // the shown ports first; an open card adds the others below them, so no port
+            // moves when a card opens (a wire held over a card opens it)
             let mut row = 0;
+            let mut rest = Vec::new();
             for p in ports(spec, side) {
-                let kept = keep(&p);
-                if show.open || kept {
+                if keep(&p) {
                     placed.push(Placed { port: p, row });
                     row += 1;
-                }
-                if !kept {
+                } else {
                     hidden[k] += 1;
+                    if show.open {
+                        rest.push(p);
+                    }
                 }
+            }
+            for p in rest {
+                placed.push(Placed { port: p, row });
+                row += 1;
             }
             rows = rows.max(row);
         }
@@ -413,7 +421,7 @@ pub struct Geometry<'a> {
     wired: HashSet<(NodeId, Side, &'a str)>,
     open: Option<&'a BTreeSet<NodeId>>,
     hover: Option<NodeId>,
-    wanted: Option<(NodeId, Side, &'a str)>,
+    wanted: Vec<(NodeId, Side, &'a str)>,
     /// The layouts computed so far (a frame asks for each card's layout many times: wires,
     /// hits, painting).
     cache: RefCell<HashMap<NodeId, Rc<Layout>>>,
@@ -434,7 +442,7 @@ impl<'a> Geometry<'a> {
             wired,
             open: None,
             hover: None,
-            wanted: None,
+            wanted: Vec::new(),
             cache: RefCell::default(),
         }
     }
@@ -447,17 +455,20 @@ impl<'a> Geometry<'a> {
         self
     }
 
-    /// A folded card still shows this port (`in:<id>` or `out:<id>`, the tutorial's target).
-    pub fn with_wanted(mut self, wanted: Option<&'a (NodeId, String)>) -> Self {
-        self.wanted = wanted.and_then(|(n, p)| {
-            let (side, id) = p.split_once(':')?;
-            let side = match side {
-                "in" => Side::In,
-                "out" => Side::Out,
-                _ => return None,
-            };
-            Some((*n, side, id))
-        });
+    /// Folded cards still show these ports (`in:<id>` or `out:<id>`, the tutorial's ports).
+    pub fn with_wanted(mut self, wanted: &'a [(NodeId, String)]) -> Self {
+        self.wanted = wanted
+            .iter()
+            .filter_map(|(n, p)| {
+                let (side, id) = p.split_once(':')?;
+                let side = match side {
+                    "in" => Side::In,
+                    "out" => Side::Out,
+                    _ => return None,
+                };
+                Some((*n, side, id))
+            })
+            .collect();
         self.cache.get_mut().clear();
         self
     }
@@ -484,7 +495,7 @@ impl<'a> Geometry<'a> {
         };
         layout(spec, show, |p| {
             spec.is_some_and(|s| kept(s, p, self.wired(id, p.side, p.id)))
-                || self.wanted == Some((id, p.side, p.id))
+                || self.wanted.contains(&(id, p.side, p.id))
         })
     }
 
@@ -659,15 +670,27 @@ mod tests {
     }
 
     #[test]
-    fn an_open_card_shows_every_port_in_spec_order() {
+    fn an_open_card_keeps_its_shown_ports_and_adds_the_others_below() {
         let open = Show {
             preview: false,
             open: true,
         };
+        let folded = layout(Some(&WIDE), Show::default(), keep_unwired(&WIDE));
         let l = layout(Some(&WIDE), open, keep_unwired(&WIDE));
         assert_eq!(l.ports.len(), 6);
         assert_eq!(l.rows, 3);
+        for p in &folded.ports {
+            assert_eq!(
+                l.placed(p.port.side, p.port.id).map(|q| q.row),
+                Some(p.row),
+                "{} stays on its row",
+                p.port.id
+            );
+        }
+        // then the others in spec order: a, c on the left, m, f on the right
+        assert_eq!(l.placed(Side::In, "a").map(|p| p.row), Some(1));
         assert_eq!(l.placed(Side::In, "c").map(|p| p.row), Some(2));
+        assert_eq!(l.placed(Side::Out, "f").map(|p| p.row), Some(2));
         assert!(
             l.fold.is_some_and(|f| f.open),
             "the row stays to fold it again"
@@ -759,8 +782,8 @@ mod tests {
         assert!(geo.is_open(a) && geo.is_open(b));
         assert_eq!(geo.layout_of(a).unwrap().ports.len(), 6);
         // the tutorial's port shows on a folded card
-        let want = (a, "in:a".to_string());
-        let geo = Geometry::new(&g, &reg, &none).with_wanted(Some(&want));
+        let want = [(a, "in:a".to_string())];
+        let geo = Geometry::new(&g, &reg, &none).with_wanted(&want);
         assert!(geo.layout_of(a).unwrap().placed(Side::In, "a").is_some());
         assert!(geo.layout_of(b).unwrap().placed(Side::In, "a").is_none());
         // a preview makes the card taller

@@ -272,7 +272,7 @@ impl GraphPanel {
             self.previews.modes(),
         )
         .with_open(&self.open, self.wire_hover)
-        .with_wanted(app.ui.graph_port.as_ref())
+        .with_wanted(&app.ui.graph_ports)
     }
 
     /// The cards whose folded row is open (probe `/panels/graph/open`).
