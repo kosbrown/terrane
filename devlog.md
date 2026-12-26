@@ -163,6 +163,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **09:42** `d2bc03c` Globe view: smooth outline without multisampling (9 files)
+  - The software adapter draws without MSAA, so the globe outline against the background was a staircase. Each Globe fragment now gets an analytic coverage: how far its view ray, past the fragment, dips under the outer surface (ground, or the sea where it is drawn), in pixels. The Globe terrain pass (its own pipeline, alpha blended) and the sea shell blend with it. The flat and 3D views keep their pip
+- **08:23** `2e67ae9` Merge origin/main into the Globe view: workspace layout and M5 (10 files)
+  - Conflicts resolved: - viewport toolbar: the Globe item and its 2:1 hint move into the new strip, after Sun; Ortho / Persp of the strip follow the Globe camera when the globe is shown. - camera gizmo: on the globe no flat view is current and north is up (gizmo_with). - View tab: the Sun section is the shared sun_ui; the "Not in the Globe view." caption under Shadows moves into it, so the Sun menu s
+- **08:15** `32965c3` Globe view: names approved (2 files)
+  - The owner approved the Globe view names on 2026-12-25.
+- **08:56** `609c783` Merge pull request #26 from kosbrown/claude/workspace-layout (0 files)
+  - Workspace layout: viewport first, node library, properties panel and work theme
 - **07:23** `7dc98d9` Merge origin/main into claude/workspace-layout (4 files)
   - Brings in the GPU cache-hit count of PR #25 and the import fix of PR #24. sidebar_ui.rs keeps both new tests; devlog.md is generated again.
 - **07:22** `d012d5d` Names: workspace layout words approved by the owner (2 files)
@@ -248,21 +256,47 @@ What was built and when. This file is generated from the git history by `tools/d
   - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
 - **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
   - The merge kept the PLAN.md text of PR #19 (flat water at one level, set_water with WaterInput) but planMarkdown in plan.json still had the old text. planMarkdown is now identical to PLAN.md again.
+- **15:56** `14bab39` Globe view: proof and README (4 files)
+  - docs/dev/globe/before-after.png: the flat view and the Globe view of the same planet map (Sphere Noise, 8192 x 4096 m), both poles close with 4x relief, the date line in the centre and a square terrain. docs/dev/globe/globe.mp4: one turn round the planet, 12 s, 300 frames rendered with the software adapter (H.264, yuv420p). README.md: how to use the Globe view, what it shows, its limits, the propo
+- **15:45** `b2524aa` Globe view verify: globe_controls checks that Auto off keeps the relief (1 files)
+  - After Auto off the relief must stay at the Auto value of the Planet template (about 0.12), not jump to 1.
+- **15:15** `dfa375c` Globe view verify: Auto off keeps the relief on screen (2 files)
+  - The Relief slider showed x1.0 with Auto on, and switching Auto off set the relief to 1.0: on the Planet template that is about 19 times the Auto relief (0.054), so the globe turned into a lumpy shape at once. The viewport now gives the relief in use to the View tab (LayersInfo.globe_relief); the slider shows it with Auto on and starts from it when Auto is switched off. New kittest auto_off_keeps_t
+- **15:15** `86db097` Globe view verify: the Globe chip is readable in the light theme (1 files)
+  - An accent chip of the viewport header (Globe when on, Pinned) was filled with the translucent selection tint. Over the dark viewport image the light theme's accent text then had almost no contrast: Globe could not be read (seen in the light screenshot of globe_controls.jsonl). Chips now have an opaque fill: the card colour, with the accent tint on it for an accent chip. New test chip_text_is_reada
+- **15:06** `49f3f99` Globe view verify: UI script of the controls; globe_view waits for the save (2 files)
+  - New script tests/ui/globe_controls.jsonl (tier A and B): View > Globe, the Globe chip off and on, scroll and Frame (the framed globe height comes back), the View tab with Auto off and the Relief slider enabled, the dark and the light theme, Alt+G back to the flat view. globe_view.jsonl failed 1 run in 3 in tier A: the save runs on a worker and the document was not dirty, so the wait for /doc/dirty
 - **14:52** `5da3a56` M5: rustfmt of the explainer status count (1 files)
 - **14:52** `9f783fe` M5 merge: Node guide pages for the climate pack and the M5 nodes (5 files)
   - The Node guide of main (PR #21) reads the tips of each node from docs/nodes/<pack>.md and checks that every registered node has a section with good tips and an example. The M5 nodes had no tips and the climate page was not in the list. Add climate.md to the guide pages (21 pages, 21 packs in the search) and tips for Climate, Weather State, Terrain Resynthesis, Road Network and Water Flow.
+- **14:35** `bc20a89` Globe view verify: the View tab scrolls, so the Globe section is in reach (1 files)
+  - The inspector puts only the Node tab in a scroll area. The View tab got taller with the Globe section (its last section), and in a 1600 x 1000 window the Globe switch, Auto and Relief were below the window: a click or the wheel could not reach them (found with the new UI script globe_controls.jsonl). shared_view_tab_ui_with now puts the tab in a vertical scroll area, as the Node tab. New kittest t
 - **14:30** `a6a9d27` Merge origin/main (PRs #19 to #21) into the M5 branch (15 files)
   - Main adds the sea fix (#19), the Generate heightmap kinds (#20) and the guide lessons 4 and 5 with graph hints and the Node guide (#21). Conflicts resolved by keeping both sides: crates/terrane-nodes/tests/names.rs (the M5 OPTION_TARGETS and the Guide 2 and Generate heightmap kinds targets), docs/names.md (the four approved M5 rows and the approved Guide 2 node guide row), docs/nodes/form3d.md, ro
 - **14:28** `70590a2` M5: the owner approved the names (11 files)
   - The owner approved the four M5 name rows on 2026-12-25 ("approved"): Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender. docs/names.md: the rows read approved. README, PLAN.md, plan.json (planMarkdown in sync; milestone M5 done, PR #22; M5 packages done), features.toml (the eight M5 rows are proved), the M5 report (Markdown, HTML, standalone HTML) and DE
 - **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
   - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **11:57** `972de7d` Globe view verify: the Relief slider is named, registered and full size (1 files)
+  - The Relief slider of the View tab was a plain egui slider 20 points high: under the 24-point minimum target, without a name for AccessKit (the Relief label was not linked to it) and not in the HitRegistry, so UI scripts and probes could not find it. It is now 26 points high (dense control height), labelled by Relief and registered as a slider. New kittest the_globe_section_draws_in_both_themes (da
+- **11:40** `f8b41fb` Globe view look 3: no colour or shading step at the date line (5 files)
+  - The close look at the date line showed a step of one pixel in the shading (about 10 times the step of the next columns) and, with flat relief, in the colour. The normal reads the height one level pixel to each side; past the date line globe_row_height clamped to the edge column in place of the other side, so the slope on the two sides of the line was not the same. It now wraps an x outside [0, W] 
+- **11:27** `3afae41` Globe view look 2: no background through shallow sea at the edge of the globe (8 files)
+  - With a large relief the background showed through in short lines along the outline of the ground near the edge of the globe (9 pixels in the 4x relief view of the look planet, 28 at double size). There the view ray passes the coast, where the water is shallower than the drawn minimum depth, and then leaves the sea shell with no ground behind: the shallow fragment was discarded and the ground was n
 - **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
   - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **11:04** `10ccdc5` Globe view look 1: the sea shell is drawn on its near side only (3 files)
+  - The sea shell pipeline has no face culling, so between the outline of the sea floor and the outline of the shell (nothing hides the far side there) the far side of the shell was drawn too: a second, darker sea over the first, a dark ring at the edge of the globe with a step where the floor ends and a bump where far nodes were culled. fs_globe_sea now discards the far side (view direction away from
 - **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
   - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
+- **09:31** `a31fe5e` Merge origin/main (Generate heightmap kinds, guide 2) into the Globe view (6 files)
+  - # Conflicts: #	crates/terrane-app-core/src/menus.rs #	crates/terrane-nodes/tests/names.rs #	docs/names.md
 - **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
   - Guide: build a terrain from scratch, Node Guide, suggestions
+- **09:05** `63c0ffa` Globe view: UI script and app test (2 files)
+  - tests/ui/globe_view.jsonl (tier A): the Planet / Material Tile template, Alt+G, no hint for the 2:1 map, drag and wheel, both poles, save and open again (the globe and its camera stay), the hint on a square terrain, Alt+G back to the flat view with the flat camera kept. crates/terrane-app/tests/globe_view.rs runs it with terrane-app --offscreen and checks the screenshots.
+- **09:05** `160b7d2` Globe view: camera caption, gesture hints and compass on the globe (5 files)
+  - In the Globe view the camera caption names the point under the view centre ("Camera: globe, longitude 30° E, latitude 20.0° N"), the Navigate hints say "Drag to turn the globe · Scroll to zoom · Double-click to go to a point" and the compass selects no flat preset, with north up. New texts are added to the proposed Globe view row of docs/names.md.
 - **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
 - **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
   - Generate heightmap: six new kinds
@@ -271,8 +305,19 @@ What was built and when. This file is generated from the git history by `tools/d
 - **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
 - **07:56** `622ffb9` Merge remote-tracking branch 'origin/main' into claude/gen-kinds (0 files)
 - **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
+- **07:54** `ae6648a` Globe view: only Navigate on the globe, panel tests (3 files)
+  - The tools Move, Rotate, Scale, Path, Paint and Region are disabled while the Globe view is shown (they edit in flat world metres). Panel tests: the hint for a terrain that is not 2:1, Flat 2D keeps the globe off and says why, the Globe view ends other tools, drag, wheel and double-click move the globe camera and not the flat camera.
+- **07:54** `3555ba3` Globe view: the sea shell is the Water layer (2 files)
+  - The sea shell of the Globe view is drawn only with the Water layer on, as the flat water. New GPU test the_sea_shell_is_the_water_layer: Water off draws no sea node; over the sea the centre pixel changes and is blue, over land it does not change.
+- **07:54** `cb948b8` Globe view: flat render hashes after the sea fix (1 files)
+  - The sea fix (main 929d842) changed the flat renders water_iso and water_persp. Their hashes are recorded on a clean checkout of origin/main with the hash test of 8d1272b; every other flat hash is the same on main. With these hashes the merged Globe view branch renders every flat golden bit for bit as main does.
 - **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
   - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
+- **07:07** `77461cc` Merge origin/main (flat sea and lake surfaces) into the Globe view (5 files)
+- **07:07** `c114ecc` Globe view: render bridge (1 files)
+  - The render bridge draws the Globe view when the frame asks for it (render_globe with the panel's globe camera and relief), reports the radius, relief, 2:1 check and node count to the panel, picks a point on the globe for the double-click focus and splits draped lines into 1 degree pieces so they follow the curved surface.
+- **07:07** `a5774ec` Globe view: viewport panel, View menu and Alt+G (11 files)
+  - The viewport panel gets the Globe view: ViewOptions.globe and globe_relief (saved in viewport.view), a globe camera (viewport.globe_camera; drag turns the globe, the wheel changes the altitude, double-click focus, Frame, presets 0-9), the Globe header chip, the hint chip "Best with a 2:1 planet map", the Globe section of the View tab (Globe, Auto, Relief), the probe /panels/viewport/globe. View > 
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
 - **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
   - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
@@ -393,8 +438,13 @@ What was built and when. This file is generated from the git history by `tools/d
   - New pack climate (crate terrane-nodes-climate): Climate (one model year of the N21a kernel, seasonal or yearly rain, snow, temperature, wind, humidity, clouds, rain and snowfall masks, a colour map) and Weather State (one moment after two model days). Global with a fixed climate grid sampled by a cubic B-spline per world pixel, seam-free and thread-free. Height pass-through, 200 km notice, docs pa
 - **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
   - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
+- **12:53** `5dedc37` Globe view: renderer (18 files)
+  - ViewRenderer::render_globe wraps the terrain onto a sphere (equirectangular planet map, R = W / 2 pi, relief Auto or manual): a CDLOD mesh domain for the globe (pixel-edge footprint, patch bounds, horizon culling, neighbours across the date line), globe.wgsl for the mapping, the seam and pole blend and the local-frame shading, a sea shell pass, a sun that follows the view and a globe camera with p
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:30** `8d1272b` Globe view: flat render hashes (4 files)
+  - Every golden render of the flat view is also checked bit for bit against a BLAKE3 hash (tests/golden/flat-hashes.txt) when the golden driver matches, so the Globe view work can show that the flat view does not change. TERRANE_BLESS_HASHES=1 records the hashes.
+- **12:11** `41f882e` Globe view: design (1 files)
 - **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
 - **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)
