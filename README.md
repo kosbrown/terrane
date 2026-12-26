@@ -72,8 +72,10 @@ cd terrane-1.0.0-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
 and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every
-bundled component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.0.0.zip` (install it in
+Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
+`install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
+component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
 where it is. Check the download with `sha256sum -c terrane-1.0.0-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)

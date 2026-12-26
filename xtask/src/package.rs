@@ -3,8 +3,9 @@
 //! Steps: build the release binaries of `terrane` (CLI, feature `gpu`) and `terrane-app`;
 //! check that they link only to glibc, X11/Wayland and the Vulkan loader ([`libs`]); lay out
 //! the package folder ([`stage`]) with the share data, the menu entry, `install.sh`, the
-//! README and the licence files ([`third_party`]); write a reproducible tar.gz and its
-//! SHA-256. The AppImage is a separate, best-effort script: `packaging/appimage.sh`.
+//! README, the licence files ([`third_party`]) and the Blender add-on zip ([`addon`]); write
+//! a reproducible tar.gz and its SHA-256. The AppImage is a separate, best-effort script:
+//! `packaging/appimage.sh`.
 //!
 //! ```text
 //! cargo xtask package [--no-build] [--out <dir>]   build, check, stage, archive
@@ -14,6 +15,7 @@
 //! The binaries come from `$CARGO_TARGET_DIR/release` (default `target/release`). The output
 //! folder defaults to `$CARGO_TARGET_DIR/package`.
 
+mod addon;
 mod libs;
 mod stage;
 mod third_party;
@@ -67,15 +69,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let crates = third_party::crates(&root)?;
     write_third_party_file(&root, &crates)?;
     let out = opts.out.unwrap_or_else(|| target.join("package"));
-    let stage_dir = out.join(stage::package_name(
-        &workspace_version(&root)?,
-        std::env::consts::ARCH,
-    ));
+    let version = workspace_version(&root)?;
+    let stage_dir = out.join(stage::package_name(&version, std::env::consts::ARCH));
     remove_old_package(&stage_dir)?;
     stage::fill(&root, &bin_dir, &stage_dir)?;
     let without_licence_file =
         third_party::copy_licence_files(&root, &crates, &stage_dir.join("licenses"))?;
-    let archive = stage::write_tar_gz(&stage_dir, last_commit_time(&root))?;
+    let mtime = last_commit_time(&root);
+    let addon_zip = addon::add_to_stage(&root, &stage_dir, &version, mtime)?;
+    let archive = stage::write_tar_gz(&stage_dir, mtime)?;
     let checksum = stage::write_checksum(&archive);
     print_summary(&Summary {
         stage: &stage_dir,
@@ -84,6 +86,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         glibc,
         crates: crates.len(),
         without_licence_file: &without_licence_file,
+        addon_zip: &addon_zip,
     });
     Ok(())
 }
@@ -96,6 +99,7 @@ struct Summary<'a> {
     glibc: Option<(u32, u32)>,
     crates: usize,
     without_licence_file: &'a [String],
+    addon_zip: &'a Path,
 }
 
 fn print_summary(s: &Summary) {
@@ -111,6 +115,13 @@ fn print_summary(s: &Summary) {
     if let Some(c) = s.checksum {
         println!("package: checksum {}", c.display());
     }
+    println!(
+        "package: Blender add-on (GPL-3.0-or-later) {}",
+        s.addon_zip
+            .strip_prefix(s.stage)
+            .unwrap_or(s.addon_zip)
+            .display()
+    );
     if let Some((major, minor)) = s.glibc {
         println!("package: needs glibc {major}.{minor} or newer");
     }
