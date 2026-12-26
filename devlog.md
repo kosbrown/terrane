@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **01:42** `9a56503` Release 1.0.0: changelog draft (1 files)
+  - CHANGELOG.md with the section "1.0.0 - unreleased (draft: the owner approves the text)": highlights, fixes after the M5 build, the package, system needs, known issues and the licence. Map styles, Globe view and the workspace layout are marked "(merges before the release)".
+- **01:42** `f665075` Release 1.0.0: a document written by 0.1.0 still opens and builds the same (1 files)
+  - New test terrane-cli/tests/old_documents.rs. The fixture tests/fixtures/m2/N01.terrane keeps the generator line of 0.1.0. The test checks that `terrane info` knows every node type, and that `terrane eval` of its Output gives the same PNG bytes as the same document with the generator line of this version.
 - **01:42** `46ceb23` Package: ship the Blender add-on (6 files)
   - `cargo xtask package` puts the Blender add-on into the package as share/terrane/blender/terrane_live_link-<version>.zip: the folder terrane_live_link/ with its Python files and its LICENSE (GPL-3.0-or-later), the form that Blender's Install from Disk reads. The licence text also goes to licenses/blender-addon/LICENSE. The zip is reproducible: entries sorted by name, stored, the time of the last co
 - **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
