@@ -163,9 +163,11 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
-- **01:25** `b791045` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
+- **01:25** `645e40a` UI goldens: card_preview and new_template editor for the new card layout (4 files)
+  - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
+- **01:25** `b17ce06` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
   - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
-- **01:25** `2c442b5` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
+- **01:25** `5e11e31` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
   - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
 
 ### 2026-12-25
