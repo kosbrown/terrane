@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **01:19** `440a936` Release 1.0.0: version number (120 files)
+  - - [workspace.package] version 1.0.0 (every Terrane crate), Cargo.lock and the lock of tools/bench follow. - The 101 examples and 13 templates in assets/ carry the generator line "terrane-core 1.0.0". The loader ignores this line; nothing else changes. - The test fixtures under tests/fixtures keep "terrane-core 0.1.0": they are documents written by 0.1.0 and must still open. - README: the package f
+- **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
+  - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
 - **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
   - The HTML copies of the M5 report and plan.json (planMarkdown and the M5 and GP7 notes) still said that stream_mask_gpu fails; planMarkdown no longer matched docs/PLAN.md.
 - **00:18** `44ab8f6` Eval: count GPU work taken from the cache (gpu_cache_hits) instead of clearing it (8 files)
