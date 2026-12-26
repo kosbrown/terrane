@@ -490,6 +490,7 @@ impl BuildState {
             apply_event(b, e);
         }
         b.elapsed_s = b.run.elapsed_s();
+        cx.app.bridge.set_build_fraction(b.progress.fraction());
         if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
             self.last_rss = Some(now);
             b.rss.sample(

@@ -183,6 +183,29 @@ impl ToolbarPanel {
     }
 }
 
+/// Spec 6: the hit area of a toolbar button is the full height of the 44 pt bar. The button
+/// keeps its drawn size; two bands above and below it (inside the bar) also take the click.
+/// The bands are not focus stops and are not HitRegistry targets, so the Tab order, the
+/// AccessKit tree and the scripts stay the same. A disabled button gets no bands.
+fn full_height(ui: &Ui, r: egui::Response) -> egui::Response {
+    if !r.enabled() {
+        return r;
+    }
+    let bar = ui.clip_rect();
+    let x = r.rect.x_range();
+    let mut out = r.clone();
+    for (i, y) in [bar.top()..=r.rect.top(), r.rect.bottom()..=bar.bottom()]
+        .into_iter()
+        .enumerate()
+    {
+        if y.end() - y.start() > 0.5 {
+            let band = egui::Rect::from_x_y_ranges(x, y);
+            out = out.union(ui.interact(band, r.id.with(("bar_hit", i)), egui::Sense::CLICK));
+        }
+    }
+    out
+}
+
 fn icon_or_label(
     ui: &mut Ui,
     labels: bool,
@@ -202,7 +225,7 @@ fn icon_or_label(
             b = b.shortcut(k);
         }
         let r = ui.add_enabled(enabled, b);
-        tooltip(r, label, keys)
+        tooltip(full_height(ui, r), label, keys)
     } else {
         let r = ui.add_enabled(
             enabled,
@@ -210,7 +233,7 @@ fn icon_or_label(
                 .selected(selected)
                 .tooltip(false),
         );
-        tooltip(r, label, keys)
+        tooltip(full_height(ui, r), label, keys)
     }
 }
 
@@ -272,7 +295,7 @@ fn left_group(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
             .selected(cx.app.ui.sidebar_visible)
             .tooltip(false),
     );
-    if tooltip(r, "Sidebar", Some("Ctrl Alt S")).clicked() {
+    if tooltip(full_height(ui, r), "Sidebar", Some("Ctrl Alt S")).clicked() {
         cx.app.queue(Action::ToggleSidebar);
     }
     let mut b = Button::new("Node").icon(Icon::Plus).dense(true);
@@ -280,7 +303,7 @@ fn left_group(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
         b = b.shortcut("Tab");
     }
     let r = ui.add(b);
-    if tooltip(r, "Add a node", Some("Tab")).clicked() {
+    if tooltip(full_height(ui, r), "Add a node", Some("Tab")).clicked() {
         cx.app.queue(Action::AddNodeDialog);
     }
 }
@@ -380,7 +403,7 @@ fn right_group(
             .selected(cx.app.ui.inspector_visible)
             .tooltip(false),
     );
-    if tooltip(r, "Inspector", Some("Ctrl Alt I")).clicked() {
+    if tooltip(full_height(ui, r), "Inspector", Some("Ctrl Alt I")).clicked() {
         cx.app.queue(Action::ToggleInspector);
     }
     build_controls(ui, cx, lay.labels);
@@ -395,7 +418,8 @@ fn right_group(
 /// Build, or Cancel and a "Building" tag while a build runs.
 fn build_controls(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
     if cx.app.bridge.build_running() {
-        if ui.add(Button::new("Cancel").dense(true)).clicked() {
+        let r = ui.add(Button::new("Cancel").dense(true));
+        if full_height(ui, r).clicked() {
             cx.app.queue(Action::CancelBuild);
         }
         controls::tag(ui, "Building", Some(terrane_ui_kit::tokens::Status::Info));
@@ -405,7 +429,7 @@ fn build_controls(ui: &mut Ui, cx: &mut AppCtx<'_>, labels: bool) {
             b = b.shortcut("Ctrl B");
         }
         let r = ui.add(b);
-        if tooltip(r, "Build", Some("Ctrl B")).clicked() {
+        if tooltip(full_height(ui, r), "Build", Some("Ctrl B")).clicked() {
             cx.app.queue(Action::Build);
         }
     }

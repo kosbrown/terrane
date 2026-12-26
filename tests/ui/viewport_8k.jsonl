@@ -14,5 +14,5 @@
 {"caption": "The assembled 8K rung", "seconds": 2}
 {"wait": {"until": {"state": "/panels/viewport/backend/res", "eq": 8192}}, "timeout": 1200}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 600}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#0f1115", "tolerance": 3}}
 {"screenshot": "full_8k.png"}

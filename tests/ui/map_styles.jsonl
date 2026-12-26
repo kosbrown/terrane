@@ -1,0 +1,93 @@
+# Map styles (owner's request of 2026-12-24): a finished colour map in one click, and the colour
+# image as one file. A generated Island shows the Map style chips under Refine. Natural, Old map
+# and Inverse grey each replace the colour of the colour Output as one undo step (the chip shows
+# "Applied"), and each style is exported with the script action file.export_color_image_to
+# (2048 px PNG). The viewport drapes the style's colour (the colour Output, node 5) on the
+# island. Ctrl+Z takes a style back. File > Export color image... opens its sheet (Size,
+# Format); Cancel closes it. Light and dark screenshots of each style from the top.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Make an island", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"action": "file.generate_heightmap", "args": {"kind": "island", "seed": 3}}
+{"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "island"}]}}, "timeout": 30}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/inspector/generated/kind", "eq": "island"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/panels/inspector/map_style/available", "eq": true}, {"state": "/panels/inspector/map_style/applied", "eq": null}, {"label": "Map style", "pane": "inspector"}, {"label": "Natural", "role": "button", "pane": "inspector"}, {"label": "Old map", "role": "button", "pane": "inspector"}, {"label": "Inverse grey", "role": "button", "pane": "inspector"}, {"label": "Export color image...", "role": "button", "pane": "inspector"}]}}
+{"action": "view.top"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"wait": {"frames": 3}}
+{"screenshot": "island_dark.png"}
+{"caption": "Natural: green land, relief shade, a dark sea", "seconds": 2}
+{"click": {"label": "Natural", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "natural"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Apply map style"}, {"target": {"label": "Natural", "role": "button", "pane": "inspector"}, "value": "Applied"}, {"state": "/panels/viewport/view/layers/color", "eq": true}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"assert": {"state": "/panels/viewport/pair/color/node", "eq": 5}}
+{"wait": {"frames": 3}}
+{"screenshot": "natural_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "natural_light.png"}
+{"action": "view.theme"}
+{"action": "file.export_color_image_to", "args": {"path": "${out}/natural.png", "size": 2048}}
+{"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "natural.png"}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/size_px", "eq": [2048, 2048]}, {"state": "/panels/export_color/busy", "eq": false}]}}
+{"caption": "Old map: sepia land on old paper", "seconds": 2}
+{"click": {"label": "Old map", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "old_map"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"target": {"label": "Old map", "role": "button", "pane": "inspector"}, "value": "Applied"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"assert": {"state": "/panels/viewport/pair/color/node", "eq": 5}}
+{"wait": {"frames": 3}}
+{"screenshot": "old_map_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "old_map_light.png"}
+{"action": "view.theme"}
+{"action": "file.export_color_image_to", "args": {"path": "${out}/old_map.png", "size": 2048}}
+{"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "old_map.png"}}, "timeout": 900}
+{"assert": {"state": "/panels/export_color/last/outcome", "eq": "saved"}}
+{"caption": "Inverse grey: dark land, light water", "seconds": 2}
+{"action": "terrain.map_style_inverse_grey"}
+{"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "inverse_grey"}}, "timeout": 30}
+{"assert": {"all": [{"state": "/history/len", "eq": 3}, {"target": {"label": "Inverse grey", "role": "button", "pane": "inspector"}, "value": "Applied"}]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"assert": {"state": "/panels/viewport/pair/color/node", "eq": 5}}
+{"wait": {"frames": 3}}
+{"screenshot": "inverse_grey_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "inverse_grey_light.png"}
+{"action": "view.theme"}
+{"action": "file.export_color_image_to", "args": {"path": "${out}/inverse_grey.png", "size": 2048}}
+{"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "inverse_grey.png"}}, "timeout": 900}
+{"assert": {"state": "/panels/export_color/last/outcome", "eq": "saved"}}
+{"caption": "Undo takes the style back", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "old_map"}}, "timeout": 30}
+{"assert": {"state": "/history/can_redo", "eq": true}}
+{"caption": "File > Export color image... opens its sheet", "seconds": 2}
+{"action": "file.export_color_image"}
+{"wait": {"until": {"state": "/panels/export_color/sheet", "eq": true}}, "timeout": 10}
+{"wait": {"until": {"label": "Export color image", "role": "sheet"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/export_color/size", "eq": 2048}, {"state": "/panels/export_color/format", "eq": "png"}, {"label": "2048 px", "role": "segment"}, {"label": "PNG", "role": "segment"}, {"label": "Export...", "role": "button"}]}}
+{"click": {"label": "4096 px", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/export_color/size", "eq": 4096}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"screenshot": "export_sheet_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "export_sheet_light.png"}
+{"action": "view.theme"}
+{"click": {"label": "Cancel", "role": "button"}}
+{"wait": {"until": {"state": "/panels/export_color/sheet", "eq": false}}, "timeout": 10}
+{"dump_ui": "map_styles.json"}

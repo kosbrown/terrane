@@ -586,3 +586,81 @@ fn knot_tables_edit_paths() {
     apply_knot_cells(&mut p, 1, &[vec![Cell::Text("x".into())]]);
     assert_eq!(p.paths[1].knots[0].pos, glam::DVec2::ZERO);
 }
+
+#[test]
+fn the_header_shows_the_lead_sentences_of_the_help() {
+    let help = "Rain and rivers wear the ground down. Valleys form at the simulation resolution. \
+                A third sentence, e.g. this one, stays in the guide.";
+    assert_eq!(
+        lead_sentences(help, 2),
+        "Rain and rivers wear the ground down. Valleys form at the simulation resolution."
+    );
+    assert_eq!(
+        lead_sentences(help, 1),
+        "Rain and rivers wear the ground down."
+    );
+    assert_eq!(lead_sentences("One only.", 2), "One only.");
+    assert_eq!(lead_sentences("No stop", 2), "No stop");
+    assert_eq!(lead_sentences("", 2), "");
+    // "e.g. this" does not end a sentence: a lower-case word follows
+    assert_eq!(
+        lead_sentences("Use a mask, e.g. a slope. Then build.", 1),
+        "Use a mask, e.g. a slope."
+    );
+}
+
+static FOLDED: &[ParamSpec] = &[
+    ParamSpec::new(
+        "mode",
+        "Bedrock",
+        ParamKind::Enum {
+            options: &[("none", "None"), ("input", "Input")],
+            default: "none",
+        },
+    )
+    .group("Bedrock"),
+    ParamSpec::float("rate", "Uplift rate", 0.0, 1.0, 0.5).group("Uplift"),
+    ParamSpec::float("depth", "Mask depth", 0.0, 100.0, 20.0).group("Masks"),
+    ParamSpec::new(
+        "count",
+        "Count",
+        ParamKind::Int {
+            min: 0,
+            max: 10_000,
+            default: 1200,
+        },
+    )
+    .group("Count"),
+    ParamSpec::new("on", "On", ParamKind::Bool { default: true }).group("Flags"),
+    ParamSpec::new("tilt", "Tilt", ParamKind::Angle { default: 35.0 }).group("Tilt"),
+];
+
+#[test]
+fn a_folded_header_shows_a_value_or_that_its_input_has_no_wire() {
+    static INPUTS: &[terrane_core::spec::InputSpec] = &[
+        terrane_core::spec::InputSpec::new("uplift", "Uplift", PortKind::Mask).optional(),
+        terrane_core::spec::InputSpec::new("bedrock", "Bedrock", PortKind::Height).optional(),
+    ];
+    let mut spec = *trial().spec("trial.noise").expect("noise");
+    spec.inputs = INPUTS;
+    let mut eff = Params::new();
+    let group =
+        |name: &str| -> Vec<&ParamSpec> { FOLDED.iter().filter(|p| p.group == name).collect() };
+    let none = |_: &str| false;
+    let all = |_: &str| true;
+    // a choice shows its label, also when its group is an input without a wire
+    assert_eq!(folded_value(&spec, &group("Bedrock"), &eff, none), "None");
+    // a number in a group of an input without a wire
+    assert_eq!(
+        folded_value(&spec, &group("Uplift"), &eff, none),
+        NOT_CONNECTED
+    );
+    assert_eq!(folded_value(&spec, &group("Uplift"), &eff, all), "0.50");
+    eff.set("depth", ParamValue::Float(20.0));
+    assert_eq!(folded_value(&spec, &group("Masks"), &eff, none), "20.0");
+    assert_eq!(folded_value(&spec, &group("Count"), &eff, none), "1,200");
+    assert_eq!(folded_value(&spec, &group("Tilt"), &eff, none), "35.0°");
+    // a check box has no short text: the header counts the rows
+    assert_eq!(folded_value(&spec, &group("Flags"), &eff, none), "1");
+    assert_eq!(folded_value(&spec, &[], &eff, none), "0");
+}

@@ -7,6 +7,13 @@
 //! and [`crate::note`]). **Card preview** shows a picture of the node's output in its card
 //! (HL19, [`crate::card_preview`]); such a card is taller, everywhere its rectangle is used.
 //!
+//! Cards (workspace layout L5): the preview picture under the header, the port rows, the
+//! folded row "+3 inputs, +2 outputs" that opens the ports a folded card does not show (a wire
+//! held over a card opens it too), and the footer with the category and the time
+//! ([`model::Layout`]). The header row above the canvas has the legend, the count and four
+//! buttons ([`crate::header`]); the mini map is at the bottom right when it is on
+//! ([`crate::minimap`]).
+//!
 //! The graph hints of Guide 2 ([`crate::hints`]; Help > Graph hints) add a Start here card on an
 //! empty graph, "Connect to:" in port tooltips, Add next chips under a selected card (also an
 //! Add next submenu of the card menu) and the common chains first in the quick-add list of a
@@ -21,6 +28,7 @@
 //! state (one undo step each; a drag is one coalesced step).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::time::Instant;
 
 use egui::{
@@ -34,14 +42,17 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::edits::{FrameDoc, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::layout::Maximized;
+use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
-use terrane_core::graph::{Edge, GraphDoc, NodeId, PortRef, links};
+use terrane_core::graph::{Edge, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, TextRole, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::icons::{self, Icon};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::context_menu::{context_menu, keyboard_requested};
@@ -50,8 +61,10 @@ use terrane_ui_kit::widgets::popup_menu::MenuItem;
 use crate::card_preview::{self, CardPreviews, PreviewMode};
 use crate::card_timing::{self, CardTiming};
 use crate::frames;
+use crate::header::{self, HeaderState, Pressed};
 use crate::hints::{self, NextChip, StartPick};
-use crate::model::{self, PortShape, Side};
+use crate::minimap::{self, MapCard};
+use crate::model::{self, Geometry, Layout, PortShape, Side};
 use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
 use crate::perf::FrameTimer;
@@ -91,6 +104,8 @@ pub enum Hit {
         kind: PortKind,
     },
     Node(NodeId),
+    /// The folded row of a card ("+3 inputs, +2 outputs").
+    Fold(NodeId),
     FrameTitle(u64),
     Wire(Edge),
     Canvas,
@@ -127,6 +142,8 @@ enum Gesture {
         origin: [f32; 2],
         key: String,
     },
+    /// A press or drag in the mini map moves the view.
+    Minimap,
 }
 
 impl Gesture {
@@ -138,6 +155,7 @@ impl Gesture {
             Gesture::Move { .. } => "move",
             Gesture::Wire { .. } => "wire",
             Gesture::Frame { .. } => "frame",
+            Gesture::Minimap => "minimap",
         }
     }
 }
@@ -147,6 +165,9 @@ struct Card {
     id: NodeId,
     spec: Option<&'static NodeSpec>,
     rect: [f32; 4],
+    /// The layout of a visible card; an empty one for a card out of view (its `rect` is then a
+    /// bound, not the card).
+    layout: Rc<Layout>,
     visible: bool,
 }
 
@@ -188,6 +209,16 @@ pub struct GraphPanel {
     gestures: u64,
     /// What the graph hints showed in the last frame (probe `/panels/graph/hints`).
     hints: HintsShown,
+    /// Cards whose folded row the user opened.
+    open: BTreeSet<NodeId>,
+    /// The card under a held wire: it shows every port while the wire is over it.
+    wire_hover: Option<NodeId>,
+    /// Width of the canvas in the last frame (the header is as wide).
+    canvas_w: f32,
+    /// The legend is in the header (else at the bottom left of the canvas).
+    legend_in_header: bool,
+    /// The mini map in the last frame.
+    map_shown: bool,
 }
 
 /// What the graph hints showed in a frame.
@@ -224,7 +255,29 @@ impl GraphPanel {
             message: None,
             gestures: 0,
             hints: HintsShown::default(),
+            open: BTreeSet::new(),
+            wire_hover: None,
+            canvas_w: 0.0,
+            legend_in_header: false,
+            map_shown: false,
         }
+    }
+
+    /// The card geometry of the document: previews, wires, open cards, the card under a held
+    /// wire and the tutorial's port.
+    fn geo<'a>(&'a self, app: &'a AppState) -> Geometry<'a> {
+        Geometry::new(
+            &app.doc.project.graph,
+            app.registry(),
+            self.previews.modes(),
+        )
+        .with_open(&self.open, self.wire_hover)
+        .with_wanted(&app.ui.graph_ports)
+    }
+
+    /// The cards whose folded row is open (probe `/panels/graph/open`).
+    pub fn open_cards(&self) -> &BTreeSet<NodeId> {
+        &self.open
     }
 
     /// The canvas camera.
@@ -279,6 +332,8 @@ impl GraphPanel {
         let t0 = Instant::now();
         let rect = ui.available_rect_before_wrap();
         let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+        self.canvas_w = rect.width();
+        self.legend_in_header = rect.width() >= header::LEGEND_MIN_W;
         self.sync_document(app);
         let gesture = !matches!(self.gesture, Gesture::None);
         self.previews.update(ui.ctx(), app, gesture);
@@ -288,8 +343,12 @@ impl GraphPanel {
             self.frame_all_nodes(rect, app);
         }
         let reg = app.registry().clone();
-        if let Some(id) = app.ui.graph_reveal.take() {
-            self.reveal_node(rect, app, &reg, id);
+        // a reveal of a node that is still being added waits for it
+        if let Some(id) = app.ui.graph_reveal
+            && app.doc.project.graph.nodes.contains_key(&id)
+        {
+            app.ui.graph_reveal = None;
+            self.reveal_node(rect, app, id);
         }
         self.refresh_issues(app, &reg);
         self.input(ui, rect, &resp, app, &reg);
@@ -299,7 +358,7 @@ impl GraphPanel {
         self.context_menu(ui, rect, &resp, app, &reg);
         self.quick_add_ui(ui, rect, app, &reg);
         self.rename_ui(ui, rect, app);
-        self.note_ui(ui, rect, app, &reg);
+        self.note_ui(ui, rect, app);
         self.timer.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -315,7 +374,10 @@ impl GraphPanel {
             self.frame_all = true;
             self.gesture = Gesture::None;
             self.quick_add = None;
+            self.open.clear();
         }
+        let g = &app.doc.project.graph;
+        self.open.retain(|id| g.nodes.contains_key(id));
         self.doc_key = Some(key);
     }
 
@@ -409,15 +471,17 @@ impl GraphPanel {
         if rect.width() < 50.0 || rect.height() < 50.0 {
             return;
         }
-        let reg = app.registry();
         let g = &app.doc.project.graph;
-        let previews = self.previews.modes();
-        let card = |id: &NodeId| {
+        let geo = self.geo(app);
+        let card = |id: &NodeId| geo.rect_of(*id);
+        // the frames too: their title bars sit above the cards
+        let frames = frames::load(&app.doc.project);
+        let b = model::bounds(
             g.nodes
-                .get(id)
-                .map(|n| previews.card_rect(*id, n, reg.spec(&n.type_id)))
-        };
-        let b = model::bounds(g.nodes.keys().filter_map(card));
+                .keys()
+                .filter_map(card)
+                .chain(frames.iter().map(|f| f.rect)),
+        );
         // the focus when the graph is larger than the view: the node the viewport shows (pinned,
         // viewed, else the default output), else the selection
         let focus = app
@@ -480,66 +544,75 @@ impl GraphPanel {
 
     // ---- geometry
 
-    fn cards(&self, rect: Rect, g: &GraphDoc, reg: &Registry) -> Vec<Card> {
+    fn cards(&self, rect: Rect, geo: &Geometry<'_>, reg: &Registry) -> Vec<Card> {
         let vis = self.view.visible(rect);
-        g.nodes
+        let out_of_view = Rc::new(Layout::default());
+        // ports stick out by half a hit target
+        let grown = |r: [f32; 4]| [r[0] - PORT_HIT, r[1], r[2] + PORT_HIT, r[3]];
+        geo.graph()
+            .nodes
             .iter()
             .map(|(id, n)| {
                 let spec = reg.spec(&n.type_id);
-                let r = self.previews.modes().card_rect(*id, n, spec);
-                // ports stick out by half a hit target
-                let grown = [r[0] - PORT_HIT, r[1], r[2] + PORT_HIT, r[3]];
+                // a cheap bound first: most cards of a large graph are out of view
+                let tallest = model::max_height(spec, self.previews.modes().get(*id).is_some());
+                let bound = [
+                    n.pos[0],
+                    n.pos[1],
+                    n.pos[0] + model::CARD_W,
+                    n.pos[1] + tallest,
+                ];
+                if !model::overlaps(grown(bound), vis) {
+                    return Card {
+                        id: *id,
+                        spec,
+                        rect: bound,
+                        layout: out_of_view.clone(),
+                        visible: false,
+                    };
+                }
+                let layout = geo.shared(*id, spec);
+                let r = layout.rect(n.pos);
                 Card {
                     id: *id,
                     spec,
                     rect: r,
-                    visible: model::overlaps(grown, vis),
+                    layout,
+                    visible: model::overlaps(grown(r), vis),
                 }
             })
             .collect()
     }
 
-    fn port_screen(
-        &self,
-        rect: Rect,
-        g: &GraphDoc,
-        reg: &Registry,
-        p: &PortRef,
-        side: Side,
-    ) -> Option<Pos2> {
-        let n = g.nodes.get(&p.node)?;
-        let s = reg.spec(&n.type_id)?;
-        let c = model::named_port_pos(n, s, side, &p.port)?;
-        Some(self.view.to_screen(rect, c))
+    fn port_screen(&self, rect: Rect, geo: &Geometry<'_>, p: &PortRef, side: Side) -> Option<Pos2> {
+        geo.port_pos(p, side).map(|c| self.view.to_screen(rect, c))
     }
 
     /// What is under the screen point `p`.
     pub fn hit(&self, rect: Rect, app: &AppState, p: Pos2) -> Hit {
         let reg = app.registry();
-        let g = &app.doc.project.graph;
-        let cards = self.cards(rect, g, reg);
+        let geo = self.geo(app);
+        let cards = self.cards(rect, &geo, reg);
         // ports first (they stick out of the cards): the nearest within reach
         let mut best: Option<(f32, Hit)> = None;
         for c in cards.iter().filter(|c| c.visible) {
-            let Some(spec) = c.spec else { continue };
             let pos = [c.rect[0], c.rect[1]];
-            for side in [Side::In, Side::Out] {
-                for (i, pi) in model::ports(spec, side).iter().enumerate() {
-                    let d = self
-                        .view
-                        .to_screen(rect, model::port_pos(pos, side, i))
-                        .distance(p);
-                    if d <= PORT_HIT && best.as_ref().is_none_or(|(b, _)| d < *b) {
-                        best = Some((
-                            d,
-                            Hit::Port {
-                                node: c.id,
-                                side,
-                                port: pi.id,
-                                kind: pi.kind,
-                            },
-                        ));
-                    }
+            for pl in &c.layout.ports {
+                let side = pl.port.side;
+                let d = self
+                    .view
+                    .to_screen(rect, c.layout.row_pos(pos, side, pl.row))
+                    .distance(p);
+                if d <= PORT_HIT && best.as_ref().is_none_or(|(b, _)| d < *b) {
+                    best = Some((
+                        d,
+                        Hit::Port {
+                            node: c.id,
+                            side,
+                            port: pl.port.id,
+                            kind: pl.port.kind,
+                        },
+                    ));
                 }
             }
         }
@@ -548,6 +621,13 @@ impl GraphPanel {
         }
         for c in cards.iter().rev().filter(|c| c.visible) {
             if self.view.rect_to_screen(rect, c.rect).contains(p) {
+                let fold = c
+                    .layout
+                    .fold_rect([c.rect[0], c.rect[1]])
+                    .map(|f| self.fold_target(rect, f));
+                if fold.is_some_and(|f| f.contains(p)) {
+                    return Hit::Fold(c.id);
+                }
                 return Hit::Node(c.id);
             }
         }
@@ -562,14 +642,44 @@ impl GraphPanel {
         Hit::Canvas
     }
 
-    fn wire_at(&self, rect: Rect, app: &AppState, p: Pos2) -> Option<Edge> {
-        let reg = app.registry();
+    /// Whether wire `e` can pass through `area` (canvas units): a cheap test from the bounds
+    /// of its two cards, before their layouts are made.
+    fn wire_may_reach(&self, app: &AppState, e: &Edge, area: [f32; 4]) -> bool {
         let g = &app.doc.project.graph;
+        let reg = app.registry();
+        let bound = |id: NodeId| {
+            g.nodes.get(&id).map(|n| {
+                let preview = self.previews.modes().get(id).is_some();
+                let h = model::max_height(reg.spec(&n.type_id), preview);
+                [n.pos[0], n.pos[1], n.pos[0] + model::CARD_W, n.pos[1] + h]
+            })
+        };
+        let (Some(a), Some(b)) = (bound(e.from.node), bound(e.to.node)) else {
+            return true;
+        };
+        let u = model::bounds([a, b]).unwrap_or(a);
+        // the curve bulges sideways by half the distance and 30 pt (screen) at most
+        let dx = (u[2] - u[0]) * 0.5 + 30.0 / self.view.zoom;
+        model::overlaps([u[0] - dx, u[1], u[2] + dx, u[3]], area)
+    }
+
+    fn wire_at(&self, rect: Rect, app: &AppState, p: Pos2) -> Option<Edge> {
+        let g = &app.doc.project.graph;
+        let geo = self.geo(app);
         let mut best: Option<(f32, &Edge)> = None;
+        let cp = self.view.to_canvas(rect, p);
+        let reach = WIRE_HIT / self.view.zoom;
         for e in &g.edges {
+            if !self.wire_may_reach(
+                app,
+                e,
+                [cp[0] - reach, cp[1] - reach, cp[0] + reach, cp[1] + reach],
+            ) {
+                continue;
+            }
             let (Some(a), Some(b)) = (
-                self.port_screen(rect, g, reg, &e.from, Side::Out),
-                self.port_screen(rect, g, reg, &e.to, Side::In),
+                self.port_screen(rect, &geo, &e.from, Side::Out),
+                self.port_screen(rect, &geo, &e.to, Side::In),
             ) else {
                 continue;
             };
@@ -614,8 +724,21 @@ impl GraphPanel {
         let press = ui
             .input(|i| i.pointer.press_origin())
             .unwrap_or(rect.center());
+        // the card under a held wire opens, so every port of it can take the wire
+        self.wire_hover = match &self.gesture {
+            Gesture::Wire { anchor, .. } => ui
+                .ctx()
+                .pointer_latest_pos()
+                .and_then(|p| self.open_card_at(rect, app, p, anchor.node)),
+            _ => None,
+        };
+        // the mini map takes the presses and drags inside it
+        let map = self.map_rect(app, rect);
+        let in_map = |p: Pos2| map.is_some_and(|m| m.contains(p));
         // gesture start
-        if resp.drag_started_by(PointerButton::Middle)
+        if resp.drag_started_by(PointerButton::Primary) && in_map(press) {
+            self.gesture = Gesture::Minimap;
+        } else if resp.drag_started_by(PointerButton::Middle)
             || resp.drag_started_by(PointerButton::Secondary)
             || (resp.drag_started_by(PointerButton::Primary) && space)
         {
@@ -632,16 +755,36 @@ impl GraphPanel {
             }
             Gesture::Move { .. } | Gesture::Frame { .. } => self.drag_update(rect, resp, app),
             Gesture::Wire { .. } => self.wire_edge_pan(ui, rect),
+            Gesture::Minimap => {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    self.map_move(rect, app, p);
+                }
+            }
             _ => {}
         }
         if resp.drag_stopped() {
             self.end_drag(ui, rect, resp, app, reg);
+            self.wire_hover = None;
+        }
+        // a click in the mini map moves the view there, and nothing else
+        let pointer = resp.interact_pointer_pos();
+        if pointer.is_some_and(in_map) && (resp.clicked() || resp.secondary_clicked()) {
+            if let Some(p) = pointer.filter(|_| resp.clicked()) {
+                self.map_move(rect, app, p);
+            }
+            return;
         }
         // clicks
         if resp.clicked_by(PointerButton::Primary)
             && let Some(p) = resp.interact_pointer_pos()
         {
             match self.hit(rect, app, p) {
+                Hit::Fold(n) => {
+                    if !self.open.remove(&n) {
+                        self.open.insert(n);
+                    }
+                    app.selection.select(n);
+                }
                 Hit::Node(n) | Hit::Port { node: n, .. } => {
                     if mods.shift {
                         app.selection.add(n);
@@ -688,7 +831,7 @@ impl GraphPanel {
             && let Some(p) = resp.interact_pointer_pos()
         {
             let h = self.hit(rect, app, p);
-            if let Hit::Node(n) | Hit::Port { node: n, .. } = &h
+            if let Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. } = &h
                 && !app.selection.contains(*n)
             {
                 app.selection.select(*n);
@@ -760,7 +903,7 @@ impl GraphPanel {
                     },
                 };
             }
-            Hit::Node(n) => {
+            Hit::Node(n) | Hit::Fold(n) => {
                 if !app.selection.contains(n) {
                     if add {
                         app.selection.add(n);
@@ -869,16 +1012,11 @@ impl GraphPanel {
                     a[1].max(b[1]),
                 ];
                 let g = &app.doc.project.graph;
+                let geo = self.geo(app);
                 let ids: Vec<NodeId> = g
                     .nodes
                     .iter()
-                    .filter(|(id, n)| {
-                        let r = self
-                            .previews
-                            .modes()
-                            .card_rect(**id, n, reg.spec(&n.type_id));
-                        model::overlaps(r, sel)
-                    })
+                    .filter(|(id, n)| model::overlaps(geo.card_rect(**id, n), sel))
                     .map(|(id, _)| *id)
                     .collect();
                 if add {
@@ -919,7 +1057,7 @@ impl GraphPanel {
                 kind: _,
                 detached,
             } => self.drop_wire(rect, app, reg, anchor, side, detached, end),
-            Gesture::Pan | Gesture::None => {}
+            Gesture::Pan | Gesture::Minimap | Gesture::None => {}
         }
     }
 
@@ -977,7 +1115,7 @@ impl GraphPanel {
                 Side::In,
             ) => ops::plan_connect(&g, reg, &PortRef::new(*node, port), &anchor),
             (Hit::Port { .. }, _) => Err("Connect an output to an input.".to_string()),
-            (Hit::Node(_), _) => Err("Drop the wire on a port.".to_string()),
+            (Hit::Node(_) | Hit::Fold(_), _) => Err("Drop the wire on a port.".to_string()),
             _ => {
                 // empty canvas: a picked-up wire is removed, a new one opens quick-add
                 match detached {
@@ -1038,9 +1176,10 @@ impl GraphPanel {
                 }
             }
             quick_add::Outcome::Pick(type_id) => {
+                let size = new_card_size(app, reg, type_id);
                 let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending);
                 if self.apply_add(app, plan, type_id) {
-                    self.reveal_head(rect, reg, type_id, model::snap(qa.pos));
+                    self.reveal_head(rect, size, model::snap(qa.pos));
                 }
             }
         }
@@ -1146,10 +1285,9 @@ impl GraphPanel {
         let Some(node) = g.nodes.get(&n).filter(|_| !chips.is_empty()) else {
             return;
         };
-        let modes = self.previews.modes();
+        let geo = self.geo(app);
         let screen = |id: NodeId, node: &terrane_core::graph::NodeDoc| {
-            let card = modes.card_rect(id, node, reg.spec(&node.type_id));
-            self.view.rect_to_screen(rect, card)
+            self.view.rect_to_screen(rect, geo.card_rect(id, node))
         };
         let others: Vec<Rect> = g
             .nodes
@@ -1169,7 +1307,7 @@ impl GraphPanel {
 
     /// Add the first node of an empty graph in the middle of the view (one undo step).
     fn add_first(&mut self, app: &mut AppState, reg: &Registry, rect: Rect, type_id: &str) {
-        let size = model::card_size(reg.spec(type_id));
+        let size = new_card_size(app, reg, type_id);
         let c = self.view.to_canvas(rect, rect.center());
         let pos = [c[0] - size[0] / 2.0, c[1] - size[1] / 2.0];
         let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, pos, &Pending::None);
@@ -1187,17 +1325,17 @@ impl GraphPanel {
         chip: &NextChip,
     ) {
         let g = &app.doc.project.graph;
-        let pos = hints::next_pos(g, reg, n);
+        let pos = hints::next_pos(g, reg, self.previews.modes(), n);
+        let size = new_card_size(app, reg, chip.type_id);
         let plan = ops::plan_add_to(g, reg, chip.type_id, pos, &chip.from, chip.to_port);
         if self.apply_add(app, plan, chip.type_id) {
-            self.reveal_card(rect, reg, chip.type_id, pos);
+            self.reveal_card(rect, size, pos);
         }
     }
 
     /// Pan the view so that a new card of `type_id` at `pos` and the row of its own Add next
     /// chips below it are in view.
-    fn reveal_card(&mut self, rect: Rect, reg: &Registry, type_id: &str, pos: [f32; 2]) {
-        let size = model::card_size(reg.spec(type_id));
+    fn reveal_card(&mut self, rect: Rect, size: [f32; 2], pos: [f32; 2]) {
         let chips_h = hints::TARGET_H / self.view.zoom;
         let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1] + chips_h];
         self.view.reveal(rect, card);
@@ -1205,20 +1343,18 @@ impl GraphPanel {
 
     /// Pan the view as little as possible so that the card of node `id` is in view (its top
     /// when the card is taller than the view).
-    fn reveal_node(&mut self, rect: Rect, app: &AppState, reg: &Registry, id: NodeId) {
-        let Some(n) = app.doc.project.graph.nodes.get(&id) else {
-            return;
-        };
-        let card = self.previews.modes().card_rect(id, n, reg.spec(&n.type_id));
-        self.view.reveal(rect, card);
+    fn reveal_node(&mut self, rect: Rect, app: &AppState, id: NodeId) {
+        if let Some(card) = self.geo(app).rect_of(id) {
+            self.view.reveal(rect, card);
+        }
     }
 
-    /// Pan the view so that the head of a new card of `type_id` at `pos` is in view: its title
-    /// and the first rows of ports, where the main input and output are. Only the head, so a
-    /// tall card near the bottom does not push the cards above it out of the view.
-    fn reveal_head(&mut self, rect: Rect, reg: &Registry, type_id: &str, pos: [f32; 2]) {
-        let size = model::card_size(reg.spec(type_id));
-        let head = model::HEADER_H + model::PAD + 2.0 * model::ROW_H;
+    /// Pan the view so that the head of a new card at `pos` (of `size`) is in view: its title,
+    /// its picture and the first rows of ports, where the main input and output are. Only the
+    /// head, so a tall card near the bottom does not push the cards above it out of the view.
+    fn reveal_head(&mut self, rect: Rect, size: [f32; 2], pos: [f32; 2]) {
+        let picture = size[1] - model::new_card_size(None, false)[1];
+        let head = model::HEADER_H + picture.max(0.0) + model::PAD + 2.0 * model::ROW_H;
         let card = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1].min(head)];
         self.view.reveal(rect, card);
     }
@@ -1280,7 +1416,7 @@ impl GraphPanel {
     /// What the context menu of `target` shows enabled or checked.
     fn menu_state(&self, target: &Hit, app: &AppState, reg: &Registry) -> MenuState {
         let node = match target {
-            Hit::Node(n) | Hit::Port { node: n, .. } => Some(*n),
+            Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. } => Some(*n),
             _ => None,
         };
         MenuState {
@@ -1314,15 +1450,20 @@ impl GraphPanel {
         let (rect, at) = place;
         match (label, target) {
             (_, Hit::FrameTitle(id)) => self.run_frame_item(label, *id, app, reg),
-            ("View", Hit::Node(n) | Hit::Port { node: n, .. }) => app.queue(Action::ViewNode(*n)),
+            ("View", Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
+                app.queue(Action::ViewNode(*n))
+            }
             ("Pin", _) => app.queue(Action::PinPreview),
             ("Bypass", _) => app.queue(Action::ToggleBypass),
             ("Duplicate", _) => app.queue(Action::Duplicate),
             ("Copy", _) => app.queue(Action::Copy),
-            (REPLACE_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+            (REPLACE_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 self.open_quick_add(rect, at, Pending::Replace(*n));
             }
-            (note::ADD_ITEM | note::EDIT_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+            (
+                note::ADD_ITEM | note::EDIT_ITEM,
+                Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. },
+            ) => {
                 let current = app
                     .doc
                     .project
@@ -1332,7 +1473,7 @@ impl GraphPanel {
                     .and_then(|d| d.note.as_deref());
                 self.note_editor = Some(NoteEditor::new(*n, current));
             }
-            (COPY_PARAMS_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+            (COPY_PARAMS_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 match replace::copy_params(&app.doc.project.graph, reg, *n) {
                     Ok(clip) => {
                         self.message = Some(format!("Parameters of {} copied", clip.type_label));
@@ -1341,22 +1482,24 @@ impl GraphPanel {
                     Err(e) => self.refuse(app, &e),
                 }
             }
-            (replace::PASTE_LABEL, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+            (replace::PASTE_LABEL, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 self.paste_params(app, reg, *n);
             }
-            (card_preview::MENU_ITEM, Hit::Node(n) | Hit::Port { node: n, .. }) => {
+            (card_preview::MENU_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 let mode = match preview_mode {
                     Some(_) => None,
                     None => Some(card_preview::default_mode(&app.doc.project.graph, reg, *n)),
                 };
                 self.set_card_preview(app, *n, mode);
             }
-            (l, Hit::Node(n) | Hit::Port { node: n, .. })
+            (l, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. })
                 if PreviewMode::from_label(l).is_some() =>
             {
                 self.set_card_preview(app, *n, PreviewMode::from_label(l));
             }
-            (l, Hit::Node(n) | Hit::Port { node: n, .. }) if l.starts_with(hints::ADD_NEXT) => {
+            (l, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. })
+                if l.starts_with(hints::ADD_NEXT) =>
+            {
                 let g = &app.doc.project.graph;
                 if let Some(c) = hints::next_chips(g, reg, Chains::builtin(), *n)
                     .into_iter()
@@ -1478,7 +1621,7 @@ impl GraphPanel {
     }
 
     /// The open note field under its card (HL13).
-    fn note_ui(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState, reg: &Registry) {
+    fn note_ui(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState) {
         let Some(mut ed) = self.note_editor.take() else {
             return;
         };
@@ -1486,8 +1629,7 @@ impl GraphPanel {
         let Some(n) = g.nodes.get(&ed.node) else {
             return;
         };
-        let spec = reg.spec(&n.type_id);
-        let card_rect = self.previews.modes().card_rect(ed.node, n, spec);
+        let card_rect = self.geo(app).card_rect(ed.node, n);
         let card = self.view.rect_to_screen(rect, card_rect);
         match ed.show(ui, note::field_pos(card, self.view.zoom)) {
             NoteOutcome::Open => self.note_editor = Some(ed),
@@ -1557,7 +1699,8 @@ impl GraphPanel {
         painter.rect_filled(rect, 0.0, t.canvas);
         self.paint_grid(&painter, rect, &t);
         let g = &app.doc.project.graph;
-        let cards = self.cards(rect, g, reg);
+        let geo = self.geo(app);
+        let cards = self.cards(rect, &geo, reg);
         let mut stats = DrawStats {
             text: self.view.show_text(),
             ..DrawStats::default()
@@ -1583,10 +1726,14 @@ impl GraphPanel {
         };
         let segs = self.view.wire_segments();
         let width = (metrics::WIRE * self.view.zoom.max(0.75)).max(1.0);
+        let vis = self.view.visible(rect);
         for e in &g.edges {
+            if !self.wire_may_reach(app, e, vis) {
+                continue;
+            }
             let (Some(a), Some(b)) = (
-                self.port_screen(rect, g, reg, &e.from, Side::Out),
-                self.port_screen(rect, g, reg, &e.to, Side::In),
+                self.port_screen(rect, &geo, &e.from, Side::Out),
+                self.port_screen(rect, &geo, &e.to, Side::In),
             ) else {
                 continue;
             };
@@ -1617,7 +1764,7 @@ impl GraphPanel {
             ));
             stats.wires += 1;
         }
-        self.paint_hidden_links(&painter, rect, &t, app, reg);
+        self.paint_hidden_links(&painter, rect, &t, app, &geo);
         // cards
         let adapters = ops::adapters(g, reg);
         for c in cards.iter().filter(|c| c.visible) {
@@ -1631,6 +1778,7 @@ impl GraphPanel {
                 rect,
                 &t,
                 app,
+                &geo,
                 c,
                 n,
                 adapter,
@@ -1651,7 +1799,7 @@ impl GraphPanel {
                 anchor, side, kind, ..
             } => {
                 let p = ui.ctx().pointer_latest_pos().unwrap_or(rect.center());
-                if let Some(a) = self.port_screen(rect, g, reg, anchor, *side) {
+                if let Some(a) = self.port_screen(rect, &geo, anchor, *side) {
                     let (from, to) = match side {
                         Side::Out => (a, p),
                         Side::In => (p, a),
@@ -1679,7 +1827,74 @@ impl GraphPanel {
         }
         let empty_text = !app.prefs.ui.graph_hints;
         self.paint_overlay(&painter, rect, &t, g.nodes.len(), empty_text);
+        // the mini map on top of the cards
+        let map = self.map_rect(app, rect);
+        if let Some(m) = map {
+            let cards = self.map_cards(&t, app, &geo, &cards);
+            minimap::paint(ui, &painter, &t, m, &cards, self.view.visible(rect));
+        }
+        self.map_shown = map.is_some();
         self.stats = stats;
+    }
+
+    /// The mini map rect, when it is on and the canvas has room for it.
+    fn map_rect(&self, app: &AppState, rect: Rect) -> Option<Rect> {
+        app.ui.layout.minimap.then(|| minimap::rect(rect)).flatten()
+    }
+
+    /// The cards as the mini map draws them.
+    fn map_cards(
+        &self,
+        t: &Tokens,
+        app: &AppState,
+        geo: &Geometry<'_>,
+        cards: &[Card],
+    ) -> Vec<MapCard> {
+        cards
+            .iter()
+            .map(|c| MapCard {
+                rect: geo.rect_of(c.id).unwrap_or(c.rect),
+                color: model::category_color(t, c.spec.map_or("", |s| s.category)),
+                selected: app.selection.contains(c.id),
+            })
+            .collect()
+    }
+
+    /// Move the view so that the canvas point under `p` in the mini map is in the middle.
+    fn map_move(&mut self, rect: Rect, app: &AppState, p: Pos2) {
+        let Some(m) = self.map_rect(app, rect) else {
+            return;
+        };
+        let geo = self.geo(app);
+        let cards = self.cards(rect, &geo, app.registry());
+        // the colours do not matter here: only the rects place the point
+        let t = Tokens::dark();
+        let cards = self.map_cards(&t, app, &geo, &cards);
+        let c = minimap::canvas_at(m, &cards, self.view.visible(rect), p);
+        self.view.pan = minimap::pan_to(rect, self.view.zoom, c);
+        self.frame_all = false;
+    }
+
+    /// The card that opens under a wire held at `p`: a card whose open form (ports included)
+    /// covers `p`; never the card the wire comes from (its ports would move under it).
+    fn open_card_at(&self, rect: Rect, app: &AppState, p: Pos2, anchor: NodeId) -> Option<NodeId> {
+        let cp = self.view.to_canvas(rect, p);
+        let grow = PORT_HIT / self.view.zoom;
+        let geo = self.geo(app);
+        let reg = app.registry();
+        app.doc
+            .project
+            .graph
+            .nodes
+            .iter()
+            .filter(|(id, _)| **id != anchor)
+            .filter(|(id, n)| {
+                let r = geo.layout_as(**id, reg.spec(&n.type_id), true).rect(n.pos);
+                let r = [r[0] - grow, r[1], r[2] + grow, r[3]];
+                cp[0] >= r[0] && cp[0] <= r[2] && cp[1] >= r[1] && cp[1] <= r[3]
+            })
+            .map(|(id, _)| *id)
+            .next_back()
     }
 
     /// The hidden links of Send and Receive nodes (HL14): a dashed line from a Send to each of
@@ -1690,20 +1905,15 @@ impl GraphPanel {
         rect: Rect,
         t: &Tokens,
         app: &AppState,
-        reg: &Registry,
+        geo: &Geometry<'_>,
     ) {
         let g = &app.doc.project.graph;
         for e in links::hidden_edges(g) {
             let shown = app.selection.contains(e.from.node) || app.selection.contains(e.to.node);
             let (Some(a), Some(b)) = (
-                self.port_screen(rect, g, reg, &e.from, Side::Out),
-                g.nodes.get(&e.to.node).map(|n| {
-                    let r = self
-                        .previews
-                        .modes()
-                        .card_rect(e.to.node, n, reg.spec(&n.type_id));
-                    self.view.to_screen(rect, [r[0], (r[1] + r[3]) * 0.5])
-                }),
+                self.port_screen(rect, geo, &e.from, Side::Out),
+                geo.rect_of(e.to.node)
+                    .map(|r| self.view.to_screen(rect, [r[0], (r[1] + r[3]) * 0.5])),
             ) else {
                 continue;
             };
@@ -1830,6 +2040,7 @@ impl GraphPanel {
         rect: Rect,
         t: &Tokens,
         app: &AppState,
+        geo: &Geometry<'_>,
         c: &Card,
         n: &terrane_core::graph::NodeDoc,
         adapter: bool,
@@ -1837,6 +2048,7 @@ impl GraphPanel {
     ) -> usize {
         let z = self.view.zoom;
         let r = self.view.rect_to_screen(rect, c.rect);
+        let pos = [c.rect[0], c.rect[1]];
         let selected = app.selection.contains(c.id);
         // level of detail: square corners below 50 % (cheaper to tessellate, not visible)
         let rad = if self.view.show_text() {
@@ -1877,18 +2089,55 @@ impl GraphPanel {
             .unwrap_or_else(|| n.type_id.clone());
         let show_text = self.view.show_text();
         if show_text {
-            let head = Rect::from_min_size(r.min, vec2(r.width(), model::HEADER_H * z));
-            let tf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::SemiBold));
-            let tr = painter.text(
-                head.left_center() + vec2(8.0 * z, 1.0 * z),
-                Align2::LEFT_CENTER,
-                &title,
-                tf,
-                t.text,
+            let bar_h = metrics::CATEGORY_BAR * z;
+            let head = Rect::from_min_max(
+                r.min + vec2(0.0, bar_h),
+                pos2(r.right(), r.top() + model::HEADER_H * z),
             );
+            // the status at the right: a dot and the word
+            let mut right = head.right() - 8.0 * z;
+            if let Some(w) = &word {
+                let col = status.map_or(t.text_secondary, |s| t.status_text(s));
+                let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Medium));
+                let g = painter.layout_no_wrap(w.clone(), font, col);
+                let at = pos2(right - g.size().x, head.center().y - g.size().y / 2.0);
+                painter.galley(at, g, col);
+                right = at.x - 4.0 * z;
+                if let Some(st) = status {
+                    let d = 2.5 * z;
+                    painter.circle_filled(pos2(right - d, head.center().y), d, t.status_color(st));
+                    right -= 2.0 * d + 2.0 * z;
+                }
+            }
+            // the title, then " · " and the main choice in secondary text when it fits
+            let left = head.left() + 8.0 * z;
+            let room =
+                Rect::from_min_max(pos2(left, head.top()), pos2(right - 6.0 * z, head.bottom()));
+            let clip = painter.with_clip_rect(room.intersect(painter.clip_rect()));
+            let tf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::SemiBold));
+            // a long title ends in an ellipsis (the AccessKit name has the full title)
+            let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), tf, t.text);
+            job.wrap = egui::text::TextWrapping {
+                max_width: room.width().max(1.0),
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('\u{2026}'),
+            };
+            let tg = painter.layout_job(job);
+            let tr =
+                Rect::from_min_size(pos2(left, head.center().y - tg.size().y / 2.0), tg.size());
+            clip.galley(tr.min, tg, t.text);
+            if let Some(choice) = c.spec.and_then(|s| model::main_choice(s, n)) {
+                let cf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::Regular));
+                let cg = painter.layout_no_wrap(format!(" \u{b7} {choice}"), cf, t.text_secondary);
+                if tr.right() + cg.size().x <= room.right() {
+                    let at = pos2(tr.right(), head.center().y - cg.size().y / 2.0);
+                    clip.galley(at, cg, t.text_secondary);
+                }
+            }
             // the drawn title (HA2: scripts check that titles are readable after frame all);
             // registered before the card so a label target still finds the card
-            let tr = tr.intersect(rect);
+            let tr = tr.intersect(room).intersect(rect);
             if tr.is_positive() {
                 *titles += 1;
                 HitRegistry::register(
@@ -1899,20 +2148,41 @@ impl GraphPanel {
                         .with_pane(PANE),
                 );
             }
-            if let Some(w) = &word {
-                let col = status.map_or(t.text_secondary, |s| t.status_text(s));
-                painter.text(
-                    head.right_center() - vec2(8.0 * z, -z),
-                    Align2::RIGHT_CENTER,
-                    w,
-                    FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Medium)),
-                    col,
-                );
+            // the preview picture under the header
+            if let Some(pr) = c.layout.preview_rect(pos) {
+                let area = self.view.rect_to_screen(rect, pr);
+                card_preview::paint(ui, painter, t, area, z, c.id, self.previews.shown(c.id));
             }
-            // info line: category or adapter mark, resolution chip, time
-            let info_y = r.bottom() - (model::INFO_H * 0.5 + 2.0) * z;
+            // the folded row
+            if let (Some(fold), Some(fr)) = (c.layout.fold, c.layout.fold_rect(pos)) {
+                self.paint_fold(ui, painter, rect, t, c.id, fold, fr);
+            }
+            // footer: category or adapter mark, channel and resolution chips, time
+            let top = self
+                .view
+                .to_screen(rect, [pos[0], c.layout.footer_top(pos)])
+                .y;
+            painter.hline(
+                (r.left() + 1.0)..=(r.right() - 1.0),
+                top,
+                Stroke::new(metrics::BORDER, t.separator),
+            );
+            let info_y = top + model::INFO_H * z * 0.5;
             let mut x = r.left() + 8.0 * z;
             let small = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
+            // the time at the right first: the category word ends before it
+            let mut words_end = r.right() - 8.0 * z;
+            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
+                let drawn = card_timing::paint(
+                    ui,
+                    painter,
+                    pos2(r.right() - 8.0 * z, info_y),
+                    z,
+                    &timing,
+                    c.id,
+                );
+                words_end = drawn.left() - 6.0 * z;
+            }
             if adapter {
                 let g = painter.layout_no_wrap("Adapter".into(), small.clone(), t.accent_text);
                 let chip = Rect::from_min_size(
@@ -1928,15 +2198,20 @@ impl GraphPanel {
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.accent_text);
                 x = chip.right() + 6.0 * z;
             } else {
-                let g = painter.layout_no_wrap(
-                    if cat.is_empty() {
-                        "Unknown".into()
-                    } else {
-                        cat_word(cat)
-                    },
-                    small.clone(),
-                    t.text_secondary,
-                );
+                let word = if cat.is_empty() {
+                    "Unknown".into()
+                } else {
+                    cat_word(cat)
+                };
+                let mut job =
+                    egui::text::LayoutJob::simple_singleline(word, small.clone(), t.text_secondary);
+                job.wrap = egui::text::TextWrapping {
+                    max_width: (words_end - x).max(1.0),
+                    max_rows: 1,
+                    break_anywhere: true,
+                    overflow_character: Some('\u{2026}'),
+                };
+                let g = painter.layout_job(job);
                 let w = g.size().x;
                 painter.galley(pos2(x, info_y - g.size().y / 2.0), g, t.text_secondary);
                 x += w + 6.0 * z;
@@ -1958,25 +2233,9 @@ impl GraphPanel {
                 );
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
             }
-            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
-                card_timing::paint(
-                    ui,
-                    painter,
-                    pos2(r.right() - 8.0 * z, info_y),
-                    z,
-                    &timing,
-                    c.id,
-                );
-            }
             let editing = self.note_editor.as_ref().is_some_and(|e| e.node == c.id);
             if let Some(text) = n.note.as_deref().filter(|_| !editing) {
                 note::paint(ui, painter, r, z, text, c.id);
-            }
-            if self.previews.modes().get(c.id).is_some() {
-                let area = self
-                    .view
-                    .rect_to_screen(rect, card_preview::preview_rect(c.rect));
-                card_preview::paint(ui, painter, t, area, z, c.id, self.previews.shown(c.id));
             }
         } else if let Some(s) = status {
             // a status dot at low zoom (the word is in the tooltip and the dump)
@@ -2011,65 +2270,149 @@ impl GraphPanel {
                 .with_value(word.unwrap_or_else(|| "Idle".into()))
                 .with_pane(PANE),
         );
-        // ports
-        let Some(spec) = c.spec else { return 0 };
+        // ports: the shown ones, an input left and an output right on each row
         let mut count = 0;
         let pr = (metrics::PORT * 0.5 * z.max(MIN_CHROME_ZOOM)).max(3.0);
-        let g = &app.doc.project.graph;
-        for side in [Side::In, Side::Out] {
-            for (i, p) in model::ports(spec, side).iter().enumerate() {
-                let centre = self.view.to_screen(rect, model::port_pos(n.pos, side, i));
-                let wired = g.edges.iter().any(|e| match side {
-                    Side::In => e.to.node == c.id && e.to.port == p.id,
-                    Side::Out => e.from.node == c.id && e.from.port == p.id,
-                });
-                paint_port(
-                    painter,
-                    centre,
-                    pr,
-                    model::kind_color(t, p.kind),
-                    model::shape(p.kind),
-                    wired,
-                    t.card,
+        for pl in &c.layout.ports {
+            let p = &pl.port;
+            let side = p.side;
+            let centre = self
+                .view
+                .to_screen(rect, c.layout.row_pos(pos, side, pl.row));
+            let wired = geo.wired(c.id, side, p.id);
+            paint_port(
+                painter,
+                centre,
+                pr,
+                model::kind_color(t, p.kind),
+                model::shape(p.kind),
+                wired,
+                t.card,
+            );
+            if show_text {
+                let (anchor, off) = match side {
+                    Side::In => (Align2::LEFT_CENTER, vec2(10.0 * z, 0.0)),
+                    Side::Out => (Align2::RIGHT_CENTER, vec2(-10.0 * z, 0.0)),
+                };
+                let label = if p.required && !wired && side == Side::In {
+                    format!("{} *", p.label)
+                } else {
+                    p.label.to_string()
+                };
+                painter.text(
+                    centre + off,
+                    anchor,
+                    label,
+                    FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
+                    t.text,
                 );
-                if show_text {
-                    let (anchor, off) = match side {
-                        Side::In => (Align2::LEFT_CENTER, vec2(10.0 * z, 0.0)),
-                        Side::Out => (Align2::RIGHT_CENTER, vec2(-10.0 * z, 0.0)),
-                    };
-                    let label = if p.required && !wired && side == Side::In {
-                        format!("{} *", p.label)
-                    } else {
-                        p.label.to_string()
-                    };
-                    painter.text(
-                        centre + off,
-                        anchor,
-                        label,
-                        FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
-                        t.text_secondary,
-                    );
-                }
-                let hit = Rect::from_center_size(centre, Vec2::splat(metrics::MIN_TARGET));
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::new(p.label, HitRole::Port, hit)
-                        .with_node(c.id.0)
-                        .with_port(port_target(side, p.id))
-                        .with_value(format!(
-                            "{} {}",
-                            match side {
-                                Side::In => "input",
-                                Side::Out => "output",
-                            },
-                            model::kind_word(p.kind)
-                        ))
-                        .with_pane(PANE),
-                );
-                count += 1;
             }
+            let hit = Rect::from_center_size(centre, Vec2::splat(metrics::MIN_TARGET));
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::new(p.label, HitRole::Port, hit)
+                    .with_node(c.id.0)
+                    .with_port(port_target(side, p.id))
+                    .with_value(format!(
+                        "{} {}",
+                        match side {
+                            Side::In => "input",
+                            Side::Out => "output",
+                        },
+                        model::kind_word(p.kind)
+                    ))
+                    .with_pane(PANE),
+            );
+            count += 1;
         }
         count
+    }
+
+    /// The target of a folded row on the screen: the row, at least [`metrics::MIN_TARGET`]
+    /// high at any zoom (the ports near it win, see [`Self::hit`]).
+    fn fold_target(&self, rect: Rect, fr: [f32; 4]) -> Rect {
+        let r = self.view.rect_to_screen(rect, fr);
+        Rect::from_center_size(
+            r.center(),
+            vec2(r.width(), r.height().max(metrics::MIN_TARGET)),
+        )
+    }
+
+    /// The folded row of a card: a chevron (right when folded, down when open) and
+    /// "+3 inputs, +2 outputs". A click opens or folds it; it is a disclosure for scripts and
+    /// AccessKit.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_fold(
+        &self,
+        ui: &Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        t: &Tokens,
+        id: NodeId,
+        fold: model::Fold,
+        fr: [f32; 4],
+    ) {
+        let z = self.view.zoom;
+        let row = self
+            .view
+            .rect_to_screen(rect, fr)
+            .shrink2(vec2(4.0 * z, 0.0));
+        let target = self.fold_target(rect, fr);
+        let hovered = matches!(self.gesture, Gesture::None)
+            && ui
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|p| target.contains(p));
+        if hovered {
+            painter.rect_filled(
+                row,
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                t.row_hover,
+            );
+        }
+        let label = fold.label();
+        let icon = if fold.open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        let size = 12.0 * z;
+        let icon_rect = Rect::from_center_size(
+            row.left_center() + vec2(4.0 * z + size / 2.0, 0.0),
+            Vec2::splat(size),
+        );
+        icons::paint(ui, icon_rect, icon, size, t.text_secondary);
+        painter.text(
+            pos2(icon_rect.right() + 4.0 * z, row.center().y),
+            Align2::LEFT_CENTER,
+            &label,
+            FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
+            t.text_secondary,
+        );
+        let visible = target.intersect(rect);
+        if !visible.is_positive() {
+            return;
+        }
+        ui.ctx()
+            .accesskit_node_builder(egui::Id::unique(("terrane-graph-fold", id.0)), |b| {
+                b.set_role(egui::accesskit::Role::Button);
+                b.set_label(label.clone());
+                b.set_expanded(fold.open);
+                b.set_bounds(egui::accesskit::Rect {
+                    x0: f64::from(visible.min.x),
+                    y0: f64::from(visible.min.y),
+                    x1: f64::from(visible.max.x),
+                    y1: f64::from(visible.max.y),
+                });
+            });
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::new(label, HitRole::Disclosure, target)
+                .with_node(id.0)
+                .with_selected(fold.open)
+                .with_value(if fold.open { "open" } else { "folded" })
+                .with_pane(PANE),
+        );
     }
 
     /// The header word of a node and its status colour (plan 4 header states).
@@ -2106,7 +2449,7 @@ impl GraphPanel {
             Some(NodeState::Done) => {
                 let viewed = app.viewed.as_ref().is_some_and(|p| p.node == c.id);
                 (
-                    Some(if viewed { "Viewed" } else { "OK" }.into()),
+                    Some(if viewed { "Viewed" } else { "Done" }.into()),
                     Some(Status::Ok),
                 )
             }
@@ -2114,8 +2457,9 @@ impl GraphPanel {
         }
     }
 
-    /// The node count, the zoom and the port legend; on an empty graph without the Start here
-    /// card (`empty_text`), the line that says how to add a node.
+    /// The port legend at the bottom left while the header is too narrow for it (the count and
+    /// the zoom are in the header); on an empty graph without the Start here card
+    /// (`empty_text`), the line that says how to add a node.
     fn paint_overlay(
         &self,
         painter: &egui::Painter,
@@ -2124,50 +2468,17 @@ impl GraphPanel {
         nodes: usize,
         empty_text: bool,
     ) {
-        // top right: count and zoom (plan 4: "7 nodes · Zoom 100 %")
-        let s = format!(
-            "{nodes} node{} \u{b7} Zoom {} %",
-            if nodes == 1 { "" } else { "s" },
-            self.view.percent()
-        );
-        painter.text(
-            rect.right_top() + vec2(-12.0, 10.0),
-            Align2::RIGHT_TOP,
-            s,
-            TextRole::Caption.font(),
-            t.text_secondary,
-        );
-        // bottom left: port legend (colour is never the only signal: the shapes match)
-        let mut x = rect.left() + 12.0;
-        let y = rect.bottom() - 14.0;
-        let g = painter.layout_no_wrap("Ports:".into(), TextRole::Caption.font(), t.text_secondary);
-        let w = g.size().x;
-        painter.galley(pos2(x, y - g.size().y / 2.0), g, t.text_secondary);
-        x += w + 8.0;
-        for k in [
-            PortKind::Height,
-            PortKind::Mask,
-            PortKind::Color,
-            PortKind::Path,
-            PortKind::Points,
-        ] {
-            paint_port(
-                painter,
-                pos2(x + 4.0, y),
-                4.0,
-                model::kind_color(t, k),
-                model::shape(k),
-                true,
-                t.canvas,
+        if !self.legend_in_header {
+            // on a plate of the canvas colour, so cards under it do not cut the words
+            let at = header::canvas_legend_anchor(rect);
+            let w = header::legend_width(painter, t);
+            let plate = Rect::from_min_size(pos2(at.x - 6.0, at.y - 10.0), vec2(w + 12.0, 20.0));
+            painter.rect_filled(
+                plate,
+                CornerRadius::same(metrics::RADIUS_CONTROL),
+                t.canvas.gamma_multiply(0.92),
             );
-            let g = painter.layout_no_wrap(
-                model::kind_word(k).to_lowercase(),
-                TextRole::Caption.font(),
-                t.text_secondary,
-            );
-            let w = g.size().x;
-            painter.galley(pos2(x + 12.0, y - g.size().y / 2.0), g, t.text_secondary);
-            x += w + 24.0;
+            header::paint_legend(painter, t, at, t.canvas);
         }
         if empty_text && self.quick_add.is_none() && nodes == 0 {
             painter.text(
@@ -2225,6 +2536,9 @@ impl GraphPanel {
             "notes": notes,
             "selected_params": selected_params,
             "card_previews": self.previews.probe(),
+            "open": self.open.iter().map(|n| n.0).collect::<Vec<u64>>(),
+            "minimap": self.map_shown,
+            "legend": if self.legend_in_header { "header" } else { "canvas" },
             "hints": {
                 "on": cx.app.prefs.ui.graph_hints,
                 "start_card": self.hints.start_card,
@@ -2255,15 +2569,39 @@ impl Panel for GraphPanel {
         Some("Ctrl 1")
     }
 
+    fn header_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
+        let state = HeaderState {
+            nodes: cx.app.doc.project.graph.nodes.len(),
+            zoom_percent: self.view.percent(),
+            legend: self.canvas_w >= header::LEGEND_MIN_W,
+            minimap: cx.app.ui.layout.minimap,
+            maximized: cx.app.ui.layout.maximized == Some(Maximized::Graph),
+        };
+        match header::show(ui, &state) {
+            Some(Pressed::Tidy) => self.tidy(cx.app, None),
+            Some(Pressed::FrameAll) => self.frame_all = true,
+            Some(Pressed::Minimap) => cx.app.queue(Action::ToggleMinimap),
+            Some(Pressed::Maximize) => cx.app.queue(Action::MaximizeGraph),
+            None => {}
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         self.canvas_ui(ui, cx.app);
         self.publish(cx);
-        // HA2: the status bar says when frame all could not fit the graph at the title zoom
+        // the status bar says when new nodes started without a preview (more than 40 nodes),
+        // else (HA2) when frame all could not fit the graph at the title zoom
         let pass = ui.ctx().cumulative_pass_nr();
+        let limited = cx.app.ui.preview_limit == Some(cx.app.doc.revision());
+        let notice = if limited {
+            Some(new_node_previews::LIMIT_NOTICE)
+        } else {
+            self.notice()
+        };
         if cx
             .ext
             .get_or_default::<StatusNotices>()
-            .post(PANEL_ID, self.notice(), pass)
+            .post(PANEL_ID, notice, pass)
         {
             cx.requests.repaint = true;
         }
@@ -2293,7 +2631,7 @@ fn fill_menu(
     sub: &mut Option<String>,
 ) {
     match target {
-        Hit::Node(_) | Hit::Port { .. } => node_menu(m, state, sub),
+        Hit::Node(_) | Hit::Fold(_) | Hit::Port { .. } => node_menu(m, state, sub),
         Hit::Wire(_) => {
             m.item("Insert Node", None);
             m.destructive("Delete", Some("Delete"));
@@ -2433,6 +2771,15 @@ pub fn paint_port(
             painter.add(Shape::convex_polygon(pts, fill, stroke));
         }
     }
+}
+
+/// The size of a new card of `type_id`: folded, with a picture when the add step turns its
+/// preview on ([`new_node_previews`]).
+fn new_card_size(app: &AppState, reg: &Registry, type_id: &str) -> [f32; 2] {
+    let spec = reg.spec(type_id);
+    let preview = spec.and_then(new_node_previews::start_mode).is_some()
+        && app.doc.project.graph.nodes.len() < new_node_previews::LIMIT;
+    model::new_card_size(spec, preview)
 }
 
 /// The HitRegistry port name of a port: `in:<id>` or `out:<id>` (a node may have an input and

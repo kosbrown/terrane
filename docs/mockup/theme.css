@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Terrane mockup: the ONE stylesheet. Flat dark look, neutral charcoal, one blue accent.
+   Terrane mockup: the ONE stylesheet. Flat dark work theme: deep neutrals with a small blue
+   shift (hue 215), one blue accent.
    No glass, no glow, no gradients (except .tr-dotgrid), no terminal styling.
    Fonts are linked by each artboard (Inter 400/500/600, JetBrains Mono 400/500).
 
@@ -67,6 +68,7 @@
 
    VARIABLES (on .tl)
      surfaces  --bg-base --panel --panel-2 --field-fill --canvas --glass-fill-hover (row hover)
+               --viewport-bar (#0d0f12 at 88 %: strip and gizmo over the 3D view)
      lines     --line --line-strong --glass-edge (= --line-strong)
      text      --ink --ink-dim
      accent    --accent --accent-dim --accent-tint (#3d8bfd26) --on-accent --focus
@@ -83,20 +85,21 @@
   color-scheme: dark;
 
   /* surfaces */
-  --bg-base: #17181b;
-  --panel: #1f2024;
-  --panel-2: #26282d;
-  --field-fill: #141518;
-  --canvas: #121316;
-  --row-hover: #2b2d33;
+  --bg-base: #0d0f12;
+  --panel: #14161a;
+  --panel-2: #1b1e23;
+  --field-fill: #0a0b0e;
+  --canvas: #0f1115;
+  --row-hover: #22262c;
+  --viewport-bar: #0d0f12e0;
 
   /* lines */
-  --line: #2e3036;
-  --line-strong: #3d4048;
+  --line: #23272e;
+  --line-strong: #343a43;
 
   /* text */
-  --ink: #e7e8eb;
-  --ink-dim: #9a9ea7;
+  --ink: #e8eaee;
+  --ink-dim: #a0a6b0;
 
   /* accent and status */
   --accent: #3d8bfd;

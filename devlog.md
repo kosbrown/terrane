@@ -163,16 +163,43 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
-- **01:42** `9a56503` Release 1.0.0: changelog draft (1 files)
-  - CHANGELOG.md with the section "1.0.0 - unreleased (draft: the owner approves the text)": highlights, fixes after the M5 build, the package, system needs, known issues and the licence. Map styles, Globe view and the workspace layout are marked "(merges before the release)".
-- **01:42** `f665075` Release 1.0.0: a document written by 0.1.0 still opens and builds the same (1 files)
-  - New test terrane-cli/tests/old_documents.rs. The fixture tests/fixtures/m2/N01.terrane keeps the generator line of 0.1.0. The test checks that `terrane info` knows every node type, and that `terrane eval` of its Output gives the same PNG bytes as the same document with the generator line of this version.
-- **01:42** `46ceb23` Package: ship the Blender add-on (6 files)
-  - `cargo xtask package` puts the Blender add-on into the package as share/terrane/blender/terrane_live_link-<version>.zip: the folder terrane_live_link/ with its Python files and its LICENSE (GPL-3.0-or-later), the form that Blender's Install from Disk reads. The licence text also goes to licenses/blender-addon/LICENSE. The zip is reproducible: entries sorted by name, stored, the time of the last co
-- **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
-  - The owner chose this licence on 2026-12-25 ("Add-on under GPL"). Blender's Python interface is GPL, so a distributed add-on is expected to be GPL-compatible. Only tools/blender-addon changes licence; the Terrane app and the rest of the repository stay proprietary. - tools/blender-addon/LICENSE: the GNU GPL version 3 text, unchanged. - Every Python file of the add-on starts with the SPDX line GPL-3
-- **01:19** `440a936` Release 1.0.0: version number (120 files)
-  - - [workspace.package] version 1.0.0 (every Terrane crate), Cargo.lock and the lock of tools/bench follow. - The 101 examples and 13 templates in assets/ carry the generator line "terrane-core 1.0.0". The loader ignores this line; nothing else changes. - The test fixtures under tests/fixtures keep "terrane-core 0.1.0": they are documents written by 0.1.0 and must still open. - README: the package f
+- **07:57** `1264fcf` Merge origin/main (PR #26, workspace layout) into the map styles branch (8 files)
+  - lib.rs keeps both modules (layout, map_style); devlog.md is regenerated.
+- **08:56** `609c783` Merge pull request #26 from kosbrown/claude/workspace-layout (0 files)
+  - Workspace layout: viewport first, node library, properties panel and work theme
+- **07:23** `7dc98d9` Merge origin/main into claude/workspace-layout (4 files)
+  - Brings in the GPU cache-hit count of PR #25 and the import fix of PR #24. sidebar_ui.rs keeps both new tests; devlog.md is generated again.
+- **07:22** `6a1cf4a` Merge origin/main (PR #25, GPU cache hits) into the map styles branch (2 files)
+  - devlog.md is regenerated.
+- **07:22** `e16cce8` Names: map style guide tips, menu help texts and graph notes (approved) (1 files)
+- **07:22** `d012d5d` Names: workspace layout words approved by the owner (2 files)
+  - Rows "Workspace layout help texts", "Workspace layout cards and graph header" and "Workspace layout library and properties" change from proposed to approved. The layout README lists the deviations that the owner accepted.
+- **05:51** `f6c132f` Workspace layout review: toolbar buttons take a click on the full 44 pt bar (3 files)
+  - Spec section 6 gives each toolbar button a hit area of the full bar height (44 pt). The buttons took a click only on their 26 pt frame. Two bands above and below each enabled button now also take the click. The bands are not focus stops, not AccessKit nodes and not HitRegistry targets, so the Tab order and the scripts do not change. New test: a_toolbar_button_takes_a_click_on_the_full_height_of_th
+- **05:35** `f53c4db` Workspace layout: proof and README (5 files)
+  - docs/dev/layout holds the before and after sheet (main screen dark and light at 1600 x 1000, 1280 x 800, graph, library, properties), a 21 s video of the layout and its script, and a README: what changed, how to use it, the shortcuts, the known limits and the test results. README.md links it in a new section "Workspace layout".
+- **05:25** `853a471` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
+  - At 1280 x 800 the properties panel is 280 pt wide. A renamed node has three tags (type, category, compute), and "Last run" with its time overlapped the compute tag. The header now measures the room left beside the tags and puts "Last run" on the next line when it does not fit. At 320 pt it stays on the line of the tags, as before.
+- **04:11** `21ddb50` UI scripts: layout_panels checks the saved sizes after a restart; open_fixture also runs at 1280 x 800 (4 files)
+  - run.sh reads two new header lines: "# also-at: WxH" runs a script once more at that window size, and "# restart-with: FILE" runs a second half in a new app process with the same prefs. layout_panels.jsonl now also drags the graph splitter and hides the properties panel; layout_panels.restart.jsonl checks that the sizes come back. open_fixture.jsonl runs at 1280 x 800 too (layout spec risk 5); its 
+- **03:57** `266648c` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
+  - The two "?" Node guide buttons are now the links "Open in Node Guide". Update the doc comments and the Guide 2 README line that still named "?".
+- **03:57** `4f02629` Workspace layout G4 review: test that F1 in the library wins over the selected graph node (1 files)
+  - F1 is a global key, so the keymap also asks for the Node guide of the selected graph node in the same frame. The new test pins the order of the two requests: the library's request comes last, so the guide shows the highlighted library node.
+- **03:29** `579e6ae` Names: library and properties words of the workspace layout (proposed) (2 files)
+- **03:29** `05d68f0` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
+- **03:29** `3974184` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
+- **03:29** `14f1619` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
+- **02:48** `6d9a32b` Workspace layout G3 review: lesson 2 script for the new card size (1 files)
+  - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
+- **02:27** `b5b9586` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
+  - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
+- **01:25** `01f3fe9` UI goldens: card_preview and new_template editor for the new card layout (4 files)
+  - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
+- **01:25** `b3d1384` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
+  - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
+- **01:25** `2b8d145` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
+  - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
 - **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
   - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
 - **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
@@ -182,19 +209,50 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-25
 
+- **22:48** `6e2037c` Names: card and graph header words of the workspace layout (proposed) (2 files)
+- **22:48** `4b21351` Graph: new card layout, graph header and mini map (16 files)
+  - Cards (L5): 168 pt wide, the preview picture under the 24 pt header (fills the width, cut at top and bottom, a mode tag for non-colour outputs), 18 pt port rows, then a folded row "+3 inputs, +2 outputs" for the ports a folded card does not show (wired ports, required inputs and the first output stay). A click on the folded row opens the card; a wire held over a card opens it too. The footer has t
+- **22:48** `a23153e` Cards: preview on for new nodes, off above 40 nodes (5 files)
+  - A node added by quick add, Add next, the Start here card, graph.insert or a connect step gets its card preview in the same undo step (hillshade for a height output, grey for a mask or a value; none for Convert adapters and path or points nodes). Above 40 nodes the preview stays off and the graph shows a status notice. The tutorial card names the port of its step, so a folded card can show it.
 - **22:44** `554dc38` M5 report: the cost of clearing the cache after the kernel self-test (1 files)
 - **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
   - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
+- **21:12** `92008c1` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
+  - The view header with its loose chips is gone: Layers is now in the viewport toolbar. Four lessons still said "Click Layers in the view header." They now say "Click Layers in the viewport toolbar." (the approved word of spec section 11). The lesson tests pass.
+- **21:11** `e3bfc23` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
+  - In a narrow viewport the viewed node ("Viewing: ...") is cut with an ellipsis. Sighted users could not read the rest of it: the item had no hover text. An item whose text is cut now shows its whole label as its hover text, as icon-only items do. A test hovers the cut item in a 480 pt strip and finds the hover text.
+- **21:09** `7d1c357` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
+  - Spec section 3 says the gizmo is always dark, and the approved light mock-up shows a dark gizmo. The gizmo took the theme tokens, so it was light in the light theme. It now takes the dark set with the accent preset and Increase contrast of the theme. The direction letters use #C9CCD3 (spec section 3: 9.45:1 or more over any sky). A test checks the tokens for both themes, every accent and Increase 
+- **21:07** `ec21344` Merge origin/main into the map styles branch (13 files)
+  - Brings in M5 (PR #22), the sea fix, Generate heightmap kinds, guide lessons 4 and 5 (PRs #19 to #21), the tiled world edge test (PR #23) and the save fix (PR #24). Conflicts: action ids, the File menu and the panel of an action keep both sides (Export color image and Live link to Blender); names.md keeps both option tables; carto.md and render.md keep main's guide tips and add tips for Value Lines
+- **21:06** `5b1d7fe` Map styles: the owner approved the names (2 files)
+  - The owner approved all map styles names on 2026-12-25 ("Approve both"). The status of each row in docs/names.md changes from proposed to approved.
 - **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
   - App: a finished save changes only the document it saved
+- **20:53** `e7cc2dc` Layout L4: re-bless the viewport pane goldens (54 files)
+  - The viewport pane goldens now show the toolbar strip and the round camera gizmo in place of the chips and the 3 x 4 compass. A pixel comparison with the old goldens shows no change outside the strip and the gizmo: the terrain images are the same. Goldens: viewport_presets (24 per tier), viewport_topographic (2 per tier), water_view (2 per tier) and new_template viewport_top, tiers A and B.
+- **20:33** `9cb2384` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
+  - The loose viewport chips become one 40 pt toolbar strip at the top of the viewport (inset 8 pt, the viewport_bar fill): the viewed or pinned node, a separator, the display mode menu button ("Lit": it opens the Display mode menu with the nine modes), Layers, the "No color for this height" warning, Sun (the Sun section of the View tab), the computing and tiles badges; on the right Ortho / Persp, Fra
 - **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
   - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
 - **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
   - A file job now applies its result only to the document it started for (the document generation of AppState::replace_document). - Save: when another document was opened or made before the write finished, that document keeps its own name, path and dirty state, and the autosave is not discarded for it. The file still goes to the recent files; errors are still reported. Before, the next Save wrote the
+- **19:21** `87a1904` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
+  - The properties panel grew each frame while its content did not fit, and asked for a new frame each time. Content wider than 440 pt, or a window where the narrow-window rules keep the panel small, made the app repaint without end. The growth now stops at the largest width and when a wider panel cannot show. A test checks both cases.
+- **19:21** `4389795` Workspace layout G1 review: menu bar takes the window colour (1 files)
+  - Spec section 3 gives the window token to the menu bar and the status bar, and the panel token to the toolbar. The menu bar used the panel colour, so it did not match the approved renders. A test checks the bar colours in both themes.
 - **19:58** `384c133` Merge pull request #23 from kosbrown/claude/fix-tiled-world-edge (0 files)
   - Engine: tiled builds match one-tile builds at the world border
+- **18:57** `a2969ce` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
+  - The viewport is now 1024 x 544 pt, the graph 1024 x 360 pt and the node library 256 pt wide at 1600 x 1000, so the pane goldens of card_preview, new_template, water_view, viewport_presets and viewport_topographic (tiers A and B) change size; the content is the same. The new script checks the default sizes, the rail, hide and show, maximize and restore, an edge drag and Reset layout through the /ui
+- **18:41** `1f5ebb9` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
+- **18:40** `6dff737` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
+  - L2: the menu bar is 28 pt, the toolbar 44 pt and the status bar 24 pt. The node library is 256 pt wide (240 pt in a window narrower than 1440 pt), 200 to 360 pt; the properties panel is 320 pt (280 pt), 280 to 440 pt. The graph takes 40 % of the centre height (on the 8 pt grid), at least 160 pt, and the viewport keeps at least 480 x 240 pt. The library and properties edges and the splitter above t
+- **18:40** `f293f9d` Layout L1: rustfmt of the viewport bar contrast test (1 files)
 - **18:39** `9f670dd` Tiled world edge: test that a Halo node after a context node matches one tile at the world border (1 files)
   - The map styles verify found tiled builds that differed from one-tile builds in a band of up to 6 px along the world edge (Inverse grey colour: 67 px; Value Lines on the Water Bodies water type: 31 and 46 px; Grow 40 m on Water Bodies sea: 56 px; Slope on the Water Bodies height: 3,227 px). That CLI was built from a branch without a84d53b. With a84d53b (the Pull world field is grown to every footpr
+- **17:07** `4cf2cc2` Layout L1: dark work theme tokens and the viewport bar token (15 files)
+  - The dark set gets the work theme of the approved layout: deeper neutrals with a small blue shift (hue 215), lighter secondary text. Accent, status, kind and category colours do not change. New token viewport_bar (window colour at 88 % dark, card at 92 % light) for the bars over the 3D view, with a contrast test over the darkest and lightest sky. theme.css follows the tokens. The five dark ui-kit s
 - **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
   - M5: End phase, climate pack and GPU second set
 - **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
@@ -208,14 +266,24 @@ What was built and when. This file is generated from the git history by `tools/d
   - Main adds the sea fix (#19), the Generate heightmap kinds (#20) and the guide lessons 4 and 5 with graph hints and the Node guide (#21). Conflicts resolved by keeping both sides: crates/terrane-nodes/tests/names.rs (the M5 OPTION_TARGETS and the Guide 2 and Generate heightmap kinds targets), docs/names.md (the four approved M5 rows and the approved Guide 2 node guide row), docs/nodes/form3d.md, ro
 - **14:28** `70590a2` M5: the owner approved the names (11 files)
   - The owner approved the four M5 name rows on 2026-12-25 ("approved"): Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender. docs/names.md: the rows read approved. README, PLAN.md, plan.json (planMarkdown in sync; milestone M5 done, PR #22; M5 packages done), features.toml (the eight M5 rows are proved), the M5 report (Markdown, HTML, standalone HTML) and DE
+- **14:26** `a05181b` Map styles: proof sheet and README (2 files)
+  - docs/dev/map-styles/overview.png: the Natural, Old map and Inverse grey looks on the demo archipelago (2000 px exports), a close-up of the Natural coast, rivers and lakes, the Map style buttons and the Export color image sheet (Terrane output only). README.md: what was added, how to use it, the proposed names, the look measures (Natural and Inverse grey MATCH on every measure of map_stats.py), the
 - **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
   - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **12:42** `813c820` Map styles verify: test that undo and redo of each style keep the height chain and that re-apply leaves one style (1 files)
+  - Applies Natural, Old map and Inverse grey in turn on a generated Island: every node upstream of the height Output is unchanged, undo restores the graph, redo gives the styled graph and settings again, and after the three applies there is one style frame, one colour Output and one Water Bodies node.
+- **11:59** `28c064d` Map styles match 3: darker lakes with a bright shore, the larger rivers from the flow, trees as separate bumps in clumps (4 files)
+  - Natural: lakes in one blue (18,98,150) with a thin bright band inside the shore; the larger rivers (flow from 0.2) drawn before the sea floor; tree dots capped at a largest size with a dark edge and a lighter crown, woods noise at 1.5 % of the width; dense vegetation #8c9042. flow_rivers_from takes the flow limit (Old map and Inverse grey keep theirs). All map_stats.py measures pass at 2000 px on 
 - **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
   - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **10:31** `6a72cf2` Map styles match 2: darker coast edge and dark open-sea patches, more dry ground and rock, finer water grain and narrower glow in Inverse grey (2 files)
+  - Natural: a dark band of the sea along the coast (Value Lines on the sea side, on the floor colour only), large dark patches on the open sea after the Water Tint (a large noise times a Band Select on the water depth from 0.3 of the sea depth of the world), a lighter sea floor, rock from 53 degrees with softer land classes, more dry ground (threshold 0.6, opacity 0.45) and ambient 0.035. Inverse gre
 - **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
   - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
 - **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
   - Guide: build a terrain from scratch, Node Guide, suggestions
+- **08:43** `0ae4530` Map styles match 1: fix empty mask slots and the grain range of the style buttons, finer demo relief (6 files)
+  - The engine gives Color Layers the sources of layer_masks in slot order without the empty slots, so the Old map and Inverse grey buttons gave one flat colour (the masks of the upper layers moved down; the top layer covered the map). StyleChain::fill_mask_gaps puts one Constant node (mask 1) in each empty slot under a used one; recipe() calls it. The grain ramp of the Natural button had the default 
 - **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
 - **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
   - Generate heightmap: six new kinds
@@ -226,6 +294,14 @@ What was built and when. This file is generated from the git history by `tools/d
 - **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
 - **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
   - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
+- **06:48** `0e3a15f` Map styles natural: keep the Value Lines rows of 47effc2 in the shared names and example files (3 files)
+  - f3b6965 was staged from the tree before 47effc2 landed, so it dropped the lane STYLES rows (Value Lines example, names test target, names.md rows and section) from assets/examples/src/examples.py, crates/terrane-nodes/tests/names.rs and docs/names.md. This puts them back; the three files are now 47effc2 plus the lane NATURAL rows.
+- **06:47** `f3b6965` Map styles natural: Relief Shade node, Natural recipe, demo archipelago and colour export test (16 files)
+  - Part A of docs/dev/map-styles/design.md (owner's request: a final exported colour image like the first reference picture). - New node render.relief_shade (Relief Shade): a cheap map hillshade multiplied into any colour (Horn gradient in metres, one or three lights, Strength, Ambient, Highlight, an optional Occlusion input, Shadow Color). Halo 1 px, maskable, fmath only, through check_pack with the
+- **06:25** `47effc2` Map styles styles: Value Lines node, Old map and Inverse grey recipes (11 files)
+  - Parts B and C of docs/dev/map-styles/design.md. New node carto.value_lines (Value Lines): a line mask, either iso-lines of the Value input (contours, depth lines) or lines at set distances from the edge of a mask (coastline, soft edge, ripple lines; Side Both, Outside, Inside; First, Interval, Count up to 16, Width, Softness, Fade; Edge Level for a value without a mask). Sizes in px of a 1024 px m
+- **06:12** `6f083fb` Map styles ui: style buttons, export color image, planner and stub recipes (21 files)
+  - Part D of docs/dev/map-styles/design.md. One click on Natural, Old map or Inverse grey (inspector Map style section under Refine, on a colour Output and on the style's nodes; Terrain menu; command palette; terrain.map_style_* actions) replaces the colour of the colour Output as one undo step (Apply map style). The planner (map_style/mod.rs) finds the height end, reuses or adds Water Bodies on a br
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
 - **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
   - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
@@ -348,6 +424,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:25** `cd0822a` Map styles: reference analysis and design (3 files)
+  - Numbers of the owner's two reference pictures (natural colour map, inverse greyscale map; the pictures stay outside the repository), the design of the Natural, Old Map and Inverse Grey looks, the quick style buttons and colour image export, the lane split and the Match-phase measures, and tools/map-styles/map_stats.py that measures a finished map picture.
 - **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
 - **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)

@@ -323,8 +323,8 @@ const WAIT: Duration = Duration::from_secs(30);
 pub const ISO_ELEVATION_DEG: f32 = 35.264;
 /// Isometric azimuth in degrees.
 pub const ISO_AZIMUTH_DEG: f32 = 45.0;
-/// Canvas colour #121316, sRGB-encoded (the clear colour).
-const CANVAS: [f64; 3] = [18.0 / 255.0, 19.0 / 255.0, 22.0 / 255.0];
+/// Canvas colour #0F1115, sRGB-encoded (the clear colour).
+const CANVAS: [f64; 3] = [15.0 / 255.0, 17.0 / 255.0, 21.0 / 255.0];
 /// Height of the water plane in scene units.
 const SEA: f32 = 0.02;
 
@@ -1092,10 +1092,10 @@ pub(crate) mod tests {
         scene.render_and_wait(&device, &queue).unwrap();
         let px = scene.read_back(&device, &queue).unwrap();
         assert_eq!(px.len(), 200 * 120 * 4);
-        // Corner: canvas #121316; centre: terrain.
-        assert_eq!(&px[0..4], &[0x12, 0x13, 0x16, 0xff]);
+        // Corner: canvas #0F1115; centre: terrain.
+        assert_eq!(&px[0..4], &[0x0f, 0x11, 0x15, 0xff]);
         let c = (60 * 200 + 100) * 4;
-        assert_ne!(&px[c..c + 3], &[0x12, 0x13, 0x16]);
+        assert_ne!(&px[c..c + 3], &[0x0f, 0x11, 0x15]);
         // Deterministic on the same device.
         scene.render_and_wait(&device, &queue).unwrap();
         assert_eq!(

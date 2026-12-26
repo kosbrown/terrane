@@ -443,6 +443,56 @@ fn the_status_bar_says_when_the_graph_is_larger_than_the_view() {
     assert_eq!(in_status(&ctx), None);
 }
 
+/// Spec 6: a toolbar button takes a click on the full 44 pt height of the bar, also in the
+/// band above and below its drawn frame. The band is not a HitRegistry target or a focus stop.
+#[test]
+fn a_toolbar_button_takes_a_click_on_the_full_height_of_the_bar() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1600.0, 1000.0));
+    let reg = HitRegistry::frame(&ctx);
+    let bar = reg.pane("toolbar").expect("toolbar pane").rect;
+    assert!((bar.height() - 44.0).abs() < 1.0, "bar {bar:?}");
+    let in_bar = |reg: &HitRegistry| {
+        reg.entries()
+            .iter()
+            .find(|e| e.label == "Inspector" && bar.contains(e.rect.center()))
+            .expect("Inspector button of the toolbar")
+            .rect
+    };
+    let button = in_bar(&reg);
+    assert!(button.height() < 40.0, "the frame is smaller than the bar");
+    for y in [button.center().y, bar.top() + 1.5, bar.bottom() - 1.5] {
+        let before = c.app().ui.inspector_visible;
+        let at = egui::pos2(button.center().x, y);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![press(true)],
+            vec![press(false)],
+            vec![],
+            vec![],
+        ] {
+            let mut raw = window_of(1600.0, 1000.0);
+            raw.events = events;
+            frame(&ctx, &mut c, raw);
+        }
+        assert_ne!(
+            c.app().ui.inspector_visible,
+            before,
+            "a click at y {y} toggles"
+        );
+    }
+    // the bands are no HitRegistry targets: the button keeps its own rect
+    let reg = HitRegistry::frame(&ctx);
+    assert_eq!(in_bar(&reg), button);
+}
+
 /// The `import` probe of the last frame.
 fn import_probe(c: &mut terrane_app_core::core::AppCore) -> serde_json::Value {
     c.extensions()

@@ -19,6 +19,8 @@ use crate::dispatch::Outcome;
 use crate::edits::Transaction;
 use crate::generate::GenKind;
 use crate::import::ImportInto;
+use crate::map_style::MapStyleKind;
+use crate::map_style::export::{ExportSettings, ImageFormat};
 use crate::panel::PanelId;
 use crate::state::AppState;
 use crate::state::prefs::Prefs;
@@ -166,6 +168,17 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     a("file.export", "Export...", F, "Export the viewed output."),
     a(
+        "file.export_color_image",
+        "Export color image...",
+        F,
+        "Save the color output as one image file.",
+    ),
+    x(
+        "file.export_color_image_to",
+        "Export color image",
+        "Export the color image at once: `path`, optional `size` and `format`.",
+    ),
+    a(
         "file.live_link",
         "Live link to Blender...",
         F,
@@ -202,6 +215,36 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Inspector",
         V,
         "Show or hide the inspector.",
+    ),
+    a(
+        "view.graph_panel",
+        "Show graph panel",
+        V,
+        "Show or hide the node graph below the 3D view.",
+    ),
+    a(
+        "view.maximize_viewport",
+        "Maximize viewport",
+        V,
+        "Let the 3D view fill the centre, or restore the sizes.",
+    ),
+    a(
+        "view.maximize_graph",
+        "Maximize graph",
+        V,
+        "Let the node graph fill the centre, or restore the sizes.",
+    ),
+    a(
+        "view.minimap",
+        "Mini map",
+        V,
+        "Show or hide the mini map of the node graph.",
+    ),
+    a(
+        "view.reset_layout",
+        "Reset layout",
+        V,
+        "Default panel sizes, with every panel shown.",
     ),
     a("view.graph", "Graph", V, "Show the graph editor."),
     a("view.stack", "Stack", V, "Show the stack editor."),
@@ -387,6 +430,24 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Try eight variations.",
     ),
     a("terrain.render", "Render...", T, "Render an image."),
+    a(
+        "terrain.map_style_natural",
+        "Natural map style",
+        T,
+        "Color the map with green land, relief shade, a dark sea and bright lakes.",
+    ),
+    a(
+        "terrain.map_style_old_map",
+        "Old map style",
+        T,
+        "Color the map with sepia land on old paper and ink lines.",
+    ),
+    a(
+        "terrain.map_style_inverse_grey",
+        "Inverse grey map style",
+        T,
+        "Color the map with dark grey land and light grey water.",
+    ),
     x(
         "terrain.preview_res",
         "Preview resolution",
@@ -692,6 +753,48 @@ impl GenerateArgs {
     }
 }
 
+/// The arguments of `file.export_color_image_to`: the file and the values that differ from the
+/// sheet's defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportArgs {
+    pub path: PathBuf,
+    pub settings: ExportSettings,
+}
+
+impl ExportArgs {
+    /// Parse `{path, size?, format?}`; without `format` the path's extension names it (else PNG).
+    pub fn from_json(args: &Value) -> Result<Self, String> {
+        const ID: &str = "file.export_color_image_to";
+        let path: PathBuf = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("action `{ID}` needs the argument `path`"))?
+            .into();
+        let mut settings = ExportSettings::default();
+        match args.get("size") {
+            None | Some(Value::Null) => {}
+            Some(v) => {
+                let size = v
+                    .as_u64()
+                    .and_then(|s| u32::try_from(s).ok())
+                    .ok_or_else(|| format!("action `{ID}`: `size` must be a whole number"))?;
+                settings.size_px = size;
+            }
+        }
+        settings.format = match args.get("format").and_then(Value::as_str) {
+            Some(f) => ImageFormat::parse(f).ok_or_else(|| {
+                let ids: Vec<&str> = ImageFormat::ALL.iter().map(|f| f.id()).collect();
+                format!("action `{ID}`: `format` must be one of {}", ids.join(", "))
+            })?,
+            None => ImageFormat::of_path(&path).unwrap_or_default(),
+        };
+        Ok(Self {
+            path,
+            settings: settings.clamped(),
+        })
+    }
+}
+
 /// Every command of the app.
 #[derive(Debug)]
 pub enum Action {
@@ -720,6 +823,10 @@ pub enum Action {
     /// Save the generated height as a 16-bit PNG at a path.
     SaveHeightmapTo(PathBuf),
     Export,
+    /// Open the Export color image sheet.
+    ExportColorImage,
+    /// Export the color image at once (scripts, and the sheet's last step).
+    ExportColorImageTo(ExportArgs),
     /// Open the Live link to Blender window (HL31).
     LiveLink,
     Recover(PathBuf),
@@ -742,6 +849,16 @@ pub enum Action {
     // View
     ToggleSidebar,
     ToggleInspector,
+    /// Show or hide the graph panel (Ctrl+Alt+G).
+    ToggleGraphPanel,
+    /// Maximize the viewport, or restore (Ctrl+Alt+V).
+    MaximizeViewport,
+    /// Maximize the graph, or restore (Ctrl+Alt+E).
+    MaximizeGraph,
+    /// Show or hide the graph mini map (Ctrl+Alt+M).
+    ToggleMinimap,
+    /// Default sizes and every panel shown (Ctrl+Alt+0).
+    ResetLayout,
     ShowGraph,
     ShowStack,
     ZoomIn,
@@ -811,6 +928,8 @@ pub enum Action {
     ReferenceOverlay,
     Variations,
     Render,
+    /// Give the colour Output a finished map look (one undo step).
+    ApplyMapStyle(MapStyleKind),
     PreviewRes(u32),
     // Build
     Build,
@@ -864,6 +983,8 @@ impl Action {
             SaveHeightmap => "file.save_heightmap",
             SaveHeightmapTo(_) => "file.save_heightmap_to",
             Export => "file.export",
+            ExportColorImage => "file.export_color_image",
+            ExportColorImageTo(_) => "file.export_color_image_to",
             LiveLink => "file.live_link",
             Recover(_) => "file.recover",
             Close => "file.close",
@@ -882,6 +1003,11 @@ impl Action {
             Apply(_) => "edit.apply",
             ToggleSidebar => "view.sidebar",
             ToggleInspector => "view.inspector",
+            ToggleGraphPanel => "view.graph_panel",
+            MaximizeViewport => "view.maximize_viewport",
+            MaximizeGraph => "view.maximize_graph",
+            ToggleMinimap => "view.minimap",
+            ResetLayout => "view.reset_layout",
             ShowGraph => "view.graph",
             ShowStack => "view.stack",
             ZoomIn => "view.zoom_in",
@@ -930,6 +1056,7 @@ impl Action {
             ReferenceOverlay => "terrain.reference",
             Variations => "terrain.variations",
             Render => "terrain.render",
+            ApplyMapStyle(k) => k.action_id(),
             PreviewRes(_) => "terrain.preview_res",
             Build => "build.build",
             CancelBuild => "build.cancel",
@@ -1028,6 +1155,8 @@ impl Action {
             "file.save_heightmap" => SaveHeightmap,
             "file.save_heightmap_to" => SaveHeightmapTo(string("path")?.into()),
             "file.export" => Export,
+            "file.export_color_image" => ExportColorImage,
+            "file.export_color_image_to" => ExportColorImageTo(ExportArgs::from_json(args)?),
             "file.live_link" => LiveLink,
             "file.recover" => Recover(string("path")?.into()),
             "file.close" => Close,
@@ -1045,6 +1174,11 @@ impl Action {
             "edit.set_prefs" => SetPrefs(Box::new(de(id, parse("prefs")?, "prefs")?)),
             "view.sidebar" => ToggleSidebar,
             "view.inspector" => ToggleInspector,
+            "view.graph_panel" => ToggleGraphPanel,
+            "view.maximize_viewport" => MaximizeViewport,
+            "view.maximize_graph" => MaximizeGraph,
+            "view.minimap" => ToggleMinimap,
+            "view.reset_layout" => ResetLayout,
             "view.graph" => ShowGraph,
             "view.stack" => ShowStack,
             "view.zoom_in" => ZoomIn,
@@ -1164,7 +1298,10 @@ impl Action {
             "edit.apply" | "panel" => {
                 return Err(format!("action `{id}` cannot be built from arguments"));
             }
-            other => return Err(format!("unknown action `{other}`")),
+            other => match MapStyleKind::of_action(other) {
+                Some(kind) => ApplyMapStyle(kind),
+                None => return Err(format!("unknown action `{other}`")),
+            },
         })
     }
 }
@@ -1223,6 +1360,10 @@ mod tests {
                 json!({"kind": "dunes", "seed": 3, "node": 4}),
             ),
             ("file.save_heightmap_to", json!({"path": "/h.png"})),
+            (
+                "file.export_color_image_to",
+                json!({"path": "/m.png", "size": 1024, "format": "webp"}),
+            ),
             ("file.open_recent", json!({"index": 0})),
             ("file.save_to", json!({"path": "/a.terrane"})),
             ("file.recover", json!({"path": "/a.terrane"})),
@@ -1310,6 +1451,32 @@ mod tests {
         }
         fn into_any(self: Box<Self>) -> Box<dyn Any> {
             self
+        }
+    }
+
+    #[test]
+    fn export_arguments_take_the_format_from_the_path_when_not_given() {
+        let a = ExportArgs::from_json(&json!({"path": "/m.exr"})).expect("exr");
+        assert_eq!(a.settings.format, ImageFormat::Exr);
+        assert_eq!(a.settings.size_px, ExportSettings::default().size_px);
+        let a = ExportArgs::from_json(&json!({"path": "/m", "size": 99999})).expect("clamped");
+        assert_eq!(a.settings.format, ImageFormat::Png);
+        assert_eq!(a.settings.size_px, 8192);
+        for bad in [
+            json!({}),
+            json!({"path": "/m.png", "format": "gif"}),
+            json!({"path": "/m.png", "size": "big"}),
+        ] {
+            assert!(ExportArgs::from_json(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn every_map_style_has_its_terrain_action() {
+        for k in MapStyleKind::ALL {
+            let a = Action::from_id(k.action_id(), &Value::Null).expect("map style");
+            assert!(matches!(a, Action::ApplyMapStyle(x) if x == k));
+            assert_eq!(info(k.action_id()).map(|i| i.menu), Some(Menu::Terrain));
         }
     }
 

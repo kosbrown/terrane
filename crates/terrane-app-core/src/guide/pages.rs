@@ -306,7 +306,7 @@ pub struct GuidePage {
     pub example: Option<String>,
 }
 
-/// The AccessKit name and tooltip of a "?" button that opens the Node guide on a node:
+/// The tooltip of a control that opens the Node guide on a node (the link "Open in Node Guide"):
 /// "Node guide for <label>".
 pub fn guide_label(label: &str) -> String {
     format!("Node guide for {label}")

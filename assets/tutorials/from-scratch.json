@@ -315,7 +315,7 @@
       "id": "water-layer",
       "title": "Show the water",
       "body": [
-        "Click Layers in the view header.",
+        "Click Layers in the viewport toolbar.",
         "Click Water to turn the water layer on.",
         "You can also press Alt+4 on the 3D view."
       ],

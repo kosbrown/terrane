@@ -1,0 +1,459 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use terrane_core::eval::budget::Budget;
+use terrane_core::eval::engine::Engine;
+use terrane_core::eval::request::EvalOpts;
+use terrane_core::graph::GraphSnapshot;
+
+use super::export::{ExportSettings, ImageFormat, colour_source, export_color_image};
+use super::*;
+use crate::generate::{GenKind, GenSettings, starter};
+use crate::import::PALETTE_MAP_TYPE;
+use crate::state::document::Document;
+
+fn registry() -> Registry {
+    let mut r = Registry::new();
+    terrane_nodes::register_all(&mut r);
+    r
+}
+
+/// A generated document of `kind` (the chain, a Palette Map, the height and colour Outputs).
+fn generated(kind: GenKind) -> Project {
+    let s = GenSettings {
+        kind,
+        ..GenSettings::default()
+    };
+    starter(&s, &registry()).expect("starter").0
+}
+
+/// `project` with the plan of `kind` applied.
+fn styled(project: &Project, kind: MapStyleKind) -> (Project, StylePlan) {
+    let reg = Arc::new(registry());
+    let plan = plan(project, &reg, kind).expect("plan");
+    let mut state = AppState::new(reg);
+    state.replace_document(Document::from_project(project.clone(), None));
+    state.commit(plan.tx.clone()).expect("commit");
+    (state.doc.project.clone(), plan)
+}
+
+fn source(g: &GraphDoc, node: NodeId, port: &str) -> Option<PortRef> {
+    g.edges
+        .iter()
+        .find(|e| e.to.node == node && e.to.port == port)
+        .map(|e| e.from.clone())
+}
+
+fn count_type(g: &GraphDoc, type_id: &str) -> usize {
+    g.nodes.values().filter(|n| n.type_id == type_id).count()
+}
+
+fn frames(p: &Project) -> Vec<FrameDoc> {
+    frames_of(&p.settings)
+}
+
+#[test]
+fn kinds_round_trip_their_ids_and_action_ids() {
+    for k in MapStyleKind::ALL {
+        assert_eq!(MapStyleKind::parse(k.id()), Some(k));
+        assert_eq!(MapStyleKind::of_action(k.action_id()), Some(k));
+        assert!(crate::action::info(k.action_id()).is_some(), "{k:?}");
+        assert!(k.hover().ends_with('.'), "{k:?}");
+    }
+    assert_eq!(MapStyleKind::parse("sketch"), None);
+}
+
+#[test]
+fn every_recipe_uses_installed_nodes_with_valid_values() {
+    let reg = registry();
+    let project = generated(GenKind::Island);
+    let height = height_end(&project.graph).expect("height end");
+    let inputs = StyleInputs {
+        water: WaterPorts {
+            node: water_node(&project.graph, &height).expect("island water"),
+        },
+        height,
+        world: project.world.clone(),
+    };
+    for kind in MapStyleKind::ALL {
+        let chain = recipe(kind, &inputs);
+        assert!(!chain.nodes.is_empty(), "{kind:?}");
+        chain
+            .check(&reg)
+            .unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        assert!(
+            chain.nodes.iter().all(|n| n.note.is_some()),
+            "{kind:?}: every node says what it does"
+        );
+    }
+}
+
+#[test]
+fn the_check_names_a_wrong_parameter() {
+    let reg = registry();
+    let mut c = StyleChain::new();
+    let mut n = NodeDoc::new(PALETTE_MAP_TYPE);
+    n.params.set("hue", ParamValue::Float(1.0));
+    c.add(n, 0, 0, "test");
+    let e = c.check(&reg).expect_err("unknown parameter");
+    assert!(e.contains("`hue`"), "{e}");
+    let mut c = StyleChain::new();
+    c.add(NodeDoc::new("color.nothing"), 0, 0, "test");
+    assert!(c.check(&reg).is_err());
+}
+
+#[test]
+fn a_style_on_hills_adds_water_on_a_branch_and_keeps_the_height_output() {
+    let before = generated(GenKind::Hills);
+    let height = height_end(&before.graph).expect("height end");
+    for kind in MapStyleKind::ALL {
+        let (after, plan) = styled(&before, kind);
+        let g = &after.graph;
+        assert_eq!(height_end(g), Some(height.clone()), "{kind:?}: height kept");
+        assert_eq!(count_type(g, WATER_BODIES_TYPE), 1, "{kind:?}");
+        let out = colour_output(g).expect("colour output");
+        assert_eq!(out, plan.colour_out);
+        assert_eq!(source(g, out, "color").map(|p| p.node), Some(plan.last));
+        let record = applied(&after).expect("record");
+        assert_eq!(record.kind, kind);
+        assert_eq!(record.nodes, plan.nodes);
+        assert!(
+            frames(&after)
+                .iter()
+                .any(|f| f.title == kind.frame_title() && f.nodes.contains(&plan.last)),
+            "{kind:?}: the style's frame"
+        );
+    }
+}
+
+#[test]
+fn the_colour_nodes_of_the_user_are_kept_in_a_frame() {
+    let before = generated(GenKind::Hills);
+    let palette = before
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, n)| n.type_id == PALETTE_MAP_TYPE)
+        .map(|(id, _)| *id)
+        .expect("starter palette map");
+    let (after, plan) = styled(&before, MapStyleKind::Natural);
+    assert_eq!(plan.kept, vec![palette]);
+    assert!(after.graph.nodes.contains_key(&palette), "not deleted");
+    let earlier: Vec<FrameDoc> = frames(&after)
+        .into_iter()
+        .filter(|f| f.title == EARLIER_FRAME)
+        .collect();
+    assert_eq!(earlier.len(), 1);
+    assert_eq!(earlier[0].nodes, vec![palette]);
+    assert!(
+        !frames(&after)
+            .iter()
+            .any(|f| f.title != EARLIER_FRAME && f.nodes.contains(&palette)),
+        "moved out of its old frame"
+    );
+}
+
+#[test]
+fn an_island_reuses_the_water_bodies_of_its_chain() {
+    let before = generated(GenKind::Island);
+    assert_eq!(count_type(&before.graph, WATER_BODIES_TYPE), 1);
+    let (after, plan) = styled(&before, MapStyleKind::InverseGrey);
+    assert_eq!(count_type(&after.graph, WATER_BODIES_TYPE), 1);
+    let water = height_end(&after.graph).expect("height").node;
+    assert_eq!(after.graph.nodes[&water].type_id, WATER_BODIES_TYPE);
+    assert!(
+        after
+            .graph
+            .edges
+            .iter()
+            .any(|e| e.from.node == water && plan.nodes.contains(&e.to.node)),
+        "the style reads the water of the chain"
+    );
+}
+
+#[test]
+fn another_style_replaces_the_nodes_of_the_first() {
+    let first = generated(GenKind::Hills);
+    let (once, a) = styled(&first, MapStyleKind::Natural);
+    let (twice, b) = styled(&once, MapStyleKind::OldMap);
+    for n in &a.nodes {
+        assert!(!twice.graph.nodes.contains_key(n), "{n:?} removed");
+    }
+    assert_eq!(applied(&twice).map(|r| r.kind), Some(MapStyleKind::OldMap));
+    assert_eq!(
+        count_type(&twice.graph, WATER_BODIES_TYPE),
+        1,
+        "water reused"
+    );
+    assert_eq!(colour_output(&twice.graph), Some(b.colour_out));
+    assert!(b.kept.is_empty(), "the style's own nodes are not kept");
+    assert!(
+        !frames(&twice)
+            .iter()
+            .any(|f| f.title == MapStyleKind::Natural.frame_title()),
+        "the old style's frame goes"
+    );
+    // the same style again resets it: same number of nodes
+    let (thrice, _) = styled(&twice, MapStyleKind::OldMap);
+    assert_eq!(thrice.graph.nodes.len(), twice.graph.nodes.len());
+}
+
+#[test]
+fn a_document_without_a_colour_output_gets_one() {
+    let mut p = generated(GenKind::Hills);
+    let out = colour_output(&p.graph).expect("starter colour output");
+    p.graph.remove_node(out);
+    let (after, plan) = styled(&p, MapStyleKind::Natural);
+    assert_eq!(colour_output(&after.graph), Some(plan.colour_out));
+    assert_ne!(plan.colour_out, out);
+}
+
+#[test]
+fn a_document_without_a_height_output_is_refused() {
+    let mut p = generated(GenKind::Hills);
+    let h = p
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, n)| n.type_id == OUTPUT_TYPE && writes(n, "height"))
+        .map(|(id, _)| *id)
+        .expect("height output");
+    p.graph.remove_node(h);
+    assert!(!can_apply(&p));
+    let e = plan(&p, &registry(), MapStyleKind::Natural).expect_err("refused");
+    assert_eq!(e, NO_HEIGHT_OUTPUT);
+}
+
+#[test]
+fn apply_is_one_undo_step_that_restores_the_document() {
+    let before = generated(GenKind::Hills);
+    let mut state = AppState::new(Arc::new(registry()));
+    state.replace_document(Document::from_project(before.clone(), None));
+    assert_eq!(apply(&mut state, MapStyleKind::InverseGrey), Outcome::Done);
+    assert_eq!(state.history.undo_label(), Some(UNDO_LABEL));
+    assert_ne!(state.doc.project.graph, before.graph);
+    let doc = &mut state.doc;
+    state.history.undo(doc).expect("undo");
+    // the id counter does not go back (ids are never used again), the graph does
+    assert_eq!(state.doc.project.graph.nodes, before.graph.nodes);
+    assert_eq!(state.doc.project.graph.edges, before.graph.edges);
+    assert_eq!(state.doc.project.settings, before.settings);
+}
+
+#[test]
+fn every_style_exports_a_colour_image_of_the_asked_size() {
+    let reg = Arc::new(registry());
+    let engine = Arc::new(Engine::new(reg.clone(), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let before = generated(GenKind::Island);
+    for kind in MapStyleKind::ALL {
+        let (after, plan) = styled(&before, kind);
+        let source = colour_source(&after.graph, None).expect("colour source");
+        assert_eq!(source.node, plan.last);
+        let opts = EvalOpts {
+            world: after.world.clone(),
+            ..EvalOpts::default()
+        };
+        let settings = ExportSettings {
+            size_px: 64,
+            format: ImageFormat::Png,
+        };
+        let snap = GraphSnapshot::new(after.graph.clone(), 1);
+        let path = dir.path().join(kind.id());
+        let job = export_color_image(&engine, snap, source, opts, settings, &path).expect("job");
+        let done = job
+            .wait(Duration::from_secs(300))
+            .expect("in time")
+            .unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        assert_eq!(done.path, path.with_extension("png"));
+        assert_eq!(done.size_px, [64, 64]);
+        let bytes = std::fs::read(&done.path).expect("file");
+        assert_eq!(&bytes[1..4], b"PNG");
+        // The island has land and sea, so the map has light and dark parts: a picture of one
+        // colour means that a layer covers all of it (for example a mask in the wrong slot).
+        let img = terrane_core::io::image_in::decode_png(&bytes).expect("decode");
+        let c = img.channels as usize;
+        let luma: Vec<f32> = img
+            .data
+            .chunks(c)
+            .map(|p| (p[0] + p[1] + p[2]) / 3.0)
+            .collect();
+        let (lo, hi) = luma
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(
+            hi - lo > 0.25,
+            "{kind:?}: the picture is almost one colour (from {lo} to {hi})"
+        );
+    }
+}
+
+/// A Palette Map of a recipe with a manual range that reads a Noise of the recipe sets the
+/// range of that noise: the default manual range (0 to 4,096 m) makes a noise from 0 to 1 one
+/// colour.
+#[test]
+fn a_manual_ramp_on_a_noise_has_the_range_of_the_noise() {
+    let project = generated(GenKind::Island);
+    let height = height_end(&project.graph).expect("height end");
+    let inputs = StyleInputs {
+        water: WaterPorts {
+            node: water_node(&project.graph, &height).expect("island water"),
+        },
+        height,
+        world: project.world.clone(),
+    };
+    let float = |n: &NodeDoc, id: &str| match n.params.get(id) {
+        Some(ParamValue::Float(v)) => Some(*v),
+        _ => None,
+    };
+    for kind in MapStyleKind::ALL {
+        let chain = recipe(kind, &inputs);
+        for w in chain.wires.iter().filter(|w| w.input == "value") {
+            let StyleFrom::Node(from, _) = w.from else {
+                continue;
+            };
+            let (noise, ramp) = (&chain.nodes[from], &chain.nodes[w.to]);
+            let manual = ramp.params.get("range") == Some(&ParamValue::Enum("manual".into()));
+            if noise.type_id != crate::generate::NOISE_TYPE
+                || ramp.type_id != PALETTE_MAP_TYPE
+                || !manual
+            {
+                continue;
+            }
+            let base = float(noise, "base").unwrap_or(0.0);
+            let amp = float(noise, "amplitude").expect("amplitude");
+            let (lo, hi) = (float(ramp, "low"), float(ramp, "high"));
+            assert!(
+                lo.is_some_and(|l| l <= base + 0.5 * amp)
+                    && hi.is_some_and(|h| h >= base + 0.5 * amp && h <= base + 2.0 * amp),
+                "{kind:?}: node {} reads a noise of {base} + {amp} with the range {lo:?} .. {hi:?}",
+                w.to
+            );
+        }
+    }
+}
+
+/// The engine gives a node the sources of a variadic input without the empty slots, so a
+/// Color Layers node of a recipe must have a mask in every slot below its top mask.
+#[test]
+fn no_recipe_has_an_empty_mask_slot_under_a_mask() {
+    let project = generated(GenKind::Island);
+    let height = height_end(&project.graph).expect("height end");
+    let inputs = StyleInputs {
+        water: WaterPorts {
+            node: water_node(&project.graph, &height).expect("island water"),
+        },
+        height,
+        world: project.world.clone(),
+    };
+    for kind in MapStyleKind::ALL {
+        let chain = recipe(kind, &inputs);
+        for (i, n) in chain.nodes.iter().enumerate() {
+            if n.type_id != old_map::COLOR_LAYERS_TYPE {
+                continue;
+            }
+            let slots: BTreeSet<u32> = chain
+                .wires
+                .iter()
+                .filter(|w| w.to == i && w.input == "layer_masks")
+                .map(|w| w.slot)
+                .collect();
+            let count = slots.len() as u32;
+            assert!(
+                slots.iter().all(|&s| s < count),
+                "{kind:?}: node {i} has the mask slots {slots:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_viewport_drapes_the_style_on_the_height() {
+    // The viewport pairs a height with the colour that was made from it
+    // (`view_pair::pair_for`): the walk from the colour Output goes through each node's
+    // primary input, so a recipe's last node must reach the height there, not a Noise node.
+    let reg = registry();
+    for doc_kind in [GenKind::Hills, GenKind::Island] {
+        let before = generated(doc_kind);
+        for kind in MapStyleKind::ALL {
+            let (after, plan) = styled(&before, kind);
+            let g = &after.graph;
+            let height_out = g
+                .nodes
+                .iter()
+                .find(|(_, n)| n.type_id == OUTPUT_TYPE && writes(n, "height"))
+                .map(|(id, _)| PortRef::new(*id, "height"))
+                .expect("height output");
+            let pair = crate::view_pair::pair_for(g, &reg, &height_out, None);
+            assert_eq!(
+                pair.color,
+                Some(PortRef::new(plan.colour_out, "color")),
+                "{doc_kind:?} {kind:?}: the viewport shows another colour"
+            );
+        }
+    }
+}
+
+/// The nodes upstream of the height Output (the height chain), with their documents.
+fn height_chain(g: &GraphDoc) -> Vec<(NodeId, NodeDoc)> {
+    let out = g
+        .nodes
+        .iter()
+        .find(|(_, n)| n.type_id == OUTPUT_TYPE && writes(n, "height"))
+        .map(|(id, _)| *id)
+        .expect("height output");
+    let mut seen = vec![out];
+    let mut i = 0;
+    while i < seen.len() {
+        let to = seen[i];
+        for e in g.edges.iter().filter(|e| e.to.node == to) {
+            if !seen.contains(&e.from.node) {
+                seen.push(e.from.node);
+            }
+        }
+        i += 1;
+    }
+    seen.sort();
+    seen.into_iter()
+        .map(|id| (id, g.nodes[&id].clone()))
+        .collect()
+}
+
+#[test]
+fn undo_and_redo_of_each_style_keep_the_height_chain() {
+    let before = generated(GenKind::Island);
+    let chain = height_chain(&before.graph);
+    let mut state = AppState::new(Arc::new(registry()));
+    state.replace_document(Document::from_project(before.clone(), None));
+    for kind in MapStyleKind::ALL {
+        assert_eq!(apply(&mut state, kind), Outcome::Done);
+        let styled = state.doc.project.clone();
+        assert_eq!(height_chain(&styled.graph), chain, "{kind:?}: height chain");
+        let doc = &mut state.doc;
+        state.history.undo(doc).expect("undo");
+        assert_ne!(state.doc.project.graph, styled.graph, "{kind:?}: undo");
+        let doc = &mut state.doc;
+        state.history.redo(doc).expect("redo");
+        assert_eq!(state.doc.project.graph, styled.graph, "{kind:?}: redo");
+        assert_eq!(
+            state.doc.project.settings, styled.settings,
+            "{kind:?}: redo"
+        );
+        assert_eq!(applied(&state.doc.project).map(|r| r.kind), Some(kind));
+    }
+    // Each apply after the first replaced the style before it: one style frame, one
+    // colour Output, one Water Bodies node.
+    let g = &state.doc.project.graph;
+    assert_eq!(count_type(g, WATER_BODIES_TYPE), 1);
+    let colour_outputs = g
+        .nodes
+        .values()
+        .filter(|n| n.type_id == OUTPUT_TYPE && writes(n, "color"))
+        .count();
+    assert_eq!(colour_outputs, 1);
+    let style_frames = frames(&state.doc.project)
+        .iter()
+        .filter(|f| MapStyleKind::ALL.iter().any(|k| f.title == k.frame_title()))
+        .count();
+    assert_eq!(style_frames, 1);
+}

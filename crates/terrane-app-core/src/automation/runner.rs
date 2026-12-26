@@ -128,7 +128,19 @@ enum Phase {
     Until(Condition, Instant),
     /// Waiting for the host's image.
     Capture(CaptureFor, Snapshot),
+    /// A drag held over a card, aiming next at its port `to` (a folded port shows once a
+    /// wire is over the card).
+    Reaim(Aim),
     Done,
+}
+
+/// The rest of a drag to a port that was not on screen when the drag began.
+#[derive(Clone, Debug)]
+struct Aim {
+    to: Target,
+    at: Pos2,
+    button: PointerButton,
+    modifiers: Modifiers,
 }
 
 enum Begin {
@@ -397,6 +409,14 @@ impl ScriptRunner {
                     self.phase = p;
                     return;
                 }
+                Phase::Reaim(aim) => {
+                    if !self.pending.is_empty() {
+                        self.phase = Phase::Reaim(aim);
+                        return;
+                    }
+                    self.finish_drag(&snap, aim);
+                    return;
+                }
                 Phase::Done => {
                     self.phase = Phase::Done;
                     return;
@@ -639,8 +659,39 @@ impl ScriptRunner {
         };
         let b = match resolve(&snap.reg, to) {
             Ok(p) => p,
-            Err(e) => return Begin::Fail(format!("drag to: {e}")),
+            Err(e) => match folded_port_card(&snap.reg, to) {
+                // a port of a folded card: hold the wire over the card first
+                Some(card) => {
+                    self.press_and_move(a, card, button, steps, modifiers);
+                    self.phase = Phase::Reaim(Aim {
+                        to: to.clone(),
+                        at: card,
+                        button,
+                        modifiers,
+                    });
+                    return Begin::Wait;
+                }
+                None => return Begin::Fail(format!("drag to: {e}")),
+            },
         };
+        self.press_and_move(a, b, button, steps, modifiers);
+        self.pending.push_back(vec![
+            button_event(b, button, false, modifiers),
+            Event::ModifiersChanged(Modifiers::NONE),
+        ]);
+        self.phase = Phase::Settle(1);
+        Begin::Wait
+    }
+
+    /// Press at `a` and move to `b` in `steps` pointer moves.
+    fn press_and_move(
+        &mut self,
+        a: Pos2,
+        b: Pos2,
+        button: PointerButton,
+        steps: u32,
+        modifiers: Modifiers,
+    ) {
         self.pending.push_back(vec![
             Event::ModifiersChanged(modifiers),
             Event::PointerMoved(a),
@@ -652,12 +703,31 @@ impl ScriptRunner {
             self.pending
                 .push_back(vec![Event::PointerMoved(a.lerp(b, t))]);
         }
+    }
+
+    /// The end of a drag held over a card: on to the port, which shows now, and release.
+    fn finish_drag(&mut self, snap: &Snapshot, aim: Aim) {
+        let Aim {
+            to,
+            at,
+            button,
+            modifiers,
+        } = aim;
+        let resolved = resolve(&snap.reg, &to);
+        let b = *resolved.as_ref().unwrap_or(&at);
+        for i in 1..=REAIM_STEPS {
+            let t = i as f32 / REAIM_STEPS as f32;
+            self.pending
+                .push_back(vec![Event::PointerMoved(at.lerp(b, t))]);
+        }
         self.pending.push_back(vec![
             button_event(b, button, false, modifiers),
             Event::ModifiersChanged(Modifiers::NONE),
         ]);
-        self.phase = Phase::Settle(1);
-        Begin::Wait
+        match resolved {
+            Ok(_) => self.phase = Phase::Settle(1),
+            Err(e) => self.fail(format!("drag to: {e} (also with the wire over its card)")),
+        }
     }
 
     /// A mouse wheel scroll over a target, with modifiers held.
@@ -801,6 +871,22 @@ impl ScriptRunner {
     }
 }
 
+/// Pointer moves from a card to its port once the card shows the port.
+const REAIM_STEPS: u32 = 4;
+
+/// The centre of the card of a port target whose card is on screen but whose port is not (a
+/// folded port).
+fn folded_port_card(reg: &HitRegistry, to: &Target) -> Option<Pos2> {
+    match to {
+        Target::Node {
+            node,
+            port: Some(_),
+            ..
+        } => reg.node(*node).map(|e| e.rect.center()),
+        _ => None,
+    }
+}
+
 fn button_event(pos: Pos2, button: PointerButton, pressed: bool, modifiers: Modifiers) -> Event {
     Event::PointerButton {
         pos,
@@ -823,7 +909,10 @@ pub fn is_idle(app: &AppState) -> bool {
 /// /selection/{nodes, primary, edges}
 /// /history/{len, can_undo, can_redo, undo_label, redo_label}
 /// /ui/{sidebar_visible, inspector_visible, editor_tab, sidebar_tab, inspector_tab, tool,
-///      move_mode, palette_open, confirm, pane}
+///      move_mode, palette_open, confirm, pane, layout}
+/// /ui/layout/{library, library_width, properties_width, graph_height, graph_visible,
+///      maximized, minimap, sheet, forced, saved}  (sizes of the last frame; `saved` is the
+///      `ui.layout` of the prefs in memory)
 /// /tabs/<slot pane name>      selected panel id per slot
 /// /toasts                     texts of the visible toasts
 /// /preview/{idle, target}
@@ -894,6 +983,7 @@ pub fn state_json(core: &mut AppCore, idle: bool) -> Value {
             "palette_open": app.ui.palette_open,
             "confirm": app.ui.confirm.is_some(),
             "pane": app.ui.pane_name(),
+            "layout": layout_json(app),
         },
         "tabs": tabs,
         "toasts": toasts,
@@ -902,6 +992,30 @@ pub fn state_json(core: &mut AppCore, idle: bool) -> Value {
             "target": app.bridge.last_target().map(|p| format!("{p:?}")),
         },
         "panels": probes,
+    })
+}
+
+/// `/ui/layout`: the panel layout of the last frame and the saved form.
+fn layout_json(app: &crate::state::AppState) -> Value {
+    use crate::layout::LibraryShown;
+    let l = &app.ui.layout;
+    let fit = &l.fit;
+    let (library, width) = match fit.library {
+        LibraryShown::Open(w) => ("open", Some(w)),
+        LibraryShown::Rail => ("rail", None),
+        LibraryShown::Hidden => ("hidden", None),
+    };
+    json!({
+        "library": library,
+        "library_width": width,
+        "properties_width": fit.properties,
+        "graph_height": fit.graph,
+        "graph_visible": l.graph_visible,
+        "maximized": l.maximized.map(|m| format!("{m:?}").to_lowercase()),
+        "minimap": l.minimap,
+        "sheet": fit.sheet.is_some(),
+        "forced": fit.library_forced,
+        "saved": serde_json::to_value(&app.prefs.ui.layout).unwrap_or(Value::Null),
     })
 }
 

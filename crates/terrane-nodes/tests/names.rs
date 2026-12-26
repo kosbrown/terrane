@@ -418,6 +418,18 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
         "Water Bodies flood options",
         Target::Nodes(&["water.water_bodies"], Some("flood")),
     ),
+    (
+        "Relief Shade lights (new)",
+        Target::Nodes(&["render.relief_shade"], Some("lights")),
+    ),
+    (
+        "Water Tint presets (new)",
+        Target::Nodes(&["color.water_tint"], None),
+    ),
+    (
+        "Value Lines options (new)",
+        Target::Nodes(&["carto.value_lines"], None),
+    ),
     // Every node that routes with ops::flow MFD gets `flow_spread` (HR8).
     (
         "Flow spread options",
@@ -527,6 +539,12 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Guide 2 node guide (new)", Target::App),
     // The six new kinds of Generate heightmap and their sheet labels: app labels and probe keys.
     ("Generate heightmap kinds (new)", Target::App),
+    // The work layout (spec section 11): panel names, View menu items, action ids, shortcuts
+    // and the prefs key `ui.layout`; and the help texts and probe of its first packages.
+    ("Workspace layout (new)", Target::App),
+    ("Workspace layout help texts (new)", Target::App),
+    ("Workspace layout cards and graph header (new)", Target::App),
+    ("Workspace layout library and properties (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

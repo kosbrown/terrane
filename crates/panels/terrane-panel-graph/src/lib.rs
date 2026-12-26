@@ -11,13 +11,17 @@
 //! - [`replace`]: Replace with..., Copy parameters and Paste parameters (HL13); [`note`]: the
 //!   node note on the card and its editor (HL13).
 //! - [`hints`]: the graph hints of Guide 2 (Start here card, port tooltips, Add next chips).
+//! - [`header`]: the graph header (legend, count and zoom, Tidy layout, Frame All, Mini map,
+//!   Maximize graph); [`minimap`]: the mini map of the canvas (workspace layout L6).
 //! - [`tidy`], [`frames`], [`view`], [`quick_add`], [`perf`].
 
 pub mod canvas;
 pub mod card_preview;
 pub mod card_timing;
 pub mod frames;
+pub mod header;
 pub mod hints;
+pub mod minimap;
 pub mod model;
 pub mod note;
 pub mod ops;

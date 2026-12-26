@@ -9,6 +9,6 @@
 {"action": "graph.view_node", "args": {"node": 5}}
 {"wait": {"idle": true}, "timeout": 240}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 240}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#0f1115", "tolerance": 3}}
 {"screenshot": "viewport_terrain.png"}
 {"dump_ui": "viewport_terrain.json"}

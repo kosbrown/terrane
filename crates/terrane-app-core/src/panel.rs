@@ -93,6 +93,10 @@ pub trait Panel {
     }
     /// Draw the panel into `ui` (the slot's area, frame and margins already applied).
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>);
+    /// Items at the right end of the slot's tab strip while this panel is the selected tab
+    /// (the graph header: legend, count, icon buttons). `ui` is a right-to-left row of the
+    /// header's height; it is drawn before [`Panel::ui`] in the same frame. Default: nothing.
+    fn header_ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
     /// Work the panel does every frame whether it is drawn or not (its inbox, a child process
     /// it watches). Called for every panel before the slots are drawn. Default: nothing.
     fn tick(&mut self, _ctx: &egui::Context, _cx: &mut AppCtx<'_>) {}

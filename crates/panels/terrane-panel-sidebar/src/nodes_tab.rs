@@ -6,7 +6,12 @@
 //! they insert the same way, as one undo step.
 //!
 //! Keyboard (search field focused): typing filters, Up/Down move the highlight, Enter inserts
-//! the highlighted node and keeps the focus in the field (the text is cleared), Escape clears.
+//! the highlighted node and keeps the focus in the field (the text is cleared), Escape clears,
+//! F1 opens the Node guide on the highlighted node.
+//!
+//! Workspace layout (spec section 5): the filter pills All, Favourites and Recent under the
+//! search field; 28 pt rows with the pack name at the right, or the tag "In graph" when the
+//! document uses that node type; the help card ends with the link "Open in Node Guide" (F1).
 
 use egui::{Color32, CornerRadius, Frame, Key, Margin, Modifiers, Stroke, Ui};
 use terrane_app_core::action::Action;
@@ -17,7 +22,7 @@ use terrane_core::registry::Registry;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
-use terrane_ui_kit::theme::controls::IconButton;
+use terrane_ui_kit::theme::controls::{IconButton, Link};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::disclosure::Disclosure;
@@ -25,10 +30,70 @@ use terrane_ui_kit::widgets::search_field::SearchField;
 
 use crate::library::{self, LibraryEntry, NodePreset, NodePresets};
 use crate::sidebar::SidebarTab;
-use crate::util::{RowSpec, caption, note, row};
+use crate::util::{RowSpec, caption, note, pill, row};
 
 /// HitRegistry label of the search field.
 pub const SEARCH_LABEL: &str = "Find a node";
+/// The tag of a row whose node type the document uses.
+pub const IN_GRAPH: &str = "In graph";
+/// The link of the help card to the Node guide page of the node.
+pub const GUIDE_LINK: &str = "Open in Node Guide";
+/// Height of a node row in points.
+pub const ROW_H: f32 = 28.0;
+
+/// The filter pills over the list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    /// Favourites and recents first, then every group and the presets (the list as before).
+    #[default]
+    All,
+    /// The favourite nodes only.
+    Favourites,
+    /// The recent nodes only.
+    Recent,
+}
+
+impl Filter {
+    /// The pills in their order.
+    pub const ALL: [Filter; 3] = [Filter::All, Filter::Favourites, Filter::Recent];
+
+    /// The pill label (the words of the old section captions).
+    pub const fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Favourites => "Favourites",
+            Filter::Recent => "Recent",
+        }
+    }
+
+    /// The probe id.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Filter::All => "all",
+            Filter::Favourites => "favourites",
+            Filter::Recent => "recent",
+        }
+    }
+
+    /// What the list says when the filter shows nothing and nothing is searched.
+    const fn empty_note(self) -> &'static str {
+        match self {
+            Filter::All => "No node matches. Try another word or clear the search.",
+            Filter::Favourites => "No favourites yet. Click the star of a node to add it.",
+            Filter::Recent => "No recent nodes yet. Nodes you add appear here.",
+        }
+    }
+}
+
+/// The trailing text of a node row: "In graph" when the document uses the type, else the pack
+/// name (the part of the type id before the dot).
+pub fn row_trailing(type_id: &str, in_graph: bool) -> &str {
+    if in_graph {
+        IN_GRAPH
+    } else {
+        terrane_app_core::guide::pages::pack_of(type_id)
+    }
+}
 
 /// The colour of an entry's category square.
 pub fn square_color(t: &Tokens, cat: &str) -> Color32 {
@@ -59,6 +124,8 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
+    // the new card (tall with its preview) pans into the graph's view
+    app.ui.graph_reveal = Some(plan.id);
     let mut prefs = app.prefs.clone();
     prefs.push_recent_node(type_id);
     app.queue(Action::SetPrefs(Box::new(prefs)));
@@ -116,6 +183,12 @@ pub struct NodesTab {
     shown: usize,
     /// Height of the help card and hint below the list, measured last frame.
     footer_h: f32,
+    /// The chosen filter pill.
+    filter: Filter,
+    /// The help card's area last frame (F1 over it opens the Node guide).
+    card_rect: Option<egui::Rect>,
+    /// The node types of the document, whose rows say "In graph".
+    in_graph: Vec<String>,
 }
 
 impl Default for NodesTab {
@@ -135,6 +208,9 @@ impl NodesTab {
             current: None,
             shown: 0,
             footer_h: 150.0,
+            filter: Filter::All,
+            card_rect: None,
+            in_graph: Vec::new(),
         }
     }
 
@@ -147,13 +223,32 @@ impl NodesTab {
         ui: &Ui,
     ) -> Vec<Section> {
         let all = library::entries(reg);
+        // the set of the chosen pill; a search looks inside it
+        let set = match self.filter {
+            Filter::All => all.clone(),
+            Filter::Favourites => library::pick(&all, &app.prefs.favourites),
+            Filter::Recent => library::pick(&all, &app.prefs.recent_nodes),
+        };
         if !self.query.trim().is_empty() {
-            let entries = library::search(&all, &self.query);
-            let found = library::search_presets(presets, &self.query);
+            let entries = library::search(&set, &self.query);
+            let found = if self.filter == Filter::All {
+                library::search_presets(presets, &self.query)
+            } else {
+                Vec::new()
+            };
             return vec![Section {
                 title: format!("{} results", entries.len() + found.len()),
                 entries,
                 presets: found,
+                group: false,
+            }];
+        }
+        if self.filter != Filter::All {
+            // the pill names the list: no caption over it
+            return vec![Section {
+                title: String::new(),
+                entries: set,
+                presets: Vec::new(),
                 group: false,
             }];
         }
@@ -234,6 +329,8 @@ impl SidebarTab for NodesTab {
     }
     fn probe(&self) -> serde_json::Value {
         serde_json::json!({
+            "filter": self.filter.id(),
+            "in_graph": self.in_graph,
             "query": self.query,
             "cursor": self.cursor,
             "current": self.current,
@@ -262,12 +359,46 @@ impl SidebarTab for NodesTab {
             .collect();
         self.shown = flat.len();
         let enter = self.search_keys(ui, flat.len());
+        // F1 in the search field or over the help card: the Node guide of the highlighted node
+        // (after the keymap's own F1, which asked for the selected graph node: this one wins)
+        let f1 = ui.input(|i| i.key_pressed(Key::F1));
+        let over_card = self.card_rect.is_some_and(|r| ui.rect_contains_pointer(r));
+        let mut guide = None;
+        if f1
+            && (self.search_focused || over_card)
+            && let Some(Item::Node(e)) = flat.get(self.cursor)
+        {
+            guide = Some(e.type_id());
+        }
         self.search_field(ui, cx.app, &flat, &presets, enter);
+        ui.add_space(8.0);
+        self.pills_ui(ui);
         ui.add_space(6.0);
 
         let list_h = (ui.available_height() - self.footer_h).max(60.0);
         let favs = cx.app.prefs.favourites.clone();
-        let picks = self.rows_ui(ui, &sections, &presets, &reg, &favs, list_h);
+        let used: std::collections::BTreeSet<&str> = cx
+            .app
+            .doc
+            .project
+            .graph
+            .nodes
+            .values()
+            .map(|n| n.type_id.as_str())
+            .collect();
+        if !self
+            .in_graph
+            .iter()
+            .map(String::as_str)
+            .eq(used.iter().copied())
+        {
+            self.in_graph = used.iter().map(|t| t.to_string()).collect();
+        }
+        let marks = RowMarks {
+            favs: &favs,
+            used: &used,
+        };
+        let picks = self.rows_ui(ui, &sections, &presets, &reg, &marks, list_h);
         if let Some(k) = picks.picked {
             self.cursor = k;
             self.current = flat.get(k).and_then(|e| e.key(&presets));
@@ -285,11 +416,18 @@ impl SidebarTab for NodesTab {
             insert_preset(cx.app, p, None);
         }
         self.drag_row_to_graph(ui, cx.app, &reg);
-        if let Some(type_id) = self.footer_ui(ui, &flat, &presets, &reg) {
+        if let Some(type_id) = self.footer_ui(ui, &flat, &presets, &reg).or(guide) {
             cx.app
                 .queue(Action::NodeReference(Some(type_id.to_string())));
         }
     }
+}
+
+/// What marks a node row: the favourites (a star) and the node types of the document ("In
+/// graph").
+struct RowMarks<'a> {
+    favs: &'a [String],
+    used: &'a std::collections::BTreeSet<&'a str>,
 }
 
 /// What the rows of the list asked for in one frame.
@@ -336,7 +474,6 @@ impl NodesTab {
         presets: &[NodePreset],
         enter: bool,
     ) {
-        caption(ui, "Search");
         let before = self.query.clone();
         let r = ui.add(SearchField::new(&mut self.query, SEARCH_LABEL).label(SEARCH_LABEL));
         if self.query != before {
@@ -372,6 +509,20 @@ impl NodesTab {
         self.current = flat.get(self.cursor).and_then(|e| e.key(presets));
     }
 
+    /// The filter pills All, Favourites and Recent. A new pill puts the cursor on the first
+    /// row.
+    fn pills_ui(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for f in Filter::ALL {
+                if pill(ui, f.label(), self.filter == f).clicked() && self.filter != f {
+                    self.filter = f;
+                    self.cursor = 0;
+                }
+            }
+        });
+    }
+
     /// The scrolling list: each section under a caption or in a disclosure (a category group,
     /// with its count), and a note when nothing matches.
     fn rows_ui(
@@ -380,7 +531,7 @@ impl NodesTab {
         sections: &[Section],
         presets: &[NodePreset],
         reg: &Registry,
-        favs: &[String],
+        marks: &RowMarks<'_>,
         list_h: f32,
     ) -> ListPicks {
         let empty = sections
@@ -409,18 +560,25 @@ impl NodesTab {
                             .default_open(true)
                             .trailing(format!("{count}"))
                             .show(ui, |ui| {
-                                self.section_rows(ui, s, &mut k, presets, favs, &mut picks)
+                                self.section_rows(ui, s, &mut k, presets, marks, &mut picks)
                             });
                     } else {
                         ui.add_space(4.0);
-                        caption(ui, &s.title);
-                        self.section_rows(ui, s, &mut k, presets, favs, &mut picks);
+                        if !s.title.is_empty() {
+                            caption(ui, &s.title);
+                        }
+                        self.section_rows(ui, s, &mut k, presets, marks, &mut picks);
                         ui.add_space(4.0);
                     }
                 }
-                if empty && !self.query.trim().is_empty() {
+                if empty {
+                    let text = if self.query.trim().is_empty() {
+                        self.filter.empty_note()
+                    } else {
+                        Filter::All.empty_note()
+                    };
                     ui.add_space(8.0);
-                    note(ui, "No node matches. Try another word or clear the search.");
+                    note(ui, text);
                 }
             });
         picks
@@ -434,13 +592,19 @@ impl NodesTab {
         s: &Section,
         k: &mut usize,
         presets: &[NodePreset],
-        favs: &[String],
+        marks: &RowMarks<'_>,
         picks: &mut ListPicks,
     ) {
         let t = tokens(ui.ctx());
         for e in &s.entries {
             let selected = *k == self.cursor;
-            let fav = favs.iter().any(|f| f == e.type_id());
+            let fav = marks.favs.iter().any(|f| f == e.type_id());
+            let in_graph = marks.used.contains(e.type_id());
+            // the star shows on a favourite, the cursor row and the row under the pointer; the
+            // row's tag moves left to make room for it
+            let next =
+                egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), ROW_H));
+            let star = fav || selected || ui.rect_contains_pointer(next);
             let resp = row(
                 ui,
                 egui::Id::unique(("library-row", s.title.as_str(), e.type_id())),
@@ -450,18 +614,24 @@ impl NodesTab {
                     selected,
                     value: Some(e.type_id().to_string()),
                     indent: if s.group { 4.0 } else { 0.0 },
-                    reserve_right: metrics::MIN_TARGET,
+                    reserve_right: if star { metrics::MIN_TARGET } else { 0.0 },
+                    trailing: Some(row_trailing(e.type_id(), in_graph)),
+                    trailing_tag: in_graph,
+                    height: ROW_H,
                     ..Default::default()
                 },
             );
             if selected && self.search_focused {
                 resp.scroll_to_me(None);
             }
-            let star_rect = egui::Rect::from_min_size(
-                egui::pos2(resp.rect.right() - metrics::MIN_TARGET, resp.rect.top()),
+            let star_rect = egui::Rect::from_center_size(
+                egui::pos2(
+                    resp.rect.right() - metrics::MIN_TARGET * 0.5,
+                    resp.rect.center().y,
+                ),
                 egui::vec2(metrics::MIN_TARGET, metrics::MIN_TARGET),
             );
-            if fav || resp.hovered() || selected {
+            if star {
                 let label = if fav {
                     "Remove from favourites"
                 } else {
@@ -504,6 +674,7 @@ impl NodesTab {
                     value: Some(format!("preset:{}", p.id)),
                     indent: if s.group { 4.0 } else { 0.0 },
                     trailing: Some("Preset"),
+                    height: ROW_H,
                     ..Default::default()
                 },
             );
@@ -563,7 +734,7 @@ impl NodesTab {
 
     /// The footer under the list: the help card of the row under the cursor (or the preset
     /// card) and a hint. Its height is measured for the next frame's list height. Returns the
-    /// type id of the node whose Node guide button was clicked.
+    /// type id of the node whose link "Open in Node Guide" was clicked.
     fn footer_ui(
         &mut self,
         ui: &mut Ui,
@@ -574,6 +745,7 @@ impl NodesTab {
         let t = tokens(ui.ctx());
         let top = ui.cursor().top();
         ui.add_space(6.0);
+        let card_top = ui.cursor().top();
         let guide = match flat.get(self.cursor) {
             Some(Item::Preset(i)) if presets.get(*i).is_some() => {
                 preset_card(ui, &t, reg, &presets[*i]);
@@ -581,6 +753,10 @@ impl NodesTab {
             }
             _ => help_card(ui, &t, self.current.as_deref().and_then(|id| reg.spec(id))),
         };
+        self.card_rect = Some(egui::Rect::from_x_y_ranges(
+            ui.max_rect().x_range(),
+            card_top..=ui.cursor().top(),
+        ));
         note(ui, "Drag a node to the graph, or press Enter");
         // the list leaves room for the footer and the panel's bottom margin; measured from the
         // cursor, not `min_rect`: a side panel's ui fills its height, so `min_rect` would count
@@ -594,8 +770,8 @@ impl NodesTab {
     }
 }
 
-/// The help card of the highlighted node: name, group, Node guide button ("?"), help text and
-/// ports. Returns the node's type id when its Node guide button was clicked.
+/// The help card of the highlighted node: name, group, help text, ports and the link "Open in
+/// Node Guide" with its key F1. Returns the node's type id when the link was clicked.
 fn help_card(
     ui: &mut Ui,
     t: &Tokens,
@@ -627,12 +803,6 @@ fn help_card(
                         .rich(&library::group_label(s.category))
                         .color(t.text_secondary),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = guide_label(s.label);
-                    if ui.add(IconButton::new(Icon::Help, label)).clicked() {
-                        guide = Some(s.type_id);
-                    }
-                });
             });
             let help = if s.help.is_empty() {
                 "No help text yet."
@@ -641,6 +811,17 @@ fn help_card(
             };
             ui.add(egui::Label::new(TextRole::Caption.rich(help).color(t.text)).wrap());
             note(ui, &ports_line(s));
+            ui.horizontal(|ui| {
+                let link = ui
+                    .add(Link::new(GUIDE_LINK).icon(Icon::Help))
+                    .on_hover_text(guide_label(s.label));
+                if link.clicked() {
+                    guide = Some(s.type_id);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    terrane_ui_kit::theme::controls::key_cap(ui, "F1");
+                });
+            });
         });
     guide
 }
@@ -742,6 +923,11 @@ mod tests {
         assert!(n.focus_search());
         n.activated();
         assert_eq!(n.probe()["query"], "");
+        assert_eq!(n.probe()["filter"], "all");
+        assert_eq!(row_trailing("erosion.hydraulic", false), "erosion");
+        assert_eq!(row_trailing("erosion.hydraulic", true), IN_GRAPH);
+        let labels: Vec<&str> = Filter::ALL.iter().map(|f| f.label()).collect();
+        assert_eq!(labels, ["All", "Favourites", "Recent"]);
         assert_eq!(n.id(), "nodes");
         assert_eq!(n.title(), "Nodes");
     }

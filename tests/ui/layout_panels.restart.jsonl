@@ -1,0 +1,13 @@
+# Second half of layout_panels.jsonl: a new app process with the prefs the first half saved
+# (run by tests/ui/_harness/run.sh through "restart-with"). The library width, the graph height
+# and the hidden properties panel come back; Ctrl+Alt+I shows the panel at its default width;
+# Reset layout gives the defaults again.
+{"wait": {"frames": 3}}
+{"caption": "After a restart the saved sizes come back", "seconds": 2}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "gt": 440.0}}, "timeout": 10}
+{"assert": {"all": [{"state": "/ui/layout/library", "eq": "open"}, {"state": "/ui/layout/library_width", "gt": 300.0}, {"state": "/ui/layout/library_width", "lt": 360.5}, {"state": "/ui/layout/properties_width", "eq": null}, {"state": "/ui/layout/saved/version", "eq": 1}, {"not": {"pane": "inspector"}}, {"pane": "editor"}, {"pane": "viewport"}]}}
+{"key": "Ctrl+Alt+I"}
+{"wait": {"until": {"state": "/ui/layout/properties_width", "eq": 320.0}}, "timeout": 5}
+{"key": "Ctrl+Alt+0"}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "eq": 360.0}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/layout/library_width", "eq": 256.0}, {"state": "/ui/layout/saved/library/width", "eq": null}, {"state": "/ui/layout/saved/graph/height_frac", "eq": null}]}}

@@ -182,7 +182,7 @@ pub fn plan_connect(
         Link::Convert(c) => {
             let id = NodeId(g.next_id);
             let mut node = NodeDoc::new(c.type_id);
-            node.pos = convert_pos(g, fs, ts, from, to);
+            node.pos = convert_pos(g, reg, from, to);
             plan.label = format!("Connect through {}", c.label);
             plan.ops.push(GraphOp::AddNode { id, node });
             plan.ops.push(GraphOp::Connect(Edge {
@@ -208,24 +208,12 @@ pub fn plan_connect(
     Ok(plan)
 }
 
-/// Half-way between two ports, as the top-left corner of a card.
-fn convert_pos(
-    g: &GraphDoc,
-    fs: &NodeSpec,
-    ts: &NodeSpec,
-    from: &PortRef,
-    to: &PortRef,
-) -> [f32; 2] {
-    let a = g
-        .nodes
-        .get(&from.node)
-        .and_then(|n| model::named_port_pos(n, fs, Side::Out, &from.port))
-        .unwrap_or([0.0, 0.0]);
-    let b = g
-        .nodes
-        .get(&to.node)
-        .and_then(|n| model::named_port_pos(n, ts, Side::In, &to.port))
-        .unwrap_or(a);
+/// Half-way between two ports, as the top-left corner of a card (its first port row there).
+fn convert_pos(g: &GraphDoc, reg: &Registry, from: &PortRef, to: &PortRef) -> [f32; 2] {
+    let none = crate::card_preview::PreviewModes::default();
+    let geo = model::Geometry::new(g, reg, &none);
+    let a = geo.port_pos(from, Side::Out).unwrap_or([0.0, 0.0]);
+    let b = geo.port_pos(to, Side::In).unwrap_or(a);
     model::snap([
         (a[0] + b[0]) / 2.0 - CARD_W / 2.0,
         (a[1] + b[1]) / 2.0 - model::HEADER_H - model::PAD - model::ROW_H / 2.0,

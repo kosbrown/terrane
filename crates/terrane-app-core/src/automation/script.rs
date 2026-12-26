@@ -21,6 +21,9 @@
 //! {"assert": {"target": {"label": "Build"}, "enabled": true}}
 //! {"assert": {"golden": "${script_dir}/golden/top.png", "pane": "viewport"}}
 //! ```
+//!
+//! A drag to a port of a graph card that does not show it (a folded port) moves to the middle
+//! of the card first; the card then shows every port, and the drag goes on to the port.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

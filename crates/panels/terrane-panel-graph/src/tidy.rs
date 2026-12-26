@@ -8,16 +8,17 @@ use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
 
 use crate::card_preview::PreviewModes;
-use crate::model::{self, CARD_W};
+use crate::model::{self, CARD_W, Geometry};
 
-/// Horizontal distance between columns.
-pub const COLUMN_GAP: f32 = 64.0;
-/// Vertical gap between cards of a column.
-pub const ROW_GAP: f32 = 32.0;
+/// Horizontal gap between columns (room for the wires): a card and the gap are 14 steps of the
+/// 16 pt snap grid, so the columns do not move when tidy snaps them.
+pub const COLUMN_GAP: f32 = 56.0;
+/// Vertical gap between cards of a column (room for a note line under a card).
+pub const ROW_GAP: f32 = 24.0;
 
 /// New positions for the nodes of `only` (every node when `None`); nodes that already sit at
 /// their place are left out. The layout starts at the top-left corner of the nodes laid out.
-/// Cards with a preview (`previews`, HL19) take their extra height.
+/// Cards take their folded height, with their previews (`previews`, HL19).
 pub fn tidy(
     g: &GraphDoc,
     reg: &Registry,
@@ -93,17 +94,18 @@ pub fn tidy(
         [o[0].min(p[0]), o[1].min(p[1])]
     });
     let origin = model::snap(origin);
+    let geo = Geometry::new(g, reg, previews);
     let mut out = Vec::new();
     for (ci, c) in cols.iter().enumerate() {
         let x = origin[0] + ci as f32 * (CARD_W + COLUMN_GAP);
         let mut y = origin[1];
         for id in c {
-            let spec = g.nodes.get(id).and_then(|n| reg.spec(&n.type_id));
             let p = model::snap([x, y]);
             if pos(id) != p {
                 out.push((*id, p));
             }
-            y += model::card_size(spec)[1] + previews.extra_height(*id) + ROW_GAP;
+            let h = geo.layout_of(*id).map_or(model::INFO_H, |l| l.size[1]);
+            y = p[1] + h + ROW_GAP;
         }
     }
     out
@@ -152,18 +154,34 @@ mod tests {
         let x = |id| g.nodes[&id].pos[0];
         assert!(x(a) < x(b) && x(b) < x(c));
         assert_eq!(x(b), x(d));
+        let none = PreviewModes::default();
+        let geo = Geometry::new(&g, &r, &none);
         let rects: Vec<[f32; 4]> = g
             .nodes
-            .values()
-            .map(|n| model::card_rect(n, r.spec(&n.type_id)))
+            .iter()
+            .map(|(id, n)| geo.card_rect(*id, n))
             .collect();
         for i in 0..rects.len() {
             for j in i + 1..rects.len() {
                 assert!(!model::overlaps(rects[i], rects[j]), "{i} {j}");
             }
         }
+        // the columns are a card and the gap apart (a step of the 16 pt grid)
+        assert_eq!(x(b) - x(a), CARD_W + COLUMN_GAP);
+        assert_eq!((CARD_W + COLUMN_GAP) % model::SNAP, 0.0);
         // a second tidy changes nothing
         assert!(tidy(&g, &r, None, &PreviewModes::default()).is_empty());
+        // cards with previews are taller: tidy makes room for them
+        let modes = none.with(&[b, d], Some(crate::card_preview::PreviewMode::Grey));
+        let m = tidy(&g, &r, None, &modes);
+        apply(&mut g, &m);
+        let geo = Geometry::new(&g, &r, &modes);
+        let (rb, rd) = (geo.rect_of(b).unwrap(), geo.rect_of(d).unwrap());
+        assert!(!model::overlaps(rb, rd));
+        assert!(
+            rb[3] + ROW_GAP <= rd[1] + model::SNAP / 2.0
+                || rd[3] + ROW_GAP <= rb[1] + model::SNAP / 2.0
+        );
     }
 
     #[test]

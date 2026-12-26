@@ -13,6 +13,8 @@ use terrane_core::project::resources::write_atomic;
 use terrane_ui_kit::theme::{ThemeMode, ThemeSettings};
 use terrane_ui_kit::tokens::AccentPreset;
 
+use crate::layout::LayoutPrefs;
+
 /// File name inside the config folder.
 pub const PREFS_FILE: &str = "prefs.json";
 /// Largest prefs file read.
@@ -73,6 +75,10 @@ pub struct UiPrefs {
     /// The graph hints (Help > Graph hints): the Start here card, "Connect to" in port
     /// tooltips and the Add next chips. On by default; a prefs file without the key reads as on.
     pub graph_hints: bool,
+    /// The work layout: panel sizes, collapse and maximize states (`crate::layout`). An old
+    /// file without the key, or a layout of an unknown version, reads as the defaults.
+    #[serde(deserialize_with = "crate::layout::deserialize_layout")]
+    pub layout: LayoutPrefs,
 }
 
 impl Default for UiPrefs {
@@ -84,6 +90,7 @@ impl Default for UiPrefs {
             increase_contrast: false,
             accent: None,
             graph_hints: true,
+            layout: LayoutPrefs::default(),
         }
     }
 }
@@ -114,6 +121,14 @@ impl UiPrefs {
         AccentPreset::ALL
             .into_iter()
             .find(|a| a.label().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// These prefs without the layout: the part that decides the theme.
+    pub fn appearance(&self) -> UiPrefs {
+        UiPrefs {
+            layout: LayoutPrefs::default(),
+            ..self.clone()
+        }
     }
 
     /// `base` with the appearance of these prefs (mode, scale, Reduce motion, Increase
@@ -243,6 +258,7 @@ impl Prefs {
     /// Bring values into their ranges.
     pub fn clamp(&mut self) {
         self.ui.scale = clamp_scale(self.ui.scale);
+        self.ui.layout.clamp();
         self.preview.res_cap = self
             .preview
             .res_cap
@@ -395,6 +411,45 @@ mod tests {
         assert_eq!(back["future"]["x"], 1);
         let (q, _) = Prefs::load(dir.path());
         assert_eq!(q, p);
+    }
+
+    /// The saved layout (`ui.layout`): an old file without it reads as the defaults, a saved
+    /// layout comes back, sizes out of range are clamped and an unknown version is reset.
+    #[test]
+    fn the_layout_round_trips_and_is_clamped() {
+        use crate::layout::{LibraryState, Maximized};
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join(PREFS_FILE), r#"{"ui":{"theme":"light"}}"#).expect("w");
+        let (p, w) = Prefs::load(dir.path());
+        assert!(w.is_none());
+        assert_eq!(p.ui.layout, LayoutPrefs::default());
+        let mut p = Prefs::default();
+        p.ui.layout.library.width = Some(300.0);
+        p.ui.layout.library.state = LibraryState::Rail;
+        p.ui.layout.properties.visible = false;
+        p.ui.layout.graph.height_frac = Some(0.3);
+        p.ui.layout.maximized = Some(Maximized::Viewport);
+        p.save(dir.path()).expect("save");
+        let (q, w) = Prefs::load(dir.path());
+        assert!(w.is_none());
+        assert_eq!(q, p);
+        let text = r#"{"ui":{"layout":{"version":1,"library":{"width":4000,"state":"open"},
+                       "properties":{"width":-5,"visible":true},"graph":{"height_frac":0.0}}}}"#;
+        std::fs::write(dir.path().join(PREFS_FILE), text).expect("w");
+        let (q, w) = Prefs::load(dir.path());
+        assert!(w.is_none());
+        assert_eq!(q.ui.layout.library.width, Some(360.0));
+        assert_eq!(q.ui.layout.properties.width, Some(280.0));
+        assert_eq!(q.ui.layout.graph.height_frac, Some(0.05));
+        let text = r#"{"ui":{"scale":1.2,"layout":{"version":7,"minimap":true}}}"#;
+        std::fs::write(dir.path().join(PREFS_FILE), text).expect("w");
+        let (q, w) = Prefs::load(dir.path());
+        assert!(w.is_none());
+        assert_eq!(
+            (q.ui.scale, q.ui.layout.clone()),
+            (1.2, LayoutPrefs::default())
+        );
+        assert_eq!(q.ui.appearance().layout, LayoutPrefs::default());
     }
 
     #[test]

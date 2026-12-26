@@ -23,6 +23,7 @@ use terrane_ui_kit::theme::controls::{ButtonKind, button_colors};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
 
+use crate::card_preview::PreviewModes;
 use crate::model::{self, Side};
 use crate::ops::Pending;
 
@@ -211,18 +212,19 @@ pub fn next_chips(g: &GraphDoc, reg: &Registry, chains: &Chains, node: NodeId) -
 
 /// Where a node added from a chip of `node` goes: [`NEXT_DX`] right of it, moved down past
 /// cards that are already there.
-pub fn next_pos(g: &GraphDoc, reg: &Registry, node: NodeId) -> [f32; 2] {
+pub fn next_pos(g: &GraphDoc, reg: &Registry, previews: &PreviewModes, node: NodeId) -> [f32; 2] {
     let Some(n) = g.nodes.get(&node) else {
         return [0.0, 0.0];
     };
+    let geo = model::Geometry::new(g, reg, previews);
     let mut pos = [n.pos[0] + NEXT_DX, n.pos[1]];
     for _ in 0..16 {
-        let size = model::card_size(None);
+        let size = model::new_card_size(None, true);
         let r = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1]];
         let taken = g
             .nodes
-            .values()
-            .any(|o| model::overlaps(model::card_rect(o, reg.spec(&o.type_id)), r));
+            .iter()
+            .any(|(id, o)| model::overlaps(geo.card_rect(*id, o), r));
         if !taken {
             break;
         }
@@ -630,14 +632,20 @@ mod tests {
         let mut n = NodeDoc::new("t.source");
         n.pos = [0.0, 0.0];
         let a = g.add_node(n);
-        assert_eq!(next_pos(&g, &r, a), [NEXT_DX, 0.0]);
+        assert_eq!(
+            next_pos(&g, &r, &PreviewModes::default(), a),
+            [NEXT_DX, 0.0]
+        );
         let mut m = NodeDoc::new("t.chain");
         m.pos = [NEXT_DX, 0.0];
         g.add_node(m);
-        let p = next_pos(&g, &r, a);
+        let p = next_pos(&g, &r, &PreviewModes::default(), a);
         assert_eq!(p[0], NEXT_DX);
         assert!(p[1] > 0.0, "moved down past the card: {p:?}");
-        assert_eq!(next_pos(&g, &r, NodeId(99)), [0.0, 0.0]);
+        assert_eq!(
+            next_pos(&g, &r, &PreviewModes::default(), NodeId(99)),
+            [0.0, 0.0]
+        );
     }
 
     #[test]

@@ -337,8 +337,9 @@ pub fn is_inter(family: &FontFamily) -> bool {
 }
 
 pub mod controls {
-    //! Basic controls: [`Button`], [`IconButton`], [`checkbox`], [`text_field`], [`key_cap`],
-    //! [`tag`], [`section_header`], [`separator`] and the [`focus_ring`] all kit widgets draw.
+    //! Basic controls: [`Button`], [`IconButton`], [`Link`], [`checkbox`], [`text_field`],
+    //! [`key_cap`], [`tag`], [`section_header`], [`separator`] and the [`focus_ring`] all kit
+    //! widgets draw.
     //! Every interactive control is at least 24 x 24, keyboard operable (Tab, Enter, Space),
     //! labelled for AccessKit and registered in the HitRegistry.
 
@@ -718,6 +719,79 @@ pub mod controls {
         }
     }
 
+    /// A text link: accent text with an optional leading icon, underlined on hover and focus.
+    /// It opens a page or a window; it does not change the document. The target is
+    /// at least 24 px high. AccessKit role Link; HitRegistry role Button under its text.
+    #[derive(Clone, Debug)]
+    pub struct Link {
+        label: String,
+        icon: Option<Icon>,
+    }
+
+    impl Link {
+        /// A link with the text `label`.
+        pub fn new(label: impl Into<String>) -> Self {
+            Self {
+                label: label.into(),
+                icon: None,
+            }
+        }
+
+        /// Leading icon.
+        pub fn icon(mut self, icon: Icon) -> Self {
+            self.icon = Some(icon);
+            self
+        }
+    }
+
+    impl Widget for Link {
+        fn ui(self, ui: &mut Ui) -> Response {
+            let t = tokens(ui.ctx());
+            let galley = ui.painter().layout_no_wrap(
+                self.label.clone(),
+                TextRole::Label.font(),
+                t.accent_text,
+            );
+            let icon_w = self.icon.map_or(0.0, |_| metrics::ICON + 6.0);
+            let width = (icon_w + galley.size().x + 4.0).max(metrics::MIN_TARGET);
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(width, metrics::MIN_TARGET), Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &self.label));
+            if ui.is_rect_visible(rect) {
+                let hovered = response.hovered() || response.has_focus();
+                let color = t.accent_text;
+                let mut x = rect.left() + 2.0;
+                if let Some(icon) = self.icon {
+                    let r = Rect::from_min_size(
+                        egui::pos2(x, rect.center().y - metrics::ICON * 0.5),
+                        Vec2::splat(metrics::ICON),
+                    );
+                    icons::paint(ui, r, icon, metrics::ICON, color);
+                    x += icon_w;
+                }
+                let top = rect.center().y - galley.size().y * 0.5;
+                let text = Rect::from_min_size(egui::pos2(x, top), galley.size());
+                ui.painter().galley(text.min, galley, color);
+                if hovered {
+                    ui.painter().hline(
+                        text.x_range(),
+                        text.bottom() - 1.0,
+                        Stroke::new(metrics::BORDER, color),
+                    );
+                }
+                focus_ring(ui, rect, &response);
+            }
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::from_response(self.label.as_str(), HitRole::Button, &response),
+            );
+            if response.hovered() && response.enabled() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            response
+        }
+    }
+
     /// A check box with a label; the whole row (at least 24 px high) toggles it.
     pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
         let t = tokens(ui.ctx());
@@ -959,6 +1033,36 @@ mod tests {
             assert_eq!(key, Some(t.on_accent), "dark {}", t.dark);
             assert_eq!(label, Some(t.on_accent), "dark {}", t.dark);
             assert!(crate::tokens::contrast_ratio(t.on_accent, t.accent_fill) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn a_link_is_a_readable_target_with_its_text_as_name() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let t = theme.tokens;
+            let ctx = egui::Context::default();
+            theme.apply(&ctx);
+            let mut out = egui::FullOutput::default();
+            for _ in 0..2 {
+                crate::hit::HitRegistry::begin_pass(&ctx);
+                out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.add(
+                        controls::Link::new("Open in Node Guide").icon(crate::icons::Icon::Help),
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            let colors = text_colors(&out);
+            let text = colors.iter().find(|(s, _)| s == "Open in Node Guide");
+            assert_eq!(text.map(|c| c.1), Some(t.accent_text), "dark {}", t.dark);
+            for bg in [t.panel, t.card] {
+                assert!(crate::tokens::contrast_ratio(t.accent_text, bg) >= 4.5);
+            }
+            let reg = crate::hit::HitRegistry::frame(&ctx);
+            let e = reg.by_label("Open in Node Guide").expect("registered");
+            assert_eq!(e.role, crate::hit::HitRole::Button);
+            assert!(e.rect.height() >= crate::tokens::metrics::MIN_TARGET);
+            assert!(reg.undersized_targets().is_empty());
         }
     }
 

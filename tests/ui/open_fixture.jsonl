@@ -3,7 +3,8 @@
 # onto the graph; favourites and recents; toolbar tools, preview resolution and pin; the compute
 # chip; Help > Welcome and the tutorial offer. Every edit is undone at the end.
 # Headless tier A: cargo test -p terrane-panel-sidebar --test sidebar_ui. In terrane-app (tiers A
-# and B) through tests/ui/_harness/run.sh.
+# and B) through tests/ui/_harness/run.sh, also at 1280 x 800 (narrow window, layout spec risk 5).
+# also-at: 1280x800
 {"caption": "Welcome: recent files, templates, Open file, Import heightmap, New terrain", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"assert": {"all": [{"label": "Open file"}, {"label": "Import heightmap"}, {"label": "New terrain"}, {"label": "Blank", "role": "thumbnail"}, {"label": "Planet / Material Tile", "role": "thumbnail"}]}}
@@ -46,17 +47,20 @@
 {"wait": {"until": {"state": "/doc/nodes", "eq": 12}}, "timeout": 5}
 {"assert": {"state": "/history/undo_label", "eq": "Add Trial Noise"}}
 {"caption": "Toolbar: tools, preview resolution, pin", "seconds": 2}
-{"assert": {"all": [{"target": {"label": "Navigate"}, "enabled": true}, {"target": {"label": "Paint", "role": "button"}, "enabled": false}, {"target": {"label": "Path", "role": "button"}, "enabled": false}, {"state": "/panels/toolbar/labels", "eq": true}, {"state": "/panels/toolbar/overflow", "eq": []}]}}
+# labels from a window width of 1300 (toolbar.rs); the run at 1280 x 800 shows icons only
+{"assert": {"all": [{"target": {"label": "Navigate"}, "enabled": true}, {"target": {"label": "Paint", "role": "button"}, "enabled": false}, {"target": {"label": "Path", "role": "button"}, "enabled": false}, {"any": [{"state": "/panels/toolbar/labels", "eq": true}, {"state": "/panels/toolbar/width", "lt": 1300.0}]}, {"state": "/panels/toolbar/overflow", "eq": []}]}}
 {"click": {"label": "Navigate"}}
 {"assert": {"state": "/ui/tool", "eq": "navigate"}}
 {"click": {"label": "Preview resolution", "role": "menu_button"}}
 {"wait": {"until": {"label": "1024", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "1024", "role": "menu_item"}}
 {"wait": {"until": {"target": {"label": "Preview resolution", "role": "menu_button"}, "value": "1024"}}, "timeout": 5}
-{"click": {"label": "Pin"}}
-{"wait": {"until": {"target": {"label": "Pin", "role": "toggle"}, "selected": true}}, "timeout": 5}
-{"click": {"label": "Pin", "role": "toggle"}}
-{"wait": {"until": {"target": {"label": "Pin", "role": "button"}}}, "timeout": 5}
+# the pin item reads "Pin" with labels and "Pin preview" without (the run at 1280 x 800); Ctrl+P
+# is its shortcut, so the same steps work at both sizes
+{"key": "Ctrl+P"}
+{"wait": {"until": {"any": [{"target": {"label": "Pin", "role": "toggle"}, "selected": true}, {"target": {"label": "Pin preview", "role": "toggle"}, "selected": true}]}}, "timeout": 5}
+{"key": "Ctrl+P"}
+{"wait": {"until": {"any": [{"target": {"label": "Pin", "role": "button"}}, {"target": {"label": "Pin preview", "role": "button"}}]}}, "timeout": 5}
 {"caption": "The compute chip (Settings > Performance: verify_app_e2e.jsonl, full app only)", "seconds": 2}
 {"assert": {"all": [{"state": "/panels/statusbar/compute", "contains": "thread"}, {"state": "/panels/statusbar/fallback", "eq": false}, {"label": "Compute", "role": "button"}]}}
 {"caption": "Help > Welcome, then the tutorial offer", "seconds": 2}

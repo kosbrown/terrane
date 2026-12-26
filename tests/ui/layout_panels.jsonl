@@ -1,0 +1,60 @@
+# Workspace layout (spec sections 2 to 4): default sizes at 1600 x 1000, the library rail, the
+# graph panel and the properties panel hidden and shown, maximize and restore, a drag on the
+# library edge and on the splitter above the graph, Reset layout, and the saved layout in the
+# prefs. Keys and actions only, except the two drags. The run ends with a wider library, a taller
+# graph and the properties panel hidden; layout_panels.restart.jsonl then starts the app again
+# with the same prefs and checks that the sizes come back (tests/ui/_harness/run.sh).
+# restart-with: layout_panels.restart.jsonl
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "gt": 0}}, "timeout": 30}
+{"caption": "The default layout: library 256, properties 320, graph 360", "seconds": 2}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "eq": 360.0}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/layout/library", "eq": "open"}, {"state": "/ui/layout/library_width", "eq": 256.0}, {"state": "/ui/layout/properties_width", "eq": 320.0}, {"state": "/ui/layout/maximized", "eq": null}, {"pane": "viewport"}, {"pane": "editor"}]}}
+{"caption": "Ctrl+Alt+S collapses the library to the rail", "seconds": 2}
+{"key": "Ctrl+Alt+S"}
+{"wait": {"until": {"state": "/ui/layout/library", "eq": "rail"}}, "timeout": 5}
+{"assert": {"all": [{"label": "Nodes", "role": "button"}, {"label": "Templates", "role": "button"}, {"label": "Colors", "role": "button"}, {"label": "Outline", "role": "button"}]}}
+{"click": {"label": "Templates", "role": "button"}}
+{"wait": {"until": {"state": "/ui/layout/library", "eq": "open"}}, "timeout": 5}
+{"assert": {"state": "/ui/sidebar_tab", "eq": "templates"}}
+{"caption": "Ctrl+Alt+G hides the graph panel; Ctrl+Alt+I hides the properties", "seconds": 2}
+{"key": "Ctrl+Alt+G"}
+{"key": "Ctrl+Alt+I"}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "eq": null}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/layout/properties_width", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"not": {"pane": "editor"}}, {"not": {"pane": "inspector"}}, {"pane": "viewport"}]}}
+{"key": "Ctrl+Alt+G"}
+{"key": "Ctrl+Alt+I"}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "eq": 360.0}}, "timeout": 5}
+{"caption": "Ctrl+Alt+V maximizes the viewport; again restores the sizes", "seconds": 2}
+{"key": "Ctrl+Alt+V"}
+{"wait": {"until": {"state": "/ui/layout/maximized", "eq": "viewport"}}, "timeout": 5}
+{"assert": {"all": [{"not": {"pane": "editor"}}, {"state": "/ui/layout/graph_height", "eq": null}]}}
+{"key": "Ctrl+Alt+V"}
+{"wait": {"until": {"state": "/ui/layout/maximized", "eq": null}}, "timeout": 5}
+{"caption": "Ctrl+Alt+E maximizes the graph", "seconds": 2}
+{"key": "Ctrl+Alt+E"}
+{"wait": {"until": {"state": "/ui/layout/maximized", "eq": "graph"}}, "timeout": 5}
+{"assert": {"all": [{"not": {"pane": "viewport"}}, {"state": "/ui/layout/graph_height", "eq": 904.0}]}}
+{"key": "Ctrl+Alt+E"}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "eq": 360.0}}, "timeout": 5}
+{"caption": "A drag on the library edge makes the library wider, in range", "seconds": 2}
+{"drag": {"from": {"pane": "sidebar", "uv": [1.0, 0.5]}, "to": {"pane": "viewport", "uv": [0.07, 0.5]}, "steps": 8}}
+{"wait": {"until": {"state": "/ui/layout/library_width", "gt": 300.0}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/layout/library_width", "lt": 360.5}, {"state": "/ui/layout/saved/library/width", "gt": 300.0}]}}
+{"caption": "Reset layout gives the default sizes again", "seconds": 2}
+{"key": "Ctrl+Alt+0"}
+{"wait": {"until": {"state": "/ui/layout/library_width", "eq": 256.0}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/layout/properties_width", "eq": 320.0}, {"state": "/ui/layout/graph_height", "eq": 360.0}, {"state": "/ui/layout/saved/library/width", "eq": null}, {"state": "/ui/layout/saved/version", "eq": 1}]}}
+{"caption": "Sizes to keep: a wider library, a taller graph, no properties panel", "seconds": 2}
+{"drag": {"from": {"pane": "sidebar", "uv": [1.0, 0.5]}, "to": {"pane": "viewport", "uv": [0.07, 0.5]}, "steps": 8}}
+{"wait": {"until": {"state": "/ui/layout/saved/library/width", "gt": 300.0}}, "timeout": 5}
+{"drag": {"from": {"pane": "editor", "uv": [0.5, 0.0]}, "to": {"pane": "viewport", "uv": [0.5, 0.75]}, "steps": 8}}
+{"wait": {"until": {"state": "/ui/layout/graph_height", "gt": 440.0}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/layout/saved/graph/height_frac", "gt": 0.45}}, "timeout": 5}
+{"key": "Ctrl+Alt+I"}
+{"wait": {"until": {"state": "/ui/layout/properties_width", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/ui/layout/saved/properties/visible", "eq": false}, {"state": "/ui/layout/library", "eq": "open"}]}}
+{"comment": "let the queued prefs write land before the process ends", "wait": {"idle": true}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 30}

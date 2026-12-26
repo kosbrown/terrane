@@ -122,6 +122,11 @@ pub struct Thumbnail {
     pub summary: String,
 }
 
+/// Whether the output is a colour output: its picture shows its own colours in every mode.
+pub fn is_colour(data: &Data) -> bool {
+    matches!(data, Data::Field(f) if f.kind == FieldKind::Color)
+}
+
 /// The thumbnail of an output in `mode`; an error text for data that has no picture.
 pub fn render(data: &Data, mode: PreviewMode) -> Result<Thumbnail, String> {
     match data {

@@ -1,5 +1,5 @@
 //! A picture of the Stack view on the landscape fixture, drawn with K1's CPU renderer (no GPU),
-//! and pixel checks against the dark tokens: canvas #121316 behind the cards, card rows #26282D,
+//! and pixel checks against the dark tokens: canvas #0F1115 behind the cards, card rows #1B1E23,
 //! the selected row tinted with the accent.
 //!
 //! Set `TERRANE_STACK_SHOT=<file.png>` to keep the picture.

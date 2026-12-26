@@ -153,7 +153,7 @@ pub struct Step {
     pub body: Vec<String>,
     #[serde(default)]
     pub target: Option<LessonTarget>,
-    /// Where the target is, in words ("Layers, in the view header."); needed with a target.
+    /// Where the target is, in words ("Layers, in the viewport toolbar."); needed with a target.
     #[serde(default)]
     pub look_for: Option<String>,
     pub done_when: Condition,

@@ -9,6 +9,7 @@ use terrane_core::graph::{Edge, NodeDoc};
 use terrane_core::params::ParamValue;
 
 use super::*;
+use crate::model;
 use crate::test_nodes;
 
 /// Longest a test waits for a job, seconds (a debug build evaluates 256 px trial nodes in well
@@ -56,30 +57,44 @@ fn storing_no_previews_removes_the_setting() {
 }
 
 #[test]
-fn a_card_with_a_preview_is_taller_and_its_ports_stay_put() {
+fn a_card_with_a_preview_has_the_picture_under_its_header() {
     let reg = test_nodes::registry();
     let (p, ids) = project_with(&["t.chain"]);
     let n = &p.graph.nodes[&ids[0]];
-    let spec = reg.spec("t.chain");
-    let plain = PreviewModes::default().card_rect(ids[0], n, spec);
-    assert_eq!(plain, model::card_rect(n, spec));
-    let modes = PreviewModes::default().with(&ids, Some(PreviewMode::Grey));
-    let tall = modes.card_rect(ids[0], n, spec);
-    assert_eq!(tall[3] - plain[3], PREVIEW_SIDE + PREVIEW_GAP);
-    let picture = preview_rect(tall);
-    let last_port = model::port_pos(n.pos, model::Side::Out, 0)[1] + model::ROW_H * 0.5;
-    assert!(
-        picture[1] >= last_port,
-        "the picture is below the port rows"
-    );
-    assert!(
-        picture[3] <= tall[3] - model::INFO_H,
-        "and above the info line"
-    );
+    let none = PreviewModes::default();
+    let plain = model::Geometry::new(&p.graph, &reg, &none).card_rect(ids[0], n);
+    let modes = none.with(&ids, Some(PreviewMode::Grey));
+    let geo = model::Geometry::new(&p.graph, &reg, &modes);
+    let tall = geo.card_rect(ids[0], n);
+    assert_eq!(tall[3] - plain[3], model::PREVIEW_H);
+    let layout = geo.layout_of(ids[0]).expect("layout");
+    let picture = layout.preview_rect(n.pos).expect("a picture");
+    assert_eq!(picture[1], tall[1] + model::HEADER_H, "under the header");
+    let first_port = layout.row_pos(n.pos, model::Side::Out, 0)[1] - model::ROW_H * 0.5;
+    assert!(picture[3] <= first_port, "above the port rows");
     assert!(
         picture[0] > tall[0] && picture[2] < tall[2],
         "inside the card"
     );
+}
+
+#[test]
+fn the_thumbnail_fills_the_picture_cut_at_top_and_bottom_and_never_grows_much() {
+    let frame = Rect::from_min_size(pos2(0.0, 0.0), vec2(156.0, 92.0));
+    // a square 128 px thumbnail at 100 %: the width fills (1.22x), top and bottom are cut
+    let (rect, uv) = cover(frame, [128, 128], 1.0);
+    assert_eq!(rect, frame);
+    assert!((uv.width() - 1.0).abs() < 1e-6);
+    assert!((uv.height() - 92.0 / 156.0).abs() < 1e-4, "{uv:?}");
+    assert!((uv.center().y - 0.5).abs() < 1e-6, "cut evenly");
+    // a small thumbnail is not scaled up by more than 1.25: it sits in the middle
+    let (rect, uv) = cover(frame, [32, 32], 1.0);
+    assert_eq!(rect.size(), vec2(40.0, 40.0));
+    assert_eq!(rect.center(), frame.center());
+    assert_eq!(uv, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+    // at 50 % zoom the frame is half as large and the same thumbnail fills it
+    let half = Rect::from_min_size(pos2(0.0, 0.0), vec2(78.0, 46.0));
+    assert_eq!(cover(half, [128, 128], 0.5).0, half);
 }
 
 #[test]
