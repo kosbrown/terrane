@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
+  - The owner chose this licence on 2026-12-25 ("Add-on under GPL"). Blender's Python interface is GPL, so a distributed add-on is expected to be GPL-compatible. Only tools/blender-addon changes licence; the Terrane app and the rest of the repository stay proprietary. - tools/blender-addon/LICENSE: the GNU GPL version 3 text, unchanged. - Every Python file of the add-on starts with the SPDX line GPL-3
 - **01:19** `440a936` Release 1.0.0: version number (120 files)
   - - [workspace.package] version 1.0.0 (every Terrane crate), Cargo.lock and the lock of tools/bench follow. - The 101 examples and 13 templates in assets/ carry the generator line "terrane-core 1.0.0". The loader ignores this line; nothing else changes. - The test fixtures under tests/fixtures keep "terrane-core 0.1.0": they are documents written by 0.1.0 and must still open. - README: the package f
 - **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
