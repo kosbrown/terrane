@@ -64,10 +64,10 @@ again, the viewport shows the same globe.
 - The exporters do not make a globe mesh. The Globe view is a way to look at the terrain; it
   does not change the nodes, their ports or their results.
 
-## Proposed names
+## Names
 
-These names are in `docs/names.md`, row "Globe view (new)", with the status *proposed*. They
-need the approval of the owner.
+These names are in `docs/names.md`, row "Globe view (new)". The owner approved them on
+2026-12-25.
 
 | Where | Name |
 |---|---|
