@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use terrane_app_core::action::ViewLayer;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::panel::Extensions;
+use terrane_ui_kit::hit::{HitExt, HitRole};
 use terrane_ui_kit::theme::controls;
+use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
@@ -185,6 +187,10 @@ pub struct ViewOptions {
     pub tiling: bool,
     /// Flat 2D draws the Topographic look instead of the lit terrain (a map, V2).
     pub map_look: bool,
+    /// The Globe view: the terrain wrapped onto a sphere (not in Flat 2D).
+    pub globe: bool,
+    /// Relief of the Globe view, `None`: Auto (the height range takes 3 % of the radius).
+    pub globe_relief: Option<f64>,
 }
 
 impl Default for ViewOptions {
@@ -205,6 +211,8 @@ impl Default for ViewOptions {
             reference: false,
             tiling: false,
             map_look: false,
+            globe: false,
+            globe_relief: None,
         }
     }
 }
@@ -213,6 +221,12 @@ impl Default for ViewOptions {
 pub const EXAGGERATION_RANGE: (f64, f64) = (0.25, 4.0);
 /// Range of the softness slider (degrees).
 pub const SOFTNESS_RANGE: (f64, f64) = (0.1, 5.0);
+/// Range of the globe Relief slider (logarithmic; the renderer's `RELIEF_RANGE`).
+pub const GLOBE_RELIEF_RANGE: (f64, f64) = (0.01, 1000.0);
+/// Disabled text of the Globe controls in the Flat 2D display mode.
+pub const GLOBE_FLAT_2D_REASON: &str = "Globe: not in the Flat 2D display mode.";
+/// Caption under Shadows while the Globe view is on (the shadow map is baked for the flat map).
+pub const SHADOWS_GLOBE_NOTE: &str = "Not in the Globe view.";
 
 impl ViewOptions {
     /// Values clamped to their ranges (non-finite values take the default).
@@ -237,6 +251,10 @@ impl ViewOptions {
             EXAGGERATION_RANGE.1,
             d.exaggeration,
         );
+        self.globe_relief = self
+            .globe_relief
+            .filter(|k| k.is_finite())
+            .map(|k| k.clamp(GLOBE_RELIEF_RANGE.0, GLOBE_RELIEF_RANGE.1));
         // the three modes that became layer combinations (design 2.2)
         match self.mode {
             DisplayMode::Albedo => self.layers.light = false,
@@ -256,6 +274,16 @@ impl ViewOptions {
             || self.sun_elevation_deg != other.sun_elevation_deg
             || self.softness_deg != other.softness_deg
             || self.shown_exaggeration() != other.shown_exaggeration()
+    }
+
+    /// Whether the Globe view is shown: switched on, and not in Flat 2D.
+    pub fn globe_shown(&self) -> bool {
+        self.globe && self.mode != DisplayMode::Flat2d
+    }
+
+    /// Why the Globe switch does nothing now (its disabled text), `None` when it works.
+    pub fn globe_disabled_reason(&self) -> Option<&'static str> {
+        (self.mode == DisplayMode::Flat2d).then_some(GLOBE_FLAT_2D_REASON)
     }
 
     /// The switch value of `layer` (whether or not the display mode uses it).
@@ -361,6 +389,9 @@ pub struct LayersInfo {
     pub shape_note: Option<String>,
     /// The caption under Water: "Water from <node>".
     pub water_note: Option<String>,
+    /// The relief the Globe view draws with now (the Auto value while Auto is on). The Relief
+    /// slider shows it, and starts from it when Auto is switched off.
+    pub globe_relief: Option<f64>,
 }
 
 /// The caption (and header chip) when the Color layer is on but no colour belongs to the shown
@@ -489,8 +520,53 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
             .on_hover_text("Draws the map as in the Topographic display mode.")
             .on_disabled_hover_text("Map look: only in the Flat 2D display mode.");
     });
+    ui.add_space(8.0);
+    globe_ui(ui, v, info.globe_relief);
     *v = v.clamped();
     *v != before
+}
+
+/// Width of the Relief slider (points).
+const RELIEF_SLIDER_WIDTH: f32 = 150.0;
+
+/// The Globe section of the View tab: the Globe switch, Auto and the Relief slider
+/// (logarithmic; disabled with Auto on, and then it shows the relief in use, `shown_relief`).
+fn globe_ui(ui: &mut Ui, v: &mut ViewOptions, shown_relief: Option<f64>) {
+    controls::section_header(ui, "Globe");
+    let reason = v.globe_disabled_reason();
+    ui.add_enabled_ui(reason.is_none(), |ui| {
+        let r = controls::checkbox(ui, &mut v.globe, "Globe")
+            .on_hover_text("Wraps the terrain onto a globe.");
+        if let Some(text) = reason {
+            r.on_disabled_hover_text(text);
+        }
+    });
+    let mut auto = v.globe_relief.is_none();
+    controls::checkbox(ui, &mut auto, "Auto")
+        .on_hover_text("Sets the relief so the heights take 3 % of the globe radius.");
+    // Switching Auto off keeps the relief on screen, so the globe does not jump.
+    let mut relief = v
+        .globe_relief
+        .or(shown_relief)
+        .unwrap_or(1.0)
+        .clamp(GLOBE_RELIEF_RANGE.0, GLOBE_RELIEF_RANGE.1);
+    ui.add_enabled_ui(!auto, |ui| {
+        ui.horizontal(|ui| {
+            let label = controls::label(ui, "Relief");
+            let r = ui
+                .add_sized(
+                    [RELIEF_SLIDER_WIDTH, metrics::CONTROL_HEIGHT_DENSE],
+                    egui::Slider::new(&mut relief, GLOBE_RELIEF_RANGE.0..=GLOBE_RELIEF_RANGE.1)
+                        .logarithmic(true)
+                        .max_decimals(2)
+                        .prefix("\u{d7}"),
+                )
+                .labelled_by(label.id)
+                .hit(ui, "Relief", HitRole::Slider);
+            r.on_disabled_hover_text("Relief: set by Auto.");
+        });
+    });
+    v.globe_relief = (!auto).then_some(relief);
 }
 
 /// The Sun section (the View tab and the Sun menu of the viewport toolbar): sun azimuth and
@@ -517,6 +593,9 @@ pub fn sun_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
         .suffix("\u{b0}"),
     );
     controls::checkbox(ui, &mut v.shadows, "Shadows");
+    if v.globe_shown() {
+        caption(ui, SHADOWS_GLOBE_NOTE);
+    }
     controls::checkbox(ui, &mut v.ao, "AO");
     *v = v.clamped();
     *v != before
@@ -577,7 +656,14 @@ pub fn shared_view_tab_ui_with(
         info.water_note = Some(w.to_string());
     }
     let mut v = s.view;
-    if !view_tab_ui_with(ui, &mut v, &info) {
+    // The tab is taller than a short window (the Globe section is last), so it scrolls like the
+    // Node tab of the inspector.
+    let changed = egui::ScrollArea::vertical()
+        .id_salt("inspector-view-tab")
+        .auto_shrink([false, false])
+        .show(ui, |ui| view_tab_ui_with(ui, &mut v, &info))
+        .inner;
+    if !changed {
         return false;
     }
     s.view = v;
@@ -1028,6 +1114,121 @@ mod tests {
             ..LayersInfo::default()
         };
         assert!(draw(&two));
+    }
+
+    #[test]
+    fn the_view_tab_scrolls_to_the_globe_section_in_a_short_window() {
+        use egui::{Event, Modifiers, MouseWheelUnit, RawInput, Rect, pos2, vec2};
+        let ctx = egui::Context::default();
+        let mut ext = Extensions::new();
+        ext.insert(crate::ViewState::default());
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 400.0));
+        let auto_top = |events: Vec<Event>, ext: &mut Extensions| {
+            let raw = RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                shared_view_tab_ui(ui, ext);
+            });
+            terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+                .by_label("Auto")
+                .expect("Auto")
+                .rect
+                .top()
+        };
+        let before = auto_top(vec![], &mut ext);
+        assert!(
+            before > screen.bottom(),
+            "the Globe section starts below the window"
+        );
+        let wheel = vec![
+            Event::PointerMoved(screen.center()),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -3000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ];
+        auto_top(wheel, &mut ext);
+        let mut after = before;
+        for _ in 0..30 {
+            after = auto_top(vec![], &mut ext);
+        }
+        assert!(
+            after < screen.bottom(),
+            "Auto is in the window after a scroll: {after}"
+        );
+    }
+
+    #[test]
+    fn auto_off_keeps_the_relief_on_screen() {
+        use egui::{Event, PointerButton, RawInput};
+        const AUTO_RELIEF: f64 = 0.05;
+        let ctx = egui::Context::default();
+        let mut v = ViewOptions {
+            globe: true,
+            ..ViewOptions::default()
+        };
+        crate::test_frame(&ctx, RawInput::default(), |ui| {
+            globe_ui(ui, &mut v, Some(AUTO_RELIEF));
+        });
+        let at = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+            .by_label("Auto")
+            .expect("Auto")
+            .rect
+            .center();
+        let click = |pressed: bool| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![click(true)],
+            vec![click(false)],
+        ] {
+            let raw = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            crate::test_frame(&ctx, raw, |ui| {
+                globe_ui(ui, &mut v, Some(AUTO_RELIEF));
+            });
+        }
+        assert_eq!(v.globe_relief, Some(AUTO_RELIEF));
+    }
+
+    #[test]
+    fn the_globe_section_draws_in_both_themes() {
+        for theme in [
+            terrane_ui_kit::theme::Theme::dark(),
+            terrane_ui_kit::theme::Theme::light(),
+        ] {
+            let ctx = egui::Context::default();
+            theme.apply(&ctx);
+            let mut v = ViewOptions {
+                globe: true,
+                globe_relief: Some(4.0),
+                ..ViewOptions::default()
+            };
+            crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                globe_ui(ui, &mut v, Some(0.05));
+            });
+            let reg = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+            assert_eq!(reg.by_label("Globe").and_then(|e| e.selected), Some(true));
+            assert_eq!(reg.by_label("Auto").and_then(|e| e.selected), Some(false));
+            let relief = reg
+                .by_label("Relief")
+                .expect("the Relief slider is registered");
+            assert!(relief.enabled, "Relief is enabled with Auto off");
+            assert!(reg.undersized_targets().is_empty());
+            assert_eq!(v.globe_relief, Some(4.0));
+        }
     }
 
     #[test]

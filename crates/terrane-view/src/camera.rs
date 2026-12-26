@@ -289,7 +289,6 @@ impl ViewParams {
     /// Derives the view; the clip planes enclose `bounds` (near is at least 1/100,000 of far in
     /// perspective).
     pub fn new(camera: &Camera, size: [u32; 2], bounds: Aabb) -> Self {
-        let size = [size[0].max(1), size[1].max(1)];
         let (right, up, forward) = camera.basis();
         let eye = camera.eye();
         let (mut dmin, mut dmax) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -298,6 +297,24 @@ impl ViewParams {
             dmin = dmin.min(d);
             dmax = dmax.max(d);
         }
+        ViewParams::from_basis(camera, size, eye, [right, up, forward], (dmin, dmax))
+    }
+
+    /// Derives a view from an explicit eye and basis `[right, up, forward]` (orthonormal,
+    /// right-handed: `right x up = -forward`); the clip planes enclose the view depths
+    /// `depth = (nearest, farthest)` of the scene with the slack rules of [`ViewParams::new`].
+    /// `camera` gives the projection, field of view and ortho height (the Globe view uses this;
+    /// its pivot and angles are not read).
+    pub fn from_basis(
+        camera: &Camera,
+        size: [u32; 2],
+        eye: DVec3,
+        basis: [DVec3; 3],
+        depth: (f64, f64),
+    ) -> Self {
+        let size = [size[0].max(1), size[1].max(1)];
+        let [right, up, forward] = basis;
+        let (mut dmin, mut dmax) = depth;
         if !(dmin.is_finite() && dmax.is_finite()) {
             dmin = 0.0;
             dmax = 1.0;

@@ -537,6 +537,8 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Guide 2 node guide (new)", Target::App),
     // The six new kinds of Generate heightmap and their sheet labels: app labels and probe keys.
     ("Generate heightmap kinds (new)", Target::App),
+    // The Globe view of the viewport: app labels, settings and the probe.
+    ("Globe view (new)", Target::App),
     // The work layout (spec section 11): panel names, View menu items, action ids, shortcuts
     // and the prefs key `ui.layout`; and the help texts and probe of its first packages.
     ("Workspace layout (new)", Target::App),

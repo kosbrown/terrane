@@ -1,0 +1,57 @@
+# Globe view controls (docs/dev/globe/design.md 6.2): the View menu item, the toolbar item, Frame,
+# the Globe section of the View tab (Auto and Relief) and both themes. The globe camera is
+# orthographic and framed: its height is 2 x 1.03 x 1.05 = 2.163 globe radii. The Planet / Material Tile
+# template (a 2:1 planet map) is the terrain. Runs in tier A and tier B through
+# tests/ui/_harness/run.sh.
+{"caption": "Open Planet / Material Tile", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
+{"click": {"label": "Planet / Material Tile", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Planet - Material Tile - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
+{"caption": "View > Globe", "seconds": 2}
+{"click": {"label": "View", "role": "menu_button"}}
+{"wait": {"until": {"label": "Globe", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Globe", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": true}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/globe/nodes", "ge": 1}}, "timeout": 300}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/viewport/globe/camera/ortho_height_r", "gt": 2.16}, {"state": "/panels/viewport/globe/camera/ortho_height_r", "lt": 2.17}]}}
+{"caption": "Globe in the viewport toolbar switches the globe off and on", "seconds": 2}
+{"click": {"label": "Globe", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": false}}, "timeout": 10}
+{"click": {"label": "Globe", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": true}}, "timeout": 10}
+{"caption": "Scroll to come closer, Frame to see all the globe again", "seconds": 2}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 360]}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/viewport/globe/camera/ortho_height_r", "lt": 2.1}}
+{"action": "view.frame"}
+{"wait": {"until": {"state": "/panels/viewport/globe/camera/animating", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/viewport/globe/camera/ortho_height_r", "gt": 2.16}, {"state": "/panels/viewport/globe/camera/ortho_height_r", "lt": 2.17}]}}
+{"caption": "View tab: Auto off, then set the Relief", "seconds": 2}
+{"action": "window.view_tab"}
+{"wait": {"until": {"label": "Relief", "role": "slider"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/viewport/globe/relief_auto", "eq": true}, {"target": {"label": "Relief", "role": "slider"}, "enabled": false}]}}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}, "comment": "the Globe section is at the end of the View tab"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Auto", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/viewport/globe/relief_auto", "eq": false}}, "timeout": 10}
+{"assert": {"target": {"label": "Relief", "role": "slider"}, "enabled": true}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/viewport/globe/relief", "gt": 0.1}, {"state": "/panels/viewport/globe/relief", "lt": 0.15}]}, "comment": "the relief stays at the Auto value (about 0.12 on this planet), not 1"}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"frames": 3}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.5, 0.5]}, "ne": "#121316", "tolerance": 3}}
+{"screenshot": "globe_dark.png"}
+{"caption": "The light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"label": "Globe", "role": "button", "pane": "viewport"}, {"label": "Relief", "role": "slider"}]}}
+{"screenshot": "globe_light.png"}
+{"action": "view.theme"}
+{"caption": "Alt+G: back to the flat view", "seconds": 2}
+{"key": "Alt+G"}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": false}}, "timeout": 10}

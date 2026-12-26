@@ -49,23 +49,26 @@ pub fn bar_rect(rect: Rect, width: f32) -> Rect {
 /// The gesture hints of Navigate.
 pub const NAVIGATE_HINTS: &str =
     "Drag to orbit \u{b7} Shift-drag to pan \u{b7} Scroll to zoom \u{b7} Double-click for a pivot";
+/// The gesture hints of Navigate in the Globe view.
+pub const GLOBE_HINTS: &str =
+    "Drag to turn the globe \u{b7} Scroll to zoom \u{b7} Double-click to go to a point";
 
-/// Draw the bar for `tool` with `options` (none for Navigate). `show_hints` shows Navigate's
-/// hints (pointer over the viewport).
+/// Draw the bar for `tool` with `options` (none for Navigate). `hints` are Navigate's gesture
+/// hints, shown while the pointer is over the viewport ([`NAVIGATE_HINTS`] or [`GLOBE_HINTS`]).
 pub fn options_bar(
     ui: &mut Ui,
     rect: Rect,
     tool: Tool,
     options: Option<&mut dyn ToolOptions>,
-    show_hints: bool,
+    hints: Option<&str>,
 ) -> BarOutcome {
     let t = tokens(ui.ctx());
     let mut out = BarOutcome::default();
     match options {
         None => {
-            if tool == Tool::Navigate && show_hints {
+            if let (Tool::Navigate, Some(hints)) = (tool, hints) {
                 let g = ui.painter().layout_no_wrap(
-                    NAVIGATE_HINTS.into(),
+                    hints.into(),
                     TextRole::Caption.font(),
                     t.text_secondary,
                 );
@@ -165,7 +168,7 @@ mod tests {
         let mut demo = Demo(0);
         let mut out = BarOutcome::default();
         crate::test_frame(&ctx, RawInput::default(), |ui| {
-            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), false);
+            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), None);
         });
         assert_eq!(demo.0, 1);
         assert!(!out.done);
@@ -183,11 +186,11 @@ mod tests {
             ..RawInput::default()
         };
         crate::test_frame(&ctx, raw, |ui| {
-            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), false);
+            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), None);
         });
         assert!(out.done);
         crate::test_frame(&ctx, RawInput::default(), |ui| {
-            out = options_bar(ui, rect, Tool::Navigate, None, true);
+            out = options_bar(ui, rect, Tool::Navigate, None, Some(NAVIGATE_HINTS));
         });
         assert!(HitRegistry::frame(&ctx).by_label("Navigate").is_some());
     }

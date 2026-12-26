@@ -225,7 +225,7 @@ fn v2_finish(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, albedo: vec3<f32>, 
     // Derivatives first, in uniform control flow.
     let dh = fwidth(pos.z);
     let dcell = fwidth(cell);
-    let ndl = max(dot(n, g.sun_dir.xyz), 0.0);
+    let ndl = max(dot(n, shade_sun()), 0.0);
     let relief = 0.55 + 0.45 * ndl;
     var c = v2_tone(col);
     switch fx.mode.x {

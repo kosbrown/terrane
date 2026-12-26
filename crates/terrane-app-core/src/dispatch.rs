@@ -82,7 +82,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
     use Action::*;
     Some(PanelId(match a {
         QuickAdd | Tidy | AddFrame => "graph",
-        Frame | TopView | ToggleProjection | CameraPreset(_) | ToggleLayer(_)
+        Frame | TopView | ToggleProjection | ToggleGlobe | CameraPreset(_) | ToggleLayer(_)
         | ReferenceOverlay | Variations => "viewport",
         Render => "render",
         AddNodeDialog | LibrarySearch => "sidebar",
@@ -138,6 +138,15 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
         "graph.pin" => has_sel || state.pinned.is_some(),
         "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
         "build.cancel" => state.bridge.build_running(),
+        // The Globe view does not wrap the Flat 2D map (the viewport says why).
+        "view.globe" => {
+            crate::menus::stored_view(state, "mode").and_then(serde_json::Value::as_str)
+                != Some("flat2d")
+        }
+        // Only Navigate works on the globe (the tools edit in flat world metres).
+        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region" => {
+            !crate::menus::globe_shown(state)
+        }
         "file.export" | "file.export_color_image" => {
             crate::map_style::export::colour_source(&state.doc.project.graph, None).is_some()
         }
