@@ -163,6 +163,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **03:29** `d4a0180` Names: library and properties words of the workspace layout (proposed) (2 files)
 - **03:29** `2768cbd` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
 - **03:29** `6863da2` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
 - **03:29** `26b8a11` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
