@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **20:48** `9847886` UI harness: find the terrane command without TERRANE_CLI (1 files)
+  - Scripts that build (e2e_build_export, region_build, variants_build, the tutorial lessons) need the terrane command. The app looks for TERRANE_CLI, else a terrane next to terrane-app, and target-app/ has none. So a plain run.sh run failed these scripts with "The terrane command was not found". run.sh now does what tools/ui-golden.sh does: TERRANE_CLI when it is set, else target/release/terrane, bui
+- **19:22** `a1fbcc0` Merge pull request #29 from kosbrown/claude/release-1.0.0 (0 files)
+  - Release 1.0.0
 - **18:19** `be7335c` Changelog 1.0.0: no AppImage file in this release (1 files)
   - The build machine has no appimagetool, so only the AppDir was made. Fact fix of the approved text.
 - **18:19** `2bf6da3` README: package size of 1.0.0 (1 files)
