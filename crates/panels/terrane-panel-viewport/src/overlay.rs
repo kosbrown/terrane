@@ -562,13 +562,18 @@ pub fn ring_dir(azimuth_deg: f64, bearing: f32) -> Vec2 {
 
 /// The target rectangle of each gizmo item, in the order of [`GIZMO`].
 pub fn gizmo_targets(rect: Rect, cam: &CameraState) -> [Rect; 9] {
+    gizmo_targets_at(rect, cam.azimuth_deg)
+}
+
+/// The target rectangle of each gizmo item for a ring turned to `azimuth_deg`.
+fn gizmo_targets_at(rect: Rect, azimuth_deg: f64) -> [Rect; 9] {
     let area = gizmo_rect(rect);
     let c = area.center();
     let radius = GIZMO_D * 0.5 - GIZMO_CELL * 0.5;
     GIZMO.map(|(_, _, bearing)| match bearing {
         None => Rect::from_center_size(c, Vec2::splat(GIZMO_TOP)),
         Some(b) => Rect::from_center_size(
-            c + ring_dir(cam.azimuth_deg, b) * radius,
+            c + ring_dir(azimuth_deg, b) * radius,
             Vec2::splat(GIZMO_CELL),
         ),
     })
@@ -612,6 +617,17 @@ pub fn gizmo_tokens(ctx: &egui::Context) -> Tokens {
 /// ring that turns with the camera. A click asks for that view. The current view has the
 /// accent fill and the selected state. The gizmo is dark in both themes.
 pub fn gizmo(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<Preset> {
+    gizmo_with(ui, rect, Preset::matching(cam), cam.azimuth_deg)
+}
+
+/// The gizmo with the `current` preset selected and the ring turned to `azimuth_deg` (the
+/// Globe view: no preset is current and north is up, azimuth 0).
+pub fn gizmo_with(
+    ui: &mut Ui,
+    rect: Rect,
+    current: Option<Preset>,
+    azimuth_deg: f64,
+) -> Option<Preset> {
     let t = gizmo_tokens(ui.ctx());
     let area = gizmo_rect(rect);
     ui.painter().circle(
@@ -620,8 +636,7 @@ pub fn gizmo(ui: &mut Ui, rect: Rect, cam: &CameraState) -> Option<Preset> {
         t.viewport_bar,
         Stroke::new(metrics::BORDER, t.separator),
     );
-    let current = Preset::matching(cam);
-    let targets = gizmo_targets(rect, cam);
+    let targets = gizmo_targets_at(rect, azimuth_deg);
     let resps: Vec<Response> = GIZMO
         .iter()
         .zip(targets)

@@ -14,6 +14,7 @@ use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
 
 use crate::camera_ctrl::{Bounds, CameraState};
+use crate::globe_ctrl::GlobeCameraState;
 use crate::view_tab::ViewOptions;
 
 /// One frame of the viewport.
@@ -22,6 +23,8 @@ pub struct FrameRequest {
     /// Size of the viewport rectangle in physical pixels.
     pub size: [u32; 2],
     pub camera: CameraState,
+    /// The camera of the Globe view, `Some` while the globe is shown (`view.globe_shown()`).
+    pub globe: Option<GlobeCameraState>,
     pub view: ViewOptions,
     /// A gesture is running: the backend may render at half scale.
     pub interacting: bool,
@@ -85,6 +88,21 @@ pub struct BackendStatus {
     pub color_res: Option<u32>,
     /// Colour pages of the terrain on screen (draped colour or the display mode's colours).
     pub color_pages: u32,
+    /// The Globe view of the last frame, `None` in the flat view.
+    pub globe: Option<GlobeStatus>,
+}
+
+/// Facts about the Globe view for the hint chip and scripts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct GlobeStatus {
+    /// Sphere radius in metres (the map width / 2 pi).
+    pub radius_m: f64,
+    /// Relief factor in use (Auto or the slider's).
+    pub relief: f64,
+    /// The map is 2:1 (else the hint "Best with a 2:1 planet map" shows).
+    pub planet_map: bool,
+    /// Terrain nodes drawn in the last frame.
+    pub nodes: u32,
 }
 
 impl BackendStatus {
@@ -107,6 +125,17 @@ pub trait ViewportBackend {
     fn scene_bounds(&self) -> Option<Bounds>;
     /// The terrain point under pixel `px` (physical pixels of an image of `size`), if any.
     fn pick(&self, camera: &CameraState, size: [u32; 2], px: [f32; 2]) -> Option<[f64; 3]>;
+    /// The map point `[longitude, latitude, height]` (degrees, metres) under pixel `px` in the
+    /// Globe view, if the pointer is on the globe.
+    fn pick_globe(
+        &self,
+        _camera: &GlobeCameraState,
+        _view: &ViewOptions,
+        _size: [u32; 2],
+        _px: [f32; 2],
+    ) -> Option<[f64; 3]> {
+        None
+    }
     /// The backend's facts.
     fn status(&self) -> BackendStatus;
     /// Whether the backend draws the reference overlay itself (draped and depth-tested in the
@@ -165,6 +194,7 @@ mod tests {
         let req = FrameRequest {
             size: [10, 10],
             camera: CameraState::default(),
+            globe: None,
             view: ViewOptions::default(),
             interacting: false,
         };

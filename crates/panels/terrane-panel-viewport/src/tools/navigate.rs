@@ -18,6 +18,7 @@
 use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, Pos2, Response, Ui, Vec2};
 
 use crate::camera_ctrl::CameraState;
+use crate::globe_ctrl::GlobeCameraState;
 
 /// Zoom factor per point of vertical Ctrl-drag.
 pub const DRAG_ZOOM_PER_PT: f64 = 0.005;
@@ -107,6 +108,45 @@ pub fn navigate(ui: &Ui, response: &Response, cam: &mut CameraState) -> NavOutco
     }
     if response.hovered() {
         let wheel = wheel_points(ui, height);
+        if wheel != 0.0 {
+            cam.zoom_scroll(f64::from(wheel));
+            out.changed = true;
+            out.ended = true;
+        }
+    }
+    if response.double_clicked_by(PointerButton::Primary) {
+        out.pivot_at = response.interact_pointer_pos();
+    }
+    out
+}
+
+/// The gestures of the Globe view: every drag (primary, middle, with or without Shift) turns
+/// the globe, Ctrl + drag and the wheel change the altitude, a double-click asks to focus the
+/// point under the pointer (`pivot_at`).
+pub fn navigate_globe(ui: &Ui, response: &Response, cam: &mut GlobeCameraState) -> NavOutcome {
+    let mut out = NavOutcome::default();
+    let mods = ui.input(|i| i.modifiers);
+    for button in [PointerButton::Primary, PointerButton::Middle] {
+        if response.dragged_by(button) {
+            out.interacting = true;
+            let d = response.drag_delta();
+            if d != Vec2::ZERO {
+                if Gesture::of(button, mods) == Some(Gesture::Zoom) {
+                    cam.zoom_scroll(
+                        -f64::from(d.y) * DRAG_ZOOM_PER_PT / crate::camera_ctrl::ZOOM_PER_PT,
+                    );
+                } else {
+                    cam.orbit(f64::from(d.x), f64::from(d.y));
+                }
+                out.changed = true;
+            }
+        }
+        if response.drag_stopped_by(button) {
+            out.ended = true;
+        }
+    }
+    if response.hovered() {
+        let wheel = wheel_points(ui, response.rect.height().max(1.0));
         if wheel != 0.0 {
             cam.zoom_scroll(f64::from(wheel));
             out.changed = true;

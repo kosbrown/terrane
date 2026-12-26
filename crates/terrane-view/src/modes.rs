@@ -33,6 +33,8 @@ pub const SCENE_WGSL: &str = concat!(
     include_str!("../shaders/points.wgsl"),
     "\n",
     include_str!("../shaders/lines.wgsl"),
+    "\n",
+    include_str!("../shaders/globe.wgsl"),
 );
 
 /// How the viewport shades the terrain (plan 2.7 "Display modes").

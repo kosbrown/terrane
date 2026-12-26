@@ -24,3 +24,4 @@ pollster.workspace = true
 terrane-testkit.workspace = true
 png.workspace = true
 naga.workspace = true
+blake3.workspace = true

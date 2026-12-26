@@ -1,0 +1,5 @@
+{
+  "driver": "llvmpipe (LLVM 20.1.2, 256 bits) | llvmpipe | Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+  "lp_num_threads": "2",
+  "note": "viewport goldens are skipped when the driver differs (plan 2.7)"
+}
