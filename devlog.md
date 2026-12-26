@@ -163,10 +163,21 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **07:22** `6a1cf4a` Merge origin/main (PR #25, GPU cache hits) into the map styles branch (2 files)
+  - devlog.md is regenerated.
 - **07:22** `e16cce8` Names: map style guide tips, menu help texts and graph notes (approved) (1 files)
+- **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
+  - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
+- **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
+  - The HTML copies of the M5 report and plan.json (planMarkdown and the M5 and GP7 notes) still said that stream_mask_gpu fails; planMarkdown no longer matched docs/PLAN.md.
+- **00:18** `44ab8f6` Eval: count GPU work taken from the cache (gpu_cache_hits) instead of clearing it (8 files)
+  - The cache clear after the kernel self-test (7f5db76) made the request run the S-level steps a second time: the HR8 GPU eval at 256 px went from 24-26 s to 48-50 s, only to make a job counter honest. Reverted. The eval report now counts gpu_cache_hits: cache hits of steps planned on the GPU (the backend is part of the cache key), so their value is a result a GPU kernel made. Counted in the sequenti
 
 ### 2026-12-25
 
+- **22:44** `554dc38` M5 report: the cost of clearing the cache after the kernel self-test (1 files)
+- **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
+  - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
 - **21:07** `ec21344` Merge origin/main into the map styles branch (13 files)
   - Brings in M5 (PR #22), the sea fix, Generate heightmap kinds, guide lessons 4 and 5 (PRs #19 to #21), the tiled world edge test (PR #23) and the save fix (PR #24). Conflicts: action ids, the File menu and the panel of an action keep both sides (Export color image and Live link to Blender); names.md keeps both option tables; carto.md and render.md keep main's guide tips and add tips for Value Lines
 - **21:06** `5b1d7fe` Map styles: the owner approved the names (2 files)
