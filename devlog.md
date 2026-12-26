@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
+- **01:42** `46ceb23` Package: ship the Blender add-on (6 files)
+  - `cargo xtask package` puts the Blender add-on into the package as share/terrane/blender/terrane_live_link-<version>.zip: the folder terrane_live_link/ with its Python files and its LICENSE (GPL-3.0-or-later), the form that Blender's Install from Disk reads. The licence text also goes to licenses/blender-addon/LICENSE. The zip is reproducible: entries sorted by name, stored, the time of the last co
 - **01:21** `df62878` Blender add-on: GPL-3.0-or-later licence (14 files)
   - The owner chose this licence on 2026-12-25 ("Add-on under GPL"). Blender's Python interface is GPL, so a distributed add-on is expected to be GPL-compatible. Only tools/blender-addon changes licence; the Terrane app and the rest of the repository stay proprietary. - tools/blender-addon/LICENSE: the GNU GPL version 3 text, unchanged. - Every Python file of the add-on starts with the SPDX line GPL-3
 - **01:19** `440a936` Release 1.0.0: version number (120 files)
