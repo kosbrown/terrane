@@ -21,6 +21,7 @@ mod cmd;
 
 use clap::{Args, Parser, Subcommand};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
@@ -165,6 +166,9 @@ pub struct Setup {
     pub selftest: Option<SelftestStore>,
     /// The `type_id`s this setup has self-tested already.
     pub selftested: Arc<Mutex<BTreeSet<String>>>,
+    /// Steps planned on the GPU that requests (not the self-test) took from the cache so far:
+    /// GPU work they used without running a GPU job ([`Setup::gpu_cache_hits`]).
+    pub gpu_hits: Arc<AtomicU64>,
     /// A `terrane gpu bench` report is stored for the opened adapter and driver (a build profile
     /// with "Auto after benchmark" may use the GPU only then).
     pub bench_report: bool,
@@ -217,6 +221,7 @@ impl Setup {
             notes: Vec::new(),
             selftest: None,
             selftested: Arc::default(),
+            gpu_hits: Arc::default(),
             bench_report: false,
         })
     }
@@ -266,6 +271,7 @@ impl Setup {
             notes,
             selftest,
             selftested: Arc::default(),
+            gpu_hits: Arc::default(),
             bench_report,
         })
     }
@@ -284,6 +290,14 @@ impl Setup {
         self.compute
             .as_ref()
             .map_or(0, |s| s.executor.status().jobs_run)
+    }
+
+    /// Steps planned on the GPU that requests took from the cache so far: their value is a
+    /// result a GPU kernel made earlier, often in the kernel self-test, whose steps are the
+    /// request's when a Global node is requested below its S. With [`Setup::gpu_jobs_run`],
+    /// the difference over a request tells whether its result came from the GPU.
+    pub fn gpu_cache_hits(&self) -> u64 {
+        self.gpu_hits.load(Ordering::Relaxed)
     }
 }
 
