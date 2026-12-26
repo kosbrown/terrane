@@ -6,6 +6,8 @@
 # Runs each JSON Lines script in
 #   tier A: terrane-app --offscreen (kittest host with its own lavapipe device, no X server);
 #   tier B: the real window under xvfb-run (llvmpipe/lavapipe).
+# Scripts that build need the terrane command: TERRANE_CLI, else target/release/terrane (built
+# once when it is missing).
 # A script passes when the app's exit code equals the expected one: 0, or the number given on a
 # line "# expect-exit: N" of the script. A script expected to fail must also leave failure.png
 # (a PNG ImageMagick can read) and failure.json (the UI dump with the failure) behind.
@@ -44,7 +46,7 @@ while [ $# -gt 0 ]; do
         --out) out="$2"; shift 2 ;;
         --release) profile=release; shift ;;
         --self-test) self_test=1; shift ;;
-        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
         -*) echo "ui-harness: unknown argument $1" >&2; exit 2 ;;
         *) scripts+=("$1"); shift ;;
     esac
@@ -60,6 +62,20 @@ cargo_flags=(-p terrane-app --features trial-nodes)
 [ "$profile" = release ] && cargo_flags+=(--release)
 "$root/tools/agent-env.sh" "${TERRANE_PACKAGE:-A2}" app -- cargo build "${cargo_flags[@]}" >&2
 bin="$root/target-app/$( [ "$profile" = release ] && echo release || echo debug )/terrane-app"
+# The Build tab starts the terrane command (scripts that build: e2e_build_export, region_build,
+# variants_build, the tutorial lessons). The app looks for TERRANE_CLI, else a terrane next to
+# terrane-app; target-app/ has none, so without TERRANE_CLI those scripts fail with "The terrane
+# command was not found". Like tools/ui-golden.sh: TERRANE_CLI when set, else
+# target/release/terrane, built once (headless, release) when it is missing.
+if [ -z "${TERRANE_CLI:-}" ]; then
+    TERRANE_CLI="$root/target/release/terrane"
+    if [ ! -x "$TERRANE_CLI" ]; then
+        "$root/tools/agent-env.sh" "${TERRANE_PACKAGE:-A2}" headless -- \
+            cargo build --release -p terrane-cli --no-default-features >&2
+    fi
+fi
+export TERRANE_CLI
+echo "ui-harness: TERRANE_CLI=$TERRANE_CLI" >&2
 . "$root/tools/lavapipe-icd.sh"
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
