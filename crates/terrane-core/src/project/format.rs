@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! {
-//!   "format": "terrane.project", "version": 1, "generator": "terrane-core 0.1.0",
+//!   "format": "terrane.project", "version": 1, "generator": "terrane-core 1.0.0",
 //!   "name": "Valley",
 //!   "world": { WorldInfo },
 //!   "graph": { "next_id": 7,

@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-bench"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "glam",
  "serde_json",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-color"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "libm",
  "serde",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-light"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "glam",
  "libm",
