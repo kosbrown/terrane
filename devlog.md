@@ -163,61 +163,63 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-26
 
-- **05:51** `d538293` Workspace layout review: toolbar buttons take a click on the full 44 pt bar (3 files)
+- **07:22** `d012d5d` Names: workspace layout words approved by the owner (2 files)
+  - Rows "Workspace layout help texts", "Workspace layout cards and graph header" and "Workspace layout library and properties" change from proposed to approved. The layout README lists the deviations that the owner accepted.
+- **05:51** `f6c132f` Workspace layout review: toolbar buttons take a click on the full 44 pt bar (3 files)
   - Spec section 6 gives each toolbar button a hit area of the full bar height (44 pt). The buttons took a click only on their 26 pt frame. Two bands above and below each enabled button now also take the click. The bands are not focus stops, not AccessKit nodes and not HitRegistry targets, so the Tab order and the scripts do not change. New test: a_toolbar_button_takes_a_click_on_the_full_height_of_th
-- **05:35** `c887cdc` Workspace layout: proof and README (5 files)
+- **05:35** `f53c4db` Workspace layout: proof and README (5 files)
   - docs/dev/layout holds the before and after sheet (main screen dark and light at 1600 x 1000, 1280 x 800, graph, library, properties), a 21 s video of the layout and its script, and a README: what changed, how to use it, the shortcuts, the known limits and the test results. README.md links it in a new section "Workspace layout".
-- **05:25** `b0db00b` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
+- **05:25** `853a471` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
   - At 1280 x 800 the properties panel is 280 pt wide. A renamed node has three tags (type, category, compute), and "Last run" with its time overlapped the compute tag. The header now measures the room left beside the tags and puts "Last run" on the next line when it does not fit. At 320 pt it stays on the line of the tags, as before.
-- **04:11** `2527d80` UI scripts: layout_panels checks the saved sizes after a restart; open_fixture also runs at 1280 x 800 (4 files)
+- **04:11** `21ddb50` UI scripts: layout_panels checks the saved sizes after a restart; open_fixture also runs at 1280 x 800 (4 files)
   - run.sh reads two new header lines: "# also-at: WxH" runs a script once more at that window size, and "# restart-with: FILE" runs a second half in a new app process with the same prefs. layout_panels.jsonl now also drags the graph splitter and hides the properties panel; layout_panels.restart.jsonl checks that the sizes come back. open_fixture.jsonl runs at 1280 x 800 too (layout spec risk 5); its 
-- **03:57** `10e174a` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
+- **03:57** `266648c` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
   - The two "?" Node guide buttons are now the links "Open in Node Guide". Update the doc comments and the Guide 2 README line that still named "?".
-- **03:57** `b1b094e` Workspace layout G4 review: test that F1 in the library wins over the selected graph node (1 files)
+- **03:57** `4f02629` Workspace layout G4 review: test that F1 in the library wins over the selected graph node (1 files)
   - F1 is a global key, so the keymap also asks for the Node guide of the selected graph node in the same frame. The new test pins the order of the two requests: the library's request comes last, so the guide shows the highlighted library node.
-- **03:29** `d4a0180` Names: library and properties words of the workspace layout (proposed) (2 files)
-- **03:29** `2768cbd` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
-- **03:29** `6863da2` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
-- **03:29** `26b8a11` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
-- **02:48** `4802faa` Workspace layout G3 review: lesson 2 script for the new card size (1 files)
+- **03:29** `579e6ae` Names: library and properties words of the workspace layout (proposed) (2 files)
+- **03:29** `05d68f0` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
+- **03:29** `3974184` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
+- **03:29** `14f1619` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
+- **02:48** `6d9a32b` Workspace layout G3 review: lesson 2 script for the new card size (1 files)
   - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
-- **02:27** `ad27a0b` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
+- **02:27** `b5b9586` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
   - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
-- **01:25** `645e40a` UI goldens: card_preview and new_template editor for the new card layout (4 files)
+- **01:25** `01f3fe9` UI goldens: card_preview and new_template editor for the new card layout (4 files)
   - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
-- **01:25** `b17ce06` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
+- **01:25** `b3d1384` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
   - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
-- **01:25** `5e11e31` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
+- **01:25** `2b8d145` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
   - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
 
 ### 2026-12-25
 
-- **22:48** `57d3b58` Names: card and graph header words of the workspace layout (proposed) (2 files)
-- **22:48** `22da2b1` Graph: new card layout, graph header and mini map (16 files)
+- **22:48** `6e2037c` Names: card and graph header words of the workspace layout (proposed) (2 files)
+- **22:48** `4b21351` Graph: new card layout, graph header and mini map (16 files)
   - Cards (L5): 168 pt wide, the preview picture under the 24 pt header (fills the width, cut at top and bottom, a mode tag for non-colour outputs), 18 pt port rows, then a folded row "+3 inputs, +2 outputs" for the ports a folded card does not show (wired ports, required inputs and the first output stay). A click on the folded row opens the card; a wire held over a card opens it too. The footer has t
-- **22:48** `291d2a8` Cards: preview on for new nodes, off above 40 nodes (5 files)
+- **22:48** `a23153e` Cards: preview on for new nodes, off above 40 nodes (5 files)
   - A node added by quick add, Add next, the Start here card, graph.insert or a connect step gets its card preview in the same undo step (hillshade for a height output, grey for a mask or a value; none for Convert adapters and path or points nodes). Above 40 nodes the preview stays off and the graph shows a status notice. The tutorial card names the port of its step, so a folded card can show it.
-- **21:12** `e90b6f7` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
+- **21:12** `92008c1` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
   - The view header with its loose chips is gone: Layers is now in the viewport toolbar. Four lessons still said "Click Layers in the view header." They now say "Click Layers in the viewport toolbar." (the approved word of spec section 11). The lesson tests pass.
-- **21:11** `2bbba82` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
+- **21:11** `e3bfc23` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
   - In a narrow viewport the viewed node ("Viewing: ...") is cut with an ellipsis. Sighted users could not read the rest of it: the item had no hover text. An item whose text is cut now shows its whole label as its hover text, as icon-only items do. A test hovers the cut item in a 480 pt strip and finds the hover text.
-- **21:09** `bb2e9bd` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
+- **21:09** `7d1c357` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
   - Spec section 3 says the gizmo is always dark, and the approved light mock-up shows a dark gizmo. The gizmo took the theme tokens, so it was light in the light theme. It now takes the dark set with the accent preset and Increase contrast of the theme. The direction letters use #C9CCD3 (spec section 3: 9.45:1 or more over any sky). A test checks the tokens for both themes, every accent and Increase 
-- **20:53** `8664cda` Layout L4: re-bless the viewport pane goldens (54 files)
+- **20:53** `e7cc2dc` Layout L4: re-bless the viewport pane goldens (54 files)
   - The viewport pane goldens now show the toolbar strip and the round camera gizmo in place of the chips and the 3 x 4 compass. A pixel comparison with the old goldens shows no change outside the strip and the gizmo: the terrain images are the same. Goldens: viewport_presets (24 per tier), viewport_topographic (2 per tier), water_view (2 per tier) and new_template viewport_top, tiers A and B.
-- **20:33** `9145dac` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
+- **20:33** `9cb2384` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
   - The loose viewport chips become one 40 pt toolbar strip at the top of the viewport (inset 8 pt, the viewport_bar fill): the viewed or pinned node, a separator, the display mode menu button ("Lit": it opens the Display mode menu with the nine modes), Layers, the "No color for this height" warning, Sun (the Sun section of the View tab), the computing and tiles badges; on the right Ortho / Persp, Fra
-- **19:21** `a4b07c8` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
+- **19:21** `87a1904` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
   - The properties panel grew each frame while its content did not fit, and asked for a new frame each time. Content wider than 440 pt, or a window where the narrow-window rules keep the panel small, made the app repaint without end. The growth now stops at the largest width and when a wider panel cannot show. A test checks both cases.
-- **19:21** `a9eda72` Workspace layout G1 review: menu bar takes the window colour (1 files)
+- **19:21** `4389795` Workspace layout G1 review: menu bar takes the window colour (1 files)
   - Spec section 3 gives the window token to the menu bar and the status bar, and the panel token to the toolbar. The menu bar used the panel colour, so it did not match the approved renders. A test checks the bar colours in both themes.
-- **18:57** `20b259d` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
+- **18:57** `a2969ce` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
   - The viewport is now 1024 x 544 pt, the graph 1024 x 360 pt and the node library 256 pt wide at 1600 x 1000, so the pane goldens of card_preview, new_template, water_view, viewport_presets and viewport_topographic (tiers A and B) change size; the content is the same. The new script checks the default sizes, the rail, hide and show, maximize and restore, an edge drag and Reset layout through the /ui
-- **18:41** `fe782bf` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
-- **18:40** `71aa6ae` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
+- **18:41** `1f5ebb9` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
+- **18:40** `6dff737` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
   - L2: the menu bar is 28 pt, the toolbar 44 pt and the status bar 24 pt. The node library is 256 pt wide (240 pt in a window narrower than 1440 pt), 200 to 360 pt; the properties panel is 320 pt (280 pt), 280 to 440 pt. The graph takes 40 % of the centre height (on the 8 pt grid), at least 160 pt, and the viewport keeps at least 480 x 240 pt. The library and properties edges and the splitter above t
-- **18:40** `c6a0142` Layout L1: rustfmt of the viewport bar contrast test (1 files)
-- **17:07** `2da40b1` Layout L1: dark work theme tokens and the viewport bar token (15 files)
+- **18:40** `f293f9d` Layout L1: rustfmt of the viewport bar contrast test (1 files)
+- **17:07** `4cf2cc2` Layout L1: dark work theme tokens and the viewport bar token (15 files)
   - The dark set gets the work theme of the approved layout: deeper neutrals with a small blue shift (hue 215), lighter secondary text. Accent, status, kind and category colours do not change. New token viewport_bar (window colour at 88 % dark, card at 92 % light) for the bars over the 3D view, with a contrast test over the darkest and lightest sky. theme.css follows the tokens. The five dark ui-kit s
 - **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
   - M5: End phase, climate pack and GPU second set
