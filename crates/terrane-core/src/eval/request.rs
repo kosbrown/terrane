@@ -274,6 +274,10 @@ pub struct EvalReport {
     /// Steps computed / taken from the cache.
     pub computed: usize,
     pub cache_hits: usize,
+    /// The cache hits of steps planned on the GPU: their value is a result a GPU kernel made
+    /// earlier (the backend is part of the cache key). GPU work this request used without
+    /// running a GPU job.
+    pub gpu_cache_hits: usize,
     /// Times the request was planned again after a GPU failure.
     pub replans: u32,
     pub total: Duration,
