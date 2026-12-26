@@ -143,14 +143,69 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-26
+
+- **08:15** `32965c3` Globe view: names approved (2 files)
+  - The owner approved the Globe view names on 2026-12-25.
+
 ### 2026-12-25
 
+- **15:56** `14bab39` Globe view: proof and README (4 files)
+  - docs/dev/globe/before-after.png: the flat view and the Globe view of the same planet map (Sphere Noise, 8192 x 4096 m), both poles close with 4x relief, the date line in the centre and a square terrain. docs/dev/globe/globe.mp4: one turn round the planet, 12 s, 300 frames rendered with the software adapter (H.264, yuv420p). README.md: how to use the Globe view, what it shows, its limits, the propo
+- **15:45** `b2524aa` Globe view verify: globe_controls checks that Auto off keeps the relief (1 files)
+  - After Auto off the relief must stay at the Auto value of the Planet template (about 0.12), not jump to 1.
+- **15:15** `dfa375c` Globe view verify: Auto off keeps the relief on screen (2 files)
+  - The Relief slider showed x1.0 with Auto on, and switching Auto off set the relief to 1.0: on the Planet template that is about 19 times the Auto relief (0.054), so the globe turned into a lumpy shape at once. The viewport now gives the relief in use to the View tab (LayersInfo.globe_relief); the slider shows it with Auto on and starts from it when Auto is switched off. New kittest auto_off_keeps_t
+- **15:15** `86db097` Globe view verify: the Globe chip is readable in the light theme (1 files)
+  - An accent chip of the viewport header (Globe when on, Pinned) was filled with the translucent selection tint. Over the dark viewport image the light theme's accent text then had almost no contrast: Globe could not be read (seen in the light screenshot of globe_controls.jsonl). Chips now have an opaque fill: the card colour, with the accent tint on it for an accent chip. New test chip_text_is_reada
+- **15:06** `49f3f99` Globe view verify: UI script of the controls; globe_view waits for the save (2 files)
+  - New script tests/ui/globe_controls.jsonl (tier A and B): View > Globe, the Globe chip off and on, scroll and Frame (the framed globe height comes back), the View tab with Auto off and the Relief slider enabled, the dark and the light theme, Alt+G back to the flat view. globe_view.jsonl failed 1 run in 3 in tier A: the save runs on a worker and the document was not dirty, so the wait for /doc/dirty
+- **14:35** `bc20a89` Globe view verify: the View tab scrolls, so the Globe section is in reach (1 files)
+  - The inspector puts only the Node tab in a scroll area. The View tab got taller with the Globe section (its last section), and in a 1600 x 1000 window the Globe switch, Auto and Relief were below the window: a click or the wheel could not reach them (found with the new UI script globe_controls.jsonl). shared_view_tab_ui_with now puts the tab in a vertical scroll area, as the Node tab. New kittest t
+- **11:57** `972de7d` Globe view verify: the Relief slider is named, registered and full size (1 files)
+  - The Relief slider of the View tab was a plain egui slider 20 points high: under the 24-point minimum target, without a name for AccessKit (the Relief label was not linked to it) and not in the HitRegistry, so UI scripts and probes could not find it. It is now 26 points high (dense control height), labelled by Relief and registered as a slider. New kittest the_globe_section_draws_in_both_themes (da
+- **11:40** `f8b41fb` Globe view look 3: no colour or shading step at the date line (5 files)
+  - The close look at the date line showed a step of one pixel in the shading (about 10 times the step of the next columns) and, with flat relief, in the colour. The normal reads the height one level pixel to each side; past the date line globe_row_height clamped to the edge column in place of the other side, so the slope on the two sides of the line was not the same. It now wraps an x outside [0, W] 
+- **11:27** `3afae41` Globe view look 2: no background through shallow sea at the edge of the globe (8 files)
+  - With a large relief the background showed through in short lines along the outline of the ground near the edge of the globe (9 pixels in the 4x relief view of the look planet, 28 at double size). There the view ray passes the coast, where the water is shallower than the drawn minimum depth, and then leaves the sea shell with no ground behind: the shallow fragment was discarded and the ground was n
+- **11:04** `10ccdc5` Globe view look 1: the sea shell is drawn on its near side only (3 files)
+  - The sea shell pipeline has no face culling, so between the outline of the sea floor and the outline of the shell (nothing hides the far side there) the far side of the shell was drawn too: a second, darker sea over the first, a dark ring at the edge of the globe with a step where the floor ends and a bump where far nodes were culled. fs_globe_sea now discards the far side (view direction away from
+- **09:31** `a31fe5e` Merge origin/main (Generate heightmap kinds, guide 2) into the Globe view (6 files)
+  - # Conflicts: #	crates/terrane-app-core/src/menus.rs #	crates/terrane-nodes/tests/names.rs #	docs/names.md
+- **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
+  - Guide: build a terrain from scratch, Node Guide, suggestions
+- **09:05** `63c0ffa` Globe view: UI script and app test (2 files)
+  - tests/ui/globe_view.jsonl (tier A): the Planet / Material Tile template, Alt+G, no hint for the 2:1 map, drag and wheel, both poles, save and open again (the globe and its camera stay), the hint on a square terrain, Alt+G back to the flat view with the flat camera kept. crates/terrane-app/tests/globe_view.rs runs it with terrane-app --offscreen and checks the screenshots.
+- **09:05** `160b7d2` Globe view: camera caption, gesture hints and compass on the globe (5 files)
+  - In the Globe view the camera caption names the point under the view centre ("Camera: globe, longitude 30° E, latitude 20.0° N"), the Navigate hints say "Drag to turn the globe · Scroll to zoom · Double-click to go to a point" and the compass selects no flat preset, with north up. New texts are added to the proposed Globe view row of docs/names.md.
+- **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
+- **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
+  - Generate heightmap: six new kinds
 - **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
+- **07:56** `622ffb9` Merge remote-tracking branch 'origin/main' into claude/gen-kinds (0 files)
+- **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
+- **07:54** `ae6648a` Globe view: only Navigate on the globe, panel tests (3 files)
+  - The tools Move, Rotate, Scale, Path, Paint and Region are disabled while the Globe view is shown (they edit in flat world metres). Panel tests: the hint for a terrain that is not 2:1, Flat 2D keeps the globe off and says why, the Globe view ends other tools, drag, wheel and double-click move the globe camera and not the flat camera.
+- **07:54** `3555ba3` Globe view: the sea shell is the Water layer (2 files)
+  - The sea shell of the Globe view is drawn only with the Water layer on, as the flat water. New GPU test the_sea_shell_is_the_water_layer: Water off draws no sea node; over the sea the centre pixel changes and is blue, over land it does not change.
+- **07:54** `cb948b8` Globe view: flat render hashes after the sea fix (1 files)
+  - The sea fix (main 929d842) changed the flat renders water_iso and water_persp. Their hashes are recorded on a clean checkout of origin/main with the hash test of 8d1272b; every other flat hash is the same on main. With these hashes the merged Globe view branch renders every flat golden bit for bit as main does.
+- **07:07** `77461cc` Merge origin/main (flat sea and lake surfaces) into the Globe view (5 files)
+- **07:07** `c114ecc` Globe view: render bridge (1 files)
+  - The render bridge draws the Globe view when the frame asks for it (render_globe with the panel's globe camera and relief), reports the radius, relief, 2:1 check and node count to the panel, picks a point on the globe for the double-click focus and splits draped lines into 1 degree pieces so they follow the curved surface.
+- **07:07** `a5774ec` Globe view: viewport panel, View menu and Alt+G (11 files)
+  - The viewport panel gets the Globe view: ViewOptions.globe and globe_relief (saved in viewport.view), a globe camera (viewport.globe_camera; drag turns the globe, the wheel changes the altitude, double-click focus, Frame, presets 0-9), the Globe header chip, the hint chip "Best with a 2:1 planet map", the Globe section of the View tab (Globe, Auto, Relief), the probe /panels/viewport/globe. View > 
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
 - **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
   - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
 - **01:43** `aacbeac` Guide 2 review: lesson spotlights on the port to drag from, the kinds list text (4 files)
   - Lesson 4 steps natural-colors and water-depth pointed at the input of the new node (Flow of Palette Map, Water depth of Water Tint), but the card says "Drag from Flow of Hydraulic Erosion": in a long chain the source was out of view and the spotlight did not show where to start. The target and Look for are now the output to drag from. Lesson 5 step kinds: the legend shows the main kinds only, so "
+- **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
+  - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
+- **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)
+  - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
+- **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
+  - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
 - **00:06** `e5d7f3a` Guide 2 review: the Output warning says which Write to click (1 files)
   - Desert walk-through: Noise, Wind Sand, Palette Map, then the chip Add next: Output on Palette Map. The chip wires Color into the new Output, but Write stays Height, so the inspector shows "Output writes Height but nothing is connected there." and a beginner does not know the fix. When another input of the Output has a wire, the warning now ends "Below Write in the inspector, click Color." (the wor
 
@@ -168,26 +223,6 @@ What was built and when. This file is generated from the git history by `tools/d
   - From the beginner walk through lesson 4 in the app (tier B). A wire dropped to the right of a card put the new card half under the inspector, with its Height output out of reach; the next step's drag then hit the inspector instead. Quick-add now pans the view so the head of the new card (title and first port rows) is in view; only the head, so a tall card near the bottom does not push the cards ab
 - **22:36** `96d63c8` Guide 2 lessons: lesson 4 uses Layer Stack (many wires into one input) (16 files)
   - Lesson 4 (from-scratch) now combines Landform and Noise with a Layer Stack instead of Field Math: step 7 adds a Layer Stack, steps 8 and 9 drag both Height outputs into the one Layers input (one input can take many wires; each wire is one more layer), step 10 views the stack and names the blend mode of each layer (Add is the default). Later steps take Height from the Layer Stack. Still 24 steps, 1
-- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
-  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
-- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
-  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
-- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
-  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
-- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
-  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
-- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
-  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
-- **12:11** `cd0c786` Guide 2: design (1 files)
-- **01:39** `883b0f5` Gen kinds: proof sheet and README (2 files)
-  - overview.png: the new sheet in the app and three seeds of each new kind as hillshaded CPU previews with label and caption. README.md: what each kind makes, how to use it, the proposed names and the tests.
-- **01:39** `4916289` Gen kinds verify: a kind whose nodes are not installed is greyed in the sheet (2 files)
-  - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
-- **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
-  - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
-
-### 2026-12-24
-
 - **22:22** `7ef0a81` Gen kinds look 1: Uniform cross-fade join, mountains and steady land share on the map kinds (4 files)
   - Uniform's Best cut left streaks and smears in the border band; it is now a cross-fade. World map and Equirectangular had no mountains (Remap raw top at the full height) and a land share that moved with the seed (Equirectangular 25 to 49 %); they now have a raw top, a smaller period and recalibrated coasts. New tests for each defect and an ignored dump test for the look rounds.
 - **21:10** `17f9b5f` Gen kinds: names, guide, README and UI scripts (6 files)
@@ -196,8 +231,36 @@ What was built and when. This file is generated from the git history by `tools/d
   - Eleven kinds do not fit a segmented control: the Kind row is a grid of kit Thumbnails in four columns, in GenKind::ALL order (Tab reaches each tile, Space or a click picks it, the selected one has the accent border, the description is the hover text and stays the caption under the grid). The tile pictures are each kind's chain on its default world, made once per app session on a worker, one at a t
 - **20:56** `6a10a97` Gen kinds: six new kinds in the generator core (5 files)
   - Owner request: "add to the heightmap generator the next types: uniform, continent, archipelago, atoll, world, equirectangular" (design docs/dev/gen-kinds/design.md). GenKind gets Uniform, Continent, Archipelago, Atoll, World (label World map) and Equirectangular after Island; the five M4 kinds keep their places, ids, chains and values (old_kinds_are_bit_equal_to_m4 passes). Every chain uses existi
+- **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
+  - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
+- **20:24** `929d842` Merge: Viewport: flat sea and lake surfaces (#19) (0 files)
+  - Viewport: flat sea and lake surfaces
+- **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
+  - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
+- **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
+  - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
+- **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
+  - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
+- **16:38** `708711d` Viewport water verify: a low sea over a deep floor is one level, less job memory (3 files)
+  - The test for sloping water compared the surfaces of two wet neighbours to a few f32 steps of the surface. The depth of a sea (level minus ground, in f32) has the f32 step of the depth, so a sea a few metres above zero over a floor some hundred metres deep had texels of sloping water, drawn at the mesh height plus the depth: the old bumps. The step is now that of the larger of the surface and the d
+- **14:22** `b5bfb87` Viewport water verify: rivers stand on the terrain again far from the camera (7 files)
+  - The flat-water fix drew all water at its surface height and cut it with the sampled terrain. Far from the camera the mesh and the sampled terrain are averages over a valley, higher than a narrow river on its floor, so the river did not show (far view: 23 water pixels instead of 186). A wet texel whose surface differs from a wet neighbour is now sloping water: it holds its depth, a second flag bit 
+- **13:16** `2f3d4ca` Docs: sea-flat proof (before and after sheet, numbers) (20 files)
+  - docs/dev/m4/sea-flat/: before-after.png (oblique views at exaggeration 1 and 3, coast close-ups, error maps, measured surface error), the single images, the golden comparisons and a README with the cause, the fix and the numbers.
+- **13:16** `4cc33af` Viewport goldens: re-bless water_persp and water_iso (flat water) (2 files)
+  - Only coast pixels change (728 and 778 pixels): the coast is now cut by the true terrain. Compared before and after in docs/dev/m4/sea-flat/golden-v2_water_*.png.
+- **13:16** `9b5768b` Viewport: draw flat water bodies at one level (sea and lakes) (10 files)
+  - The water image holds the surface height (ground plus depth, computed on the CPU at the depth's pixels) instead of the depth. Vertices take the surface height, so a sea or a flooded lake is flat at every LOD. A downsampled texel takes the mean surface of its wet pixels; dry texels take the surface of the nearest wet texel. The fragment depth is the surface minus the sampled terrain height, so the 
+- **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
+  - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
+- **12:53** `5dedc37` Globe view: renderer (18 files)
+  - ViewRenderer::render_globe wraps the terrain onto a sphere (equirectangular planet map, R = W / 2 pi, relief Auto or manual): a CDLOD mesh domain for the globe (pixel-edge footprint, patch bounds, horizon culling, neighbours across the date line), globe.wgsl for the mapping, the seam and pole blend and the local-frame shading, a sea shell pass, a sun that follows the view and a globe camera with p
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
+- **12:30** `8d1272b` Globe view: flat render hashes (4 files)
+  - Every golden render of the flat view is also checked bit for bit against a BLAKE3 hash (tests/golden/flat-hashes.txt) when the golden driver matches, so the Globe view work can show that the flat view does not change. TERRANE_BLESS_HASHES=1 records the hashes.
+- **12:11** `41f882e` Globe view: design (1 files)
+- **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
 - **11:43** `995faad` Merge M4 Done: closing checks, names, plan (#18) (0 files)
   - M4 Done: closing checks, names, plan
