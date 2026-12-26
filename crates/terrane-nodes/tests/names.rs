@@ -530,6 +530,7 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Workspace layout (new)", Target::App),
     ("Workspace layout help texts (new)", Target::App),
     ("Workspace layout cards and graph header (new)", Target::App),
+    ("Workspace layout library and properties (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).
