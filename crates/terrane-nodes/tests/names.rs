@@ -502,6 +502,20 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     // probe keys and tutorial condition kinds.
     ("Tutorial review fixes (new)", Target::App),
     ("Generate heightmap, review fixes (new)", Target::App),
+    // The parameter, option and output labels of the climate pack (N21b, M5), and its
+    // template.
+    (
+        "Climate node labels (new)",
+        Target::Nodes(&["climate.climate", "climate.weather_state"], None),
+    ),
+    ("Climate template (new)", Target::App),
+    // The droplet options of Hydraulic Erosion (HL23, M5).
+    (
+        "Hydraulic Erosion droplet options (new)",
+        Target::Nodes(&["erosion.hydraulic_erosion"], Some("droplet_flow")),
+    ),
+    // The File menu item, window, add-on and files of the live link (HL31, M5): app labels.
+    ("Live link to Blender (new)", Target::App),
     // Guide 2: the lessons "Build a terrain from scratch" and "How nodes work" (step titles,
     // the "Do it for me" button, condition kinds, the Welcome caption).
     ("Guide 2 lessons (new)", Target::App),
@@ -513,6 +527,12 @@ const OPTION_TARGETS: &[(&str, Target)] = &[
     ("Generate heightmap kinds (new)", Target::App),
     // The Globe view of the viewport: app labels, settings and the probe.
     ("Globe view (new)", Target::App),
+    // The work layout (spec section 11): panel names, View menu items, action ids, shortcuts
+    // and the prefs key `ui.layout`; and the help texts and probe of its first packages.
+    ("Workspace layout (new)", Target::App),
+    ("Workspace layout help texts (new)", Target::App),
+    ("Workspace layout cards and graph header (new)", Target::App),
+    ("Workspace layout library and properties (new)", Target::App),
 ];
 
 /// The labels a node uses for `param` (`None`: all Enum options, outputs and actions).

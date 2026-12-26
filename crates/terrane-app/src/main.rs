@@ -8,6 +8,7 @@ mod cli;
 mod eframe_host;
 mod gpu;
 mod kittest_host;
+mod live_link;
 mod log;
 mod panels;
 mod record;

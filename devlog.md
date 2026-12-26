@@ -140,62 +140,154 @@ What was built and when. This file is generated from the git history by `tools/d
 | HL24 | Example graph per node, rendered into the docs | Built | 2026-12-23 13:24 |
 | HL25 | USD scene export | Built | 2026-12-23 11:35 |
 
+## Milestone M5: end phase
+
+11 of 11 work packages committed.
+
+| Package | Title | Status | Committed |
+|---|---|---|---|
+| N21a | Climate kernel (port of the Tempestarium model) | Built | 2026-12-24 11:19 |
+| N21b | Pack climate (Climate and Weather State nodes) | Built | 2026-12-24 13:16 |
+| N21c | Climate: ocean currents and tides (optional) | Built | 2026-12-24 14:25 |
+| GP7 | GPU kernels, second set (erosion tile phase, snow, sand) | Built | 2026-12-24 23:34 |
+| GP8 | GPU light bake and sun shadow | Built | 2026-12-24 19:52 |
+| HL23 | Droplets with discharge and momentum maps | Built | 2026-12-24 17:25 |
+| HL26 | Terrain Resynthesis node (quilting) | Built | 2026-12-24 20:17 |
+| HL27 | Strata per block in Rock Layers | Built | 2026-12-24 11:29 |
+| HL29 | Road Network node | Built | 2026-12-24 12:00 |
+| HL30 | Water Flow node (shallow water, virtual pipes) | Built | 2026-12-24 14:02 |
+| HL31 | Live link to Blender | Built | 2026-12-24 21:28 |
+
 ## Log
 
 
 ### 2026-12-26
 
-- **08:15** `32965c3` Globe view: names approved (2 files)
-  - The owner approved the Globe view names on 2026-12-25.
+- **07:23** `7dc98d9` Merge origin/main into claude/workspace-layout (4 files)
+  - Brings in the GPU cache-hit count of PR #25 and the import fix of PR #24. sidebar_ui.rs keeps both new tests; devlog.md is generated again.
+- **07:22** `d012d5d` Names: workspace layout words approved by the owner (2 files)
+  - Rows "Workspace layout help texts", "Workspace layout cards and graph header" and "Workspace layout library and properties" change from proposed to approved. The layout README lists the deviations that the owner accepted.
+- **05:51** `f6c132f` Workspace layout review: toolbar buttons take a click on the full 44 pt bar (3 files)
+  - Spec section 6 gives each toolbar button a hit area of the full bar height (44 pt). The buttons took a click only on their 26 pt frame. Two bands above and below each enabled button now also take the click. The bands are not focus stops, not AccessKit nodes and not HitRegistry targets, so the Tab order and the scripts do not change. New test: a_toolbar_button_takes_a_click_on_the_full_height_of_th
+- **05:35** `f53c4db` Workspace layout: proof and README (5 files)
+  - docs/dev/layout holds the before and after sheet (main screen dark and light at 1600 x 1000, 1280 x 800, graph, library, properties), a 21 s video of the layout and its script, and a README: what changed, how to use it, the shortcuts, the known limits and the test results. README.md links it in a new section "Workspace layout".
+- **05:25** `853a471` Properties: "Last run" takes its own line when the narrow panel has no room beside the tags (2 files)
+  - At 1280 x 800 the properties panel is 280 pt wide. A renamed node has three tags (type, category, compute), and "Last run" with its time overlapped the compute tag. The header now measures the room left beside the tags and puts "Last run" on the next line when it does not fit. At 320 pt it stays on the line of the tags, as before.
+- **04:11** `21ddb50` UI scripts: layout_panels checks the saved sizes after a restart; open_fixture also runs at 1280 x 800 (4 files)
+  - run.sh reads two new header lines: "# also-at: WxH" runs a script once more at that window size, and "# restart-with: FILE" runs a second half in a new app process with the same prefs. layout_panels.jsonl now also drags the graph splitter and hides the properties panel; layout_panels.restart.jsonl checks that the sizes come back. open_fixture.jsonl runs at 1280 x 800 too (layout spec risk 5); its 
+- **03:57** `266648c` Workspace layout G4 review: stale "?" button wording in comments and the Guide 2 notes (4 files)
+  - The two "?" Node guide buttons are now the links "Open in Node Guide". Update the doc comments and the Guide 2 README line that still named "?".
+- **03:57** `4f02629` Workspace layout G4 review: test that F1 in the library wins over the selected graph node (1 files)
+  - F1 is a global key, so the keymap also asks for the Node guide of the selected graph node in the same frame. The new test pins the order of the two requests: the library's request comes last, so the guide shows the highlighted library node.
+- **03:29** `579e6ae` Names: library and properties words of the workspace layout (proposed) (2 files)
+- **03:29** `05d68f0` Properties: header block with tags, help and Open in Node Guide, Card preview toggle, Changed marker, folded group values (5 files)
+- **03:29** `3974184` Library: filter pills, 28 pt rows with pack or In graph, Open in Node Guide link (F1) (3 files)
+- **03:29** `14f1619` Kit: Link control (accent text, 24 pt target, AccessKit role link) (1 files)
+- **02:48** `6d9a32b` Workspace layout G3 review: lesson 2 script for the new card size (1 files)
+  - tutorial_lesson2.jsonl failed in tiers A and B at step 9: it asserted that the Palette Map card is out of the graph view. With the 168 pt cards and Frame All that also fits the frames, part of the card is now in view at the right edge, so the tutorial finds its target. The step still asks the user to press F, and the script still presses F and waits for the target. The assert now checks only the s
+- **02:27** `b5b9586` Workspace layout G3 review: tier B goldens of card_preview and new_template (4 files)
+  - The G3 work re-blessed only the tier A editor goldens. Tier B of card_preview.jsonl and new_template.jsonl failed on the old card layout (33 % and 10 % of the pixels differ). The new goldens show the intended layout change: the picture on top, folded optional ports, the footer and the graph header with the count, the zoom and the icon buttons. The tier B viewport_top.png differed by noise only and
+- **01:25** `01f3fe9` UI goldens: card_preview and new_template editor for the new card layout (4 files)
+  - The cards have the picture on top, folded optional ports and a footer; the graph header has the count, the zoom and the icon buttons. Looked at before and after: the change is the intended layout change.
+- **01:25** `b3d1384` Graph: reveal added nodes, ellipsis for long titles, Frame All includes frames (4 files)
+  - A node added from the library, the Nodes tab or graph.insert goes below the lowest card with room for a card with a preview, and the graph pans to it when it is out of view. A long card title and a long category word end in an ellipsis; the time in the footer is drawn first and keeps its place. Frame All also fits the frames, so their title bars stay in view. The legend on the canvas sits on a pla
+- **01:25** `2b8d145` Graph: cards keep their ports in place when they open; script drags reach folded ports (8 files)
+  - An open card keeps the ports it showed folded at the same place and adds the hidden ports below them. The tutorial names all the ports a step needs (its target and both ends of the wires it waits for), so folded cards show them. A script drag to a port of a folded card first moves the wire over the card, waits until the card opens, then aims again at the port. Lesson 4 drops the Layer Stack at an 
+- **02:18** `0fd49e0` Merge pull request #25 from kosbrown/claude/fix-gpu-upstream-routing (0 files)
+  - Eval: count GPU work taken from the cache (stream_mask_gpu passes again)
+- **01:16** `18d9dd8` M5 report HTML and plan.json: stream_mask_gpu is fixed (match the Markdown) (3 files)
+  - The HTML copies of the M5 report and plan.json (planMarkdown and the M5 and GP7 notes) still said that stream_mask_gpu fails; planMarkdown no longer matched docs/PLAN.md.
+- **00:18** `44ab8f6` Eval: count GPU work taken from the cache (gpu_cache_hits) instead of clearing it (8 files)
+  - The cache clear after the kernel self-test (7f5db76) made the request run the S-level steps a second time: the HR8 GPU eval at 256 px went from 24-26 s to 48-50 s, only to make a job counter honest. Reverted. The eval report now counts gpu_cache_hits: cache hits of steps planned on the GPU (the backend is part of the cache key), so their value is a result a GPU kernel made. Counted in the sequenti
 
 ### 2026-12-25
 
-- **15:56** `14bab39` Globe view: proof and README (4 files)
-  - docs/dev/globe/before-after.png: the flat view and the Globe view of the same planet map (Sphere Noise, 8192 x 4096 m), both poles close with 4x relief, the date line in the centre and a square terrain. docs/dev/globe/globe.mp4: one turn round the planet, 12 s, 300 frames rendered with the software adapter (H.264, yuv420p). README.md: how to use the Globe view, what it shows, its limits, the propo
-- **15:45** `b2524aa` Globe view verify: globe_controls checks that Auto off keeps the relief (1 files)
-  - After Auto off the relief must stay at the Auto value of the Planet template (about 0.12), not jump to 1.
-- **15:15** `dfa375c` Globe view verify: Auto off keeps the relief on screen (2 files)
-  - The Relief slider showed x1.0 with Auto on, and switching Auto off set the relief to 1.0: on the Planet template that is about 19 times the Auto relief (0.054), so the globe turned into a lumpy shape at once. The viewport now gives the relief in use to the View tab (LayersInfo.globe_relief); the slider shows it with Auto on and starts from it when Auto is switched off. New kittest auto_off_keeps_t
-- **15:15** `86db097` Globe view verify: the Globe chip is readable in the light theme (1 files)
-  - An accent chip of the viewport header (Globe when on, Pinned) was filled with the translucent selection tint. Over the dark viewport image the light theme's accent text then had almost no contrast: Globe could not be read (seen in the light screenshot of globe_controls.jsonl). Chips now have an opaque fill: the card colour, with the accent tint on it for an accent chip. New test chip_text_is_reada
-- **15:06** `49f3f99` Globe view verify: UI script of the controls; globe_view waits for the save (2 files)
-  - New script tests/ui/globe_controls.jsonl (tier A and B): View > Globe, the Globe chip off and on, scroll and Frame (the framed globe height comes back), the View tab with Auto off and the Relief slider enabled, the dark and the light theme, Alt+G back to the flat view. globe_view.jsonl failed 1 run in 3 in tier A: the save runs on a worker and the document was not dirty, so the wait for /doc/dirty
-- **14:35** `bc20a89` Globe view verify: the View tab scrolls, so the Globe section is in reach (1 files)
-  - The inspector puts only the Node tab in a scroll area. The View tab got taller with the Globe section (its last section), and in a 1600 x 1000 window the Globe switch, Auto and Relief were below the window: a click or the wheel could not reach them (found with the new UI script globe_controls.jsonl). shared_view_tab_ui_with now puts the tab in a vertical scroll area, as the Node tab. New kittest t
-- **11:57** `972de7d` Globe view verify: the Relief slider is named, registered and full size (1 files)
-  - The Relief slider of the View tab was a plain egui slider 20 points high: under the 24-point minimum target, without a name for AccessKit (the Relief label was not linked to it) and not in the HitRegistry, so UI scripts and probes could not find it. It is now 26 points high (dense control height), labelled by Relief and registered as a slider. New kittest the_globe_section_draws_in_both_themes (da
-- **11:40** `f8b41fb` Globe view look 3: no colour or shading step at the date line (5 files)
-  - The close look at the date line showed a step of one pixel in the shading (about 10 times the step of the next columns) and, with flat relief, in the colour. The normal reads the height one level pixel to each side; past the date line globe_row_height clamped to the edge column in place of the other side, so the slope on the two sides of the line was not the same. It now wraps an x outside [0, W] 
-- **11:27** `3afae41` Globe view look 2: no background through shallow sea at the edge of the globe (8 files)
-  - With a large relief the background showed through in short lines along the outline of the ground near the edge of the globe (9 pixels in the 4x relief view of the look planet, 28 at double size). There the view ray passes the coast, where the water is shallower than the drawn minimum depth, and then leaves the sea shell with no ground behind: the shallow fragment was discarded and the ground was n
-- **11:04** `10ccdc5` Globe view look 1: the sea shell is drawn on its near side only (3 files)
-  - The sea shell pipeline has no face culling, so between the outline of the sea floor and the outline of the shell (nothing hides the far side there) the far side of the shell was drawn too: a second, darker sea over the first, a dark ring at the edge of the globe with a step where the floor ends and a bump where far nodes were culled. fs_globe_sea now discards the far side (view direction away from
-- **09:31** `a31fe5e` Merge origin/main (Generate heightmap kinds, guide 2) into the Globe view (6 files)
-  - # Conflicts: #	crates/terrane-app-core/src/menus.rs #	crates/terrane-nodes/tests/names.rs #	docs/names.md
+- **22:48** `6e2037c` Names: card and graph header words of the workspace layout (proposed) (2 files)
+- **22:48** `4b21351` Graph: new card layout, graph header and mini map (16 files)
+  - Cards (L5): 168 pt wide, the preview picture under the 24 pt header (fills the width, cut at top and bottom, a mode tag for non-colour outputs), 18 pt port rows, then a folded row "+3 inputs, +2 outputs" for the ports a folded card does not show (wired ports, required inputs and the first output stay). A click on the folded row opens the card; a wire held over a card opens it too. The footer has t
+- **22:48** `a23153e` Cards: preview on for new nodes, off above 40 nodes (5 files)
+  - A node added by quick add, Add next, the Start here card, graph.insert or a connect step gets its card preview in the same undo step (hillshade for a height output, grey for a mask or a value; none for Convert adapters and path or points nodes). Above 40 nodes the preview stays off and the graph shows a status notice. The tutorial card names the port of its step, so a folded card can show it.
+- **22:44** `554dc38` M5 report: the cost of clearing the cache after the kernel self-test (1 files)
+- **21:59** `7f5db76` CLI: the kernel self-test leaves no steps in the cache (stream_mask_gpu passes again) (4 files)
+  - The GPU test stream_mask_gpu failed since GP7 with "the noise did not run on the GPU" (gpu_jobs 0). The engine's GPU routing is correct (plan rule 30: the inputs of prepare run on the CPU, tile-phase inputs on the GPU). The cause was the CLI's interim kernel self-test: since GP7 Hydraulic Erosion has a kernel, so it is self-tested at 128 px. Below the S of a Global node the levels run at S whateve
+- **21:12** `92008c1` Workspace layout G2 review: lessons name the viewport toolbar (5 files)
+  - The view header with its loose chips is gone: Layers is now in the viewport toolbar. Four lessons still said "Click Layers in the view header." They now say "Click Layers in the viewport toolbar." (the approved word of spec section 11). The lesson tests pass.
+- **21:11** `e3bfc23` Workspace layout G2 review: a cut toolbar label shows its whole text on hover (1 files)
+  - In a narrow viewport the viewed node ("Viewing: ...") is cut with an ellipsis. Sighted users could not read the rest of it: the item had no hover text. An item whose text is cut now shows its whole label as its hover text, as icon-only items do. A test hovers the cut item in a 480 pt strip and finds the hover text.
+- **21:09** `7d1c357` Workspace layout G2 review: the camera gizmo stays dark in the light theme (1 files)
+  - Spec section 3 says the gizmo is always dark, and the approved light mock-up shows a dark gizmo. The gizmo took the theme tokens, so it was light in the light theme. It now takes the dark set with the accent preset and Increase contrast of the theme. The direction letters use #C9CCD3 (spec section 3: 9.45:1 or more over any sky). A test checks the tokens for both themes, every accent and Increase 
+- **22:05** `e98046b` Merge pull request #24 from kosbrown/claude/fix-save-target-document (0 files)
+  - App: a finished save changes only the document it saved
+- **20:53** `e7cc2dc` Layout L4: re-bless the viewport pane goldens (54 files)
+  - The viewport pane goldens now show the toolbar strip and the round camera gizmo in place of the chips and the 3 x 4 compass. A pixel comparison with the old goldens shows no change outside the strip and the gizmo: the terrain images are the same. Goldens: viewport_presets (24 per tier), viewport_topographic (2 per tier), water_view (2 per tier) and new_template viewport_top, tiers A and B.
+- **20:33** `9cb2384` Layout L4: viewport toolbar strip, round camera gizmo, progress line (5 files)
+  - The loose viewport chips become one 40 pt toolbar strip at the top of the viewport (inset 8 pt, the viewport_bar fill): the viewed or pinned node, a separator, the display mode menu button ("Lit": it opens the Display mode menu with the nine modes), Layers, the "No color for this height" warning, Sun (the Sun section of the View tab), the computing and tiles badges; on the right Ortho / Persp, Fra
+- **20:17** `acbdf5b` Save fix review: test an import read while another document opens (1 files)
+  - The change of "Add to this document" to "Ask" when another document opens during the read had no test. The new tier-A test starts an import into the open document, replaces the document while the file is read, and checks that the sheet asks and nothing is added. It fails without the check in import_flow.rs.
+- **19:57** `5ddc69e` Fix save completion renaming a newly opened file (5 files)
+  - A file job now applies its result only to the document it started for (the document generation of AppState::replace_document). - Save: when another document was opened or made before the write finished, that document keeps its own name, path and dirty state, and the autosave is not discarded for it. The file still goes to the recent files; errors are still reported. Before, the next Save wrote the
+- **19:21** `87a1904` Workspace layout G1 review: properties panel growth stops at its limit (2 files)
+  - The properties panel grew each frame while its content did not fit, and asked for a new frame each time. Content wider than 440 pt, or a window where the narrow-window rules keep the panel small, made the app repaint without end. The growth now stops at the largest width and when a wider panel cannot show. A test checks both cases.
+- **19:21** `4389795` Workspace layout G1 review: menu bar takes the window colour (1 files)
+  - Spec section 3 gives the window token to the menu bar and the status bar, and the panel token to the toolbar. The menu bar used the panel colour, so it did not match the approved renders. A test checks the bar colours in both themes.
+- **19:58** `384c133` Merge pull request #23 from kosbrown/claude/fix-tiled-world-edge (0 files)
+  - Engine: tiled builds match one-tile builds at the world border
+- **18:57** `a2969ce` Layout L2: re-bless the pane goldens and add the layout_panels script (67 files)
+  - The viewport is now 1024 x 544 pt, the graph 1024 x 360 pt and the node library 256 pt wide at 1600 x 1000, so the pane goldens of card_preview, new_template, water_view, viewport_presets and viewport_topographic (tiers A and B) change size; the content is the same. The new script checks the default sizes, the rail, hide and show, maximize and restore, an edge drag and Reset layout through the /ui
+- **18:41** `1f5ebb9` Names: workspace layout words (approved) and its help texts (proposed) (2 files)
+- **18:40** `6dff737` Layout L2 and L3: panel sizes, rail, splitter, maximize, saved layout (12 files)
+  - L2: the menu bar is 28 pt, the toolbar 44 pt and the status bar 24 pt. The node library is 256 pt wide (240 pt in a window narrower than 1440 pt), 200 to 360 pt; the properties panel is 320 pt (280 pt), 280 to 440 pt. The graph takes 40 % of the centre height (on the 8 pt grid), at least 160 pt, and the viewport keeps at least 480 x 240 pt. The library and properties edges and the splitter above t
+- **18:40** `f293f9d` Layout L1: rustfmt of the viewport bar contrast test (1 files)
+- **18:39** `9f670dd` Tiled world edge: test that a Halo node after a context node matches one tile at the world border (1 files)
+  - The map styles verify found tiled builds that differed from one-tile builds in a band of up to 6 px along the world edge (Inverse grey colour: 67 px; Value Lines on the Water Bodies water type: 31 and 46 px; Grow 40 m on Water Bodies sea: 56 px; Slope on the Water Bodies height: 3,227 px). That CLI was built from a branch without a84d53b. With a84d53b (the Pull world field is grown to every footpr
+- **17:07** `4cf2cc2` Layout L1: dark work theme tokens and the viewport bar token (15 files)
+  - The dark set gets the work theme of the approved layout: deeper neutrals with a small blue shift (hue 215), lighter secondary text. Accent, status, kind and category colours do not change. New token viewport_bar (window colour at 88 % dark, card at 92 % light) for the bars over the 3D view, with a contrast test over the darkest and lightest sky. theme.css follows the tokens. The five dark ui-kit s
+- **17:58** `d134057` Merge pull request #22 from kosbrown/claude/m5-build (0 files)
+  - M5: End phase, climate pack and GPU second set
+- **16:26** `40b21e8` M5 merge review: the app lesson test expects the 5 lessons of main (1 files)
+  - PR #21 added the lessons from-scratch and how-nodes-work, but the terrane-app test every_tutorial_lesson_is_valid_in_the_app still expected 3 lessons, so it failed on main and on this branch.
+- **16:25** `ecd919f` M5 merge review: plan.json takes main's PLAN.md water changes (1 files)
+  - The merge kept the PLAN.md text of PR #19 (flat water at one level, set_water with WaterInput) but planMarkdown in plan.json still had the old text. planMarkdown is now identical to PLAN.md again.
+- **14:52** `5da3a56` M5: rustfmt of the explainer status count (1 files)
+- **14:52** `9f783fe` M5 merge: Node guide pages for the climate pack and the M5 nodes (5 files)
+  - The Node guide of main (PR #21) reads the tips of each node from docs/nodes/<pack>.md and checks that every registered node has a section with good tips and an example. The M5 nodes had no tips and the climate page was not in the list. Add climate.md to the guide pages (21 pages, 21 packs in the search) and tips for Climate, Weather State, Terrain Resynthesis, Road Network and Water Flow.
+- **14:30** `a6a9d27` Merge origin/main (PRs #19 to #21) into the M5 branch (15 files)
+  - Main adds the sea fix (#19), the Generate heightmap kinds (#20) and the guide lessons 4 and 5 with graph hints and the Node guide (#21). Conflicts resolved by keeping both sides: crates/terrane-nodes/tests/names.rs (the M5 OPTION_TARGETS and the Guide 2 and Generate heightmap kinds targets), docs/names.md (the four approved M5 rows and the approved Guide 2 node guide row), docs/nodes/form3d.md, ro
+- **14:28** `70590a2` M5: the owner approved the names (11 files)
+  - The owner approved the four M5 name rows on 2026-12-25 ("approved"): Climate node labels, Climate template, Hydraulic Erosion droplet options, Live link to Blender. docs/names.md: the rows read approved. README, PLAN.md, plan.json (planMarkdown in sync; milestone M5 done, PR #22; M5 packages done), features.toml (the eight M5 rows are proved), the M5 report (Markdown, HTML, standalone HTML) and DE
+- **14:09** `19d022d` M5 final: M5 report, plan and devlog (25 files)
+  - M5 report (Markdown, HTML, standalone HTML) with the final CI numbers (3787 passed, 1 failed: GPU test stream_mask_gpu, open for GP7 with E1; 55 ignored), the UI suite in tiers A and B, the package and clean-environment test, the climate comparison, GPU parity, the four proposed name rows and the open items. PLAN.md and plan.json: M5 and its 11 packages built, not merged; what is next. DEVLOG: M5 
+- **11:05** `7a6b543` M5 final: fix range_histogram snapshots for the wider value field (3 files)
+  - d8e7a25 adds 2 points of slack to the value field, so the field is 1 px wider and the track 1 px shorter; the snapshot test failed in both themes (418 and 423 pixels). No other change. Before and after: docs/dev/m5/range-histogram-snapshot-before-after.webp.
+- **09:37** `b8f4c9e` M5 verify security: live-link add-on checks the connection file's owner, mode, socket path and token (2 files)
+  - A connection file that another user owns or can change is refused, so another user cannot send the add-on to a server of theirs. A Unix socket path that is not text, and a token that is not printable ASCII, raised TypeError or UnicodeEncodeError, which escaped LinkError and the add-on's timer; they are now LinkErrors. Ports in non-ASCII digits are refused.
 - **10:17** `0ddfcbc` Merge pull request #21 from kosbrown/claude/guide-from-scratch (0 files)
   - Guide: build a terrain from scratch, Node Guide, suggestions
-- **09:05** `63c0ffa` Globe view: UI script and app test (2 files)
-  - tests/ui/globe_view.jsonl (tier A): the Planet / Material Tile template, Alt+G, no hint for the 2:1 map, drag and wheel, both poles, save and open again (the globe and its camera stay), the hint on a square terrain, Alt+G back to the flat view with the flat camera kept. crates/terrane-app/tests/globe_view.rs runs it with terrane-app --offscreen and checks the screenshots.
-- **09:05** `160b7d2` Globe view: camera caption, gesture hints and compass on the globe (5 files)
-  - In the Globe view the camera caption names the point under the view centre ("Camera: globe, longitude 30° E, latitude 20.0° N"), the Navigate hints say "Drag to turn the globe · Scroll to zoom · Double-click to go to a point" and the compass selects no flat preset, with north up. New texts are added to the proposed Globe view row of docs/names.md.
 - **08:36** `170d9c2` Merge origin/main (Generate heightmap kinds) into the guide (4 files)
 - **09:35** `89b0a0f` Merge pull request #20 from kosbrown/claude/gen-kinds (0 files)
   - Generate heightmap: six new kinds
+- **08:30** `f625415` M5 final: fix card_preview goldens for the 3 px wider inspector (4 files)
+  - The inspector of Palette Map is 3 px wider after the M5 inspector width fixes (d8e7a25, 8675ef7), so the graph editor is 1053 px, not 1056 px, and the size check of the four editor goldens failed in tiers A and B. The pixels of the editor are the same (0.27 to 0.31 % differ, rule 1 %). Blessed again; the script passes in both tiers.
 - **07:56** `2a55586` Guide 2: the owner approved the names; lessons row lists the end of the Output warning (1 files)
 - **07:56** `622ffb9` Merge remote-tracking branch 'origin/main' into claude/gen-kinds (0 files)
 - **07:56** `5794e9c` Gen kinds: the owner approved the names (1 files)
-- **07:54** `ae6648a` Globe view: only Navigate on the globe, panel tests (3 files)
-  - The tools Move, Rotate, Scale, Path, Paint and Region are disabled while the Globe view is shown (they edit in flat world metres). Panel tests: the hint for a terrain that is not 2:1, Flat 2D keeps the globe off and says why, the Globe view ends other tools, drag, wheel and double-click move the globe camera and not the flat camera.
-- **07:54** `3555ba3` Globe view: the sea shell is the Water layer (2 files)
-  - The sea shell of the Globe view is drawn only with the Water layer on, as the flat water. New GPU test the_sea_shell_is_the_water_layer: Water off draws no sea node; over the sea the centre pixel changes and is blue, over land it does not change.
-- **07:54** `cb948b8` Globe view: flat render hashes after the sea fix (1 files)
-  - The sea fix (main 929d842) changed the flat renders water_iso and water_persp. Their hashes are recorded on a clean checkout of origin/main with the hash test of 8d1272b; every other flat hash is the same on main. With these hashes the merged Globe view branch renders every flat golden bit for bit as main does.
-- **07:07** `77461cc` Merge origin/main (flat sea and lake surfaces) into the Globe view (5 files)
-- **07:07** `c114ecc` Globe view: render bridge (1 files)
-  - The render bridge draws the Globe view when the frame asks for it (render_globe with the panel's globe camera and relief), reports the radius, relief, 2:1 check and node count to the panel, picks a point on the globe for the double-click focus and splits draped lines into 1 degree pieces so they follow the curved surface.
-- **07:07** `a5774ec` Globe view: viewport panel, View menu and Alt+G (11 files)
-  - The viewport panel gets the Globe view: ViewOptions.globe and globe_relief (saved in viewport.view), a globe camera (viewport.globe_camera; drag turns the globe, the wheel changes the altitude, double-click focus, Frame, presets 0-9), the Globe header chip, the hint chip "Best with a 2:1 planet map", the Globe section of the View tab (Globe, Auto, Relief), the probe /panels/viewport/globe. View > 
+- **07:23** `b4920e9` M5 final: fix settings_performance for the longer GPU self-test list (1 files)
+  - The six M5 GPU kernels make the self-test list of Settings > Performance longer, so Run self-test and Run benchmark are below the visible part of the window (the script failed in tiers A and B). The script now scrolls to the end of the page to check the two buttons and back. Passes in both tiers.
 - **05:53** `c09ee73` Guide 2: proof sheet, lesson 4 video, explainer (4 files)
+- **03:59** `fdc8fe9` M5 final: fix the stale Water Flow example picture (1 files)
+  - The picture of the HL24 example dated from before the implicit friction fix (fe858d1). Rendered again with terrane examples render --only water.water_flow (256 px, S 256, CPU, 61.4 s under load); streams and ponds now carry more water.
+- **02:35** `ac05a06` M5 verify app: new_template goldens list the fourteenth template (5 files)
+  - Island with climate (N21b) adds a tile to the Templates tab ('14 of 14 available'), so templates_light failed in tiers A and B (2.4 % of pixels). The Templates-tab goldens are re-blessed after looking at them (the editor and viewport goldens are unchanged), the caption says fourteen, and the script asserts the Island with climate tile.
+- **01:48** `8675ef7` M5 verify app: output captions do not break a word in the middle (2 files)
+  - Climate's 'Temperature' and Weather State's 'Precipitation' are wider than the 56 px thumbnail, so their captions read 'Temperatu re'. A caption is now at least as wide as its widest word, and the inspector gives every output cell of a node the width of its longest caption word (nodes with short labels keep 60 px cells).
+- **01:48** `d8e7a25` M5 verify app: slider value fields with ' mm' or ' %' no longer widen the inspector (1 files)
+  - The value field width was measured all in the monospace font, but the drag value draws its unit in the button font and adds about 1.3 points. Climate (Full rain 2000 mm) and Terrain Resynthesis (100.0 %) made the inspector grow every frame past the window edge (real_packs test: pane ends at x 1606 and 1601). The estimate now takes the wider of both measures plus 2 points; the unit test uses the ap
+- **01:44** `aac1460` M5 verify determinism: 1, 2, 4 and 7 threads and tiled builds of the M5 nodes (5 files)
+  - New test crates/terrane-nodes/tests/m5_determinism.rs: Hydraulic Erosion with Discharge and momentum at the most river rounds, Rock Layers per block (all outputs), Terrain Resynthesis with and without Smooth Joins, and Water Flow give the same bits at 1, 2, 4 and 7 threads, and 3 x 3 tiles (aligned and offset regions) give the bits of the whole. The ignored test tiled_builds_at_2048 makes 2048 px 
+- **01:44** `a84d53b` M5 verify determinism: world field covers footprints past the world edge (2 files)
+  - In tiled mode a wide Pull footprint reads its input from a world field. The field held only the world, so a footprint that reached past the world edge got clamped values, while the direct request evaluates the input there. Rock Layers (keep scale on the LOD path) at a forced-tiled 2048 build differed from direct at 2.4M pixels, up to 0.61 m, in a band along the world edges (docs/dev/m5/verify-det-
+- **01:44** `2a234ef` M5 verify app: Water Flow solves at S 256 by default (2 files)
+  - The documented default S of 256 was never used: the engine takes S from the build or preview setting when sim_res is 0, so the example ran at S 512 in the app preview and did not finish in 20 minutes (S 1024 in a Draft 1K build). Water Flow's own sim_res param now defaults to 256; 0 still follows the build setting. A test checks S 256 in a preview and in builds at 1024 and 4096.
 - **01:43** `5d692ec` Guide 2 review: the Noise to Wind Sand chain says to use low hills (1 files)
   - Desert walk-through: with the default Noise amplitude (1500 m) Wind Sand only roughens the slopes; with 100 m it makes clear dunes (the Dune Field template uses 80 m). The why text of the chain, shown in the port tooltip and the Node guide, now says: "Wind Sand makes dunes on low hills, so set the Amplitude of Noise to about 100 m."
 - **01:43** `aacbeac` Guide 2 review: lesson spotlights on the port to drag from, the kinds list text (4 files)
@@ -206,15 +298,38 @@ What was built and when. This file is generated from the git history by `tools/d
   - The kind grid offered every kind even when a node of its chain was missing; Generate then failed. The tile is now disabled (greyed, not pickable); kittest with a registry without Sphere Noise.
 - **01:39** `a1826d6` Gen kinds verify: New seed moves the seed's outline turn on the new kinds; tests of the replace, Refine, save, scale and join paths (3 files)
   - New seed on Continent, Archipelago and Atoll set only the node seeds, so the outline kept the first seed's turn (and Continent's range its side): '<Kind>, seed <n>' was not the terrain the sheet makes for seed n. reseed now also moves such values to the new seed's, unless the user changed them; the five M4 kinds keep New seed of M4. New tests: every new kind replaces an Import node without a file 
+- **01:34** `11776a0` M5 verify conformance: Climate rule 6 passes with the file-write check (1 files)
+- **01:21** `0822d9f` M5 verify security: live-link hello deadline and connection-file link check (2 files)
+  - The hello line now has one deadline for the whole line, so a client that sends one byte at a time cannot hold the accept thread. The connection file's temporary file is created new and never follows a prepared symbolic link. New tests for oversize and binary hellos, mapped and link-local addresses and the computer's own network address.
+- **01:15** `1f5e78f` M5 verify app: Road Network shows no second width column (1 files)
+  - Drawn towns declared a per-knot attribute 'width' that the node never reads (the town size is the knot's own Width). The inspector showed it as an extra, always-zero 'width' column next to Width. A test checks the param has no per-knot attribute.
+- **01:05** `b0e57e1` M5 verify climate: 200 km model width for small worlds, ERA5 attribution in help and docs (6 files)
+  - On worlds much smaller than 200 km the slope terms of the Tempestarium port ran away on steep terrain (yearly means of 23.6 degC on the default 16.4 km world, 33.6 degC at 2 km). The nodes now run the model at a map width of at least 200 km, the Tempestarium minimum; larger worlds keep their bits. Regression test a_small_rough_world_keeps_a_plausible_climate. The ERA5 attribution is now in the nod
+- **00:56** `9df7b6f` M5 verify conformance: Water Flow docs name the implicit friction (2 files)
+  - Handoff note: the measured numbers and figures before the friction fix are stale.
+- **00:55** `b460f5a` M5 verify conformance: xtask checks the climate crates (1 files)
+  - terrane-climate and terrane-nodes-climate were missing from must_be_wgpu_free and from the clippy.toml copy check (reported by N21a, N21b and N21c).
+- **00:55** `13b2a6d` M5 verify conformance: rule-6 child timeout can be raised by TERRANE_RULE6_TIMEOUT_S (3 files)
+  - The Climate node's rule-6 child replays about 33 model years (about 6 min), longer than the fixed CHILD_TIMEOUT of 300 s, so the file-write part of rule 6 could not finish (N21b unmet item). The default stays 300 s.
+- **00:54** `fe858d1` M5 verify conformance: Water Flow friction is implicit, with a structural rule-4 test (1 files)
+  - The friction step divided by 1 + dt g n^2 |u*| / h^(4/3) with the predicted velocity u*, which already holds dt g S. So the friction grew with the time step: on a coarse grid (steps of about 20 s) thin sheet flow was up to 27 times slower than Manning's velocity, and the deepest stream at S 64 was 0.06 m against 0.28 m at S 128. The step now solves v (1 + a |v|) = u* (Manning's velocity in the ste
+- **00:37** `5086359` M5 verify gpu: bench host work and CPU timing use the same thread count (2 files)
+  - terrane gpu bench gave the GPU kernels' host work (GpuCtx::cpu) a pool of all cores, while GP2's calibration timed the CPU node with the app's Auto count (cores - 1). For the GP7 and GP8 kernels most of the job is host work (droplets, level set-up, coarse sweep), so a kernel looked up to cores/(cores-1) faster than in the app and Auto after benchmark could choose it. The bench pool now uses Calibr
+- **00:36** `d98aecc` M5 verify security: live-link add-on refuses a bad port in the connection file (2 files)
+  - A port out of range or not all digits made socket.connect raise OverflowError, which escaped LinkError and broke the add-on's timer. local_tcp_address now checks the port; the tests add mapped, unspecified, link-local and bad-port addresses.
 - **00:06** `e5d7f3a` Guide 2 review: the Output warning says which Write to click (1 files)
   - Desert walk-through: Noise, Wind Sand, Palette Map, then the chip Add next: Output on Palette Map. The chip wires Color into the new Output, but Write stays Height, so the inspector shows "Output writes Height but nothing is connected there." and a beginner does not know the fix. When another input of the Output has a wire, the warning now ends "Below Write in the inspector, click Color." (the wor
 
 ### 2026-12-24
 
+- **23:50** `8228330` M5 verify conformance: name rows of HL23 and HL31 get their targets (1 files)
+  - The names test proposed_option_rows_have_a_target failed: the proposed rows 'Hydraulic Erosion droplet options (new)' and 'Live link to Blender (new)' had no OPTION_TARGETS entry.
 - **23:47** `b3a1d6d` Guide 2 review: the Node guide list uses the headings of the Nodes tab (1 files)
   - The Node guide grouped its list by pack id (AEOLIAN, BASIC, DATAMAPS, FORM3D) and its page caption read "basic · basic · basic.noise". A new user sees other words than in the Nodes tab, where the same nodes are under Landform, Erosion, Water, Wind and snow and so on. The list now groups the found nodes with the sidebar's library::groups (same headings, same order), and the caption is "<heading> · 
 - **23:43** `cb511f2` Guide 2 review: the Add next chips never cover another card (2 files)
   - In lesson 5 step 7 (Use a mask) the Slope card dropped below the Landform had its chip row over the Thermal Erosion card, on the spotlighted Area input: a drag to Area would have hit the chip Add next: Thermal Erosion and added a second Thermal Erosion. chip_anchor now takes the width of the row (chip_row_width) and the screen rects of the other cards: a place under or above the card where the row
+- **23:34** `b64c1ad` M5 GP7: GPU kernels of the erosion tile phase, snow and sand (23 files)
+  - Hydraulic Erosion and Cut Deepen run their Jacobi loops (incision, relaxation) on the GPU through a new additive tile-phase offload hook (node contract row 17); droplets stay on the CPU. Snow Cover and Wind Sand mirror the tile phase (B-spline copy, layered relaxation, slip faces, ripples). Rule 12 passes on lavapipe (quick and full tier); drainage outputs bit-equal; stream overlap 0.995+; volume 
 - **23:33** `0ac9cbd` Guide 2 verify: wire and view steps pass when the work is already done (3 files)
   - A step that waits for a wire (edge_added) or a view (node_viewed) needs a change after the step starts. A user who makes the next wire early (both Layer Stack wires in step 8), or views a node before the step asks, then waits on a step that can never pass, and Do it for me only adds a second wire. Every wire step of lessons 4 and 5 now has a skip_if with the same wires (and values), and so do View
 - **23:28** `60720e7` Guide 2 review: Wind Sand in the common chains (1 files)
@@ -225,6 +340,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - Lesson 4 (from-scratch) now combines Landform and Noise with a Layer Stack instead of Field Math: step 7 adds a Layer Stack, steps 8 and 9 drag both Height outputs into the one Layers input (one input can take many wires; each wire is one more layer), step 10 views the stack and names the blend mode of each layer (Add is the default). Later steps take Height from the Layer Stack. Still 24 steps, 1
 - **22:22** `7ef0a81` Gen kinds look 1: Uniform cross-fade join, mountains and steady land share on the map kinds (4 files)
   - Uniform's Best cut left streaks and smears in the border band; it is now a cross-fade. World map and Equirectangular had no mountains (Remap raw top at the full height) and a land share that moved with the seed (Equirectangular 25 to 49 %); they now have a raw top, a smaller period and recalibrated coasts. New tests for each defect and an ignored dump test for the look rounds.
+- **21:28** `e492054` M5 HL31: Live link to Blender (25 files)
+  - Watched-folder export (temp file and rename, manifest last), a local socket on 127.0.0.1 or a Unix socket with a per-session token (non-local addresses and wrong tokens refused), File > Live link to Blender..., and the Blender add-on in tools/blender-addon with its manual check.
 - **21:10** `17f9b5f` Gen kinds: names, guide, README and UI scripts (6 files)
   - docs/names.md: new row "Generate heightmap kinds (new)", proposed (owner approval): the six labels and ids (World map has the id world; the label is not World, which the app uses for the world settings), their captions, the node notes, the aspect note and the probe keys tiles and aspect_note; and the change of the approved Kind control to a grid of tiles. names.rs lists the row as app labels (no n
 - **20:56** `3221b3b` Gen kinds: kind grid in the Generate heightmap sheet (2 files)
@@ -233,35 +350,62 @@ What was built and when. This file is generated from the git history by `tools/d
   - Owner request: "add to the heightmap generator the next types: uniform, continent, archipelago, atoll, world, equirectangular" (design docs/dev/gen-kinds/design.md). GenKind gets Uniform, Continent, Archipelago, Atoll, World (label World map) and Equirectangular after Island; the five M4 kinds keep their places, ids, chains and values (old_kinds_are_bit_equal_to_m4 passes). Every chain uses existi
 - **20:19** `19d1841` Guide 2 lessons: checked in the app, text and spotlight fixes (4 files)
   - From walking both lessons in the app (tiers A and B, light and dark). Lesson 4: Sea and Write are segmented controls, so the steps say "click Custom level" and "click Color" and the spotlight is on Custom level; the sea step asks for about 300 m (the 3D view does not show Water Bodies yet); one instruction per sentence in the Noise, Field Math and Natural mode steps; the Palette Map step tells how
+- **20:17** `d1292ea` M5 HL26: Terrain Resynthesis node (quilting) (13 files)
+  - New shared kernel terrane_core::ops::quilt (Efros and Freeman 2001 image quilting with minimum-error cut; Smooth Joins: per-band harmonic membranes per patch and per strip, two-band joins) and the Global node form3d.terrain_resynthesis (Guerin et al. 2016): layout at S, copy of the fine source at every level and tile. Stable hashed pick, no continuation of a neighbour's source, correction pyramid 
+- **19:52** `cd27935` M5 GP8: GPU light bake and sun shadow (9 files)
+  - Sun Shadow as a per-sample march toward the sun over the max pyramid with the coarse seed; Light Bake (sky with bent normal on the GP5 horizon kernel, sun march, one or two bounces) with combined the exact sum of the passes. Rule 12 (full tier) and rule 3b pass on lavapipe within 4/255; wall shadow within 1 px.
+- **19:51** `807fa85` M5 N21c: handoff note re-check (1 files)
+  - Tests, clippy and rustfmt re-run at the current head; all pass.
 - **20:24** `929d842` Merge: Viewport: flat sea and lake surfaces (#19) (0 files)
   - Viewport: flat sea and lake surfaces
+- **19:21** `f061f6d` M5 N21b: Climate conformance in four groups of rules (2 files)
+  - The Climate conformance (about 500 model years) runs as four ignored tests, one per group of rules, so each fits in one process and they can run side by side. All rules pass except the file part of rule 6, which needs longer than the fixed 300 s child timeout of the harness (handoff note). Handoff note: results, template, known issues.
 - **18:57** `31124c8` Guide 2 lessons: Build a terrain from scratch and How nodes work (13 files)
   - Parts A and B of docs/dev/guide2/design.md. Two new lessons in Help > Tutorials: from-scratch (24 steps, about 15 min: File > New, Landform, Noise, Field Math, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map, Water Tint, two Outputs, the Water layer, save and build) and how-nodes-work (12 steps, about 10 min on Mountain Range: ports, kinds, viewing, one output to many inputs, masks, 
+- **18:47** `56eaa38` M5 HL23: handoff note test results (1 files)
+  - Conformance results at the most river rounds and for the default node.
+- **17:25** `8a4bf40` M5 HL23: Droplets with discharge and momentum maps (13 files)
+  - Hydraulic Erosion option Droplet flow (Independent default, old bits kept; Discharge and momentum): persistent discharge and momentum maps over batched Jacobi rounds, seeded by the solve's flow; river rounds capped at 5 by the 512 px halo bound; fixture, golden with measured bed width, docs, handoff.
 - **17:15** `8ead1de` Guide 2 guide: Node guide window, node pages, ? buttons and tips for every node (39 files)
   - Part D of docs/dev/guide2/design.md. Help > Node guide (was Node reference; action ids and pane unchanged) lists every registered node by pack, with the search of today, and shows one page per node: what it does, the nodes it comes after and goes before (from assets/guide/chains.json, each a link to that node's page with the ports and the reason), the tips of its docs page, its inputs and outputs 
 - **17:06** `8e30914` Guide 2 graph: Start here card, port tooltips, Add next chips, chains first on a wire drop (9 files)
   - New module hints.rs (Guide 2 design part C): the Start here card on an empty graph (Add Landform, Add Noise, Start the lesson; 44 pt buttons, AccessKit names, popover in the HitRegistry); port tooltips with the kind sentence, Optional / Takes one wire / Takes many wires, and Connect to: / Connect from: from the common chains table; Add next chips under a selected card whose first output has no wir
+- **16:59** `9a4a69e` M5 N21b: Island with climate, a mountain island with a ragged coast (5 files)
+  - The landform of the template gets irregularity, warp and detail at the scale of a 200 km world (the old round isle read as a flat disc). New thumbnail; full render in docs/dev/m5.
 - **16:38** `708711d` Viewport water verify: a low sea over a deep floor is one level, less job memory (3 files)
   - The test for sloping water compared the surfaces of two wet neighbours to a few f32 steps of the surface. The depth of a sea (level minus ground, in f32) has the f32 step of the depth, so a sea a few metres above zero over a floor some hundred metres deep had texels of sloping water, drawn at the mesh height plus the depth: the old bumps. The step is now that of the larger of the surface and the d
+- **14:25** `42dfdab` M5 N21c: ocean currents, sea temperature and tides (18 files)
+  - Port of the ocean part of the Tempestarium model as an option of the climate kernel: tide solver (M2, K1; S2, N2, O1 by ratios), tidal range, form factor, tidal mixing, deep currents, wind drift on an open-ocean ring, longshore current, storm surge, lakes (set-up, seiche), sea temperature transport, seasonal ocean means. Without the ocean the N21a bits stay. Agrees with the JS model on four cases 
 - **14:22** `b5bfb87` Viewport water verify: rivers stand on the terrain again far from the camera (7 files)
   - The flat-water fix drew all water at its surface height and cut it with the sampled terrain. Far from the camera the mesh and the sampled terrain are averages over a valley, higher than a narrow river on its floor, so the river did not show (far view: 23 water pixels instead of 186). A wet texel whose surface differs from a wet neighbour is now sloping water: it holds its depth, a second flag bit 
+- **14:04** `3aa7ac5` M5 HL30: handoff note test counts (1 files)
+- **14:02** `68dd181` M5 HL30: Water Flow node (virtual pipes) (10 files)
+  - New node water.water_flow: time-stepped shallow water at S with virtual pipes on a staggered grid (Mei et al. 2007, Bates et al. 2010 face depth, Stelling and Duinmeijer 2003 advection, Manning friction), rain, infiltration, sea and open edges. Volume kept to 1e-16 relative, dam break against Ritter, same bits at 1-7 threads, conformance quick and full tier pass. Docs, example, handoff note and fi
+- **13:26** `cdbf09b` M5 N21b: handoff note, conformance status (1 files)
+  - Record that the Climate conformance run did not finish.
 - **13:16** `2f3d4ca` Docs: sea-flat proof (before and after sheet, numbers) (20 files)
   - docs/dev/m4/sea-flat/: before-after.png (oblique views at exaggeration 1 and 3, coast close-ups, error maps, measured surface error), the single images, the golden comparisons and a README with the cause, the fix and the numbers.
 - **13:16** `4cc33af` Viewport goldens: re-bless water_persp and water_iso (flat water) (2 files)
   - Only coast pixels change (728 and 778 pixels): the coast is now cut by the true terrain. Compared before and after in docs/dev/m4/sea-flat/golden-v2_water_*.png.
 - **13:16** `9b5768b` Viewport: draw flat water bodies at one level (sea and lakes) (10 files)
   - The water image holds the surface height (ground plus depth, computed on the CPU at the depth's pixels) instead of the depth. Vertices take the surface height, so a sea or a flooded lake is flat at every LOD. A downsampled texel takes the mean surface of its wet pixels; dry texels take the surface of the nearest wet texel. The fragment depth is the surface minus the sampled terrain height, so the 
+- **13:16** `8efd566` M5 N21b: Climate and Weather State nodes (31 files)
+  - New pack climate (crate terrane-nodes-climate): Climate (one model year of the N21a kernel, seasonal or yearly rain, snow, temperature, wind, humidity, clouds, rain and snowfall masks, a colour map) and Weather State (one moment after two model days). Global with a fixed climate grid sampled by a cubic B-spline per world pixel, seam-free and thread-free. Height pass-through, 200 km notice, docs pa
 - **13:02** `717d14e` Guide 2 graph: graph hints pref and Help menu switch, common chains table (11 files)
   - Adds the pref ui.graph_hints (on by default, also for an old prefs file), the Help > Graph hints check item (action help.graph_hints), the common chains table assets/guide/chains.json with its reader terrane_app_core::guide::chains and the registry test, and the proposed names row "Guide 2 graph hints (new)".
-- **12:53** `5dedc37` Globe view: renderer (18 files)
-  - ViewRenderer::render_globe wraps the terrain onto a sphere (equirectangular planet map, R = W / 2 pi, relief Auto or manual): a CDLOD mesh domain for the globe (pixel-edge footprint, patch bounds, horizon culling, neighbours across the date line), globe.wgsl for the mapping, the seam and pole blend and the local-frame shading, a sea shell pass, a sun that follows the view and a globe camera with p
 - **12:33** `24fb456` Gen kinds: golden test of the five M4 kinds (1 files)
   - old_kinds_are_bit_equal_to_m4 hashes the starter document (graph, world, settings) and the 48 px CPU height of Hills, Mountains, Ridged range, Dunes and Island at seeds 1 and 22465. The hashes were recorded on the unchanged code of main 995faad.
-- **12:30** `8d1272b` Globe view: flat render hashes (4 files)
-  - Every golden render of the flat view is also checked bit for bit against a BLAKE3 hash (tests/golden/flat-hashes.txt) when the golden driver matches, so the Globe view work can show that the flat view does not change. TERRANE_BLESS_HASHES=1 records the hashes.
-- **12:11** `41f882e` Globe view: design (1 files)
 - **12:11** `cd0c786` Guide 2: design (1 files)
 - **12:09** `9d77a4e` Gen kinds: design (1 files)
+- **12:00** `1f8acc3` M5 HL29: Road Network node (11 files)
+  - New node route.road_network (Vector, context height): grows roads between towns in gravity order, skips links within the detour limit, A* with road reuse (Molinero and Hernando 2020; Galin et al. 2010, 2011). Example graph, docs, images, handoff.
+- **11:29** `9a2b55b` M5 HL27: Strata per block in Rock Layers (5 files)
+  - Rock Layers gets the option Per block: Voronoi blocks with their own hashed strata offset and tilt, hardness blended across block edges. Default bit-equal (hash test); volume and rule 4 tests in both modes; docs and image.
+- **11:19** `56ddb48` M5 N21a: climate kernel, port of the Tempestarium model (37 files)
+  - New crate terrane-climate: headless Rust port of the Tempestarium weather model (grid 100-400, 30-min steps, ERA5 tables by latitude, one-year run with four seasonal means). Seasonal means match the JS model within 2.8e-4 on 4 cases; same bits for 1, 2, 4 and 7 threads.
+- **10:49** `9d4b754` Docs: status report verify fixes (2 files)
+- **10:46** `c6860ad` Docs: status report, M4 closed (2 files)
+- **10:45** `2081c84` Docs: M4 closing PR #18 in plan, README and devlog (6 files)
 - **11:43** `995faad` Merge M4 Done: closing checks, names, plan (#18) (0 files)
   - M4 Done: closing checks, names, plan
 - **10:42** `fe2b2d6` Docs: status report 2026-12-24 (7 files)

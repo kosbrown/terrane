@@ -495,30 +495,7 @@ pub fn view_tab_ui_with(ui: &mut Ui, v: &mut ViewOptions, info: &LayersInfo) -> 
     }
     ui.add_space(8.0);
     controls::section_header(ui, "Sun");
-    ui.add(
-        SliderField::new("Sun azimuth", &mut v.sun_azimuth_deg, 0.0..=360.0)
-            .decimals(0)
-            .suffix("\u{b0}"),
-    );
-    ui.add(
-        SliderField::new("Sun elevation", &mut v.sun_elevation_deg, 1.0..=90.0)
-            .decimals(0)
-            .suffix("\u{b0}"),
-    );
-    ui.add(
-        SliderField::new(
-            "Softness",
-            &mut v.softness_deg,
-            SOFTNESS_RANGE.0..=SOFTNESS_RANGE.1,
-        )
-        .decimals(2)
-        .suffix("\u{b0}"),
-    );
-    controls::checkbox(ui, &mut v.shadows, "Shadows");
-    if v.globe_shown() {
-        caption(ui, SHADOWS_GLOBE_NOTE);
-    }
-    controls::checkbox(ui, &mut v.ao, "AO");
+    sun_ui(ui, v);
     ui.add_space(8.0);
     controls::section_header(ui, "Scene");
     ui.add(SliderField::new("Fog", &mut v.fog, 0.0..=1.0).decimals(2));
@@ -590,6 +567,53 @@ fn globe_ui(ui: &mut Ui, v: &mut ViewOptions, shown_relief: Option<f64>) {
         });
     });
     v.globe_relief = (!auto).then_some(relief);
+}
+
+/// The Sun section (the View tab and the Sun menu of the viewport toolbar): sun azimuth and
+/// elevation, softness, shadows and AO. Returns true when a value changed.
+pub fn sun_ui(ui: &mut Ui, v: &mut ViewOptions) -> bool {
+    let before = *v;
+    ui.add(
+        SliderField::new("Sun azimuth", &mut v.sun_azimuth_deg, 0.0..=360.0)
+            .decimals(0)
+            .suffix("\u{b0}"),
+    );
+    ui.add(
+        SliderField::new("Sun elevation", &mut v.sun_elevation_deg, 1.0..=90.0)
+            .decimals(0)
+            .suffix("\u{b0}"),
+    );
+    ui.add(
+        SliderField::new(
+            "Softness",
+            &mut v.softness_deg,
+            SOFTNESS_RANGE.0..=SOFTNESS_RANGE.1,
+        )
+        .decimals(2)
+        .suffix("\u{b0}"),
+    );
+    controls::checkbox(ui, &mut v.shadows, "Shadows");
+    if v.globe_shown() {
+        caption(ui, SHADOWS_GLOBE_NOTE);
+    }
+    controls::checkbox(ui, &mut v.ao, "AO");
+    *v = v.clamped();
+    *v != before
+}
+
+/// The display mode menu of the viewport toolbar: one item for each mode of
+/// [`DisplayMode::MENU`], the current mode checked. Returns true when the mode changed.
+pub fn display_mode_menu(ui: &mut Ui, v: &mut ViewOptions) -> bool {
+    let mut changed = false;
+    for m in DisplayMode::available_modes() {
+        let item =
+            terrane_ui_kit::widgets::popup_menu::MenuItem::new(m.label()).checked(v.mode == m);
+        if ui.add(item).clicked() && v.mode != m {
+            v.mode = m;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// A secondary caption under a layer switch.

@@ -217,7 +217,7 @@ pub fn coarse_on_lattice(coarse: &Field, fine_px: f64) -> Result<Cow<'_, Field>,
 const LATTICE_TOL: f64 = 1e-9;
 
 /// Channel 0 of a field (the field itself when it has one channel), as the node's `channel0`.
-fn channel0(f: &Field) -> Cow<'_, Field> {
+pub(crate) fn channel0(f: &Field) -> Cow<'_, Field> {
     if f.channels == 1 {
         return Cow::Borrowed(f);
     }
@@ -262,8 +262,8 @@ impl StepRanges {
     }
 }
 
-/// `v` as an i32 word if it lies inside `+-COORD_LIMIT`.
-fn coord(v: i64) -> Result<u32, GpuError> {
+/// `v` as an i32 word if it lies inside `+-COORD_LIMIT` (also used by GP8's kernels).
+pub(crate) fn coord(v: i64) -> Result<u32, GpuError> {
     if v.abs() >= COORD_LIMIT {
         return Err(GpuError::Unsupported);
     }
@@ -517,16 +517,16 @@ impl Uniforms {
     }
 }
 
-/// Everything the host prepares before the dispatches.
-struct Prepared {
-    table: Vec<u32>,
-    fine: LevelWords,
-    coarse: LevelWords,
-    base: Uniforms,
+/// Everything the host prepares before the dispatches (also used by GP8's light bake).
+pub(crate) struct Prepared {
+    pub(crate) table: Vec<u32>,
+    pub(crate) fine: LevelWords,
+    pub(crate) coarse: LevelWords,
+    pub(crate) base: Uniforms,
 }
 
 /// Builds the fine pyramid, the level words and the table (host work, in the evaluation pool).
-fn prepare(
+pub(crate) fn prepare(
     height: &Field,
     out: Region,
     coarse: Option<&CoarseHeights>,

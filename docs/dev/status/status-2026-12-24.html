@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Terrane status report, 2026-12-24 07:50 UTC</title>
+<title>Terrane status report, 2026-12-24 11:47 (10:47 UTC)</title>
 <style>
   /* Same approach as docs/dev/m4-report.html: tokens in :root, light values by prefers-color-scheme.
      Colours follow the Apple HIG semantic system colours (dark first, then light). */
@@ -97,8 +97,8 @@
 <div class="page">
 <header class="top">
   <h1>Terrane status report</h1>
-  <p class="sub">Status at 2026-12-24, 07:50 UTC. For the project owner.</p>
-  <p class="dim small">Sources: GitHub API of the public repository, the git log of branch <code>claude/m4-build</code> (HEAD <code>6f63989</code>), <code>docs/dev/m4-report.md</code>, the log of the CI run of the M4 closing job, and the UI script outputs. The text uses ASD-STE100 Simplified Technical English where possible.</p>
+  <p class="sub">Status at 2026-12-24, 11:47 Budapest time (10:47 UTC). M4 is closed. M5 has started. For the project owner.</p>
+  <p class="dim small">Sources: GitHub API of the public repository, the git log of <code>main</code> (merge <code>995faad</code>, PR #18) and of branch <code>claude/m5-build</code>, <code>docs/dev/m4-report.md</code>, the log of the final CI run of the M4 closing job, and the UI script outputs. All times are Budapest time (CET, UTC+1), with UTC in brackets. The text uses ASD-STE100 Simplified Technical English where possible.</p>
 </header>
 
 <nav class="sections" aria-label="Sections">
@@ -108,54 +108,54 @@
 <!-- 1 -->
 <section id="glance" aria-labelledby="h-glance">
   <h2 id="h-glance">1. At a glance</h2>
-  <p>M0 to M3 are done and merged. All M4 work is merged to <code>main</code> (PRs #9 to #17; the last merge is <code>312b0a6</code>, PR #17, 04:55 UTC). The M4 closing job runs now. M5 is ready. M5 does not start before the M4 closing PR merges. This follows your instruction "finish M4 before start m5".</p>
+  <p>M0 to M4 are done and merged. <strong>M4 is closed.</strong> PR #18 "M4 Done: closing checks, names, plan" merged at 11:43 (10:43 UTC), merge commit <code>995faad</code>. The final CI run is green. <strong>M5 started at 11:47 (10:47 UTC)</strong> on branch <code>claude/m5-build</code>, at your request.</p>
   <div class="cards" role="list">
     <div class="card" role="listitem"><span class="k">M0 to M3</span><span class="v">Done</span><span class="badge b-done">Done</span><span class="n">M0 #1 #2, M1 #3, M2 #4, M2.5 #5, M3 #7. Plan updates #6 #8.</span></div>
-    <div class="card" role="listitem"><span class="k">M4 features</span><span class="v">All merged</span><span class="badge b-done">Merged</span><span class="n">PRs #9 to #17. Your requests during M4 are in #10 to #17.</span></div>
-    <div class="card" role="listitem"><span class="k">M4 closing job</span><span class="v">Running</span><span class="badge b-run">Running</span><span class="n">8K scripts pass. CI runs. Then names, plan, docs, verify, PR.</span></div>
-    <div class="card" role="listitem"><span class="k">M5</span><span class="v">Ready, not started</span><span class="badge b-ready">Ready</span><span class="n">11 packages. Starts after the M4 closing PR merges.</span></div>
-    <div class="card" role="listitem"><span class="k">CI now</span><span class="v" id="ci-card">Tests running</span><span class="badge b-run">Not finished</span><span class="n" id="ci-card-n">Step "test Headless" runs. 96 test binaries ok, 1 failed (names test). Log read at 07:51 UTC. See section 5.</span></div>
+    <div class="card" role="listitem"><span class="k">M4</span><span class="v">Done</span><span class="badge b-done">Closed</span><span class="n">PRs #9 to #18. The closing PR #18 merged at 11:43 (10:43 UTC). Your requests during M4 are in #10 to #17.</span></div>
+    <div class="card" role="listitem"><span class="k">CI, final run</span><span class="v">Green</span><span class="badge b-done">0 failed</span><span class="n">3523 passed, 0 failed, 46 ignored in 211 test binaries. All 16 steps ok. See section 5.</span></div>
+    <div class="card" role="listitem"><span class="k">Names</span><span class="v">M4 approved</span><span class="badge b-done">Approved</span><span class="n"><code>names --strict</code> passes. The M5 names need your approval before the M5 merge.</span></div>
+    <div class="card" role="listitem"><span class="k">M5</span><span class="v">Running</span><span class="badge b-run">In progress</span><span class="n">Started 11:47 (10:47 UTC). 11 packages in 3 lanes on <code>claude/m5-build</code>.</span></div>
   </div>
 </section>
 
 <!-- 2 -->
 <section id="timeline" aria-labelledby="h-timeline">
   <h2 id="h-timeline">2. Milestone timeline and the M4 closing flow</h2>
-  <div class="legend" aria-hidden="true"><span class="badge b-done">Done</span><span class="badge b-run">Running</span><span class="badge b-ready">Ready, not started</span><span class="badge b-open">To do</span></div>
-  <p class="dim small">Each box has a text label for its state. The border style also shows the state: solid green is done, dashed orange is running, solid blue is ready, dotted grey is to do.</p>
+  <div class="legend" aria-hidden="true"><span class="badge b-done">Done</span><span class="badge b-run">Running</span></div>
+  <p class="dim small">Times in the flow are Budapest time: merge 11:43 (10:43 UTC), M5 start 11:47 (10:47 UTC). Each box has a text label for its state. The border style also shows the state: solid green is done, dashed orange is running.</p>
   <div class="diagram">
     <svg viewBox="0 0 1120 170" role="img" aria-labelledby="tl-t tl-d">
       <title id="tl-t">Milestone timeline</title>
-      <desc id="tl-d">Seven milestones from left to right. M0 done, merged 2026-12-19. M1 done, merged 2026-12-19. M2 done, merged 2026-12-20. M2.5 done, merged 2026-12-22. M3 done, merged 2026-12-23. M4 features merged, closing job running, 2026-12-23 to 24. M5 ready, not started.</desc>
+      <desc id="tl-d">Seven milestones from left to right. M0 done, merged 2026-12-19. M1 done, merged 2026-12-19. M2 done, merged 2026-12-20. M2.5 done, merged 2026-12-22. M3 done, merged 2026-12-23. M4 done, merged 2026-12-23 to 24 by PRs #9 to #18. M5 in progress, started 2026-12-24 at 11:47 (10:47 UTC).</desc>
       <line class="rail" x1="40" y1="40" x2="1080" y2="40"/>
       <g transform="translate(20,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M0</text><text x="16" y="48" class="t2">Engine, contract</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#1 #2</text></g>
       <g transform="translate(176,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M1</text><text x="16" y="48" class="t2">App shell</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#3</text></g>
       <g transform="translate(332,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M2</text><text x="16" y="48" class="t2">Node packs</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#4</text></g>
       <g transform="translate(488,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M2.5</text><text x="16" y="48" class="t2">Refinements</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#5</text></g>
       <g transform="translate(644,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M3</text><text x="16" y="48" class="t2">Build, render</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#7</text></g>
-      <g transform="translate(800,64)"><rect class="n-run" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--orange)"/><text x="16" y="28" font-weight="700">M4</text><text x="16" y="48" class="t2">Merged #9-#17</text><text x="16" y="72" font-weight="600">&#9684; Closing</text></g>
-      <g transform="translate(956,64)"><rect class="n-ready" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="none" stroke="var(--blue)" stroke-width="2"/><text x="16" y="28" font-weight="700">M5</text><text x="16" y="48" class="t2">End phase</text><text x="16" y="72" font-weight="600">&#9675; Ready</text></g>
+      <g transform="translate(800,64)"><rect class="n-done" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--green)"/><text x="16" y="28" font-weight="700">M4</text><text x="16" y="48" class="t2">Proof, delivery</text><text x="16" y="72" font-weight="600">&#10003; Done</text><text x="80" y="72" class="t2">#9-#18</text></g>
+      <g transform="translate(956,64)"><rect class="n-run" width="136" height="88" rx="12"/><circle cx="68" cy="-24" r="8" fill="var(--orange)"/><text x="16" y="28" font-weight="700">M5</text><text x="16" y="48" class="t2">End phase</text><text x="16" y="72" font-weight="600">&#9684; In progress</text></g>
     </svg>
   </div>
-  <h3>M4 closing job</h3>
+  <h3>M4 closing job: all steps done</h3>
   <div class="diagram">
     <svg viewBox="0 0 1120 120" role="img" aria-labelledby="fl-t fl-d">
       <title id="fl-t">Flow of the M4 closing job</title>
-      <desc id="fl-d">Seven steps in sequence: 8K scripts, done; CI, running; names, plan and docs, to do; verify, to do; PR, to do; merge, to do; M5 start, to do.</desc>
+      <desc id="fl-d">Seven steps in sequence, all done: 8K scripts; CI, green; names, plan and docs; verify, no defects; PR #18; merge at 11:43 (10:43 UTC); M5 start at 11:47 (10:47 UTC).</desc>
       <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>
       <g transform="translate(8,24)"><rect class="n-done" width="136" height="72" rx="12"/><text x="12" y="30" font-weight="600">8K scripts</text><text x="12" y="54">&#10003; Done</text></g>
       <path class="edge" d="M146,60 H166" marker-end="url(#arr)"/>
-      <g transform="translate(168,24)"><rect class="n-run" width="136" height="72" rx="12"/><text x="12" y="30" font-weight="600">CI</text><text x="12" y="54">&#9684; Running</text></g>
+      <g transform="translate(168,24)"><rect class="n-done" width="136" height="72" rx="12"/><text x="12" y="30" font-weight="600">CI</text><text x="12" y="54">&#10003; Green</text></g>
       <path class="edge" d="M306,60 H326" marker-end="url(#arr)"/>
-      <g transform="translate(328,24)"><rect class="n-todo" width="152" height="72" rx="12"/><text x="12" y="30" font-weight="600">Names, plan, docs</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <g transform="translate(328,24)"><rect class="n-done" width="152" height="72" rx="12"/><text x="12" y="30" font-weight="600">Names, plan, docs</text><text x="12" y="54">&#10003; Done</text></g>
       <path class="edge" d="M482,60 H502" marker-end="url(#arr)"/>
-      <g transform="translate(504,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Verify</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <g transform="translate(504,24)"><rect class="n-done" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Verify</text><text x="12" y="54">&#10003; No defects</text></g>
       <path class="edge" d="M626,60 H646" marker-end="url(#arr)"/>
-      <g transform="translate(648,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">PR</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <g transform="translate(648,24)"><rect class="n-done" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">PR #18</text><text x="12" y="54">&#10003; Done</text></g>
       <path class="edge" d="M770,60 H790" marker-end="url(#arr)"/>
-      <g transform="translate(792,24)"><rect class="n-todo" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Merge</text><text x="12" y="54" class="t2">&#8226; To do</text></g>
+      <g transform="translate(792,24)"><rect class="n-done" width="120" height="72" rx="12"/><text x="12" y="30" font-weight="600">Merge</text><text x="12" y="54">&#10003; 11:43</text></g>
       <path class="edge" d="M914,60 H934" marker-end="url(#arr)"/>
-      <g transform="translate(936,24)"><rect class="n-ready" width="168" height="72" rx="12"/><text x="12" y="30" font-weight="600">M5 start</text><text x="12" y="54" class="t2">After the merge</text></g>
+      <g transform="translate(936,24)"><rect class="n-done" width="168" height="72" rx="12"/><text x="12" y="30" font-weight="600">M5 start</text><text x="12" y="54">&#10003; Started 11:47</text></g>
     </svg>
   </div>
 </section>
@@ -163,27 +163,28 @@
 <!-- 3 -->
 <section id="prs" aria-labelledby="h-prs">
   <h2 id="h-prs">3. Merged pull requests</h2>
-  <p>From the GitHub API (closed PRs of the public repository). All 17 PRs are merged into <code>main</code>. No PR is open now.</p>
+  <p>From the GitHub API (closed PRs of the public repository). All 18 PRs are merged into <code>main</code>. No PR is open now. Times are Budapest time (CET), with UTC in brackets.</p>
   <div class="wrap"><table>
-    <thead><tr><th scope="col">PR</th><th scope="col">Title</th><th scope="col">Merged (UTC)</th><th scope="col">Milestone</th></tr></thead>
+    <thead><tr><th scope="col">PR</th><th scope="col">Title</th><th scope="col">Merged (Budapest, UTC)</th><th scope="col">Milestone</th></tr></thead>
     <tbody>
-      <tr><td class="num">#17</td><td>M4 part 8: Generate heightmap review fixes</td><td class="num">2026-12-24 04:55</td><td>M4</td></tr>
-      <tr><td class="num">#16</td><td>M4 part 7: tutorial and Import heightmap proof sheet and video</td><td class="num">2026-12-24 04:20</td><td>M4</td></tr>
-      <tr><td class="num">#15</td><td>M4 part 6: M4 report, tutorial review fixes</td><td class="num">2026-12-24 03:46</td><td>M4</td></tr>
-      <tr><td class="num">#14</td><td>M4 part 5: contour casing, guided tutorial, M4 final fixes</td><td class="num">2026-12-24 03:11</td><td>M4</td></tr>
-      <tr><td class="num">#13</td><td>M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks</td><td class="num">2026-12-24 00:11</td><td>M4</td></tr>
-      <tr><td class="num">#12</td><td>M4 viewport layers: proof sheet and README</td><td class="num">2026-12-23 21:12</td><td>M4</td></tr>
-      <tr><td class="num">#11</td><td>M4 part 3: neutral grey base mesh, viewport layers review fixes</td><td class="num">2026-12-23 21:11</td><td>M4</td></tr>
-      <tr><td class="num">#10</td><td>M4 part 2: template open fix, colour on the 3D view, verification fixes</td><td class="num">2026-12-23 20:04</td><td>M4</td></tr>
-      <tr><td class="num">#9</td><td>M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)</td><td class="num">2026-12-23 16:16</td><td>M4</td></tr>
-      <tr><td class="num">#8</td><td>Plan update: M3 merged, M4 active</td><td class="num">2026-12-23 09:52</td><td>Plan</td></tr>
-      <tr><td class="num">#7</td><td>M3: Build, render, polish</td><td class="num">2026-12-23 09:47</td><td>M3</td></tr>
-      <tr><td class="num">#6</td><td>Plan: M2.5 is built and merged; M3 is active</td><td class="num">2026-12-22 07:55</td><td>Plan</td></tr>
-      <tr><td class="num">#5</td><td>M2.5 Refinements: review ideas, app fixes, Topographic mode, clean code</td><td class="num">2026-12-22 05:46</td><td>M2.5</td></tr>
-      <tr><td class="num">#4</td><td>M2: node packs (74 nodes in 19 packs), viewport V2/A8, colour library, first GPU kernels</td><td class="num">2026-12-20 04:28</td><td>M2</td></tr>
-      <tr><td class="num">#3</td><td>M1: app shell (UI kit, panels, viewport, light kernels, GPU robustness)</td><td class="num">2026-12-19 05:30</td><td>M1</td></tr>
-      <tr><td class="num">#2</td><td>Close M0: ThreadSanitizer, faster noise, parallel resampling, CLI mask sets</td><td class="num">2026-12-19 05:24</td><td>M0</td></tr>
-      <tr><td class="num">#1</td><td>Terrane plan, M0 foundation and README</td><td class="num">2026-12-18 21:22</td><td>M0</td></tr>
+      <tr><td class="num">#18</td><td>M4 Done: closing checks, names, plan</td><td class="num">2026-12-24 11:43 (10:43 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#17</td><td>M4 part 8: Generate heightmap review fixes</td><td class="num">2026-12-24 05:55 (04:55 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#16</td><td>M4 part 7: tutorial and Import heightmap proof sheet and video</td><td class="num">2026-12-24 05:20 (04:20 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#15</td><td>M4 part 6: M4 report, tutorial review fixes</td><td class="num">2026-12-24 04:46 (03:46 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#14</td><td>M4 part 5: contour casing, guided tutorial, M4 final fixes</td><td class="num">2026-12-24 04:11 (03:11 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#13</td><td>M4 part 4: no skirt walls under the terrain mesh, devlog, M4 final checks</td><td class="num">2026-12-24 01:11 (00:11 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#12</td><td>M4 viewport layers: proof sheet and README</td><td class="num">2026-12-23 22:12 (21:12 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#11</td><td>M4 part 3: neutral grey base mesh, viewport layers review fixes</td><td class="num">2026-12-23 22:11 (21:11 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#10</td><td>M4 part 2: template open fix, colour on the 3D view, verification fixes</td><td class="num">2026-12-23 21:04 (20:04 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#9</td><td>M4: Proof and delivery (10 packages, real-GPU fixes, Build tab fix)</td><td class="num">2026-12-23 17:16 (16:16 UTC)</td><td>M4</td></tr>
+      <tr><td class="num">#8</td><td>Plan update: M3 merged, M4 active</td><td class="num">2026-12-23 10:52 (09:52 UTC)</td><td>Plan</td></tr>
+      <tr><td class="num">#7</td><td>M3: Build, render, polish</td><td class="num">2026-12-23 10:47 (09:47 UTC)</td><td>M3</td></tr>
+      <tr><td class="num">#6</td><td>Plan: M2.5 is built and merged; M3 is active</td><td class="num">2026-12-22 08:55 (07:55 UTC)</td><td>Plan</td></tr>
+      <tr><td class="num">#5</td><td>M2.5 Refinements: review ideas, app fixes, Topographic mode, clean code</td><td class="num">2026-12-22 06:46 (05:46 UTC)</td><td>M2.5</td></tr>
+      <tr><td class="num">#4</td><td>M2: node packs (74 nodes in 19 packs), viewport V2/A8, colour library, first GPU kernels</td><td class="num">2026-12-20 05:28 (04:28 UTC)</td><td>M2</td></tr>
+      <tr><td class="num">#3</td><td>M1: app shell (UI kit, panels, viewport, light kernels, GPU robustness)</td><td class="num">2026-12-19 06:30 (05:30 UTC)</td><td>M1</td></tr>
+      <tr><td class="num">#2</td><td>Close M0: ThreadSanitizer, faster noise, parallel resampling, CLI mask sets</td><td class="num">2026-12-19 06:24 (05:24 UTC)</td><td>M0</td></tr>
+      <tr><td class="num">#1</td><td>Terrane plan, M0 foundation and README</td><td class="num">2026-12-18 22:22 (21:22 UTC)</td><td>M0</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -204,16 +205,17 @@
       <tr><td>A Generate heightmap button when no heightmap is imported</td><td><span class="badge b-done">Done</span><br><span class="small dim">File &gt; Generate heightmap... and a button in the empty Import section. Kinds: Hills, Mountains, Ridged range, Dunes, Island.</span></td><td>#13 (<code>400f795</code>), review fixes #17 (<code>c3a33ad</code>)</td><td><a href="../m4/guide/generate-sheet-light.png"><img class="thumb" src="../m4/guide/generate-sheet-light.png" alt="Generate heightmap sheet, light theme" loading="lazy"></a></td></tr>
       <tr><td>A grey base mesh</td><td><span class="badge b-done">Done</span><br><span class="small dim">With the Color layer off, the terrain is neutral grey, not tan.</span></td><td>#11 (<code>1651a12</code>, <code>78dcb43</code>)</td><td><a href="../m4/grey-base/before-after.png"><img class="thumb" src="../m4/grey-base/before-after.png" alt="Before tan, after neutral grey" loading="lazy"></a></td></tr>
       <tr><td>A public repository, and keep the licence</td><td><span class="badge b-done">Done</span><br><span class="small dim">The GitHub API gives visibility "public". The <code>LICENSE</code> file stays as it is ("All rights reserved").</span></td><td><code>LICENSE</code> from #9 (<code>262ed30</code>)</td><td class="dim small">No screenshot. This is not a visual feature.</td></tr>
-      <tr><td>A devlog</td><td><span class="badge b-done">Done</span><br><span class="small dim"><a href="../DEVLOG.html">DEVLOG.html</a> and <a href="../DEVLOG.md">DEVLOG.md</a>. The "Devlog: events" commits add new entries.</span></td><td>#13 (<code>33ccff0</code>), entries up to <code>6f63989</code></td><td class="dim small">No screenshot. Open the devlog page.</td></tr>
+      <tr><td>A devlog</td><td><span class="badge b-done">Done</span><br><span class="small dim"><a href="../DEVLOG.html">DEVLOG.html</a> and <a href="../DEVLOG.md">DEVLOG.md</a>. The "Devlog: events" commits add new entries.</span></td><td>#13 (<code>33ccff0</code>); the PR #18 entry is in <code>2081c84</code> on <code>claude/m5-build</code></td><td class="dim small">No screenshot. Open the devlog page.</td></tr>
     </tbody>
   </table></div>
 </section>
 
-<!-- 6 (closing job before quality, so the live state is high on the page) -->
+<!-- 6 (closing job before quality) -->
 <section id="closing" aria-labelledby="h-closing">
-  <h2 id="h-closing">5. Live M4 closing job</h2>
+  <h2 id="h-closing">5. M4 closing job: done</h2>
+  <p>All steps of the closing job are done. PR #18 merged at 11:43 (10:43 UTC). It contains four commits: <code>acbdac2</code> (names test fix: the last two M4 fix rows get an option target and the status approved), <code>56aea04</code> (plan, README, M4 report and devlog say M4 Done), <code>aec483b</code> (devlog) and <code>fe2b2d6</code> (status report). A verifier found no defects.</p>
   <h3>8K UI scripts: all pass</h3>
-  <p>The M4 report could not run the three big scripts (a stale process held the shared lock). The closing job ran them now. Result: <strong>all 3 scripts pass in tier A and tier B.</strong></p>
+  <p>The M4 report could not run the three big scripts (a stale process held the shared lock). The closing job ran them. Result: <strong>all 3 scripts pass in tier A and tier B.</strong></p>
   <div class="wrap"><table>
     <thead><tr><th scope="col">Script</th><th scope="col">Tier A (offscreen)</th><th scope="col">Tier B (real window, Xvfb)</th></tr></thead>
     <tbody>
@@ -224,36 +226,40 @@
   </table></div>
   <p class="dim small">Machine 15 GB RAM. No memory kills. No panics. The tier B screenshots of <code>viewport_8k</code> are in section 7: first tiles (Tiles 1 of 16), half (Tiles 8 of 16), full 8K (8192 px, Ready).</p>
 
-  <h3>CI run (<code>cargo xtask ci</code>, quick tier, 44 workspace crates)</h3>
-  <div class="callout"><p><strong>The CI run is not finished.</strong> This section shows the state of its log at the time of this report. Do not read it as a final result.</p></div>
+  <h3>Final CI run (<code>cargo xtask ci --all</code>, quick tier, on <code>acbdac2</code>)</h3>
+  <div class="callout info"><p><strong>CI is green.</strong> This is the second full quick-tier run on <code>acbdac2</code>. It took 9408 s (2 h 37 min) and ended with exit code 0. All 16 steps are ok.</p></div>
   <div class="wrap"><table>
-    <thead><tr><th scope="col">Step</th><th scope="col">State</th></tr></thead>
+    <thead><tr><th scope="col">Test group</th><th scope="col">Test binaries</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Ignored</th></tr></thead>
     <tbody>
-      <tr><td>fmt</td><td><span class="badge b-done">ok</span> 3.7 s</td></tr>
-      <tr><td>names (deny-list)</td><td><span class="badge b-done">ok</span> 2.5 s</td></tr>
-      <tr><td>clippy config copies</td><td><span class="badge b-done">ok</span> 0.0 s</td></tr>
-      <tr><td>one wgpu (wgpu 30.0.2)</td><td><span class="badge b-done">ok</span> 0.5 s</td></tr>
-      <tr><td>no wgpu in core, light, gpu-kernels, color, packs, cli</td><td><span class="badge b-done">ok</span> 4.2 s</td></tr>
-      <tr><td>clippy Headless</td><td><span class="badge b-done">ok</span> 115.2 s</td></tr>
-      <tr><td>test Headless (last step in the log)</td><td><span class="badge b-run">Running</span> <span id="ci-bins">96</span> test binaries with "test result: ok" (<span id="ci-pass">2229</span> tests passed, <span id="ci-ign">39</span> ignored). 1 binary failed. Now in <code>terrane-pack-water</code> (conformance tests ran for more than 60 s). The log has no new line since 07:43 UTC; read again at 07:51 UTC, last test binary still <code>tests/nodes.rs</code> of <code>terrane-pack-water</code>.</td></tr>
-      <tr><td>Later steps (app tests, GPU tests, CLI, examples smoke)</td><td><span class="badge b-open">Not started</span></td></tr>
+      <tr><td>Headless</td><td class="num">179</td><td class="num">2988</td><td class="num">0</td><td class="num">41</td></tr>
+      <tr><td>App</td><td class="num">8</td><td class="num">175</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>Gpu</td><td class="num">22</td><td class="num">348</td><td class="num">0</td><td class="num">5</td></tr>
+      <tr><td>Trial GPU kernels</td><td class="num">1</td><td class="num">2</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>CLI</td><td class="num">1</td><td class="num">10</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td><strong>Total</strong></td><td class="num"><strong>211</strong></td><td class="num"><strong>3523</strong></td><td class="num"><strong>0</strong></td><td class="num"><strong>46</strong></td></tr>
     </tbody>
   </table></div>
-  <h3>Failed test</h3>
+  <ul>
+    <li>Examples smoke: 96 nodes, 0 failed.</li>
+    <li>Names check <code>names --strict</code>: ok.</li>
+    <li>Format check (<code>fmt</code>): clean.</li>
+  </ul>
+  <h3>What was fixed</h3>
   <div class="wrap"><table>
-    <thead><tr><th scope="col">Test</th><th scope="col">Message</th><th scope="col">Comment</th></tr></thead>
+    <thead><tr><th scope="col">Run</th><th scope="col">Problem</th><th scope="col">Fix</th></tr></thead>
     <tbody>
-      <tr><td><code>terrane-nodes</code> <code>tests/names.rs</code> <code>proposed_option_rows_have_a_target</code></td><td>proposed option rows "Generate heightmap, review fixes (new)" and "Tutorial review fixes (new)": add it to <code>OPTION_TARGETS</code></td><td>The working tree has an uncommitted change to <code>crates/terrane-nodes/tests/names.rs</code> that adds these two rows (and a change to <code>docs/names.md</code>). This belongs to the "names, plan, docs" step. The test must pass again after that step.</td></tr>
+      <tr><td>Earlier run</td><td>The run stopped because the disk was full.</td><td><span class="badge b-done">Fixed</span> Disk space was made free. The run was started again.</td></tr>
+      <tr><td>First full run</td><td>1 real failure: <code>terrane-nodes</code> <code>tests/names.rs</code> <code>proposed_option_rows_have_a_target</code>. The rows "Generate heightmap, review fixes (new)" and "Tutorial review fixes (new)" had no target in <code>OPTION_TARGETS</code>.</td><td><span class="badge b-done">Fixed</span> <code>acbdac2</code> gives the two rows an option target and sets their status to approved. The second full run passes.</td></tr>
     </tbody>
   </table></div>
 </section>
 
 <!-- 7 -->
 <section id="quality" aria-labelledby="h-quality">
-  <h2 id="h-quality">6. Quality numbers at the M4 report</h2>
-  <p>From <code>docs/dev/m4-report.md</code> (check of 2026-12-23/24). I checked each number in that file.</p>
+  <h2 id="h-quality">6. Quality numbers</h2>
+  <p>The first card is the final CI run of the closing job (section 5). The other cards come from <code>docs/dev/m4-report.md</code> (check of 2026-12-23/24). I checked each number in that file.</p>
   <div class="cards" role="list">
-    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">CI, quick tier</span><span class="v">3489 passed</span><span class="n">9 failed, 46 ignored. 6 are timing bounds under load (rules 5 and 11) that pass alone. 3 came from uncommitted work at that time.</span></div>
+    <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">CI, final run</span><span class="v">3523 passed</span><span class="n">0 failed, 46 ignored. At the M4 report: 3489 passed, 9 failed (6 timing bounds under load, 3 from uncommitted work at that time).</span></div>
     <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">UI scripts</span><span class="v">96 / 96</span><span class="n">48 scripts in tiers A and B. The Q3 end-to-end suite passed twice in a row.</span></div>
     <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">Package test</span><span class="v">8 / 8</span><span class="n"><code>cargo xtask package</code> and <code>packaging/test-clean.sh</code>, after a fix of the smoke script.</span></div>
     <div class="card" role="listitem" style="background: var(--card-2)"><span class="k">Nodes</span><span class="v">96 in 20 packs</span><span class="n">M4 adds no node type.</span></div>
@@ -278,7 +284,7 @@
     <figure class="wide"><a href="../m4/grey-base/before-after.png"><img src="../m4/grey-base/before-after.png" alt="Grey base mesh goldens: before tan, after neutral grey, and the difference" loading="lazy"></a><figcaption><b>Neutral grey base mesh</b>Before: brown-tan. After: neutral grey. Right: the difference, times 15. Maximum change 13 to 20 of 255.</figcaption></figure>
   </div>
   <h3 id="shots-8k">8K run of the M4 closing job (tier B)</h3>
-  <p class="dim small">Script <code>viewport_8k</code>, Preview 8192, tier B. The files have the time 03:46 to 03:47 UTC. They are the newest 8K screenshots on the machine. Copies are in <code>docs/dev/status/img/</code>.</p>
+  <p class="dim small">Script <code>viewport_8k</code>, Preview 8192, tier B. The files have the time 04:46 to 04:47 (03:46 to 03:47 UTC). They are the newest 8K screenshots on the machine. Copies are in <code>docs/dev/status/img/</code>.</p>
   <div class="gallery">
     <figure><a href="img/first_tiles.png"><img src="img/first_tiles.png" alt="8K preview computing, Tiles 1 of 16" loading="lazy"></a><figcaption><b>First tiles</b>Header: "Computing...", "Tiles 1 of 16". The 4096 px rung shows while the 8K tiles arrive.</figcaption></figure>
     <figure><a href="img/half_tiles.png"><img src="img/half_tiles.png" alt="8K preview computing, Tiles 8 of 16" loading="lazy"></a><figcaption><b>Half of the tiles</b>Header: "Tiles 8 of 16". The app stays responsive.</figcaption></figure>
@@ -300,23 +306,29 @@
       <tr><td>Layer Stack's inspector lists Coverage 1 to 8 outputs for a stack of three layers.</td><td>N08, inspector</td><td>m4-report 13</td></tr>
       <tr><td>Route Grade's Assist route puts the result into a new Path node that is not wired.</td><td>N04, app-core</td><td>m4-report 13</td></tr>
       <tr><td>Glacial Valley preview is +18.3 % slower with the Color layer on (Canyon -2.4 %, Island and Coast +0.5 %).</td><td>Viewport layers</td><td><code>docs/dev/handoff/M4-viewport-layers-engine.md</code>, DEVLOG</td></tr>
-      <tr><td>Dots on the underside of the mesh.</td><td>Viewport</td><td class="dim">Not verified: I found no written record (see section 11).</td></tr>
+      <tr><td>Dots on the underside of the mesh.</td><td>Viewport</td><td class="dim">Not verified: I found no written record (see section 11). Kept open until someone checks it.</td></tr>
       <tr><td>HL24: 11 MB of example pictures in the repository. CI does not re-render them.</td><td>HL24</td><td>m4-report 13</td></tr>
     </tbody>
   </table></div>
   <h3>Actions for you</h3>
   <ol>
-    <li><strong>Approve the M5 names before the M5 merge.</strong> The M5 job lists every proposed name row in its report.</li>
+    <li><strong>Approve the M5 names before the M5 merge.</strong> The M5 job lists every proposed name row in its report. The M4 names are all approved.</li>
     <li><strong>Test the app window on your own GPU machine.</strong> This is still open. The M4 report lists "a test of the tar.gz on a real desktop (Wayland, Fedora, Debian) and with a real GPU" for you (D1).</li>
     <li><strong>Import a USD scene by hand</strong> into Blender or usdview. The steps are in <code>docs/nodes/basic.md</code>. <code>usdcat</code> is not installed on this machine (HL25).</li>
+    <li><strong>Check the Tempestarium files in Tempestarium itself</strong> (X1, from the M4 report).</li>
   </ol>
-  <p class="dim small">The M4 report also lists for you: a check of the Tempestarium files in Tempestarium itself (X1).</p>
+  <h3>Resolved since the last report</h3>
+  <ul>
+    <li>CI: the final run is green (section 5). The names test failure is fixed in <code>acbdac2</code>.</li>
+    <li>All M4 names are approved. <code>names --strict</code> passes.</li>
+    <li>The M4 closing PR #18 merged at 11:43 (10:43 UTC). Plan, README and devlog list PR #18 (commit <code>2081c84</code> on <code>claude/m5-build</code>, not yet on <code>main</code>).</li>
+  </ul>
 </section>
 
 <!-- 9 -->
 <section id="m5" aria-labelledby="h-m5">
   <h2 id="h-m5">9. M5 plan: "End phase: climate pack and GPU second set"</h2>
-  <p>11 packages. The M5 build job starts them in dependency order. It does not start before the M4 closing PR merges. Titles and dependencies from <code>docs/plan.json</code> (<code>dependsOn</code>). The table shows only dependencies on other M5 packages; the other dependencies are packages of earlier milestones.</p>
+  <p><span class="badge b-run">In progress</span> M5 started at 11:47 (10:47 UTC) on branch <code>claude/m5-build</code>. 11 packages in 3 lanes. The M5 build job starts them in dependency order. This report does not show the state of each package; the M5 report will give it. Titles and dependencies from <code>docs/plan.json</code> (<code>dependsOn</code>). The table shows only dependencies on other M5 packages; the other dependencies are packages of earlier milestones.</p>
   <div class="wrap"><table>
     <thead><tr><th scope="col">Package</th><th scope="col">Title</th><th scope="col">Needs first (M5 packages)</th></tr></thead>
     <tbody>
@@ -336,7 +348,7 @@
   <div class="diagram">
     <svg viewBox="0 0 1120 330" role="img" aria-labelledby="m5-t m5-d">
       <title id="m5-t">M5 package dependencies</title>
-      <desc id="m5-d">All 11 packages are ready, not started. N21b and N21c need N21a. GP7 needs N21b. HL23, HL26, HL27, HL29, HL30, HL31 and GP8 have no M5 dependency.</desc>
+      <desc id="m5-d">The 11 packages of the running M5 job. This diagram does not show the state of each package. N21b and N21c need N21a. GP7 needs N21b. HL23, HL26, HL27, HL29, HL30, HL31 and GP8 have no M5 dependency.</desc>
       <defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>
       <text x="16" y="24" class="t2">Climate and GPU</text>
       <g transform="translate(16,40)"><rect class="n-ready" width="160" height="56" rx="12"/><text x="12" y="24" font-weight="700">N21a</text><text x="12" y="44" class="t2">Climate kernel</text></g>
@@ -354,7 +366,7 @@
       <g transform="translate(736,168)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL29</text><text x="64" y="30" class="t2">Road Network</text></g>
       <g transform="translate(920,168)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL30</text><text x="64" y="30" class="t2">Water Flow</text></g>
       <g transform="translate(736,232)"><rect class="n-ready" width="168" height="48" rx="12"/><text x="12" y="30" font-weight="700">HL31</text><text x="64" y="30" class="t2">Blender link</text></g>
-      <text x="16" y="270" class="t2">All boxes: &#9675; Ready, not started.</text>
+      <text x="16" y="270" class="t2">Blue boxes: packages of the running M5 job. The state of each package is not shown.</text>
       <text x="16" y="290" class="t2">Arrow: the package at the arrow head needs the other first.</text>
     </svg>
   </div>
@@ -365,28 +377,28 @@
   <h2 id="h-machine">10. Machine</h2>
   <div class="wrap"><table>
     <tbody>
-      <tr><th scope="row">Disk <code>/</code></th><td>252 GB size, 55 GB used, 15 GB free (df shows 80 % use)</td></tr>
-      <tr><th scope="row">Load (1, 5, 15 min)</th><td class="num">0.67, 2.28, 2.15 (up 22 h)</td></tr>
+      <tr><th scope="row">Disk <code>/</code></th><td>252 GB size, 33 GB used, 37 GB free (df shows 48 % use)</td></tr>
+      <tr><th scope="row">Load (1, 5, 15 min)</th><td class="num">0.77, 0.72, 1.30 (up 1 day 1 h)</td></tr>
       <tr><th scope="row">Hardware</th><td>4 cores, 15 GB RAM, no GPU. Software Vulkan (lavapipe, llvmpipe). From the M4 report.</td></tr>
     </tbody>
   </table></div>
-  <p class="dim small">Values read at 07:48 UTC with <code>df -h /</code> and <code>uptime</code>. Used plus free is less than the size; the report gives the df values as they are. 15 GB free is a low margin for large builds.</p>
+  <p class="dim small">Values read at 11:45 (10:45 UTC) with <code>df -h /</code> and <code>uptime</code>, just before the M5 build started. Used plus free is less than the size; the report gives the df values as they are. The M5 build uses disk; an earlier CI run stopped on a full disk.</p>
 </section>
 
 <!-- 11 -->
 <section id="notverified" aria-labelledby="h-nv">
   <h2 id="h-nv">11. What I could not verify</h2>
   <ul>
-    <li><strong>CI final result.</strong> The run is not finished. The numbers in section 5 are a snapshot of its log.</li>
-    <li><strong>Time of the 8K screenshots.</strong> The newest 8K screenshots on the machine have the time 03:46 to 03:47 UTC (tier B: 03:46:58 to 03:47:25), not 05:00 to 05:30 UTC. I found no newer <code>full_8k.png</code>. The 8K results table comes from the result summary of the closing job, not from my own run.</li>
+    <li><strong>M5 package states.</strong> M5 started at 11:47 (10:47 UTC). This report does not give the state of each package or which lane runs it.</li>
+    <li><strong>Time of the 8K screenshots.</strong> The newest 8K screenshots on the machine have the time 04:46 to 04:47 (03:46 to 03:47 UTC). Tier B: 04:46:58 to 04:47:25 (03:46:58 to 03:47:25 UTC). They are not from 06:00 to 06:30 (05:00 to 05:30 UTC). I found no newer <code>full_8k.png</code>. The 8K results table comes from the result summary of the closing job, not from my own run.</li>
     <li><strong>"Underside dots".</strong> I found no record of this issue in the M4 report, the handoff notes or the devlog.</li>
     <li><strong>Glacial Valley +18 %.</strong> This number is not in section 13 of the M4 report. It is in the viewport layers engine handoff note and the devlog (cost with the Color layer on).</li>
-    <li><strong>PR range.</strong> The M4 work is in PRs #9 to #17. Your requests during M4 are in #10 to #17.</li>
+    <li><strong>PR range.</strong> The M4 work is in PRs #9 to #18. Your requests during M4 are in #10 to #17. PR #18 is the closing PR.</li>
     <li><strong>Public repository.</strong> The GitHub API gives "public". I did not find the date of the change.</li>
   </ul>
 </section>
 
-<footer>Terrane status report, 2026-12-24 07:50 UTC. Branch <code>claude/m4-build</code> at <code>6f63989</code>; <code>main</code> at <code>312b0a6</code>. Read-only report: no build, no commit.</footer>
+<footer>Terrane status report, 2026-12-24 11:47 (10:47 UTC). <code>main</code> at <code>995faad</code> (PR #18). M5 runs on branch <code>claude/m5-build</code>. All times are Budapest time (CET, UTC+1) with UTC in brackets.</footer>
 </div>
 </body>
 </html>

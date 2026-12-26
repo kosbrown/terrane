@@ -45,6 +45,14 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   no added detail above S.
 - **Incision** (Detail): strength of the fine channel cutting above S.
 - **Droplets** (Detail): amount of droplet rills above S. 0 is off.
+- **Droplet flow** (Detail, option id `droplet_flow`): how the droplets above S move.
+  **Independent** (default): every droplet finds its own way. **Discharge and momentum**:
+  droplets leave their water and direction in maps that later droplets follow, so they gather
+  into rivers that wear wider where more water flows. Slower; needs Droplets above 0. See
+  "Droplets with discharge and momentum maps" below.
+- **River rounds** (Detail, 1 to 5, default 4): Discharge and momentum only: rounds of
+  droplets that build up the river maps. More rounds give clearer rivers, a larger halo and a
+  longer run.
 - **Routing** (Solve, option id `routing`): how water finds its way down in the solve.
   **Single receiver** (default): every cell drains to its steepest neighbour (Rho8).
   **Random per iteration**: in every solve step each cell drains to one lower neighbour picked
@@ -231,6 +239,59 @@ authoring through interactive erosion simulation"):
   Random per iteration ("Random Receivers"). The difference is subtle: Rho8 already breaks most
   grid-aligned runs, and the random steps mostly soften the long straight grooves (fewer
   parallel diagonal cuts, a little more winding channels); the network is the same.
+
+### Droplets with discharge and momentum maps (HL23)
+
+With **Droplet flow** set to **Discharge and momentum**, the droplet step of the tile phase
+(1x level, above S) keeps two maps over its rounds: a **discharge map** (the water that passed
+each pixel) and a **momentum map** (the mean direction of that water). The method follows the
+particle hydrology of Nicholas McDonald's articles (2020 and 2023), as generally published:
+particles couple to the persistent mean flow, so rivers form, widen and meander. The articles
+(nickmcd.me) were not reachable while this was built and soillib was not read; the details
+below are our own design.
+
+- **How the maps act on a droplet** (`droplets::run_rivers`): with the discharge share `q`
+  (0..1) at the droplet, its inertia rises from 0.3 to 0.7 (rivers lose less of their
+  direction), the mean flow pushes it on when it moves the same way (transfer 0.5), its
+  capacity is `1 + 2 q` times higher, and its brush radius grows from 2.5 to 5 pixels (channel
+  width grows with the discharge, the hydraulic geometry of Leopold and Maddock 1953). At the
+  end of its short path a droplet leaves only `1 - q` of its load: a river carries the rest on
+  downstream (that share leaves the tile phase, so the option does not keep the volume).
+- **Where the maps start**: a tile sees only a short part of a long river, and a droplet walks
+  only 12 pixels. So the maps start from the solve: the share is the Flow mask of the solve and
+  the momentum its flow direction times the share. The droplets add their own share,
+  `q = 1 - (1 - q_seed)(1 - q_own)`, with `q_own = W / (W + 4)` for the remembered droplet
+  water `W`.
+- **Rounds** (Jacobi): all droplets of a round read the surface and the maps of the round
+  before. After the round the maps take half of the round's own water and direction
+  (`W = W + 0.5 (W_round - W)`). Every sum is added in the fixed block order, so the result
+  has the same bits for every thread count and every tile.
+- **Halo**: a result depends on droplets up to `rounds x 2 x (2 x 12 + 4 + 2 x 5) + 2` pixels
+  away (two passes per round, the widest brush). The tile phase halo is 170, 246, 322, 398 and
+  474 px for 1 to 5 rounds; River rounds stops at 5, the most rounds whose halo stays within
+  the evaluator's 512 px halo bound (6 rounds would need 550 px). A test checks both sides,
+  and rules 2, 3a and 3b (tiled = whole) pass at 5 rounds.
+- **Old projects**: Independent is the default and runs the old code: the old goldens pass
+  unchanged; `impl_version` stays 2.
+- **Checks** (`droplets::tests`, `tests/nodes.rs`): on a test valley whose seed discharge
+  grows downstream, the bed cut into the floor is 7.8 px wide upstream and 15.7 px downstream
+  (Independent droplets: 3.2 and 3.8 px); 1 and 4 threads give the same bits; a tile with
+  exactly the halo of 5 rounds gives the bits of the whole.
+- **Fixture and golden**: `tests/fixtures/m5/HL23.terrane`: ridged mountains (as in the N11
+  checks) at S = 256 with 40 iterations at erosion 2 and Droplets 1, with Independent droplets
+  ("Hydraulic Erosion") and with Discharge and momentum ("Rivers"), looked at 4x finer than S.
+  Golden `tests/golden/hydraulic_rivers/height` (+ hillshade), a 256 px centre crop. Measured
+  bed width (pixels cut at least 0.25 m below the node without droplets, across the flow
+  direction, per Flow mask bin):
+
+  | Flow mask | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 to 1 |
+  |---|---:|---:|---:|---:|
+  | Discharge and momentum | 19.7 px | 21.7 px | 25.2 px | 25.5 px |
+  | Independent | 9.8 px | 10.8 px | 13.7 px | 16.1 px |
+
+  The beds widen downstream with both options (the valley floors of the solve widen too); with
+  Discharge and momentum they are about twice as wide and the droplets cut a connected
+  network of river beds into the slopes.
 
 ### Hillslope creep (HR4)
 
@@ -522,5 +583,12 @@ and "Random Receivers" 20.1 s, peak memory 216 and 219 MB. Single receiver costs
   S; the finer levels choose only inside the inherited corridor. The flat routing of lake
   plains is unchanged, so its straight diagonal grooves stay. The random steps cost about
   75 % more time on the fixture (8.6 s of 20.1 s at S = 1024, one thread).
+- Droplets with discharge and momentum maps (HL23): the maps live only inside one request
+  (with its halo) and start from the solve's flow; droplets walk only 12 pixels, so the rivers
+  of the option widen and bend the channels of the solve but do not cut new long valleys, and
+  meanders stay small. Sediment fills closed hollows faster than with Independent droplets
+  (lakes of the detail level fill up to their rim). The share of the load that rivers carry on
+  downstream leaves the tile phase, so the volume is not kept. River rounds is at most 5 (halo
+  bound).
 - Debris Settle and Rill Lines are detail nodes: their result belongs to the request
   resolution, and above 64 m per pixel they pass the height through.

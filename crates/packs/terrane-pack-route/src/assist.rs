@@ -83,7 +83,8 @@ pub struct AssistSettings {
     pub sea_level: f64,
 }
 
-fn turn_cost(a: usize, b: usize) -> f64 {
+/// Turn cost in cells for the turn from move `a` to move `b` (indices into [`MOVES`]).
+pub fn turn_cost(a: usize, b: usize) -> f64 {
     let (ax, ay) = MOVES[a];
     let (bx, by) = MOVES[b];
     let (ua, ub) = (
@@ -222,7 +223,7 @@ impl Window {
 
 /// The cost of a move of length `l` metres from height `hc` to `hn` (module docs), without the
 /// turn cost.
-fn step_cost(hc: f64, hn: f64, l: f64, s: &AssistSettings) -> f64 {
+pub fn step_cost(hc: f64, hn: f64, l: f64, s: &AssistSettings) -> f64 {
     let g = (hn - hc).abs() / l / s.max_grade;
     let mut c = l * (1.0 + GRADE_WEIGHT * g * g);
     if g > 1.0 {
@@ -308,6 +309,17 @@ pub fn smooth_handles(knots: &mut [Knot]) {
     }
 }
 
+/// Inner handles of the two end knots: a third of the first and the last piece, along it.
+pub fn straight_end_handles(knots: &mut [Knot]) {
+    let n = knots.len();
+    if n >= 2 {
+        let d0 = (knots[1].pos - knots[0].pos) / 3.0;
+        knots[0].handle_out = d0;
+        let d1 = (knots[n - 2].pos - knots[n - 1].pos) / 3.0;
+        knots[n - 1].handle_in = d1;
+    }
+}
+
 /// Cell of world point `p` on `h`, `None` outside.
 fn cell_of(h: &Field, p: DVec2) -> Option<(i64, i64)> {
     let [ix, iy] = h.region.world_px();
@@ -357,13 +369,7 @@ pub fn assist_knots(
     }
     smooth_handles(&mut knots);
     // the end knots keep their outer handles and get an inner one along the path
-    let n = knots.len();
-    if n >= 2 {
-        let d0 = (knots[1].pos - knots[0].pos) / 3.0;
-        knots[0].handle_out = d0;
-        let d1 = (knots[n - 2].pos - knots[n - 1].pos) / 3.0;
-        knots[n - 1].handle_in = d1;
-    }
+    straight_end_handles(&mut knots);
     Ok(knots)
 }
 

@@ -58,26 +58,48 @@ impl Thumbnail {
         self.caption = on;
         self
     }
+
+    /// Width of the widest word of `label` in the caption font. A caption is never narrower
+    /// than this, so a long word ("Temperature", "Precipitation") is not broken in the middle.
+    pub fn widest_word(ui: &Ui, label: &str) -> f32 {
+        let t = tokens(ui.ctx());
+        label
+            .split_whitespace()
+            .map(|w| {
+                ui.painter()
+                    .layout_no_wrap(w.to_string(), TextRole::Caption.font(), t.text_secondary)
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max)
+    }
 }
 
 impl Widget for Thumbnail {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
         // the caption wraps at the image width ("Wetness index", "Shore distance" take two
-        // lines): reserve its whole height, so the widget below does not cover the second line
+        // lines): reserve its whole height, so the widget below does not cover the second line.
+        // A word wider than the image makes the caption (and the widget) wider: words are
+        // never broken in the middle.
+        let caption_w = if self.caption {
+            self.size.x.max(Self::widest_word(ui, &self.label).ceil())
+        } else {
+            self.size.x
+        };
         let caption = self.caption.then(|| {
             ui.painter().layout(
                 self.label.clone(),
                 TextRole::Caption.font(),
                 t.text_secondary,
-                self.size.x,
+                caption_w,
             )
         });
         let cap_h = caption
             .as_ref()
             .map_or(0.0, |g| (g.size().y + CAPTION_GAP).max(CAPTION_MIN_H));
         let (rect, response) =
-            ui.allocate_exact_size(self.size + Vec2::new(0.0, cap_h), Sense::click());
+            ui.allocate_exact_size(Vec2::new(caption_w, self.size.y + cap_h), Sense::click());
         response.widget_info(|| {
             WidgetInfo::selected(Role::Image, ui.is_enabled(), self.selected, &self.label)
         });
@@ -129,6 +151,42 @@ impl Widget for Thumbnail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The size of a thumbnail of `label` and the number of caption rows.
+    fn laid_out(label: &str) -> (egui::Vec2, usize) {
+        let ctx = egui::Context::default();
+        crate::theme::Theme::dark().apply(&ctx);
+        let mut out = (egui::Vec2::ZERO, 0);
+        let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let r = ui.add(Thumbnail::new(None, label));
+            let w = Thumbnail::widest_word(ui, label).ceil().max(56.0);
+            let g = ui.painter().layout(
+                label.to_string(),
+                TextRole::Caption.font(),
+                egui::Color32::WHITE,
+                w,
+            );
+            out = (r.rect.size(), g.rows.len());
+        });
+        full.textures_delta.clear();
+        out
+    }
+
+    #[test]
+    fn a_long_word_widens_the_caption_and_is_not_broken() {
+        // Climate's "Temperature" and Weather State's "Precipitation" are wider than 56 px
+        for label in ["Temperature", "Precipitation"] {
+            let (size, rows) = laid_out(label);
+            assert!(size.x > 56.0, "{label}: {size:?}");
+            assert_eq!(rows, 1, "{label} is on one line");
+        }
+        // short labels keep the image width; two words still wrap at a space
+        let (mask, _) = laid_out("Mask");
+        assert_eq!(mask.x, 56.0);
+        let (two, rows) = laid_out("Wetness index");
+        assert_eq!(two.x, 56.0);
+        assert_eq!(rows, 2);
+    }
 
     /// The height a thumbnail of `label` takes, and the height of its caption text.
     fn heights(label: &str) -> (f32, f32) {

@@ -1,0 +1,20 @@
+[package]
+name = "terrane-climate"
+description = "Terrane climate kernel: headless Rust port of the Tempestarium weather model (N21a)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+png.workspace = true

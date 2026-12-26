@@ -1,4 +1,4 @@
-//! Node pack `water`: River Channel, Water Bodies and Coastline Shaper (HL3).
+//! Node pack `water`: River Channel, Water Bodies, Coastline Shaper (HL3) and Water Flow (HL30).
 //!
 //! Owner: N12 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
@@ -8,18 +8,20 @@ pub mod coastline;
 pub mod common;
 pub mod flood;
 pub mod meander;
+pub mod pipes;
 pub mod river;
 
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 3;
+pub const NODE_COUNT: usize = 4;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
     r.add(river::RiverChannel);
     r.add(bodies::WaterBodies);
     r.add(coastline::CoastlineShaper);
+    r.add(pipes::WaterFlow);
 }
 
 #[cfg(test)]
@@ -52,6 +54,11 @@ mod tests {
     #[test]
     fn conformance_coastline_shaper() {
         conformance(Arc::new(crate::coastline::CoastlineShaper));
+    }
+
+    #[test]
+    fn conformance_water_flow() {
+        conformance(Arc::new(crate::pipes::WaterFlow));
     }
 
     #[test]

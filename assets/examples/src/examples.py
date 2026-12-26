@@ -56,6 +56,8 @@ WORLD_16K = ((0, 0, 16384, 16384), (0, 4096), 0)
 WORLD_COAST = ((0, 0, 8192, 8192), (-500, 1500), 0)
 WORLD_2K = ((0, 0, 2048, 2048), (0, 512), 0)
 WORLD_500 = ((0, 0, 512, 512), (0, 128), 0)
+# The climate world: 400 km, so the climate changes across the map (plan 5.1).
+WORLD_CLIMATE = ((0, 0, 409600, 409600), (-2000, 3000), 0)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -85,6 +87,12 @@ def curve(points, closed=False, elevation=None):
 
 def paths(*curves):
     return {"paths": list(curves)}
+
+
+def towns(*places):
+    """Towns for Road Network: one knot per (x, y, size); the knot width is the town size."""
+    knots = [dict(knot(x, y), width=size) for x, y, size in places]
+    return paths({"closed": False, "kind": "Polyline", "knots": knots})
 
 
 def blob(cx, cy, radius, wobble=0.18, lobes=3, count=24):
@@ -173,6 +181,20 @@ EXAMPLES = {
         [hills(amplitude=60.0, base=200.0), n("dunes", "aeolian.wind_sand", sand_depth=15.0,
                                               iterations=200, seed=2)],
         ["ground.height -> dunes.height"], ("dunes", "height"), world=WORLD_2K),
+
+    # --- climate -------------------------------------------------------------------------
+    "climate.climate": ex(
+        "The Map output (rainfall of the whole year) of a 400 km island: dry sea, wet mountains.",
+        [n("ground", "landform.landform", kind="isle", size=300000.0, height=2600.0,
+           base_level=-400.0, seed=6),
+         n("climate", "climate.climate", latitude=45.0)],
+        ["ground.height -> climate.height"], ("climate", "map"), world=WORLD_CLIMATE),
+    "climate.weather_state": ex(
+        "The Map output (cloud cover) of a 400 km island at two in the afternoon on a summer day.",
+        [n("ground", "landform.landform", kind="isle", size=300000.0, height=2600.0,
+           base_level=-400.0, seed=6),
+         n("weather", "climate.weather_state", latitude=45.0)],
+        ["ground.height -> weather.height"], ("weather", "map"), world=WORLD_CLIMATE),
 
     # --- basic ---------------------------------------------------------------------------
     "basic.band_select": ex(
@@ -443,6 +465,11 @@ EXAMPLES = {
         "Noise on a sphere, unrolled: the map wraps left to right without a seam.",
         [n("sphere", "form3d.sphere_noise", period=3000.0, amplitude=900.0, base=600.0)], [],
         ("sphere", "height"), world=((0, 0, 8192, 4096), (0, 2048), 0)),
+    "form3d.terrain_resynthesis": ex(
+        "Rebuilds the imported heightmap from its own patches: the same landforms, rearranged.",
+        [n("import", "import.import", file=SAMPLE_HEIGHTMAP, high=1200.0),
+         n("resynth", "form3d.terrain_resynthesis", seed=2)],
+        ["import.height -> resynth.height"], ("resynth", "height")),
     "form3d.variant": ex(
         "Moves and reshuffles small pieces of the ridges: same character, new layout.",
         [ridges(), n("variant", "form3d.variant", seed=4, shift=600.0)],
@@ -614,6 +641,16 @@ EXAMPLES = {
         ["ground.height -> rocks.height"], ("rocks", "height"), world=WORLD_2K),
 
     # --- route ---------------------------------------------------------------------------
+    "route.road_network": ex(
+        "Roads link nine towns over the hills. The big towns are linked first; the roads of "
+        "the small towns join them.",
+        [hills(period=2500.0, amplitude=300.0, base=200.0),
+         n("network", "route.road_network",
+           drawn_towns=towns((1200, 1500, 20.0), (6900, 6600, 20.0), (6600, 1400, 8.0),
+                             (1500, 6800, 8.0), (4100, 4000, 5.0), (2900, 2500, 2.0),
+                             (5200, 5600, 2.0), (2600, 5300, 1.0), (5900, 2900, 1.0)))],
+        ["ground.height -> network.height"], ("network", "roads"),
+        backdrop=("ground", "height")),
     "route.route_grade": ex(
         "A road over the hills: graded, with cuts and fills.",
         [hills(period=1500.0, amplitude=120.0, base=100.0),
@@ -668,6 +705,10 @@ EXAMPLES = {
         "Lakes in the basins and streams along the valleys.",
         [hills(), n("water", "water.water_bodies")],
         ["ground.height -> water.height"], ("water", "water")),
+    "water.water_flow": ex(
+        "An hour of heavy rain: the water runs into streams and fills the hollows.",
+        [hills(), n("flow", "water.water_flow", duration=3600.0, wet_depth=0.2)],
+        ["ground.height -> flow.height"], ("flow", "water")),
 
     # --- weather -------------------------------------------------------------------------
     "weather.mineral_staining": ex(

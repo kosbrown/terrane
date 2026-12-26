@@ -102,7 +102,7 @@
 {"screenshot": "step10_light.png"}
 {"action": "view.theme"}
 {"caption": "11. Drop the Layer Stack wire on the canvas, Hydraulic, Enter", "seconds": 2}
-{"drag": {"from": {"node": 2, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.5, 0.5]}, "steps": 8}}
+{"drag": {"from": {"node": 2, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.85, 0.5]}, "steps": 8}, "comment": "an empty place right of the Layer Stack card (cards with a preview are taller)"}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Hydraulic"}
 {"key": "Enter"}

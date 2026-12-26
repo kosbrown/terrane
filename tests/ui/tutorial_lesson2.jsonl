@@ -63,7 +63,7 @@
 {"click": {"label": "Alpine", "role": "menu_item"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
 {"caption": "9. Select the Palette Map node and drag Snow Line", "seconds": 2}
-{"assert": {"all": [{"state": "/panels/tutorial/target_found", "eq": false}, {"state": "/panels/tutorial/step", "eq": 9}]}, "comment": "Palette Map is outside the visible part of the graph"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 9}, "comment": "Palette Map is at or past the right edge of the graph view (with the narrower cards, part of it can be in view)"}
 {"click": {"pane": "editor", "uv": [0.05, 0.6]}}
 {"key": "F"}
 {"wait": {"until": {"state": "/panels/tutorial/target_found", "eq": true}}, "timeout": 10}

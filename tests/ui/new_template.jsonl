@@ -1,7 +1,8 @@
 # Q3 end-to-end: a new terrain from a template. The Welcome sheet lists the templates; a
 # double-click on Dune Field opens it as a new untitled document with its four frames and node
 # notes; the tips are skipped; the preview evaluates on the real packs without issues; the
-# Templates tab lists all thirteen entries. Goldens per tier in tests/ui/golden/new_template/<a|b>/
+# Templates tab lists all fourteen entries (the 14th: Island with climate, M5). Goldens per tier in
+# tests/ui/golden/new_template/<a|b>/
 # (default rule: at most 1 % of the pixels may differ by more than 12 in a channel): the
 # Templates tab and the graph editor in the dark and the light theme, and the preview from the top.
 # The Mesa version the goldens were recorded with is in tests/ui/golden/MESA.txt.
@@ -26,10 +27,10 @@
 {"wait": {"idle": true}, "timeout": 600}
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 600}
 {"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"state": "/panels/viewport/image", "exists": true}]}}
-{"caption": "The Templates tab lists all thirteen", "seconds": 2}
+{"caption": "The Templates tab lists all fourteen", "seconds": 2}
 {"click": {"label": "Templates", "role": "tab"}}
 {"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
-{"assert": {"all": [{"target": {"label": "Mountain Range", "role": "thumbnail"}, "exists": true}, {"target": {"label": "Cliff Face", "role": "thumbnail"}, "exists": true}]}}
+{"assert": {"all": [{"target": {"label": "Mountain Range", "role": "thumbnail"}, "exists": true}, {"target": {"label": "Cliff Face", "role": "thumbnail"}, "exists": true}, {"target": {"label": "Island with climate", "role": "thumbnail"}, "exists": true}]}}
 {"click": {"pane": "statusbar", "uv": [0.62, 0.5]}, "comment": "moves the pointer off the thumbnails, so no hover look is in the goldens"}
 {"action": "graph.select", "args": {"nodes": []}}
 {"wait": {"seconds": 2.5}, "comment": "the caption fades out before the goldens"}

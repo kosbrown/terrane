@@ -202,6 +202,13 @@ fn pre(g: Grid, cfg: &ThermalCfg) -> Pre {
     p
 }
 
+/// Talus drop `t[k]` (m) and weight `wr[k]` of the 8 neighbours of the one-layer relaxation
+/// ([`relax`]) at slope `talus_tan` and `rate` on grid `g`, in `D8` order.
+pub fn relax_weights(g: Grid, talus_tan: f64, rate: f64) -> ([f64; 8], [f64; 8]) {
+    let p = pre(g, &ThermalCfg::talus(talus_tan, rate));
+    (p.t, p.wr)
+}
+
 #[inline]
 fn nb(g: Grid, x: usize, y: usize, k: usize) -> Option<usize> {
     let nx = x as i64 + D8[k].0 as i64;

@@ -29,6 +29,7 @@ pub fn register_all(r: &mut Registry) {
     terrane_pack_weather::register(r);
     terrane_pack_carto::register(r);
     terrane_pack_render::register(r);
+    terrane_nodes_climate::register(r);
     #[cfg(feature = "trial-nodes")]
     terrane_pack_trial::register(r);
 }

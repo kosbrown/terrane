@@ -1,6 +1,6 @@
 //! Tier-A tests of the sidebar crate on the real `AppCore` (headless egui, no wgpu): the UI
 //! scripts `tests/ui/{open_fixture,keyboard_only}.jsonl`, the toolbar at 1100 px, file drop and
-//! the window title.
+//! the window title, and an import read while another document opens.
 
 mod common;
 
@@ -441,4 +441,109 @@ fn the_status_bar_says_when_the_graph_is_larger_than_the_view() {
     assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
     assert_eq!(notices(&mut c), serde_json::json!([]));
     assert_eq!(in_status(&ctx), None);
+}
+
+/// Spec 6: a toolbar button takes a click on the full 44 pt height of the bar, also in the
+/// band above and below its drawn frame. The band is not a HitRegistry target or a focus stop.
+#[test]
+fn a_toolbar_button_takes_a_click_on_the_full_height_of_the_bar() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = landscape(d.path(), &ctx, (1600.0, 1000.0));
+    let reg = HitRegistry::frame(&ctx);
+    let bar = reg.pane("toolbar").expect("toolbar pane").rect;
+    assert!((bar.height() - 44.0).abs() < 1.0, "bar {bar:?}");
+    let in_bar = |reg: &HitRegistry| {
+        reg.entries()
+            .iter()
+            .find(|e| e.label == "Inspector" && bar.contains(e.rect.center()))
+            .expect("Inspector button of the toolbar")
+            .rect
+    };
+    let button = in_bar(&reg);
+    assert!(button.height() < 40.0, "the frame is smaller than the bar");
+    for y in [button.center().y, bar.top() + 1.5, bar.bottom() - 1.5] {
+        let before = c.app().ui.inspector_visible;
+        let at = egui::pos2(button.center().x, y);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![press(true)],
+            vec![press(false)],
+            vec![],
+            vec![],
+        ] {
+            let mut raw = window_of(1600.0, 1000.0);
+            raw.events = events;
+            frame(&ctx, &mut c, raw);
+        }
+        assert_ne!(
+            c.app().ui.inspector_visible,
+            before,
+            "a click at y {y} toggles"
+        );
+    }
+    // the bands are no HitRegistry targets: the button keeps its own rect
+    let reg = HitRegistry::frame(&ctx);
+    assert_eq!(in_bar(&reg), button);
+}
+
+/// The `import` probe of the last frame.
+fn import_probe(c: &mut terrane_app_core::core::AppCore) -> serde_json::Value {
+    c.extensions()
+        .get::<terrane_app_core::automation::probes::ScriptProbes>()
+        .and_then(|p| p.get("import").cloned())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// "Add to this document" is for the document that was open when the import started: when
+/// another document opens while the file is read, the import is not added to it; the sheet asks.
+#[test]
+fn an_import_read_while_another_document_opens_asks_instead_of_adding() {
+    use terrane_app_core::action::Action;
+    use terrane_app_core::import::ImportInto;
+    use terrane_app_core::state::document::Document;
+    let png = repo_tests().join("fixtures/m4/import/terraces8.png");
+    // The read must still run after the frame that starts it: try again if it was too fast.
+    for _ in 0..20 {
+        let d = tempfile::tempdir().expect("temp dir");
+        let ctx = egui::Context::default();
+        let mut c = core(d.path(), registry());
+        frame(&ctx, &mut c, window());
+        c.app_mut().queue(Action::ImportPath {
+            path: png.clone(),
+            into: ImportInto::Add,
+        });
+        // the action is run at the end of a frame, the panel takes it in the next one
+        for _ in 0..3 {
+            if import_probe(&mut c)["busy"] == serde_json::json!(true) {
+                break;
+            }
+            frame(&ctx, &mut c, window());
+        }
+        if import_probe(&mut c)["busy"] != serde_json::json!(true) {
+            continue;
+        }
+        c.app_mut().replace_document(Document::new("Opened"));
+        c.app_mut().doc.mark_dirty();
+        let t0 = std::time::Instant::now();
+        while import_probe(&mut c)["busy"] == serde_json::json!(true) {
+            assert!(t0.elapsed().as_secs() < 30, "the read finishes");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            frame(&ctx, &mut c, window());
+        }
+        for _ in 0..10 {
+            frame(&ctx, &mut c, window());
+        }
+        assert_eq!(import_probe(&mut c)["asking"], serde_json::json!(true));
+        assert_eq!(c.app().doc.project.name, "Opened");
+        assert!(c.app().doc.project.graph.nodes.is_empty(), "nothing added");
+        return;
+    }
+    panic!("the read always finished in the frame that started it");
 }

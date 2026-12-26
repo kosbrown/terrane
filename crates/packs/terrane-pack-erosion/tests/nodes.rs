@@ -50,6 +50,19 @@
 //!   equals the built project (`TERRANE_BLESS=1` rewrites it). The mean discharge on a cone and
 //!   the straight runs are checked on the solve itself (`stream::tests`).
 //!
+//! HL23 (droplets with discharge and momentum maps in Hydraulic Erosion):
+//!
+//! - Droplet flow Independent gives the bits of the default node (the old goldens pass
+//!   unchanged);
+//! - the tile-phase halo grows with the river rounds and the most rounds keep it within the
+//!   evaluator's halo bound (one more round would not);
+//! - with Discharge and momentum, 1 and 4 threads give the same bits (tile phase at 4x), and
+//!   rules 2, 3a and 3b (tiled = whole) pass with it at the most rounds in set 0;
+//! - the fixture `tests/fixtures/m5/HL23.terrane` and the golden `hydraulic_rivers/height` with
+//!   its hillshade: the river beds widen downstream (width measured across the flow per flow
+//!   bin) and are wider than with Independent droplets. `TERRANE_BLESS=1` rewrites both.
+//!   `HL23_IMAGES=<dir>` writes the review images.
+//!
 //! The terrain comes from `basic.noise` (a dev-dependency only); the HR9 cliff, bowl and disc
 //! come from a test-only source node (`test.hr9_shape`).
 
@@ -1622,4 +1635,344 @@ fn routing_fixture_matches_the_built_project() {
         "the file differs from the built project"
     );
     assert!(doc.graph.check(&registry()).is_empty());
+}
+
+// ---- HL23: droplets with discharge and momentum maps ----
+
+/// The HL23 fixture: ridged mountains ("Mountains", as in the N11 checks) eroded at S = 256
+/// with 40 iterations at erosion 2 and full droplets, with Independent droplets ("Hydraulic
+/// Erosion") and with Discharge and momentum ("Rivers"). The droplet step runs in the tile
+/// phase, so the nodes are looked at 4x finer than S.
+pub fn rivers_project() -> Project {
+    let mut p = Project::new("HL23 droplets with discharge and momentum maps");
+    let g = &mut p.graph;
+    let mut add = |t: &str, label: &str, pos: [f32; 2], set: &[(&str, ParamValue)]| {
+        let mut n = NodeDoc::new(t);
+        n.label = Some(label.to_string());
+        n.pos = pos;
+        for (k, v) in set {
+            n.params.set(*k, v.clone());
+        }
+        g.add_node(n)
+    };
+    let mountains = add(
+        "basic.noise",
+        "Mountains",
+        [0.0, 0.0],
+        &[
+            ("kind", ParamValue::Enum("ridged".into())),
+            ("seed", ParamValue::Seed(23)),
+            ("period", ParamValue::Float(7000.0)),
+            ("warp", ParamValue::Float(800.0)),
+            ("amplitude", ParamValue::Float(2200.0)),
+            ("base", ParamValue::Float(300.0)),
+        ],
+    );
+    let solve = [
+        ("sim_res", ParamValue::Int(256)),
+        ("iterations", ParamValue::Int(40)),
+        ("erosion", ParamValue::Float(2.0)),
+        ("droplets", ParamValue::Float(1.0)),
+    ];
+    let plain = add(
+        "erosion.hydraulic_erosion",
+        "Hydraulic Erosion",
+        [300.0, 0.0],
+        &solve,
+    );
+    let mut set = solve.to_vec();
+    set.push(("droplet_flow", ParamValue::Enum("rivers".into())));
+    let rivers = add("erosion.hydraulic_erosion", "Rivers", [300.0, 280.0], &set);
+    wire(g, mountains, "height", plain, "height");
+    wire(g, mountains, "height", rivers, "height");
+    p
+}
+
+/// Plan HL23: Independent droplets set explicitly, with any river rounds, give the bits of the
+/// default node (the old goldens pass unchanged).
+#[test]
+fn droplet_flow_independent_gives_the_bits_of_the_default() {
+    let (doc, _, id) = graph(
+        "erosion.hydraulic_erosion",
+        &[("sim_res", ParamValue::Int(256))],
+    );
+    let (set, _, sid) = graph(
+        "erosion.hydraulic_erosion",
+        &[
+            ("sim_res", ParamValue::Int(256)),
+            ("droplet_flow", ParamValue::Enum("independent".into())),
+            ("river_rounds", ParamValue::Int(2)),
+        ],
+    );
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    // 4x finer than S: the tile phase with its droplet step
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 128, 128);
+    for port in ["height", "flow", "deposit"] {
+        let a = eval_on(&doc, id, port, r, 1024, None);
+        let b = eval_on(&set, sid, port, r, 1024, None);
+        assert!(a.bits_eq(&b), "`{port}` changed with Independent");
+    }
+}
+
+/// Plan HL23: the halo of the tile phase grows with the river rounds; the most rounds the
+/// parameter allows keep it within the evaluator's halo bound, one more round would not.
+/// Typed values above the cap are clamped, so `halo_m` never passes the bound.
+#[test]
+fn river_rounds_are_capped_by_the_halo_bound() {
+    use terrane_core::node::Node;
+    use terrane_pack_erosion::hydraulic::{
+        DropletFlow, HALO_BOUND_PX, HydraulicErosion, MAX_RIVER_ROUNDS, Variant, halo_px,
+        halo_px_with,
+    };
+    let rivers = |rounds| halo_px_with(Variant::Hydraulic, DropletFlow::Rivers { rounds });
+    let halos: Vec<u32> = (1..=MAX_RIVER_ROUNDS + 1).map(rivers).collect();
+    println!("halo per river rounds 1..: {halos:?} px (bound {HALO_BOUND_PX})");
+    assert!(halos.windows(2).all(|w| w[1] > w[0]), "{halos:?}");
+    assert!(rivers(MAX_RIVER_ROUNDS) <= HALO_BOUND_PX);
+    assert!(rivers(MAX_RIVER_ROUNDS + 1) > HALO_BOUND_PX);
+    assert!(halo_px(Variant::Hydraulic) < rivers(1));
+    let spec = &terrane_pack_erosion::hydraulic::HYDRO_SPEC;
+    let mut p = terrane_core::params::Params::defaults(spec.params);
+    p.set("droplet_flow", ParamValue::Enum("rivers".into()));
+    p.set("river_rounds", ParamValue::Int(99));
+    let px = 10.0;
+    let halo_m = HydraulicErosion.halo_m(&p, px, "height");
+    assert_eq!(halo_m, rivers(MAX_RIVER_ROUNDS) as f64 * px);
+}
+
+/// Plan HL23: with Discharge and momentum, 1 and 4 threads give the same bits 4x finer than S
+/// (tile phase), and the result differs from Independent.
+#[test]
+fn rivers_one_and_four_threads_give_the_same_bits() {
+    let rivers = [
+        ("sim_res", ParamValue::Int(256)),
+        ("droplets", ParamValue::Float(1.0)),
+        ("droplet_flow", ParamValue::Enum("rivers".into())),
+    ];
+    let (doc, _, id) = graph("erosion.hydraulic_erosion", &rivers);
+    let (plain, _, pid) = graph("erosion.hydraulic_erosion", &rivers[..2]);
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 384, gy + 384, 192, 192);
+    let a = eval_on(&doc, id, "height", r, 1024, Some(1));
+    let b = eval_on(&doc, id, "height", r, 1024, Some(4));
+    assert!(a.all_finite());
+    assert!(a.bits_eq(&b), "rivers: 1 and 4 threads differ");
+    let c = eval_on(&plain, pid, "height", r, 1024, None);
+    assert!(!a.bits_eq(&c), "rivers changed nothing");
+}
+
+/// Hydraulic Erosion with Discharge and momentum and the most river rounds as defaults, for
+/// the harness (set 0 is the default).
+fn rivers_spec() -> &'static terrane_core::spec::NodeSpec {
+    use terrane_core::params::ParamKind;
+    let base = spec_with("droplet_flow", "rivers");
+    let params: Vec<terrane_core::params::ParamSpec> = base
+        .params
+        .iter()
+        .map(|p| {
+            let mut p = *p;
+            if p.id == "river_rounds"
+                && let ParamKind::Int {
+                    ref mut default, ..
+                } = p.kind
+            {
+                *default = terrane_pack_erosion::hydraulic::MAX_RIVER_ROUNDS as i64;
+            }
+            p
+        })
+        .collect();
+    let params: &'static [terrane_core::params::ParamSpec] = Box::leak(params.into_boxed_slice());
+    Box::leak(Box::new(terrane_core::spec::NodeSpec { params, ..*base }))
+}
+
+/// Plan HL23: tiled = whole (rule 3b, with 2 and 3a) with Discharge and momentum at the most
+/// river rounds in set 0, so the halo bound is tested at the cap.
+#[test]
+fn rivers_pass_rules_2_and_3_at_the_most_rounds() {
+    use terrane_testkit::conformance::{Checker, Rule};
+    let rep = Checker::new(Arc::new(WithDefault(rivers_spec())))
+        .tier(terrane_testkit::cfg::Tier::from_env())
+        .only(&[Rule::Determinism, Rule::TilesA, Rule::TilesB])
+        .run();
+    println!("{}", rep.summary());
+    assert!(rep.is_ok(), "{}", rep.summary());
+    assert!(rep.passed(Rule::TilesB), "{}", rep.summary());
+}
+
+fn hl23_fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/m5/HL23.terrane")
+}
+
+/// The HL23 fixture's look region: 512 px at 1024 across the world (4x finer than S), and the
+/// golden's centre crop of 256 px in it.
+fn hl23_regions(doc: &Project) -> (Region, Region) {
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    let r = Region::on_grid(g.px, gx + 256, gy + 256, 512, 512);
+    (r, Region::on_grid(g.px, gx + 384, gy + 384, 256, 256))
+}
+
+/// The HL23 fixture's two nodes and the same node without droplets, 4x finer than S, with the
+/// flow mask and flow direction of the solve.
+struct RiverLook {
+    bare: Field,
+    plain: Field,
+    rivers: Field,
+    flow: Field,
+    flow_dir: Field,
+}
+
+fn river_look(doc: &Project, r: Region) -> RiverLook {
+    let rivers_id = label_id(doc, "Rivers");
+    let mut no_droplets = doc.clone();
+    if let Some(n) = no_droplets.graph.nodes.get_mut(&rivers_id) {
+        n.params.set("droplets", ParamValue::Float(0.0));
+    }
+    let get =
+        |d: &Project, label: &str, port: &str| eval_on(d, label_id(d, label), port, r, 1024, None);
+    RiverLook {
+        bare: get(&no_droplets, "Rivers", "height"),
+        plain: get(doc, "Hydraulic Erosion", "height"),
+        rivers: get(doc, "Rivers", "height"),
+        flow: get(doc, "Rivers", "flow"),
+        flow_dir: get(doc, "Rivers", "flow_dir"),
+    }
+}
+
+/// HL23 fixture and golden: the file equals the built project; the river beds (droplet cut
+/// across the flow) widen downstream with Discharge and momentum (measured per flow bin) and
+/// are wider than the beds of Independent droplets; the golden (centre crop, 4x finer than S)
+/// with its hillshade. `TERRANE_BLESS=1` rewrites the fixture and the golden.
+#[test]
+fn rivers_fixture_and_golden() {
+    use terrane_testkit::golden::{Golden, bless_requested};
+    use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
+    let path = hl23_fixture_path();
+    let built = rivers_project();
+    if bless_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        built.save(&path).unwrap();
+    }
+    let doc = Project::load(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (TERRANE_BLESS=1 writes it)", path.display()))
+        .project;
+    assert_eq!(
+        doc.graph, built.graph,
+        "the file differs from the built project"
+    );
+    assert!(doc.graph.check(&registry()).is_empty());
+    let (r, centre) = hl23_regions(&doc);
+    let look = river_look(&doc, r);
+    assert!(look.rivers.all_finite());
+    let rivers = river_widths(&look.bare, &look.rivers, &look.flow, &look.flow_dir);
+    let plain = river_widths(&look.bare, &look.plain, &look.flow, &look.flow_dir);
+    for (bin, (rw, pw)) in WIDTH_BINS.iter().zip(rivers.iter().zip(&plain)) {
+        println!(
+            "flow {:.1}..{:.1}: bed width rivers {:.1} px ({} sections), independent {:.1} px",
+            bin.0, bin.1, rw.0, rw.1, pw.0
+        );
+        assert!(rw.1 >= 20, "too few sections in {bin:?}: {}", rw.1);
+        assert!(rw.0 > pw.0, "rivers not wider than independent in {bin:?}");
+    }
+    let widths: Vec<f64> = rivers.iter().map(|w| w.0).collect();
+    assert!(widths.windows(2).all(|w| w[1] >= w[0]), "{widths:?}");
+    assert!(
+        widths[widths.len() - 1] >= 1.2 * widths[0],
+        "the beds do not widen downstream: {widths:?}"
+    );
+    let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    let crop = look.rivers.crop(&centre).unwrap();
+    golden
+        .check_field("hydraulic_rivers/height", &crop, 2.0 / 65535.0)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let hs = hillshade(&crop, ShadeOpts::default());
+    let png = encode_png(crop.region.w, crop.region.h, 1, &hs).unwrap();
+    golden
+        .check_bytes("hydraulic_rivers/height.hillshade.png", &png)
+        .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// Writes the HL23 review images into the folder named by `HL23_IMAGES` (nothing without it):
+/// hillshades of both nodes 4x finer than S, and their change against the node without
+/// droplets (false colour, -10 m blue to +10 m).
+#[test]
+fn rivers_review_images() {
+    use terrane_testkit::images::{ShadeOpts, write_false_color_png, write_hillshade_png};
+    let Ok(dir) = std::env::var("HL23_IMAGES") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = rivers_project();
+    let look = river_look(&doc, hl23_regions(&doc).0);
+    for (name, f) in [("independent", &look.plain), ("rivers", &look.rivers)] {
+        write_hillshade_png(
+            &dir.join(format!("hl23-{name}.png")),
+            f,
+            ShadeOpts::default(),
+        )
+        .unwrap();
+        let mut change = f.clone();
+        for (d, b) in change.data_mut().iter_mut().zip(look.bare.data()) {
+            *d -= *b;
+        }
+        let path = dir.join(format!("hl23-{name}-change.png"));
+        write_false_color_png(&path, &change, None, Some((-10.0, 10.0))).unwrap();
+    }
+}
+
+/// Flow mask bins (upstream to downstream) of the width measure.
+const WIDTH_BINS: [(f32, f32); 4] = [(0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)];
+/// Cut (m) below the surface without droplets that counts as river bed.
+const BED_CUT_M: f32 = 0.25;
+/// Farthest a cross-section reaches from the river line (pixels).
+const SECTION_REACH_PX: i64 = 16;
+
+/// Mean width (pixels) of the droplet cut across the rivers, per flow bin of [`WIDTH_BINS`]:
+/// at every pixel in the bin a cross-section perpendicular to the flow direction counts the
+/// contiguous pixels around the line that `with` lies at least [`BED_CUT_M`] below `bare` (the
+/// node without droplets). Returns `(mean width, sections)` per bin.
+fn river_widths(bare: &Field, with: &Field, flow: &Field, dir: &Field) -> Vec<(f64, usize)> {
+    let (w, h) = (bare.region.w as i64, bare.region.h as i64);
+    let cut = |x: i64, y: i64| -> bool {
+        x >= 0 && y >= 0 && x < w && y < h && {
+            let i = (y * w + x) as usize;
+            bare.data()[i] - with.data()[i] >= BED_CUT_M
+        }
+    };
+    let mut sums = vec![(0.0f64, 0usize); WIDTH_BINS.len()];
+    for y in SECTION_REACH_PX..h - SECTION_REACH_PX {
+        for x in SECTION_REACH_PX..w - SECTION_REACH_PX {
+            let i = (y * w + x) as usize;
+            let Some(bin) = WIDTH_BINS
+                .iter()
+                .position(|(lo, hi)| (*lo..*hi).contains(&flow.data()[i]))
+            else {
+                continue;
+            };
+            let (dx, dy) = (dir.data()[2 * i], dir.data()[2 * i + 1]);
+            if dx * dx + dy * dy < 0.5 || !cut(x, y) {
+                continue;
+            }
+            let (nx, ny) = (-dy, dx);
+            let mut width = 1;
+            for side in [1.0f32, -1.0] {
+                for k in 1..=SECTION_REACH_PX {
+                    let px = x + (side * nx * k as f32).round() as i64;
+                    let py = y + (side * ny * k as f32).round() as i64;
+                    if !cut(px, py) {
+                        break;
+                    }
+                    width += 1;
+                }
+            }
+            sums[bin].0 += width as f64;
+            sums[bin].1 += 1;
+        }
+    }
+    sums.into_iter()
+        .map(|(s, n)| (if n > 0 { s / n as f64 } else { 0.0 }, n))
+        .collect()
 }

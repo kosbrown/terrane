@@ -1130,8 +1130,9 @@ impl Rig {
                 c.join(", ")
             ))),
             sandbox::ChildOutcome::TimedOut => Ok(Outcome::Fail(format!(
-                "the sandboxed child process did not finish within {} s",
-                sandbox::CHILD_TIMEOUT.as_secs()
+                "the sandboxed child process did not finish within {} s (set {} to allow more)",
+                sandbox::child_timeout().as_secs(),
+                sandbox::TIMEOUT_ENV
             ))),
             sandbox::ChildOutcome::NotChecked(why) => {
                 Ok(not_checked(notes, why, sandbox::FilesMode::from_env()))
