@@ -163,6 +163,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **19:41** `8ae4a64` UI script: reach the section Why it failed with the keyboard (1 files)
+- **17:48** `eefea7a` Docs: why a node failed (3 files)
+- **17:48** `054f22c` Say why a node failed: what, where, when, why and how to fix (12 files)
+  - One text builder (failure.rs) for the inspector banner, the section Why it failed, the Issues rows and the copied details. A blocked node names the first node that failed. One cause gives one issue. No node stays in Computing after a failed preview.
+- **17:47** `ff56b99` Core: keep the typed failure of each node in EvalReport (9 files)
+  - EvalReport.failures holds the first NodeError and the step region of each failed node, in the reference, parallel and tiled evaluation. A graph issue names the error the node gives; a Receive without a Send has one issue.
+- **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
+  - Tidy layout: wires go around the node cards
 - **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
   - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
 - **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
