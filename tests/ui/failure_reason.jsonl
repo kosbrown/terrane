@@ -41,6 +41,12 @@
 {"caption": "Keyboard: close and open the section, then copy the details", "seconds": 2}
 {"click": {"label": "Why it failed", "role": "disclosure"}}
 {"wait": {"until": {"state": "/panels/inspector/failure/open", "eq": false}}, "timeout": 5}
+{"click": {"label": "File", "role": "text_field"}}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
 {"wait": {"until": {"target": {"label": "Why it failed", "role": "disclosure"}, "focused": true}}, "timeout": 5}
 {"key": "Right"}
 {"wait": {"until": {"state": "/panels/inspector/failure/open", "eq": true}}, "timeout": 5}
@@ -58,7 +64,7 @@
 {"wait": {"until": {"state": "/panels/issues/count", "eq": 0}}, "timeout": 60}
 {"wait": {"until": {"state": "/panels/inspector/banner", "exists": false}}, "timeout": 30}
 {"action": "graph.select", "args": {"nodes": [3]}}
-{"action": "graph.delete"}
+{"action": "edit.delete"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
 {"action": "graph.view_node", "args": {"node": 4}}
 {"action": "graph.select", "args": {"nodes": [4]}}
