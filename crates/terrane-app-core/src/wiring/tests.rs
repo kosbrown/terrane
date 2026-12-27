@@ -1,0 +1,489 @@
+//! The wiring rules on the real nodes and the built-in chains table.
+
+use super::*;
+
+fn registry() -> Registry {
+    let mut r = Registry::new();
+    terrane_nodes::register_all(&mut r);
+    r
+}
+
+/// A graph under test: nodes by type, wires as `type:port`.
+struct Graph {
+    reg: Registry,
+    g: GraphDoc,
+}
+
+fn ends(wire: &str) -> [(&str, &str); 2] {
+    let (a, b) = wire.split_once(" -> ").expect("a wire");
+    [a, b].map(|p| p.split_once(':').expect("type:port"))
+}
+
+impl Graph {
+    /// One node of each type, in a row, and the wires between them.
+    fn new(types: &[&str], wires: &[&str]) -> Self {
+        let mut s = Self {
+            reg: registry(),
+            g: GraphDoc::new(),
+        };
+        for (i, t) in types.iter().enumerate() {
+            let mut n = NodeDoc::new(t);
+            n.pos = [i as f32 * 240.0, 0.0];
+            assert!(s.reg.spec(t).is_some(), "{t}");
+            s.g.add_node(n);
+        }
+        for w in wires {
+            let [from, to] = ends(w);
+            s.wire((s.id(from.0), from.1), (s.id(to.0), to.1));
+        }
+        s
+    }
+
+    /// Landform, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map: lesson 4.
+    fn lesson_chain() -> Self {
+        Self::new(
+            &[LANDFORM, HYDRAULIC, THERMAL, WATER, PALETTE],
+            &[
+                "landform.landform:height -> erosion.hydraulic_erosion:height",
+                "erosion.hydraulic_erosion:height -> erosion.thermal_erosion:height",
+                "erosion.thermal_erosion:height -> water.water_bodies:height",
+                "water.water_bodies:height -> color.palette_map:value",
+                "erosion.hydraulic_erosion:flow -> color.palette_map:flow",
+            ],
+        )
+    }
+
+    /// The first node of a type.
+    fn id(&self, t: &str) -> NodeId {
+        *self
+            .g
+            .nodes
+            .iter()
+            .find(|(_, n)| n.type_id == t)
+            .unwrap_or_else(|| panic!("no {t}"))
+            .0
+    }
+
+    fn wire(&mut self, from: (NodeId, &str), to: (NodeId, &str)) {
+        self.g
+            .connect(Edge {
+                from: PortRef::new(from.0, from.1),
+                to: PortRef::new(to.0, to.1),
+                slot: 0,
+            })
+            .expect("test wire");
+    }
+
+    /// Add a `new` node after `from` (`type`, or `type:port` for a wire from that output).
+    /// Returns the wires into it as "port <- type:port", in the order they were made, and the
+    /// message.
+    fn add(&self, new: &str, from: &str) -> (Vec<String>, Option<String>) {
+        let (t, port) = match from.split_once(':') {
+            Some((t, p)) => (t, Some(p)),
+            None => (from, None),
+        };
+        let (a, b) = (self.reg.spec(t).expect(t), self.reg.spec(new).expect(new));
+        let chains = Chains::builtin();
+        let link = match port {
+            Some(p) => first_input(chains, a, a.output(p).expect(p), b).map(|i| (p, i)),
+            None => first_link(chains, a, b),
+        };
+        let (id, source) = (NodeId(self.g.next_id), self.id(t));
+        let first = link.map(|(o, i)| Edge {
+            from: PortRef::new(source, o),
+            to: PortRef::new(id, i),
+            slot: 0,
+        });
+        self.finish(new, first, &[source])
+    }
+
+    fn finish(
+        &self,
+        new: &str,
+        first: Option<Edge>,
+        start: &[NodeId],
+    ) -> (Vec<String>, Option<String>) {
+        let id = NodeId(self.g.next_id);
+        let mut patch = add_patch(id, NodeDoc::new(new), first.as_ref());
+        let (wires, text) = complete(&self.g, &self.reg, &patch, id, start);
+        patch
+            .ops
+            .extend(wires.iter().cloned().map(GraphOp::Connect));
+        let mut after = self.g.clone();
+        patch.apply(&mut after).expect("the wires fit together");
+        assert!(after.topo_order().is_ok());
+        for e in &self.g.edges {
+            assert!(after.edges.contains(e), "{e:?} is still there");
+        }
+        let made = after
+            .edges
+            .iter()
+            .filter(|e| e.to.node == id)
+            .map(|e| {
+                let from = &self.g.nodes[&e.from.node].type_id;
+                format!("{} <- {}:{}", e.to.port, from, e.from.port)
+            })
+            .collect();
+        (made, text)
+    }
+}
+
+const LANDFORM: &str = "landform.landform";
+const HYDRAULIC: &str = "erosion.hydraulic_erosion";
+const THERMAL: &str = "erosion.thermal_erosion";
+const WATER: &str = "water.water_bodies";
+const PALETTE: &str = "color.palette_map";
+const TINT: &str = "color.water_tint";
+const BLEND: &str = "basic.mask_blend";
+const SLOPE: &str = "datamaps.slope";
+
+fn is(got: (Vec<String>, Option<String>), wires: &[&str], text: Option<&str>) {
+    assert_eq!(got.0, wires);
+    assert_eq!(got.1.as_deref(), text);
+}
+
+#[test]
+fn palette_map_gets_the_height_and_the_flow() {
+    let g = Graph::lesson_chain();
+    is(
+        g.add(PALETTE, WATER),
+        &[
+            "value <- water.water_bodies:height",
+            "flow <- erosion.hydraulic_erosion:flow",
+        ],
+        Some("Connected: Value, Flow."),
+    );
+    // the wire of the Flow output itself: Value takes the height of the same node
+    is(
+        g.add(PALETTE, "erosion.hydraulic_erosion:flow"),
+        &[
+            "flow <- erosion.hydraulic_erosion:flow",
+            "value <- erosion.hydraulic_erosion:height",
+        ],
+        Some("Connected: Value, Flow."),
+    );
+    // no erosion upstream: the flow of Water Bodies has the same label
+    let g = Graph::new(
+        &[LANDFORM, WATER],
+        &["landform.landform:height -> water.water_bodies:height"],
+    );
+    is(
+        g.add(PALETTE, WATER),
+        &[
+            "value <- water.water_bodies:height",
+            "flow <- water.water_bodies:flow",
+        ],
+        Some("Connected: Value, Flow."),
+    );
+}
+
+#[test]
+fn water_tint_gets_the_color_and_the_water() {
+    is(
+        Graph::lesson_chain().add(TINT, PALETTE),
+        &[
+            "color <- color.palette_map:color",
+            "water_depth <- water.water_bodies:water_depth",
+            "water_type <- water.water_bodies:water_type",
+        ],
+        Some("Connected: Color, Water Depth, Water Type."),
+    );
+}
+
+#[test]
+fn map_sheet_reads_the_water_and_the_color() {
+    let mut g = Graph::lesson_chain();
+    is(
+        g.add("carto.map_sheet", WATER),
+        &[
+            "height <- water.water_bodies:height",
+            "water <- water.water_bodies:water",
+        ],
+        Some("Connected: Height, Water."),
+    );
+    let tint = g.g.add_node(NodeDoc::new(TINT));
+    g.wire((g.id(PALETTE), "color"), (tint, "color"));
+    g.wire((g.id(WATER), "water_depth"), (tint, "water_depth"));
+    is(
+        g.add("carto.map_sheet", TINT),
+        &[
+            "tint <- color.water_tint:color",
+            "height <- water.water_bodies:height",
+            "water <- water.water_bodies:water",
+        ],
+        Some("Connected: Height, Colour, Water."),
+    );
+    // Output makes a file of what the user connects, not of all there is
+    is(
+        g.add("basic.output", TINT),
+        &["color <- color.water_tint:color"],
+        None,
+    );
+    // Camera View only shows its inputs
+    let (wires, _) = g.add("render.camera_view", WATER);
+    assert_eq!(
+        wires,
+        [
+            "height <- water.water_bodies:height",
+            "water <- water.water_bodies:water_depth"
+        ]
+    );
+}
+
+#[test]
+fn soil_cover_gets_every_map_of_the_erosion() {
+    is(
+        Graph::lesson_chain().add("datamaps.soil_cover", HYDRAULIC),
+        &[
+            "height <- erosion.hydraulic_erosion:height",
+            "flow <- erosion.hydraulic_erosion:flow",
+            "sediment <- erosion.hydraulic_erosion:sediment",
+            "soil_flow <- erosion.hydraulic_erosion:soil_flow",
+        ],
+        Some("Connected: Height, Flow, Sediment, Soil Flow."),
+    );
+}
+
+#[test]
+fn mask_blend_keeps_b_open() {
+    let mut g = Graph::lesson_chain();
+    is(
+        g.add(BLEND, LANDFORM),
+        &[
+            "a <- landform.landform:height",
+            "mask <- landform.landform:mask",
+        ],
+        Some("Connected: A, Mask. Not connected: B."),
+    );
+    let slope = g.g.add_node(NodeDoc::new(SLOPE));
+    g.wire((g.id(THERMAL), "height"), (slope, "height"));
+    is(
+        g.add(BLEND, SLOPE),
+        &[
+            "mask <- datamaps.slope:mask",
+            "a <- erosion.thermal_erosion:height",
+        ],
+        Some("Connected: A, Mask. Not connected: B."),
+    );
+}
+
+#[test]
+fn controls_stay_open() {
+    // Rock Layers has a Hardness output and Hydraulic Erosion a Hardness input
+    let g = Graph::new(
+        &[LANDFORM, "surface.rock_layers"],
+        &["landform.landform:height -> surface.rock_layers:height"],
+    );
+    is(
+        g.add(HYDRAULIC, "surface.rock_layers"),
+        &["height <- surface.rock_layers:height"],
+        None,
+    );
+    let g = Graph::lesson_chain();
+    for new in ["aeolian.snow_cover", WATER, THERMAL, "basic.blur"] {
+        is(
+            g.add(new, THERMAL),
+            &["height <- erosion.thermal_erosion:height"],
+            None,
+        );
+    }
+    // a Path node draws its own path; the path of River Channel is not its start
+    let g = Graph::new(&["water.river_channel"], &[]);
+    is(g.add("path.path", "water.river_channel"), &[], None);
+}
+
+#[test]
+fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
+    let g = Graph::new(&["paint.paint_mask", "basic.noise", SLOPE], &[]);
+    // not Hardness, the first mask input
+    is(
+        g.add(HYDRAULIC, "paint.paint_mask"),
+        &["area <- paint.paint_mask:mask"],
+        Some("Connected: Area. Not connected: Height."),
+    );
+    // the table has Noise to input B, but A is the input the node works on
+    is(
+        g.add("basic.field_math", "basic.noise"),
+        &["a <- basic.noise:height"],
+        None,
+    );
+    // only the framework mask takes a mask here
+    is(
+        g.add("basic.blur", "paint.paint_mask"),
+        &["fx.mask <- paint.paint_mask:mask"],
+        Some("Connected: Mask. Not connected: Height."),
+    );
+    // nothing fits
+    is(
+        g.add("path.region_mask", "basic.noise"),
+        &[],
+        Some("Not connected: Path."),
+    );
+}
+
+#[test]
+fn a_required_input_takes_the_only_node_beside_the_chain() {
+    let water = "erosion.thermal_erosion:height -> water.water_bodies:height";
+    let palette = "erosion.thermal_erosion:height -> color.palette_map:value";
+    let mut g = Graph::new(&[THERMAL, WATER, PALETTE], &[water, palette]);
+    let depth = "water_depth <- water.water_bodies:water_depth";
+    let color = "color <- color.palette_map:color";
+    // after the depth, Water Bodies is above the new node and gives the type too
+    let kind = "water_type <- water.water_bodies:water_type";
+    is(
+        g.add(TINT, PALETTE),
+        &[color, depth, kind],
+        Some("Connected: Color, Water Depth, Water Type."),
+    );
+    // two of them: the user decides
+    let second = g.g.add_node(NodeDoc::new(WATER));
+    g.wire((g.id(THERMAL), "height"), (second, "height"));
+    is(
+        g.add(TINT, PALETTE),
+        &[color],
+        Some("Connected: Color. Not connected: Water Depth."),
+    );
+    // a node that no wire joins to the chain is not beside it
+    let g = Graph::new(&[THERMAL, WATER, PALETTE], &[palette]);
+    is(
+        g.add(TINT, PALETTE),
+        &[color],
+        Some("Connected: Color. Not connected: Water Depth."),
+    );
+}
+
+#[test]
+fn two_equal_sources_leave_the_input_open() {
+    let mut g = Graph::new(&[LANDFORM, "compose.layer_stack"], &[]);
+    let stack = g.id("compose.layer_stack");
+    for slot in 0..2 {
+        let water = g.g.add_node(NodeDoc::new(HYDRAULIC));
+        g.wire((g.id(LANDFORM), "height"), (water, "height"));
+        g.g.connect(Edge {
+            from: PortRef::new(water, "height"),
+            to: PortRef::new(stack, "layers"),
+            slot,
+        })
+        .expect("test wire");
+    }
+    is(
+        g.add(PALETTE, "compose.layer_stack"),
+        &["value <- compose.layer_stack:height"],
+        None,
+    );
+}
+
+#[test]
+fn a_node_before_an_input_starts_from_the_nodes_above_it() {
+    let g = Graph::lesson_chain();
+    let erosion = g.id(THERMAL);
+    // a wire pulled from Area of Thermal Erosion: Slope reads the ground that erosion reads
+    is(
+        g.finish(SLOPE, None, &feeders(&g.g, erosion)),
+        &["height <- erosion.hydraulic_erosion:height"],
+        None,
+    );
+}
+
+#[test]
+fn no_wire_makes_a_loop() {
+    // Slope is new between Landform and Hydraulic Erosion and feeds it: only Landform is above
+    let mut g = Graph::lesson_chain();
+    let slope = g.g.add_node(NodeDoc::new(SLOPE));
+    g.wire((slope, "mask"), (g.id(HYDRAULIC), "area"));
+    let w = Wiring::new(&g.g, &g.reg);
+    let to = PortRef::new(slope, "height");
+    let from: Vec<NodeId> = w
+        .sources_for(&to, &[])
+        .iter()
+        .map(|s| s.from.node)
+        .collect();
+    assert_eq!(from, [g.id(LANDFORM)]);
+}
+
+#[test]
+fn sources_are_ranked_for_suggestions() {
+    let mut g = Graph::lesson_chain();
+    let tint = g.g.add_node(NodeDoc::new(TINT));
+    g.wire((g.id(PALETTE), "color"), (tint, "color"));
+    let w = Wiring::new(&g.g, &g.reg);
+    let list = w.sources_for(&PortRef::new(tint, "water_depth"), &[]);
+    let first = &list[0];
+    assert_eq!(first.from, PortRef::new(g.id(WATER), "water_depth"));
+    assert_eq!(
+        (first.rank, first.wires, first.upstream),
+        (Match::Chain, 2, true)
+    );
+    assert!(list.windows(2).all(|p| p[0].rank <= p[1].rank));
+    assert!(list.len() > 3, "the rest fits by its kind");
+    // the main output of a node goes first among equal ones
+    let of_water: Vec<&str> = list[1..]
+        .iter()
+        .filter(|s| s.from.node == g.id(WATER))
+        .map(|s| s.from.port.as_str())
+        .collect();
+    assert_eq!(of_water[0], "height");
+
+    // Mask Blend: the shape at A is no source for B, and the first of equal ranks is the nearest
+    let blend = g.g.add_node(NodeDoc::new(BLEND));
+    g.wire((g.id(THERMAL), "height"), (blend, "a"));
+    let w = Wiring::new(&g.g, &g.reg);
+    let list = w.sources_for(&PortRef::new(blend, "b"), &[]);
+    let a = PortRef::new(g.id(THERMAL), "height");
+    assert!(list.iter().all(|s| s.from != a));
+    // an unknown port and an unknown node have no sources
+    assert!(w.sources_for(&PortRef::new(blend, "none"), &[]).is_empty());
+    assert!(
+        w.sources_for(&PortRef::new(NodeId(99), "b"), &[])
+            .is_empty()
+    );
+}
+
+#[test]
+fn equal_matches_are_in_order_of_wires_then_distance_then_id() {
+    let mut g = Graph::new(&["basic.noise", "basic.noise", "basic.noise"], &[]);
+    let blur = g.g.add_node(NodeDoc::new("basic.blur"));
+    let at = |g: &mut Graph, i: u64, x: f32| {
+        g.g.nodes.get_mut(&NodeId(i)).expect("a node").pos = [x, 0.0];
+    };
+    for (i, x) in [(0, 500.0), (1, 100.0), (2, -100.0)] {
+        at(&mut g, i, x);
+    }
+    let order = |g: &Graph| -> Vec<u64> {
+        Wiring::new(&g.g, &g.reg)
+            .sources_for(&PortRef::new(blur, "height"), &[])
+            .iter()
+            .map(|s| s.from.node.0)
+            .collect()
+    };
+    assert_eq!(order(&g), [1, 2, 0], "near ones first, then the lower id");
+    g.wire((NodeId(0), "height"), (blur, "fx.mask"));
+    assert_eq!(order(&g), [0, 1, 2], "one wire away goes first");
+}
+
+#[test]
+fn a_node_that_hands_on_an_open_input_is_no_source() {
+    let mut g = Graph::lesson_chain();
+    let out = g.g.add_node(NodeDoc::new("basic.output"));
+    g.wire((g.id(WATER), "height"), (out, "height"));
+    let color = |g: &Graph| {
+        Wiring::new(&g.g, &g.reg)
+            .extra_wires(NodeId(6), &[])
+            .iter()
+            .any(|e| e.from.node == out && e.from.port == "color")
+    };
+    let view = g.g.add_node(NodeDoc::new("render.camera_view"));
+    g.wire((out, "height"), (view, "height"));
+    assert_eq!(view, NodeId(6));
+    assert!(!color(&g));
+    g.wire((g.id(PALETTE), "color"), (out, "color"));
+    assert!(color(&g));
+}
+
+#[test]
+fn a_loose_node_needs_no_message_but_its_missing_inputs_are_known() {
+    let g = Graph::new(&[BLEND], &[]);
+    assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(0)), ["A", "B", "Mask"]);
+    assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(9)), Vec::<&str>::new());
+    assert_eq!(message(&g.g, &g.reg, NodeId(9)), None);
+}

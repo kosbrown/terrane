@@ -1,0 +1,498 @@
+//! Which output goes to which input: the one set of rules for every part of the app that makes
+//! or suggests a wire. Pure functions of the graph document, without any UI type.
+//!
+//! # The ranking
+//!
+//! [`rank`] says how well an output fits an input ([`Match`], best first):
+//!
+//! 1. [`Match::Chain`]: the chains table (`assets/guide/chains.json`) has this pair of ports;
+//! 2. [`Match::Label`]: both ports have the same label and the kinds fit;
+//! 3. [`Match::Required`]: the input is required;
+//! 4. [`Match::Primary`]: the input is the primary input of its node;
+//! 5. [`Match::Kind`]: only the kinds fit.
+//!
+//! A pair that needs a Convert node never matches. Equal matches are in this order: fewest wires
+//! away, then the distance on the canvas, then the node id.
+//!
+//! # The functions
+//!
+//! - [`first_input`] and [`first_link`]: the input that the wire of a new node goes to.
+//! - [`Wiring::sources_for`]: every output that can feed an input, best first. This is the list
+//!   for a suggestion ("connect from ...").
+//! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
+//!   clear source get a wire. [`complete`] does the same from a graph and a planned patch.
+//! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
+//!
+//! # What gets no wire by itself
+//!
+//! - A **control** ([`is_control`]): an optional input that changes the shape a node makes, such
+//!   as Hardness, Rain and Area. A wire there would change the terrain without a request.
+//! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
+//! - An input with two equal sources.
+//! - An input that has a wire. No function here replaces a wire or makes a loop.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use terrane_core::data::{Connect, PortKind};
+use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links};
+use terrane_core::registry::Registry;
+use terrane_core::spec::framework::FX_MASK;
+use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
+
+use crate::guide::chains::Chains;
+
+/// How well an output fits an input, best first (see the module text).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Match {
+    /// The chains table has this pair of ports.
+    Chain,
+    /// The same label.
+    Label,
+    /// The input is required.
+    Required,
+    /// The input is the primary input of its node.
+    Primary,
+    /// Only the kinds fit.
+    Kind,
+}
+
+/// An output that can feed an input.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Source {
+    pub from: PortRef,
+    pub rank: Match,
+    /// Wires between the source and the input: 1 is a direct neighbour. For a source that is not
+    /// upstream, wires in any direction; `usize::MAX` when no wires join the two nodes.
+    pub wires: usize,
+    /// The input's node gets data from this node, or will get it from a start node.
+    pub upstream: bool,
+    /// Distance between the two nodes on the canvas.
+    pub distance: f32,
+}
+
+/// True when an output of kind `from` can go to an input of kind `to` without a Convert node.
+pub fn fits(from: PortKind, to: PortKind) -> bool {
+    from.connect_to(to) != Connect::NeedsConvert
+}
+
+/// Same words, without regard to case or to the spelling of "color". The label "Mask" says only
+/// the kind of a port, not what it is for, so two ports with it are not the same.
+fn same_label(a: &str, b: &str) -> bool {
+    let plain = |s: &str| s.to_lowercase().replace("colour", "color");
+    let a = plain(a);
+    a == plain(b) && a != "mask"
+}
+
+/// How well output `out` of a `from` node fits input `input` of a `to` node; `None` when the pair
+/// needs a Convert node.
+pub fn rank(
+    chains: &Chains,
+    from: &NodeSpec,
+    out: &OutputSpec,
+    to: &NodeSpec,
+    input: &InputSpec,
+) -> Option<Match> {
+    if !fits(out.kind, input.kind) {
+        return None;
+    }
+    let in_table = chains
+        .from(from.type_id, out.id)
+        .any(|c| c.to.type_id == to.type_id && c.to.port == input.id);
+    Some(if in_table {
+        Match::Chain
+    } else if same_label(out.label, input.label) {
+        Match::Label
+    } else if input.required {
+        Match::Required
+    } else if to.primary.is_some_and(|(p, _)| p == input.id) {
+        Match::Primary
+    } else {
+        Match::Kind
+    })
+}
+
+/// The output a node is known for: its primary output, else its first one.
+pub fn main_output(spec: &NodeSpec) -> Option<&OutputSpec> {
+    spec.primary
+        .and_then(|(_, o)| spec.output(o))
+        .or_else(|| spec.outputs.first())
+}
+
+/// The inputs of a type that a wire can go to (without the hidden input of Receive).
+fn open_inputs(spec: &NodeSpec) -> impl Iterator<Item = &'static InputSpec> {
+    let type_id = spec.type_id;
+    spec.inputs
+        .iter()
+        .filter(move |i| !links::is_hidden_input(type_id, i.id))
+}
+
+/// The input of a new `to` node that takes the wire from output `out` of a `from` node.
+///
+/// The primary input wins when it fits: it is the input the node works on, and Noise dropped on
+/// Field Math must not leave input A empty. After it come the chains table and the same label
+/// (the order of [`rank`]), then the first input of exactly the wire's kind, then the first that
+/// fits. The framework mask input is the last one of the node. `None` when no input fits.
+pub fn first_input(
+    chains: &Chains,
+    from: &NodeSpec,
+    out: &OutputSpec,
+    to: &NodeSpec,
+) -> Option<&'static str> {
+    let frame = to
+        .maskable
+        .then_some((FX_MASK, PortKind::Mask, Match::Kind));
+    open_inputs(to)
+        .filter_map(|i| rank(chains, from, out, to, i).map(|r| (i.id, i.kind, r)))
+        .chain(frame.filter(|(_, k, _)| fits(out.kind, *k)))
+        // the first of equal keys wins, so ties go to the order on the card
+        .min_by_key(|(id, kind, r)| {
+            let primary = to.primary.is_some_and(|(p, _)| p == *id);
+            (!primary, (*r).min(Match::Required), *kind != out.kind)
+        })
+        .map(|(id, _, _)| id)
+}
+
+/// The wire from a node to a new one after it: the main output of `from` and its
+/// [`first_input`] on `to`.
+pub fn first_link(
+    chains: &Chains,
+    from: &NodeSpec,
+    to: &NodeSpec,
+) -> Option<(&'static str, &'static str)> {
+    let out = main_output(from)?;
+    first_input(chains, from, out, to).map(|i| (out.id, i))
+}
+
+/// True for an optional input that changes the shape a node makes: an optional input of a node
+/// that makes ground (its main output is a height), and the path input of a node that draws a
+/// path. A node of the category `render` only shows its inputs, so it has no controls.
+pub fn is_control(spec: &NodeSpec, input: &InputSpec) -> bool {
+    if input.required || spec.category == "render" {
+        return false;
+    }
+    match main_output(spec).map(|o| o.kind) {
+        Some(PortKind::Height) => true,
+        Some(PortKind::Path) => input.kind == PortKind::Path,
+        _ => false,
+    }
+}
+
+/// True when output `port` of node `id` only hands on an input that has no wire, so the output
+/// has no data. These nodes have an optional input behind each of their outputs (Output, Convert,
+/// Placement, Seamless Tile).
+fn hands_on_nothing(g: &GraphDoc, spec: &NodeSpec, id: NodeId, port: &str) -> bool {
+    let mirrored = |o: &OutputSpec| {
+        spec.input(o.id)
+            .is_some_and(|i| !i.required && i.kind == o.kind)
+    };
+    spec.outputs.len() > 1
+        && spec.outputs.iter().all(mirrored)
+        && !g.edges.iter().any(|e| e.to.node == id && e.to.port == port)
+}
+
+/// The graph, the installed nodes and the chains table that the choices are made from.
+#[derive(Clone, Copy)]
+pub struct Wiring<'a> {
+    pub graph: &'a GraphDoc,
+    pub registry: &'a Registry,
+    pub chains: &'a Chains,
+}
+
+/// How far each node is from the input's node.
+struct Reach {
+    /// Wires against the direction of the data.
+    up: BTreeMap<NodeId, usize>,
+    /// Wires in any direction.
+    any: BTreeMap<NodeId, usize>,
+    /// Nodes that get data from the input's node: a wire from one of them makes a loop.
+    down: BTreeSet<NodeId>,
+}
+
+/// Breadth-first distances from `seeds` along `next`.
+fn distances(
+    seeds: impl IntoIterator<Item = (NodeId, usize)>,
+    next: impl Fn(NodeId) -> Vec<NodeId>,
+) -> BTreeMap<NodeId, usize> {
+    let mut seen: BTreeMap<NodeId, usize> = BTreeMap::new();
+    let mut queue: VecDeque<(NodeId, usize)> = seeds.into_iter().collect();
+    while let Some((n, d)) = queue.pop_front() {
+        if seen.contains_key(&n) {
+            continue;
+        }
+        seen.insert(n, d);
+        queue.extend(next(n).into_iter().map(|m| (m, d + 1)));
+    }
+    seen
+}
+
+impl<'a> Wiring<'a> {
+    /// The rules with the built-in chains table.
+    pub fn new(graph: &'a GraphDoc, registry: &'a Registry) -> Self {
+        Self {
+            graph,
+            registry,
+            chains: Chains::builtin(),
+        }
+    }
+
+    fn spec(&self, id: NodeId) -> Option<&'static NodeSpec> {
+        self.graph
+            .nodes
+            .get(&id)
+            .and_then(|n| self.registry.spec(&n.type_id))
+    }
+
+    fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
+        let mut before: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        let mut after: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        for e in self.graph.edges_with_links() {
+            before.entry(e.to.node).or_default().push(e.from.node);
+            after.entry(e.from.node).or_default().push(e.to.node);
+        }
+        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
+        let seeds = || {
+            let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
+            std::iter::once((node, 0)).chain(near)
+        };
+        Reach {
+            up: distances(seeds(), |n| of(&before, n)),
+            any: distances(seeds(), |n| {
+                let mut v = of(&before, n);
+                v.extend(of(&after, n));
+                v
+            }),
+            down: distances([(node, 0)], |n| of(&after, n))
+                .into_keys()
+                .collect(),
+        }
+    }
+
+    /// Every output of the graph that can feed input `to`, best first (see the module text).
+    ///
+    /// `start` are nodes to treat as direct neighbours above the input's node, for a node that
+    /// has no wire yet: the selected node, or the nodes above the port that a wire was pulled
+    /// from. Give an empty list for a node that is already in the graph.
+    ///
+    /// Left out: an output that would make a loop, one that already feeds an input of the same
+    /// kind on this node (the same shape for A and B does nothing), and an output without data
+    /// (a node that only hands on an input without a wire). A wire that is in the input now does
+    /// not matter here: the caller decides if it can be replaced.
+    pub fn sources_for(&self, to: &PortRef, start: &[NodeId]) -> Vec<Source> {
+        let Some(spec) = self.spec(to.node) else {
+            return Vec::new();
+        };
+        let Some(input) = open_inputs(spec).find(|i| i.id == to.port) else {
+            return Vec::new();
+        };
+        let reach = self.reach(to.node, start);
+        let at = self.graph.nodes[&to.node].pos;
+        let used: Vec<&PortRef> = self
+            .graph
+            .edges
+            .iter()
+            .filter(|e| e.to.node == to.node)
+            .filter(|e| spec.input(&e.to.port).is_some_and(|i| i.kind == input.kind))
+            .map(|e| &e.from)
+            .collect();
+        // (source, not the main output): the main output of a node goes before its other ones
+        let mut found: Vec<(Source, bool)> = Vec::new();
+        for (&id, node) in &self.graph.nodes {
+            let Some(from) = self.spec(id).filter(|_| !reach.down.contains(&id)) else {
+                continue;
+            };
+            let main = main_output(from).map(|o| o.id);
+            for out in from.outputs {
+                let Some(rank) = rank(self.chains, from, out, spec, input) else {
+                    continue;
+                };
+                let port = PortRef::new(id, out.id);
+                if used.contains(&&port) || hands_on_nothing(self.graph, from, id, out.id) {
+                    continue;
+                }
+                let up = reach.up.get(&id);
+                let source = Source {
+                    from: port,
+                    rank,
+                    wires: *up.or_else(|| reach.any.get(&id)).unwrap_or(&usize::MAX),
+                    upstream: up.is_some(),
+                    distance: (node.pos[0] - at[0]).hypot(node.pos[1] - at[1]),
+                };
+                found.push((source, main != Some(out.id)));
+            }
+        }
+        found.sort_by(|(a, side_a), (b, side_b)| {
+            (a.rank, a.wires)
+                .cmp(&(b.rank, b.wires))
+                .then(a.distance.total_cmp(&b.distance))
+                .then(a.from.node.cmp(&b.from.node))
+                .then(side_a.cmp(side_b))
+        });
+        found.into_iter().map(|(s, _)| s).collect()
+    }
+
+    /// The one clear source of `input` of `node`, or `None`.
+    ///
+    /// The best source upstream wins, when it is from the chains table or has the same label. The
+    /// first required input is what the node works on: when it reads a height or a number, it
+    /// takes the nearest Height upstream, because one further up is the ground before a later
+    /// change. Two equal sources (same match, same number of wires) are not clear. A required
+    /// input with nothing upstream takes the only node beside it that matches.
+    fn clear_source(&self, node: NodeId, input: &InputSpec, start: &[NodeId]) -> Option<PortRef> {
+        let spec = self.spec(node)?;
+        let takes_ground = matches!(input.kind, PortKind::Height | PortKind::Scalar)
+            && open_inputs(spec)
+                .find(|i| i.required)
+                .is_some_and(|i| i.id == input.id);
+        let is_ground = |p: &PortRef| {
+            self.spec(p.node)
+                .and_then(|s| s.output(&p.port))
+                .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
+        };
+        let list = self.sources_for(&PortRef::new(node, input.id), start);
+        let named = |s: &&Source| s.rank <= Match::Label;
+        let above = || list.iter().filter(|s| s.upstream);
+        if takes_ground {
+            let ground: Vec<&Source> = above().filter(|s| is_ground(&s.from)).collect();
+            if let Some(near) = ground.iter().map(|s| s.wires).min() {
+                let mut nearest = ground.iter().filter(|s| s.wires == near);
+                let first = nearest.next().map(|s| s.from.clone());
+                return first.filter(|_| nearest.next().is_none());
+            }
+        }
+        let mut matching = above().filter(named);
+        if let Some(best) = matching.next() {
+            let equal = matching
+                .next()
+                .is_some_and(|s| (s.rank, s.wires) == (best.rank, best.wires));
+            return (!equal).then(|| best.from.clone());
+        }
+        if !input.required {
+            return None;
+        }
+        let beside: Vec<&Source> = list
+            .iter()
+            .filter(|s| !s.upstream && s.wires < usize::MAX)
+            .filter(named)
+            .collect();
+        match beside[..] {
+            [only] => Some(only.from.clone()),
+            _ => None,
+        }
+    }
+
+    /// The wires for the inputs of `node` that are still open and have one clear source, in the
+    /// order of the inputs. A node that feeds one input is a neighbour for the inputs after it.
+    /// `start` as in [`Wiring::sources_for`]. The wires fit together: none
+    /// replaces a wire, needs a Convert node or makes a loop.
+    pub fn extra_wires(&self, node: NodeId, start: &[NodeId]) -> Vec<Edge> {
+        let Some(spec) = self.spec(node) else {
+            return Vec::new();
+        };
+        let mut g = self.graph.clone();
+        let mut wires = Vec::new();
+        for input in open_inputs(spec) {
+            if input.variadic || input.kind == PortKind::Masks || is_control(spec, input) {
+                continue;
+            }
+            let to = PortRef::new(node, input.id);
+            if g.edges.iter().any(|e| e.to == to) {
+                continue;
+            }
+            let now = Wiring { graph: &g, ..*self };
+            let Some(from) = now.clear_source(node, input, start) else {
+                continue;
+            };
+            let wire = Edge { from, to, slot: 0 };
+            if g.connect(wire.clone()).is_ok() {
+                wires.push(wire);
+            }
+        }
+        wires
+    }
+}
+
+/// [`Wiring::extra_wires`] for a node that `patch` adds to `graph`, with the message for the
+/// user: `None` for the message when there is nothing to say. Call it with the patch that adds
+/// the node and its first wire, and put the new wires into the same undo step.
+pub fn complete(
+    graph: &GraphDoc,
+    registry: &Registry,
+    patch: &GraphPatch,
+    node: NodeId,
+    start: &[NodeId],
+) -> (Vec<Edge>, Option<String>) {
+    let mut after = graph.clone();
+    if patch.apply(&mut after).is_err() {
+        return (Vec::new(), None);
+    }
+    let wires = Wiring::new(&after, registry).extra_wires(node, start);
+    after.edges.extend(wires.iter().cloned());
+    let text = message(&after, registry, node);
+    (wires, text)
+}
+
+/// The patch that adds `node` with its first wire, for [`complete`].
+pub fn add_patch(id: NodeId, node: NodeDoc, first: Option<&Edge>) -> GraphPatch {
+    let mut ops = vec![GraphOp::AddNode { id, node }];
+    ops.extend(first.cloned().map(GraphOp::Connect));
+    GraphPatch { ops }
+}
+
+/// The nodes that feed `node` directly: the start nodes for a new node that is put before it.
+pub fn feeders(graph: &GraphDoc, node: NodeId) -> Vec<NodeId> {
+    graph.incoming(node).iter().map(|e| e.from.node).collect()
+}
+
+/// The labels of the required inputs of `node` that have no wire, in the order on the card.
+pub fn missing_inputs(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Vec<&'static str> {
+    let Some(spec) = graph
+        .nodes
+        .get(&node)
+        .and_then(|n| registry.spec(&n.type_id))
+    else {
+        return Vec::new();
+    };
+    open_inputs(spec)
+        .filter(|i| i.required && !has_wire(graph, node, i.id))
+        .map(|i| i.label)
+        .collect()
+}
+
+fn has_wire(graph: &GraphDoc, node: NodeId, port: &str) -> bool {
+    graph
+        .edges
+        .iter()
+        .any(|e| e.to.node == node && e.to.port == port)
+}
+
+/// What the user reads after an add: "Connected: Value, Flow.", and "Not connected: B." when a
+/// required input has no source. `None` when one input at most has a wire and no required input
+/// is open: the user sees that wire.
+pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Option<String> {
+    let spec = graph
+        .nodes
+        .get(&node)
+        .and_then(|n| registry.spec(&n.type_id))?;
+    let mut wired: Vec<&str> = open_inputs(spec)
+        .filter(|i| has_wire(graph, node, i.id))
+        .map(|i| i.label)
+        .collect();
+    if spec.maskable && has_wire(graph, node, FX_MASK) {
+        wired.push("Mask");
+    }
+    let missing = missing_inputs(graph, registry, node);
+    if wired.len() < 2 && missing.is_empty() {
+        return None;
+    }
+    let mut text = Vec::new();
+    if !wired.is_empty() {
+        text.push(format!("Connected: {}.", wired.join(", ")));
+    }
+    if !missing.is_empty() {
+        text.push(format!("Not connected: {}.", missing.join(", ")));
+    }
+    Some(text.join(" "))
+}
+
+#[cfg(test)]
+mod tests;
