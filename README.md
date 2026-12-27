@@ -98,6 +98,23 @@ cargo xtask package --third-party # regenerate THIRD-PARTY.md only
 packaging/test-clean.sh <tar.gz>  # test it in a clean environment (env -i, lavapipe, no Vulkan, chroot)
 ```
 
+### Making a release
+
+Push a version tag. GitHub Actions (`.github/workflows/release.yml`) then builds the tar.gz, the
+AppImage and the Blender add-on zip, tests the packages, and makes the GitHub release with these
+files and their `.sha256` files.
+
+```bash
+git tag -a v1.1.0 -m "Terrane 1.1.0"
+git push origin v1.1.0
+```
+
+- The tag sets the version of the build. `Cargo.toml` can still have the old number.
+- The release text is the `## 1.1.0` section of `CHANGELOG.md`. Without that section, GitHub makes
+  the text from the merged pull requests.
+- A tag with a suffix, such as `v1.1.0-rc.1`, makes a pre-release.
+- A tag made on the GitHub release page works too: the files are added to that release.
+
 ## Quick start
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).

@@ -175,6 +175,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - The router looked at every card for every wire. The cards are now sorted by x, so a wire looks only at the cards between its ports. With 301 nodes and a card that moves on every frame, the canvas takes 1.9 to 2.0 ms per frame in a release build (it was 2.8 ms; the budget is 3 ms).
 - **12:27** `fb0b791` Graph: wires go around the cards they are not attached to (11 files)
   - After Tidy layout a wire that skips a column went under the cards of that column, because a wire was one curve from port to port whatever lay between, and Tidy knew only the nodes. route.rs finds the path of each wire: curves between the columns and level lanes past the cards, 8 pt clear of every card and its note line and 8 pt from the lanes of other output ports. A curve stays in the box between
+- **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
+  - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
 
 ### 2026-12-26
 
