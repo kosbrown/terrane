@@ -51,6 +51,9 @@ const TILE_CELLS_MAX: u32 = 48;
 const SECTION_GAP: f32 = 12.0;
 /// Label of the area map (scripts drag on it).
 pub const AREA_MAP_LABEL: &str = "Build area";
+/// The button that opens the folder dialog for the output folder, and its hover text.
+pub const CHOOSE_FOLDER_LABEL: &str = "Choose folder...";
+const CHOOSE_FOLDER_HELP: &str = "Choose the folder for the build files.";
 /// Label of the tile grid.
 pub const TILE_GRID_LABEL: &str = "Tile grid";
 
@@ -428,6 +431,15 @@ fn output_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         &mut st.editor.profile.out_dir,
         "{project}-{profile}",
     );
+    // under the text field, in the control column
+    field_row(ui, "", |ui| {
+        let r = ui
+            .add(Button::new(CHOOSE_FOLDER_LABEL))
+            .on_hover_text(CHOOSE_FOLDER_HELP);
+        if r.clicked() {
+            st.choose_out_dir(cx);
+        }
+    });
     caption(ui, st.out_dir(cx.app).display().to_string());
     field_row(ui, VARIANTS_LABEL, |ui| st.variants.stepper(ui));
     caption(ui, st.variants.caption());
