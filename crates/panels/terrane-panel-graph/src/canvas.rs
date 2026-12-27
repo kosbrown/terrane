@@ -419,7 +419,8 @@ impl GraphPanel {
                         .pointer_hover_pos()
                         .filter(|p| rect.contains(*p))
                         .unwrap_or(rect.center());
-                    self.open_quick_add(rect, at, Pending::None);
+                    let pending = Self::after_selection(app);
+                    self.open_quick_add(rect, at, pending);
                 }
                 Action::Tidy => self.tidy(app, None),
                 Action::AddFrame => self.add_frame(app),
@@ -1172,6 +1173,16 @@ impl GraphPanel {
         }
     }
 
+    /// What a node added with Tab or Add Node connects to: the selected node. Without a
+    /// selection it stays loose. While a lesson runs it is always loose: the lesson shows how to
+    /// connect it.
+    fn after_selection(app: &AppState) -> Pending {
+        match app.selection.primary() {
+            Some(n) if !app.ui.lesson_running => Pending::Node(n),
+            _ => Pending::None,
+        }
+    }
+
     fn open_quick_add(&mut self, rect: Rect, at: Pos2, pending: Pending) {
         let pos = self.view.to_canvas(rect, at);
         self.quick_add = Some(QuickAdd::new(pos, at, pending));
@@ -1194,11 +1205,35 @@ impl GraphPanel {
             }
             quick_add::Outcome::Pick(type_id) => {
                 let size = new_card_size(app, reg, type_id);
-                let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, qa.pos, &qa.pending);
-                if self.apply_add(app, plan, type_id) {
-                    self.reveal_head(rect, size, model::snap(qa.pos));
+                let g = &app.doc.project.graph;
+                let pos = self.add_pos(app, reg, &qa, size);
+                let plan = ops::plan_add(g, reg, type_id, pos, &qa.pending);
+                let start = ops::start_nodes(g, &qa.pending);
+                if self.apply_add(app, reg, plan, type_id, start) {
+                    self.reveal_head(rect, size, model::snap(pos));
                 }
             }
+        }
+    }
+
+    /// Where a node from quick-add goes: the place where the list opened. A node after the
+    /// selected one goes to the right of it when its card would cover another card there (Tab
+    /// with the pointer still on the selected card).
+    fn add_pos(&self, app: &AppState, reg: &Registry, qa: &QuickAdd, size: [f32; 2]) -> [f32; 2] {
+        let Pending::Node(n) = qa.pending else {
+            return qa.pos;
+        };
+        let g = &app.doc.project.graph;
+        let geo = self.geo(app);
+        let p = model::snap(qa.pos);
+        let card = [p[0], p[1], p[0] + size[0], p[1] + size[1]];
+        let covers = |(id, o): (&NodeId, &terrane_core::graph::NodeDoc)| {
+            model::overlaps(geo.card_rect(*id, o), card)
+        };
+        if g.nodes.iter().any(covers) {
+            hints::next_pos(g, reg, self.previews.modes(), n)
+        } else {
+            qa.pos
         }
     }
 
@@ -1328,7 +1363,7 @@ impl GraphPanel {
         let c = self.view.to_canvas(rect, rect.center());
         let pos = [c[0] - size[0] / 2.0, c[1] - size[1] / 2.0];
         let plan = ops::plan_add(&app.doc.project.graph, reg, type_id, pos, &Pending::None);
-        self.apply_add(app, plan, type_id);
+        self.apply_add(app, reg, plan, type_id, None);
     }
 
     /// Add the node of an Add next chip right of `n` and wire it (one undo step); pan the view
@@ -1345,7 +1380,7 @@ impl GraphPanel {
         let pos = hints::next_pos(g, reg, self.previews.modes(), n);
         let size = new_card_size(app, reg, chip.type_id);
         let plan = ops::plan_add_to(g, reg, chip.type_id, pos, &chip.from, chip.to_port);
-        if self.apply_add(app, plan, chip.type_id) {
+        if self.apply_add(app, reg, plan, chip.type_id, Some(vec![n])) {
             self.reveal_card(rect, size, pos);
         }
     }
@@ -1377,14 +1412,25 @@ impl GraphPanel {
     }
 
     /// Commit a plan that adds a node, and select the node; false when the plan was refused.
+    /// `start` are the nodes that its other inputs start to look from (`None`: a loose node).
+    /// While a lesson runs, the node gets only its first wire.
     fn apply_add(
         &mut self,
         app: &mut AppState,
+        reg: &Registry,
         plan: Result<ops::Plan, String>,
         type_id: &str,
+        start: Option<Vec<NodeId>>,
     ) -> bool {
         match plan {
-            Ok(plan) => {
+            Ok(mut plan) => {
+                if let Some(start) = start.filter(|_| !app.ui.lesson_running) {
+                    let g = &app.doc.project.graph;
+                    if let Some(text) = ops::connect_inputs(g, reg, &mut plan, &start) {
+                        app.toast(Status::Info, text.clone());
+                        self.message = Some(text);
+                    }
+                }
                 let sel = plan.select.clone();
                 app.history.seal();
                 app.queue(Action::Apply(plan.into_tx()));
@@ -1539,7 +1585,10 @@ impl GraphPanel {
             ("Insert Node", Hit::Wire(e)) => {
                 self.open_quick_add(rect, at, Pending::Wire(e.clone()))
             }
-            ("Add Node", _) => self.open_quick_add(rect, at, Pending::None),
+            ("Add Node", _) => {
+                let pending = Self::after_selection(app);
+                self.open_quick_add(rect, at, pending);
+            }
             ("Paste", _) => app.queue(Action::Paste),
             ("Tidy", _) => self.tidy(app, None),
             ("Frame All", _) => self.frame_all = true,

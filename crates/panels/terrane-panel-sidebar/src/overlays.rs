@@ -105,6 +105,7 @@ impl Overlays {
                 self.tutorial.ui(ctx, cx, opened.clone());
             }
         }
+        cx.app.ui.lesson_running = self.tutorial.is_running();
         if loading || self.drops.busy() {
             ctx.request_repaint();
         }

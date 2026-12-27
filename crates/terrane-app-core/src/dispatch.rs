@@ -26,6 +26,7 @@ use crate::panel::PanelId;
 use crate::state::document::Document;
 use crate::state::prefs::{PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
 use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
+use crate::wiring;
 
 /// Clipboard format id of copied nodes.
 pub const CLIPBOARD_FORMAT: &str = "terrane.nodes";
@@ -983,7 +984,7 @@ const ADD_TO_GAP: [f32; 2] = [240.0, 160.0];
 /// `graph.connect_types` (the tutorial's "Do it for me" on a wire step): wire the first node of
 /// one type to the first node of another, in one undo step. With `add_to` and no node of the
 /// `to` type, a new one is added right of the `from` node (below any card already there) and
-/// selected. A single input that has a wire gets the new wire in its place, as with
+/// selected; its other inputs are connected by the rules of [`wiring`], unless a lesson runs. A single input that has a wire gets the new wire in its place, as with
 /// `graph.connect`.
 fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: bool) -> Outcome {
     let reg = state.registry().clone();
@@ -1002,6 +1003,8 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         return Outcome::Refused(format!("There is no {} node.", from_spec.label));
     };
     let mut tx = Transaction::new("Connect");
+    // the node to add, if the graph has none of the type
+    let mut added: Option<NodeDoc> = None;
     let to_id = match first(&to.type_id) {
         Some((&id, _)) => {
             if g.would_create_cycle(from_id, id) {
@@ -1028,6 +1031,7 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
             while g.nodes.values().any(|n| taken(node.pos, n)) {
                 node.pos[1] += ADD_TO_GAP[1];
             }
+            added = Some(node.clone());
             tx =
                 Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
             id
@@ -1042,15 +1046,28 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         .map(|e| e.slot + 1)
         .max()
         .unwrap_or(0);
-    tx.push(Edit::Connect(Edge {
+    let wire = Edge {
         from: PortRef::new(from_id, &from.port),
         to: PortRef::new(to_id, &to.port),
         slot,
-    }));
-    let added = !state.doc.has_node(to_id);
+    };
+    tx.push(Edit::Connect(wire.clone()));
+    let is_new = added.is_some();
+    let mut message = None;
+    if let Some(node) = added.filter(|_| !state.ui.lesson_running) {
+        let patch = wiring::add_patch(to_id, node, Some(&wire));
+        let (wires, text) = wiring::complete(g, &reg, &patch, to_id, &[from_id]);
+        for e in wires {
+            tx.push(Edit::Connect(e));
+        }
+        message = text;
+    }
     let outcome = tx_outcome(state, tx);
-    if added && outcome == Outcome::Done {
+    if is_new && outcome == Outcome::Done {
         state.selection.select(to_id);
+        if let Some(text) = message {
+            state.toast(Status::Info, text);
+        }
     }
     outcome
 }

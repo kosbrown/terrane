@@ -163,8 +163,17 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:31** `1b8a80f` Merge main into claude/connect-inputs (8 files)
+- **22:24** `35e48ef` Merge pull request #35 from kosbrown/claude/about-update (0 files)
+  - About Terrane: a Check for updates button
 - **21:24** `6ad3f2a` About Terrane: a Check for updates button (6 files)
   - It stands under the version and runs the same check as the item of the Help menu.
+- **21:05** `caaff98` Changelog: which source and which inputs a new node uses (1 files)
+- **21:05** `0a121a7` UI script autowire: Light Bake after Palette Map, Hydraulic Erosion after a mask (1 files)
+- **20:07** `4106f09` Quick-add sweep: check the first wire of a selected node and the open required inputs (1 files)
+- **20:06** `004183f` Wiring rules: the later of two near sources, and no control from a selected node (2 files)
+- **18:13** `2bf7bb7` UI script autowire: the full text of the message (1 files)
+- **18:13** `6baa9f2` Graph: a node added with Tab does not cover the selected card (2 files)
 - **19:04** `ca8b505` Merge pull request #33 from kosbrown/claude/native-dialogs (0 files)
   - Use the file dialogs of the desktop
 - **18:03** `66fd654` Merge main into claude/native-dialogs; all file dialog words approved (11 files)
@@ -177,6 +186,10 @@ What was built and when. This file is generated from the git history by `tools/d
   - Space or Enter cannot start an update that appears while the user works. The browser opens on a thread of its own, so it does not hold up saving, Quit or Restart. The old program uses an update that is already there, links in a prefix that is not on PATH are found and changed, and there are 6 failure reasons in place of 23; the exact cause goes to the log. A release without the needed files opens 
 - **17:02** `7b90971` Kit: the keyboard focus never moves to another toast (2 files)
   - A new toast never takes the focus, and its buttons have ids of their own, so the focus does not pass to a button of another toast. Shift+Tab reaches the buttons.
+- **16:59** `bbfcbfc` Docs: a new node connects its inputs (6 files)
+- **16:58** `8569982` UI script: a new node connects its inputs (1 files)
+- **16:58** `beb46d1` A new node connects all its inputs that have one clear source (15 files)
+- **16:58** `1b4ec74` Wiring rules: one ranking of the sources for an input (3 files)
 - **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
   - Tidy layout: wires go around the node cards
 - **15:06** `1b90b60` Release check also for dependency changes; file dialog words approved (2 files)

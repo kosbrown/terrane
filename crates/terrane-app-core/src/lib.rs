@@ -25,3 +25,4 @@ pub mod refine;
 pub mod state;
 pub mod tutorial;
 pub mod view_pair;
+pub mod wiring;

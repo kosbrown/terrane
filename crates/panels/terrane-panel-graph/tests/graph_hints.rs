@@ -431,3 +431,54 @@ fn near(a: Color32, b: Color32) -> bool {
         + (i32::from(a.b()) - i32::from(b.b())).abs()
         <= 12
 }
+
+#[test]
+fn tab_connects_to_the_selected_node_and_covers_no_card() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = hints_core(d.path(), &ctx, &["landform.landform", "basic.noise"]);
+    // the pointer stays on the selected card
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"key": "Tab"}
+{"type": "Mask Blend"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 2}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/message", "eq": "Connected: A, Mask. Not connected: B."}]}}
+"#,
+    );
+    // clear of both cards by their places in the document (a card outside the view is not drawn)
+    let pos: Vec<[f32; 2]> = c
+        .app()
+        .doc
+        .project
+        .graph
+        .nodes
+        .values()
+        .map(|n| n.pos)
+        .collect();
+    let size = terrane_panel_graph::model::new_card_size(None, true);
+    for other in &pos[..2] {
+        let apart = [0, 1].map(|i| (pos[2][i] - other[i]).abs() >= size[i]);
+        assert!(apart.contains(&true), "{:?} covers {other:?}", pos[2]);
+    }
+    // a click on an empty place first, and Tab while a lesson runs: a loose node
+    let loose = r#"{"key": "Tab"}
+{"type": "Blur"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/doc/edges", "eq": 2}}
+"#;
+    let click = r#"{"click": {"pane": "editor", "uv": [0.9, 0.94]}}
+"#;
+    run(&ctx, &mut c, d.path(), &format!("{click}{loose}"));
+    c.app_mut().ui.lesson_running = true;
+    c.app_mut().selection.select(terrane_core::graph::NodeId(0));
+    run(&ctx, &mut c, d.path(), loose);
+    assert_eq!(c.app().doc.project.graph.nodes.len(), 5);
+}

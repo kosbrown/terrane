@@ -393,6 +393,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 |---|---|---|
 | Work layout | The 3D view on top, the node graph below, the node library at the left, the properties at the right. Drag the panel edges and the splitter; Ctrl+Alt+S collapses the library to a rail; Ctrl+Alt+I, Ctrl+Alt+G hide the properties and the graph; Ctrl+Alt+V, Ctrl+Alt+E maximize the 3D view or the graph; Ctrl+Alt+0 resets the layout. Terrane saves the layout. | Built |
 | Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
+| New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 
 ## Troubleshooting
