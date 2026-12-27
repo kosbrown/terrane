@@ -177,6 +177,20 @@ What was built and when. This file is generated from the git history by `tools/d
   - The app asks GitHub for the newest release at most once a day and offers it: Update, What is new, Later, Skip this version. Update downloads the package, checks its SHA-256, installs it next to the present one (or replaces the AppImage) and offers Restart, which goes through the save question. Other installs open the release page. HTTPS goes through the curl command, so the app links no TLS librar
 - **14:18** `69f50c2` Kit: toasts with several buttons (4 files)
   - A toast can have more than one button (the first is the primary one), its text can change while it is shown, and panels get the toast events of each pass.
+- **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
+  - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
+- **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
+  - Where a card beside a port overlapped the next card, the router passed both at the height of the port or gave up and drew a plain curve under a card. Now a search over the edges of the cards finds a way to the right if there is one, with less space from the cards when there is no other. While a card moves, only the routes that the change can reach are made again, the layouts of the cards stay, and
+- **13:18** `375c259` UI tests: card preview goldens with wires around the cards (5 files)
+  - The old goldens of card_preview.jsonl showed three wires under cards after Tidy layout. The new ones show them around the cards; nothing else in the pictures changed. graph_tidy_wires.jsonl waits a second before its double-click, which the first slow frames of the real window (tier B) can miss.
+- **12:40** `2987ec5` UI script: Tidy layout leaves no wire under a card (1 files)
+  - graph_tidy_wires.jsonl opens Island with climate, tidies with Ctrl+L, moves a card, and undoes and redoes both steps. After each step the count of wires under cards is 0.
+- **12:40** `3c27611` Graph: find the cards beside a wire by their x position (1 files)
+  - The router looked at every card for every wire. The cards are now sorted by x, so a wire looks only at the cards between its ports. With 301 nodes and a card that moves on every frame, the canvas takes 1.9 to 2.0 ms per frame in a release build (it was 2.8 ms; the budget is 3 ms).
+- **12:27** `fb0b791` Graph: wires go around the cards they are not attached to (11 files)
+  - After Tidy layout a wire that skips a column went under the cards of that column, because a wire was one curve from port to port whatever lay between, and Tidy knew only the nodes. route.rs finds the path of each wire: curves between the columns and level lanes past the cards, 8 pt clear of every card and its note line and 8 pt from the lanes of other output ports. A curve stays in the box between
+- **13:14** `37e81d3` Merge pull request #31 from kosbrown/claude/release-pipeline (0 files)
+  - Release pipeline: a version tag makes the GitHub release
 - **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
   - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
 
