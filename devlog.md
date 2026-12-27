@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
+  - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
+- **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
+  - Where a card beside a port overlapped the next card, the router passed both at the height of the port or gave up and drew a plain curve under a card. Now a search over the edges of the cards finds a way to the right if there is one, with less space from the cards when there is no other. While a card moves, only the routes that the change can reach are made again, the layouts of the cards stay, and
 - **13:18** `375c259` UI tests: card preview goldens with wires around the cards (5 files)
   - The old goldens of card_preview.jsonl showed three wires under cards after Tidy layout. The new ones show them around the cards; nothing else in the pictures changed. graph_tidy_wires.jsonl waits a second before its double-click, which the first slow frames of the real window (tier B) can miss.
 - **12:40** `2987ec5` UI script: Tidy layout leaves no wire under a card (1 files)
