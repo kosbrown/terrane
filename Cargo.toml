@@ -122,9 +122,12 @@ egui-wgpu = { version = "0.38.1", default-features = false, features = ["x11", "
 egui_extras = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 pollster = "1.0"
-# The file dialogs of the desktop (XDG portal; rfd opens libdbus with dlopen, so nothing is linked)
-# and the check that the desktop has them. accesskit_unix already brings zbus.
-rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+# The file dialogs of the desktop: the XDG portal over D-Bus, and the app window as their parent.
+# All of these come with winit and accesskit_unix already; nothing new is linked.
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 ab_glyph = "0.2.33"
 

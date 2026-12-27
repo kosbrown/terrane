@@ -9,7 +9,7 @@
 //! The licence files of each crate (`LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*`,
 //! `COPYRIGHT*` in the crate's source folder) are copied into
 //! `licenses/crates/<name>-<version>/`, because MIT, BSD and Apache-2.0 ask that the notice
-//! travels with the binary; [`NESTED_LICENCE_FILES`] names those deeper in a crate. The bundled fonts and icons are listed by hand in [`ASSETS`].
+//! travels with the binary. The bundled fonts and icons are listed by hand in [`ASSETS`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -23,13 +23,6 @@ pub const SHIPPED_PACKAGES: &[&str] = &["terrane-cli", "terrane-app"];
 
 /// File name starts (upper case) that mark a licence or notice file in a crate.
 const LICENCE_FILE_PREFIXES: &[&str] = &["LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT"];
-
-/// Licence files below a crate's top folder, by crate name: code of another author that the
-/// crate holds a copy of.
-const NESTED_LICENCE_FILES: &[(&str, &str)] = &[(
-    "rfd",
-    "src/backend/xdg_desktop_portal/window_identifier/LICENSE",
-)];
 
 /// A bundled asset that is not a crate: fonts and icons compiled into `terrane-ui-kit`.
 pub struct BundledAsset {
@@ -193,22 +186,6 @@ pub fn licence_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The files of [`NESTED_LICENCE_FILES`] for this crate; an error when a new version moved one.
-fn nested_licence_files(c: &Crate) -> Result<Vec<PathBuf>, String> {
-    NESTED_LICENCE_FILES
-        .iter()
-        .filter(|(name, _)| *name == c.name)
-        .map(|(_, file)| {
-            let path = c.dir.join(file);
-            if path.is_file() {
-                Ok(path)
-            } else {
-                Err(format!("{}-{}: no licence file {file}", c.name, c.version))
-            }
-        })
-        .collect()
-}
-
 /// True for `LICENSE`, `LICENSE-MIT`, `COPYING.txt`, `NOTICE` and the like.
 fn is_licence_file_name(path: &Path) -> bool {
     let name = path
@@ -228,8 +205,7 @@ pub fn copy_licence_files(
 ) -> Result<Vec<String>, String> {
     let mut without_file = Vec::new();
     for c in crates {
-        let mut files = licence_files(&c.dir);
-        files.extend(nested_licence_files(c)?);
+        let files = licence_files(&c.dir);
         let to = dest
             .join("crates")
             .join(format!("{}-{}", c.name, c.version));
@@ -433,31 +409,6 @@ mod tests {
         let note = fs::read_to_string(dest.join("crates/plain-1.0.0/LICENSE-NOTE.txt")).unwrap();
         assert!(note.contains("Licence: MIT") && note.contains("https://x/plain"));
         assert!(dest.join("assets/LICENSE-Inter.txt").is_file());
-    }
-
-    #[test]
-    fn the_second_licence_of_rfd_is_copied() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src");
-        let nested = src.join(NESTED_LICENCE_FILES[0].1);
-        fs::create_dir_all(nested.parent().unwrap()).unwrap();
-        fs::write(src.join("LICENSE"), "first").unwrap();
-        fs::write(&nested, "second").unwrap();
-        let rfd = Crate {
-            name: "rfd".into(),
-            version: "0.18.0".into(),
-            licence: "MIT".into(),
-            repository: String::new(),
-            dir: src,
-        };
-        let dest = dir.path().join("licenses");
-        copy_licence_files(&crate::root(), std::slice::from_ref(&rfd), &dest).unwrap();
-        let read = |n: &str| fs::read_to_string(dest.join("crates/rfd-0.18.0").join(n)).unwrap();
-        assert_eq!(read("LICENSE"), "first");
-        assert_eq!(read("window_identifier-LICENSE"), "second");
-        fs::remove_file(&nested).unwrap();
-        let moved = copy_licence_files(&crate::root(), &[rfd], &dest).unwrap_err();
-        assert!(moved.contains("no licence file"), "{moved}");
     }
 
     #[test]

@@ -267,7 +267,8 @@ pub struct AppCtx<'a> {
 
 impl AppCtx<'_> {
     /// Ask for a file or folder for `tag` (replaces a browser that is open): with the file
-    /// dialog of the desktop, else with the browser of the app. The choice is returned later by [`AppCtx::take_file_choice`] with the same tag.
+    /// dialog of the desktop, else with the browser of the app. The choice is returned later by
+    /// [`AppCtx::take_file_choice`] with the same tag.
     pub fn open_file_browser(&mut self, tag: impl Into<String>, browser: FileBrowser) {
         self.files.show(tag.into(), browser);
     }

@@ -827,7 +827,7 @@ impl AppCore {
                 self.files.last_request += 1;
                 let id = self.files.last_request;
                 self.requests.file_dialog = Some(native_dialog::request_for(id, &browser));
-                self.files.stage = DialogStage::Waiting(id);
+                self.files.stage = DialogStage::Waiting { id, opened: false };
                 ctx.request_repaint();
                 BrowserOutcome::Open
             }
@@ -835,10 +835,12 @@ impl AppCore {
                 self.files.stage = DialogStage::BuiltIn;
                 browser.show(ctx)
             }
-            DialogStage::Waiting(_) => match native_dialog::waiting_sheet(ctx, browser.title()) {
-                true => BrowserOutcome::Cancelled,
-                false => BrowserOutcome::Open,
-            },
+            DialogStage::Waiting { opened, .. } => {
+                match native_dialog::waiting_sheet(ctx, browser.title(), opened) {
+                    true => BrowserOutcome::Cancelled,
+                    false => BrowserOutcome::Open,
+                }
+            }
             DialogStage::AskReplace => self.ask_replace(ctx, &mut browser),
         };
         match outcome {
@@ -867,10 +869,29 @@ impl AppCore {
         outcome
     }
 
-    /// The answer of the desktop's file dialog to request `id`. An answer to a question that is
-    /// no longer open (cancelled in the app) is ignored.
+    /// The request that waits for the desktop's answer. The host closes every other dialog.
+    pub fn waiting_file_dialog(&self) -> Option<u64> {
+        match self.files.stage {
+            DialogStage::Waiting { id, .. } if self.files.is_open() => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The desktop's dialog for request `id` is on its way to the screen.
+    pub fn file_dialog_opened(&mut self, id: u64) {
+        if self.waiting_file_dialog() == Some(id) {
+            self.files.stage = DialogStage::Waiting { id, opened: true };
+        }
+    }
+
+    /// The answer of the desktop's file dialog to request `id`. A choice for a question that is
+    /// no longer open (cancelled in the app) is ignored; that the desktop has no dialog counts
+    /// for the next question too.
     pub fn file_dialog_answer(&mut self, id: u64, answer: NativeAnswer) {
-        if self.files.stage != DialogStage::Waiting(id) {
+        if answer == NativeAnswer::Unavailable {
+            self.files.native_failed = true;
+        }
+        if self.waiting_file_dialog() != Some(id) {
             return;
         }
         let Some((tag, mut browser)) = self.files.open.take() else {
@@ -890,7 +911,6 @@ impl AppCore {
                 self.files.results.insert(tag, None);
             }
             NativeAnswer::Unavailable => {
-                self.files.native_failed = true;
                 self.files.stage = DialogStage::BuiltIn;
                 self.files.open = Some((tag, browser));
             }
@@ -2192,6 +2212,7 @@ mod tests {
         assert!(hits.by_label("Save map").is_some());
         assert!(hits.by_label("Cancel").is_some());
         assert!(hits.by_label("Show hidden files").is_none());
+        assert_eq!(core.waiting_file_dialog(), Some(request.id));
         core.file_dialog_answer(request.id, NativeAnswer::Chosen(d.path().join("map")));
         let _ = frame(&ctx, &mut core, &GpuHandles::none());
         assert_eq!(got(&mut core), Some(Some(d.path().join("map.png"))));
@@ -2227,6 +2248,48 @@ mod tests {
         }
         press(&ctx, &mut core, egui::Key::Enter);
         assert_eq!(got(&mut core), Some(None));
+    }
+
+    #[test]
+    fn a_dialog_that_fails_after_a_cancel_is_not_asked_again() {
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, Path::new("/"));
+        press(&ctx, &mut core, egui::Key::Escape);
+        assert_eq!(got(&mut core), Some(None));
+        // the host closes the dialog of a question that no longer waits
+        assert_eq!(core.waiting_file_dialog(), None);
+        core.file_dialog_answer(request.id, NativeAnswer::Unavailable);
+        assert!(!core.files.is_open());
+        core.extensions().insert(AskAgain);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.take_requests().file_dialog, None);
+        let hits = HitRegistry::frame(&ctx);
+        assert!(hits.by_label("Show hidden files").is_some());
+    }
+
+    #[test]
+    fn the_waiting_sheet_says_open_only_when_the_dialog_is_open() {
+        /// Whether the line of the sheet is on screen.
+        fn says_open(ctx: &egui::Context, core: &mut AppCore) -> bool {
+            fn has(shape: &egui::Shape) -> bool {
+                match shape {
+                    egui::Shape::Text(t) => t.galley.text() == "The file dialog is open.",
+                    egui::Shape::Vec(v) => v.iter().any(has),
+                    _ => false,
+                }
+            }
+            let _ = frame(ctx, core, &GpuHandles::none());
+            let out = step(ctx, input(1600.0, 1000.0), core, &GpuHandles::none());
+            out.shapes.iter().any(|s| has(&s.shape))
+        }
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, Path::new("/"));
+        assert!(!says_open(&ctx, &mut core));
+        core.file_dialog_opened(request.id + 1);
+        assert!(!says_open(&ctx, &mut core));
+        core.file_dialog_opened(request.id);
+        assert!(says_open(&ctx, &mut core));
+        assert_eq!(core.waiting_file_dialog(), Some(request.id));
     }
 
     #[test]

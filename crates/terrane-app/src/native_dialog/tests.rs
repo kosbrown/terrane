@@ -1,22 +1,30 @@
-//! The mapping to `rfd`, the gate, and the whole way to a file chooser: a private `dbus-daemon`
-//! with a fake portal. The dialog side runs in a child process ([`child_asks_the_desktop`]),
-//! because the bus address is an environment variable.
+//! The gate, the mapping to the portal, and the whole way to a file chooser and back: a private
+//! `dbus-daemon` with a fake portal ([`FileChooser`]). The tests need the program `dbus-daemon`
+//! (Debian and Fedora: package `dbus-daemon`) and fail without it.
 
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
+use raw_window_handle::{
+    DisplayHandle, HandleError, RawDisplayHandle, RawWindowHandle, WindowHandle, XlibDisplayHandle,
+    XlibWindowHandle,
+};
+use terrane_app_core::file_browser::{BrowserMode, FileFilter};
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
+use super::portal::{PORTAL_NAME, PORTAL_PATH, PORTAL_TIMEOUT, REQUEST, path_of, patterns};
 use super::*;
 
-/// Set in the child process: the mode of the dialog it asks for.
-const CHILD_ENV: &str = "TERRANE_DIALOG_CHILD";
-/// Starts the line on which the child prints the answer.
-const ANSWER_MARK: &str = "ANSWER ";
+/// How long the fake portal shows a dialog before it answers.
+const SHOWN_FOR: Duration = Duration::from_millis(500);
+/// How long the slow portal needs for its first answer.
+const SLOW_START: Duration = Duration::from_millis(1200);
+/// A test fails when the next event takes longer.
+const EVENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn request(mode: BrowserMode, dir: &Path) -> NativeFileRequest {
     NativeFileRequest {
@@ -56,14 +64,16 @@ fn only_the_plain_window_uses_the_desktop() {
     }
 }
 
+fn globs(g: &[&str]) -> Vec<(u32, String)> {
+    g.iter().map(|g| (0, g.to_string())).collect()
+}
+
 #[test]
 fn filters_name_both_cases_and_all_files() {
-    assert_eq!(filter_extensions(&FileFilter::all()), ["*"]);
+    assert_eq!(patterns(&FileFilter::all()), globs(&["*"]));
     let images = FileFilter::new("Pictures", &[".png", "r16", "123"]);
-    assert_eq!(
-        filter_extensions(&images),
-        ["png", "PNG", "r16", "R16", "123"]
-    );
+    let both = globs(&["*.png", "*.PNG", "*.r16", "*.R16", "*.123"]);
+    assert_eq!(patterns(&images), both);
 }
 
 #[test]
@@ -75,27 +85,35 @@ fn a_missing_start_folder_becomes_the_home_folder() {
 }
 
 #[test]
-fn a_very_fast_none_is_a_dialog_that_did_not_open() {
-    let ms = Duration::from_millis;
-    assert_eq!(answer_of(None, ms(20)), NativeAnswer::Unavailable);
-    assert_eq!(answer_of(None, ms(900)), NativeAnswer::Cancelled);
-    let chosen = NativeAnswer::Chosen("/a".into());
-    assert_eq!(answer_of(Some("/a".into()), ms(20)), chosen);
+fn only_a_local_file_address_is_a_path() {
+    let path = |uri| path_of(uri).map(|p| p.display().to_string());
+    assert_eq!(path("file:///a/b%20c.png").unwrap(), "/a/b c.png");
+    assert_eq!(path("file://localhost/a%25%2").unwrap(), "/a%%2");
+    assert_eq!(path("file:///100%\u{e9}").unwrap(), "/100%\u{e9}");
+    assert_eq!(path("file://server/a.png"), None);
+    assert_eq!(path("sftp://server/a.png"), None);
 }
 
-/// The child process of the portal tests; does nothing in a normal test run.
-#[test]
-fn child_asks_the_desktop() {
-    let Ok(mode) = std::env::var(CHILD_ENV) else {
-        return;
-    };
-    let mode = match mode.as_str() {
-        "open" => BrowserMode::Open,
-        "save" => BrowserMode::Save,
-        _ => BrowserMode::Folder,
-    };
-    let answer = ask_desktop(mode, dialog_for(&request(mode, Path::new("/usr"))));
-    println!("\n{ANSWER_MARK}{answer:?}");
+/// A window on X11 with this number, or a window without a system handle.
+struct TestWindow(Option<u64>);
+
+impl HasWindowHandle for TestWindow {
+    #[allow(unsafe_code)]
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let id = self.0.ok_or(HandleError::NotSupported)?;
+        let raw = RawWindowHandle::Xlib(XlibWindowHandle::new(id));
+        // SAFETY: an Xlib handle is only a number; nothing asks an X server for it here.
+        Ok(unsafe { WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl HasDisplayHandle for TestWindow {
+    #[allow(unsafe_code)]
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        let raw = RawDisplayHandle::Xlib(XlibDisplayHandle::new(None, 0));
+        // SAFETY: the handle has no pointer.
+        Ok(unsafe { DisplayHandle::borrow_raw(raw) })
+    }
 }
 
 /// A bus of its own, without any service that the machine offers.
@@ -106,8 +124,7 @@ struct PrivateBus {
 }
 
 impl PrivateBus {
-    /// `None` when the machine has no `dbus-daemon`.
-    fn start() -> Option<Self> {
+    fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("bus.conf");
         let text = format!(
@@ -117,46 +134,40 @@ impl PrivateBus {
             dir.path().display()
         );
         std::fs::write(&config, text).unwrap();
-        let started = Command::new("dbus-daemon")
+        let mut daemon = Command::new("dbus-daemon")
             .arg(format!("--config-file={}", config.display()))
             .args(["--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
-            .spawn();
-        let mut daemon = match started {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("dbus-daemon: {e}: skipped");
-                return None;
-            }
-        };
+            .spawn()
+            .expect("the portal tests need the program dbus-daemon");
         let mut address = String::new();
         let out = daemon.stdout.take().unwrap();
         BufReader::new(out).read_line(&mut address).unwrap();
         let address = address.trim().to_string();
         assert!(!address.is_empty(), "dbus-daemon printed no address");
-        Some(Self {
+        Self {
             daemon,
             address,
             _dir: dir,
-        })
+        }
     }
 
-    /// Ask for a dialog in a child process on this bus; returns the printed answer.
-    fn ask(&self, mode: &str) -> String {
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "--nocapture"])
-            .arg("native_dialog::tests::child_asks_the_desktop")
-            .env(CHILD_ENV, mode)
-            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
-            // no zenity: rfd starts it when the portal fails
-            .env("PATH", "/nonexistent")
-            .output()
-            .unwrap();
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        text.lines()
-            .find_map(|l| l.strip_prefix(ANSWER_MARK))
-            .unwrap_or_else(|| panic!("no answer: {text}\n{out:?}"))
-            .to_string()
+    fn connect(&self) -> Connection {
+        zbus::blocking::connection::Builder::address(self.address.as_str())
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    fn dialogs(&self) -> NativeDialogs {
+        NativeDialogs::on_bus(Some(self.address.clone()))
+    }
+
+    /// Ask for a dialog over X11 window 0x2a and wait for its answer.
+    fn ask(&self, mode: BrowserMode) -> NativeAnswer {
+        let mut dialogs = self.dialogs();
+        open(&mut dialogs, mode);
+        answer(&dialogs)
     }
 }
 
@@ -167,20 +178,49 @@ impl Drop for PrivateBus {
     }
 }
 
+fn open(dialogs: &mut NativeDialogs, mode: BrowserMode) {
+    let ctx = egui::Context::default();
+    dialogs.open(
+        request(mode, Path::new("/usr")),
+        &TestWindow(Some(0x2a)),
+        &ctx,
+    );
+}
+
+fn next_event(dialogs: &NativeDialogs) -> DialogEvent {
+    let (id, event) = dialogs.events.recv_timeout(EVENT_TIMEOUT).expect("event");
+    assert_eq!(id, 1);
+    event
+}
+
+fn answer(dialogs: &NativeDialogs) -> NativeAnswer {
+    loop {
+        if let DialogEvent::Answer(a) = next_event(dialogs) {
+            return a;
+        }
+    }
+}
+
 /// What the fake portal does with a dialog.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Portal {
-    /// Answer with this URI.
+    /// Answer with this address.
     Chooses(&'static str),
-    /// The user cancels after a moment.
-    Cancels,
+    /// Close the dialog with this response code.
+    Closes(u32),
     /// The call fails at once.
     Fails,
+    /// The dialog stays open.
+    Waits,
+    /// As `Waits`, but the first answer of the portal takes [`SLOW_START`].
+    StartsSlowly,
 }
 
 /// One call that the fake portal got.
+#[derive(Debug, Default)]
 struct Call {
     method: &'static str,
+    parent: String,
     title: String,
     options: HashMap<String, OwnedValue>,
 }
@@ -193,46 +233,56 @@ struct FileChooser {
 
 impl FileChooser {
     /// Note the call and answer it from another thread, as a portal does: the reply names a
-    /// request object, and its `Response` signal comes later.
+    /// request object, and its `Response` signal comes later, only to the caller.
     fn dialog(
         &self,
-        method: &'static str,
-        title: &str,
-        options: HashMap<String, OwnedValue>,
+        call: Call,
         header: &zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let token = <&str>::try_from(&options["handle_token"])
+        let token = <&str>::try_from(&call.options["handle_token"])
             .unwrap()
             .to_string();
-        let sender = header.sender().unwrap().as_str()[1..].replace('.', "_");
+        let caller = header.sender().unwrap().to_string();
+        let sender = caller[1..].replace('.', "_");
         let path = format!("{PORTAL_PATH}/request/{sender}/{token}");
-        self.calls
-            .send(Call {
-                method,
-                title: title.into(),
-                options,
-            })
-            .unwrap();
+        self.calls.send(call).unwrap();
         let (code, uris) = match self.portal {
             Portal::Fails => return Err(zbus::fdo::Error::Failed("no dialog".into())),
             Portal::Chooses(uri) => (0u32, vec![uri]),
-            Portal::Cancels => (1u32, Vec::new()),
+            Portal::Closes(code) => (code, Vec::new()),
+            Portal::Waits | Portal::StartsSlowly => (u32::MAX, Vec::new()),
         };
         let (bus, object) = (self.bus.clone(), path.clone());
+        let calls = self.calls.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(FASTEST_CANCEL + Duration::from_millis(200));
+            let request = Request { calls };
+            bus.object_server().at(object.as_str(), request).unwrap();
+            if code == u32::MAX {
+                return;
+            }
+            std::thread::sleep(SHOWN_FOR);
             let results = HashMap::from([("uris", Value::from(uris))]);
-            let interface = "org.freedesktop.portal.Request";
-            bus.emit_signal(
-                None::<&str>,
-                object,
-                interface,
-                "Response",
-                &(code, results),
-            )
-            .unwrap();
+            let body = (code, results);
+            bus.emit_signal(Some(caller), object, REQUEST, "Response", &body)
+                .unwrap();
         });
         Ok(OwnedObjectPath::try_from(path).unwrap())
+    }
+}
+
+/// The request object of a dialog.
+struct Request {
+    calls: mpsc::Sender<Call>,
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.Request")]
+impl Request {
+    fn close(&self) {
+        let call = Call {
+            method: "Close",
+            ..Call::default()
+        };
+        let _ = self.calls.send(call);
     }
 }
 
@@ -240,36 +290,48 @@ impl FileChooser {
 impl FileChooser {
     #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
+        if self.portal == Portal::StartsSlowly {
+            std::thread::sleep(SLOW_START);
+        }
         4
     }
 
     fn open_file(
         &self,
-        _parent: &str,
-        title: &str,
+        parent: String,
+        title: String,
         options: HashMap<String, OwnedValue>,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        self.dialog("OpenFile", title, options, &header)
+        let call = Call {
+            method: "OpenFile",
+            parent,
+            title,
+            options,
+        };
+        self.dialog(call, &header)
     }
 
     fn save_file(
         &self,
-        _parent: &str,
-        title: &str,
+        parent: String,
+        title: String,
         options: HashMap<String, OwnedValue>,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        self.dialog("SaveFile", title, options, &header)
+        let call = Call {
+            method: "SaveFile",
+            parent,
+            title,
+            options,
+        };
+        self.dialog(call, &header)
     }
 }
 
 /// Put a fake portal on `bus` (it stays as long as the connection).
 fn start_portal(bus: &PrivateBus, portal: Portal) -> (Connection, mpsc::Receiver<Call>) {
-    let connection = zbus::blocking::connection::Builder::address(bus.address.as_str())
-        .unwrap()
-        .build()
-        .unwrap();
+    let connection = bus.connect();
     let (calls, got) = mpsc::channel();
     let chooser = FileChooser {
         portal,
@@ -286,70 +348,149 @@ fn path_option(options: &HashMap<String, OwnedValue>, key: &str) -> String {
     let bytes = Vec::<u8>::try_from(options[key].try_clone().unwrap()).unwrap();
     String::from_utf8(bytes)
         .unwrap()
-        .trim_end_matches('\0')
+        .strip_suffix('\0')
+        .unwrap()
         .into()
 }
 
 #[test]
 fn the_portal_gets_the_question_and_its_path_comes_back() {
-    let Some(bus) = PrivateBus::start() else {
-        return;
-    };
+    let bus = PrivateBus::start();
     let chosen = Portal::Chooses("file:///data/my%20maps/H%C3%B6he.PNG");
-    let (portal, calls) = start_portal(&bus, chosen);
-    let answer = r#"Chosen("/data/my maps/Höhe.PNG")"#;
+    let (_portal, calls) = start_portal(&bus, chosen);
+    let answer = NativeAnswer::Chosen("/data/my maps/H\u{f6}he.PNG".into());
 
-    assert_eq!(bus.ask("open"), answer);
+    assert_eq!(bus.ask(BrowserMode::Open), answer);
     let call = calls.try_recv().unwrap();
     assert_eq!(call.method, "OpenFile");
+    assert_eq!(call.parent, "x11:2a");
     assert_eq!(call.title, "Import heightmap");
     assert_eq!(path_option(&call.options, "current_folder"), "/usr");
     type Filters = Vec<(String, Vec<(u32, String)>)>;
     let filters = Filters::try_from(call.options["filters"].try_clone().unwrap()).unwrap();
-    let globs = |g: &[&str]| g.iter().map(|g| (0, g.to_string())).collect::<Vec<_>>();
+    let images = globs(&["*.png", "*.PNG", "*.r16", "*.R16"]);
     assert_eq!(
         filters,
         [
-            (
-                "Height images".into(),
-                globs(&["*.png", "*.PNG", "*.r16", "*.R16"])
-            ),
+            ("Height images".into(), images),
             ("All files".into(), globs(&["*"])),
         ]
     );
+    assert!(!call.options.contains_key("directory"));
 
-    assert_eq!(bus.ask("save"), answer);
+    assert_eq!(bus.ask(BrowserMode::Save), answer);
     let call = calls.try_recv().unwrap();
     assert_eq!(call.method, "SaveFile");
+    assert_eq!(call.parent, "x11:2a");
     let name = <&str>::try_from(&call.options["current_name"]).unwrap();
     assert_eq!(name, "terrain.png");
 
-    assert_eq!(bus.ask("folder"), answer);
+    assert_eq!(bus.ask(BrowserMode::Folder), answer);
     let call = calls.try_recv().unwrap();
     assert_eq!(call.method, "OpenFile");
+    assert_eq!(call.parent, "x11:2a");
     assert!(bool::try_from(&call.options["directory"]).unwrap());
     assert!(!call.options.contains_key("filters"));
-    drop(portal);
+}
+
+#[test]
+fn a_window_without_a_handle_still_gets_a_dialog() {
+    let bus = PrivateBus::start();
+    let (_portal, calls) = start_portal(&bus, Portal::Closes(1));
+    let mut dialogs = bus.dialogs();
+    let question = request(BrowserMode::Open, Path::new("/"));
+    dialogs.open(question, &TestWindow(None), &egui::Context::default());
+    assert_eq!(answer(&dialogs), NativeAnswer::Cancelled);
+    assert_eq!(calls.try_recv().unwrap().parent, "");
 }
 
 #[test]
 fn a_cancel_in_the_portal_is_a_cancel() {
-    let Some(bus) = PrivateBus::start() else {
-        return;
-    };
-    let (_portal, _calls) = start_portal(&bus, Portal::Cancels);
-    assert_eq!(bus.ask("open"), "Cancelled");
+    let bus = PrivateBus::start();
+    let (_portal, _calls) = start_portal(&bus, Portal::Closes(1));
+    let mut dialogs = bus.dialogs();
+    open(&mut dialogs, BrowserMode::Open);
+    assert_eq!(next_event(&dialogs), DialogEvent::Opened);
+    let cancelled = DialogEvent::Answer(NativeAnswer::Cancelled);
+    assert_eq!(next_event(&dialogs), cancelled);
 }
 
 #[test]
-fn no_portal_or_a_portal_that_fails_gives_unavailable() {
-    let Some(bus) = PrivateBus::start() else {
-        return;
-    };
+fn a_portal_that_cannot_show_the_dialog_gives_unavailable() {
+    let bus = PrivateBus::start();
+    // no portal on the bus
+    assert_eq!(bus.ask(BrowserMode::Open), NativeAnswer::Unavailable);
+    // code 2: its back end failed after a while; the others: an answer that has no local file
+    for portal in [
+        Portal::Closes(2),
+        Portal::Closes(0),
+        Portal::Chooses("sftp://server/a.png"),
+        Portal::Fails,
+    ] {
+        let (connection, calls) = start_portal(&bus, portal);
+        assert_eq!(bus.ask(BrowserMode::Save), NativeAnswer::Unavailable);
+        assert!(calls.try_recv().is_ok(), "the portal was asked");
+        connection.release_name(PORTAL_NAME).unwrap();
+    }
+}
+
+#[test]
+fn a_portal_that_does_not_answer_gives_unavailable_after_the_timeout() {
+    let bus = PrivateBus::start();
+    // has the name, but serves nothing and answers nothing
+    let silent = bus.connect();
+    silent.request_name(PORTAL_NAME).unwrap();
     let start = Instant::now();
-    assert_eq!(bus.ask("open"), "Unavailable");
-    assert!(start.elapsed() < PORTAL_TIMEOUT + Duration::from_secs(1));
-    let (_portal, calls) = start_portal(&bus, Portal::Fails);
-    assert_eq!(bus.ask("save"), "Unavailable");
-    assert!(calls.try_recv().is_ok(), "the portal was asked");
+    assert_eq!(bus.ask(BrowserMode::Open), NativeAnswer::Unavailable);
+    let waited = start.elapsed();
+    assert!(waited >= PORTAL_TIMEOUT, "{waited:?}: the portal was asked");
+    assert!(waited < PORTAL_TIMEOUT * 2, "{waited:?}");
+    // a cancel does not hide the failure from the next question
+    let mut dialogs = bus.dialogs();
+    open(&mut dialogs, BrowserMode::Open);
+    dialogs.keep_only(None);
+    assert_eq!(answer(&dialogs), NativeAnswer::Unavailable);
+}
+
+#[test]
+fn a_portal_that_stops_gives_unavailable() {
+    let bus = PrivateBus::start();
+    let (portal, _calls) = start_portal(&bus, Portal::Waits);
+    let mut dialogs = bus.dialogs();
+    open(&mut dialogs, BrowserMode::Open);
+    assert_eq!(next_event(&dialogs), DialogEvent::Opened);
+    portal.close().unwrap();
+    assert_eq!(answer(&dialogs), NativeAnswer::Unavailable);
+}
+
+#[test]
+fn a_cancel_in_the_app_closes_the_dialog() {
+    let bus = PrivateBus::start();
+    let (_portal, calls) = start_portal(&bus, Portal::Waits);
+    let mut dialogs = bus.dialogs();
+    open(&mut dialogs, BrowserMode::Save);
+    assert_eq!(next_event(&dialogs), DialogEvent::Opened);
+    assert_eq!(calls.recv().unwrap().method, "SaveFile");
+    // a dialog that the app waits for stays
+    dialogs.keep_only(Some(1));
+    assert!(calls.recv_timeout(SHOWN_FOR).is_err());
+    dialogs.keep_only(None);
+    let close = calls.recv_timeout(EVENT_TIMEOUT).unwrap();
+    assert_eq!(close.method, "Close");
+    assert_eq!(answer(&dialogs), NativeAnswer::Cancelled);
+}
+
+#[test]
+fn a_cancel_while_the_portal_starts_opens_no_dialog() {
+    let bus = PrivateBus::start();
+    let (_portal, calls) = start_portal(&bus, Portal::StartsSlowly);
+    let mut dialogs = bus.dialogs();
+    open(&mut dialogs, BrowserMode::Save);
+    std::thread::sleep(SLOW_START / 4);
+    assert_eq!(dialogs.try_event(), None, "not open yet");
+    dialogs.keep_only(None);
+    // the answer is the only event: the dialog never opened
+    let cancelled = DialogEvent::Answer(NativeAnswer::Cancelled);
+    assert_eq!(next_event(&dialogs), cancelled);
+    assert!(calls.recv_timeout(SHOWN_FOR).is_err(), "no dialog");
 }

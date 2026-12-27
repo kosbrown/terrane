@@ -3,9 +3,12 @@
 //! A [`FileBrowser`] is the description of a file question (mode, title, folder, name,
 //! filters). When the host can show the desktop's own dialog ([`HostInfo::native_dialogs`]),
 //! the core sends the question as a [`NativeFileRequest`] and shows a small waiting sheet; the
-//! host answers later with a [`NativeAnswer`]. When the desktop has no file dialog, the core
+//! host says when the dialog is open and answers later with a [`NativeAnswer`]. A question that
+//! is cancelled in the app leaves [`AppCore::waiting_file_dialog`]; the host then closes its
+//! dialog. When the desktop has no file dialog, the core
 //! shows the browser it kept, and asks the desktop no more in this session.
 //!
+//! [`AppCore::waiting_file_dialog`]: crate::core::AppCore::waiting_file_dialog
 //! [`FileBrowser`]: crate::file_browser::FileBrowser
 //! [`HostInfo::native_dialogs`]: crate::ctx::HostInfo::native_dialogs
 
@@ -53,8 +56,8 @@ pub(crate) enum DialogStage {
     New,
     /// The browser of the app shows it.
     BuiltIn,
-    /// The desktop's dialog shows it; the number of the request.
-    Waiting(u64),
+    /// The desktop was asked: the number of the request, and whether its dialog is open.
+    Waiting { id: u64, opened: bool },
     /// The desktop's dialog gave a name that got an extension, and that file exists: the
     /// Replace sheet asks.
     AskReplace,
@@ -76,12 +79,16 @@ pub(crate) fn request_for(id: u64, browser: &FileBrowser) -> NativeFileRequest {
     }
 }
 
-/// The sheet that covers the app while the desktop's dialog is open. Returns true when the user
+/// The sheet that covers the app from the question to the answer of the desktop. It says that the
+/// dialog is open only when it is (`opened`). Returns true when the user
 /// cancels with the button or Escape. A click beside the sheet does nothing: it can be a click
 /// that only brings the app window to the front.
-pub(crate) fn waiting_sheet(ctx: &Context, title: &str) -> bool {
-    let r = Sheet::new("native-file-dialog", title)
-        .message(WAITING_MESSAGE)
+pub(crate) fn waiting_sheet(ctx: &Context, title: &str, opened: bool) -> bool {
+    let mut sheet = Sheet::new("native-file-dialog", title);
+    if opened {
+        sheet = sheet.message(WAITING_MESSAGE);
+    }
+    let r = sheet
         .button("Cancel", SheetButtonRole::Cancel)
         .show(ctx, |_| {});
     r.pressed.is_some() || (r.cancelled && ctx.input(|i| i.key_pressed(Key::Escape)))

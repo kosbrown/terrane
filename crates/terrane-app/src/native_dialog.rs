@@ -1,39 +1,35 @@
 //! The file dialog of the desktop: the host side of [`terrane_app_core::native_dialog`].
 //!
-//! `rfd` shows the dialog through the file chooser of the XDG desktop portal and connects it to
-//! the app window (Wayland and X11). Each question runs on its own thread, because a dialog can
-//! stay open for minutes; the window goes on drawing and takes the answer from a channel.
+//! The dialog comes from the file chooser of the XDG desktop portal ([`portal`]) and belongs to
+//! the app window on X11 and Wayland ([`parent`]). Each question runs on its own thread, because
+//! a dialog can stay open for minutes; the window goes on drawing and takes the events from a
+//! channel. When the question no longer waits in the app, its dialog is closed
+//! ([`NativeDialogs::keep_only`]).
 //!
-//! `rfd` returns `None` for a cancel and for a failure, so the thread first asks the portal for
-//! its file chooser ([`portal_has_file_chooser`]), and takes a very fast `None` as a failure
-//! ([`FASTEST_CANCEL`]). Both failures give [`NativeAnswer::Unavailable`], and the app shows its
-//! own browser.
+//! When the portal is missing, does not answer or cannot show the dialog, the answer is
+//! [`NativeAnswer::Unavailable`] and the app shows its own browser.
 //!
 //! Scripts, `--offscreen` and the one-shot outputs never ask the desktop ([`enabled`]).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use rfd::FileDialog;
-use terrane_app_core::file_browser::{BrowserMode, FileFilter, home_dir};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use terrane_app_core::file_browser::home_dir;
 use terrane_app_core::native_dialog::{NativeAnswer, NativeFileRequest};
 
 use crate::cli::Args;
 
+mod parent;
+mod portal;
+
+use parent::ParentWindow;
+use portal::Cancel;
+
 /// `builtin` uses the browser of the app; `system` (or unset) the dialog of the desktop.
 pub const FILE_DIALOGS_ENV: &str = "TERRANE_FILE_DIALOGS";
-
-/// How long the portal may take to answer the first question (it can start only then).
-const PORTAL_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// A person needs longer than this to close a dialog: an earlier `None` means that no dialog
-/// opened.
-const FASTEST_CANCEL: Duration = Duration::from_millis(300);
-
-const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
-const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 
 /// Whether this run uses the dialog of the desktop: only the plain window does, so that scripts
 /// and recordings give the same result on every machine. `choice` is the value of
@@ -58,101 +54,93 @@ pub fn enabled(args: &Args, choice: Option<&str>) -> bool {
     !automated && !builtin
 }
 
-/// The dialogs of the window: starts each one and collects the answers.
+/// What happens to a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DialogEvent {
+    /// The desktop took the question and shows its dialog.
+    Opened,
+    Answer(NativeAnswer),
+}
+
+/// The dialogs of the window: starts each one, closes it on a cancel and collects the events.
 pub struct NativeDialogs {
-    answers: Receiver<(u64, NativeAnswer)>,
-    sender: Sender<(u64, NativeAnswer)>,
+    events: Receiver<(u64, DialogEvent)>,
+    sender: Sender<(u64, DialogEvent)>,
+    /// The requests that may still have a dialog.
+    open: HashMap<u64, Arc<Cancel>>,
+    /// The bus of the portal; `None` is the session bus.
+    bus: Option<String>,
 }
 
 impl NativeDialogs {
     pub fn new() -> Self {
-        let (sender, answers) = unbounded();
-        Self { answers, sender }
+        Self::on_bus(None)
     }
 
-    /// Open the dialog for `request` over the window of `frame`. Returns at once; the answer
-    /// comes from [`NativeDialogs::try_answer`] after a repaint of `ctx`.
-    pub fn open(&self, request: NativeFileRequest, frame: &eframe::Frame, ctx: &egui::Context) {
-        let dialog = dialog_for(&request).set_parent(frame);
-        let (id, mode) = (request.id, request.mode);
-        let (sender, ctx) = (self.sender.clone(), ctx.clone());
-        let started = std::thread::Builder::new()
-            .name("terrane-file-dialog".into())
-            .spawn(move || {
-                // The window can be gone by now; then nobody needs the answer.
-                let _ = sender.send((id, ask_desktop(mode, dialog)));
-                ctx.request_repaint();
-            });
-        if let Err(e) = started {
-            crate::log::warn(&format!("file dialog: cannot start its thread: {e}"));
-            let _ = self.sender.send((id, NativeAnswer::Unavailable));
+    fn on_bus(bus: Option<String>) -> Self {
+        let (sender, events) = unbounded();
+        Self {
+            events,
+            sender,
+            open: HashMap::new(),
+            bus,
         }
     }
 
-    /// The next answer, if one is there: the number of its request and the answer.
-    pub fn try_answer(&self) -> Option<(u64, NativeAnswer)> {
-        self.answers.try_recv().ok()
+    /// Open the dialog for `request` over `window`. Returns at once; the events come from
+    /// [`NativeDialogs::try_event`] after a repaint of `ctx`.
+    pub fn open(
+        &mut self,
+        mut request: NativeFileRequest,
+        window: &(impl HasWindowHandle + HasDisplayHandle),
+        ctx: &egui::Context,
+    ) {
+        request.dir = start_folder(&request.dir);
+        let id = request.id;
+        let parent = ParentWindow::of(window);
+        let cancel = Arc::new(Cancel::default());
+        self.open.insert(id, cancel.clone());
+        let (sender, ctx, bus) = (self.sender.clone(), ctx.clone(), self.bus.clone());
+        let started = std::thread::Builder::new()
+            .name("terrane-file-dialog".into())
+            .spawn(move || {
+                let send = |event| {
+                    // The window can be gone by now; then nobody needs the event.
+                    let _ = sender.send((id, event));
+                    ctx.request_repaint();
+                };
+                let opened = || send(DialogEvent::Opened);
+                let answer = portal::ask(bus.as_deref(), &request, parent, &cancel, opened)
+                    .unwrap_or_else(|e| {
+                        crate::log::info(&format!(
+                            "no file dialog of the desktop ({e}); the app uses its own"
+                        ));
+                        NativeAnswer::Unavailable
+                    });
+                send(DialogEvent::Answer(answer));
+            });
+        if let Err(e) = started {
+            crate::log::warn(&format!("file dialog: cannot start its thread: {e}"));
+            let answer = DialogEvent::Answer(NativeAnswer::Unavailable);
+            let _ = self.sender.send((id, answer));
+        }
     }
-}
 
-/// Show the dialog and wait for its answer.
-fn ask_desktop(mode: BrowserMode, dialog: FileDialog) -> NativeAnswer {
-    if let Err(e) = portal_has_file_chooser() {
-        crate::log::info(&format!(
-            "the desktop has no file dialog ({e}); the app uses its own"
-        ));
-        return NativeAnswer::Unavailable;
+    /// Close the dialog of every request except `waiting`.
+    pub fn keep_only(&mut self, waiting: Option<u64>) {
+        self.open.retain(|id, cancel| {
+            let keep = Some(*id) == waiting;
+            if !keep {
+                cancel.cancel();
+            }
+            keep
+        });
     }
-    let opened = Instant::now();
-    let path = match mode {
-        BrowserMode::Open => dialog.pick_file(),
-        BrowserMode::Save => dialog.save_file(),
-        BrowserMode::Folder => dialog.pick_folder(),
-    };
-    let answer = answer_of(path, opened.elapsed());
-    if answer == NativeAnswer::Unavailable {
-        crate::log::info("the file dialog of the desktop did not open; the app uses its own");
-    }
-    answer
-}
 
-/// The answer for the path `rfd` returned after `shown_for`.
-fn answer_of(path: Option<PathBuf>, shown_for: Duration) -> NativeAnswer {
-    match path {
-        Some(path) => NativeAnswer::Chosen(path),
-        None if shown_for < FASTEST_CANCEL => NativeAnswer::Unavailable,
-        None => NativeAnswer::Cancelled,
+    /// The next event, if one is there, with the number of its request.
+    pub fn try_event(&self) -> Option<(u64, DialogEvent)> {
+        self.events.try_recv().ok()
     }
-}
-
-/// Ask the portal for the version of its file chooser. The portal has that interface only when
-/// the desktop can show a file dialog. The bus starts the portal when it does not run yet.
-fn portal_has_file_chooser() -> zbus::Result<()> {
-    let bus = zbus::blocking::connection::Builder::session()?
-        .method_timeout(PORTAL_TIMEOUT)
-        .build()?;
-    bus.call_method(
-        Some(PORTAL_NAME),
-        PORTAL_PATH,
-        Some("org.freedesktop.DBus.Properties"),
-        "Get",
-        &(FILE_CHOOSER, "version"),
-    )?;
-    Ok(())
-}
-
-/// The `rfd` dialog for a request, without its parent window.
-fn dialog_for(request: &NativeFileRequest) -> FileDialog {
-    let mut dialog = FileDialog::new()
-        .set_title(&request.title)
-        .set_directory(start_folder(&request.dir));
-    for filter in &request.filters {
-        dialog = dialog.add_filter(&filter.name, &filter_extensions(filter));
-    }
-    if request.mode == BrowserMode::Save {
-        dialog = dialog.set_file_name(&request.name);
-    }
-    dialog
 }
 
 /// `dir` when it exists, else the home folder.
@@ -161,23 +149,6 @@ fn start_folder(dir: &Path) -> PathBuf {
         return dir.to_path_buf();
     }
     home_dir().unwrap_or_else(|| PathBuf::from("/"))
-}
-
-/// The extensions for `rfd`: `*` for all files (`rfd` drops a filter without extensions), and
-/// each extension in lower and upper case, because some desktops compare them exactly.
-fn filter_extensions(filter: &FileFilter) -> Vec<String> {
-    if filter.extensions.is_empty() {
-        return vec!["*".into()];
-    }
-    let mut out = Vec::new();
-    for extension in &filter.extensions {
-        for e in [extension.to_lowercase(), extension.to_uppercase()] {
-            if !out.contains(&e) {
-                out.push(e);
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -146,7 +146,7 @@ Dependency order: `color -> core -> {testkit, light} -> packs -> nodes -> {cli, 
 - **Merge only** (user rule, 2026-12-22): changes reach `main` only by merged pull requests. No agent commits or pushes to `main` directly.
 - CI exists from E0a: `cargo xtask ci` (quick tier: fmt, clippy `-D warnings`, tests of changed crates, `cargo tree -d` wgpu check, name deny-list) and `cargo xtask ci --full` (release profile, all crates, registry-wide conformance, full parameter sets; run by the integrator at merges and nightly).
 
-Crates (versions seen on crates.io on 2026-12-17): eframe/egui/egui-wgpu/egui_extras/egui_kittest 0.38.1, rayon 1.12, glam 0.34, bytemuck 1.25, blake3 1.8, serde 1, serde_json 1, image 0.25, png 0.18, tiff 0.11, exr 1.74, zstd 0.14, lz4_flex 0.14, tobj 4.0, gltf 1.4, stl_io 0.11, kurbo 0.13, crossbeam-channel 0.5, thiserror 2, clap 4.6, libm, half, ab_glyph, criterion 0.8, proptest. `rfd` 0.18 (XDG portal) for the file dialogs of the desktop.
+Crates (versions seen on crates.io on 2026-12-17): eframe/egui/egui-wgpu/egui_extras/egui_kittest 0.38.1, rayon 1.12, glam 0.34, bytemuck 1.25, blake3 1.8, serde 1, serde_json 1, image 0.25, png 0.18, tiff 0.11, exr 1.74, zstd 0.14, lz4_flex 0.14, tobj 4.0, gltf 1.4, stl_io 0.11, kurbo 0.13, crossbeam-channel 0.5, thiserror 2, clap 4.6, libm, half, ab_glyph, criterion 0.8, proptest. `zbus` 5.19 (XDG portal) for the file dialogs of the desktop.
 
 ### 2.2 Data model (terrane-core)
 

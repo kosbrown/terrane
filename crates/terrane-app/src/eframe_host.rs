@@ -18,7 +18,7 @@ use terrane_ui_kit::theme::ThemeSettings;
 use crate::cli::{Args, MIN_WINDOW};
 use crate::gpu::{ComputeRequest, MEASURE_SIZE, ViewportDriver, measure_frame_time, open_compute};
 use crate::kittest_host::viewport_json;
-use crate::native_dialog::NativeDialogs;
+use crate::native_dialog::{DialogEvent, NativeDialogs};
 use crate::record::{ScriptSession, WindowShots, prepare_core, window_after_frame};
 
 /// Theme settings from the command line.
@@ -200,8 +200,11 @@ impl eframe::App for WindowApp {
             }
             d.prepare(rs, self.want, &mut gpu);
         }
-        while let Some((id, answer)) = self.dialogs.try_answer() {
-            self.core.file_dialog_answer(id, answer);
+        while let Some((id, event)) = self.dialogs.try_event() {
+            match event {
+                DialogEvent::Opened => self.core.file_dialog_opened(id),
+                DialogEvent::Answer(answer) => self.core.file_dialog_answer(id, answer),
+            }
         }
         self.core.ui(ui, &gpu);
         if let Some(r) = self.session.as_ref().and_then(|s| s.runner.as_ref()) {
@@ -226,6 +229,7 @@ impl eframe::App for WindowApp {
         if let Some(question) = req.file_dialog {
             self.dialogs.open(question, frame, &ctx);
         }
+        self.dialogs.keep_only(self.core.waiting_file_dialog());
         if req.close {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
