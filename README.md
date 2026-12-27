@@ -59,6 +59,7 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 |---|---|
 | System | Linux on x86-64 with **glibc 2.39 or newer** (Ubuntu 24.04, Debian 13, Fedora 40 or newer). The programs link only to glibc; `ldd` lists `libc`, `libm`, `libgcc_s` and the loader. |
 | Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon` or `libwayland-client` at start). The command-line tool needs no window system. |
+| File dialogs | The app uses the file dialogs of your desktop, through the desktop portal (`xdg-desktop-portal` with the back end of your desktop). Without them it uses its own file browser. `TERRANE_FILE_DIALOGS=builtin` always uses the browser of the app. |
 | Graphics | **No GPU is needed.** The app draws its window with Vulkan: the driver of your graphics card (Mesa for AMD and Intel, the NVIDIA driver) or the software driver **lavapipe** (`mesa-vulkan-drivers`). With no Vulkan driver at all, the window falls back to OpenGL ES through EGL (Mesa's llvmpipe works); everything is then computed on the CPU. The command-line tool needs neither; without Vulkan it computes on the CPU. |
 | Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K), 8.82 GiB (Mountain Range template, 4K), 10.71 GiB (light graph, 16K, default budget); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
 | Disk | The package: 32.5 MiB to download, 97.7 MiB unpacked (version 1.0.0, as `cargo xtask package` prints it). Builds need much more: a 256K build needs 415 GB or more. |
@@ -88,6 +89,26 @@ where it is. Check the download with `sha256sum -c terrane-1.0.0-linux-x86_64.ta
 `terrane` as the first argument to run the command-line tool
 (`./Terrane-1.0.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
+
+### Updates
+
+When the app starts, it asks GitHub for the newest version, at most once a day. If there is one, it
+offers it; nothing is downloaded or changed before you press **Update**. With the keyboard,
+Shift+Tab goes to the buttons of the offer.
+
+- **What is sent:** one HTTPS request to `api.github.com` with the User-Agent `Terrane`. It has no
+  version number, no identifier and nothing about you or your projects. As with every web request,
+  GitHub sees your IP address. The app uses the `curl` command for it.
+- **How to turn it off:** Settings > Appearance > **Check for updates at start**. Help > **Check for
+  updates**, or the same button in Help > About Terrane, still asks when you want it.
+- **What Update does:** it downloads the new version and checks its SHA-256. A tar.gz package goes
+  into a new folder next to the present one, which stays; if you used `install.sh`, the links and
+  the menu entry change to the new version. A shortcut of your own to the old folder still starts
+  the old version; change it to the new folder. An AppImage is replaced. After an error, your version
+  does not change.
+- **When Update only opens the release page:** for a build from source, for a folder that you
+  cannot write to, when the release has no file for your install, and when the app runs as root.
+  Terrane never asks for administrator rights.
 
 ### Making the package
 

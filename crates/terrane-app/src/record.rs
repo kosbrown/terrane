@@ -188,6 +188,9 @@ pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
     }
     let mut core = core.with_state(app_state(Arc::new(r), args));
     crate::panels::install_tabs(core.extensions());
+    if crate::update::may_check_at_start(args, std::env::var("CI").ok().as_deref()) {
+        core.extensions().insert(crate::update::AtStart);
+    }
     crate::startup::apply(core, &st)
 }
 

@@ -705,6 +705,7 @@ impl Panel for ViewportPanel {
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
         progress_ui(ui, cx.app, &f);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
+        self.tools.reference.file_question(cx, &mut self.view);
         self.context_menu_ui(ui, &response, cx.app, &f);
         self.finish_frame(ui, cx, rect, slot);
     }

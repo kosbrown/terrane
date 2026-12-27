@@ -54,6 +54,8 @@ done
 case "$tier" in a|b|both) ;; *) echo "ui-harness: --tier a, b or both" >&2; exit 2 ;; esac
 [ -n "$out" ] || out="$(mktemp -d -t terrane-ui-scripts.XXXXXX)"
 mkdir -p "$out"
+# absolute: the app ignores a relative XDG folder and would use the prefs in the home folder
+out="$(cd "$out" && pwd)"
 if [ ${#scripts[@]} -eq 0 ]; then
     while IFS= read -r f; do scripts+=("$f"); done < <(find "$root/tests/ui" -name '*.jsonl' ! -name '*.restart.jsonl' | sort)
 fi
@@ -82,6 +84,9 @@ export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 # the viewport's software triangle budget from a fixed frame time (A0's 32-37 ms on the reference
 # machine) instead of a start-up measurement, so screenshots and goldens do not depend on speed
 export TERRANE_SOFTWARE_FRAME_MS="${TERRANE_SOFTWARE_FRAME_MS:-35}"
+# Help > Check for updates asks this folder, never GitHub (debug builds only; the check at start
+# never runs under a script)
+export TERRANE_UPDATE_SOURCE="$root/tests/fixtures/update"
 # keep autosaves and prefs out of the user's folders (each run below gets its own; see fresh_xdg)
 export XDG_STATE_HOME="$out/xdg-state" XDG_CONFIG_HOME="$out/xdg-config" XDG_DATA_HOME="$out/xdg-data"
 # fresh_xdg DIR: the XDG folders of one run, empty (call in a function after `local -x` of the

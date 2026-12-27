@@ -1,7 +1,8 @@
 //! Settings (plan 4, plan 2.9, plan 2.10; Edit > Settings..., Ctrl+,, the status bar's compute
 //! chip): a floating window with three pages, chosen with a segmented control.
 //!
-//! - **Appearance** ([`appearance`]): Theme, Accent, UI scale, Reduce motion, Increase contrast.
+//! - **Appearance** ([`appearance`]): Theme, Accent, UI scale, Reduce motion, Increase contrast,
+//!   Check for updates at start.
 //! - **Performance** ([`performance`]): Threads (Auto or a number, with the detected core
 //!   count), Low-priority builds, Compute, GPU adapter (with type and limits), GPU memory budget,
 //!   the self-test state of every GPU kernel with "Run self-test", and "Run benchmark".
@@ -129,7 +130,10 @@ impl SettingsPanel {
         self.page = Page::ALL.get(index).copied().unwrap_or_default();
         ui.add_space(4.0);
         match self.page {
-            Page::Appearance => appearance::ui(ui, &mut prefs.ui),
+            Page::Appearance => {
+                appearance::ui(ui, &mut prefs.ui);
+                appearance::update_row(ui, &mut prefs.update);
+            }
             Page::Performance => self.gpu.page_ui(ui, prefs, cx),
             Page::Shortcuts => shortcuts::ui(ui),
         }
@@ -148,6 +152,7 @@ impl SettingsPanel {
             "low_priority": p.perf.low_priority,
             "gpu_adapter": p.perf.gpu_adapter,
             "gpu_mem_mib": p.perf.gpu_mem_budget,
+            "update_at_start": p.update.at_start,
             "gpu": self.gpu.probe(),
         });
         cx.ext

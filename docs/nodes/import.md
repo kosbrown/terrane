@@ -112,7 +112,7 @@ error. From the command line: `terrane eval <project> --action "<label>:make_pat
 ## Import heightmap command
 
 File > Import heightmap... (Ctrl+Shift+I, also the Welcome sheet's "Import heightmap" button)
-opens the file browser with the filters Height images and Meshes. The chosen file is read once
+opens the file dialog with the filters Height images and Meshes. The chosen file is read once
 for its facts (`probe::probe_file`: kind, size in pixels, bits, the range of a float file, a
 raw file's sidecar), then:
 

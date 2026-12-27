@@ -171,6 +171,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "help.graph_hints",
             "-",
             "help.welcome",
+            "help.check_updates",
             "help.about",
         ],
     ),

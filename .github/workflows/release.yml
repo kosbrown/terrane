@@ -4,7 +4,7 @@
 # publish  makes the release and attaches the files. If the release exists already (the tag was
 #          made on the release page), it only adds the files.
 #
-# A pull request that changes the packaging runs the build job only, as a test.
+# A pull request that changes the packaging or a dependency runs the build job only, as a test.
 name: Release
 
 on:
@@ -13,6 +13,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - Cargo.lock
       - packaging/**
       - xtask/src/package.rs
       - xtask/src/package/**

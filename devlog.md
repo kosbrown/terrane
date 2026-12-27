@@ -175,10 +175,49 @@ What was built and when. This file is generated from the git history by `tools/d
 - **16:58** `1b4ec74` Wiring rules: one ranking of the sources for an input (3 files)
 - **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
   - Tidy layout: wires go around the node cards
+- **21:24** `6ad3f2a` About Terrane: a Check for updates button (6 files)
+  - It stands under the version and runs the same check as the item of the Help menu.
+- **19:04** `ca8b505` Merge pull request #33 from kosbrown/claude/native-dialogs (0 files)
+  - Use the file dialogs of the desktop
+- **18:03** `66fd654` Merge main into claude/native-dialogs; all file dialog words approved (11 files)
+- **19:00** `b294dbc` Merge pull request #34 from kosbrown/claude/update-check (0 files)
+  - Update check: offer a newer version at start
+- **17:56** `bfda28e` Names: the update check reasons are approved (1 files)
+- **17:02** `091913a` Docs and UI script: the update offer by keyboard, the failure reasons (3 files)
+  - The script checks that Enter does not reach the new offer, then goes to its buttons with Shift+Tab. The failure reasons are proposed names.
+- **17:02** `053d557` App: safer update offer, no second download, fewer failure reasons (6 files)
+  - Space or Enter cannot start an update that appears while the user works. The browser opens on a thread of its own, so it does not hold up saving, Quit or Restart. The old program uses an update that is already there, links in a prefix that is not on PATH are found and changed, and there are 6 failure reasons in place of 23; the exact cause goes to the log. A release without the needed files opens 
+- **17:02** `7b90971` Kit: the keyboard focus never moves to another toast (2 files)
+  - A new toast never takes the focus, and its buttons have ids of their own, so the focus does not pass to a button of another toast. Shift+Tab reaches the buttons.
+- **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
+  - Tidy layout: wires go around the node cards
+- **15:06** `1b90b60` Release check also for dependency changes; file dialog words approved (2 files)
+  - A pull request that changes Cargo.lock now builds and tests the packages, because a new dependency can change the libraries that the programs need.
+- **15:05** `7d389d9` Merge main into claude/native-dialogs (2 files)
 - **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
   - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
+- **14:56** `ff1fb1f` Reference overlay: Browse... opens the file dialog (6 files)
+  - The card had only a typed path. The dialog starts at the present picture, then at the document. The texts are those of New from Image.
+- **14:55** `2c97225` File dialogs: talk to the desktop portal directly (19 files)
+  - rfd reports a dialog that the desktop could not show as a cancel, and it cannot close a dialog. The app now asks the portal itself through zbus, which it has already: - response code 2, a file that is not local and a portal that stops lead to the browser of the app, with a log line; - a cancel in the app closes the dialog, or keeps it from opening; - a failure after a cancel counts for the next qu
 - **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
   - Where a card beside a port overlapped the next card, the router passed both at the height of the port or gave up and drew a plain curve under a card. Now a search over the edges of the cards finds a way to the right if there is one, with less space from the cards when there is no other. While a card moves, only the routes that the change can reach are made again, the layouts of the cards stay, and
+- **14:18** `64c5f8a` Docs: update check in README, CHANGELOG and names (3 files)
+  - What is sent, how to turn it off, and what Update does. The failure reasons are proposed names.
+- **14:18** `92c0d20` UI scripts: the update offer, Later, Skip and the Settings switch (9 files)
+  - The releases come from a fixture folder, never from GitHub. The Settings goldens are recorded again for the new row (the dark ones also get the present dark theme tokens). run.sh makes --out absolute: with a relative folder the app used the prefs of the home folder.
+- **14:18** `f18459b` App: update check at start and in the Help menu (20 files)
+  - The app asks GitHub for the newest release at most once a day and offers it: Update, What is new, Later, Skip this version. Update downloads the package, checks its SHA-256, installs it next to the present one (or replaces the AppImage) and offers Restart, which goes through the save question. Other installs open the release page. HTTPS goes through the curl command, so the app links no TLS librar
+- **14:18** `69f50c2` Kit: toasts with several buttons (4 files)
+  - A toast can have more than one button (the first is the primary one), its text can change while it is shown, and panels get the toast events of each pass.
+- **13:25** `ab17f16` Docs: the file dialogs of the desktop (8 files)
+  - The new texts are in docs/names.md as proposed.
+- **13:25** `23633db` Build tab: Choose folder... for the output folder (3 files)
+  - The chosen folder goes in front of the last part of the output template, so each project and profile keeps its own folder.
+- **13:25** `036c9e6` New from Image: Browse... uses the shared file question (3 files)
+  - The sheet had a file browser of its own. It now asks like every other place, so it gets the file dialog of the desktop too.
+- **13:25** `072973a` Use the file dialogs of the desktop (16 files)
+  - Every open, import, save, export and folder choice asks the desktop portal through rfd, on its own thread and over the app window. The app shows a small waiting sheet with Cancel and goes on drawing. Without a portal the browser of the app takes over, in the same question. Scripts, --offscreen, recordings and TERRANE_FILE_DIALOGS=builtin always use the browser of the app. The package copies the se
 - **13:18** `375c259` UI tests: card preview goldens with wires around the cards (5 files)
   - The old goldens of card_preview.jsonl showed three wires under cards after Tidy layout. The new ones show them around the cards; nothing else in the pictures changed. graph_tidy_wires.jsonl waits a second before its double-click, which the first slow frames of the real window (tier B) can miss.
 - **12:40** `2987ec5` UI script: Tidy layout leaves no wire under a card (1 files)

@@ -16,6 +16,7 @@ pub mod keymap;
 pub mod layout;
 pub mod map_style;
 pub mod menus;
+pub mod native_dialog;
 pub mod new_node_previews;
 pub mod node_actions;
 pub mod panel;

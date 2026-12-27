@@ -21,12 +21,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::dispatch::Forwarded;
-use terrane_app_core::file_browser::home_dir;
+use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
 use terrane_core::build::export::{DEFAULT_NAME, OUTPUT_TAG};
-use terrane_core::build::profile::{BuildProfile, ProfileCompute};
+use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
@@ -61,6 +61,9 @@ pub const SNAPSHOT_DIR: &str = "terrane-build";
 pub const RESUME_FLAG: &str = "--resume";
 /// The Output node's parameter with the base name of its files.
 const OUTPUT_NAME_PARAM: &str = "name";
+
+/// The tag of the output folder's file question.
+const OUT_DIR_TAG: &str = "build.out_dir";
 
 /// How a build child starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +155,7 @@ impl BuildState {
         self.follow_toolbar(cx);
         self.follow_saved_profiles(cx);
         self.take_actions(cx);
+        self.take_out_dir_choice(cx);
         self.poll_plan();
         self.poll_build(cx);
         self.maybe_replan(cx);
@@ -286,6 +290,29 @@ impl BuildState {
         let Some(io) = cx.app.io() else { return };
         // the file manager is started on an IO thread; the app does not wait for it
         drop(io.submit(move || std::process::Command::new("xdg-open").arg(dir).status()));
+    }
+
+    /// Ask for the folder that holds the build's output folder.
+    pub fn choose_out_dir(&self, cx: &mut AppCtx<'_>) {
+        let out_dir = self.out_dir(cx.app);
+        // the output folder itself is one level down (see `out_dir_in`) and may not exist yet
+        let start = out_dir.ancestors().skip(1).find(|p| p.is_dir());
+        let start = start.unwrap_or(Path::new("/"));
+        cx.open_file_browser(
+            OUT_DIR_TAG,
+            FileBrowser::choose_folder(start).with_title("Build: choose a folder"),
+        );
+    }
+
+    fn take_out_dir_choice(&mut self, cx: &mut AppCtx<'_>) {
+        let Some(folder) = cx.take_file_path(OUT_DIR_TAG) else {
+            return;
+        };
+        let template = out_dir_in(&folder, &self.editor.profile.out_dir);
+        if template != self.editor.profile.out_dir {
+            self.editor.profile.out_dir = template;
+            self.editor.edited = true;
+        }
     }
 
     /// The output folder of the edited profile.
@@ -561,6 +588,16 @@ impl BuildState {
             "app_build_mode": app.bridge.build_running(),
         })
     }
+}
+
+/// The output template `template` moved into `folder`: the chosen folder and the last part of
+/// the template, so each project and profile still gets its own folder.
+fn out_dir_in(folder: &Path, template: &str) -> String {
+    let last = Path::new(template.trim()).file_name();
+    folder
+        .join(last.unwrap_or(DEFAULT_OUT_DIR.as_ref()))
+        .display()
+        .to_string()
 }
 
 /// Fold one child event into the run.
@@ -842,6 +879,17 @@ mod tests {
         }
         node.label = label.map(str::to_string);
         node
+    }
+
+    #[test]
+    fn a_chosen_folder_keeps_the_last_part_of_the_template() {
+        let maps = Path::new("/data/my maps");
+        let own = "/data/my maps/{project}-{profile}";
+        assert_eq!(out_dir_in(maps, DEFAULT_OUT_DIR), own);
+        assert_eq!(out_dir_in(maps, "/old/place/{project}-{profile}"), own);
+        assert_eq!(out_dir_in(maps, "{project}/{res}"), "/data/my maps/{res}");
+        assert_eq!(out_dir_in(maps, " "), own);
+        assert_eq!(out_dir_in(maps, "/"), own);
     }
 
     #[test]
